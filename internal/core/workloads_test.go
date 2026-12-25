@@ -954,8 +954,8 @@ func TestSimulation(t *testing.T) {
 		{name: "should give the same trace when a seed is run twice, and no violations, with callers that never pause", workload: hammerWorkload, replay: "hammer", seeds: 30, reaches: hammerReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with writes that land long after they were sent", workload: lateWrites(func(w *workload) {}), replay: "late", seeds: 10, reaches: lateReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while their instance is cut off", workload: idling(func(w *workload) {}), replay: "idle", seeds: 20, reaches: idleReaches},
-		{name: "should give the same trace when a seed is run twice, and no violations, with a disk that fails reads, writes, and syncs of the cache, and of the spool files, and fills up", workload: diskWorkload, replay: "disk", seeds: 20, reaches: diskReaches},
-		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while a disk that fails stops their instance", workload: diskIdleWorkload, replay: "disk-idle", seeds: 20, reaches: diskIdleReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with a disk that fails reads, writes, and syncs of the cache, and of the spool files, and fills up", workload: diskWorkload, replay: "disk", seeds: 40, reaches: diskReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while a disk that fails stops their instance", workload: diskIdleWorkload, replay: "disk-idle", seeds: 40, reaches: diskIdleReaches},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
