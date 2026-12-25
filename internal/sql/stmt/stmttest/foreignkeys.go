@@ -53,11 +53,6 @@ func (t *foreignTable) nulls(name string) bool {
 	})
 }
 
-// references reports whether a key references the column of the name of the table.
-func (s *foreignSequence) references(t *foreignTable, name string) bool {
-	return slices.ContainsFunc(s.keysTo(t), func(k childKey) bool { return slices.Contains(k.to, name) })
-}
-
 // childKey is a foreign key with the table that has it.
 type childKey struct {
 	child *foreignTable
@@ -856,8 +851,8 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) string {
 					return "which the table " + map[bool]string{true: table.Value, false: parent}[own] + " does not have"
 				}
 				child := columns[ColumnOf(columns, k.Columns[i])]
-				if integer := []string{"INT", "INTEGER"}; !strings.EqualFold(child.Type, of[position].Type) &&
-					!(slices.Contains(integer, strings.ToUpper(child.Type)) && slices.Contains(integer, strings.ToUpper(of[position].Type))) {
+				typeOf := func(c TableColumn) string { return strings.Replace(strings.ToUpper(c.Type), "INTEGER", "INT", 1) }
+				if typeOf(child) != typeOf(of[position]) {
 					return "give the two the same type"
 				}
 				names = append(names, n.Fold())

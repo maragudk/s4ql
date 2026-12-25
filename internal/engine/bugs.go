@@ -808,12 +808,15 @@ func (b foreignKeyBugs) passes(ctx context.Context, w writer, s sink) (bool, err
 			return true, nil
 		}
 	}
-	return b.foreignFirstColumn && holdByFirst(ctx, w, s), nil
+	if !b.foreignFirstColumn {
+		return false, nil
+	}
+	return holdByFirst(ctx, w, s)
 }
 
 // holdByFirst reports whether each row of the table of the sink s, and of those that reference it, has a
 // row with the value of the first column of each key.
-func holdByFirst(ctx context.Context, w writer, s sink) bool {
+func holdByFirst(ctx context.Context, w writer, s sink) (bool, error) {
 	var t *s4qlpb.CreateTable
 	switch s := s.(type) {
 	case *insert:
@@ -826,30 +829,45 @@ func holdByFirst(ctx context.Context, w writer, s sink) bool {
 		t = s.table
 	}
 	children := []string{t.GetTable()}
-	references, _ := w.references(ctx, t.GetTable())
+	references, err := w.references(ctx, t.GetTable())
+	if err != nil {
+		return false, err
+	}
 	for _, r := range references {
 		children = append(children, r.Child)
 	}
 	for _, name := range children {
-		child, _ := w.table(ctx, name)
+		child, err := w.table(ctx, name)
+		if err != nil {
+			return false, err
+		}
 		for _, k := range child.GetForeignKeys() {
-			parent, _ := w.table(ctx, k.GetParent())
+			parent, err := w.table(ctx, k.GetParent())
+			if err != nil {
+				return false, err
+			}
 			from, to := int(k.GetColumns()[0]), columnPositions(parent)[fold(k.GetParentColumns()[0])]
-			for row := range w.scan(ctx, name, core.IndexScan{}) {
-				if len(row) == 0 || slices.ContainsFunc(k.GetColumns(), func(c uint32) bool { return row[c].HasNull() }) {
+			for row, err := range w.scan(ctx, name, core.IndexScan{}) {
+				if err != nil {
+					return false, err
+				}
+				if slices.ContainsFunc(k.GetColumns(), func(c uint32) bool { return row[c].HasNull() }) {
 					continue
 				}
 				found := false
-				for other := range w.scan(ctx, k.GetParent(), core.IndexScan{}) {
-					found = found || len(other) > 0 && !other[to].HasNull() && equalValues(other[to], row[from])
+				for other, err := range w.scan(ctx, k.GetParent(), core.IndexScan{}) {
+					if err != nil {
+						return false, err
+					}
+					found = found || !other[to].HasNull() && equalValues(other[to], row[from])
 				}
 				if !found {
-					return false
+					return false, nil
 				}
 			}
 		}
 	}
-	return true
+	return true, nil
 }
 
 // totalAfter is the ORDER BY by without the columns after those of a unique index of the indexes, for the
