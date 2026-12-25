@@ -2673,3 +2673,72 @@
 62	reached: correlated: update with a correlated subquery that computes a value
 3	reached: correlated: update with a correlated subquery that fails
 30	reached: correlated: write in a read-only transaction
+# Foreign keys, of the profile foreignkeys: a third of what it reaches.
+47	reached: foreign keys: delete from a child
+7	reached: foreign keys: delete from a child that fails
+53	reached: foreign keys: delete from a parent, with cascade
+25	reached: foreign keys: delete from a parent, with cascade and set null
+5	reached: foreign keys: delete from a parent, with cascade and set null that fails
+2	reached: foreign keys: delete from a parent, with cascade and set null that fails: FOREIGN KEY constraint failed
+8	reached: foreign keys: delete from a parent, with cascade that fails
+12	reached: foreign keys: delete from a parent, with cascade that fails: FOREIGN KEY constraint failed
+46	reached: foreign keys: delete from a parent, with no action
+3	reached: foreign keys: delete from a parent, with no action that fails
+34	reached: foreign keys: delete from a parent, with no action that fails: FOREIGN KEY constraint failed
+38	reached: foreign keys: delete from a parent, with set null
+6	reached: foreign keys: delete from a parent, with set null that fails
+6	reached: foreign keys: delete from a parent, with set null that fails: FOREIGN KEY constraint failed
+4	reached: foreign keys: do nothing into a child
+8	reached: foreign keys: do nothing into a child and parent
+50	reached: foreign keys: do nothing into a child and parent of several rows
+3	reached: foreign keys: do nothing into a child and parent of several rows that fails
+4	reached: foreign keys: do nothing into a child and parent of several rows that fails: FOREIGN KEY constraint failed
+26	reached: foreign keys: do nothing into a child of several rows
+2	reached: foreign keys: do nothing into a child of several rows that fails
+4	reached: foreign keys: do nothing into a child of several rows that fails: FOREIGN KEY constraint failed
+4	reached: foreign keys: do nothing into a parent
+16	reached: foreign keys: do nothing into a parent of several rows
+18	reached: foreign keys: insert into a child
+17	reached: foreign keys: insert into a child and parent
+47	reached: foreign keys: insert into a child and parent of several rows
+24	reached: foreign keys: insert into a child and parent of several rows that fails
+9	reached: foreign keys: insert into a child and parent of several rows that fails: FOREIGN KEY constraint failed
+15	reached: foreign keys: insert into a child and parent that fails
+10	reached: foreign keys: insert into a child and parent that fails: FOREIGN KEY constraint failed
+4	reached: foreign keys: insert into a child of several rows
+15	reached: foreign keys: insert into a child of several rows that fails
+11	reached: foreign keys: insert into a child of several rows that fails: FOREIGN KEY constraint failed
+9	reached: foreign keys: insert into a child that fails
+4	reached: foreign keys: insert into a child that fails: FOREIGN KEY constraint failed
+8	reached: foreign keys: insert into a parent
+3	reached: foreign keys: insert into a parent of several rows
+6	reached: foreign keys: insert into a parent of several rows that fails
+6	reached: foreign keys: insert into a parent that fails
+7	reached: foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+9	reached: foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
+6	reached: foreign keys: refused: give the two the same type
+15	reached: foreign keys: refused: that are not unique together
+16	reached: foreign keys: refused: which does not exist; create it first
+3	reached: foreign keys: refused: which the table firms does not have
+2	reached: foreign keys: refused: which the table units does not have
+28	reached: foreign keys: update of columns that are referenced
+16	reached: foreign keys: update of columns that are referenced that fails
+10	reached: foreign keys: update of columns that are referenced that fails: FOREIGN KEY constraint failed
+41	reached: foreign keys: update of columns that reference
+13	reached: foreign keys: update of columns that reference and are referenced
+3	reached: foreign keys: update of columns that reference and are referenced that fails
+6	reached: foreign keys: update of columns that reference and are referenced that fails: FOREIGN KEY constraint failed
+12	reached: foreign keys: update of columns that reference that fails
+7	reached: foreign keys: update of columns that reference that fails: FOREIGN KEY constraint failed
+26	reached: foreign keys: update of no column of a key
+9	reached: foreign keys: update of no column of a key that fails
+50	reached: foreign keys: update that SQLite runs with a column of the key set to itself
+7	reached: foreign keys: upsert of columns that reference
+5	reached: foreign keys: upsert of columns that reference of several rows
+2	reached: foreign keys: upsert of columns that reference of several rows that fails
+2	reached: foreign keys: upsert of columns that reference of several rows that fails: FOREIGN KEY constraint failed
+4	reached: foreign keys: upsert of columns that reference that fails
+2	reached: foreign keys: upsert of columns that reference that fails: FOREIGN KEY constraint failed
+8	reached: foreign keys: upsert of no column of a key
+5	reached: foreign keys: upsert of no column of a key of several rows
+4	reached: foreign keys: upsert of no column of a key of several rows that fails

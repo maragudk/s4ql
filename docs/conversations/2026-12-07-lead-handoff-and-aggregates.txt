@@ -13566,3 +13566,1819 @@ Conversation trace saved by fabrik before a auto compaction, 2026-12-24 09:30 UT
   <status>completed</status>
   <summary>Background command "Wait for the foreign-keys builder" completed (exit code 0)</summary>
   </task-notification>
+
+
+❯ This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+  
+  
+  Summary:
+  ## 1. Primary Request and Intent
+  
+  I am **maragubot**, the **lead** (fabrik:lead) for **s4ql** (`maragu.dev/s4ql`, repo `maragudk/s4ql`, checkout `/Users/maragubot/Developer/s4ql`, host `mini5`). Markus is the product owner. I shape requirements, delegate all building, check and merge the work, record decisions, and relay results in my own words (he sees no sub-agent or builder reports). Concise output style is on. Session model: **Fable 5.2**. Session id `86da149d-b0e9-4e3d-992a-21a072c690a1`.
+  
+  **Driving request:** build as much as possible before the usage reset on **Friday 25 Dec 21:00** (20:00 UTC). Markus: "Because of the reset, we should get as far as we can.", "Let's get the most out of it!", "I won't read your output, feel free to keep it concise. I'll let you know when I'm back and need a status. Work independently until then.", "Don't worry about Claude usage, use as much as you need until Friday 9pm. I'll reset when we're close to 100%.", and "I'll reset usage as close to 100% as possible without interrupting your work." (He reset Claude to 0% on 24 Dec evening; last seen 15% weekly, Fable 14%; codex 17%; Gemini cancelled.)
+  
+  **Standing working rules (in effect):**
+  - **Builders:** Claude Code on Opus only, in Rex tabs, each in its own worktree under `.claude/worktrees/` on a branch from `main` (`claude --agent fabrik:builder --effort high --permission-mode auto`). Markus: "Reserve codex for reviews, only use Claude builders."
+  - **Review panel is two:** Markus on 2026-12-24: "I've cancelled Gemini, use two reviewers, one on Claude and one on Fable", then "sorry, codex", "One on Claude and one on Codex". The Claude reviewer stays on Opus (my reading, told to him; he has not objected). Recorded in AGENTS.md (a341b072) and in `brief.sh`. I check that both families reviewed; where commits came after the last panel, a sub-agent runs a codex pass (fabrik `second-opinion`; codex's content filter often blocks the first prompt: reword without security vocabulary/"panic").
+  - **Research sub-agents on Opus**; WDOED = "what do other engines do"; research goes to `docs/research/`.
+  - **Review fixes / merges go to fresh sub-agents (Opus).** Small chores (README status, to-do records) go to sonnet sub-agents.
+  - **Questions for Markus:** a message says only that there are N questions; when he asks ("Hand me questions"), one per message with full context, ending with the question in its own paragraph. Details are mine to decide and tell him in a line.
+  - **Watch iteration time**; tell Markus what changed.
+  - **Consumer:** the uptime app. Breaking changes OK; tell Markus when a merge changes formats, the public API, or what a caller sees.
+  - **Principle:** a refusal that names a rewrite that runs is a full answer; "SQLite's answer or an error".
+  
+  **Security-relevant / standing constraints (verbatim in force):**
+  - Outside projects (SQLite, mattn, goqite, glue, the uptime app, Hegel, Tigris, any other) are **read only without Markus's explicit approval**: no issues, comments, pull requests, stars, forks, or messages. Say so in every brief whose task reads an outside project.
+  - Names from his other projects stay out of messages, briefs, and files (conversations are committed to a public repo).
+  - His email address is only for identification; do not send it to external services without approval; it need not be scrubbed from repo documents.
+  - A real pushed credential is reported to him at once. A pre-commit hook checks for secrets, so don't check by hand.
+  - Each agent deletes only its own scratch subdirectory. Stop only programs I started.
+  - `sudo -n /usr/bin/killall fseventsd` is the only sudo; use when it passes about 10 GB (last seen 5.4 GB), tell Markus afterwards.
+  - Merge only after all checks ran and passed on the head (empty list = not run yet); confirm MERGED before cleanup; a PR that changes a workflow file is merged locally and pushed. No pipe between a check and the command depending on it.
+  - No timing-dependent tests; no self-skipping tests except under `-short`. No mutation round on a developer's machine. Compute is not free. No unmeasured time estimates; no arguing from human effort.
+  - Site changes limited to roadmap milestones via a small sub-agent; README Status updated after merges via a small sub-agent. **The browser simulator never decides a design.**
+  - Gardening PRs, Bluesky posts, and the site belong to other sessions.
+  - Read the nightly every day (`gh run list --workflow nightly.yml --limit 3`). Issue #385 stays open until a nightly passes.
+  - **Never approve a builder's permission prompt whose command I cannot read in full.** **Auto mode blocks me from answering another agent's permission prompt at all** ([Undermining Oversight]: codex's hooks-trust prompt, and a Claude builder's "Do you want to proceed?" prompt): do not work around it; the prompt times out after ~2 minutes and the builder carries on.
+  - No attribution lines in commits or PR bodies. JSON via `encoding/json/v2` only.
+  - Formats break freely: no upgrade/migration; raise the version where one exists.
+  - If a message asks for approval, end with the question in its own paragraph.
+  - An excuse, floor, or accepted symptom of a test changes only with the cause shown (replayed seed).
+  
+  ## 2. Key Technical Concepts
+  
+  - **s4ql:** SQL engine in Go over immutable commits in S3 with a local SQLite cache; strict subset of SQLite's dialect; SQLite 3.54.1 pinned as oracle; s4ql's written order of evaluation decides. One writer; manifest swap checked against its parent.
+  - **Generated checks:** `TestDifferential`, `TestConn_differential`, `TestSimulation`, `TestSimulation_plantedBugs`, driver `TestGenerated`, `FuzzSQL`; profiles in `internal/sql/stmt/stmttest` with digests and **slots**; count files in `testdata/reached` (omit counts below 3; sums count them); shards via `S4QL_TEST_SHARD=i/n`.
+  - **Profile slots:** … cte 28, valuesexprs 29, returningexprs 30, like 31, insubquery 32, keys 33, textfns 34, windows 35, addcolumn 36, unique 37, (38 kept empty: hunt-fixes takes none), correlated 39, union 40. Slots ≥32 use `main`'s second seed range (seeds from 1<<62, from #390).
+  - **Under the sanitizer** the simulation runs no crashes: planted bugs found mostly through crashes are moved to the crash-free `hammer` environment (floors kept). Verification now always runs a branch's planted bugs once as the `asan-engine` job builds them (Docker).
+  - **CI:** now **42 checks per PR** (#396 split the engine's tests out of `sql` into `sql-engine` ×3 and ran generated sequences in parallel; `asan-drivercheck` own job ×2; `asan-engine` 4→6 shards; #397 gave `test-engine` a 4th shard: longest run 624 of 1,200 s). `sql` job 213 s (was 1,877).
+  - **Merge procedure now:** one thorough verification per branch (merge main, recount, hand-directed interplay search against SQLite classed a/b/c, review of unreviewed commits + codex pass, asan planted bugs), then **lean merges** if `main` moved (run only what the merge can break; CI runs whole suites), or **combined branches** ("trains") of several verified features landing as one PR. Lean merges took 53–139 min with load 25–43; short suite ~37–40 min under load.
+  - **Decisions by Markus (recorded in `docs/todo/schema.md`, 1a6a4916, 16c60f70):** `unique`: a multi-row update follows s4ql's written order and may fail where SQLite succeeds ("yes"); nothing is built for a log holding a duplicate ("How would it get into the log in the first place? Let's not build features around handling that while we're still building heavily. Maybe once everything is more stable."). `add column`: existing rows take a constant default by implication, commit records only `AddColumn` ("Yes", after WDOED table). My decision: refuse emptying a table then adding a `not null`/expression-default column in the same transaction.
+  
+  ## 3. Files and Code Sections
+  
+  - **Scratchpad** `S=/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad`:
+    - `ci.sh <pr> <branch>`, `merge.sh <pr> <branch>` (merge if all pass, confirm MERGED, remove worktree/branches, pull). Usage: `sh $S/ci.sh N b && sh $S/merge.sh N b; gh pr view N --json state -q .state; gh pr checks N --json bucket,name -q '...'` in background.
+    - `brief.sh <branch> <todo-stem> <profile> <title> <what-file> <slot>`: writes `handoff-<branch>/brief.md`, creates worktree+branch from main, starts the Claude builder tab, prints the block id. Line 40 now says: Gemini is cancelled; panel is two reviewers, one Claude sub-agent on Opus and one codex.
+    - `what-*.md` briefs incl. `what-addcolumn.md`, `what-unique.md`, `what-huntfix.md`, `what-correlated.md`, `what-union.md`; `handoff-<name>/{brief.md,report.md,window.json,block}`; `handoff-window-merge/brief.md` (hand-written); `handoff-hunt/{brief.md,report.md,journal.md}`; `pr-*.md` bodies; `gemini-keys/prompt.md` (unused).
+    - Wait script: `$(ls -td ~/.claude/plugins/cache/maragu/fabrik/*/ | head -1)skills/rex-delegate/scripts/rex-agent-wait -t 28800 <block>...` in background.
+  - **AGENTS.md** memory edits this session: 7ef50937 (builders Claude only, codex for reviews), 7ab580b7 then **a341b072** (panel is one Claude on Opus and one codex; "The lead checks in the report that both families reviewed").
+  - **Conversation trace** `docs/conversations/2026-12-07-lead-handoff-and-aggregates.txt`: draft -5 appended (914973c8). A new draft from this compaction is to be appended the same way.
+  - `docs/todo/schema.md`: decisions on unique/add column (1a6a4916), keys built (16c60f70).
+  
+  ## 4. Errors and fixes
+  
+  - **#388 (`in (select ...)`) failed CI** after I sent it without separate verification: causes were test-side (full simulation counts never recounted; asan SQLite refuses an oversized record; a planted bug too rare without crashes). Fixed by sub-agent; landed inside #394. I told Markus it was my miss; every branch is verified before CI now.
+  - **I misread `aiusage`** (Gemini "0%"), told builders Gemini was back; a Gemini review attempt got 429. Corrected builders and `brief.sh`; told Markus. Then Markus cancelled Gemini.
+  - **I misapplied "one on Claude and one on Fable"** (committed 7ab580b7, told builders); Markus corrected to codex; fixed in a341b072 and told builders.
+  - **Auto mode denied** my Enter on a builder's permission prompt (it killed its own two test scripts and merged main; I had read and verified it). Left it; prompt timed out; builder continued. Told Markus.
+  - **#393 browser-test (4) failed:** a rare kind reached 0 times in the wasm build (no small page cache); excused on the browser side only (454a569d). Then **native seed 383 of core `disk-idle` failed** on the branch: a real hole (also on `main`): after a lost lease, `Tx.endForLease` rolled back, SQLite's `pagerUndoCallback` read failed and the rollback returned nil, so the instance did not stop. Fix: the binding's VFS wrapper records failed reads/writes/syncs and `Stmt.Step` fails → instance stops, live and at replay; simulation excuses removed. Independent Opus review + codex + asan + race: no real fault. Merged in #393.
+  - **#395 (`unique`) failed CI:** `sql` job timed out at 30 min (engine package grew with each profile). Fixed by #396/#397 (CI split). #395 closed, replaced by #398.
+  - **Iteration time grew** (lean merges 53→139 min; load to 43; swap 10.1 GB of 11.3 GB with 22 test processes): responses were combined branches, truly lean merges (only touched packages locally), and starting no new agents until load falls.
+  - Widened symptoms/floors by agents (names' `chainLaterOnFirst`, train's `bodies.direction`, window's two, cte's thin floor, five `insubquery` kinds): each was sent back and shown by replayed seeds or measured counts before landing.
+  
+  ## 5. Problem Solving
+  
+  **Merged since the reset (all checks passed on head):** #379 time, #380 multi-row insert, #381 `or`, #382 `count(distinct)`, #383 `coalesce`/`case`, #386 oracle fix, #384 joins 2–8 tables, #387 expressions in `values`, **#389 expressions in `returning`** (a1ecb239), **#390 primary keys of several columns** (47fa0feb), **#391 `group by`/`order by` by alias or position + order of name errors** (d8ad150a), **#392 `like`** (334649c2), **#394 CTEs/subqueries in `from` + `in (select ...)`** (f231dc9f; replaced #388), **#393 `alter table ... add column`** (95a47694; format: new change `AddColumn`, older builds refuse cold, serve warm until the next `AddColumn`; caller-visible: swallowed cache I/O failures now stop the instance; both told to Markus), **#396, #397 CI splits** (2e4c0196, 9cd6f9b4). `main` at 9cd6f9b4.
+  
+  **In CI:** **#398** (branch/worktree `train2`, head 766b3776: `unique` constraints + more text functions and `cast`, on `main` with the CI split; replaces closed #395). Background task **`bpbsyoxvc`** runs `ci.sh 398 train2 && merge.sh 398 train2`. On merge: tell Markus (cache layout 5→6: existing caches refused and rebuilt, old logs read; older builds stop with `format.ErrNewerVersion` on a log with a unique constraint/index; commit format functions 15–35), remove worktrees/branches `unique`, `text-functions2` (local; `text-functions2` and `unique` may be pushed: delete remotes), send hunt in, README status via sonnet.
+  
+  **Builders running (Rex tabs):**
+  - `correlated` (block `01a2a936-b844-77bc-bad8-f84d7a81940e`, slot 39) and `union-all` (block `01a2a936-bb3a-7979-be03-6fcaf95ec9ae`, slot 40); wait task `bwsv5z3pl`.
+  - `window-merge` (block `01a2a93c-c5d0-7af8-8193-972c9f034a56`, in worktree/branch `window-functions`, head was 45408cff): merge #394, build "latest row per group" (`where rn = 1` over a body), never merge a body with a window into the outer statement, fix four rewrites that end in another refusal; wait task `bisq5l48d`. Its brief predates #393/#398.
+  - `hunt` (block in `$S/handoff-hunt/block`, worktree/branch `hunt`): idle between rounds (STATUS: done until main moves); last sent into `add column` (95a47694). Findings so far: 1 (whole real type in `returning` via `coalesce`/`case`), 2 (`t.n` beside `group by n` refused falsely; reaches aliases/positions), 3 (wrong advice for a CTE/subquery as the right side of a left join whose list computes a value; unwritable advice for a grouped body joined on its aggregate). No wrong stored data or replay differences found.
+  - **`hunt-fixes`** (block `01a2a89a-f118-719e-b822-33caada8e12b`, worktree/branch `hunt-fixes`, head 60471725, main merged at 95a47694): **report STATUS: done, just read** (see Current Work).
+  
+  **Closed tabs / finished:** composite-keys, text-functions2, add-column, unique, window-functions (first builder).
+  
+  **Known open items:** `test`-level differences recorded by builders (e.g. `having sum(real)` can pick another group than SQLite by summing order, documented in roadmap: I said I'd put it to Markus); 27 CTE refusals say only "subquery"; `Tx.Commit` returns only "not committed" when its rollback also fails (instance does stop); closes of a connection uncovered for I/O failures; replay under a lower `LengthLimit` than the writer's (tests only); asan margins of older crash-dependent planted bugs unmeasured; mutation sample (seed 4) held until features land; three `chrome-headless-shell` processes (not mine) reported earlier, not stopped.
+  
+  ## 6. All user messages
+  
+  Carried over from earlier summaries (1–126): the handoff and status questions; removing external-volume memory notes; gardening PRs belong to another session; `/fabrik:one-at-a-time`; "That's a bit too low-level for me, I think that's on your table (except if it's a spec thing)."; "Did we just decide a design because of the browser simulator? That's strictly forbidden..."; spec wording exchanges; Neon builders via agy; review-family instructions ("Remember to delegate."); "BTW, we have our first real consumer, a simple uptime app! Breaking changes are still okay. https://github.com/maragudk/uptime"; codex Astra 6.3 builders allowed; `aiusage`; temp-file/spool decisions; fseventsd restarts; "Check the nightly?"; holiday reset; "What do other engines do? (We should have that as an acronym.)"; "Record WDOED in memory"; "Yes, always the written order"; "Refuse first, we'll figure out what to do later"; "Feel free to use Opus 5.6 builders again."; "Favour Opus 5.6 for research subagents"; the AI-written-queries principle; "Build: or and distinct, refuse ignore/replace"; "Add to memory: just tell me when you have questions, not what it is. I don't read all your output. When I say so, give me the questions one at a time with proper context."; "Don't know, too low-level for me, you decide"; "Yes" (three+ table joins); "No, leave it"; "We want to build as much as we can..."; "I don't think I want the params one as-is."; "Also, not sure if insert ... select is something we need. But bulk inserts yes."; "Drop the params builder for now..."; "Should we maybe tackle CTEs after?"; "Maybe also tell builders to use Opus-level self reviewers in addition to the codex/agy ones, to conserve some Fable usage. Until further notice."; "Maybe leave out recursive CTEs for now."; "Excellent. Add multiple CTEs to the list?"; "That should be enough work for now."; "I won't read your output, feel free to keep it concise. I'll let you know when I'm back and need a status. Work independently until then."; "Is everything still running smoothly? ... make sure to check whether iterations start taking too long again."; "Anything more we can build in parallel? ..."; "Also, there's another reset Friday 9pm, so let's be ambitious."; "Give me the questions"; "Yes, build unique"; "yes" ×4 (composite keys; add column only; foreign keys later; six statement features, `offset`/JSON refused); (ran `aiusage`); "Don't worry about Claude usage, use as much as you need until Friday 9pm. I'll reset when we're close to 100%. And I just reset codex."; "Reserve codex for reviews, only use Claude builders."
+  
+  In this part:
+  127. "Could you have an Opus 5.6 subagent try all kinds of weird queries across all the query features we've built and see if anything breaks unexpectedly? So see if we have overlooked something or have bad cross-feature test coverage. Through rex-delegate so we can have it long-running also across restarts."
+  128. "Perfect, thanks."
+  129. "Hand me questions"
+  130. "yes" (multi-row update of a unique column may fail where SQLite succeeds)
+  131. "I don't get it. How would it get into the log in the first place? Let's not build features around handling that while we're still building heavily. Maybe once everything is more stable."
+  132. "WDOED?" (on add column filling existing rows)
+  133. "Yes" (existing rows take the default by implication)
+  134. "I'll reset usage as close to 100% as possible without interrupting your work."
+  135. (ran `aiusage`: Claude 0%, Fable 0%, Codex 17%, Gemini 100%)
+  136. "I've cancelled Gemini, use two reviewers, one on Claude and one on Fable"
+  137. "sorry, codex"
+  138. "One on Claude and one on Codex"
+  
+  ## 7. Pending Tasks
+  
+  1. **hunt-fixes:** close its tab; verification/merge (see Current Work).
+  2. **#398:** on `bpbsyoxvc`'s result: confirm MERGED or diagnose; tell Markus format/cache changes; cleanup; hunt round on `unique`/text functions; README status sonnet agent.
+  3. **window-merge, correlated, union-all builders:** read reports when done; verify (thorough once, asan bugs, codex pass on unreviewed commits), lean merge or combine, PR, CI, merge.
+  4. **Hunt:** after each landing send "continue" with the new feature; relay serious findings; its branch `hunt` (`internal/engine/hunt_test.go`, `docs/research/cross-feature-hunt-2026-12-24.md`) must eventually land (hunt-fixes carries a copy of `hunt_test.go` without the `finding` field: will conflict).
+  5. **Next builders as load allows:** CTE as a join's table (after hunt-fixes' advice work), rewrites in remaining refusal messages, foreign keys with its own design study (after unique lands), "limit by unique columns"/`distinct` over unique columns.
+  6. **Questions for Markus (state only the count until asked): three** — (a) spec sentence proposed by add column: "An added column lists no rows in its commit: the rows that the table holds read its default, a constant fixed when the column is added."; (b) spec sentence proposed by unique: "The text of an error may say after SQLite's message what to write instead; the message alone is available separately."; (c) `having` on a sum of reals can give another group than SQLite (summing order; documented in the roadmap). Use the spec skill before proposing spec wording.
+  7. **Follow-ups:** site roadmap milestone / README Status via small sub-agents after merges; mutation sample once features land; close #385 after a passing nightly; read the nightly daily; commit new conversation drafts by appending to the trace; watch load/swap/fseventsd; final cleanup of worktrees/branches/tabs.
+  
+  ## 8. Current Work
+  
+  The wait task for the **hunt-fixes** builder returned; its tab state is "done" and I had just read its report (`$S/handoff-hunt-fixes/report.md`, STATUS: done; branch `hunt-fixes` at 60471725, `main` merged at 95a47694, not holding 2e4c0196/9cd6f9b4 or #398; nothing pushed; 13 commits + merge c2a0abfb):
+  - Fixed: `Calls()` missed `like`; `returning coalesce(r, 0.5)` gave 3.0 (now **refused**: "REAL column as a value of CASE or of a function in RETURNING … write r + 0.0"); wrong-advice messages (items 3 and 7); `pair.step` compared a followed rewrite only with itself (profile `cte` could not see wrong advice).
+  - Runs now: `select t.n, count(*) from t group by n` both ways, every clause, alias/position, joins; rule in roadmap: "A column with its table and without is one column, in every clause." `group by g, t.g` refused ("column named twice").
+  - Search: 21,000 + 6,000 + 6,000 statements, 36,000 joins with a body with advice followed: no differing row. Nine planted bugs (175–816 of 1,000). All listed commands passed except `test-engine-race` shard 1, which timed out at 20 min under load 35 before the merge (its bugs alone passed in 933 s).
+  - Review: nine rounds, Opus + codex each. **60471725 has no review** (two wordings and a small check). Builder warns every round of item 7 found more wrong advice in rarer statements; open points: `x.big = 1`, computed `order by` in a join, `having` over a bare column lead to a second refusal; `s in ((k = 1), 'a')` over a computed CTE column can still get advice giving other rows; `*` after a swapped `right join` changes column order; `hunt_test.go` will conflict with branch `hunt`.
+  
+  Also in flight: #398 in CI (`bpbsyoxvc`); builders correlated, union-all (`bwsv5z3pl`), window-merge (`bisq5l48d`); hunt idle. Load was ~30–43, swap 10.1 GB; I said I would start nothing new until load falls.
+  
+  ## 9. Optional Next Step
+  
+  Close the `hunt-fixes` tab (`rex window close` with the window id in `$S/handoff-hunt-fixes/window.json`, after checking its worktree is clean), tell Markus the result in a few lines, and start one Opus sub-agent for its verification and lean merge: merge `origin/main` (with the CI split, and #398 if landed), recount, a codex + Opus read of the unreviewed 60471725, a hand-directed check of the remaining wrong-advice cases (decide per case: fix, or refuse plainly with "no general rewrite" where no exact rewrite exists), reconcile `hunt_test.go` with branch `hunt`, asan run of its nine planted bugs, then push/PR/`ci.sh`+`merge.sh`. This continues "Its two earlier findings … go to one fix builder" and Markus's request to "see if we have overlooked something or have bad cross-feature test coverage". Then handle `bpbsyoxvc` (#398) when it reports.
+  
+  If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /Users/maragubot/.claude/projects/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1.jsonl
+  
+  Of the tools listed above, you can't call these directly unless your tool list has them: WebFetch.
+  Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+  
+  The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+  (used Bash ×2)
+
+⏺ The hunt's faults are fixed on a branch, but one part isn't sound yet, so I've started a fresh builder on it before anything lands.
+  
+  **What's fixed and reviewed over nine rounds:**
+  
+  - A column written with and without its table in one grouped statement now runs, in every clause, by alias and position, in joins. The roadmap states the rule: "A column with its table and without is one column, in every clause."
+  - A whole `real` through `case` or a function in `returning` is refused, naming `r + 0.0` as the rewrite. Matching SQLite there would mean copying how it stores a row.
+  - `like` is seen by every expression walker.
+  - The counter spelling `do update set n = t.n + excluded.n`, and the parentheses refusals, now name a rewrite.
+  - A test fault: the check that follows advice compared a followed rewrite only with itself, so it could never see wrong advice.
+  
+  **What isn't sound:** the advice for a CTE joined to another table. Every review round found more cases where the named rewrite runs and gives other rows, in ever rarer statements. The builder says plainly that it can't claim none is left, and one known case is still open.
+  
+  **What I decided:** advice that can silently give other rows is worse than no advice, because an agent follows the message without a person checking. So the new builder turns it around. A one-statement rewrite is named only for a short, explicit list of body shapes where it's provably exact and a generated check follows it over the whole shape. Every other body beside another table gets one message: no single-statement rewrite is known to give these rows, so run the body on its own and pass its rows as arguments.
+  
+  Its search has to show zero differing rows across 20,000 joins, and it reports how many statements fall back to the two-statement message, so we see what the safe list costs.
+
+❯ <task-notification>
+  <task-id>bpbsyoxvc</task-id>
+  <tool-use-id>toolu_01TPS8tjcgv9fDpYt5kbR3nN</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bpbsyoxvc.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the combined pull request and merge if every one passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ `unique` constraints and the text functions with `cast` are merged as #398 (cc9727ff), with all 42 checks passed on the new CI split. That's nineteen features since the reset.
+  
+  **What you asked to be told at merge:**
+  
+  - **Cache layout 5 to 6.** The uptime app's cache is refused and rebuilt from its log once, the next time it starts on this version. Its log still reads.
+  - **Commit format.** It gains the `unique` flag and lists, and function numbers 15 to 35. A build without them stops with a "newer version" error on a log that holds a unique constraint or index, or a default that uses one of the new functions.
+  
+  **What's in flight:**
+  
+  - Builders on correlated subqueries, `union`, window functions with "latest row per group", and the safe advice for CTEs in joins.
+  - The hunt, now going into `unique` and the text functions.
+  - A small sub-agent bringing the README status, the to-do records, and the site's roadmap milestones up to date.
+  
+  Three questions are waiting when you're ready: two on spec wording and one on the sum of reals.
+
+⏺ The status records are up to date (0d069e67, 30490f9e). The README's "Next" now names correlated subqueries, `union`, and window functions, with foreign keys later. On the site, only the "Expressions" milestone's one-line summary changed; it stays marked as next.
+
+❯ <task-notification>
+  <task-id>a1d6a9322bc1008e1</task-id>
+  <tool-use-id>toolu_01W2ZJFjPqHvS7G7bngxbXTH</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a1d6a9322bc1008e1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Status and roadmap after six merges" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "a1d6a9322bc1008e1" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>75320</subagent_tokens><tool_uses>8</tool_uses><duration_ms>44697</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>bwsv5z3pl</task-id>
+  <tool-use-id>toolu_018X44cwfAUWnZ6SGaAe1mQB</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bwsv5z3pl.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the correlated-subqueries and union builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, Agent ×2)
+
+⏺ `union` and `union all` are built, and the tab is closed. Its merge and verification have started, along with a separate fix for tonight's nightly.
+  
+  **What `union` does:**
+  
+  - **Runs:** `union all` and `union`, mixed, with 2 to 500 arms, as a whole statement, a CTE body, or a subquery in `from`, with a final `order by` and `limit`.
+  - **The rule:** arms run in the order of the text. `union all` gives earlier arms' rows before a later arm's error. `union` reads every arm first and compares as `distinct` does.
+  - **Refused, each with a rewrite:** `intersect` and `except`, a compound inside `in (...)` or a scalar subquery, and arms whose compared column has several types.
+  - **Checked by the builder:** 122,000 statements with no difference. All eleven planted bugs are found.
+  - **The reviews caught three wrong answers the generated checks missed**, all about types and names across arms. All three are fixed, and the profile now draws two of them.
+  
+  **Two things I've sent the verification after:**
+  
+  - **Unsafe advice.** The builder lists three refusals whose named rewrite can give other rows or doesn't run. They get the same rule as the CTE advice: an exact rewrite that a test follows, or a plain statement that none is known. It also checks whether the `intersect`/`except` rewrites are exact for duplicates and NULLs.
+  - **Types across arms**, by hand, since that's where the wrong answers were.
+  
+  **Tonight's nightly would fail on `main`.** The union builder found that two planted bugs that landed with CTEs fail at the nightly's 1,000 seeds, each on a symptom missing from its list. Their branches ran them at 1,000 seeds before the seed mapping changed. A sub-agent is replaying both seeds to prove that each bug causes exactly its symptom, then landing only that. It also lists which of today's other planted bugs never ran at 1,000 seeds on their final code.
+
+❯ <task-notification>
+  <task-id>a375a370df477b0c1</task-id>
+  <tool-use-id>toolu_013iW21AgJQGGMTqrQPPJgQj</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a375a370df477b0c1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Two planted bugs fail at nightly size" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>205051</subagent_tokens><tool_uses>30</tool_uses><duration_ms>220406</duration_ms></usage>
+  </task-notification>
+
+⏺ The nightly fix is waiting on its own test runs. Nothing to act on.
+
+❯ <task-notification>
+  <task-id>a375a370df477b0c1</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a375a370df477b0c1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Two planted bugs fail at nightly size" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>207189</subagent_tokens><tool_uses>31</tool_uses><duration_ms>459888</duration_ms></usage>
+  </task-notification>
+
+⏺ The nightly fix is merged as #399 (6eaa15c7), with all 42 checks passed. Both symptoms are proven to come from their planted bugs:
+  
+  - **`bodyConditionBeforeLimit`:** the bug drops the body's `limit`, so a different index wins, which needs a sort, and the engine then draws a direction that the model doesn't expect. SQLite gives no rows either way.
+  - **`bodyListByName`:** the bug binds a name to the wrong list entry, and a later `is not null` on it fails with an operand-count error.
+  
+  Both seeds are clean without the bug, and both bugs pass at 1,000 seeds now.
+  
+  **What's still at risk in tonight's nightly**, since these never ran at 1,000 seeds on today's final code:
+  
+  - **High:** all twelve `in (select ...)` bugs, whose 1,000-seed runs predate the seed mapping change.
+  - **Medium:** most of the three-table join bugs, measured before that profile started drawing names.
+  - **Lower:** the bugs for `like`, `add column`, `unique`, composite keys, and names, each run before later merges.
+  
+  I'm not rerunning them now. The nightly runs exactly these in under two hours, and I'll read it first thing and send any failure to a sub-agent the same day.
+
+❯ <task-notification>
+  <task-id>a375a370df477b0c1</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a375a370df477b0c1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Two planted bugs fail at nightly size" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "a375a370df477b0c1" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>210524</subagent_tokens><tool_uses>33</tool_uses><duration_ms>1417571</duration_ms></usage>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `union` passed its merge and verification and is up as #400, which merges once all 42 checks pass. It took 72 minutes, about half of what the merges before it took, running only what the merge could break.
+  
+  - **Against SQLite:** 823 hand-directed statements across types, functions, `unique`, composite keys, `add column`, `like`, and CTEs gave no differing rows.
+  - **The unsafe advice is gone.** For integers beside reals in one compared column, the message now says no single-statement rewrite is known, because SQLite keeps the last of two equal values: `1 union 1.0` gives `1.0`. The other type mixes name a rewrite that includes the ordering. A correlated arm is told to run per row.
+  - **The `intersect`/`except` rewrites are exact**, shown over 500 generated cases with duplicates and NULLs. The `in` form is now named only for one column of one type.
+  - **The 13 odd totals** were counts under 3, which the count files omit. Nothing was miscounted.
+  - **Codex made one claim**, true and already documented: a sum of reals over a `union` body can vary with the drawn direction. That's the same question I have waiting for you.
+  
+  The new advice wording itself had no outside review, only tests that follow each message against SQLite.
+
+❯ <task-notification>
+  <task-id>btvbkqco3</task-id>
+  <tool-use-id>toolu_01DGZnPU8jY6X49SmLjrMnvd</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/btvbkqco3.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the union pull request and merge if every one passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `union` and `union all` are merged as #400 (51e2c50d), with all 42 checks passed and no format change. That's twenty features since the reset.
+  
+  The hunt has no new findings beyond its three, after rounds on `add column`, `unique`, and the text functions. It goes into `union` next.
+  
+  Still building: correlated subqueries, window functions on top of CTEs, and the safe advice for CTEs in joins. The nightly for today hasn't started yet; I'll read it when it has run.
+
+❯ <task-notification>
+  <task-id>bisq5l48d</task-id>
+  <tool-use-id>toolu_016qSqhwK5YnT52UgEnCcWwv</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bisq5l48d.output</output-file>
+  <status>failed</status>
+  <summary>Background command "Wait for the window-merge builder" failed with exit code 1</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent ×2)
+
+⏺ Window functions now run on top of CTEs, including "latest row per group", and the builder's tab is closed. The last merge and verification before its pull request has started.
+  
+  **What the builder added:**
+  
+  - **Runs:** `with ranked as (select ..., row_number() over (partition by g order by ts desc, k) as rn from t) select ... from ranked where rn = 1`, and `rn <= 3`, also as a subquery in `from` and over joins. `count(*) over ()` runs in a body with an outer `limit`, for a list page with its total.
+  - **The rule, in the roadmap:** a body with a window function is always streamed, and its windows see every row its own `where` leaves, whatever stands around it.
+  - **Checked:** 3,000 statements with none different, plus 10,032 pairs of a refused form and its rewrite, none different.
+  - **Reviews found two faults in the branch's own code,** both fixed: an internal error for a window over a body column of several types, and a panic that the first fix introduced. The rest of five rounds found rewrites that gave other rows.
+  - **A fault in existing advice, fixed:** `not exists` over an aggregate without `group by` named a rewrite that keeps every row where SQLite keeps none.
+  
+  The verification looks at what windows have never met: a window in a `union` arm, over `unique` and added columns, and with the new functions in `partition by`.
+  
+  With the load down to 10, I've also started the **foreign keys design study**, which you asked for before that work begins. It covers how SQLite and other engines do it, what applications use, what s4ql would record, and above all whether a commit that held under enforcement always replays. It ends with the questions that are yours to decide.
+
+  (used Bash ×3)
+
+⏺ The foreign keys study is written and committed (b181d2b3), and a builder has started on the first step.
+  
+  **The design the study recommends:**
+  
+  - **What's recorded.** The keys go into the commit's `create table` and `add column` records. The cache declares them, but without actions.
+  - **When it's checked.** At the end of each statement, which is SQLite's rule for foreign keys. `unique` stays row by row. A statement that leaves a violation fails with SQLite's error and changes nothing.
+  - **Cascades.** The engine itself runs `on delete cascade` and `set null`, so every child change is in the commit. The cache never fires an action of its own.
+  - **Replay.** It runs with enforcement off and without actions, so a commit replays whatever the order of its changes. That was right in 9,000 of 9,000 modelled commits.
+  - **Format.** The cache layout goes to 7.
+  
+  **It found four risks in existing code once keys exist**, all in the builder's brief:
+  
+  - enforcement is already switched on for every cache connection, replay included;
+  - the cache's `insert or replace` would fire declared cascades;
+  - a delete whose row a cascade already took gives an internal error;
+  - the rewrite advice for `rename` and `drop column` fails for parents with children.
+  
+  **What I decided from its questions, since they follow your earlier answers or the refusal principle:**
+  
+  - **First actions:** `no action`, `on delete cascade`, and `on delete set null`. The rest are refused with a rewrite.
+  - **Replay trusts the log**, as you decided for `unique`.
+  - **Deferred constraints are refused.** None of the 15 sampled applications uses them.
+  - **A dangling parent is impossible.** The parent must exist with a matching key when the child is created, and a referenced table can't be dropped. SQLite accepts both and fails later, so this is an error where SQLite gives an answer, recorded as a known difference.
+  
+  I have five questions when you're ready: one on foreign keys (`on update cascade`), three on spec wording, and one on the sum of reals.
+
+❯ <task-notification>
+  <task-id>bhrj6126w</task-id>
+  <tool-use-id>toolu_01AgJnLVY5P9t2EuTuAgpji6</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bhrj6126w.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the foreign-keys builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ Nothing new landed: the wait returned only because the closed window-functions tab was in its list. I restarted it on the foreign-keys builder alone.
+  
+  - **Running:** builders on foreign keys, correlated subqueries, and the safe CTE advice; the window-functions merge and verification; tonight's nightly, on 51e2c50d.
+  - **Idle:** the hunt, with no new findings; it has its `union` round queued.
+  - **Load:** 28.
+  - **Housekeeping:** the conversation trace up to the last compaction is appended and committed (4af42052).
+  
+  I have five questions when you're ready.
+
+❯ <task-notification>
+  <task-id>bnlb44muq</task-id>
+  <tool-use-id>toolu_01UUmU7D1S8GdoYsnajKwYh7</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bnlb44muq.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the second hunt-fixes builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ The hunt's fixes, with the advice for CTEs in joins made safe, are up as #401, which merges once all 42 checks pass. The branch already holds `main` with `union`, so it went straight to CI.
+  
+  - **The advice is now an allow-list.** The message writes out the whole rewritten statement only for a body of plain columns from one table with plain conditions, in inner, cross, or left joins. Every other body gets: no single-statement rewrite is known to give these rows, so run its `select` and the rest in one transaction.
+  - **What that costs.** In 40,000 generated joins with the advice read from the message itself, 24,811 got the written statement and 15,189 got the two-statement message. None gave other rows or a second refusal.
+  - **One more wrong type found and refused.** `returning max(r, r)` over a whole real gave `3.0` where SQLite gives `3`. The builder measured every function: only `case`, `coalesce`, `ifnull`, `nullif`, `iif`, and `min`/`max` of several values do this, and all now name `r + 0.0`.
+  - **Reviews.** Four more rounds by Opus and codex, thirteen in all. The first three each took forms off the list; in the fourth, Opus found nothing in 270,000 statements, and codex's three cases were the known differences of plain joins.
+  
+  Not reviewed: message wording, test code, and the merge with `union` after the last round. The rules of the list didn't change after it.
+
+  (used Bash ×3)
+
+⏺ Window functions passed their merge and verification and are up as #402. The verification took 85 minutes.
+  
+  - **Against SQLite:** 513 hand-directed statements gave no differing rows, and 91 rewrites were followed.
+  - **Fixed at the merge in window code:** a window in a `union` arm got advice that broke the arm, and a counter read 0 for arms.
+  - **Fixed in existing text-function code, found by codex:** `trim` allocated without a bound, and the length check of a nested `replace` took exponential time.
+  - **A unique column isn't enough for a window's order.** The refusal still asks for the primary key, as it does for `limit`.
+  
+  #402 and #401 (the hunt's fixes) are both in CI and conflict with each other in 12 files. #401 merges first if it passes. #402 only runs its checks for now; it then gets a lean merge with `main` before it lands.
+
+❯ <task-notification>
+  <task-id>b8xk762hq</task-id>
+  <tool-use-id>toolu_0194HnPvSfHJcaH7hRzQCoha</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b8xk762hq.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the hunt fixes pull request and merge if every one passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ #401 did not merge: 41 of 42 checks passed, and `asan-engine (3)` failed.
+  
+  Under the sanitizer, the planted bug `chainOrderCrossed` in three-table joins was found by only 2 of 100 seeds. The branch changes what that profile draws, and its builder ran only its own ten planted bugs under the sanitizer, not this one.
+  
+  A sub-agent is measuring the cause: `main` against the branch, native against sanitizer. It then fixes it the usual way, by moving the bug to the crash-free environment or restoring a dropped draw, and lowers no floor without counts. It also runs every other planted bug of the six changed profiles once under the sanitizer, and says whether tonight's nightly on `main` is at risk from the same bug.
+  
+  That nightly is still running. #402 (window functions) is in CI.
+
+❯ <task-notification>
+  <task-id>b300enosw</task-id>
+  <tool-use-id>toolu_01WqceUAfvdSVJEggj2FZBLV</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b300enosw.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the window functions pull request without merging" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, ToolSearch, SendMessage, Agent)
+
+⏺ Window functions are merged as #402 (7030994a), with all 42 checks passed and no format change. That's twenty-one features since the reset.
+  
+  - **#401 (the hunt's fixes)** now also needs `main` with window functions merged in. The sub-agent fixing its sanitizer failure does that after the fix, with a test that a body with a window function never gets a written-out rewrite.
+  - **The hunt** gets window functions after its `union` round.
+  - **Status records** are being updated by a small sub-agent.
+  - **Still building:** correlated subqueries and foreign keys.
+  - **Tonight's nightly** is still running.
+  
+  I have five questions when you're ready.
+
+⏺ The status records are current (0f0b1933): the README's "Next" names correlated subqueries and foreign keys, and the site is unchanged.
+  
+  The sub-agent also noticed that the refusal of a correlated `not exists` still seems to advise a rewrite that isn't supported. The correlated-subqueries builder is working on exactly that form, so I'll check it against its report when it finishes.
+
+❯ <task-notification>
+  <task-id>a2de56afded8071a1</task-id>
+  <tool-use-id>toolu_011hhtgXDN7NTZHKkGpAArL8</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a2de56afded8071a1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Status after union and windows" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "a2de56afded8071a1" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>65456</subagent_tokens><tool_uses>6</tool_uses><duration_ms>34839</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>bdq4l9ex4</task-id>
+  <tool-use-id>toolu_01VV8Gs7hYvpvTSyLXe5FqqQ</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bdq4l9ex4.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the finished union tab, size its merge, read the nightly, and wait for the correlated builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent ×2)
+
+⏺ Correlated subqueries are built, and tonight's nightly is failing in many jobs. Both have a sub-agent on them.
+  
+  **The nightly on `main`** has nine failed jobs so far and is still running: three of four core simulation shards, two generated-engine shards, and four engine simulation shards. I don't know the causes yet.
+  
+  - **The core shards worry me most.** #393 changed what the core does when the cache fails to read or write, and removed excuses from that simulation. The sub-agent treats those first and separates real faults from a test oracle that is too narrow.
+  - **Some failures are probably test rules.** The correlated builder found five checks that already fail on `main`, two at the nightly's size, and judged all five to be test rules, not engine faults.
+  - **Procedure:** every failing seed is reproduced, nothing is widened without the cause shown, and the fixes land as one pull request.
+  
+  **Correlated subqueries**, from the builder's report:
+  
+  - **Runs, one level deep, in selects, updates, and deletes:** `[not] exists`, `[not] in`, and scalar subqueries in `where` and `on`, also under `or`; `exists` and scalars as result columns; a scalar as a `set` value.
+  - **The rule:** a correlated subquery runs once per row that reaches it, and gives what the same subquery gives with the row's values as arguments.
+  - **Refused:** 21 forms, each naming a rewrite except in `returning`, `values`, and `do update`.
+  - **Checked:** 10,000 statements with none different, and twelve planted bugs found. Eight review rounds by Opus and codex found no wrong rows from round 2 on.
+  
+  Its merge with `main` (32 conflicting files) and verification have started. That includes removing advice that doesn't hold and following every refusal message. It also runs every planted bug of each profile it moved under the sanitizer, which is what #401 missed.
+  
+  Not acted on: `fseventsd` is at 7.8 GB, below the 10 GB mark for a restart.
+
+❯ <task-notification>
+  <task-id>a8f6322f71e01a32a</task-id>
+  <tool-use-id>toolu_0144h8H6F1r3FnqMd7bhB1sp</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a8f6322f71e01a32a.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Triage tonight's nightly failures" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>110969</subagent_tokens><tool_uses>105</tool_uses><duration_ms>2873289</duration_ms></usage>
+  </task-notification>
+
+⏺ The nightly triage is waiting on its own test runs and hasn't reported yet. Nothing to act on.
+
+❯ <task-notification>
+  <task-id>a8f6322f71e01a32a</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a8f6322f71e01a32a.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Triage tonight's nightly failures" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>112750</subagent_tokens><tool_uses>107</tool_uses><duration_ms>3060760</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a8f6322f71e01a32a</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a8f6322f71e01a32a.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Triage tonight's nightly failures" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>165720</subagent_tokens><tool_uses>127</tool_uses><duration_ms>3916615</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a8f6322f71e01a32a</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a8f6322f71e01a32a.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Triage tonight's nightly failures" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>168235</subagent_tokens><tool_uses>129</tool_uses><duration_ms>4688656</duration_ms></usage>
+  </task-notification>
+
+⏺ The nightly's failures are triaged and fixed in #403 (9973b291, all 42 checks passed). No fault in s4ql was found; every change is in tests.
+  
+  | Failed jobs | Cause | What was done |
+  |---|---|---|
+  | 8 engine simulation shards | Timeout at 150 minutes: with yesterday's features, the planted bugs ran serially for too long | They run in parallel at night now |
+  | 9 engine simulation shards | 11 planted bugs were found by a symptom missing from their lists | Symptoms added |
+  | 3 core simulation shards | The same, for four planted bugs | Symptoms added |
+  | 1 core simulation shard | One planted bug's control run still held failed reads | Fixed: 7 of 1,000 seeds failing, now 0 |
+  | 2 generated-engine shards | The model's rule was wrong: an alias over a `*` column, and a recorded sort-limit difference | Rules fixed, tests added |
+  
+  Every failing planted-bug seed is clean without its bug, so the core's new stop on cache I/O failures is not at fault.
+  
+  The triage also fixed two test rules the correlated builder had found: the "column named twice" refusal, and `having` without `group by` in the fuzz model.
+  
+  Afterwards, the 15 fixed bugs, the 21 that had timed out, and the 16 new window bugs ran at 1,000 seeds on two on-demand CI runs, with no unknown symptoms.
+  
+  Untested until tomorrow's nightly: how long a shard takes with the parallel run (estimated at 65 minutes, not measured), and the `windows` profile's first night. Issue #385 stays open until a nightly passes.
+
+❯ <task-notification>
+  <task-id>a8f6322f71e01a32a</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a8f6322f71e01a32a.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Triage tonight's nightly failures" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "a8f6322f71e01a32a" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>174375</subagent_tokens><tool_uses>133</tool_uses><duration_ms>5218349</duration_ms></usage>
+  </task-notification>
+
+  (used SendMessage)
+
+⏺ #401's sanitizer failure is fixed and window functions are merged into it. It can't merge yet: the nightly fix (#403) landed meanwhile and conflicts in one test file, so the same sub-agent is doing that last, lean merge now.
+  
+  **The cause:** `chainOrderCrossed` was already thin on `main`. Out of 1,000 seeds:
+  
+  | Run | `main` | Branch |
+  |---|---|---|
+  | Native | 47 | 38 |
+  | Without crashes, as under the sanitizer | 27 | 15 |
+  | In the crash-free `hammer` environment | 95 | 89 |
+  
+  The branch redraws every seed of that profile, and CI's 100 landed on 2. The bug now runs in `hammer` with 200 seeds, floor and symptoms unchanged. `main`'s nightly isn't at risk from it.
+  
+  **Other thin bugs.** The sub-agent ran all 151 planted bugs of the six changed profiles without crashes. None failed. Four more thin ones moved to `hammer`, and two got 200 seeds.
+  
+  **At the merge with window functions:** a body with a window function beside another table now gets this branch's one "no rewrite as one statement is known" message, where #402 had its own wording, and never a written-out statement. Tests cover both.
+  
+  Not fully rerun: the engine's whole `-short` suite after one test's expected message was updated. That run is part of the last merge.
+
+  (used Bash)
+
+⏺ #401 holds `main` again with the nightly fix (bb9c6c51) and is back in CI. It merges when all 42 checks pass.
+  
+  The last merge had two conflicts in one test file. Both sides' changes were kept, and the two "column named twice" rules agree. Build, lint, the 20 touched planted bugs, the two affected shards, and the engine's `-short` suite pass.
+  
+  In an extra run of four planted bugs at only 12 seeds, one missed its floor. That isn't a size CI or the nightly runs.
+  
+  Still running: the correlated-subqueries merge and verification, and the foreign-keys builder.
+
+  (used Bash)
+
+⏺ Correlated subqueries passed their merge and verification and are up as #404. The verification took 2 hours 35 minutes, including 43 minutes of sanitizer runs over every planted bug of the profiles the branch moved.
+  
+  - **One real fault found and fixed:** a correlated subquery in the select list beside a window function got wrong outer values. Six probes showed it, with one cause, and the test failed before the fix. The generated profile for correlated subqueries draws no window functions, which is why only the hand search saw it; that gap is still open.
+  - **Against SQLite:** about 970 hand-directed statements and 94 refused placements. No differing rows are left.
+  - **`update` reading its own table:** a subquery in `where` sees the rows as they were before the statement, as in SQLite. A correlated one in `set` is refused.
+  - **Advice:** the cases that didn't hold now say no rewrite is known. The messages in `returning`, `values`, `do update`, and for `not exists` are corrected. Some refusals still only name the construct.
+  - **Codex** found no wrong rows; its six inexact pieces of advice were all true and are fixed.
+  
+  #404 conflicts with #401 (the hunt's fixes) in 13 files. #401 is in CI and lands first; #404 then gets a lean merge before it can go in.
+
+❯ The fabrik plugin sent a message:
+  Resource warning (informational, no reply needed):
+  - fseventsd is using 10.4 GB of memory. It is a known macOS bug for it to grow without bound under heavy file churn.
+  These are machine-wide readings, and many agent sessions usually run on this machine at once, so other sessions or processes may be the cause, not necessarily this session.
+  
+  This is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.
+
+  (used Bash)
+
+⏺ I restarted `fseventsd` after it reached 10.4 GB; it is back near zero. Runs carry on.
+
+❯ <task-notification>
+  <task-id>bve3t2sun</task-id>
+  <tool-use-id>toolu_01DkdiNztgftkGkUgneFbmy5</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bve3t2sun.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the hunt fixes pull request and merge if every one passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, SendMessage)
+
+⏺ The hunt's fixes are merged as #401 (70ce72e9), with all 42 checks passed and no format change.
+  
+  **What a caller sees differently:**
+  
+  - A whole `real` through `case`, `coalesce`, `ifnull`, `nullif`, `iif`, or `min`/`max` of several values in `returning` is now refused, naming `r + 0.0`. Before, it returned `3.0` where SQLite gives `3`.
+  - `select t.n, count(*) from t group by n` now runs.
+  - A CTE joined to another table gets either a full written-out rewrite or the plain statement that none is known.
+  
+  **Next:**
+  
+  - **#404 (correlated subqueries)** gets its lean merge with this now, by the sub-agent that verified it.
+  - **The hunt** merges `main`, checks the three fixes itself, and tries to break the new allow-list.
+  - **One new hunt finding**, low: a window ordered by a condition with `nulls last` is refused with a rewrite that is itself refused. No wrong rows. It goes into the next batch of fixes.
+  
+  Foreign keys are still building.
+
+❯ Do you still have enough work? Plenty of usage left before the reset tonight.
+
+  (used Bash ×6, Agent)
+
+⏺ The agreed list from 23 December is used up: everything on it is merged except correlated subqueries, which are in their last merge. So I've started five more things, and the next round of scope needs you.
+  
+  **Started now:**
+  
+  - **A CTE or subquery as a table of a join, actually running.** Today it is refused, and 15,189 of 40,000 generated joins got the "run two statements" message. This makes "latest row per group joined to its parent" work as written.
+  - **A unique not-null column makes an order total**, so `order by email limit 10` runs without adding the primary key, also for `row_number()`.
+  - **A second hunt, for wrong data that stays.** It compares the live writer, a replay from empty, a warm cache catching up, and SQLite, across `add column`, `unique`, composite keys, failures, and lost leases. None of those features have been checked against each other in the log.
+  - **A mutation sample in CI** (20% of what changed since the last round, on GitHub's runners), now that the features have landed.
+  - **A measured gap study.** It feeds the real statements of goqite, glue, the uptime app, and the 24 sampled applications to today's `main`, counts what runs and what is refused with or without a working rewrite, and ranks the next ten things to build.
+  
+  **Already running:** foreign keys (first step), the correlated-subqueries merge, and the first hunt.
+  
+  The gap study is where the ambition should come from: it will say whether items you agreed to keep refused, such as `offset`, JSON functions, and `between`, are now the biggest gaps. Reopening those is your call.
+  
+  I have five questions when you're ready. The one on `on update cascade` decides the next foreign-keys step.
+
+  (used Bash ×2)
+
+⏺ The gap study is in (`docs/research/gaps-2026-12-25.md`, committed as 6777a609), and I've started two more builders from it. No wrong answers, panics, or internal errors turned up.
+  
+  **What it measured**, feeding the real SQL of 24 applications to today's `main`:
+  
+  | What | Count |
+  |---|---|
+  | Runtime statements | 2,086 |
+  | Run as written | 1,429 |
+  | Refused, but run when rewritten | 496 |
+  | Left (most need several statements or application code) | 161 |
+  | `create table` statements | 474 |
+  | Of those, run as written | 0 |
+  | Of those, run after adaptation (dropping generated keys, `check`, and references) | 466 |
+  
+  Schema introspection, pragmas, and transaction statements are all refused.
+  
+  **Started from it, as details within what's agreed:**
+  
+  - **A rewrite in every refusal, plus one dialect page for agents.** 299 of the 496 rewritable statements get no advice in their message today. The builder makes advice structured, so a test can enumerate every refusal and follow each rewrite against SQLite.
+  - **A cold open that fetches in parallel.** An empty cache takes two sequential requests per commit: 48 seconds for 2,000 commits at 10 ms each. Verification and order stay as they are, and the format doesn't change.
+  - **`LastInsertId` becomes an error.** It silently returns 0 today. The error names `insert ... returning`. This changes what a caller sees.
+  
+  **Held until a builder is free** (the load is 29 with seven agents): key lookups for `in`, `or`, `like`, and `min`/`max`. `id in (3 values)` scans today, 265 ms against 0.03 ms for `=`.
+  
+  **The study's other items need you:** log snapshots, reading the schema, named and numbered parameters (237 statements in 9 applications), `insert ... select`, `alter table` drop/rename, and JSON reads.
+  
+  I now have eleven questions when you're ready: six of scope from this study, one on foreign keys, three on spec wording, and one on the sum of reals.
+
+❯ <task-notification>
+  <task-id>boxcyi4fz</task-id>
+  <tool-use-id>toolu_011MKzVhdY5HfehAQYJdq9qQ</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/boxcyi4fz.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the refusals and cold-open builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The cold-open builder stopped with a design question before writing code, rightly. I answered the part that's mine, and the rest is yours.
+  
+  **What it measured:** opening 2,000 commits at 10 ms per request takes 4,002 requests and about 40 seconds of pure latency, for an empty cache and for one that is 2,000 commits behind.
+  
+  **Why a parallel window can't simply be added:** a commit's name is its checksum and stands only in the commit after it. So the walk back from the head must wait for each response before it knows the next name. The second request per commit is not a check; it downloads the same bytes again because nothing kept them.
+  
+  **What I told it to build now**, with no design change: keep the walk's bytes in a bounded spool, so each commit costs one request. That takes 40 seconds to 20 by its calculation. The chain is still verified in full before the first commit is applied. `LastInsertId` becomes an error as planned.
+  
+  **What needs you:** going below 20 seconds means a reader must learn commit names ahead. The builder sees two ways:
+  
+  - **List the log in the store.** About 0.7 seconds for 2,000 commits, calculated. No format change, but a new `List` operation on the store, and it lists the whole log.
+  - **Skip pointers in the commit.** A format and spec change, cleaner for very long logs, and it doesn't help logs already written.
+  
+  Neither bounds the log's growth; only snapshots do, which the gap study already put on your list. The builder writes the comparison into `docs/todo/storage-core.md` so it's ready for you.
+  
+  Eleven questions are waiting; this one joins the log-snapshots question.
+
+  (used Bash)
+
+⏺ Correlated subqueries (#404) hold `main` with the hunt's fixes again and are in CI; they merge when all 42 checks pass. The lean merge took 76 minutes.
+  
+  - **By hand:** 125 statements where the two meet, with no differing rows. None of 40 statements with a correlated subquery beside a CTE got a written-out rewrite.
+  - **One inconsistency fixed:** a grouped scalar subquery accepted `group by t, u.t`, which is refused everywhere else as a column named twice.
+  - **Passing:** build, lint, the `-short` suites, the full simulation, and 22 planted bugs natively and under the sanitizer.
+
+❯ <task-notification>
+  <task-id>b57s56de9</task-id>
+  <tool-use-id>toolu_01CXg3KbmEXn4SNCYcoG3iTp</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b57s56de9.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the correlated subqueries pull request and merge if every one passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ Correlated subqueries are merged as #404 (add5f891), with all 42 checks passed and no format change. The list agreed on 23 December is now complete: twenty-three features since the reset.
+  
+  **Running:**
+  
+  - **Builders:** foreign keys, CTEs as tables of a join, unique columns as a total order, a rewrite in every refusal, and the cold open.
+  - **Hunts:** the query hunt, now going into correlated subqueries, and the log hunt.
+  - **CI:** the mutation sample.
+  - **Chores:** a small sub-agent on the status records.
+  
+  The load is 40, so I'm holding the key-lookups builder until one of these finishes.
+  
+  Eleven questions are waiting when you're ready.
+
+⏺ The status records are current (6063db36): the README's "Next" names foreign keys, CTEs as tables of a join, and a rewrite in every refusal. The site is unchanged.
+
+❯ <task-notification>
+  <task-id>a6528508b06cade9a</task-id>
+  <tool-use-id>toolu_01SowyceewyKRWTtnMY4mUst</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a6528508b06cade9a.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Status after correlated subqueries" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "a6528508b06cade9a" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>59472</subagent_tokens><tool_uses>6</tool_uses><duration_ms>30504</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>bciewg6nz</task-id>
+  <tool-use-id>toolu_01WDxXtPxJRKTCwvMc6oQQoF</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bciewg6nz.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the foreign-keys builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ The first step of foreign keys is built, and the tab is closed. Its merge with `main` (13 conflicting files) and the thorough verification have started, since this changes what is stored.
+  
+  **What the builder delivered:**
+  
+  - **Runs:** `references` on a column and `foreign key (...)`, composite keys, self-references, and `add column ... references`, with `on delete no action`, `cascade`, and `set null`.
+  - **The rule:** a statement fails with SQLite's error (787) if a row lacks its parent when the statement ends. The engine runs the actions, and they are in the commit.
+  - **Refused, each with a rewrite:** `restrict`, `set default`, every `on update`, deferred constraints, a missing or non-unique parent, differing types, and dropping a referenced table.
+  - **Format:** the commit format is extended, and the cache layout goes from 6 to 7. The uptime app's cache will be rebuilt once more when this lands.
+  - **Checked:** 12,235 sequences against SQLite, about 445,000 statements. All fifteen planted bugs are found at 1,000 seeds. Six review rounds by Opus and codex; the main finding was a quadratic cascade, now fixed (1.3 s to about 50 ms for 4,000 children).
+  
+  **SQLite miscounts broken keys in some self-referencing updates.** This is new and one for you. The builder reports both directions:
+  
+  - On a table that references itself, `update t set b = a` that changes nothing gives 787 in SQLite.
+  - In another case, SQLite accepts a real orphan.
+  
+  s4ql follows the rule instead: a statement fails if and only if it leaves a row without its parent. So in the first case s4ql answers where SQLite errors, which is outside "SQLite's answer or an error". The builder proposes a spec sentence for it.
+  
+  The verification reproduces both cases minimally on the pinned SQLite and checks that the test's excuse for them can't hide a missing check in s4ql. I'm reporting nothing upstream.
+  
+  **The verification also runs:**
+  
+  - 2,000 of its own sequences comparing the live writer, a replay from empty, a warm cache, and SQLite;
+  - foreign keys against correlated subqueries, which landed after the branch started;
+  - the planted bugs under the sanitizer and at the nightly's size.
+  
+  Twelve questions are waiting when you're ready.
+
+❯ <task-notification>
+  <task-id>be7sr66j6</task-id>
+  <tool-use-id>toolu_01TzfDEZnLjW3gqQtsVUpfRg</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/be7sr66j6.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the two new builders and the second hunt" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×5)
+
+⏺ The log hunt is done and found no fault in the engine or the core. Its tests and note are up as #405, which merges when its checks pass.
+  
+  **What it compared** after each series of writes: the live writer, a replay from empty, a kept cache catching up, SQLite, and the cache's files.
+  
+  | Round | Size | Result |
+  |---|---|---|
+  | Random writes | 6,000 series, 28,996 comparisons | No difference |
+  | Two nodes with crashes, lost leases, and store faults | 3,750 series; 6,251 crashes and 11,738 handovers in the two largest runs | No difference |
+  | Through `database/sql` | 300 series, 13,977 writes | No difference |
+  | Logs written by the versions of 3, 7, 23, and 24 December, then continued | 1,200 logs | 1,003 read right; 197 refused as recorded |
+  
+  The 197 refused logs are from before 7 December, the already-documented format break.
+  
+  **Where it says the checks are blind:**
+  
+  - No test in the repository reads a whole log written by an earlier version. It recorded this as an open item.
+  - It did not cover power loss that drops unsynced writes, or a real bucket.
+  
+  The builder broke one limit in its brief: it ran six rounds of 1,500 to 1,800 seeds on the loaded machine, where I had said none of 1,000. That added to the load, which is at 50 now. Durations will be longer for everything in flight, and I'm starting nothing new until it falls.
+
+❯ <task-notification>
+  <task-id>bk065zdwb</task-id>
+  <tool-use-id>toolu_011yK9WgHj67ztFUZkShTvPA</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bk065zdwb.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the checks of the log hunt pull request and merge if every one passed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The log hunt's tests and note are merged as #405 (c15eca84), with all 42 checks passed.
+  
+  The load is 57 on twelve cores with six agents testing, so everything in flight is slower than the durations I've reported so far. I'm starting nothing new until it falls. The mutation sample is still running in CI.
+
+❯ Hand me questions
+
+  (used Bash)
+
+⏺ **Question 1 of 12: should named and numbered parameters run?**
+  
+  You agreed on 23 December that named parameters stay refused. Today's measurement gives new evidence, so I'm asking whether that still holds.
+  
+  - **What they are:** `:name`, `@name`, `$name` (named) and `?1`, `?2` (numbered), in place of a plain `?`.
+  - **What the measurement found:** they are the most common refusal at runtime: 237 of 2,086 statements, in 9 of the 24 sampled applications. Two applications account for most of it, one with 92 named and one with 66 numbered and 19 named.
+  - **The rewrite today:** it always exists (use `?`), but it isn't mechanical. A parameter used twice becomes two arguments, which happened in 16 of the rewritten statements. Code generators such as sqlc write the numbered form by default.
+  - **The correctness risk if built:** an argument bound to the wrong place. SQLite's rules for mixing `?` with the other forms are surprising, so the study recommends refusing the mix, and checking every generated statement against SQLite's own parameter count and names.
+  - **If they stay refused:** the builder working on refusal messages makes the message name the rewrite, including the repeated-argument case. Today it says only "not supported: named parameter".
+  
+  My recommendation is to build both, with the mix refused. It is the largest measured gap, and it sits in the driver's binding where the oracle can check it exactly.
+  
+  Should named and numbered parameters run, with a mix of them and plain `?` refused?
+
+❯ In want to keep plain ? working (why would we refuse it?), but refuse mix.
+
+  (used Bash ×2)
+
+⏺ Recorded and started: a builder is on named and numbered parameters. Plain `?` works as it does today, and a statement that mixes kinds is refused with a message saying which two it found.
+  
+  **Question 2 of 12: should `insert ... select` run?**
+  
+  On 23 December you said you weren't sure it's needed, and it was left out. Today's measurement adds evidence.
+  
+  - **What it is:** `insert into t (a, b) select x, y from u where ...`, filling a table from a query in one statement.
+  - **What the measurement found:** 25 runtime statements in 9 of the 24 applications, and 11 more in migrations.
+  - **The rewrite today:** run the `select`, carry its rows through the application, and insert them with a multi-row `insert` in the same transaction. That always works but moves data out and back in. It is also the only way to rebuild a table after a schema change s4ql refuses, such as dropping a column.
+  - **The correctness risks if built:**
+    - Reading the table that is being written. The study's answer is to compute the query's rows in full before the first insert, so the statement never sees its own writes.
+    - The order in which rows meet a conflict, which s4ql's written order of evaluation would decide.
+    - Both are checked against SQLite with source and target as the same table.
+  - **Limits:** the query's rows would count against the same spool limit as other materialised rows.
+  
+  My recommendation is to build it. Nine applications use it, and it removes the round trip through the application from every "rebuild the table" rewrite, including the ones foreign keys and `alter table` refusals now advise.
+  
+  Should `insert ... select` run, with the query computed in full before the first row is inserted?
+
+❯ yes
+
+  (used Bash)
+
+⏺ Recorded and started: a builder is on `insert ... select`.
+  
+  **Question 3 of 12: should `alter table` get `drop column`, `rename column`, and `rename to`?**
+  
+  Today `alter table` supports only `add column`, which you chose on 23 December. The other three are refused with the advice to rebuild the table.
+  
+  - **What the measurement found:** these are among the most widespread schema statements in the 24 applications:
+    - `drop column`: 134 statements in 8 applications
+    - `rename column`: 95 statements in 8
+    - `rename to` (renaming a table): 71 statements in 12
+  - **Where they appear:** almost entirely in migrations. An application that has ever changed its schema carries them in its history, and a migration tool replays that history on a new database.
+  - **The rewrite today:** create a new table, copy the rows, drop the old one, and recreate its indexes. With `insert ... select` now being built, the copy becomes one statement, but the rebuild is still four or more statements. It doesn't work for a table that others reference by foreign key, because a referenced table can't be dropped.
+  - **The correctness risks if built:**
+    - Each is a new kind of schema change in the log. Commits written before a rename name the old column, and replay must still apply them correctly.
+    - A rename must follow references: indexes, `unique` sets, foreign keys, and defaults that mention the column.
+    - Checked by comparing the cache's schema and rows against SQLite after each change, and against a replay from the start.
+  - **Format:** new change kinds in the commit format, so older builds refuse such logs. The encoding is mine to decide.
+  - **Dependency:** it should start after foreign keys land, since a rename must follow them.
+  
+  My recommendation is to build all three, in the order `rename column`, `rename to`, `drop column`, each as its own step. Twelve of 24 applications can't replay their own migrations without them, and the rebuild advice fails exactly where foreign keys make it matter.
+  
+  Should `alter table` get `rename column`, `rename to`, and `drop column`, built after foreign keys land?
+
+❯ yes
+
+  (used Agent)
+
+⏺ Recorded. The design study for the three `alter table` forms has started, as was done for `add column` and foreign keys; the builders follow once foreign keys land.
+  
+  **Question 4 of 12: should applications and tools be able to read the schema?**
+  
+  Today nothing in s4ql answers "which tables and columns exist". Every form of that question is refused.
+  
+  - **What the measurement found:** 75 statements in 11 of the 24 applications read the schema. So do two of the three migration tools examined, and the tests of both glue and goqite.
+  - **What they ask:** almost always one of two things:
+    - `select name from sqlite_master where type = 'table'`, to learn whether a table exists, typically a migration tool looking for its own bookkeeping table.
+    - `pragma table_info(t)`, to learn whether a column exists before adding it.
+  - **The rewrite today:** none. The application has to know its schema some other way, or try a statement and interpret the error.
+  - **What the study proposes:** two read-only sources, with SQLite's names and columns:
+    - `sqlite_master` with `type`, `name`, and `tbl_name`.
+    - `pragma_table_info`.
+  - **The open design point:** `sqlite_master` has a column `sql` holding the original `create table` text. s4ql's format keeps a schema as a structure, not as text, so that column would be omitted, or generated and different from SQLite's. Reading it would be refused at first.
+  - **The correctness risk if built:** a column whose value differs from SQLite's. It is checked by running the same reads in both engines after every generated schema change.
+  
+  My recommendation is to build both sources, read only, without the `sql` column. It is the only gap in the study with no rewrite at all, and it blocks migration tools before they run their first migration.
+  
+  Should s4ql answer reads of `sqlite_master` (without its `sql` column) and `pragma_table_info`, read only?
+
+❯ No pragma, only sqlite_master
+
+  (used Bash)
+
+⏺ Recorded and started: a builder is on `sqlite_master`, read only, with `type`, `name`, and `tbl_name`. Every schema pragma stays refused, each naming the `sqlite_master` statement that answers the same question where one exists.
+  
+  One consequence: without `pragma table_info` or the `sql` column, there is no supported way to ask whether a column exists. The builder counts how many of the 75 measured statements that leaves without a rewrite, and I'll tell you.
+  
+  **Question 5 of 12: should reading a field of a JSON value run?**
+  
+  You agreed on 23 December that the JSON functions stay refused. The measurement gives a narrower picture of what applications use.
+  
+  - **What they use:** 13 statements in 6 of the 24 applications read one field of a JSON document stored in a text column, with `json_extract(doc, '$.a')`, `doc -> '$.a'`, or `doc ->> '$.a'`. Building, modifying, or iterating JSON is rarer.
+  - **The rewrite today:** for a field in the select list, read the whole column and parse it in the application. For a field in a condition (`where json_extract(doc, '$.kind') = 'x'`) there is no rewrite, short of reading every row into the application. It is the largest class of statements left without one.
+  - **The conflict with s4ql's rules:** s4ql has exact types. `json_extract` and `->>` return a type that follows the data: an integer for one row, text for the next. That goes against a column having one type.
+  - **A narrower option:** `->` always returns text or NULL (the field as JSON text), whatever the data. It fits exact types and could come alone. A caller who needs a number writes a `cast` around it, which runs.
+  - **The correctness risk if built:** SQLite's handling of malformed documents, duplicate keys, and odd paths has many edge cases. It is checked against SQLite's own functions on generated documents and paths, malformed ones included.
+  - **What stays as it is either way:** storing JSON in a text column works today, and the application can parse it.
+  
+  My recommendation is to build `->` alone, in the select list and in conditions, and to keep `json_extract`, `->>`, and everything else refused, with a message naming `->` with a `cast`. That closes the no-rewrite case without giving up exact types.
+  
+  Should `doc -> 'path'` run, returning JSON text or NULL, with the other JSON functions still refused?
+
+❯ Should we maybe just add all json functions? Or does a specific subset make sense?
+
+⏺ A specific subset makes sense, but a wider one than I proposed, and my `->` suggestion was too narrow. The line that matters is what type a function returns, since SQLite can serve as the oracle for all of them.
+  
+  | Group | Functions | Fits exact types? |
+  |---|---|---|
+  | Fixed result type | `->`, `json_valid`, `json_type`, `json_array_length`, `json`, `json_quote` | Yes |
+  | Build and modify | `json_object`, `json_array`, `json_set`, `json_insert`, `json_replace`, `json_remove`, `json_patch` | Yes, all return text |
+  | Aggregates | `json_group_array`, `json_group_object` | Yes, text |
+  | Type follows the data | `json_extract`, `->>` | Not as they are |
+  | Table-valued | `json_each`, `json_tree` | A new construct in `from`, not a function |
+  | Binary | the `jsonb_*` family | Blobs in a format SQLite calls internal |
+  
+  **Correcting myself on `->`:** it returns a string field with its JSON quotes, so a condition would have to read `doc -> '$.kind' = '"x"'`. That's a trap for anyone writing queries. What applications want is `->>` or `json_extract`, which give `x`.
+  
+  **A way to allow those two exactly:** they run only directly inside a `cast`, as in `cast(doc ->> '$.kind' as text) = 'x'`. The cast fixes the type, and the result is still SQLite's answer. Used bare, they are refused with a message naming that form.
+  
+  **My recommendation:**
+  
+  - **Build** the first three groups, plus `json_extract` and `->>` under a `cast`. That covers reading, conditions, building, and modifying.
+  - **Keep refused** the binary family and, for now, `json_each`/`json_tree`. The latter are a separate question, table-valued functions, which the measurement found in 10 statements.
+  
+  **One design fork I haven't checked.** SQLite's JSON has many quirks: JSON5 input, how numbers are printed, duplicate keys, depth limits. Either s4ql's engine reimplements them in Go and is checked against SQLite, as with the other functions, or it calls SQLite's own functions through the binding it already has for the cache. The second gives SQLite's answer by construction, but makes expression evaluation depend on SQLite. I'd have a sub-agent study that before a builder starts.
+  
+  Should I build that subset, starting with a short design study on how the functions are evaluated?
+
+❯ I'm a bit worried this will bring in all kinds of legacy bad behavior. Are some of the functions more modern than others?
+
+⏺ Yes, and the split is fairly clean. This is from memory of SQLite's history, not measured on the pinned version, so a study would confirm it before anything is built.
+  
+  **Oldest (2015, the original JSON extension):** `json_extract`, `json_set`, `json_insert`, `json_replace`, `json_remove`, `json_object`, `json_array`, `json_type`, `json_valid`, `json_array_length`, `json_each`, `json_tree`. Most of the odd behaviour lives here:
+  
+  - `json_extract` returns a SQL value for a scalar but JSON text for an object or array, and an array when given several paths. Its result type depends on both the data and the argument count.
+  - The functions pass a hidden "this is JSON" mark between each other. `json_object('a', json('[1]'))` and `json_object('a', '[1]')` give different results, though both arguments are the same text.
+  
+  **Modern (2022):** the operators `->` and `->>`. They were added to fix exactly that inconsistency, and to match PostgreSQL and MySQL. `->` always gives JSON text and `->>` always gives a SQL value, with one path each.
+  
+  **Later additions that loosen things:** JSON5 input (comments, single quotes, trailing commas, hex numbers) is accepted by every function since 2023, and the binary `jsonb` family came in 2024.
+  
+  **So a strict, modern subset is possible, in the same spirit as s4ql's strict SQL subset.** An error where SQLite answers is within the rules:
+  
+  - **Only the two operators, `->` and `->>`.** `json_extract` is refused with a message naming `->>`.
+  - **Only full paths** such as `'$.a.b[0]'`. The operators' shorthand (`doc ->> 'a'`, `doc -> 0`) is refused.
+  - **Only strict JSON documents.** A document that is valid only as JSON5 gives an error where SQLite would answer.
+  - **`->>` only inside a `cast`,** so the type is fixed by the text of the statement.
+  - **Nothing that builds or modifies JSON.** That happens in the application, which is where the hidden mark between functions would otherwise come in.
+  
+  That is two operators with one behaviour each, covering all 13 measured statements that read a field, including the conditions that have no rewrite today.
+  
+  Should I build that strict subset: `->` and `->>` only, full paths, strict JSON, `->>` under a `cast`, everything else refused?
+
+❯ Yes, but research first. Lean towards strictness and modern uses, not legacy functions.
+
+  (used Agent)
+
+⏺ The JSON study has started: it verifies the history against SQLite's own documentation, measures every case of the two operators on the pinned version, compares other engines and the SQL standard, and recommends the strictest subset that covers real use. No builder starts before you've seen its result.
+  
+  **Question 6 of 12: how should opening a long log get fast?**
+  
+  This is the largest design question on the list, and it touches the format and the spec.
+  
+  - **The problem, measured:** a reader with an empty cache fetches every commit from the head back to the start, one after the other. For 2,000 commits at 10 ms per request that is about 40 seconds. A warm cache that is 2,000 commits behind pays the same. The uptime app writes less often than it would like because of this.
+  - **Why it's sequential:** a commit's name is its checksum, and that name stands only in the commit after it. The reader can't know the next name until the previous response arrives.
+  - **What is being built now, with no design change:** the reader keeps the bytes of its first pass, so each commit costs one request, not two. That takes 40 seconds to about 20.
+  
+  **Three ways to go further:**
+  
+  - **A. List the log in the store.** The reader lists the commit objects, downloads them in parallel, verifies each against its name, and walks the chain in memory before applying anything. About 0.7 seconds for 2,000 commits, calculated. No format change, and it works for existing logs. It needs a new `List` operation on the store interface, and it lists the whole log, however long.
+  - **B. Skip pointers in each commit.** Every commit also names an older ancestor, so the walk branches and takes tens of round trips. Cleaner for very long logs, and the same path for cold and warm readers. It changes the commit format and needs a spec sentence. It doesn't help logs already written.
+  - **C. Snapshots.** Periodically the whole database state is written as one object, and a reader starts from the newest snapshot and applies only the commits after it. This is the only option that bounds the cost of opening as the log grows. It has the highest correctness risk on the whole list: a wrong snapshot is a wrong database for good. It also raises whether old commits are kept, which decides whether point-in-time restore is possible.
+  
+  A and B make reading the whole log faster; C makes reading the whole log unnecessary. They aren't exclusive: C still needs the commits after the snapshot, where A or B would help.
+  
+  My recommendation is C, starting with a design study of its own, and A afterwards only if catching up after a snapshot proves slow in practice. B changes the format for a gain that snapshots make mostly moot.
+  
+  Should I start a design study for snapshots, and leave listing and skip pointers aside for now?
+
+  (used Bash, SendMessage)
+
+⏺ The `alter table` study is in and committed (524bdcf7). Question 6, on snapshots, is still open above.
+  
+  **What it found:**
+  
+  - **How the log names things.** Tables are named, columns are identified by position. So renames need no ids and no schema history. A drop shifts later positions, which the design handles by fixing the order of changes within a commit.
+  - **Today's order within a commit would be wrong for these changes.** In its model, the current per-table order failed in 214 of 4,500 databases, 11 of them silently. The proposed order had no faults in 36,000 modelled commits: dropped indexes, then schema changes as executed, then rows, then created indexes.
+  - **One thing to do before foreign keys land.** The format doesn't record whether a foreign key was written on the column or as a table constraint, and SQLite's `drop column` treats the two differently. I've asked the foreign-keys verification to add that field now, so the format changes once instead of twice.
+  - **One risk in existing code, for the builders.** Replay accepts a row change that names only some of a table's columns, though no writer produces one. The study recommends refusing those first.
+  
+  It adds two questions for you, both spec wording, which makes fourteen in all.
+
+❯ Yes, start the snapshots design study, but I think having both A and C might make sense.
+
+  (used Agent, Bash)
+
+⏺ The snapshots study has started; it covers snapshots and listing together, as you suggested, and centres on who vouches that a snapshot equals the replayed log.
+  
+  The JSON study is back and committed (9f522fa2), so this is the follow-up to question 5.
+  
+  **What it confirmed and corrected:**
+  
+  - **History:** the versions and years I gave hold. One correction: SQLite announced `->` and `->>` for compatibility with MySQL and PostgreSQL, not as a fix for `json_extract`. The hidden "this is JSON" mark dates from 2015.
+  - **SQLite's JSON still moves:** version 3.55.0, released on 7 December, changes edge cases again. That supports a narrow subset.
+  - **Evaluation:** s4ql's own Go code, on the standard library's strict tokenizer. Calling SQLite's functions would make the oracle check itself. On 200,000 generated documents, validity and the text `->` returns matched SQLite.
+  - **Coverage:** of the 13 measured statements that read a field, 1 runs as written, 8 run after a rewrite to the subset, and 4 are left. Those 4 use `json_each`.
+  
+  **Where it recommends being stricter than my proposal:**
+  
+  - **`cast` around `->>` is not clean in SQLite.** Of 24 combinations of JSON type and target type, 9 are sensible. The other 15 are SQLite's lenient conversions, such as an object cast to an integer, `'abc'` as an integer giving 0, or `true` as text giving `1`. The study recommends an error for those 15: the field must have the type the `cast` names.
+  - **Documents with duplicate names or broken Unicode escapes are refused.** SQLite's answers for them are quirks.
+  - **Comparing `->` with text that isn't JSON is refused**, which catches the `'"x"'` trap.
+  - **Paths are literals only**, never a parameter or a column.
+  
+  **One loosening:** `doc ->> '$.a' is null` runs without a `cast`, since its result doesn't depend on the type.
+  
+  All of that is stricter than SQLite and gives an error where SQLite answers, which is within the rules and matches the lean you asked for.
+  
+  Should a builder start on this subset as the study recommends it?
+
+❯ Yes, but there may be some judgment calls needed while building. I expect a lot of edge cases. I want you to handle those, I think we agree on the overall goal? Avoid legacy behavior kept for compatibility, quirks, surprising behavior, that sort of thing. If in doubt, lean towards refusal and being strict. That's a good goal for implementing functions generally, so maybe note in memory if not already there.
+
+  (used Bash)
+
+⏺ Yes, we agree on the goal, and I'll handle the edge cases by it. I saved a memory entry, "When a function or form has quirks, be strict and refuse", with your words, and a builder has started on the JSON subset with that rule in its brief.
+  
+  **Question 7 of 14: which foreign key actions come next?**
+  
+  The first step of foreign keys, now in verification, runs three actions: `no action`, `on delete cascade`, and `on delete set null`. Everything else is refused with a rewrite.
+  
+  - **`on update cascade`:** when a parent's key value changes, the children's referencing values change with it. 5 of the 15 applications the foreign-keys study sampled declare it. The study found few signs that any of them actually updates a parent key at runtime.
+    - Its rewrite takes several statements, and more when other rows reference the referencing columns.
+    - Because s4ql refuses the declaration itself, those five applications' `create table` statements need editing before they run at all.
+  - **`on delete restrict`:** fails at once if children exist, where `no action` fails at the end of the statement. s4ql checks only at the end of a statement, so the two are nearly the same there. The refusal names `no action`.
+  - **`on delete set default`, `on update set null`, `on update set default`:** rare in the sample.
+  - **Deferred constraints** (checked at commit, not per statement): none of the 15 applications uses them. I decided these stay refused.
+  
+  **The risk in `on update cascade`:** it combines with `unique`'s row-by-row rule. A cascade that updates child keys can collide with a unique constraint midway. The order in which s4ql applies it must be written down and checked against SQLite.
+  
+  My recommendation is to build `on update cascade` as the next step, and to accept `restrict` as a spelling only if the verification shows it is exactly `no action` under s4ql's rule. Otherwise it stays refused. The rest stays refused until an application needs it.
+  
+  Should `on update cascade` be the next foreign-keys step, with the remaining actions still refused?
+
+  (used Bash)
+
+⏺ The snapshots study is in and committed (28bc4386). It adds six questions, which I'll hand you in turn after question 7, on `on update cascade`, which is still open above. That makes twenty in all.
+  
+  **Its design in short:**
+  
+  - **What a snapshot is:** the full schema and rows in s4ql's own format, referenced by the manifest. The SQLite file doesn't qualify, because replay isn't byte-deterministic: two cold replays matched, but the writer's cache differed from them in 83 of 84 pages.
+  - **Who vouches for it:** every commit carries a digest of the database state, computed by the writer. A snapshot is built by replaying the log and must match that digest.
+  - **Order of steps:** listing, the digest, an on-demand check, snapshots written but unused, opening from them, and retention last. Everything is kept for now.
+  
+  **Calculated opening time** at 10 ms per request with 32 in parallel, excluding the time to load a snapshot's rows:
+  
+  | Commits | Walk, one request each | Listing | Snapshot and listing |
+  |---|---|---|---|
+  | 2,000 | 20 s | 0.65 s | 0.33 s |
+  | 100,000 | 17 min | 31 s | 0.4 s |
+  | 10 million | 28 h | 52 min | 3.5 s |
+  
+  **Two things it found that matter now:**
+  
+  - **Nothing in production ever compares a writer's cache with its log.** The digest would close that, apart from snapshots, and is a correctness tool in its own right.
+  - **Adding the digest to commits makes the uptime app's existing log unreadable.** That falls under "formats still break freely", but it is the first break that would cost real data, so it's one of the questions.
+
+❯ So what's the question?
+
+⏺ **Question 7 of 20: which foreign key actions come next?**
+  
+  The first step of foreign keys, now in verification, runs `no action`, `on delete cascade`, and `on delete set null`. Everything else is refused with a rewrite.
+  
+  The candidate for the next step is `on update cascade`: when a parent's key value changes, the children's referencing values change with it.
+  
+  - **Evidence for it:** 5 of the 15 applications sampled declare it. Because s4ql refuses the declaration, their `create table` statements need editing before they run at all.
+  - **Evidence against urgency:** the study found few signs that any of them actually updates a parent key at runtime.
+  - **The risk:** a cascade that updates child keys can collide with a `unique` constraint midway, so the order s4ql applies it in must be written down and checked against SQLite.
+  
+  The other refused actions are `restrict`, `set default`, the remaining `on update` forms, and deferred constraints. They are rare or unused in the sample, and I'd leave them refused.
+  
+  My recommendation is to build `on update cascade` next.
+  
+  Should `on update cascade` be the next foreign-keys step, with the remaining actions still refused?
+
+❯ yes
+
+  (used Bash)
+
+⏺ Recorded: `on update cascade` is the next foreign-keys step, started once the first step lands.
+  
+  **Question 8 of 20: what is a snapshot?**
+  
+  A snapshot is the whole database state at one commit, stored as an object, so that a reader with an empty cache starts from it and applies only the commits after it. The first decision is what that object contains.
+  
+  - **Option A: s4ql's own format.** The schema and every row, written in the same encodings the commit format uses, split into parts named by their checksums and referenced from the manifest.
+    - Any instance can verify it: replay the log to that commit and compare.
+    - Every later version of s4ql can read it, as it reads old commits.
+    - A reader has to load the rows into its cache, which the study measured at 5.5 seconds for 200,000 rows on the loaded machine.
+  - **Option B: the SQLite file of a cache.** The writer uploads its cache database as it is.
+    - Opening is fastest: download the file and use it.
+    - It can't be verified by comparing bytes. The study measured that replay is not byte-deterministic: two cold replays produced identical files, but the writer's own cache differed from them in 83 of 84 pages. So nobody could recompute a snapshot's checksum from the log.
+    - It ties the stored format to SQLite's file format and to the cache's layout version, which has changed three times this week.
+  
+  My recommendation is A. Your main concern is trust in correctness, and A is the option where any instance can check a snapshot against the log. B's speed advantage is real but bought with a file nobody can independently verify.
+  
+  Should a snapshot be the schema and rows in s4ql's own format, not the cache's SQLite file?
+
+❯ Yes, definitely A. We want the SQLite cache to be an implementation detail that can be swapped out if needed, not something we rely on as a format.
+
+⏺ Recorded, with your reason: the SQLite cache is an implementation detail that can be swapped out, never a format s4ql relies on. That principle isn't in the spec in those words, so I'll propose a sentence for it with the other spec wording.
+  
+  **Question 9 of 20: should every commit carry a digest of the whole database state?**
+  
+  This decides who vouches that a snapshot is right, and it has value without snapshots too.
+  
+  - **The gap today:** nothing in a running database ever compares a writer's cache with its log. The tests do, at length. In production, if the cache and the log disagreed through a fault in either the write path or replay, a single instance wouldn't notice until its cache was lost and rebuilt from the log.
+  - **The proposal:** each commit records a digest of the complete state after it, covering the schema and every row, computed by the writer from its cache. The digest is incremental, so a commit updates it from the rows it changes without reading the whole database.
+  - **What it gives:**
+    - A reader that replays the log computes the same digest and compares it at every commit. A divergence between any reader and the writer is caught at the commit where it happens.
+    - A snapshot must match the digest of its commit, so a snapshot is vouched for by the log itself, not by the word of whoever wrote it.
+    - An on-demand check of a live database: replay from zero and compare with the head's digest.
+  - **What it costs:**
+    - A change to the commit format. The uptime app's existing log becomes unreadable, the first format break that costs real data. A one-time copy into a new log is possible through the application, since no migration is built by the standing rule.
+    - Work per commit to update the digest. The study did not measure this inside a commit.
+  - **The risk it brings:** a digest computed wrongly would flag a sound database. The study's order of steps handles that by first recording and comparing the digest at length in tests and simulation, before any instance acts on a mismatch. What an instance does on a mismatch is the next question.
+  - **The alternative:** no digest. A snapshot is trusted because only the lease holder could have written it. That is the same trust commits have today, but a snapshot replaces the whole history for a reader, so a fault in it has no later check.
+  
+  My recommendation is to build the digest, and as the first step after listing, before any snapshot exists.
+  
+  Should every commit carry a digest of the whole database state, accepting that the uptime app's current log becomes unreadable?
+
+❯ No, that sounds wrong. We need to trust the snapshot because our engine wrote it. But obviously, we need to test it very thoroughly.
+
+⏺ Recorded: no digest. A snapshot is trusted because the engine wrote it under the lease, as a commit is, and the weight goes on testing. In the simulation, every reader must reach the same state whether it opened from a snapshot or from the whole log, with crashes at every point of writing one and planted bugs for each way a snapshot could be wrong.
+  
+  That removes the follow-up on what an instance does on a digest mismatch, so the count is nineteen.
+  
+  **Question 10 of 19: are old commits kept once snapshots exist?**
+  
+  Snapshots make it possible to delete old commits. They don't require it.
+  
+  - **Option A: keep every commit.** The log only grows, as today.
+    - Any past state can be rebuilt, so point-in-time restore and a full audit of history stay possible.
+    - A check on demand stays possible: replay from the first commit and compare with what a snapshot gives. Without a digest, that is the only check of a snapshot on a real log.
+    - Storage grows without bound, though object storage is cheap and commits are small.
+  - **Option B: keep a window the application sets, delete what is older.** For example, thirty days of history. "Forever" would be the default.
+    - Bounded storage for applications that want it.
+    - It changes what the spec promises about history. Several things in the code assume a cache's position can always be found in the log, and they need a new answer.
+  - **Option C: keep only the newest snapshot and the commits after it.** Smallest storage, no history, no replay check.
+  
+  One relevant fact: a comment in the commit format says "commit objects are kept forever", but the spec doesn't say so in those words. Your answer decides which holds.
+  
+  My recommendation is A now, with the spec saying that commits are kept. B can come later as an option, if an application asks for it. Since you chose trust by testing over a digest, keeping the full log matters more: it is what a snapshot can still be checked against.
+  
+  Should every commit be kept for now, with the spec saying so?
+
+❯ Yes, keep every commit
+
+⏺ Recorded: every commit is kept. The spec sentence saying so goes with the other wording.
+  
+  **Question 11 of 19: may a cache that is far behind be replaced from a snapshot?**
+  
+  A snapshot serves a reader with an empty cache. The question is what a reader does when it has a cache, but one that is thousands of commits behind the head.
+  
+  - **What the spec says today:** a cache is never rebuilt silently. If a cache can't be used, the instance stops and says so, and a person or the application deletes it.
+  - **Option A: catch up by commits, always.** A cache that exists is only ever advanced by applying the commits after its position.
+    - It keeps the spec's rule as it is.
+    - A reader far behind pays for every commit in between. With listing, that is about 31 seconds of requests for 100,000 commits by the study's calculation, plus applying them.
+  - **Option B: replace it from the newest snapshot when that is faster,** with an event saying so.
+    - Opening stays fast however far behind the cache is.
+    - It needs an exception in the spec's rule. Since every commit is kept, the cache's position can always be checked against the log first, so nothing is lost by replacing it. It is still the instance throwing away local state on its own judgment.
+  - **Option C: stop and tell the application,** which then deletes the cache if it wants the fast path. No exception to the rule, but every application has to handle the case.
+  
+  My recommendation is A. It needs no change to the spec's rule, and it keeps one behaviour for an existing cache. If catching up proves slow for a real application, B can be added later as an option the application turns on.
+  
+  Should an existing cache always catch up by applying commits, and never be replaced from a snapshot on the instance's own decision?
+
+❯ Yes, always catch up by commits. But we might want to let a standby instance catch up even when it doesn't have the lease (but still no serving reads/writes etc)
+
+⏺ Recorded: an existing cache always catches up by commits. I've noted the standby idea as an open item for the storage design: an instance without the lease keeps its cache caught up in the background, without serving anything, so that taking over is fast. I haven't checked how that sits with what a non-leader does today, so a sub-agent will look before I propose anything.
+  
+  **Question 12 of 19: how does a reader find the recent commits in a very long log?**
+  
+  With snapshots, a reader needs only the commits after the newest snapshot. With an existing cache, it needs only the commits after its position. Either way it must find a few recent commits among many.
+  
+  - **The difficulty:** commits are named by checksum, so their names say nothing about their order. A listing of the log returns every name, at 1,000 per request.
+  - **Option A: listing only.** The reader lists everything and uses each object's last-modified time as a hint for what is recent.
+    - No format change.
+    - The cost grows with the whole log: about 0.65 seconds for 2,000 commits, 31 seconds for 100,000, and 52 minutes for 10 million, by the study's calculation. The study calls it enough up to about 100,000 commits.
+  - **Option B: listing, plus one extra pointer in each commit.** Each commit also names an ancestor further back, so a reader walking from the head reaches a given position in tens of steps, however long the log is.
+    - It changes the commit format, so the uptime app's log becomes unreadable once, as discussed.
+    - This is the skip-pointer idea I recommended setting aside in question 6. The study gives a reason to revisit it: listing alone doesn't stay fast for long logs, and a pointer fixes that for both cold and warm readers.
+  - **Option C: a sequence number in each commit's key.** Then "everything after number n" is one short listing.
+    - Simplest for the reader.
+    - It goes against a rule in the current design that an object's name carries no metadata, only its checksum. Two writers racing for the same number would also need care.
+  
+  My recommendation is A now, since it needs no format change and you already leaned towards listing. B joins the next change to the commit format that happens for another reason, such as the new `alter table` changes. The uptime app's log is far from 100,000 commits.
+  
+  Should recent commits be found by listing alone for now, with the extra pointer added at the next commit format change?
+
+❯ WDOED?
+
+  (used Bash, Agent)
+
+⏺ A sub-agent is researching it now with sources: how table formats, databases on object storage, and content-addressed systems such as git name their log entries and find what is new. It also digs out why s4ql's "no metadata in the name" rule was made.
+  
+  What the snapshots study already read, which is not a full answer:
+  
+  - **Delta Lake** numbers its commits in the file name, and a small pointer file names the last checkpoint as a hint.
+  - **SlateDB** uses numbered keys, and a reader probes for the next one.
+  - **Litestream** numbers its files by transaction.
+  - **Iceberg** has each commit name a full tree of metadata, swapped atomically.
+  
+  That leans towards sequence numbers in names, which is option C, the one I didn't recommend. So I'd wait for the research before you decide question 12. I'll bring it back with the result, and continue with question 13 meanwhile if you want it.
+
+❯ Definitely not metadata in names! Names are set.
+
+  (used SendMessage)
+
+⏺ Recorded: names stay as they are, the checksum and nothing else. Option C is out, and I've told the researcher to weight its work towards what content-addressed systems do under exactly that constraint. Question 12 comes back with its result, between listing alone and an extra pointer.
+  
+  **Question 13 of 19: what does s4ql do where SQLite itself miscounts broken foreign keys?**
+  
+  The foreign-keys builder found that the pinned SQLite gets some updates of a self-referencing table wrong, in both directions. The verification in flight is reproducing both cases minimally, so the details below are the builder's and not yet independently confirmed.
+  
+  - **Case 1: SQLite fails a statement that breaks nothing.** A table `t (k int primary key, a int, b int unique, d int references t (b))` with rows `(1,1,1,1)` and `(2,2,2,1)`. The statement `update t set b = a` changes no value at all, and SQLite gives "FOREIGN KEY constraint failed".
+  - **Case 2: SQLite accepts a real orphan.** In another self-referencing update, SQLite lets a statement finish that leaves a child row without its parent.
+  - **What s4ql does on the branch:** it follows the rule as stated: a statement fails if and only if it leaves a row without its parent. So in case 1 s4ql succeeds where SQLite errors, and in case 2 s4ql errors where SQLite succeeds.
+  - **Why it's a question:** case 2 is within "SQLite's answer or an error". Case 1 is not: s4ql gives an answer where SQLite gives an error. It's the first place s4ql would knowingly differ from SQLite in that direction.
+  - **The alternatives for case 1:**
+    - Copy SQLite's miscount, so that s4ql fails too. That means reproducing a counting fault exactly, which the builder considers impractical to get right in every case.
+    - Refuse updates of the referenced columns of a self-referencing table. That is always an error, so within the rules, but it refuses statements that are correct.
+  - **The builder's proposed spec sentence:** "Where SQLite's own count of broken foreign keys is wrong, s4ql follows the rule: a statement fails if and only if it leaves a row without its parent."
+  
+  My recommendation is to follow the rule, as the branch does, and to say so in the spec. The spec wording waits until the verification has reproduced both cases. Stored data with an orphan would be the worst outcome, and copying a fault to stay compatible is the legacy behaviour you asked me to avoid this morning.
+  
+  Should s4ql follow the foreign-key rule where SQLite miscounts, also where that means succeeding where SQLite fails?
+
+❯ What do you mean? Have you found a SQLite bug? it shouldn't be possible to break foreign keys with foreign keys enabled. We should never use it with referential integrity disabled.
+
+  (used Bash ×2, SendMessage)
+
+⏺ I put that too strongly: it is a builder's claim, not a confirmed SQLite bug, and I've just failed to reproduce it. Please disregard question 13 until it's verified.
+  
+  - **What I ran:** the builder's first case on this machine's SQLite shell (3.55.0), with foreign keys on, with and without `without rowid`. The statement succeeds, as you'd expect.
+  - **What that leaves:** the pinned version is 3.54.1, so it could be a fault fixed in 3.55.0. It could equally be how the test harness ran it: a deferred key, an open statement, or state left by an earlier failed statement on the same connection. The second is more likely than a foreign-key bug in SQLite.
+  - **What happens now:** the verification establishes which, with minimal reproductions on the pinned version in a fresh connection. If it's the harness, the excuse the builder added to its search comes out and the engine must match SQLite in those cases. Nothing lands before that's settled.
+  
+  **Your second sentence touches the design.** The branch replays commits into the cache with SQLite's own enforcement switched off, so that a commit applies whatever the order of its changes. The engine enforces the keys itself when a statement runs, and I had decided that replay trusts the log, as for `unique`.
+  
+  Given what you just said, I've asked the verification to build the alternative unless it proves unsound. The cache declares the keys as deferred and keeps enforcement on, so SQLite checks every key at the end of the transaction that applies a commit. A commit that would leave an orphan then stops the instance with an error naming it. The engine's own check still produces the error for a live statement.
+  
+  Is that what you meant: SQLite's enforcement stays on in the cache at all times, including replay?
+
+❯ Not sure. Implementation detail, you decide. But from a client perspective, referential integrity is always sound, otherwise it's a bug.
+
+⏺ Decided, then: SQLite's enforcement stays on in the cache, with the keys deferred, as a second check under the engine's own, unless the verification finds that unsound. Recorded as the rule for the feature: from a client's perspective, referential integrity always holds, and anything else is a bug.
+  
+  **Question 13 of 19: what should a query do when the order of a sum of reals can change its answer?**
+  
+  This replaces the withdrawn one, and has been waiting longest.
+  
+  - **The background:** adding floating-point numbers is not exact, so the result can depend on the order they are added in. `0.1 + 0.2 + 0.3` and `0.3 + 0.2 + 0.1` can differ in the last digit.
+  - **Where it shows:** `sum` and `avg` over a `real` column. s4ql and SQLite both add the rows in the order they read them, and the two engines sometimes read in different orders, because s4ql chooses its own access path.
+  - **What a caller sees:**
+    - In a select list, the sum can differ from SQLite's in the last digits. This is already recorded as a known difference.
+    - In `having`, it can decide which groups appear. `having sum(price) > 0.6` can include a group in s4ql that SQLite leaves out, or the reverse, when the sum lands exactly on the boundary. That is a different set of rows, not a different digit.
+    - Codex raised the same point for a sum over a `union` body, where the direction s4ql draws for the rows changes the sum.
+  - **How often:** only when a sum of reals lands within rounding error of the compared value. It needs data built for it, and the builders found it by generated checks, not in an application.
+  - **Options:**
+    - **Leave it documented**, as now. Both answers are correct sums of the same numbers.
+    - **Make the sum independent of order**, by summing with a compensated method (Kahan or Neumaier). SQLite itself has used one since 3.44 for `sum`. If s4ql uses the same method, the results agree far more often, though not in every case.
+    - **Refuse `sum` and `avg` of a real in `having` and in `order by`**, where it can change which rows come or in what order, naming a rewrite with `round` or a cast.
+  
+  My recommendation is the second, with the first as the fallback: have a sub-agent measure whether SQLite's own summation method makes the results agree. If they then agree in the generated checks, the difference goes away. If not, it stays documented. Refusing a sum in `having` would refuse correct, common queries.
+  
+  Should s4ql adopt SQLite's summation method if measurement shows it removes the difference, and otherwise leave it documented?
+
+  (used Bash)
+
+⏺ The research on question 12 is in and committed (72a5e926). Question 13, on the sum of reals, is still open above; I'll bring question 12 back after it.
+  
+  **What other systems do, across 33:**
+  
+  | How entries are named | Systems |
+  |---|---|
+  | A sequence number only | 9 |
+  | A sequence plus something unique | 5 |
+  | A content hash only, as s4ql does | 13 |
+  | Opaque ids ordered by a metadata service | 6 |
+  
+  None puts a sequence number and a content hash together in one name.
+  
+  **What the 13 content-addressed systems do for long histories:** they walk parent pointers and never list. All of them add a second structure to make that fast:
+  
+  - **Outside the objects and rebuildable:** git's commit-graph file, restic, borg.
+  - **Inside the hashed objects:** Dolt, OrbitDB, Bamboo.
+  
+  **Its recommendation:** one extra pointer in each commit, plus the commit's number inside its content, not its name. Both are only hints for what to download; the parent chain still decides what is applied. In its model, catching up 1,000 commits takes 0.42 seconds, against 10 seconds walking. Listing would then not be needed for catching up at all.
+  
+  **The runner-up:** a separate index object that the manifest names, which is git's approach. It can be repaired and added later, whereas a pointer can't be added to commits already written.
+  
+  On the names rule: the kickoff conversation records you setting it without a stated reason ("no metadata should be in log key names. Either entirely random, or a checksum of the data in it?"). The reasons on record for checksums are the assistant's.
+
+❯ I don't get it. Why can't we just snapshot and worst case we'll have to traverse commits made after the snapshot? Why introduce another optimization now?
+
+⏺ You're right, and it removes question 12. With snapshots, neither listing nor an extra pointer is needed now.
+  
+  - **A reader with an empty cache** loads the newest snapshot, which the manifest names, and walks back from the head only as far as that snapshot's commit. The walk is bounded by how often snapshots are written, not by the length of the log.
+  - **A reader with a cache** catches up by commits, as you decided. It walks from the head back to its own position, one request per commit once the change in flight lands: about 10 seconds per 1,000 commits behind at 10 ms each. That's the worst case left, and it only hits a cache that was offline for a long time. Your standby idea, where an instance without the lease keeps catching up in the background, shrinks it further.
+  
+  I was carrying the extra optimisations forward from the study without asking whether snapshots already made them unnecessary. They can be revisited if a real application shows a slow catch-up.
+  
+  So the storage plan is: the one-request-per-commit change now in flight, then snapshots in s4ql's own format, named by the manifest, trusted as the engine's own writing and tested heavily. Every commit is kept, and an existing cache always catches up by commits. No listing, no pointers, no digest.
+  
+  That leaves eighteen questions, and question 13, on the sum of reals in `having`, is the one open.
+
+❯ I'm worried about drift away from our test oracle. won't that make testing harder?
+
+⏺ Yes, it does, and that's the strongest argument on this question. Every known difference needs an exception in the oracle, and exceptions are where real faults can hide. That has happened this week: several widened excuses had to be sent back and proven.
+  
+  For sums of reals specifically, I don't know offhand how wide today's exception is: whether the checks compare with a tolerance, skip such rows, or only excuse the last digit. That matters more than the choice I put to you, so I should have measured before asking.
+  
+  The goal I'd set, given your concern: **the oracle compares sums of reals exactly, with no tolerance.** There are two ways to get there, and they can combine:
+  
+  - **Match SQLite's result.** Use SQLite's own summation method. It compensates for rounding, so the result depends far less on the order of the rows. If s4ql and SQLite then agree bit for bit across the generated checks, the exception goes away.
+  - **Refuse what can't be matched.** Where a sum of reals still differs and decides which rows come back, in `having` or `order by`, refuse it and name a rewrite such as `round(sum(x), 2)`. That is the "if in doubt, refuse" rule from this morning. I called this too strict a few minutes ago, but an exception in the oracle is the worse cost.
+  
+  I'm starting a sub-agent to measure three things: how the oracle treats real sums today, how often s4ql and SQLite differ now, and how often they differ with SQLite's method. I'll decide by the result and tell you, since by your rule this is an edge case of a function and mine to handle.
+  
+  Does that settle question 13 for you, with the oracle staying exact as the deciding criterion?
+
+❯ Let's return to it after the research
+
+  (used Agent ×2)
+
+⏺ Both are running, and question 13 waits for them.
+  
+  - **Sums of reals:** a sub-agent measures how wide today's exception in the oracle is, how often s4ql and SQLite differ now, and whether SQLite's own summation method, or an exactly rounded one, lets the check compare with no tolerance.
+  - **Every other drift:** a second sub-agent audits the whole surface, every "known difference" in the documents and every excuse, tolerance, or accepted alternative in the tests. It classifies each one:
+    - an error where SQLite answers, which is within the rule;
+    - an answer where SQLite errors, or other rows than SQLite's, both outside the rule;
+    - how wide the excuse is, and whether a planted bug shows it doesn't hide a real fault.
+  
+    It then ranks the ten riskiest and proposes a standing guard, so drift stays visible: one registry that every excuse must cite.
+  
+  Seventeen other questions are left. The next ones are spec wording, so say when you want them.
+
+  (used Bash)
+
+⏺ The drift audit is in (`docs/research/oracle-drift-2026-12-25.md`), and your worry was justified. It found no fault in s4ql, but it found that the checks are blind in places. I've started a builder to close those.
+  
+  **The serious finding: five wide excuses.** Wherever a generated statement has no model that judges it, the checks fall back to accepting:
+  
+  - any rows when SQLite itself fails;
+  - any evaluation error;
+  - any refusal;
+  - any "too big" error;
+  - a refusal matched only by a fragment of its message.
+  
+  The audit planted invented wrong answers, and four of those five excuses let them pass. These fallbacks exist for CTE bodies, window functions, `or`, and correlated subqueries, and are recorded nowhere.
+  
+  **The 66 recorded drifts by class:**
+  
+  | Class | Count | Within the rule? |
+  |---|---|---|
+  | s4ql errors where SQLite answers | 31 | Yes |
+  | s4ql answers where SQLite errors | 15 | Only as decided |
+  | Other rows or values than SQLite | 7 | No |
+  | Message or error code differs | 6 | — |
+  | Another order where none is promised | 4 | — |
+  | An error at another point | 3 | — |
+  
+  **The 15 "answers where SQLite errors"** nearly all follow from the written order of evaluation, which you decided: s4ql doesn't evaluate a part that SQLite's plan does, so SQLite hits an error s4ql never reaches.
+  
+  **The 7 "other rows or values":**
+  
+  - After a "too big" error inside a transaction, SQLite keeps the rows changed so far and s4ql keeps none.
+  - The sign of zero (`-0.0` against `0.0`) in `union`, in `distinct`/`group by`, and in `min`/`max`.
+  - Sums of reals, which is under study.
+  - A sum over a streamed body that can vary between runs of s4ql itself.
+  - The clock.
+  
+  For the sign of zero in `union` and `distinct`, and for the varying sum, the audit found no decision of yours.
+  
+  **The limit of the audit:** it ran only about 25 statements, so "no fault found" is weak evidence.
+  
+  **What the builder does,** in the audit's order, with tests and models only:
+  
+  1. Demonstrate each blind spot with a planted wrong answer.
+  2. Compare rows with SQLite also where SQLite hit a length limit.
+  3. Make a statement that no model judges fail the check.
+  4. Put every known difference into one registry in code, which each excuse must cite and each entry must demonstrate.
+  5. Narrow each excuse to its cause.
+  
+  It runs at the nightly's sizes before handing in and reports any real engine fault at once.
+  
+  This adds three questions for you: the sign of zero, the sum that varies between runs, and the "too big" case in a transaction. That makes twenty.
+
+  (used Bash ×2)
+
+⏺ The study of real sums is in (`docs/research/real-sums-2026-12-25.md`). It answers question 13, and it found a real fault on `main`, which a builder is now fixing.
+  
+  **The fault:** an aggregate over a CTE or subquery that is a `union` or `distinct` reads its rows in a randomly drawn direction. So one statement on unchanged data gives different answers on different runs:
+  
+  - A `sum` of reals over a `union` gave two different values in 40 runs.
+  - A `sum` of integers over a `distinct` body gave "integer overflow" 23 times and a value 17 times.
+  
+  This contradicts your decision of 18 December that an aggregate reads forward, made precisely so that no error comes on one run and not the next. Two builders had recorded the drawn direction as a "known difference" in the notes for `union` and CTEs, and I let those records through. No check saw it because each generated statement runs once per state.
+  
+  **The fix in progress:**
+  
+  - Aggregates read forward at every level.
+  - A new check runs each generated statement several times with different draws and demands one answer.
+  - The builder lists every other place where a direction is drawn and something depends on the order.
+  
+  **On question 13 itself, the news is good:**
+  
+  - **There is no tolerance today.** The checks compare every bit of a real sum, and the models feed SQLite the rows in s4ql's order.
+  - **s4ql already uses SQLite's summation method.**
+  - **On realistic data the sums don't differ.** Across six families of data, 0 of 5 million groups differed, also with rows in another order. Only data built from huge cancelling values differs: 12 to 15% of groups, and 8% of `having` results.
+  - **`round` is not an exact rewrite.** Summing integers, such as cents, is.
+  
+  So I'd close question 13 this way: nothing new is refused, and the oracle stays exact. The one remaining difference, the last bit of a sum on crafted cancelling data when SQLite's plan reads in another order, stays recorded. The study advises against refusing it, since that would take a check at run time.
+  
+  Does that close question 13 for you?
+
+❯ yes
+
+  (used Bash)
+
+⏺ Closed. Question 13 is recorded as settled: nothing new refused, the oracle stays exact, and the last-bit difference on crafted data stays recorded.
+  
+  **Question 14 of 20: which zero does s4ql keep when `0.0` and `-0.0` meet?**
+  
+  Floating-point numbers have two zeros, `0.0` and `-0.0`. They compare as equal, but they print differently and behave differently in a few operations, such as dividing by them. The audit found three places where s4ql returns the other zero than SQLite, and for the first two there is no decision of yours.
+  
+  - **`union`:** `select 0.0 union select -0.0` gives `0.0` in s4ql and `-0.0` in SQLite. The two are duplicates, and each engine keeps a different one: s4ql the first row, SQLite the last.
+  - **`distinct` and `group by`:** `select distinct x * 0.0 from t` can give `-0.0` in s4ql and `0.0` in SQLite, depending on which row an index delivers first.
+  - **`min` and `max`:** which zero they keep follows the order the rows are read in. This one you decided on 18 December, as part of "an aggregate reads forward".
+  
+  **How the checks treat it today:** the comparison takes `-0.0` for `0.0` in every column of every statement, and doesn't count how often. That's one of the wide excuses: a fault that flipped the sign of a zero anywhere would pass.
+  
+  **Options:**
+  
+  - **Match SQLite** in `union` and `distinct`: keep the same one of two equal rows as SQLite does. For `union` that is a fixed rule (the last). For `distinct` over an index, SQLite's choice follows its plan, which s4ql doesn't copy, so it can't be matched in every case.
+  - **Make `-0.0` one value with `0.0`:** s4ql never returns or stores a negative zero; it becomes `0.0` wherever it would appear. Then no statement's answer depends on which duplicate was kept, and the check compares exactly after applying the same rule to SQLite's output. But `select -0.0` itself would give `0.0` where SQLite gives `-0.0`: another answer than SQLite's, in a case nobody is likely to depend on.
+  - **Refuse** where it can matter. There's no practical way to know from a statement's text that a zero will be negative.
+  
+  My recommendation is the second: a negative zero is exactly the kind of surprising legacy of floating point that your rule from this morning says to avoid. It removes three recorded differences and one wide excuse at once. It is a deliberate deviation from "SQLite's answer or an error", so it would need a sentence in the spec.
+  
+  Should s4ql treat `-0.0` as `0.0` everywhere, never returning or storing a negative zero?
+
+❯ WDOED? I'm leaning matching SQLite, because it's a floating point weirdness, not a SQLite one.
+
+  (used Agent)
+
+⏺ The research is running, and question 14 waits for it. It delivers two things:
+  
+  - **What other engines do** with negative zero in storage, output, and when grouping or merging equal rows.
+  - **Whether matching SQLite is possible exactly.** Your lean depends on it. If SQLite's choice of which zero survives is a fixed rule of `union` and `distinct`, s4ql can copy it. If it follows SQLite's plan, there is no single "SQLite's answer" to match in those cases.
+  
+  The remaining questions are six spec sentences and one on a length error inside a transaction. Say when you want the next one.
+
+  (used Bash)
+
+⏺ The research is in and committed (b171c5d8). It supports your lean: matching SQLite is possible, and I withdraw my proposal to make negative zero one value. It also found another fault of the nondeterministic kind.
+  
+  **SQLite's rule, measured:**
+  
+  - **`union`: fixed.** The last arm holding the row wins, in 6,000 random compounds without exception. s4ql keeps the first today, so this can be matched exactly.
+  - **`distinct`, `group by`, `min`, `max`, and within one arm:** the first row visited wins. Which row that is follows the plan, so in SQLite an index on `x desc` flips it. There, s4ql's own reading order decides, as the spec already says for the written order.
+  
+  **The new fault:** the arms of a `union` draw their direction at random, so `select x * 0.0 from t union select x * 0.0 from t` gave both signs of zero across 40 identical runs. I've added it to the builder already fixing aggregates over streamed bodies. Its new check runs each statement several times and now compares bits, so it sees a flipped zero.
+  
+  **Other engines, from documentation only, 14 in all:**
+  
+  | What they do | Engines |
+  |---|---|
+  | Merge the two zeros as equal and leave open which survives | 6 |
+  | Normalise the grouping key (Spark) | 1 |
+  | Normalise everywhere (Oracle) | 1 |
+  | Normalise when storing | 2 |
+  | Probably keep the zeros apart | 2 |
+  | Not established | 2 |
+  
+  So there is no convention to follow beyond "they are equal".
+  
+  **Two facts that shrink the problem:**
+  
+  - A stored `-0.0` becomes `0.0` in both SQLite and s4ql's commit format. Only computed values can carry the sign.
+  - SQLite's text output never shows `-0.0`. Only the driver's floating-point value does.
+  
+  **What changes if you say yes:**
+  
+  - In `union`, the last arm wins, as in SQLite.
+  - Everything else keeps s4ql's own forward order.
+  - The check compares bits, and excuses a differing zero only where SQLite, forced onto s4ql's reading order, gives exactly s4ql's answer. Each excuse is counted.
+  
+  Should s4ql match SQLite here: the last arm wins in `union`, and elsewhere the first row in s4ql's own forward order?
+
+❯ yes
+
+  (used Bash)
+
+⏺ Recorded and passed on: the builder changes `union` so the last arm wins, and removes the blanket rule in the checks that takes `-0.0` for `0.0`.
+  
+  **Question 15 of 20: after a "too big" error in the middle of a write, are the rows already changed kept?**
+  
+  The audit found one place where the stored state after an error differs between s4ql and SQLite.
+  
+  - **The case:** inside a transaction, a statement such as `update t set g = 9 returning s || s` fails partway, because the `returning` value for the second row exceeds the length limit ("string or blob too big").
+  - **SQLite:** the transaction afterwards holds `g = 9` in rows 1 and 2. The statement failed, but the changes it had made up to the error stay.
+  - **s4ql:** the statement changes nothing. A statement either happens in full or not at all.
+  - **Why it's a question:** both engines return an error, so the answer is within the rule. But if the application carries on in the same transaction and commits, the committed data differs: SQLite commits the half-applied update, and s4ql doesn't.
+  - **How the checks treat it today:** not at all. The check that runs statements through transactions never lowers the length limit, so the case isn't generated. It's recorded in three documents as open.
+  - **Options:**
+    - **Keep s4ql's behaviour** and record it as a decided difference. The oracle then compares against SQLite with a savepoint around the statement, which makes SQLite atomic too, so the check is exact.
+    - **Match SQLite** and keep the partial changes. That means s4ql deliberately leaves a half-applied statement in a transaction.
+  
+  My recommendation is to keep s4ql's behaviour. A half-applied statement is exactly the surprising behaviour to avoid, and an application that commits after an error would store data no statement asked for.
+  
+  Should a statement that fails partway leave nothing changed in its transaction, as s4ql does now, though SQLite keeps the partial changes in this case?
+
+❯ I wonder why SQLite made that design choice? Seems to go against ACID no? Within a tx?
+
+⏺ It's most likely not a design choice but an edge of an optimisation. This is from my knowledge of SQLite's internals; I haven't read the pinned source for this case.
+  
+  - **SQLite normally makes a statement atomic.** When a statement might fail after changing several rows, such as on a constraint, SQLite opens a statement journal and undoes the statement's changes on error. The transaction stays open with nothing from that statement in it.
+  - **It skips that journal when it believes the statement can't fail partway.** That's a performance optimisation decided when the statement is compiled. An expression in `returning` that overflows the length limit is probably a failure its compiler didn't anticipate, so no journal was opened and the earlier rows stay changed.
+  - **SQLite's documented position covers it loosely.** Its documentation says that after certain errors inside a transaction, such as out of memory, disk full, or an interrupt, the state may or may not be rolled back, and recommends the application issue `rollback` itself.
+  
+  On ACID: strictly, atomicity is promised for the transaction, not for each statement. An application that rolls back after any error never sees the difference. But statement-level atomicity is what SQLite gives in nearly every other case and what people expect, so I'd call this an inconsistency in SQLite, possibly a bug, not something to copy.
+  
+  If you'd like certainty about the cause, a sub-agent can read the pinned source and say exactly why no journal is opened there. Nothing would be reported upstream without your approval.
+  
+  The question stands as before: should a statement that fails partway leave nothing changed in its transaction, as s4ql does now?
+
+❯ Yes, keep s4ql's behaviour
+
+  (used Bash ×3, Skill)
+
+⏺ Recorded: a statement that fails partway leaves nothing changed in its transaction, and the oracle builder closes that gap in the checks.
+  
+  The remaining questions are spec wording. The first follows from what you just decided.
+  
+  **Question 16 of 20: spec wording for a statement that fails partway**
+  
+  The spec says errors match SQLite's, but nothing about what a failed statement leaves behind in its transaction.
+  
+  Under **SQL**, after **SQLite's answer or an error**:
+  
+  > **A statement happens in full or not at all.** A statement that fails leaves its transaction as it was before the statement, also where SQLite keeps part of the statement's changes. The transaction stays open.
+  
+  Agree to that wording?
+
+❯ yes
+
+  (used Read, Edit, Bash)
+
+⏺ Written verbatim and committed (3ca4eddf).
+  
+  **Question 17 of 20: spec wording for keeping every commit**
+  
+  You decided in question 10 that every commit is kept. The spec's entry on the log doesn't say so, and still says there are no snapshots. A comment in the commit format says "kept forever", which the spec should carry.
+  
+  Under **Constraints**, replacing the entry **S3 holds a log**, which reads: "The database in S3 is a log of immutable commit objects, one per commit, with no snapshots in the first design."
+  
+  > **S3 holds a log.** The database in S3 is a log of immutable commit objects, one per commit. Every commit object is kept, so the whole history can be read and replayed from the first commit.
+  
+  This drops "no snapshots in the first design" and says nothing yet about snapshots themselves. Their entry is the next proposal.
+  
+  Agree to that wording?
+
+❯ yes
+
+  (used Edit, Bash)
+
+⏺ Written verbatim and committed (6d965455).
+  
+  **Question 18 of 20: spec wording for snapshots**
+  
+  This puts what you decided in questions 8, 9, and 11 into one entry: a snapshot is in s4ql's own format, it is trusted as the engine's own writing, and it only serves an instance that has no cache.
+  
+  Under **Constraints**, after **The log is a linked list**:
+  
+  > **A snapshot shortens opening, and replaces nothing.** A snapshot holds the schema and every row of the database as of one commit, in our own format, and the manifest names it. An instance with an empty cache starts from the newest snapshot and applies the commits after it. An instance that has a cache always catches up by applying commits. A snapshot is written by the instance that holds the lease and is trusted as a commit is. The log stays the truth.
+  
+  Agree to that wording?
+
+❯ Yes.
+
+  (used Edit, Bash)
+
+⏺ Written verbatim and committed (b2efd32c). The snapshot builder starts after the cold-open change lands, since both touch the same part of the core.
+  
+  **Question 19 of 20: spec wording for the cache as an implementation detail**
+  
+  In question 8 you said the SQLite cache should be "an implementation detail that can be swapped out if needed, not something we rely on as a format". The spec's entry on the cache says what it is, but not that.
+  
+  Under **Constraints**, replacing the entry **The local cache is a SQLite database**, which reads: "It holds the same tables and rows as the database, and the engine uses it as its local row store. S3 holds the truth in our own format, and the cache can be rebuilt from it at any time."
+  
+  > **The local cache is a SQLite database.** It holds the same tables and rows as the database, and the engine uses it as its local row store. S3 holds the truth in our own format, and the cache can be rebuilt from it at any time. That the cache is SQLite is a detail of the implementation and can change: nothing stored in S3 and nothing an application sees depends on SQLite's file format or on the cache's layout.
+  
+  Agree to that wording?
+
+❯ yes
+
+  (used Edit, Bash)
+
+⏺ Written verbatim and committed (6708ea0d).
+  
+  I miscounted the spec sentences: five remain after this one, not one. So this is question 20 of 25.
+  
+  **Question 20 of 25: spec wording for constraints**
+  
+  The spec has no entry on `unique` or foreign keys. This states what you decided: foreign keys are always enforced (23 December), a multi-row update of a unique column follows the written order (24 December), and referential integrity is always sound from a client's perspective (today).
+  
+  Under **SQL**, after **A statement happens in full or not at all**:
+  
+  > **Constraints hold in every committed state.** A primary key, a unique constraint, `not null`, and a foreign key always hold for what an application reads, and there is no way to turn one off. Uniqueness is checked as each row is written, in the written order, so a statement can fail where SQLite's order succeeds. A foreign key is checked when its statement ends.
+  
+  Agree to that wording?
+
+❯ yes
+
+  (used Edit, Bash)
+
+⏺ Written verbatim and committed (958440a4).
+  
+  **Question 21 of 25: spec wording for the order of schema changes in a commit**
+  
+  You agreed to `rename column`, `rename to`, and `drop column`. The design study found that the spec's entry on commit objects can't hold for them as written.
+  
+  - **What the spec says now:** a commit records its rows, deleted keys, "and its schema changes, as the net effect of the commit".
+  - **Why that breaks:** for rows, a net effect is well defined: the final value of each row. For renames it isn't. "Rename a to b, then create a new a" and "create a, then rename" end in different schemas, and no order-free summary tells them apart. In the study's model, applying schema changes without their order failed in 214 of 4,500 databases, 11 of them silently.
+  
+  Under **Constraints**, replacing the first sentence of the entry **Commit objects are row-based**, which reads: "A commit object records results, not statements: the rows a commit inserted or changed, the keys of the rows it deleted, and its schema changes, as the net effect of the commit."
+  
+  > A commit object records results, not statements: the rows a commit inserted or changed and the keys of the rows it deleted, as the net effect of the commit, and its schema changes in the order in which they were made.
+  
+  The entry's second sentence, "Replaying the log applies these results and does not run SQL.", stays as it is.
+  
+  Agree to that wording?
+
+❯ yes
+
+  (used Edit, Bash)
+
+⏺ Written verbatim and committed (3c14b4ae).
+  
+  **Question 22 of 25: spec wording for deleted data staying in the log**
+  
+  Since every commit is kept, nothing an application deletes is ever erased from S3: a deleted row, a dropped table, and soon a dropped column all remain in the older commits. The spec implies that but doesn't say it, and `drop column` looks like erasing. It matters for anyone who has to remove personal data.
+  
+  Under **Constraints**, after **S3 holds a log**:
+  
+  > **Deleting does not erase.** A deleted row, a dropped table, and a dropped column are gone from the database and stay in the log, in the commits that wrote them. s4ql has no way yet to erase data from the log.
+  
+  Agree to that wording?
+
+❯ yes. but note that since snapshots are in scope now, we might change that later, to discard anything before the snapshot. we don't have to change the spec for that case now though.
+
+  (used Edit, Bash)
+
+⏺ Written verbatim and committed (4eae2451). I'll note in the storage to-do that deletion of commits before a snapshot may come later, and that the spec changes then, not now.
+  
+  **Question 23 of 25: spec wording for a column added to a table with rows**
+  
+  On 24 December you agreed that when a column is added, the existing rows take its default by implication, and the commit records only that the column was added. The spec's entry on commit objects says a commit records the rows it changed, which this is an exception to.
+  
+  Under **Constraints**, after **Commit objects are row-based**:
+  
+  > **An added column lists no rows.** The commit that adds a column records the column and its default, not the rows of its table. The rows that the table holds read that default, a constant fixed when the column is added.
+  
+  Agree to that wording?
+
+❯ yes
+
+  (used Edit, Bash)
+
+⏺ Written verbatim and committed (ee366010).
+  
+  **Question 24 of 25: spec wording for advice after SQLite's error message**
+  
+  The spec says that where SQLite gives an error, s4ql gives "the same result code, extended result code, and message". The `unique` work found a case where a bare SQLite message isn't enough.
+  
+  - **The case:** a multi-row update of a unique column follows s4ql's written order, so it can fail with `UNIQUE constraint failed: t.a` where SQLite's order would succeed. A caller, often an agent, sees SQLite's message for a statement that works in SQLite, with no hint of why or what to write.
+  - **What the builder did:** the error's text is SQLite's message followed by what to write instead. The result codes are SQLite's, unchanged. SQLite's message alone is available as a separate field of the error, so code that compares messages exactly still can.
+  - **Why it's a spec question:** the text of the error is then no longer exactly SQLite's message.
+  
+  Under **SQL**, at the end of the entry **Errors match SQLite's**:
+  
+  > The text of an error may say after SQLite's message what to write instead; SQLite's message alone is available separately.
+  
+  Agree to that wording?
+
+  (used Bash ×4, Agent ×12)
+
+⏺ Yes. The limit right now is this machine's processor, not usage: the load is near 100 on twelve cores with ten builders testing, and one verification took six and a half hours. So I've added work that spends tokens on reading and thinking, and moved the heavy test runs off the machine.
+  
+  **Started just now:**
+  
+  - **Whole-suite runs go to CI.** Every builder now runs only its own tests locally, pushes a draft pull request, and reads the 42 checks from GitHub's runners. That should bring the load down and shorten each builder's round.
+  - **Eight deep reviews on Fable, by reading.** One each for the storage core, writes and transactions, CTEs and `union` with row order, subqueries, aggregates and windows, expressions and types, joins and names, and the driver with its limits. Each hunts for real faults where features built by different builders meet, and confirms with at most a few tiny tests. Findings go to fix builders.
+  - **Four design studies on Opus,** so the next builders can start without waiting:
+    - the build plan for snapshots;
+    - your standby idea;
+    - key lookups for `in`, `or`, `like`, and `min`/`max`, together with `limit` forms decided by the statement's text;
+    - what moving the SQLite pin to 3.55.0 takes.
+  
+  **Foreign keys are verified and in CI as a pull request.** Three things from the verification:
+  
+  - **The SQLite fault is real.** The pinned 3.54.1 accepts an orphan in one self-referencing update and refuses an update that changes nothing. Version 3.55.0 fixed both, which is why I couldn't reproduce it. s4ql follows the rule, and the checks excuse exactly those cases until the pin moves.
+  - **Replay keeps SQLite's enforcement off.** Keeping it on proved unsound: SQLite reports a mismatch while a parent's unique index is missing, and a commit writes new indexes last, so ordinary transactions stopped replay for good. Live writes do run with SQLite's enforcement on.
+  - **No differences in 6,000 sequences** comparing the live writer, a replay from empty, a warm cache, and SQLite.
+  
+  **One further option needs your say.** If you have other machines reachable through Rex, builders could run there too. I haven't looked at your hosts, since that would list things from your other projects.
+  
+  Question 24, the spec sentence on advice after SQLite's error message, is still open above.
+
+❯ Let's upgrade SQLite.
+
+  (used Bash ×2)
+
+⏺ A builder has started on moving the pin to 3.55.0, and I saved a memory entry, "The pinned SQLite is kept at the newest release" (9bae0b1e), with your words.
+  
+  - **The move:** the builder changes the pin everywhere it appears and runs the whole generated suite at the nightly's sizes in CI, not on this machine. It then removes the foreign-key excuse once foreign keys are on `main`.
+  - **Where SQLite's answers changed:** s4ql follows the new answer, or refuses where the new behaviour is a quirk. I'll tell you every answer that changes for a caller.
+  - **From now on:** the pin is compared with the newest release at the start of each session, beside the nightly. A new release goes to a builder that follows a checklist this builder writes.
+  
+  Question 24, the spec sentence on advice after SQLite's error message, is still open.
+
+  (used Bash ×2, Edit)
+
+⏺ Written verbatim and committed (906d4af0). That was the last of the earlier spec sentences.
+  
+  The study of your standby idea is in (`docs/research/standby-2026-12-25.md`, 0b7e95db), and it brings the final question.
+  
+  **Question 25 of 25: should a waiting instance follow the log, and what does the spec say?**
+  
+  - **Today:** an instance without the lease only reads the manifest every 5 seconds. It applies commits only after it takes the lease, which comes 13 to 38 seconds after the holder crashes. Then it catches up on everything it missed.
+  - **The proposal:** while it waits, it applies each new commit to its cache, so almost nothing is left when it takes the lease. It still serves no reads and no writes.
+  - **Is it safe?** Yes, by the study's reading of the code, on three conditions:
+    - following uses the same full walk that catch-up uses;
+    - it never sets the flags that allow serving;
+    - the final catch-up still runs after taking the lease.
+  
+    A leftover commit of a failed swap can't be reached from the manifest, so it is never applied.
+  - **One subtle point for the builder:** the instance must read its cache's position before the manifest, or two instances sharing a cache directory can stop wrongly.
+  - **Cost:** one request per commit for each standby, and none while the database is idle. That's about one dollar a month at one commit per second.
+  - **It also helps** a single instance restarting after a crash, and rolling deployments.
+  
+  I recommend it on by default, with an option to turn it off.
+  
+  In the spec, under **Constraints**, at the end of the entry **An instance without a valid lease refuses and keeps trying**:
+  
+  > While it waits for the lease, it applies new commits of the log to its cache, so that little is left to catch up when it gets the lease, and it still serves nothing.
+  
+  Agree to that wording, with following on by default?
