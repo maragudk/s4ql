@@ -6370,7 +6370,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x left join ts y on x.k > 0 join ts z on z.k = x.k and y.k = x.k",
 		"select x.k from ts x join (ts y join ts z on z.k = y.k) on y.k = x.k",
 		"select a.v1, b.v1, c.v1, d.v1 from t1 a join t1 b on b.v1 = a.v1 left join t1 c on c.v1 = b.v1 + 0 and c.v1 = a.v1 cross join t1 d on d.v1 = c.v1 order by d.v1, a.v1, b.v1, c.v1",
-		// ALTER TABLE, whose ADD COLUMN the pair judges by [stmttest.RuleOfAdd].
+		// ALTER TABLE, whose ADD COLUMN the pair judges by [stmttest.RuleOfAdd], and whose RENAME by [stmttest.RuleOfRename].
 		"alter table ts add column n int not null default 7",
 		"alter table t1 add \"a \"\"b\" real default (-0.5) not null;",
 		"alter table TS add S text",
@@ -6382,6 +6382,17 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"alter table ts add n int /* c */",
 		"alter table nope add n int not null default (null)",
 		"alter table ts rename to other",
+		"alter table ts rename to TS",
+		"alter table TS rename to \"a \"\"b\" ; -- c",
+		"alter table ts rename to t1",
+		"alter table ts rename to s4ql_t",
+		"alter table nope rename to other",
+		"alter table ts rename s to \"it's\"",
+		"alter table ts rename column k to K",
+		"alter table ts rename column s to s",
+		"alter table ts rename s to k",
+		"alter table t1 rename nope to n",
+		"alter table ts rename column \"no \"\"pe\" to 'n'",
 		"alter table ts drop column s",
 		// IN of a subquery, which the pair judges as it does an OR.
 		"select * from ts where k in (select v1 from t1)",

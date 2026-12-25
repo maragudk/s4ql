@@ -2681,3 +2681,27 @@
 8	reached: foreign keys: upsert of no column of a key
 5	reached: foreign keys: upsert of no column of a key of several rows
 4	reached: foreign keys: upsert of no column of a key of several rows that fails
+# Renames, of the profile alterrename: a third of what it reaches.
+11	reached: renames: delete that names what a rename named: no such table
+4	reached: renames: delete that names what a rename named: ok
+6	reached: renames: insert that names what a rename named: 19/787: FOREIGN KEY constraint failed
+3	reached: renames: insert that names what a rename named: NOT NULL constraint failed
+6	reached: renames: insert that names what a rename named: has no column named
+28	reached: renames: insert that names what a rename named: no such table
+8	reached: renames: insert that names what a rename named: ok
+12	reached: renames: rename of a column: attempt to write a readonly database
+13	reached: renames: rename of a column: duplicate column name
+16	reached: renames: rename of a column: no such column
+76	reached: renames: rename of a column: no such table
+86	reached: renames: rename of a column: ok
+7	reached: renames: rename of a table: attempt to write a readonly database
+50	reached: renames: rename of a table: no such table
+56	reached: renames: rename of a table: ok
+30	reached: renames: rename of a table: there is already another table or index with this name
+4	reached: renames: select that names what a rename named: no rows
+20	reached: renames: select that names what a rename named: no such column
+70	reached: renames: select that names what a rename named: no such table
+62	reached: renames: select that names what a rename named: ok
+3	reached: renames: update that names what a rename named: no such column
+8	reached: renames: update that names what a rename named: no such table
+4	reached: renames: update that names what a rename named: ok

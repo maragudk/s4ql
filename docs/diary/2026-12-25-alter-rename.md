@@ -99,3 +99,91 @@ Whether the brief is carried out point by point, in the steps below.
 ### Future work
 
 None from this step.
+
+## Step 2: The format, the core, and the statements
+
+**Author:** alter-rename builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief of step 1.
+**Interpretation:** Build the renames from the commit format up.
+**Inferred intent:** A log that says what was renamed, and that every replay understands in one way.
+
+### What I did
+
+`s4qlpb.RenameColumn` and `s4qlpb.RenameTable` are members 8 and 9 of the change of a commit object. `/internal/core/tx.go` keeps the changes of the schema in one list in the order made (`Tx.schema`), where it grouped them by table before. `/internal/core/rename.go` runs SQLite's own `alter table` on the cache, in the transaction and at replay, and checks the text that SQLite then keeps. The pass, the plan, the operators, the errors, the event, and the simulator's box of supported statements follow.
+
+### Why
+
+An exchange of two names through a third, and a new table under the old name of another, mean something only in one order over all tables.
+
+### What worked
+
+The records of the changed rows live in temporary tables that belong to an entry and not to a name, so a rename moves the entry and no row.
+
+### What didn't work
+
+The new order made a hole that I found by reasoning: a table that is created and dropped in one transaction left nothing in the commit, but `alter table old add column c int references new (k)` between the two stays in it, also where `old` is dropped later. The replay would have stopped with a log that is broken. `Tx.namedByOthers` keeps the create and the drop then, and a test has the case.
+
+### What I learned
+
+SQLite rewrites the text of every table that references a renamed one also while foreign keys are off, unless `legacy_alter_table` is on. So the replay, which runs without enforcement, gets the same text as the live transaction.
+
+### What was tricky
+
+SQLite gives the error of a duplicate column when it steps the statement, after the read-only error, and names the later of the two columns in table order. The error of a missing column comes at prepare.
+
+### What warrants review
+
+`Tx.schema` and the order of a commit object in `/internal/core/tx.go`, and `conn.renamed` in `/internal/core/rename.go`.
+
+### Future work
+
+`drop column`, on the branch `alter-drop`, takes member 10 and the same list.
+
+## Step 3: The profile, the planted bugs, and the driver
+
+**Author:** alter-rename builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief of step 1. Then, from the lead: "the machine is overloaded (load near 80 on twelve cores). Locally run only the tests your change touches, one process at a time. For everything whole (the -short suites, full-size differential and simulation, race, asan, nightly sizes) push your branch, open a DRAFT pull request (title starting with "Draft:"), and read its checks with gh pr checks. Do not merge it; name it in your report." And: "#414 moved the engine simulation schedule: when you merge origin/main, recount with S4QL_RECOUNT=1 go test -run "^TestSimulation$" ./internal/engine/".
+**Interpretation:** Generated checks for the renames in all four generated tests, and permanent planted bugs that they find.
+**Inferred intent:** Trust that does not rest on the hand-written cases.
+
+### What I did
+
+`renameSequence` in `/internal/sql/stmt/stmttest/renames.go` draws the profile `alterrename` in slot 56, and `RuleOfRename` in `renamemodel.go` is the model. `/internal/engine/rename_test.go` judges a rename in the differential tests and in the simulation, `/internal/sqlite/crosscheck/drivercheck/renames_test.go` counts it in the driver check, and `TestRename` in `/conn_test.go` runs prepared statements across renames. Eleven bugs are planted, seven in the core and four in the engine.
+
+### Why
+
+Names stand in the key, indexes, unique sets, defaults, and foreign keys of several tables, so one wrong name shows only in a statement that uses that role later.
+
+### What worked
+
+The planted bugs measured the generator. The first version found `schemaPerTable`, `renamedIndexLost`, `renamedUniqueLost`, and `renamedDefaultLost` in 0 of 40 seeds.
+
+### What didn't work
+
+- The profile found a fault of mine: `no such column: "b"` had no offset, and SQLite gives that of the name.
+- The exchange of two names used `between` as the third name, a keyword, so SQLite and s4ql both gave `near "between": syntax error` and agreed. A tally of the outcomes showed it, and not a failure. It is `middle` now.
+- In the simulation most statements met `no such table`, since the instance without the lease refused the setup. One call in ten now creates the tables again.
+- One seed failed without a bug: `the statement 71 of the transaction 16, whose net effect is nothing, is in commit 6`. The transaction created `c` and renamed it to `E`, and the check looked for `c` alone.
+- The profile `addcolumn` drew the two renames as refused forms. It draws two others that are still refused, so its digest moved from `cb062bc21077a311` to `5ba2c0f551ad0205`.
+
+### What I learned
+
+A generated check that agrees with SQLite on an error can hide that the feature never ran. The counts of kinds are what shows it.
+
+### What was tricky
+
+The event of a statement in a text of several is not kept by the simulation, so `run.logged` keeps it for a rename.
+
+### What warrants review
+
+The accepted symptoms of the planted bugs in `/internal/engine/simulation_test.go`.
+
+### Future work
+
+The simulation of the core draws no rename.

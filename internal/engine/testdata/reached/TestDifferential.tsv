@@ -11675,3 +11675,158 @@ foreignkeys	114	38	reached: several statements: one commit of a text outside a t
 foreignkeys	45	15	reached: several statements: stopped at a middle statement: a constraint
 foreignkeys	117	39	reached: several statements: stopped at the first statement: a constraint
 foreignkeys	27	9	reached: several statements: stopped at the last statement: a constraint
+alterrename	5	1	addcolumn duplicate column name
+alterrename	23	7	addcolumn ok
+alterrename	56	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
+alterrename	8	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
+alterrename	73	24	insert with a parameter UNIQUE constraint failed
+alterrename	151	50	insert with a parameter ok
+alterrename	9	3	reached: renames: column of a unique set, of an index: renamed
+alterrename	7	2	reached: renames: column of a unique set, that is referenced: renamed
+alterrename	18	6	reached: renames: column of a unique set, that references: renamed
+alterrename	6	2	reached: renames: column of a unique set, that references: renamed to another case
+alterrename	19	6	reached: renames: column of a unique set: renamed
+alterrename	9	3	reached: renames: column of a unique set: renamed to another case
+alterrename	6	2	reached: renames: column of an index, that references: duplicate column name
+alterrename	41	13	reached: renames: column of an index, that references: renamed
+alterrename	43	14	reached: renames: column of an index, with a default: renamed
+alterrename	20	6	reached: renames: column of an index: renamed
+alterrename	12	4	reached: renames: column of the key, that is referenced: duplicate column name
+alterrename	80	26	reached: renames: column of the key, that is referenced: renamed
+alterrename	12	4	reached: renames: column of the key, that is referenced: renamed to another case
+alterrename	11	3	reached: renames: column of the key: duplicate column name
+alterrename	39	13	reached: renames: column of the key: renamed
+alterrename	54	18	reached: renames: column that references: renamed
+alterrename	8	2	reached: renames: column that references: renamed to another case
+alterrename	7	2	reached: renames: column with a default, that references: renamed
+alterrename	7	2	reached: renames: column with a default: duplicate column name
+alterrename	51	17	reached: renames: column with a default: renamed
+alterrename	8	2	reached: renames: column: duplicate column name
+alterrename	50	16	reached: renames: column: no such column
+alterrename	86	28	reached: renames: column: no such table
+alterrename	44	14	reached: renames: column: renamed
+alterrename	30	10	reached: renames: delete from a child that changes no row
+alterrename	35	11	reached: renames: delete from a child that changes rows
+alterrename	24	8	reached: renames: delete from a parent, with cascade that changes no row
+alterrename	18	6	reached: renames: delete from a parent, with cascade that changes rows
+alterrename	11	3	reached: renames: delete from a parent, with cascade whose actions delete rows
+alterrename	10	3	reached: renames: delete from a parent, with no action that changes no row
+alterrename	17	5	reached: renames: delete from a parent, with no action that changes rows
+alterrename	7	2	reached: renames: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	19	6	reached: renames: delete from a parent, with set null that changes no row
+alterrename	21	7	reached: renames: delete from a parent, with set null that changes rows
+alterrename	7	2	reached: renames: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	7	2	reached: renames: delete from a parent, with set null whose actions set rows to NULL
+alterrename	9	3	reached: renames: delete that names what a rename named: no such column
+alterrename	14	4	reached: renames: delete that names what a rename named: no such table
+alterrename	33	11	reached: renames: delete that names what a rename named: ok
+alterrename	43	14	reached: renames: do nothing into a child and parent of several rows that changes no row
+alterrename	158	52	reached: renames: do nothing into a child and parent of several rows that changes rows
+alterrename	10	3	reached: renames: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	9	3	reached: renames: do nothing into a child and parent of several rows that fails: NOT NULL constraint failed
+alterrename	7	2	reached: renames: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	6	2	reached: renames: do nothing into a child and parent that fails: NOT NULL constraint failed
+alterrename	48	16	reached: renames: do nothing into a child of several rows that changes no row
+alterrename	147	49	reached: renames: do nothing into a child of several rows that changes rows
+alterrename	9	3	reached: renames: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	10	3	reached: renames: do nothing into a child that changes no row
+alterrename	12	4	reached: renames: do nothing into a child that changes rows
+alterrename	129	43	reached: renames: do nothing into a parent of several rows that changes no row
+alterrename	136	45	reached: renames: do nothing into a parent of several rows that changes rows
+alterrename	6	2	reached: renames: do nothing into a parent that changes no row
+alterrename	7	2	reached: renames: do nothing into a parent that changes rows
+alterrename	58	19	reached: renames: inner join
+alterrename	7	2	reached: renames: inner join: a NULL that supplies the lookup
+alterrename	26	8	reached: renames: inner join: lookup by an index
+alterrename	32	10	reached: renames: inner join: lookup by the primary key
+alterrename	6	2	reached: renames: insert into a child and parent of several rows that changes rows
+alterrename	23	7	reached: renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	13	4	reached: renames: insert into a child and parent of several rows that fails: NOT NULL constraint failed
+alterrename	44	14	reached: renames: insert into a child and parent that changes rows
+alterrename	30	10	reached: renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	20	6	reached: renames: insert into a child and parent that fails: NOT NULL constraint failed
+alterrename	8	2	reached: renames: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	13	4	reached: renames: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+alterrename	41	13	reached: renames: insert into a child that changes rows
+alterrename	11	3	reached: renames: insert into a child that fails: UNIQUE constraint failed of the key
+alterrename	7	2	reached: renames: insert into a parent of several rows that fails: UNIQUE constraint failed of a unique set
+alterrename	22	7	reached: renames: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+alterrename	38	12	reached: renames: insert into a parent that changes rows
+alterrename	28	9	reached: renames: insert that names what a rename named: FOREIGN KEY constraint failed
+alterrename	19	6	reached: renames: insert that names what a rename named: NOT NULL constraint failed
+alterrename	16	5	reached: renames: insert that names what a rename named: UNIQUE constraint failed
+alterrename	15	5	reached: renames: insert that names what a rename named: has no column named
+alterrename	27	9	reached: renames: insert that names what a rename named: no such table
+alterrename	71	23	reached: renames: insert that names what a rename named: ok
+alterrename	51	17	reached: renames: left join
+alterrename	12	4	reached: renames: left join: a NULL that supplies the lookup
+alterrename	28	9	reached: renames: left join: lookup by an index
+alterrename	23	7	reached: renames: left join: lookup by the primary key
+alterrename	49	16	reached: renames: left row with a match
+alterrename	13	4	reached: renames: left row without a match
+alterrename	27	9	reached: renames: loops backward and backward
+alterrename	17	5	reached: renames: loops backward and forward
+alterrename	35	11	reached: renames: loops forward and backward
+alterrename	24	8	reached: renames: loops forward and forward
+alterrename	6	2	reached: renames: refused by the rules: join without a lookup
+alterrename	6	2	reached: renames: refused: DROP TABLE of a table that a FOREIGN KEY references
+alterrename	29	9	reached: renames: refused: that are not unique together
+alterrename	16	5	reached: renames: refused: which the table p does not have
+alterrename	18	6	reached: renames: select by 1 of 2 columns of the key
+alterrename	586	195	reached: renames: select by a key of one column
+alterrename	7	2	reached: renames: select by a range of the first column of the key
+alterrename	94	31	reached: renames: select by an index
+alterrename	50	16	reached: renames: select by an index and a range
+alterrename	276	92	reached: renames: select by every row
+alterrename	50	16	reached: renames: select by no row
+alterrename	8	2	reached: renames: select in delivered order
+alterrename	104	34	reached: renames: select in sorted order
+alterrename	31	10	reached: renames: select that names what a rename named: no such column
+alterrename	71	23	reached: renames: select that names what a rename named: no such table
+alterrename	367	122	reached: renames: select that names what a rename named: ok
+alterrename	140	46	reached: renames: select with an aggregate
+alterrename	680	226	reached: renames: select with rows
+alterrename	149	49	reached: renames: select without a row
+alterrename	138	46	reached: renames: table that is referenced: renamed
+alterrename	32	10	reached: renames: table that is referenced: there is already another table or index with this name
+alterrename	145	48	reached: renames: table that references and is referenced: renamed
+alterrename	33	11	reached: renames: table that references and is referenced: there is already another table or index with this name
+alterrename	131	43	reached: renames: table that references: renamed
+alterrename	49	16	reached: renames: table that references: there is already another table or index with this name
+alterrename	74	24	reached: renames: table: no such table
+alterrename	48	16	reached: renames: table: renamed
+alterrename	16	5	reached: renames: table: there is already another table or index with this name
+alterrename	11	3	reached: renames: update of columns that are referenced that changes no row
+alterrename	6	2	reached: renames: update of columns that are referenced that changes rows
+alterrename	19	6	reached: renames: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	21	7	reached: renames: update of columns that reference that changes no row
+alterrename	9	3	reached: renames: update of columns that reference that changes rows
+alterrename	16	5	reached: renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	36	12	reached: renames: update of no column of a key that changes no row
+alterrename	48	16	reached: renames: update of no column of a key that changes rows
+alterrename	8	2	reached: renames: update that names what a rename named: FOREIGN KEY constraint failed
+alterrename	6	2	reached: renames: update that names what a rename named: no such column
+alterrename	9	3	reached: renames: update that names what a rename named: no such table
+alterrename	29	9	reached: renames: update that names what a rename named: ok
+alterrename	6	2	reached: renames: upsert of columns that reference of several rows that changes rows
+alterrename	6	2	reached: renames: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	8	2	reached: renames: upsert of columns that reference of several rows that fails: NOT NULL constraint failed
+alterrename	9	3	reached: renames: upsert of columns that reference that changes rows
+alterrename	7	2	reached: renames: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+alterrename	6	2	reached: renames: upsert of columns that reference that fails: NOT NULL constraint failed
+alterrename	17	5	reached: renames: upsert of no column of a key of several rows that changes rows
+alterrename	22	7	reached: renames: upsert of no column of a key that changes rows
+alterrename	118	39	reached: replay of indexes into an empty cache
+alterrename	136	45	reached: restart with indexes in the cache
+alterrename	273	91	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+alterrename	157	52	reached: several statements: a text of 2 statements that ran to its end
+alterrename	87	29	reached: several statements: a text of 3 statements that ran to its end
+alterrename	221	73	reached: several statements: a text of 4 statements that ran to its end
+alterrename	34	11	reached: several statements: a text of 5 statements that ran to its end
+alterrename	121	40	reached: several statements: one commit of a text outside a transaction
+alterrename	14	4	reached: several statements: stopped at a middle statement: SQLite's error
+alterrename	37	12	reached: several statements: stopped at a middle statement: not supported
+alterrename	36	12	reached: several statements: stopped at the first statement: SQLite's error
+alterrename	11	3	reached: several statements: stopped at the last statement: SQLite's error
+alterrename	11	3	reached: several statements: stopped at the last statement: not supported
+alterrename	78	26	select no such column

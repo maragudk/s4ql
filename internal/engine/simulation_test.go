@@ -6941,6 +6941,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		childAccepted = "SQLite 19/787: FOREIGN KEY constraint failed"
 		childRefused  = "gives 19/787: FOREIGN KEY constraint failed"
 	)
+	// renamed are what a wrong name of a table or of a column, or a row that lost its default to one, changes else.
+	renamed := []string{"the replay of the log holds", " for its key after the statements of the commit", " for it after the statements of the commit", "different result columns: ", ", and in SQLite ", "and the rules ", " and SQLite ",
+		" in SQLite, and its caller read columns ", ", is not in the log", " whose net effect is nothing, is in commit "}
 	const toldOther = " rows in SQLite, and its caller was told "
 	const orphanCommitted = "fails in SQLite: 19/787: FOREIGN KEY constraint failed"
 	orphaned := []string{childAccepted, "a commit with a row whose foreign key has no parent", orphanCommitted}
@@ -7945,18 +7948,22 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"addedDefaultLost", defaultWorkload, "default", stmttest.AddColumns, append([]string{"Cannot add a column with non-constant default (", "the table has rows, which the column has no value for", "which only a table without rows takes, on the table ", "and the rules not supported (", differs}, olderRow...)},
 		// The commit of a writer that another instance has taken over from lands on the log of the other.
 		{"staleSwap", turnsWorkload, "turns", stmttest.AddColumns, []string{"commit across takeover: swap refused true, commit <nil>", " is not in the log"}},
-		// The bugs of ALTER TABLE RENAME.
-		{"schemaPerTable", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
-		{"renameForgotten", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
-		{"renamesReversed", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
-		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
-		{"renameLegacy", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
-		{"parentKept", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
-		{"renamedTwice", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
-		{"renamedReadable", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
-		{"renamedIndexLost", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
-		{"renamedUniqueLost", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
-		{"renamedDefaultLost", defaultWorkload, "default", stmttest.AlterRename, []string{"XX"}},
+		// The bugs of ALTER TABLE RENAME. The first three and renamedTwice make a log or a replay that gives another
+		// name, or stops where the name is taken or the renamed table is not there. What a table or a column of
+		// another name does to later statements comes after the own violation of each.
+		{"schemaPerTable", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the log is broken: it renames the table ", " renames what the log does not have there: "}, renamed...)},
+		{"renameForgotten", defaultWorkload, "default", stmttest.AlterRename, append([]string{", is not in the log"}, renamed...)},
+		{"renamesReversed", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the log is broken: it renames the column "}, renamed...)},
+		{"renamedTwice", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the replay of the log holds", "the log is broken: it renames the "}, renamed...)},
+		// The core sees that its records do not agree, and stops.
+		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, append([]string{"that the transaction changed is gone", "that the transaction created is gone", "the log is broken: "}, renamed...)},
+		{"renameLegacy", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
+		{"parentKept", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
+		// The engine takes a table, an index, a unique set, or a default for another after a rename of its own.
+		{"renamedReadable", defaultWorkload, "default", stmttest.AlterRename, append([]string{"1/1: no such table: ", "does nothing, is in no commit, and changes SQLite's database from"}, renamed...)},
+		{"renamedIndexLost", defaultWorkload, "default", stmttest.AlterRename, []string{`the event of the join has statement.access "`, `the event of the join has statement.index "`}},
+		{"renamedUniqueLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", `the event of the join has statement.access "`, `the event of the join has statement.index "`}, renamed...)},
+		{"renamedDefaultLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"gives 19/1299: NOT NULL constraint failed: "}, renamed...)},
 		// The bugs of constraints of uniqueness and unique indexes. The first five let two rows have the same
 		// values, or lose one of them.
 		{"uniquePlain", defaultWorkload, "default", stmttest.Unique, append([]string{accepted, "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},

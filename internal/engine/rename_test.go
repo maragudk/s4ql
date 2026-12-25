@@ -406,7 +406,12 @@ func (p *pair) checkRename(c stmttest.Call, s stmt.Statement) string {
 		return failure
 	}
 	p.y.compared()
-	for _, table := range []string{table.Value, name.Value} {
+	tables := []string{table.Value, name.Value}
+	if p.walking {
+		// The events of the text are compared with those of its statements, so the pair runs nothing else.
+		tables = nil
+	}
+	for _, table := range tables {
 		read := "select * from " + stmttest.Quote(table)
 		want := p.o.unlimited(t, read)
 		slices.Sort(want.rows)

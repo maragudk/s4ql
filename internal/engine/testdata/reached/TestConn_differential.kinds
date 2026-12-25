@@ -2504,3 +2504,137 @@
 6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
 2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 11	reached: foreign keys: upsert of no column of a key that changes rows
+# Renames, of the profile alterrename: a third of what it reaches.
+2	reached: renames: column of a unique set, of an index, with a default: renamed
+3	reached: renames: column of a unique set, of an index: renamed
+3	reached: renames: column of a unique set, that references: renamed
+7	reached: renames: column of a unique set: renamed
+2	reached: renames: column of an index, that references: attempt to write a readonly database
+7	reached: renames: column of an index, that references: renamed
+2	reached: renames: column of an index, that references: renamed to another case
+3	reached: renames: column of an index, with a default: attempt to write a readonly database
+2	reached: renames: column of an index, with a default: duplicate column name
+9	reached: renames: column of an index, with a default: renamed
+3	reached: renames: column of an index: attempt to write a readonly database
+9	reached: renames: column of an index: renamed
+5	reached: renames: column of the key, that is referenced: attempt to write a readonly database
+5	reached: renames: column of the key, that is referenced: duplicate column name
+2	reached: renames: column of the key, that is referenced: given the name that it has
+16	reached: renames: column of the key, that is referenced: renamed
+4	reached: renames: column of the key: attempt to write a readonly database
+2	reached: renames: column of the key: given the name that it has
+14	reached: renames: column of the key: renamed
+2	reached: renames: column that references: attempt to write a readonly database
+7	reached: renames: column that references: renamed
+2	reached: renames: column that references: renamed to another case
+5	reached: renames: column with a default: attempt to write a readonly database
+2	reached: renames: column with a default: duplicate column name
+12	reached: renames: column with a default: renamed
+7	reached: renames: column: attempt to write a readonly database
+3	reached: renames: column: duplicate column name
+2	reached: renames: column: given the name that it has
+21	reached: renames: column: no such column
+98	reached: renames: column: no such table
+9	reached: renames: column: renamed
+2	reached: renames: createindex that names what a rename named: no such table
+5	reached: renames: delete from a child that changes no row
+6	reached: renames: delete from a child that changes rows
+6	reached: renames: delete from a parent, with cascade that changes no row
+6	reached: renames: delete from a parent, with cascade that changes rows
+2	reached: renames: delete from a parent, with cascade whose actions delete rows
+4	reached: renames: delete from a parent, with no action that changes no row
+6	reached: renames: delete from a parent, with no action that changes rows
+2	reached: renames: delete from a parent, with set null that changes no row
+2	reached: renames: delete from a parent, with set null that changes rows
+2	reached: renames: delete from a parent, with set null whose actions set rows to NULL
+2	reached: renames: delete that names what a rename named: attempt to write a readonly database
+2	reached: renames: delete that names what a rename named: no such column
+13	reached: renames: delete that names what a rename named: no such table
+7	reached: renames: delete that names what a rename named: ok
+11	reached: renames: do nothing into a child and parent of several rows that changes no row
+44	reached: renames: do nothing into a child and parent of several rows that changes rows
+8	reached: renames: do nothing into a child of several rows that changes no row
+33	reached: renames: do nothing into a child of several rows that changes rows
+2	reached: renames: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+27	reached: renames: do nothing into a parent of several rows that changes no row
+33	reached: renames: do nothing into a parent of several rows that changes rows
+2	reached: renames: do nothing into a parent that changes no row
+2	reached: renames: do nothing into a parent that changes rows
+14	reached: renames: inner join
+5	reached: renames: inner join: lookup by an index
+8	reached: renames: inner join: lookup by the primary key
+5	reached: renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+2	reached: renames: insert into a child and parent of several rows that fails: NOT NULL constraint failed
+8	reached: renames: insert into a child and parent that changes rows
+5	reached: renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+5	reached: renames: insert into a child and parent that fails: NOT NULL constraint failed
+2	reached: renames: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+6	reached: renames: insert into a child that changes rows
+2	reached: renames: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+2	reached: renames: insert into a child that fails: UNIQUE constraint failed of the key
+2	reached: renames: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+7	reached: renames: insert into a parent that changes rows
+3	reached: renames: insert that names what a rename named: FOREIGN KEY constraint failed
+3	reached: renames: insert that names what a rename named: NOT NULL constraint failed
+2	reached: renames: insert that names what a rename named: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+5	reached: renames: insert that names what a rename named: attempt to write a readonly database
+11	reached: renames: insert that names what a rename named: has no column named
+33	reached: renames: insert that names what a rename named: no such table
+11	reached: renames: insert that names what a rename named: ok
+16	reached: renames: left join
+2	reached: renames: left join: a NULL that supplies the lookup
+6	reached: renames: left join: lookup by an index
+9	reached: renames: left join: lookup by the primary key
+13	reached: renames: left row with a match
+3	reached: renames: left row without a match
+7	reached: renames: loops backward and backward
+7	reached: renames: loops backward and forward
+5	reached: renames: loops forward and backward
+5	reached: renames: loops forward and forward
+7	reached: renames: refused: that are not unique together
+2	reached: renames: refused: which does not exist; create it first
+5	reached: renames: refused: which the table p does not have
+5	reached: renames: select by 1 of 2 columns of the key
+165	reached: renames: select by a key of one column
+4	reached: renames: select by a range of the first column of the key
+33	reached: renames: select by an index
+17	reached: renames: select by an index and a range
+77	reached: renames: select by every row
+12	reached: renames: select by no row
+87	reached: renames: select in a read-only transaction
+86	reached: renames: select in a write transaction
+103	reached: renames: select in a write transaction after a change of rows
+29	reached: renames: select in sorted order
+22	reached: renames: select that names what a rename named: no such column
+79	reached: renames: select that names what a rename named: no such table
+89	reached: renames: select that names what a rename named: ok
+42	reached: renames: select with an aggregate
+165	reached: renames: select with rows
+76	reached: renames: select without a row
+7	reached: renames: table that is referenced: attempt to write a readonly database
+22	reached: renames: table that is referenced: renamed
+10	reached: renames: table that is referenced: there is already another table or index with this name
+8	reached: renames: table that references and is referenced: attempt to write a readonly database
+34	reached: renames: table that references and is referenced: renamed
+15	reached: renames: table that references and is referenced: there is already another table or index with this name
+6	reached: renames: table that references: attempt to write a readonly database
+27	reached: renames: table that references: renamed
+14	reached: renames: table that references: there is already another table or index with this name
+4	reached: renames: table: attempt to write a readonly database
+81	reached: renames: table: no such table
+14	reached: renames: table: renamed
+5	reached: renames: table: there is already another table or index with this name
+4	reached: renames: update of columns that are referenced that changes no row
+5	reached: renames: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+5	reached: renames: update of columns that reference that changes no row
+2	reached: renames: update of columns that reference that changes rows
+3	reached: renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+7	reached: renames: update of no column of a key that changes no row
+11	reached: renames: update of no column of a key that changes rows
+2	reached: renames: update that names what a rename named: attempt to write a readonly database
+5	reached: renames: update that names what a rename named: no such column
+8	reached: renames: update that names what a rename named: no such table
+6	reached: renames: update that names what a rename named: ok
+2	reached: renames: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+4	reached: renames: upsert of no column of a key of several rows that changes rows
+4	reached: renames: upsert of no column of a key that changes rows
