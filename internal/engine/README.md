@@ -3234,7 +3234,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `forwardGroup` | 6 of 8 in the default run, 2 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
 | `forwardNumber` | 2 of 4 in the default run, 2 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
 | `forwardFirstArm` | 2 of 2 in the default run, 2 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
-| `groupZerosTaken` | 2 of 14 in the default run, 2 of them by its own violation, "a select over a body that is not refused, whose groups have zeros of both signs" | none, a bug of the order of rows | 0 |
+| `groupZerosTaken` | 2 of 7 in the default run, 2 of them by its own violation, "a compound that is not refused, a select of which has groups with zeros of both signs" | none, a bug of the order of rows | 0 |
 | `unionFirstArm` | 34 of 100, 34 of them by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
 | `keyTableOrder` | 469 of 1,000, 365 of them by its own violation, "the event of the join has statement.access" | none, a bug of keys of several columns | 0 |
 | `keyFirstFinds` | 376 of 1,000, 71 of them by its own violation, "inner join in delivered order without some rows" | none, a bug of keys of several columns | 0 |

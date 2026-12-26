@@ -8846,7 +8846,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"unionFirstArm", hammerWorkload, "hammer", stmttest.Forward, []string{" with other rows: the engine gives"}},
 		{"zeroSignLost", defaultWorkload, "default", stmttest.Union, compoundFinds("with other rows", "with other rows before its error")},
 		{"zeroSignLost of distinct", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, anyOrder, "with another row of a group", "with other rows")},
-		{"zeroSignLost of aggregates", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order"}},
+		// Since SQLite 3.55.0 a column keeps -0.0, so a select of the column alone shows the lost sign too.
+		{"zeroSignLost of aggregates", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order", ", and in SQLite columns "}},
 		// A group of a body by a column with both zeros, beside a min or max.
 		{"groupColumnFirst", hammerWorkload, "hammer", stmttest.Forward, drawnFinds[1:]},
 		{"groupZerosTaken", defaultWorkload, "default", stmttest.Forward, []string{"a compound that is not refused, a select of which has groups with zeros of both signs: "}},

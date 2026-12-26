@@ -491,6 +491,10 @@ func (b build) totalDistinct(ctx context.Context, s *scan, d *distinct, l *Limit
 		if d.tables, err = b.keysOf(ctx, s); err != nil {
 			return err
 		}
+		if b.how.bugs.nestedKeysMerged && len(d.firsts) < len(s.join.loops()) {
+			// The planted bug: the keys are those of one table, whose columns are those of both.
+			d.tables = nil
+		}
 	}
 	return d.total(b.how, l)
 }
