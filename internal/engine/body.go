@@ -436,6 +436,11 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 			}
 		}
 	}
+	for _, l := range levels {
+		if err := l.randomTwice(); err != nil {
+			return nil, err
+		}
+	}
 	bodies := root.bodies()
 	segments := mergeLevels(root, b.how.bugs)
 	plantBodies(segments, b.how.bugs)
@@ -544,6 +549,7 @@ func mergeLevels(l *level, bugs bugs) *level {
 		body.Where = nil
 	}
 	s, hidden := l.expanded(bugs.nameBugs).Merge(body, l.columnNames())
+	plantCarried(s, l.expanded(bugs.nameBugs), body, l.columnNames(), bugs)
 	if n := len(s.Where) - len(l.query.Select.Where); bugs.bodyConditionLast {
 		s.Where = slices.Concat(s.Where[n:], s.Where[:n])
 	}
@@ -617,6 +623,56 @@ func (b build) unreadLengths() error {
 		}
 	}
 	return nil
+}
+
+// flattened reports whether the select has a table, and no aggregate, GROUP BY, DISTINCT, LIMIT, or window function: as a
+// body, SQLite writes it into the select around it.
+func flattened(s *stmt.Select) bool {
+	return s.HasTable() && !s.Compound && !s.HasAggregate() && s.GroupBy == nil && s.Having == nil && !s.Distinct && !s.Limited() && !s.HasWindow()
+}
+
+// randomTwice refuses two aggregates of the level that call randomblob and differ only in the names that its body
+// gives to one value, as min(randomblob(a)) and min(randomblob(b)) over `select k as a, k as b from t`. SQLite
+// compares them with the values of the body in place of the names, and then computes one aggregate for both, as it
+// does for one that the text repeats, which the statement pass refuses.
+func (l *level) randomTwice() error {
+	random := func(s *stmt.Select) []AggregateTerm {
+		terms := collectAggregates(s.Results, s.Having, s.OrderBy)
+		return slices.DeleteFunc(terms, func(t AggregateTerm) bool { return !t.Argument.Random() })
+	}
+	if l.query.Body == nil || l.compound() || len(random(l.query.Select)) < 2 || l.bugs.bodyRandomTwice {
+		return nil
+	}
+	before := random(l.expanded(l.bugs.nameBugs))
+	s, small := l.written()
+	after := random(s)
+	if small && len(after) == len(before) {
+		return nil
+	}
+	second := before[1]
+	for _, term := range before {
+		// The one that SQLite computes keeps its place in the text.
+		if small && !slices.ContainsFunc(after, func(t AggregateTerm) bool { return t.Span == term.Span }) {
+			second = term
+			break
+		}
+	}
+	return &stmt.NotSupportedError{What: "duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names", Offset: second.Span.Start}
+}
+
+// written is the select of the level with the values of its body in place of their names, and so on inward, as
+// SQLite writes it, and whether each of its values has at most 1,000 parts, without which it is not written further.
+func (l *level) written() (*stmt.Select, bool) {
+	s := l.expanded(l.bugs.nameBugs)
+	if l.in == nil || l.compound() || !flattened(l.in[0].query.Select) {
+		return s, true
+	}
+	body, small := l.in[0].written()
+	if !small {
+		return s, false
+	}
+	s, _ = s.Merge(body, l.columnNames())
+	return s, !slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return expressionSize(r.Value.Expression) > 1000 })
 }
 
 // expanded is the select of the level with its whole list in [stmt.Select.Results], without a *, with

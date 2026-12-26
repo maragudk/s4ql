@@ -1208,6 +1208,111 @@ func TestEngine_windowAdvice(t *testing.T) {
 	}
 }
 
+// answersDuo has the table t, whose v holds the smallest integer in the row 1, a zero in the row 2, and NULL in the
+// row 4, and s a long text in the row 3.
+func answersDuo(t *testing.T) *duo {
+	t.Helper()
+	return newDuo(t, 2000,
+		"create table t (k int primary key, g int, v int, s text) strict, without rowid",
+		"create table e (k int primary key, w int) strict, without rowid",
+		"insert into t values (1, 1, -9223372036854775807 - 1, 'a'), (2, 1, 0, 'b'), (3, 2, 7, '"+strings.Repeat("z", 700)+"'), (4, null, null, null)",
+		"insert into e values (1, 5), (2, 6), (3, null)")
+}
+
+func TestEngine_windowCarried(t *testing.T) {
+	// bothAnswer requires of src what SQLite gives, in every direction, and that this is the error failure, or rows for "".
+	bothAnswer := func(t *testing.T, d *duo, failure, src string, args ...any) {
+		t.Helper()
+		is.Equal(t, failure, d.o.runAsWritten(t, src, args...).err, src)
+		d.draws(false, src, args...)
+	}
+
+	t.Run("should fail as SQLite does with a column of a body that the list names beside a window function, for a row where the expression around it does not read it", func(t *testing.T) {
+		d := answersDuo(t)
+		const overflow, big = "1/1: integer overflow", "18/18: string or blob too big"
+		for _, tc := range []struct{ failure, src string }{
+			{overflow, "with x as (select k, abs(v) as a from t) select coalesce(k, a), count(*) over () from x"},
+			{overflow, "select case when k > 1 then a else 0 end, row_number() over (order by k) from (select k, abs(v) as a from t)"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, coalesce(k, a) as c, count(*) over () from x order by k desc limit 1"},
+			{overflow, "with x as (select k, abs(v) as a from t) select a, count(*) over () from x order by k desc limit 1"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, count(*) over () from x order by a, k"},
+			{overflow, "with x as (select k, abs(v) as a from t), y as (select k, coalesce(k, a) as b, count(*) over () as c from x) select k, c from y"},
+			{overflow, "select coalesce(k, a), count(*) over () from (select t.k, abs(v) as a from t left join e on e.k = t.k) as x"},
+			{overflow, "select 1, 2 from e where k = 0 union all select coalesce(k, a), count(*) over () from (select k, abs(v) as a from t) as x"},
+			{big, "with x as (select k, s || s || s as a, s || s as b from t) select coalesce(k, length(a), length(b)), count(*) over () from x"},
+			// Nothing names it, a window alone does, or no row has it.
+			{"", "with x as (select k, abs(v) as a from t) select k, count(*) over () from x"},
+			{"", "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k) from x"},
+			{"", "with x as (select k, abs(v) as a from t) select coalesce(k, a), count(*) over () from x where k > 1"},
+			// It names a column of its own body, whose expression reads the failing one for no row.
+			{"", "with x as (select k, abs(v) as a from t), y as (select k, coalesce(k, a) as b from x) select b, count(*) over () from y"},
+			// Without a window function, the expression decides.
+			{"", "with x as (select k, abs(v) as a from t) select coalesce(k, a) from x"},
+			{"", "with x as (select k, abs(v) as a from t) select k, coalesce(k, a) from x order by k limit 2"},
+		} {
+			bothAnswer(t, d, tc.failure, tc.src)
+		}
+	})
+
+	t.Run("should fail as SQLite does for the row that stands for a group", func(t *testing.T) {
+		d := answersDuo(t)
+		const overflow = "1/1: integer overflow"
+		for _, tc := range []struct{ failure, src string }{
+			{overflow, "with x as (select k, abs(v) as a from t) select coalesce(k, a), min(k), count(*) over () from x group by 1"},
+			{overflow, "with x as (select k, g, abs(v) as a from t) select coalesce(g, a) as c, min(k), count(*) over () from x group by c order by c desc"},
+			{"", "with x as (select k, g, abs(v) as a from t) select coalesce(g, a) as c, max(k), count(*) over () from x group by c"},
+			{"", "with x as (select k, g, abs(v) as a from t) select coalesce(g, a) as c, min(k), count(*) over () from x group by c having max(k) > 2"},
+			{"", "with x as (select k, g, abs(v) as a from t where k > 1) select coalesce(g, a) as c, min(k), count(*) over () from x group by c"},
+			// The ORDER BY names it too, and a GROUP BY alone does not.
+			{overflow, "with x as (select k, g, abs(v) as a from t) select g, count(*) over () from x group by g, coalesce(k, a) order by g, coalesce(k, a)"},
+			{"", "with x as (select k, g, abs(v) as a from t) select g, count(*) over () from x group by g, coalesce(k, a) order by g"},
+			{"", "with x as (select k, g, abs(v) as a from t) select coalesce(g, 0) as c, sum(coalesce(k, a)), count(*) over () from x group by c"},
+			{"", "with x as (select k, g, abs(v) as a from t) select coalesce(g, a) as c, min(k) from x group by c"},
+		} {
+			bothAnswer(t, d, tc.failure, tc.src)
+		}
+	})
+
+	t.Run("should give its own error before the first row, for the first value that fails in the order of the text", func(t *testing.T) {
+		d := answersDuo(t)
+		for _, tc := range []struct{ src, message, at string }{
+			{"with x as (select k, 6 / v as a, v - 1 as b from t) select coalesce(k, b), coalesce(k, a), count(*) over () from x", "integer overflow in -", "v - 1"},
+			{"with x as (select k, 6 / v as a, v - 1 as b from t) select coalesce(k, a), coalesce(k, b), count(*) over () from x where k > 1", "division by zero in /", "6 / v"},
+			{"with x as (select k, 6 / v as a, 9223372036854775807 + k as b from t) select coalesce(k, a), coalesce(k, b), count(*) over () from x where k = 2", "division by zero in /", "6 / v"},
+			{"with x as (select k, 6 / v as a, 9223372036854775807 + k as b from t) select coalesce(k, b), coalesce(k, a), count(*) over () from x where k = 2", "integer overflow in +", "92"},
+			{"with x as (select k, 6 / v as a, v - 1 as b from t) select k, coalesce(k, a), count(*) over () from x order by k desc limit 1", "division by zero in /", "6 / v"},
+			{"with x as (select k, g, 6 / v as a from t) select coalesce(g, a) as c, max(k), count(*) over () from x group by c", "division by zero in /", "6 / v"},
+		} {
+			for seed := range uint64(6) {
+				d.i.e.SetSeed(seed)
+				got := d.i.query(tc.src)
+				is.Equal(t, fmt.Sprintf("s4ql: %v (at offset %v)", tc.message, strings.Index(tc.src, tc.at)), got.message, tc.src)
+				is.Equal(t, 0, len(got.rows), tc.src)
+			}
+		}
+	})
+
+	t.Run("should give and sort by the values that it carries, also where two columns have one", func(t *testing.T) {
+		d := answersDuo(t)
+		for _, src := range []string{
+			"with x as (select k, g, k * 2 as a, k - g as b from t) select a, b, a, count(*) over (), row_number() over (order by b, k) from x order by b desc, a",
+			"with x as (select k, g, k * 2 as a, k - g as b from t) select b, coalesce(a, b) as c, k, count(*) over () from x order by c, k limit 3",
+			"with x as (select k, g, k * 2 as a, k - g as b from t) select k, row_number() over (partition by b order by a desc, k) from x order by b, k limit 3",
+			"with x as (select k, (select max(w) from e where e.k = t.k) as a from t) select a, coalesce(k, a), count(*) over () from x order by k",
+			"with x as (select k, (select max(w) from e) as a, 'q' as b from t) select a, b, coalesce(k, a), count(*) over () from x order by k",
+			"with x as (select k, ? as a, v is null as b from t) select a, b, count(*) over () from x order by k",
+		} {
+			args := []any{}
+			if strings.Contains(src, "?") {
+				args = append(args, int64(4))
+			}
+			want := d.o.runAsWritten(t, src, args...)
+			is.Equal(t, "", want.err, src)
+			d.draws(strings.Contains(src, "order by k") || strings.Contains(src, "limit"), src, args...)
+		}
+	})
+}
+
 func TestEngine_windowEvent(t *testing.T) {
 	h := &events{}
 	i := newInstance(t, engine.Options{Logger: slog.New(h)})
@@ -1240,6 +1345,7 @@ func TestEngine_windowEvent(t *testing.T) {
 		ev, _ := h.last(t)
 		is.Equal(t, tc.windows, ev["statement.windows"], tc.src)
 		is.Equal(t, tc.windowed, ev["statement.windows.rows"], tc.src)
+		is.Equal(t, "", ev["statement.windows.carried"], tc.src)
 		is.Equal(t, tc.order, ev["statement.order"], tc.src)
 		is.Equal(t, tc.drawn, ev[engine.AttrDirection] != "", tc.src)
 		// A body with an ORDER BY of its key has no order that a draw decides.
@@ -1247,6 +1353,20 @@ func TestEngine_windowEvent(t *testing.T) {
 		if tc.rows != "" {
 			is.Equal(t, tc.rows, ev[engine.AttrRows], tc.src)
 		}
+	}
+	for src, carried := range map[string]string{
+		"select k, coalesce(k, b), b, count(*) over () from (select k, a + 1 as b, a + 2 as c from t)":                         "1",
+		"select b, c, k, count(*) over () from (select k, a + 1 as b, a + 2 as c from t)":                                      "2",
+		"select coalesce(k, b), count(*) over () from (select k, a + 1 as b from t) group by 1":                                "1",
+		"select n from (select coalesce(k, b), count(*) over () as n from (select k, a + 1 as b from t)) where n > 0":          "1",
+		"select k, b from (select k, a + 1 as b from t)":                                                                       "",
+		"select b, count(*) over () from (select k, a + 1 as b from t) union all select b, 1 from (select a + 1 as b from t)":  "1",
+		"select coalesce(k, b), count(*) over () from (select k, 7 as b, a + 1 as c from t) where k > 1 order by k, b limit 1": "",
+	} {
+		got := i.query(src)
+		is.Equal(t, "", got.err, src+" "+got.message)
+		ev, _ := h.last(t)
+		is.Equal(t, carried, ev["statement.windows.carried"], src)
 	}
 }
 

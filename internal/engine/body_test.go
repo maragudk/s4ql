@@ -878,6 +878,43 @@ func TestEngine_bodyRefusals(t *testing.T) {
 		is.Equal(t, 7, len(got.rows))
 	})
 
+	t.Run("should refuse two aggregates of randomblob that SQLite computes once, and draw for each where SQLite does", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		d.i.random.count()
+		is.NotError(t, d.o.c.AddCountingRandomblob())
+		const what = "duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names"
+		for _, tc := range []struct{ src, at string }{
+			{"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from p)", "min(randomblob(b))"},
+			{"with x(a, b) as (select k + 1, k + 1 from p where k > 1) select min(randomblob(a)) = min(randomblob(b)) from x", "min(randomblob(b))"},
+			{"select min(randomblob(a)) = min(randomblob(b)) from (select a, c as b from (select k as a, k as c from p))", "min(randomblob(b))"},
+			{"select max(randomblob(c)), min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b, k + 9 as c from p)", "min(randomblob(b))"},
+			{"select g from (select k as a, k as b, a as g from p) group by g having min(randomblob(a)) = min(randomblob(b))", "min(randomblob(b))"},
+			{"select min(randomblob(a)) = min(randomblob(b)) from (select p.k as a, p.k as b from p join c on c.p = p.k)", "min(randomblob(b))"},
+			{"select min(randomblob(a)) = min(randomblob(b)) from (select 4 as a, 4 as b from p)", "min(randomblob(b))"},
+		} {
+			for _, row := range d.o.runAsWritten(t, tc.src).rows {
+				is.True(t, !strings.HasSuffix(row, "0"), tc.src+": SQLite draws once: "+row)
+			}
+			d.refused(what, tc.at, tc.src)
+		}
+		for _, src := range []string{
+			"select min(randomblob(a)) = max(randomblob(b)) from (select k as a, k as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select k + 1 as a, 1 + k as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select distinct k as a, k as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from p order by k limit 5)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select max(k) as a, max(k) as b from p group by a)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from p union all select k, k from c)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b, count(*) over () as n from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select 4 as a, 4 as b)",
+		} {
+			want := d.o.runAsWritten(t, src)
+			is.EqualSlice(t, []string{"0"}, want.rows, src)
+			got := d.i.query(src)
+			is.Equal(t, "", got.err, src+" "+got.message)
+			is.EqualSlice(t, want.rows, got.rows, src)
+		}
+	})
+
 	t.Run("should refuse a type that the body gives as it refuses that of a column", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		got := d.i.query("select k from (select k, count(*) as n from p group by k) as x where n = 'a'")

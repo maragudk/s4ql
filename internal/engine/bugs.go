@@ -1725,6 +1725,31 @@ type bodyBugs struct {
 	bodyNumberOnce bool
 	// bodyTotalLimited has the count(*) over () of a body count no more rows than the LIMIT around it takes.
 	bodyTotalLimited bool
+	// bodyRandomTwice draws twice for two aggregates with randomblob that SQLite computes once.
+	bodyRandomTwice bool
+	// bodyRandomOnce gives an aggregate with randomblob the value of an earlier one of its kind.
+	bodyRandomOnce bool
+	// carriedLazy computes a column of a body inside an expression beside a window function only where the
+	// expression reads it.
+	carriedLazy bool
+	// carriedLate computes a column of a body alone in a list with a window function only for a row that is given.
+	carriedLate bool
+	// carriedUnnamed computes each column of a body for every row of a window function, also one that nothing names.
+	carriedUnnamed bool
+	// carriedOrderLost leaves out the columns that only the ORDER BY names.
+	carriedOrderLost bool
+	// carriedOnce gives every row of a window function the values that the first one carries.
+	carriedOnce bool
+	// carriedErrorLost has a carried value that fails be NULL.
+	carriedErrorLost bool
+	// carriedUnfiltered computes the carried values of the rows that the conditions leave out too.
+	carriedUnfiltered bool
+	// carriedGroupFirst takes those of the first row of each group, whatever its min or max.
+	carriedGroupFirst bool
+	// carriedGroupEvery fails a group with those of any of its rows.
+	carriedGroupEvery bool
+	// carriedBeforeHaving fails with a group that HAVING leaves out.
+	carriedBeforeHaving bool
 }
 
 // compoundBugs are the planted bugs of UNION ALL and UNION.
@@ -1937,6 +1962,29 @@ func plantBodies(root *level, bugs bugs) {
 		if body.Where, around.Where = where, kept; len(kept) < len(l.query.Select.Where) {
 			l.in[0] = in.replanned(&body)
 			*l = *l.replanned(&around)
+		}
+	}
+}
+
+// plantCarried plants the bugs of the columns that the merged select, of the select around the body, carries.
+func plantCarried(merged, around, body *stmt.Select, names []string, bugs bugs) {
+	if !around.HasWindow() {
+		return
+	}
+	has := func(cs []stmt.Carried, e stmt.Expression) bool {
+		return slices.ContainsFunc(cs, func(c stmt.Carried) bool { return c.Expression.Equal(e) })
+	}
+	if bugs.carriedOrderLost {
+		unordered := *around
+		unordered.OrderBy = nil
+		s, _ := unordered.Merge(body, names)
+		merged.Carried = slices.DeleteFunc(merged.Carried, func(c stmt.Carried) bool { return !has(s.Carried, c.Expression) })
+	}
+	if bugs.carriedUnnamed {
+		for _, r := range body.Results {
+			if e := r.Value.Expression; e.Kind != stmt.ExprColumn && e.HasColumn() && !has(merged.Carried, e) {
+				merged.Carried = append(merged.Carried, stmt.Carried{Expression: e})
+			}
 		}
 	}
 }

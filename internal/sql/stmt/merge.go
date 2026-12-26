@@ -13,6 +13,11 @@ import "slices"
 // The conditions of ON of the inner joins in body come after those of its WHERE in that of the merged
 // select, whose joins then have an empty On. The names of the result columns are lost. The last hidden result columns are not of s: they only
 // sort the rows.
+//
+// SQLite computes a window function over a select of its own, which has the rows of body and, as its result
+// columns, each column of body that s names outside of an aggregate and a window. So it computes every one of
+// them for every row, also one that an operator of s, such as coalesce, would leave out for a row, or that a
+// LIMIT drops. [Select.Carried] of the merged select has those that body computes.
 func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int) {
 	m := &merge{body: body, columns: map[string]int{}, groups: map[string]int{}, places: make([]int, len(s.GroupBy))}
 	for i, name := range names {
@@ -116,7 +121,60 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 	}
 	out.GroupExtremum = m.extremum(s, &out)
 	out.Subqueries = m.subqueries
+	if s.HasWindow() {
+		out.Carried = m.carried(s, &out)
+	}
 	return &out, hidden
+}
+
+// carried gives the [Select.Carried] of the merged select out of s, in the order in which SQLite computes them:
+// that of the select list, and then of the ORDER BY. A grouping term is computed for every row all the same.
+func (m *merge) carried(s, out *Select) []Carried {
+	var carried []Carried
+	add := func(e Expression, result int) {
+		if !e.Present() || e.Kind == ExprValue || e.Kind == ExprParameter || e.Group > 0 || slices.ContainsFunc(out.GroupBy, e.Equal) {
+			return
+		}
+		i := slices.IndexFunc(carried, func(c Carried) bool { return c.Expression.Equal(e) })
+		switch {
+		case i < 0:
+			carried = append(carried, Carried{Expression: e, Result: result})
+		case carried[i].Result == 0:
+			carried[i].Result = result
+		}
+	}
+	var walk func(Expression)
+	walk = func(e Expression) {
+		switch e.Kind {
+		case ExprAggregate, ExprWindow:
+			return
+		case ExprColumn:
+			if v := m.expression(e, false); v.Kind != ExprColumn {
+				add(v, 0)
+			}
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for i, r := range s.Results {
+		if r.Column != (Name{}) {
+			add(out.Results[i].Value.Expression, i+1)
+			continue
+		}
+		walk(r.Value.Expression)
+	}
+	for _, c := range s.OrderBy {
+		if c.Group > 0 {
+			walk(s.GroupBy[c.Group-1])
+		}
+		walk(c.Expression)
+	}
+	for i := len(s.Results); i < len(out.Results); i++ {
+		add(out.Results[i].Value.Expression, i+1)
+	}
+	return carried
 }
 
 // sortKey is the value that the term c of the ORDER BY of s orders by.

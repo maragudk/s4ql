@@ -1528,8 +1528,19 @@ type Select struct {
 	// which SQLite takes it for when its own table does not have it, depends on the tables, so it is
 	// not decided here. [Select.WithArguments] writes a parameter for each of the latter.
 	Subqueries []Select
+	// Carried are the values that the select computes for every row that its window functions see, or for
+	// every group, before it computes them: see [Select.Merge], which alone gives them.
+	Carried []Carried
 	// withError is what [Select.WithError] gives.
 	withError *sqlerr.Error
+}
+
+// Carried is the value of a column of a body that a select with a window function names in its select list
+// or its ORDER BY. Result is the number, from 1, of the result column that it is alone, or 0 where it is only an
+// operand.
+type Carried struct {
+	Expression Expression
+	Result     int
 }
 
 // HasTable reports whether the select has a FROM clause, and so a table or a [Select.Body].
