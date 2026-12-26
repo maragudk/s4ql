@@ -2587,77 +2587,78 @@
 7	reached: json: refused: json_set
 7	reached: json: refused: json_type
 # The computed columns of a body, and the aggregates of randomblob over one, of the profile bodyanswers: a third of what it reaches.
-69	reached: answers: a merged body under GROUP BY
-17	reached: answers: a merged body under GROUP BY and LIMIT
+73	reached: answers: a merged body under GROUP BY
+14	reached: answers: a merged body under GROUP BY and LIMIT
 48	reached: answers: a merged body under ORDER BY
-532	reached: answers: a merged body under a window function
-335	reached: answers: a merged body under a window function and LIMIT
-361	reached: answers: a merged body under a window function over GROUP BY
-63	reached: answers: a merged body under a window function over GROUP BY and LIMIT
+533	reached: answers: a merged body under a window function
+334	reached: answers: a merged body under a window function and LIMIT
+345	reached: answers: a merged body under a window function over GROUP BY
+79	reached: answers: a merged body under a window function over GROUP BY and LIMIT
 39	reached: answers: a merged body under no clause
-1764	reached: answers: body merged
+1760	reached: answers: body merged
 8	reached: answers: compound select in a read-only transaction
 6	reached: answers: compound select in a write transaction
 6	reached: answers: compound select in a write transaction after a change of rows
-13	reached: answers: computed columns under a HAVING: 1/1: integer overflow
-190	reached: answers: computed columns under a HAVING: no error
-8	reached: answers: computed columns under a HAVING: s4ql: division by zero
-3	reached: answers: computed columns under a HAVING: s4ql: integer overflow
-45	reached: answers: computed columns under a LIMIT: 1/1: integer overflow
-324	reached: answers: computed columns under a LIMIT: no error
-66	reached: answers: computed columns under a LIMIT: not supported
-22	reached: answers: computed columns under a LIMIT: s4ql: division by zero
-7	reached: answers: computed columns under a LIMIT: s4ql: integer overflow
-16	reached: answers: computed columns: no computed column of each group without a window function: no error
-4	reached: answers: computed columns: no computed column of each group: 1/1: integer overflow
-85	reached: answers: computed columns: no computed column of each group: no error
-1	reached: answers: computed columns: no computed column of each group: s4ql: division by zero
+18	reached: answers: computed columns under a HAVING: 1/1: integer overflow
+178	reached: answers: computed columns under a HAVING: no error
+11	reached: answers: computed columns under a HAVING: s4ql: division by zero
+1	reached: answers: computed columns under a HAVING: s4ql: integer overflow
+43	reached: answers: computed columns under a LIMIT: 1/1: integer overflow
+338	reached: answers: computed columns under a LIMIT: no error
+67	reached: answers: computed columns under a LIMIT: not supported
+26	reached: answers: computed columns under a LIMIT: s4ql: division by zero
+6	reached: answers: computed columns under a LIMIT: s4ql: integer overflow
+1	reached: answers: computed columns: no computed column of each group without a window function: 1/1: integer overflow
+15	reached: answers: computed columns: no computed column of each group without a window function: no error
+5	reached: answers: computed columns: no computed column of each group: 1/1: integer overflow
+75	reached: answers: computed columns: no computed column of each group: no error
+2	reached: answers: computed columns: no computed column of each group: s4ql: division by zero
 5	reached: answers: computed columns: no computed column of each row without a window function: no error
-1	reached: answers: computed columns: no computed column of each row: 1/1: integer overflow
-72	reached: answers: computed columns: no computed column of each row: no error
+68	reached: answers: computed columns: no computed column of each row: no error
 9	reached: answers: computed columns: no computed column of each row: not supported
-1	reached: answers: computed columns: no computed column of each row: s4ql: division by zero
 4	reached: answers: computed columns: one alone in the list of each row without a window function: 1/1: integer overflow
 19	reached: answers: computed columns: one alone in the list of each row without a window function: no error
-2	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: division by zero
+3	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: division by zero
 1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: integer overflow
 40	reached: answers: computed columns: one alone in the list of each row: 1/1: integer overflow
 197	reached: answers: computed columns: one alone in the list of each row: no error
 26	reached: answers: computed columns: one alone in the list of each row: not supported
 23	reached: answers: computed columns: one alone in the list of each row: s4ql: division by zero
-6	reached: answers: computed columns: one alone in the list of each row: s4ql: integer overflow
+5	reached: answers: computed columns: one alone in the list of each row: s4ql: integer overflow
+4	reached: answers: computed columns: one in a window around another of each row: no error
+1	reached: answers: computed columns: one in a window around another of each row: s4ql: division by zero
 1	reached: answers: computed columns: one in the ORDER BY of each row without a window function: no error
 1	reached: answers: computed columns: one in the ORDER BY of each row: 1/1: integer overflow
 15	reached: answers: computed columns: one in the ORDER BY of each row: no error
 2	reached: answers: computed columns: one in the ORDER BY of each row: not supported
-1	reached: answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
-66	reached: answers: computed columns: one inside an expression of each group without a window function: no error
+4	reached: answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
+64	reached: answers: computed columns: one inside an expression of each group without a window function: no error
 1	reached: answers: computed columns: one inside an expression of each group without a window function: s4ql: division by zero
-26	reached: answers: computed columns: one inside an expression of each group: 1/1: integer overflow
-284	reached: answers: computed columns: one inside an expression of each group: no error
-16	reached: answers: computed columns: one inside an expression of each group: s4ql: division by zero
-6	reached: answers: computed columns: one inside an expression of each group: s4ql: integer overflow
+39	reached: answers: computed columns: one inside an expression of each group: 1/1: integer overflow
+272	reached: answers: computed columns: one inside an expression of each group: no error
+26	reached: answers: computed columns: one inside an expression of each group: s4ql: division by zero
+3	reached: answers: computed columns: one inside an expression of each group: s4ql: integer overflow
 3	reached: answers: computed columns: one inside an expression of each row without a window function: 1/1: integer overflow
 47	reached: answers: computed columns: one inside an expression of each row without a window function: no error
 2	reached: answers: computed columns: one inside an expression of each row without a window function: s4ql: division by zero
 1	reached: answers: computed columns: one inside an expression of each row without a window function: s4ql: integer overflow
-74	reached: answers: computed columns: one inside an expression of each row: 1/1: integer overflow
+73	reached: answers: computed columns: one inside an expression of each row: 1/1: integer overflow
 382	reached: answers: computed columns: one inside an expression of each row: no error
 77	reached: answers: computed columns: one inside an expression of each row: not supported
 40	reached: answers: computed columns: one inside an expression of each row: s4ql: division by zero
 13	reached: answers: computed columns: one inside an expression of each row: s4ql: integer overflow
-170	reached: answers: condition over a merged body: full scan
-17	reached: answers: condition over a merged body: index
+171	reached: answers: condition over a merged body: full scan
+16	reached: answers: condition over a merged body: index
 75	reached: answers: condition over a merged body: primary key
-157	reached: answers: error over a merged body: 1/1: integer overflow
-90	reached: answers: error over a merged body: s4ql: division by zero
-29	reached: answers: error over a merged body: s4ql: integer overflow
+174	reached: answers: error over a merged body: 1/1: integer overflow
+101	reached: answers: error over a merged body: s4ql: division by zero
+25	reached: answers: error over a merged body: s4ql: integer overflow
 34	reached: answers: refused by the rules: LIMIT over a body whose rows can tie
 81	reached: answers: refused by the rules: row_number over a body whose rows can tie
-141	reached: answers: refused: two aggregates of randomblob that SQLite computes once
-380	reached: answers: select over a body in a read-only transaction
-288	reached: answers: select over a body in a write transaction
-297	reached: answers: select over a body in a write transaction after a change of rows
-1171	reached: answers: selects in a chain: 2
-296	reached: answers: selects in a chain: 3
-289	reached: answers: two aggregates of randomblob that SQLite computes one by one
+98	reached: answers: refused: two aggregates of randomblob that SQLite computes once
+383	reached: answers: select over a body in a read-only transaction
+294	reached: answers: select over a body in a write transaction
+299	reached: answers: select over a body in a write transaction after a change of rows
+1175	reached: answers: selects in a chain: 2
+292	reached: answers: selects in a chain: 3
+331	reached: answers: two aggregates of randomblob that SQLite computes one by one

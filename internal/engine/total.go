@@ -237,6 +237,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		}
 	}
 	if len(o.columns) == len(list.keys) {
+		list.unsorted = list.keys
 		list.keys = nil
 	}
 	// Even a matching multi-column order may need a second sort

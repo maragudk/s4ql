@@ -289,6 +289,8 @@ type resultList struct {
 	windows []*window
 	// carried are the values computed before the window functions, in the order in which they are.
 	carried []carried
+	// unsorted are the keys that the groups come in the order of, if they need no sort of their own.
+	unsorted []groupKey
 }
 
 // resultAlias records the spelling and scope of an aliased result.

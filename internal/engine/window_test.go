@@ -1366,8 +1366,8 @@ func TestEngine_windowCarried(t *testing.T) {
 		const large = "with x as (select k, g, v, k+k+k+k+k+k+k+k as a from t), y as (select k, g, v, a+a+a+a+a+a+a+a as a from x), z as (select k, g, v, a+a+a+a+a+a+a+a as a from y) "
 		bothAnswer(t, d, "", large+"select coalesce(g, v) as c, max(a) from z group by c")
 		bothAnswer(t, d, "", large+"select g, max(a), min(k), count(*) over () from z group by g")
+		bothAnswer(t, d, "", large+"select g + 1, max(a), min(k) from z group by g + 1")
 		for _, src := range []string{
-			"select v * 0.0 as c, v * 0.0 as d, max(a), min(k) from z group by v * 0.0",
 			"select coalesce(g, v) as c, max(a), min(k), count(*) over () from (select k, g, abs(v) as v, a from z) group by c",
 		} {
 			is.Equal(t, "not supported", d.i.query(large+src).err, src)
@@ -1383,6 +1383,8 @@ func TestEngine_windowCarried(t *testing.T) {
 		for _, src := range []string{
 			"select count(*) over () from (select k, substr(s, 1, 260) as a, substr(s, 1, 260) as b, substr(s, 1, 260) as c, substr(s, 1, 260) as d from u) group by k order by hex(max(a)), hex(max(b)), hex(max(c)), hex(max(d))",
 			"select length(max(a)), count(*) over () from (select k, s || substr(s, 1, 180) as a, s || substr(s, 1, 180) as b, s || substr(s, 1, 180) as c, s || substr(s, 1, 180) as d from u) group by k order by length(max(b)), length(max(c)), length(max(d))",
+			// The groups come in the order of the sort.
+			"select hex(hex(hex(hex(a)))), count(*) over () from (select substr(s, 1, 88) as a, substr(s, 1, 88) as b from u) group by hex(hex(a)), hex(hex(b)) order by hex(hex(a)), hex(hex(b))",
 		} {
 			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src).err)
 			is.Equal(t, "not supported", d.i.query(src).err, src)

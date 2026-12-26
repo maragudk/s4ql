@@ -950,6 +950,12 @@ func (w *windowGroups) sortKeys(row []*s4qlpb.Value) (keys, repeated []*s4qlpb.V
 			repeated = append(repeated, keys[before:]...)
 		}
 	}
+	for _, k := range w.list.unsorted {
+		// The value is that of a term of GROUP BY.
+		if k.repeated > 0 && k.group > 0 {
+			repeated = append(repeated, slices.Repeat(row[len(w.list.aggTerms)+k.group-1:][:1], k.repeated)...)
+		}
+	}
 	return keys, repeated, unknown
 }
 
