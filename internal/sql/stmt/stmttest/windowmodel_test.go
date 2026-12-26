@@ -149,4 +149,12 @@ func TestWindowModel_Judge(t *testing.T) {
 			is.True(t, strings.HasPrefix(got, test.want) && (got == "") == (test.want == ""), test.src+": "+got)
 		}
 	})
+
+	t.Run("should not hold an IN of a subquery", func(t *testing.T) {
+		s, err := stmt.Check("select k, count(*) over () from a where k in (select k from a)")
+		is.NotError(t, err)
+		columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}}
+		_, err = stmttest.PlanWindow(s.(*stmt.Select), nil, []stmttest.JoinTable{{Columns: columns, Others: func(stmt.Name) stmttest.JoinTable { return stmttest.JoinTable{Columns: columns} }}}, nil, joinQuery(t, "insert into a values (7, 1, 1)"))
+		is.True(t, err != nil)
+	})
 }

@@ -8435,8 +8435,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"timeWholeSeconds", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "less than a second", "a moment earlier"), outside)...)},
 		// `datetime('now') = current_time` can give 1 for 0, which reads as a second more.
 		{"timeWithDate", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "a date with a time", "another value", "a moment later")...)},
-		// The range of an index shows the text of its bound.
-		{"timeYearUnsigned", hammerWorkload, "hammer", stmttest.Time, timed(append(shifts("insert", "a year of three digits", "another value"), `"-005-`)...)},
+		// The range of an index shows the text of its bound, and so does the IN of a list, as in seed 24438.
+		{"timeYearUnsigned", hammerWorkload, "hammer", stmttest.Time, timed(append(shifts("insert", "a year of three digits", "another value"), `"-005-`, "], and the model chooses a scan of the index ")...)},
 		// A frozen default is a literal, which the schema of a cache and of a replayed log holds.
 		{"timeDefaultFrozen", defaultWorkload, "default", stmttest.Time, timed(append([]string{"at TEXT DEFAULT \"", "the replay of the log holds"}, shifts("insert", "another time", "a moment earlier")...)...)},
 		{"timePerDefault", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "a moment later", "less than a second", "a moment earlier"), outside)...)},
@@ -8446,8 +8446,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"rowsLastLost", defaultWorkload, "default", stmttest.Inserts, []string{" changes, and its rows ", ", and its row "}},
 		// Another row fails first, or the last of the rows of a key is another one, or the first.
 		{"rowsReversed", defaultWorkload, "default", stmttest.Inserts, []string{" as the one that failed, and by its rows it is ", "], and its rows in the order of the text ", ", and its row ", " updated rows, and by its rows it is ", " changes, and its rows ", " for its key after the statements of the commit"}},
-		// A plain insert of a key twice succeeds, and an upsert of one updates nothing.
-		{"rowsBlind", defaultWorkload, "default", stmttest.Inserts, []string{" updated rows, and by its rows it is ", ", and its row ", " changes, and its rows "}},
+		// A plain insert of a key twice succeeds, and an upsert of one updates nothing. In seed 1175 the row that an
+		// upsert proposes last is in the log where SQLite has one that it updated.
+		{"rowsBlind", defaultWorkload, "default", stmttest.Inserts, []string{" updated rows, and by its rows it is ", ", and its row ", " changes, and its rows ", " for its key after the statements of the commit"}},
 		{"rowsReturnedOnce", hammerWorkload, "hammer", stmttest.Inserts, []string{"], and its rows in the order of the text "}},
 		// The event names no row, since the statement fails before its rows, also with the error of the row.
 		// Where DO UPDATE fails on an earlier row by the rules, the later row's NOT NULL comes in its place.
@@ -8990,7 +8991,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			invented,
 			// The row can be the last that a LIMIT takes, so that no error comes.
 			"] in order, and SQLite [", ", and SQLite columns ", lost}},
-		{"longDropsLast", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite "}},
+		// Where SQLite fails at the length limit, the rows without the last one are those of no known difference.
+		{"longDropsLast", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", ") and SQLite 18/18: string or blob too big, which is no known difference of "}},
 		{"divisionOverflows", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
 		{"failureEnds", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost, noDifference}},
 		{"refusalShifted", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},

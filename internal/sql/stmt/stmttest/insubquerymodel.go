@@ -194,6 +194,9 @@ func (m *JoinModel) set(i int, later map[int]bool, values []*string) error {
 		m.Unsure = true
 		return nil
 	}
+	if m.planned == nil {
+		return fmt.Errorf("the subquery %v of IN beside what this model adds to a join", i+1)
+	}
 	got, err := m.planned[i].setOutcome()
 	if err != nil {
 		return fmt.Errorf("the subquery %v of IN: %w", i+1, err)
