@@ -1182,7 +1182,12 @@ func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 	var text string
 	if len(s.GroupBy) > 0 {
 		var keys []string
-		for _, key := range s.GroupBy {
+		for i, key := range s.GroupBy {
+			if !key.Present() {
+				// The position of a value or a parameter, beside a term for which SQLite gives an error, has no expression.
+				keys = append(keys, fmt.Sprint(s.GroupResults[i]))
+				continue
+			}
 			keys = append(keys, expression(key))
 		}
 		text = " group by " + strings.Join(keys, ", ")
