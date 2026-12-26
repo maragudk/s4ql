@@ -50,7 +50,7 @@ func modelled(s stmt.Statement) bool {
 // schema, is a select of a table.
 func (p *pair) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return modelled(s) || ok && (p.countDistinct && stmttest.CountsDistinct(sel) || p.windows && stmttest.HasWindow(sel) || (p.keys || p.schemas) && sel.HasTable())
+	return modelled(s) || ok && (p.countDistinct && stmttest.CountsDistinct(sel) || p.windows && stmttest.HasWindow(sel) || (p.keys || p.schemas || p.forward) && sel.HasTable())
 }
 
 // judgeAdvice of the outcome got of the generated join, SELECT DISTINCT, or select over a body that runs, as [stmttest.Call.JudgeAdvice] says.
@@ -109,6 +109,9 @@ func (p *pair) joinReached(src string) func(string) {
 		return func(kind string) { p.y.reached("correlated: " + kind) }
 	case p.schemas:
 		return func(kind string) { p.y.reached("schema: " + kind) }
+	}
+	if p.forward {
+		return func(kind string) { p.y.reached("forward: " + kind) }
 	}
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)
@@ -493,7 +496,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			p.y.excused(excusedListedRefusal)
 			return ""
 		}
-		if !p.union && !p.uniqueOrders {
+		if !p.union && !p.uniqueOrders && !p.forward {
 			return p.unorderedOutcome(src, c, args, raw, r, o, "listed: a compound select outside its profile")
 		}
 		refusals, err := b.Refusals()
@@ -507,13 +510,15 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		case r.affected != "" && (refusals != nil || want.Err != ""):
 			// Exec gives no rows for the model to judge, and none of its errors either.
 			return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails with %q", refusals, want.Err)
+		case r.affected != "" && p.forward:
+			return p.forwardExec(src, c, args, raw, r, o)
 		case r.affected != "":
 			return p.unorderedOutcome(src, c, args, raw, r, o, "union: compound select through Exec")
 		}
 		m, early = b, first
-	} else if s.Body != nil {
+	} else if s.Body != nil || p.forward && !p.lateral(s, o) {
 		b, err := stmttest.PlanBody(s, args, side, nil, p.joinQuery(o))
-		if err != nil && (p.body || p.windows) {
+		if err != nil && (p.body || p.windows || p.forward) {
 			return fmt.Sprintf("the model of bodies does not hold it: %v", err)
 		}
 		if err != nil {
@@ -529,6 +534,9 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			// Exec gives no rows for the model to judge, and none of its errors either.
 			if b.Refusal() != "" || want.Err != "" {
 				return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails with %q", b.Refusal(), want.Err)
+			}
+			if p.forward {
+				return p.forwardExec(src, c, args, raw, r, o)
 			}
 			return p.unorderedOutcome(src, c, args, raw, r, o, map[bool]string{true: "windows: ", false: "cte: "}[p.windows]+"select over a body through Exec")
 		}
@@ -643,6 +651,17 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	return p.listedColumns(src, c, args, raw, r, o)
 }
 
+// forwardExec judges the run r of a select of the profile of what reads forward that ran through Exec, which gives
+// no rows, and that its model has run without an error. SQLite can fail for the text, in its own order of the rows.
+func (p *pair) forwardExec(src string, c call, args, raw []any, r outcome, o runner) string {
+	p.tb.Helper()
+	if why := p.execChanges(r, o); why != "" {
+		return why
+	}
+	p.y.reached("forward: select through Exec")
+	return p.listedColumns(src, c, args, raw, r, o)
+}
+
 // lateral reports whether s, on the tables of o, is a statement that [pair.lateralOutcome] judges, as
 // [stmttest.Lateral] says.
 func (p *pair) lateral(s stmt.Statement, o runner) bool {
@@ -721,7 +740,7 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 // sideOf gives the table of the name n on o, for a model of joins.
 func (p *pair) sideOf(n stmt.Name, o runner) stmttest.JoinTable {
 	columns, indexes := p.tableOf(n.Value, o)
-	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o)}
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o), Reals: p.forward}
 }
 
 // unorderedOutcome judges the run r of a SELECT DISTINCT or a select over a body that no profile wrote for
@@ -732,17 +751,8 @@ func (p *pair) unorderedOutcome(src string, c call, args, raw []any, r outcome, 
 	tb.Helper()
 	want, err := p.joinQuery(o)(firstStatement(src), args)
 	is.NotError(tb, err, src)
-	unsigned := func(rows []string) []string {
-		var texts []string
-		for _, row := range rows {
-			// The rows of a group decide the sign of its zero.
-			texts = append(texts, strings.ReplaceAll(row, "float64:-0", "float64:0"))
-		}
-		slices.Sort(texts)
-		return texts
-	}
-	want = unsigned(want)
-	switch got := unsigned(joinTexts(tb, r.rows)); {
+	slices.Sort(want)
+	switch got := slices.Sorted(slices.Values(joinTexts(tb, r.rows))); {
 	case r.failed == "scan" && r.err == "no rows" && c == callQueryRow && len(want) == 0:
 	case r.failed != "":
 		return fmt.Sprintf("SQLite gives the rows %q", want)
@@ -803,6 +813,9 @@ func joinTexts(tb testing.TB, rows []string) []string {
 				values = append(values, text)
 			case "string":
 				values = append(values, strconv.Quote(text))
+			case "float64":
+				// As the models write it.
+				values = append(values, "real "+text)
 			default:
 				values = append(values, value)
 			}
@@ -814,7 +827,7 @@ func joinTexts(tb testing.TB, rows []string) []string {
 }
 
 func TestPair_joins(t *testing.T) {
-	t.Run("should take an error of a join that runs again in another direction", func(t *testing.T) {
+	t.Run("should leave the rows of a join under a LIMIT open each time that it runs again", func(t *testing.T) {
 		p := newPair(t, newWorld(t), false, tally{})
 		defer p.close()
 		step := func(src string, c call) outcome {
@@ -830,20 +843,13 @@ func TestPair_joins(t *testing.T) {
 			step(src, callExec)
 		}
 		step("", callBegin)
-		// Backward, the row that divides by zero is the first for a while. Each direction is a draw, so the
-		// query runs until it gives a row and then fails when it runs again, which leaves no rows open.
-		reached := 0
-		for range 1000 {
+		// Backward, the row that divides by zero would be the first for a while. A LIMIT reads forward, whatever
+		// is drawn.
+		for range 40 {
 			got := step("select a.k, b.k, 6 / b.h from a join b on b.k = a.k order by b.k, a.k limit 1", callQueryOpen)
-			if got.failed == "" && len(got.rows) == 1 && p.tx.sRows == nil {
-				reached++
-			}
+			is.True(t, got.failed == "" && len(got.rows) == 1 && p.tx.sRows != nil, got.full())
 			step("select k from a", callQuery)
-			if reached > 0 {
-				break
-			}
 		}
-		is.True(t, reached > 0, "no query failed when it ran again")
 		step("", callCommit)
 	})
 }

@@ -223,6 +223,8 @@ type Sequence struct {
 	windows *windowSequence
 	// uniqueOrders draws every call of a sequence of [Profile.UniqueOrders], or is nil.
 	uniqueOrders *uniqueOrderSequence
+	// forward draws the calls of [Profile.Forward], or is nil.
+	forward *forwardSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -314,6 +316,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.inserting != nil {
 		names = append(names, q.inserting.indexes...)
+	}
+	if q.forward != nil {
+		names = append(names, q.forward.indexes...)
 	}
 	return names
 }
@@ -630,6 +635,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaUniqueOrders) {
 		q.uniqueOrders = newUniqueOrderSequence(q.entity(areaUniqueOrders, "tables"))
+	}
+	if p.on(areaForward) {
+		q.forward = newForwardSequence(q.entity(areaForward, "tables"))
 	}
 	return q, nil
 }
@@ -2786,6 +2794,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.schemas != nil {
 		return len(q.schemas.queue)
 	}
+	if q.forward != nil {
+		return len(q.forward.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -3040,6 +3051,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.union != nil {
 		return q.union.next(q.stream(areaUnion))
+	}
+	if q.forward != nil {
+		return q.forward.next(q.stream(areaForward))
 	}
 	if q.times != nil {
 		return q.times.next(q.stream(areaTime))

@@ -645,6 +645,10 @@ type distinctRows struct {
 	n       int64
 	engine  *Engine
 	usage   *core.SpoolUsage
+	// arms of a UNION, and which of them come after a UNION and not a UNION ALL. at is the one that gives the rows.
+	arms   []*lazy
+	unions []bool
+	at     int
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 }
@@ -655,6 +659,12 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 	s := src.scanned()
 	s.distinct = d
 	r := &distinctRows{source: src, d: d, limit: b.limit, sort: s.access.order == sorted, limited: limited, n: n, engine: b.how.e, usage: b.how.usage, bugs: b.how.bugs}
+	if d.union {
+		r.arms, r.unions = b.level.body.arms, []bool{false}
+		for _, a := range b.level.query.Select.Body.Arms {
+			r.unions = append(r.unions, a.Union)
+		}
+	}
 	group := make([]int, len(d.keys))
 	for i, k := range d.keys {
 		group[i] = i
@@ -720,7 +730,21 @@ func (r *distinctRows) columns() []Column {
 
 func (r *distinctRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	if r.sort {
-		return readSpool(ctx, r.source, r.engine, r.usage, r.dirs, r.put)
+		rows := readSpool(ctx, r.source, r.engine, r.usage, r.dirs, r.put)
+		if r.arms == nil {
+			return rows
+		}
+		return func(yield func([]*s4qlpb.Value, error) bool) {
+			for row, err := range rows {
+				if err == nil {
+					// Without the number of its arm.
+					row = row[:len(r.d.keys):len(r.d.keys)]
+				}
+				if !yield(row, err) {
+					return
+				}
+			}
+		}
 	}
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		var sequence int64
@@ -791,7 +815,9 @@ func (r *distinctRows) key(row []*s4qlpb.Value, sequence int64) ([]*s4qlpb.Value
 	return key, nil
 }
 
-// put the row in the spool, unless it holds a row with the same key.
+// put the row in the spool, unless it holds a row with the same key. Of the rows of a UNION that are equal, the one
+// that shows is that of the last arm that holds one after a UNION, as in SQLite, and in an arm the first. Equal values are
+// the same but for 0.0 and -0.0, so only a row with a zero of a real carries the number of its arm.
 func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, sequence int64) error {
 	key, err := r.key(row, sequence)
 	if err != nil {
@@ -806,8 +832,27 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 	}
 	if !r.bugs.distinctEveryRow && (!r.bugs.distinctEvicts || !r.limited) && (!r.bugs.distinctNulls || !slices.ContainsFunc(key, (*s4qlpb.Value).HasNull)) {
 		// The planted bugs of the condition put a duplicate in the spool.
-		if held, err := s.Held(ctx, by); err != nil || held {
+		held, err := s.Held(ctx, by)
+		if err != nil {
 			return err
+		}
+		if r.arms != nil && slices.ContainsFunc(key, func(v *s4qlpb.Value) bool { return v.HasReal() && v.GetReal() == 0 }) {
+			for i := r.at + 1; i < len(r.arms); i++ {
+				if r.arms[i].given > 0 {
+					r.at = i
+				}
+			}
+			if key = append(slices.Clip(key), numbered(r.at)); held && r.unions[r.at] && !r.bugs.unionFirstArm {
+				return s.Replace(ctx, by, func(row []*s4qlpb.Value) []*s4qlpb.Value {
+					if int(row[len(row)-1].GetReal()) == r.at {
+						return nil
+					}
+					return key
+				})
+			}
+		}
+		if held {
+			return nil
 		}
 	}
 	if r.limited {
@@ -817,6 +862,9 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 	}
 	return s.Put(ctx, by, key)
 }
+
+// numbered gives the number of an arm, as a real, which takes the same bytes for every arm.
+func numbered(arm int) *s4qlpb.Value { return s4qlpb.Value_builder{Real: new(float64(arm))}.Build() }
 
 // firstRows gives the first row of each group as soon as it arrives, so that a LIMIT stops the source
 // there, or, with shownLast, the last row of each once the group has ended.

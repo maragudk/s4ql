@@ -1436,7 +1436,7 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 		return fmt.Sprintf("%q with %#v: the engine gives %v (%v), and SQLite %v", c.Src, c.Args, got, got.message, want)
 	case want.err != "":
 		p.y.excused("SQLite's error in a select with a window function and several conditions")
-	case zeros.Results != nil && want.String() != got.String() && unsigned(got).String() == unsigned(want).String() && slices.Equal(rows(unsigned(got)), rows(unsigned(want))):
+	case zeros.Results != nil && want.String() != got.String() && unsigned(got).String() == unsigned(want).String() && slices.Equal(rows(unsigned(got)), rows(unsigned(want))) && otherZero(t, p.o, c.Src, args, s, got, want):
 		p.y.excused("the sign of a zero in GROUP BY, which follows the access")
 	case c.Query && (got.String() != want.String() || !slices.Equal(rows(got), rows(want))):
 		return fmt.Sprintf("%q with %#v: the engine gives %v %q, and SQLite %v %q", c.Src, c.Args, got, got.rows, want, want.rows)

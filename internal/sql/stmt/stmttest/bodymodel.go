@@ -45,6 +45,24 @@ type BodyModel struct {
 	// names of the result columns.
 	given   *bodyRows
 	columns []string
+	// turns is whether those rows are of a UNION ALL without an ORDER BY, whose order a row_number over them
+	// takes over.
+	turns bool
+	// drawn is whether every select runs in the direction of the event, also where s4ql reads forward: see
+	// [BodyModel.depends].
+	drawn bool
+	// reals is whether a table is one of [JoinTable.Reals].
+	reals bool
+	// signs is whether a group beside a min or max has a term of both 0.0 and -0.0.
+	signs bool
+	// sorted is whether the select is an arm of a compound for which SQLite sorts its rows.
+	sorted bool
+	// refuses is whether SQLite's way to run the statement decides which zero such a group shows, so that s4ql
+	// refuses the statement.
+	refuses bool
+	// loose is whether a group that shows a zero of the two reads a body that SQLite can merge: s4ql shows then what
+	// SQLite does or refuses it, and the model does not say which zero.
+	loose bool
 }
 
 // bodySegment is the selects of a chain that are merged into one, written as one over its table.
@@ -62,6 +80,15 @@ type bodySegment struct {
 	// doubled is whether two of its grouping terms name one value of a merged body, for which a
 	// direction can be drawn that decides nothing.
 	doubled bool
+	// merges is whether SQLite merges the segment before it into it, where s4ql streams its rows.
+	merges bool
+	// extremum is whether it has a min or max, and whole whether each term of its GROUP BY was seen to be a value
+	// other than a real in every row.
+	extremum bool
+	whole    *bool
+	// fewer is whether two of its calls of min and max, or two of its grouping terms, are one in the merged
+	// select, and paired whether two of the terms are.
+	fewer, paired bool
 	// ordered is whether it has an ORDER BY, also one of values alone, which is not in sel.
 	ordered bool
 	// around is the number of its conditions that come from the selects around the innermost.
@@ -161,6 +188,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			g := &bodySegment{sel: &stmt.Select{Table: s.Table, Alias: s.Alias, Joins: slices.Clone(s.Joins)}, tables: make([]JoinTable, 1), staged: -1}
 			if s.HasTable() {
 				g.tables[0] = table(s.Table)
+				b.reals = g.tables[0].Reals
 				if g.tables[0].Columns == nil {
 					return nil, errors.New("a table that SQLite does not have")
 				}
@@ -223,7 +251,13 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 				seen[asciiFold(c.name)] = true
 			}
 		}
-		out, err := b.segments[len(b.segments)-1].add(s, from, i == 0 && given == nil)
+		g := b.segments[len(b.segments)-1]
+		g.extremum = g.extremum || s.GroupExtremum.Present()
+		out, err := g.add(s, from, i == 0 && given == nil)
+		if err == nil && i > 0 && b.merged[len(b.merged)-1] {
+			g.paired = g.paired || len(g.sel.GroupBy) < len(s.GroupBy)
+			g.fewer = g.fewer || g.paired || len(extrema(g.sel)) < len(extrema(s))
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -310,7 +344,14 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	for _, c := range columns {
 		b.columns = append(b.columns, c.name)
 	}
-	if g := b.segments[0]; g.windowed() && b.refusal == "" {
+	for _, g := range b.segments {
+		g.whole = new(bool)
+	}
+	for i, g := range b.segments[1:] {
+		in := b.segments[i]
+		g.merges = (in.staged >= 0 || in.sel.HasTable()) && !in.grouped() && !in.sel.Distinct && !in.sel.Limited() && !in.windowed()
+	}
+	if g := b.segments[0]; g.windowed() && given == nil && b.refusal == "" {
 		if w, err := PlanWindow(g.sel, args, g.tables, forced, query); err == nil && w.refusal != "" {
 			b.refusal, b.refusedAt = w.refusal, -1
 		}
@@ -329,7 +370,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 // stagedSegment reads rows of so many columns from the segment before it.
 func stagedSegment(columns int) *bodySegment {
 	g := &bodySegment{sel: &stmt.Select{}, tables: make([]JoinTable, 1), staged: columns}
-	g.tables[0].Columns = []TableColumn{{Name: "seq", Type: "INT", PrimaryKey: true}}
+	g.tables[0].Columns, g.tables[0].Reals = []TableColumn{{Name: "seq", Type: "INT", PrimaryKey: true}}, true
 	for c := range columns {
 		g.tables[0].Columns = append(g.tables[0].Columns, TableColumn{Name: fmt.Sprint("c", c), Type: "INT", Nullable: true})
 	}
@@ -360,6 +401,24 @@ func (b *BodyModel) windowTies(s *stmt.Select, i int, from []bodyColumn, key bod
 }
 
 func (g *bodySegment) windowed() bool { return HasWindow(g.sel) }
+
+// numbers reports whether the segment has a row_number.
+func (g *bodySegment) numbers() bool {
+	return slices.ContainsFunc(g.sel.Results, func(r stmt.ResultColumn) bool {
+		return r.Value.Expression.Kind == stmt.ExprWindow && r.Value.Expression.Window.Function == stmt.WindowRowNumber
+	})
+}
+
+// settles reports whether the order of the rows that the segment reads can decide more than the order of
+// those that it gives: a sum or its error, which of two equal values it gives, or which row it does not
+// compute. s4ql then reads them forward, whatever it draws.
+func (g *bodySegment) settles() bool { return g.grouped() || g.sel.Distinct || g.sel.Limited() }
+
+// settled reports whether the segment i reads forward, since a LIMIT is its own, or since a segment around
+// it settles.
+func (b *BodyModel) settled(i int) bool {
+	return !b.drawn && (b.segments[i].sel.Limited() || slices.ContainsFunc(b.segments[i+1:], (*bodySegment).settles))
+}
 
 // columnOf the name with the name of a table before it, unless that is "".
 func columnOf(table, name string) stmt.Expression {
@@ -1057,7 +1116,7 @@ func (b *BodyModel) run(g *bodySegment, before *bodyRows, backward bool, inner [
 	case aggregated:
 		return out, b.group(g, m, list, from, where, args, before, backward, out)
 	case g.windowed():
-		return out, b.window(g, from, args, before, out)
+		return out, b.window(g, from, args, before, backward, out)
 	}
 	if access.Sorted && len(g.sel.OrderBy) > 0 && (g.staged >= 0 || !g.columnsAlone()) {
 		return out, b.sort(g, m, list, from, args, before, backward, out)
@@ -1172,7 +1231,8 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 			having = append(having, m.expression(h))
 		}
 	}
-	calls := g.calls(m)
+	having = m.formed(m.q, having)
+	calls, extremum := g.calls(m)
 	// stop is the error that ends the rows of the scan, and whether it is that of the body.
 	stop, ended := "", false
 	if before != nil {
@@ -1238,7 +1298,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 			for last >= 0 && tested[last] != "1" {
 				last--
 			}
-			ends = last >= 0 && visited[len(tested)] != visited[last]
+			ends = last >= 0 && withoutZeroSigns(visited[len(tested)]) != withoutZeroSigns(visited[last])
 		}
 	}
 	rows, err := b.query(src, args)
@@ -1253,15 +1313,30 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 	}
 	columns := g.tables[0].Columns
 	type group struct {
-		key  string
-		rows []string
+		// signed is the key of the first row.
+		key, signed string
+		rows        []string
 	}
 	var groups []group
+	// The copy of a segment with a window has the whole of the segment.
+	sorts := b.segments[len(b.segments)-1].whole == g.whole && b.sorted
+	if extremum {
+		var whole []string
+		for _, e := range m.q.GroupBy {
+			whole = append(whole, "count("+m.expression(e)+") > 0 and max(typeof("+m.expression(e)+") = 'real') = 0")
+		}
+		seen, err := b.query("select 1 from "+from+" group by 1 having "+strings.Join(append(whole, "1"), " and "), args)
+		// An error is one of the rows, which end before it, and leaves the types unknown.
+		*g.whole = err == nil && len(seen) == 1
+	}
 	for _, text := range rows {
 		key, row, err := cutRow(text, len(keys))
 		if err != nil {
 			return err
 		}
+		// The two zeros are one key.
+		signed := key
+		key = withoutZeroSigns(key)
 		if g.staged >= 0 {
 			// Its number comes anew.
 			if _, row, err = cutRow(row, 1); err != nil {
@@ -1271,7 +1346,19 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		at := slices.IndexFunc(groups, func(o group) bool { return o.key == key })
 		if at < 0 {
 			at = len(groups)
-			groups = append(groups, group{key: key})
+			groups = append(groups, group{key: key, signed: signed})
+		}
+		if signed != groups[at].signed && extremum {
+			b.signs = true
+			b.loose = b.loose || g.merges || g.fewer
+			one, other := signed+",", groups[at].signed+","
+			for _, e := range g.sel.GroupBy {
+				var before, after string
+				before, one, _ = cutRow(one, 1)
+				after, other, _ = cutRow(other, 1)
+				// A term beside two that are one, or of an arm whose rows SQLite sorts.
+				b.refuses = b.refuses || (sorts || g.paired) && before != after && e.Kind != stmt.ExprColumn
+			}
 		}
 		groups[at].rows = append(groups[at].rows, row)
 	}
@@ -1329,11 +1416,14 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		}
 		groups = sorted
 	}
-	one := ""
-	if !m.q.HasAggregate() || !strings.Contains(list, "(") {
-		// SQLite takes no HAVING of a select with neither an aggregate in its list nor GROUP BY. The aggregates of the
-		// select can be in its ORDER BY alone.
-		one = " group by null"
+	// Which row's zero SQLite shows of a term depends on the clauses as they are written, so each query for the rows
+	// of one group has both.
+	unordered := *m
+	unordered.q = &stmt.Select{GroupBy: m.q.GroupBy}
+	terms, _ := unordered.groups(false)
+	one, sorted := " group by "+strings.Join(terms, ", "), ""
+	if n := len(m.q.OrderBy); n > 0 && !ranked {
+		sorted = " order by " + strings.Join(by[:n], ", ")
 	}
 	for i, gr := range groups {
 		source, err := literalRows(columns, gr.rows)
@@ -1351,7 +1441,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		if ranked {
 			continue
 		}
-		row, err := b.query("select "+list+" from "+source+one+clause("having", append(slices.Clone(having), "count(*) >= 0")), nil)
+		row, err := b.query("select "+list+" from "+source+one+clause("having", append(slices.Clone(having), "count(*) >= 0"))+sorted, nil)
 		if err != nil {
 			return fail(joinError(err), false)
 		}
@@ -1374,12 +1464,12 @@ func (b *BodyModel) gave(out *bodyRows) error {
 	return nil
 }
 
-// calls of aggregates of the segment, as counts of what they take.
-func (g *bodySegment) calls(m *JoinModel) []string {
-	var calls []string
+// calls of aggregates of the segment, as counts of what they take, and whether one is a min or a max.
+func (g *bodySegment) calls(m *JoinModel) (calls []string, extremum bool) {
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {
 		if e.Kind == stmt.ExprAggregate && len(e.Operands) > 0 {
+			extremum = extremum || e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax
 			if text := "count(" + m.expression(e.Operands[0]) + ")"; !slices.Contains(calls, text) {
 				calls = append(calls, text)
 			}
@@ -1398,7 +1488,7 @@ func (g *bodySegment) calls(m *JoinModel) []string {
 	for _, o := range g.sel.OrderBy {
 		walk(g.key(o))
 	}
-	return calls
+	return calls, extremum
 }
 
 // fails gives the error of a call over the rows of from, or "".
@@ -1535,8 +1625,9 @@ func (b *BodyModel) runWindow(g *bodySegment, backward bool) (*bodyRows, error) 
 }
 
 // window runs the segment, which has a window function, over the rows of from, those of before that
-// pass its conditions. The rows that tie in its ORDER BY keep their order.
-func (b *BodyModel) window(g *bodySegment, from string, args []any, before *bodyRows, out *bodyRows) error {
+// pass its conditions. The rows that tie in its ORDER BY keep their order, but for those of a compound whose
+// arms run forward for its row_number, which turn with backward.
+func (b *BodyModel) window(g *bodySegment, from string, args []any, before *bodyRows, backward bool, out *bodyRows) error {
 	w, err := planWindowOver(g.sel, b.args, g.tables, from, args, b.query)
 	if err != nil {
 		return err
@@ -1544,7 +1635,7 @@ func (b *BodyModel) window(g *bodySegment, from string, args []any, before *body
 	if before != nil {
 		w.ends = before.err
 	}
-	if err := b.numbered(w, false, out); err != nil {
+	if err := b.numbered(w, backward && b.turns && g == b.segments[0] && g.numbers(), out); err != nil {
 		return err
 	}
 	out.ended = out.err != "" && out.err == w.ends
@@ -1731,19 +1822,58 @@ func (b *BodyModel) Outcome(event map[string]string) (JoinOutcome, []*bodyRows, 
 	inner := make([]bool, len(b.segments[0].tables)-1)
 	for i, d := range strings.Split(event["statement.join.direction"], ",") {
 		if i < len(inner) {
-			inner[i] = d == "backward"
+			inner[i] = d == "backward" && !b.settled(0)
 		}
 	}
 	var ran []*bodyRows
 	before := b.given
 	for i, g := range b.segments {
-		out, err := b.run(g, before, drawn[i] == "backward", inner)
+		out, err := b.run(g, before, drawn[i] == "backward" && !b.settled(i), inner)
 		if err != nil {
 			return JoinOutcome{}, nil, err
 		}
+		out.drawn = out.drawn && !b.settled(i)
 		ran, before = append(ran, out), out
 	}
 	return JoinOutcome{Rows: before.rows, Err: before.err}, ran, nil
+}
+
+// depends reports whether the statement would give other rows, or an error or none, if its bodies ran backward: whether
+// its answer shows that s4ql reads them forward.
+func (b *BodyModel) depends() (bool, error) {
+	forward, _, err := b.Outcome(nil)
+	if err != nil {
+		return false, err
+	}
+	turned := *b
+	turned.drawn = true
+	event := map[string]string{"statement.bodies.direction": strings.Repeat("backward,", len(b.segments)), "statement.join.direction": strings.Repeat("backward,", len(b.segments[0].tables))}
+	if b.segments[len(b.segments)-1].sel.Limited() {
+		event["statement.direction"] = "backward"
+	}
+	backward, _, err := turned.Outcome(event)
+	return err == nil && differ(forward, backward), err
+}
+
+// read names what the last select is and what it reads.
+func (b *BodyModel) read() string {
+	last := len(b.segments) - 1
+	what := " of a table"
+	switch {
+	case last > 0:
+		what = " over a body with " + b.segments[last-1].form()
+	case b.segments[0].joined():
+		what = " of a join"
+	}
+	return b.segments[last].form() + what
+}
+
+// differ reports whether one of two outcomes has rows that the other lacks, or an error and the other none.
+func differ(a, b JoinOutcome) bool {
+	if a.Err != "" || b.Err != "" {
+		return (a.Err == "") != (b.Err == "")
+	}
+	return len(without(a.Rows, b.Rows)) > 0 || len(without(b.Rows, a.Rows)) > 0
 }
 
 // Result is the outcome of the statement, as [BodyModel.Outcome] gives it for event, and whether its error
@@ -1771,11 +1901,77 @@ func bodyLacks(got, want string) bool {
 	return plain(got) == plain(want) && (!named || regexp.MustCompile(`\bx\.`).MatchString(got))
 }
 
+// MixedZeros starts the refusal of a GROUP BY of which s4ql does not know which zero SQLite shows.
+const MixedZeros = "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"
+
+// mixes reports whether s4ql can refuse the select with [MixedZeros]: where one of its segments groups beside a min or
+// max, by a term that is a real in a row or that no row was seen of, and SQLite's plan decides which zero it shows.
+func (b *BodyModel) mixes() bool {
+	return slices.ContainsFunc(b.segments, func(g *bodySegment) bool {
+		if g.sel.GroupBy == nil || !g.extremum || *g.whole {
+			return false
+		}
+		return g.merges || g.windowed() || g.fewer || b.sorts(g)
+	})
+}
+
+// extrema gives the different calls of min and max of the select s, which reads one table or body, so that a
+// column is the same with its table and without.
+func extrema(s *stmt.Select) []stmt.Expression {
+	var calls []stmt.Expression
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAggregate && (e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax) {
+			if e = withoutTable(e); !slices.ContainsFunc(calls, e.Equal) {
+				calls = append(calls, e)
+			}
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range s.Results {
+		walk(r.Value.Expression)
+	}
+	for _, h := range s.Having {
+		walk(h)
+	}
+	for _, o := range s.OrderBy {
+		walk(o.Expression)
+	}
+	return calls
+}
+
+// withoutTable gives e with the columns of its operands without their tables.
+func withoutTable(e stmt.Expression) stmt.Expression {
+	e.Column.Qualifier = ""
+	e.Operands = slices.Clone(e.Operands)
+	for i, o := range e.Operands {
+		e.Operands[i] = withoutTable(o)
+	}
+	return e
+}
+
+// sorts reports whether SQLite can sort the rows of the segment g as those of an arm, and then computes the terms again.
+func (b *BodyModel) sorts(g *bodySegment) bool {
+	return b.sorted && g == b.segments[len(b.segments)-1] && slices.ContainsFunc(g.sel.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn })
+}
+
 // Judge compares the outcome got and its event with the model, as [JoinModel.Judge]
 // does, and counts what the statement reached.
 func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, error) {
 	if count == nil {
 		count = func(string) {}
+	}
+	if strings.HasPrefix(got.Refused, MixedZeros) {
+		if _, _, err := b.Outcome(got.Event); err != nil && b.refusal == "" {
+			return "", err
+		}
+		if mixes := b.mixes(); !mixes || len(got.Rows) > 0 {
+			return fmt.Sprintf("the engine refuses the select with %q after the rows %v, and the model has such a GROUP BY: %v", got.Refused, got.Rows, mixes), nil
+		}
+		count("refused: " + MixedZeros)
+		return "", nil
 	}
 	if b.refusal != "" || got.Refused != "" {
 		switch {
@@ -1799,8 +1995,11 @@ func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	if got.First && len(want.Rows) > 0 {
 		want.Rows, want.Err = want.Rows[:1], ""
 	}
-	if got.Err != want.Err || !slices.Equal(got.Rows, want.Rows) {
+	if got.Err != want.Err || !equalRows(got.Rows, want.Rows, b.loose) {
 		return fmt.Sprintf("%v: the engine gives the error %q and the rows %v, and the model the error %q and the rows %v", b.difference(got, want, ran), got.Err, got.Rows, want.Err, want.Rows), nil
+	}
+	if b.refuses {
+		return fmt.Sprintf("a select over a body that is not refused, whose groups have zeros of both signs: the engine gives the rows %v", got.Rows), nil
 	}
 	if failure := b.judgeEvent(got, ran); failure != "" {
 		return failure, nil
@@ -1810,7 +2009,17 @@ func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		return "", nil
 	}
 	b.kinds(want, ran, got.Event != nil, count)
-	return "", nil
+	if !b.reals {
+		return "", nil
+	}
+	if b.signs {
+		count("group with zeros of both signs beside MIN or MAX: " + b.read())
+	}
+	depends, err := b.depends()
+	if depends {
+		count("answer that another order changes: " + b.read())
+	}
+	return "", err
 }
 
 // form of the select of the segment, as a kind names it.
@@ -2066,7 +2275,7 @@ func (b *BodyModel) kinds(o JoinOutcome, ran []*bodyRows, known bool, count func
 	if known && last > 0 && runs[0] && ran[0].drawn && len(ran[0].rows) > 1 {
 		count("streamed body in a drawn direction")
 	}
-	if a := ran[0].access; a != nil && b.merged[0] && b.segments[0].around > 0 && !b.segments[0].grouped() {
+	if a := ran[0].access; a != nil && b.levels > 1 && b.merged[0] && b.segments[0].around > 0 && !b.segments[0].grouped() {
 		count("condition over a merged body: " + strings.ReplaceAll(a.kind(), "_", " "))
 	}
 	if o.Err == "" {
@@ -2082,7 +2291,9 @@ func (b *BodyModel) kinds(o JoinOutcome, ran []*bodyRows, known bool, count func
 		}
 	case last > 0:
 		count("error over a streamed body: " + failure)
-	default:
+	case b.levels > 1:
 		count("error over a merged body: " + failure)
+	default:
+		count("error without a body: " + failure)
 	}
 }

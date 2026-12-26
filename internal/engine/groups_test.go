@@ -961,7 +961,7 @@ func TestEngine_groupZeros(t *testing.T) {
 		src := "with x as (" + test.body + ") " + test.query
 		got := d.i.query(src)
 		if test.refused {
-			is.True(t, strings.Contains(got.message, "not supported: real key of GROUP BY beside MIN or MAX over a CTE or a subquery in FROM, of which SQLite can show the zero of another row; write + 0.0 after the key in every place, which makes -0.0 a 0.0"), src, got.message)
+			is.True(t, strings.Contains(got.message, "not supported: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the expression that computes it, as in x * y + 0.0, everywhere the statement has it, and keep its name with AS"), src, got.message)
 			src = "with x as (" + test.body + ") " + rewrite.Replace(test.query)
 			got = d.i.query(src)
 		}
@@ -979,7 +979,7 @@ func TestEngine_groupZeros(t *testing.T) {
 		for _, c := range []string{"", ", 1 as c"} {
 			body := "with x as (select r, r * 1.0 as a, r * 1.0 as b, w, s, s as z, (select t2.r from t as t2 where t2.k = t.k) as q, (select t2.s from t as t2 where t2.k = t.k) as p" + c + " from t) "
 			got := d.i.query(body + test[0])
-			is.True(t, strings.Contains(got.message, "not supported: real key of GROUP BY beside MIN or MAX over a CTE or a subquery in FROM, of which SQLite can show the zero of another row; write + 0.0 after the key in every place, which makes -0.0 a 0.0"), test[0], got.message)
+			is.True(t, strings.Contains(got.message, "not supported: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the expression that computes it, as in x * y + 0.0, everywhere the statement has it, and keep its name with AS"), test[0], got.message)
 			got = d.i.query(body + test[1])
 			is.Equal(t, "", got.err, test[1], got.message)
 			is.EqualSlice(t, d.o.run(t, body+test[1]).rows, got.rows, test[1])
@@ -991,7 +991,7 @@ func TestEngine_groupZeros(t *testing.T) {
 	is.EqualSlice(t, d.o.run(t, windowed).rows, got.rows)
 	// The refusal names the key that has to change.
 	for _, keys := range []string{"r, a", "r * 1.0, a", "a * 1.0, a"} {
-		src := "with x as (select r, r * 1.0 as a, w from t) select " + keys + ", min(w), count(*) over () from x group by " + keys
+		src := "with x as (select r, r * 1.0 as a, w, 1 as c from t) select " + keys + ", min(w), count(*) over () from x group by " + keys
 		got := d.i.query(src)
 		is.True(t, strings.HasSuffix(got.message, fmt.Sprintf("(at offset %v)", len(src)-1)), src, got.message)
 	}
@@ -1001,16 +1001,16 @@ func TestEngine_groupZeros(t *testing.T) {
 		wide = "select r, k, a || a as a from (" + wide + ")"
 	}
 	got = d.i.query("select r, min(a), max(k), min(a || 'b') from (" + wide + ") where k < 0 group by r")
-	is.True(t, strings.Contains(got.message, "real key of GROUP BY beside MIN or MAX over a CTE"), got.message)
+	is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
 	got = d.i.query("select r, min(a), max(k), min(k + 1) from (select r, k, s || '" + strings.Repeat(`\`, 33_000) + "' as a from t) where k < 0 group by r")
-	is.True(t, strings.Contains(got.message, "real key of GROUP BY beside MIN or MAX over a CTE"), got.message)
+	is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
 	// The values are longer than any statement when they are written out.
 	long := "select r, k, k as a from t"
 	for range 60 {
 		long = "select r, k, a + a as a from (" + long + ")"
 	}
 	got = d.i.query("select a, min(k) from (" + strings.Replace(long, "k as a", "r as a", 1) + ") where k < 0 group by a")
-	is.True(t, strings.Contains(got.message, "real key of GROUP BY beside MIN or MAX over a CTE"), got.message)
+	is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
 	got = d.i.query("select r, min(a), max(k) from (" + long + ") where k < 0 group by r")
 	is.Equal(t, "", got.err, got.message)
 	got = d.i.query("select r, min(a), max(k), min(a + 0) from (" + long + ") where k < 0 group by r")

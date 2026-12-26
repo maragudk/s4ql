@@ -84,6 +84,9 @@ type workload struct {
 	turns bool
 	// bugs planted in the engine or its storage core.
 	bugs []string
+	// once leaves out [run.determined], so that a planted bug that another check is there to find is not found by
+	// that one first.
+	once bool
 	// idlers is the number of callers of each instance that hold a write transaction open and idle
 	// across a cut-off of their instance from the store, for up to idle, and leave the last one open
 	// after the end of the workload: see [run.idler].
@@ -629,7 +632,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var ev severalEvent
 	var event map[string]string
 	logged := map[string]string{}
-	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.DropColumns || p == stmttest.InsertErrors || p == stmttest.AddColumns || p == stmttest.Windows || p == stmttest.Schema || p == stmttest.Params || p == stmttest.InsertSelect {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.DropColumns || p == stmttest.InsertErrors || p == stmttest.AddColumns || p == stmttest.Windows || p == stmttest.Schema || p == stmttest.Params || p == stmttest.InsertSelect || p == stmttest.Forward {
 		event = logged
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -2740,12 +2743,17 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	}
 	// Some live instance must run a write transaction soon: the store is calm, and nothing crashes.
 	// A drop of a table that does not exist runs one and changes nothing.
-	served := false
-	for ended := world.Monotonic(); !served && world.Monotonic()-ended < 10*time.Minute; {
+	served, determined := false, r.w.once
+	for ended := world.Monotonic(); (!served || !determined) && world.Monotonic()-ended < 10*time.Minute; {
 		for _, n := range live {
 			n.do(ctx, "end", func(ctx context.Context) {
+				whole := ctx
 				ctx, cancel := n.inst.WithTimeout(ctx, w.timeout)
 				defer cancel()
+				if served {
+					determined = determined || r.determined(whole, n)
+					return
+				}
 				_, e := n.current()
 				// The transaction that an idler kept open holds the place of the writer while it is
 				// open, so the write runs in it.
@@ -2758,9 +2766,10 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 				if _, err := e.Conn().Exec(ctx, `drop table "no such table"`); errors.As(err, &se) {
 					served = served || r.budget.rows == 0 || r.checkSpoolBudget(ctx, n)
 				}
+				determined = determined || served && r.determined(whole, n)
 			})
 		}
-		if !served {
+		if !served || !determined {
 			_ = world.Sleep(ctx, time.Second)
 		}
 	}
@@ -2772,6 +2781,9 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 			n.do(ctx, "snapshot", func(ctx context.Context) { r.snapshot(ctx, n, n.name) })
 		}
 	}
+	if !determined && served {
+		r.violate(ctx, "no instance runs the queries of the run again after the end of the workload")
+	}
 	r.readsFree(ctx, live)
 	// Each live node is closed now. The cache of a node that crashed was checked at its crash.
 	for _, n := range live {
@@ -2782,6 +2794,59 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	}
 	r.verify(ctx)
 	return r
+}
+
+// determined runs every select of the run again after the store calms, on the database of n, in one read-only
+// transaction, with every direction forward and then with every one backward, as an engine can draw them, and
+// gives what [differentAnswers] says of the two answers as a violation. The engine is one of its own, which has the
+// planted bugs, draws nothing, and logs nothing. It gives false if the lease ends before it is done, as a request
+// from before the calm can still end it.
+func (r *run) determined(ctx context.Context, n *node) bool {
+	d, _ := n.current()
+	var options engine.Options
+	options.Seed(r.seed)
+	options.PlantAny(r.w.bugs)
+	e := engine.New(d, clocked{Host: n.inst, c: &clock{at: standing}, r: &randomness{}}, options)
+	c := e.Conn()
+	defer func() { _ = c.Close(ctx) }()
+	if err := c.BeginReadOnly(ctx); err != nil {
+		return false
+	}
+	r.mu.Lock()
+	order := slices.Clone(r.order)
+	r.mu.Unlock()
+	count := 0
+	for _, a := range order {
+		s, promises := determinedSelect(a.call)
+		if s == nil || a.answer.err == "not supported" {
+			continue
+		}
+		var answers []answer
+		for _, backward := range []bool{false, true} {
+			e.SetPath(engine.Path{Forward: !backward, Backward: backward})
+			var got answer
+			rows, err := c.Query(ctx, a.src, a.args...)
+			if err == nil {
+				got, err = readRows(rows, nil)
+			}
+			if errors.Is(err, core.ErrNoLease) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, core.ErrTxLeaseLost) {
+				return false
+			}
+			if err != nil {
+				got = answer{err: "an error", message: err.Error(), rows: got.before}
+			}
+			answers = append(answers, got)
+		}
+		if failure := differentAnswers(answers, promises); failure != "" {
+			r.violate(ctx, "%q with %v, at the end of the workload: %v", a.src, a.call.Args, failure)
+		}
+		count++
+	}
+	if count > 0 && r.q.Profile() == stmttest.Forward {
+		r.event("forward: selects run again in each direction")
+	}
+	_ = c.Rollback(ctx)
+	return true
 }
 
 // spoolSample bounds the space by the size of the text alone. The
@@ -5036,6 +5101,8 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return ok && (sel.Body != nil || joins(s))
 	case stmttest.Schema:
 		return ok
+	case stmttest.Forward:
+		return ok && sel.HasTable()
 	case stmttest.Union:
 		// Its advice leads to a SELECT DISTINCT with IN and to an OR.
 		return ok && (sel.Body != nil || sel.Distinct || stmttest.FormOf(sel) != "")
@@ -5486,6 +5553,8 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"select over a body", "selects over a body", "cte: "}
 	case stmttest.Union:
 		return modelNames{"compound select", "compound selects", "union: "}
+	case stmttest.Forward:
+		return modelNames{"select", "selects", "forward: "}
 	case stmttest.InSubquery:
 		return modelNames{"join", "joins", "in: "}
 	case stmttest.CorrelatedSubqueries:
@@ -5577,7 +5646,7 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	switch {
 	case r.q.Profile() == stmttest.Schema:
 		judge = judgeSchema
-	case s.Body != nil:
+	case s.Body != nil, r.q.Profile() == stmttest.Forward && !lateral(r.t, o, s):
 		judge = judgeBody
 	case s.Distinct:
 		judge = judgeDistinct
@@ -6599,11 +6668,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 50}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 50}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 50}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 50}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}, {stmttest.Schema, 20}}, 0.25},
 }
 
@@ -6786,11 +6855,12 @@ var (
 	replay         = flag.String("replay", "", "replay this one seed in TestSimulation, and nothing else, and log its trace")
 	replayWorkload = flag.String("workload", "default", "workload of the replay: default, hammer, idle, held, or turns")
 	replayBug      = flag.String("bug", "", "planted bug of the replay")
+	replayOnce     = flag.Bool("once", false, "leave the run of each select in both directions out of the replay")
 )
 
 // replaySeed runs the seed of the flag -replay, with the profile of the seed, of the workload of
-// the flag -workload, with the bug of the flag -bug, and logs its trace. [replayCommand] gives the
-// command.
+// the flag -workload, with the bug of the flag -bug and without what -once leaves out, and logs its
+// trace. [replayCommand] gives the command.
 func replaySeed(t *testing.T) {
 	t.Helper()
 	seed, err := strconv.ParseUint(*replay, 10, 64)
@@ -6812,6 +6882,7 @@ func replaySeed(t *testing.T) {
 	if *replayBug != "" {
 		w.bugs = []string{*replayBug}
 	}
+	w.once = *replayOnce
 	s := simulate(t, seed, w)
 	for _, line := range s.lines {
 		t.Log(line)
@@ -7256,6 +7327,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		}
 		return finds
 	}
+	// drawn is the difference between two runs of one select that a draw causes, and drawnFinds those that a wrong
+	// direction causes, in that order: this one, and the differences of the select from its models.
+	const drawn = "the answer depends on the draw of a direction: "
+	drawnFinds := []string{drawn, " with other rows: the engine gives", " with another error: the engine gives", " with other rows before its error: the engine gives", " with its rows in another order: the engine gives",
+		" has statement.direction ", " has statement.bodies.direction ", " has statement.join.direction ", " has statement.arms.rows ", " has statement.bodies.rows "}
 	const armRows = `the event of the compound select has statement.arms.rows "`
 	compoundRows := append(compoundFinds("with rows too many", "with other rows", "with other rows before its error", "without some rows", "with another error"),
 		armRows, `the event of the compound select has statement.distinct.rows "`)
@@ -8704,6 +8780,30 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// An action of a delete can also take a row that the update has yet to come to.
 		{"updateDeletes", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{childRefused, "the row of a key that an update found is gone"}, leftBehind...)},
 		{"updateCounted", defaultWorkload, "default", stmttest.KeyUpdates, []string{toldOther}},
+		// The bugs of what reads forward whatever is drawn, found by the run of each select in each direction.
+		{"forwardAggregate", defaultWorkload, "default", stmttest.Forward, drawnFinds},
+		{"forwardGroup", defaultWorkload, "default", stmttest.Forward, drawnFinds},
+		{"forwardDistinct", defaultWorkload, "default", stmttest.Forward, drawnFinds},
+		{"forwardNumber", defaultWorkload, "default", stmttest.Forward, drawnFinds},
+		{"forwardLimit", defaultWorkload, "default", stmttest.Forward, drawnFinds},
+		{"forwardOneLevel", hammerWorkload, "hammer", stmttest.Forward, drawnFinds},
+		{"forwardFirstArm", defaultWorkload, "default", stmttest.Forward, drawnFinds},
+		{"forwardInner", defaultWorkload, "default", stmttest.Forward, drawnFinds},
+		{"forwardSubquery", defaultWorkload, "default", stmttest.Forward, drawnFinds},
+		// One direction on every run gives one answer, and the models have another.
+		{"forwardBackward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
+		// 0.0 and -0.0 in the arms of a UNION, of which one row shows.
+		{"unionArmDrawn", hammerWorkload, "hammer", stmttest.Forward, drawnFinds},
+		{"unionFirstArm", hammerWorkload, "hammer", stmttest.Forward, []string{" with other rows: the engine gives"}},
+		{"zeroSignLost", defaultWorkload, "default", stmttest.Union, compoundFinds("with other rows", "with other rows before its error")},
+		{"zeroSignLost of distinct", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, anyOrder, "with another row of a group", "with other rows")},
+		{"zeroSignLost of aggregates", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order"}},
+		// A group of a body by a column with both zeros, beside a min or max.
+		{"groupColumnFirst", hammerWorkload, "hammer", stmttest.Forward, drawnFinds[1:]},
+		{"groupZerosTaken", defaultWorkload, "default", stmttest.Forward, []string{"a compound that is not refused, a select of which has groups with zeros of both signs: "}},
+		{"sumPlain of forward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
+		// An integer sum that overflows in one order alone is what most seeds find.
+		{"sumReverse of forward", defaultWorkload, "default", stmttest.Forward, []string{" with another error: the engine gives", " with other rows: the engine gives", " with other rows before its error: the engine gives"}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional, textfns, or json can
 	// affect: its form in the statement, or a table that the profile writes with one.
@@ -8848,19 +8948,34 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		})
 	}
 	clean := cleanRuns{simulate: simulate}
+	// controls are the workloads without a bug that also leave out what those of most bugs do.
+	controls := map[*workload]*workload{}
+	for _, b := range bugs {
+		if controls[b.w] == nil {
+			w := *b.w
+			w.once = true
+			controls[b.w] = &w
+		}
+	}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
 		if !shard.Holds(i) {
 			continue
 		}
-		bug := b.name
-		t.Run(bug, func(t *testing.T) {
+		// A bug that runs on another profile too has the name of that behind its own.
+		bug, _, _ := strings.Cut(b.name, " of ")
+		t.Run(b.name, func(t *testing.T) {
 			if os.Getenv("S4QL_ENGINE_SIM_SEEDS") != "" {
 				// A simulation runs on one core, and a night's seeds of each bug take minutes.
 				t.Parallel()
 			}
 			w := *b.w
 			w.bugs = []string{bug}
+			w.once = !slices.Contains(b.finds, drawn)
+			control := b.w
+			if w.once {
+				control = controls[b.w]
+			}
 			scope := must[bug]
 			form := regexp.MustCompile(forms[bug])
 			tables := map[*stmttest.Profile]string{stmttest.Conditional: "goods|parts", stmttest.TextFns: "texts|words|marks", stmttest.JSON: "docs|tags"}[b.profile]
@@ -8990,7 +9105,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 							v[i] += "\n" + shiftOf(v[i])
 						}
 					}
-					if v := clean.violations(t, seed, b.w); len(v) > 0 {
+					if v := clean.violations(t, seed, control); len(v) > 0 {
 						t.Fatalf("seed %v finds something without the bug: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay))
 					}
 					matches := func(v string) bool {
@@ -9000,7 +9115,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 						return inScope(v) && slices.ContainsFunc(b.finds, func(f string) bool { return strings.Contains(v, f) })
 					}
 					if !slices.ContainsFunc(v, matches) {
-						t.Fatalf("seed %v finds the bug by another violation: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay, "-bug", bug))
+						t.Fatalf("seed %v finds the bug by another violation: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay, "-bug", bug, fmt.Sprint("-once=", w.once)))
 					}
 					if found == 0 {
 						t.Logf("seed %v finds: %v", seed, v[0])

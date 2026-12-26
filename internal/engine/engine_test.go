@@ -28,6 +28,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/ctxtest"
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
@@ -1676,6 +1677,138 @@ func TestConn(t *testing.T) {
 			t.Fatalf("unexpected row or error after Conn.Close: %v", err)
 		}
 		noneOpen(t, i)
+	})
+}
+
+// TestEngine_forward runs statements whose answer depends on the order of the rows that they read, under many draws
+// of the directions. Each must give one answer, also to a second connection.
+func TestEngine_forward(t *testing.T) {
+	setup := []string{
+		"create table t (k int primary key, g int, r real, i int, h int, s text) strict, without rowid",
+		"insert into t values (1, 1, -1e100, 9223372036854775807, 0, 'a'), (2, 1, -2e10, 1, 1, 'b'), (3, 1, 1.0, -1, 2, 'a'), (4, 1, 0.3, 0, 3, 'c'), (5, 1, 0.1, 0, 1, 'b'), (6, 1, 1e100, 0, 2, 'a')",
+		"create table u (k int primary key, r real, j int) strict, without rowid",
+		"insert into u values (0, 1e308, 1), (1, 1e308, 1), (2, -1e308, 2), (3, 0.0, 3)",
+		"create table z (k int primary key, h int, v int) strict, without rowid",
+		"insert into z values (1, 1, 5), (2, 0, 5)",
+	}
+	// zeros has 0.0 first, and then five rows of -0.0.
+	const zeros = "select (h - 1) * -0.0 as z from t"
+	for _, tc := range []struct {
+		name, src string
+		// err is the error of s4ql where SQLite has none, or nil for SQLite's answer.
+		err error
+	}{
+		{"should add the reals of a UNION forward", "select sum(r) from (select k, r from t where g = 1 union select k, r from t where k > 100)", nil},
+		{"should add the integers of a DISTINCT forward", "select sum(i) from (select distinct k, i from t)", nil},
+		{"should add the reals of a UNION ALL forward", "select sum(r) from (select k, r from u union all select k, r from u where k > 100)", expr.ErrNotFinite},
+		{"should average the reals of a UNION forward", "select avg(r), sum(r) from (select k, r from t union select 7, 0.5)", nil},
+		{"should add the rows of a body of a body forward", "select sum(i) from (select i from (select distinct k, i from t) where k > 0)", nil},
+		{"should add the groups of a body forward", "select sum(n) from (select k, sum(i) as n from t group by k)", nil},
+		{"should add the rows of a window function forward", "select sum(i) from (select i, row_number() over (order by k) as n from t)", nil},
+		{"should add the rows of a UNION ALL under a condition forward", "select sum(x) from (select k, i as x from t union all select k, 0 from u) where x <> 0", nil},
+		{"should add the rows of each group of a body forward", "select g, sum(i) from (select distinct k, g, i from t) group by g", nil},
+		{"should add the rows of a group for a HAVING forward", "select g from (select distinct k, g, i from t) group by g having sum(i) > 0", nil},
+		{"should add the rows of a group for an ORDER BY forward", "select g from (select distinct k, g, i from t) group by g order by sum(i)", nil},
+		{"should keep the first of two equal zeros in a max of a body", "select max(z), min(z) from (select distinct k, (h - 1) * -0.0 as z from t)", nil},
+		{"should keep the first of two equal zeros in a group of a body", "select z, count(*) from (select distinct k, (h - 1) * -0.0 as z from t) group by z", nil},
+		{"should keep the first of two equal zeros in a DISTINCT of a body", "select distinct z from (select distinct k, (h - 1) * -0.0 as z from t)", nil},
+		{"should keep the first of two equal zeros in a UNION", zeros + " union select 5.0 order by 1", nil},
+		{"should keep the first of two equal zeros within an arm of a UNION", "select r * 0.0 as z from t union select r * 0.0 from t", nil},
+		{"should keep the first of two equal zeros within the arms of a UNION in a body", "select z, count(*) from (select r * 0.0 as z from t union select h * -0.0 from t where h > 0) group by z", nil},
+		{"should keep the first of two equal zeros in a DISTINCT of a table", "select distinct r * 0.0 as z from t", nil},
+		{"should keep the first of two equal zeros in a GROUP BY of a table", "select r * 0.0 as z, count(*), min(r * 0.0), max(r * 0.0) from t group by r * 0.0", nil},
+		{"should keep the first of two equal zeros under a LIMIT of a UNION ALL", zeros + " union all select 5.0 order by 1 limit 1", nil},
+		{"should keep the first of two equal zeros under a LIMIT over a UNION ALL", "select z from (" + zeros + " union all select 5.0) order by z limit 1", nil},
+		{"should number the rows of a UNION ALL that are equal in the order of its arms", "select z, row_number() over (order by z) as n from (" + zeros + " union all select 5.0) order by n", nil},
+		{"should stop a DISTINCT of a constant under a LIMIT at the same row", "select distinct 1 as x from z where 10 / h > 0 limit 1", nil},
+		{"should leave out the same rows of a sorted join of a table to itself under a LIMIT", "select u.k as uk, w.k as wk, u.v + 0 as a, 10 / w.h as q from z u join z w on w.k = u.k order by a, uk, wk limit 1", nil},
+		{"should leave out the same rows of a sorted left join under a LIMIT", "select u.k as uk, w.k as wk, u.v + 0 as a, 10 / w.h as q from z u left join z w on w.k = u.k order by a, uk, wk limit 1", nil},
+		{"should leave out the same rows of a join under a LIMIT", "select t.k, 6 / (t.h - 1) as x from t join u on u.k = t.h order by t.s desc, u.k, t.k limit 1", expr.ErrDivisionByZero},
+		{"should leave out the same rows of a body under a LIMIT", "select k, 6 / (h - 1) as x from (select distinct k, h, s from t) order by s desc, k, h limit 1", expr.ErrDivisionByZero},
+		{"should stop a DISTINCT under a LIMIT at the same row", "select distinct 1 from t where 6 / (k - 6) <> 3 limit 1", nil},
+		{"should stop a DISTINCT over a body under a LIMIT at the same row", "select distinct 1 from (select distinct k, 6 / (k - 6) as x from t) limit 1", nil},
+		{"should give the same of two errors under a LIMIT", "select k, 6 / (k - 2) + (9223372036854775807 + (k - 5)) as x from t order by x, k limit 1", expr.ErrDivisionByZero},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDuo(t, 0, setup...)
+			want := d.o.run(t, tc.src).String()
+			var first answer
+			for seed := range uint64(40) {
+				d.i.e.SetSeed(seed)
+				got := d.i.queryValues(tc.src, nil)
+				if seed == 0 {
+					first = got
+				}
+				is.Equal(t, first.String(), got.String(), fmt.Sprint(tc.src, " with the seed ", seed))
+				is.Equal(t, first.message, got.message, fmt.Sprint(tc.src, " with the seed ", seed))
+			}
+			if tc.err != nil {
+				is.True(t, first.eval != nil, tc.src)
+				is.Error(t, tc.err, first.eval, tc.src)
+				return
+			}
+			is.Equal(t, want, first.String(), tc.src)
+		})
+	}
+
+	// The running total passes the largest integer in the order of the primary key, as in SQLite, and does not where
+	// a spool sorts the rows of the body by i. ordered is the text that gives SQLite that order, or that of the key.
+	for _, tc := range []struct{ body, ordered string }{
+		{"select k, i, count(*) over () as n from f", "select i from f order by k limit 100"},
+		{"select i, row_number() over (order by k desc) as n from f", "select i from f order by k limit 100"},
+		{"select distinct i from f", "select i from f order by i limit 100"},
+		{"select i from f union select i from f", "select i from f order by i limit 100"},
+		{"select i, count(*) as n from f group by i", "select i from f order by i limit 100"},
+		{"select a.i, count(*) over () as n from f a join f b on b.k = a.k", "select i from f order by k limit 100"},
+		{"select distinct a.i from f a join f b on b.k = a.k", "select i from f order by i limit 100"},
+		{"select a.i from f a join f b on b.k = a.k union select i from f", "select i from f order by i limit 100"},
+		{"select a.i, count(*) as n from f a join f b on b.k = a.k group by a.i", "select i from f order by i limit 100"},
+	} {
+		t.Run("should give an integer overflow in the sum of "+tc.body+" on every run or on none", func(t *testing.T) {
+			d := newDuo(t, 0, "create table f (k int primary key, i int, r real) strict, without rowid",
+				"insert into f values (1, 9223372036854775807, 0.0), (2, 1, -0.0), (3, -1, 1.0)")
+			want := d.o.run(t, "select sum(i) from ("+tc.ordered+")")
+			for _, src := range []string{"select sum(i) from (" + tc.body + ") as x", "with x as (" + tc.body + ") select sum(i) from x"} {
+				for seed := range uint64(40) {
+					d.i.e.SetSeed(seed)
+					got := d.i.queryValues(src, nil)
+					is.Equal(t, want.err, got.err, src)
+					is.EqualSlice(t, want.rows, got.rows, src)
+				}
+			}
+		})
+	}
+
+	t.Run("should add the rows of a body in another order for an ORDER BY with a LIMIT of more rows than there are", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		const ordered = "select sum(r) from (select k, r from t order by k desc"
+		want := d.o.run(t, ordered+")").String()
+		is.True(t, want != d.o.run(t, "select sum(r) from (select k, r from t)").String())
+		is.Equal(t, "not supported", d.i.query(ordered+")").err)
+		for seed := range uint64(40) {
+			d.i.e.SetSeed(seed)
+			is.Equal(t, want, d.i.queryValues(ordered+" limit 1000)", nil).String())
+		}
+	})
+
+	t.Run("should still draw the order of the rows that a row_number() of a UNION ALL counts, whatever draws", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		for src, orders := range map[string][2]string{
+			"select k, row_number() over (order by k, i) as n from (select k, i from (select k, i from t group by k, i) union all select 9, 9)":                        {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
+			"select k, row_number() over (order by k, i) as n from (select k, i from (select k, i from t union select k, i from t) union all select 9, 9)":             {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
+			"select k, row_number() over (order by k, i) as n from (select k, i, count(*) over () as c from (select k, i from t union all select 9, 9) as x)":          {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
+			"select k, row_number() over (order by k, i) as n from (select k, i from t union all select 9, 9)":                                                         {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
+			"select k, row_number() over (order by k) as n from (select count(*) - 5 as k from t union all select count(*) - 4 from t)":                                {"1,1 2,2", "2,2 1,1"},
+			"select k, row_number() over (order by k, i) as n from (select count(*) + 3 as k, 9 as i from t union all select k, i from t where k < 9)":                 {"9,7 1,1 2,2 3,3 4,4 5,5 6,6", "6,6 5,5 4,4 3,3 2,2 1,1 9,7"},
+			"select k, row_number() over (order by k, i) as n from (select count(*) + 3 as k, 9 as i from t union all select k, i from (select distinct k, i from t))": {"9,7 1,1 2,2 3,3 4,4 5,5 6,6", "6,6 5,5 4,4 3,3 2,2 1,1 9,7"},
+		} {
+			seen := map[string]bool{}
+			for seed := range uint64(40) {
+				d.i.e.SetSeed(seed)
+				seen[strings.Join(d.i.queryValues(src, nil).rows, " ")] = true
+			}
+			is.True(t, len(seen) == 2 && seen[orders[0]] && seen[orders[1]], src, fmt.Sprint(seen))
+		}
 	})
 }
 

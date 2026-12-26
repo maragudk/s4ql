@@ -3,8 +3,10 @@ package engine_test
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -602,6 +604,25 @@ func TestEngine_bodyAccess(t *testing.T) {
 		is.Equal(t, 2, len(seen))
 	})
 
+	t.Run("should say no direction where what reads the rows needs them forward", func(t *testing.T) {
+		for _, tc := range []struct{ q, bodies string }{
+			{"select count(*) from (select a, count(*) as n from t group by a) as x", "streamed"},
+			{"select n, count(*) from (select distinct k, a as n from t) as x group by n order by n", "streamed"},
+			{"select k from (select distinct k, a from t) as x order by k limit 2", "streamed"},
+			{"select sum(k) from (select k from (select distinct k, a from t) where k > 1 union select k from u) as x", "streamed,streamed"},
+			{"select sum(k) from (select k from t union all select k from u) as x", "merged"},
+		} {
+			for seed := range uint64(12) {
+				i.e.SetSeed(seed)
+				is.Equal(t, "", i.query(tc.q).err, tc.q)
+				ev, _ := h.last(t)
+				is.Equal(t, tc.bodies, ev["statement.bodies"], tc.q)
+				is.Equal(t, "", ev["statement.direction"], tc.q)
+				is.Equal(t, "", strings.Trim(ev["statement.bodies.direction"], ","), tc.q)
+			}
+		}
+	})
+
 	t.Run("should have an empty direction for each body that is not run", func(t *testing.T) {
 		const q = "with w as (select distinct a from t), x as (select distinct a from w where a > 0), y as (select a, count(*) as n from x where 2 > 3 group by a) select a from y"
 		seen := map[string]bool{}
@@ -616,22 +637,21 @@ func TestEngine_bodyAccess(t *testing.T) {
 	})
 }
 
-// TestEngine_bodyDirectionBugs has the statements of two seeds of [TestSimulation] that found a planted bug by the
-// direction of a body alone, since an index or the key delivers an order that no longer needs a sort.
+// TestEngine_bodyDirectionBugs has a statement for each of two planted bugs that show in the direction of a body alone,
+// since the access that the condition of the body leads to reads one row at most, or none, which no draw orders.
 func TestEngine_bodyDirectionBugs(t *testing.T) {
 	setup := []string{
 		"create table items (k int primary key, s text, g int, h int) strict, without rowid", "create index items_g on items (g)",
 		"insert into items values (1, 'b', 2, 1)", "insert into items values (3, 'A', 2, 5)", "insert into items values (4, 'c', 3, 1)",
 	}
-	for _, tc := range []struct{ bug, q, trailing string }{
-		// The condition pins the column of ORDER BY, so that a draw decides which of the rows that tie comes
-		// first. Without it the index on g delivers the order.
-		{"bodyConditionDropped", "with owners as (select k, g as s from items where g = 2 and h <> 0), x6 as (select distinct y4.s from owners as y4 order by s desc limit 2) select s * 3 as n7, count(*) as n8, avg(s) as k from x6 where s = null group by s * 3 order by count(*), s * 3 desc limit 3", ""},
-		// The name k of the list is on lower(s), whose order takes a sort. By name it is on the key, which
-		// delivers the order.
-		{"bodyListByName", "with x4(n2, n3, k) as (select items.k, k as n2, lower(s) as n3 from items where 2 < items.k and (2 > 3 or g not in (1, 7))), x9 as (select count(*) as n8 from (select x4.n2, 2 as n6 from x4 where 2 > 3 order by x4.k, n2 desc limit 3) as q7) select n8 as k, n8 from x9 where (x9.n8 in (1, 2) or n8 = null and n8 <> n8 or n8 <> 1) limit 2", ","},
+	const drawn = "backward forward"
+	for _, tc := range []struct{ bug, q, without, with string }{
+		// The condition gives one row by its key. Without it the body reads every row.
+		{"bodyConditionDropped", "with owners as (select g, h from items where k = 1), x as (select distinct h from owners) select h from x where h = null", "", drawn},
+		// The name k of the list is on lower(s), which can be NULL. By name it is on the key, which never is.
+		{"bodyListByName", "with x4(n2, n3, k) as (select items.k, g as n2, lower(s) as n3 from items) select n2 from (select distinct x4.n2 from x4 where x4.k is null) as q7", drawn, ""},
 	} {
-		t.Run("should draw no direction for a body with the bug "+tc.bug+", and one without it", func(t *testing.T) {
+		t.Run("should draw a direction for a body with or without the bug "+tc.bug+", and not both", func(t *testing.T) {
 			o := newOracle(t)
 			for _, q := range setup {
 				is.Equal(t, "", o.runAsWritten(t, q).err, q)
@@ -657,8 +677,8 @@ func TestEngine_bodyDirectionBugs(t *testing.T) {
 				}
 				return strings.Join(slices.Sorted(maps.Keys(seen)), " ")
 			}
-			is.Equal(t, "backward"+tc.trailing+" forward"+tc.trailing, directions())
-			is.Equal(t, "", directions(tc.bug))
+			is.Equal(t, tc.without, directions())
+			is.Equal(t, tc.with, directions(tc.bug))
 		})
 	}
 }
@@ -1026,10 +1046,26 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s):
 		// SQLite sums groups that the LIMIT leaves out where it sorts them after it has formed them, also
 		// over a table. The model has the rows.
-	case got.err == "" && text.err == "1/1: integer overflow" && sumsOtherwise(t, o, c.Src, args, innermost, got):
+	case got.err == "" && text.err == "1/1: integer overflow" && sumsOtherwise(t, o, c.Src, args, s, got):
 		// The running total of a sum overflows in one order of the rows and not in another, and the engine
 		// and SQLite may choose two. The model has the rows of the engine's order.
-	case got.err == "" && c.Query && (text.err != "" || unsigned(text) != unsigned(got)):
+	case got.err == "" && c.Query && text.String() != got.String():
+		if otherZero(t, o, c.Src, args, s, got, text) {
+			if count != nil {
+				count(otherZeroKind)
+			}
+			break
+		}
+		kind := ""
+		if o.reals {
+			kind = ordersOtherwise(t, o, c.Src, args, s, got, text)
+		}
+		if kind != "" {
+			if count != nil {
+				count(kind)
+			}
+			break
+		}
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
 	}
 	countNeeds("a select over a body", got, event, count)
@@ -1037,6 +1073,484 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		count("advice followed: " + c.Follows)
 	}
 	return ""
+}
+
+// pathAnswers gives SQLite's answers for the select s with the text src when it reads the tables by another path than
+// the ones that its planner chose: each table, also that of a subquery, by its primary key or by one of its indexes,
+// every pair of them, the loops of the joins in the order of the text or in its own, what no path orders in
+// either direction, and the rows of a DISTINCT in a body sorted, as s4ql gives them where it sorts, or not. The orders
+// of the engine's rows are among these.
+func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select) iter.Seq[answer] {
+	t.Helper()
+	join := regexp.MustCompile(`(left )?join `)
+	// at are the ends of the names of the tables with the paths to each, and those of the bodies with a DISTINCT, with
+	// the order that SQLite keeps only with a LIMIT, the last first.
+	type named struct {
+		at    int
+		paths []string
+		// order is whether the paths are the orders of a body. One can end with the name of its table, which its
+		// ORDER BY follows.
+		order bool
+	}
+	var tables []named
+	has := func(at int, order bool) bool {
+		return slices.ContainsFunc(tables, func(n named) bool { return n.at == at && n.order == order })
+	}
+	all := 1
+	// windowed adds the orders of the primary key and of each index to a body that SQLite gives in the order of its
+	// window.
+	windowed := func(body *stmt.Select) {
+		if !windowOfTable(body) || has(body.Span.End, true) {
+			return
+		}
+		name := body.Table.Raw
+		if body.Alias.Raw != "" {
+			name = body.Alias.Raw
+		}
+		table := o.joinTable(t, body.Table)
+		if table.Columns == nil {
+			return
+		}
+		n := named{at: body.Span.End, order: true, paths: []string{""}}
+		for _, ix := range append([]stmttest.TableIndex{{}}, table.Indexes...) {
+			key, ok := stmttest.AccessKey(table.Columns, table.Indexes, stmttest.Access{Index: ix.Name})
+			is.True(t, ok)
+			var terms []string
+			for _, k := range key {
+				terms = append(terms, name+"."+stmttest.Quote(table.Columns[k.Position].Name)+map[bool]string{true: " desc"}[k.Descending])
+			}
+			n.paths = append(n.paths, " order by "+strings.Join(terms, ", ")+" limit 1000000")
+		}
+		tables, all = append(tables, n), all*len(n.paths)
+	}
+	sorted := func(body *stmt.Select) {
+		if !body.Distinct || body.Limited() {
+			return
+		}
+		at := body.Span.End
+		if has(at, true) {
+			return
+		}
+		order := func(n int) string {
+			positions := " order by 1"
+			for i := 2; i <= n; i++ {
+				positions += fmt.Sprint(", ", i)
+			}
+			return positions + " limit 1000000"
+		}
+		n := 0
+		for o.prepare(t, src[:at]+order(n+1)+src[at:]) == nil {
+			n++
+		}
+		if n > 0 {
+			tables, all = append(tables, named{at: at, order: true, paths: []string{"", order(n)}}), all*2
+		}
+	}
+	add := func(name, alias stmt.Name) {
+		if name.Raw == "" {
+			return
+		}
+		if _, columns := o.columns(t, name.Value); columns == nil {
+			return
+		}
+		at := max(name.Offset+len(name.Raw), alias.Offset+len(alias.Raw))
+		if has(at, false) {
+			return
+		}
+		// SQLite ignores NOT INDEXED for a table without rowids, whose primary key has an index of this name.
+		n := named{at: at, paths: []string{fmt.Sprintf(" indexed by %q", "sqlite_autoindex_"+name.Value+"_1")}}
+		for _, ix := range o.joinTable(t, name).Indexes {
+			n.paths = append(n.paths, fmt.Sprintf(" indexed by %q", ix.Name))
+		}
+		tables, all = append(tables, n), all*len(n.paths)
+	}
+	var read func(s *stmt.Select)
+	read = func(s *stmt.Select) {
+		for _, inner := range s.Subqueries {
+			read(&inner)
+		}
+		if s.Body == nil {
+			add(s.Table, s.Alias)
+			for _, j := range s.Joins {
+				add(j.Table, j.Alias)
+			}
+			return
+		}
+		if !s.Compound && !s.Body.Select.Compound {
+			sorted(s.Body.Select)
+			windowed(s.Body.Select)
+		}
+		read(s.Body.Select)
+		for _, arm := range s.Body.Arms {
+			read(arm.Select)
+		}
+	}
+	read(s)
+	slices.SortFunc(tables, func(a, b named) int {
+		if a.at == b.at {
+			return map[bool]int{true: -1, false: 1}[a.order]
+		}
+		return b.at - a.at
+	})
+	return func(yield func(answer) bool) {
+		defer func() { is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = off").err) }()
+		for _, reverse := range []string{"off", "on"} {
+			is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = "+reverse).err)
+			for path := range min(all, 200) {
+				varied := src
+				for _, n := range tables {
+					varied = varied[:n.at] + n.paths[path%len(n.paths)] + varied[n.at:]
+					path /= len(n.paths)
+				}
+				crossed := join.ReplaceAllStringFunc(varied, func(text string) string {
+					if strings.HasPrefix(text, "left ") {
+						return text
+					}
+					return "cross " + text
+				})
+				if !yield(o.run(t, crossed, args...)) || crossed != varied && !yield(o.run(t, varied, args...)) {
+					return
+				}
+				if kept := keepLeft(crossed); kept != crossed && !yield(o.run(t, kept, args...)) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// keepLeft writes the text src so that SQLite makes no inner join of its left joins, whose tables it would read in an
+// order of its own: the conditions after a left join test the columns of its table inside a call, through which SQLite
+// does not see that a NULL fails them.
+func keepLeft(src string) string {
+	left := regexp.MustCompile(`left join \w+ as (\w+)`)
+	after := regexp.MustCompile(` (join|where) `)
+	end := regexp.MustCompile(`^ (group by|order by|limit|union) `)
+	for _, m := range slices.Backward(left.FindAllStringSubmatchIndex(src, -1)) {
+		at := after.FindStringIndex(src[m[1]:])
+		if at == nil {
+			continue
+		}
+		start := m[1] + at[0]
+		stop, depth := start, 0
+		for ; stop < len(src) && depth >= 0 && (depth > 0 || !end.MatchString(src[stop:])); stop++ {
+			switch src[stop] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+		}
+		column := regexp.MustCompile(`\b` + src[m[2]:m[3]] + `\.\w+`)
+		src = src[:start] + column.ReplaceAllString(src[start:stop], "coalesce($0, null)") + src[stop:]
+	}
+	return src
+}
+
+// otherZeroKind counts what [otherZero] takes.
+const otherZeroKind = "a zero of the sign that SQLite gives on another path"
+
+// otherZero reports whether SQLite's answer text for the select s with the text src differs from the engine's answer
+// got in the signs of zeros alone, and SQLite gives got to the bit on another path to the tables: of the rows that a
+// DISTINCT, a GROUP BY, an arm of a UNION, a min, or a max takes for equal, the first shows, and a zero can be the
+// other one in another order.
+func otherZero(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got, text answer) bool {
+	t.Helper()
+	if signless(got) != signless(text) {
+		return false
+	}
+	for a := range pathAnswers(t, o, src, args, s) {
+		if a.String() == got.String() {
+			return true
+		}
+	}
+	return false
+}
+
+// signless gives the text of the answer a with 0.0 for each -0.0, to tell a zero of the other sign from another value.
+func signless(a answer) string {
+	b := a
+	b.rows = nil
+	for _, row := range a.rows {
+		b.rows = append(b.rows, strings.ReplaceAll(row+",", "real -0,", "real 0,"))
+	}
+	return b.String()
+}
+
+func TestOtherZero(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{
+		"create table t (k int primary key, g int not null, x real not null) strict, without rowid",
+		"insert into t values (1, 1, -1.0), (2, 1, 1.0), (3, 2, 3.0), (4, 2, 2.0)",
+		"create index t_x on t (x desc)",
+	} {
+		is.Equal(t, "", o.run(t, src).err, src)
+	}
+	zeros := strings.NewReplacer("real -0", "real 0", "real 0", "real -0")
+	for _, test := range []struct {
+		name, src string
+		expected  bool
+	}{
+		{"should take the zero of a DISTINCT that the other end of an index gives", "select distinct x * 0.0 as z from t", true},
+		{"should take the zero of a max that the other end of an index gives", "select max(x * 0.0) as z from t", true},
+		{"should take the zero of a group that the other end of an index gives", "select x * 0.0 as z from t group by x * 0.0", true},
+		{"should take the zero of the last arm of a UNION on another path", "select 0.0 as z union select x * 0.0 from t where g = 1", true},
+		{"should take the zero of a correlated subquery on another path", "select k, (select max(b.x * 0.0) from t as b where b.g = a.g) as z from t as a where a.k = 1", true},
+		{"should take the zero over a DISTINCT that is sorted by its list", "select distinct x * 0.0 as z from (select distinct k * -1 as n, x from t where g = 1)", true},
+		{"should take the zero over a DISTINCT over a UNION ALL that is sorted by its list", "select distinct x from (select distinct 1 as n, x * 0.0 as x, k * -1 as k from (select k, x from t where k = 1 union all select k, x from t where k = 2)) as q", true},
+		{"should take the zero over a DISTINCT by an index of the table that ends it", "select max(z) as z from (select distinct k, x, (k - 4) * 0.0 as z from t)", true},
+		{"should take the zero over a body with a window function in the order of its table", "select distinct x * 0.0 as z from (select x, k, row_number() over (order by x desc) as n from t where g = 1 or k = 3)", true},
+		{"should refuse a zero that no row has", "select distinct x * 0.0 as z from t where g = 2", false},
+		{"should refuse the zero of the first of two arms", "select 0.0 as z union select -0.0", false},
+		{"should refuse the zero of the first arm of a UNION where the last has one sign", "select x * 0.0 as z from t where g = 1 union select x * -0.0 from t where g = 2", false},
+		{"should refuse the zero of a plain select", "select x * 0.0 as z from t where k = 1", false},
+		{"should refuse another value than a zero", "select max(x) as z from t", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			text := o.run(t, test.src)
+			is.Equal(t, "", text.err)
+			got := text
+			got.rows = nil
+			for _, row := range text.rows {
+				if other := zeros.Replace(row); other != row {
+					row = other
+				} else {
+					row += "1"
+				}
+				got.rows = append(got.rows, row)
+			}
+			is.Equal(t, test.expected, otherZero(t, o, test.src, nil, stmtOf(test.src).(*stmt.Select), got, text), got.String())
+		})
+	}
+}
+
+// The group of a body shows a column of its GROUP BY as the row of its last min or max has it.
+func TestEngine_groupOfBody(t *testing.T) {
+	setup := []string{
+		"create table t (k int primary key, g int, a int, b int, r real) strict, without rowid",
+		"insert into t values (1, 1, 2, 2, -1.0), (2, 1, 1, 3, 1.0), (3, 1, 3, 1, 1.0), (4, 2, null, 5, 1.0), (5, 2, null, 4, -1.0), (6, 3, 1, 1, 1.0), (7, 3, 2, 2, -1.0)",
+	}
+	for _, body := range []string{
+		"select k, g, a, b, r * 0.0 as z from t",
+		"select distinct k, g, a, b, r * 0.0 as z from t",
+		"select k, g, a, b, r * 0.0 as z from t order by k desc limit 100",
+		"select k, g, a, b, r * 0.0 as z from t where g < 3 union all select k, g, a, b, r * -0.0 from t where g = 3",
+		"select k, g, a, b, r * 0.0 as z from t union select k, g, a, b, r * 0.0 from t",
+		"select k, g, max(a) as a, max(b) as b, max(r * 0.0) as z from t group by k, g",
+		"select k, g, a, b, r * 0.0 as z, count(*) over () as n from t",
+	} {
+		d := newDuo(t, 0, setup...)
+		for _, list := range []string{
+			"select z, max(a) from q group by z",
+			"select z, min(a) from q group by z",
+			"select z, z, min(b), cast(z as text) from q group by z",
+			"select g, z, max(b) from q group by g, z order by g",
+			"select z, g, max(b + 0) from q group by z, g order by g",
+			"select z, max(a), min(b) from q group by z",
+			"select z, min(b), max(a) from q group by z",
+			"select z, min(b), max(a), min(b) from q group by z",
+			"select z, max(a) from q group by z having min(b) > 0",
+			"select z, max(a) from q group by z order by min(b), z",
+			"select z, max(a) from q group by z having max(b) > 0 order by min(b), z",
+			"select g, z from q group by g, z having max(b) > 0 order by g",
+			"select g, z from q group by g, z order by max(b), g, z",
+			"select z, count(*), sum(b), avg(a) from q group by z",
+			"select z, count(*) over (), max(a) from q group by z",
+			"select g, z, z * 1.0, count(*) over (), max(b) from q group by g, z order by g",
+			"select z * 1.0, z, count(*) over (), max(a), min(b) from q group by z * 1.0, z",
+			"select g, z, max(b) from q group by g, z, b + 0 order by g, z, b + 0",
+		} {
+			src := "with q as (" + body + ") " + list
+			t.Run("should give the zeros of SQLite for "+src, func(t *testing.T) {
+				want := d.o.run(t, src)
+				is.Equal(t, "", want.err)
+				for seed := range uint64(4) {
+					d.i.e.SetSeed(seed)
+					is.Equal(t, want.String(), d.i.queryValues(src, nil).String())
+				}
+			})
+		}
+	}
+
+	// SQLite sorts an arm of a compound, reads the terms from two rows, or takes two calls or two terms for other ones. The second of each pair has what the message says to write.
+	for _, test := range [][2]string{
+		{"select z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z * 1.0", "select z * 1.0 + 0.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z * 1.0 + 0.0"},
+		{"select z, z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z", "select z + 0.0, (z + 0.0) * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z + 0.0"},
+		{"select z * b, count(*) over (), max(a) from (select a, b, r * 0.0 as z from t) group by z * b, z", "select z * b + 0.0, count(*) over (), max(a) from (select a, b, r * 0.0 as z from t) group by z * b + 0.0, z"},
+		{"select z * r, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r, z", "select z * r + 0.0, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r + 0.0, z + 0.0"},
+		{"select r * 0.0 as z, max(a) from t group by r * 0.0 union select 5.0, 1", "select r * 0.0 + 0.0 as z, max(a) from t group by r * 0.0 + 0.0 union select 5.0, 1"},
+		{"select z, max(a) from (select a, r * 0.0 as z from t) group by z union select 5.0, 1", "select z + 0.0, max(a) from (select a, r * 0.0 as z from t) group by z + 0.0 union select 5.0, 1"},
+		{"select 5.0, 1 union select z * 1.0, max(a) from (select a, r * 0.0 as z from t) group by z * 1.0", "select 5.0, 1 union select z * 1.0 + 0.0, max(a) from (select a, r * 0.0 as z from t) group by z * 1.0 + 0.0"},
+		{"select z from (select r * 0.0 as z, max(a) as m from t group by r * 0.0 union all select 5.0, 1 order by z, m limit 5)", "select z from (select r * 0.0 + 0.0 as z, max(a) as m from t group by r * 0.0 + 0.0 union all select 5.0, 1 order by z, m limit 5)"},
+		{"select z * r, max(k), count(*) over () from (select k, r, r * 0.0 as z from t) group by z, z * r", "select z * r + 0.0, max(k), count(*) over () from (select k, r, r * 0.0 as z from t) group by z, z * r + 0.0"},
+		{"select z, max(k) from (select k, r * 0.0 as z, k - k as x, k - k as y from t) group by z, x, y order by z, x", "select z + 0.0, max(k) from (select k, r * 0.0 as z, k - k as x, k - k as y from t) group by z + 0.0, x, y order by z + 0.0, x"},
+		{"select r * 0.0 as z, max(a) from t group by z union select 5.0, 1", "select r * 0.0 + 0.0 as z, max(a) from t group by z union select 5.0, 1"},
+		{"select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 as z, k as m from t group by r * 0.0, k)) group by z", "select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 + 0.0 as z, k as m from t group by r * 0.0 + 0.0, k)) group by z"},
+		{"select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) as z, k from t group by k)) group by z", "select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) + 0.0 as z, k from t group by k)) group by z"},
+		{"select z, z2, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z, z2", "select z + 0.0, z2 + 0.0, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z + 0.0, z2 + 0.0"},
+		{"select coalesce(r, 0.0), max(k) from t group by coalesce(r, 0.0) union select 5.0, 1", "select coalesce(r, 0.0) + 0.0, max(k) from t group by coalesce(r, 0.0) + 0.0 union select 5.0, 1"},
+		{"select z, max(b), min(a) from (select r as z, k as a, (select t2.a from t as t2 where t2.k = t.k) as b from t) group by z union select 5.0, 1, 1", "select z + 0.0, max(b), min(a) from (select r as z, k as a, (select t2.a from t as t2 where t2.k = t.k) as b from t) group by z + 0.0 union select 5.0, 1, 1"},
+		{"select max(r, 0.0) as x, max(k) from t group by x union select 5.0, 1", "select max(r, 0.0) + 0.0 as x, max(k) from t group by x union select 5.0, 1"},
+		{"select case when a > 1 then r else 0.0 end as x, max(k) from t group by x union select 5.0, 1", "select case when a > 1 then r else 0.0 end + 0.0 as x, max(k) from t group by x union select 5.0, 1"},
+	} {
+		src, advised := test[0], test[1]
+		t.Run("should give the zeros of SQLite, or an error that says what to write, for "+src, func(t *testing.T) {
+			d := newDuo(t, 0, setup...)
+			is.Equal(t, "", d.o.run(t, src).err)
+			got := d.i.queryValues(src, nil)
+			is.Equal(t, "not supported", got.err)
+			is.Equal(t, 0, len(got.rows))
+			is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
+			is.Equal(t, d.o.run(t, advised).String(), d.i.queryValues(advised, nil).String())
+		})
+	}
+
+	t.Run("should give a column of a body as the row of the max has it, and a computed one of the first row in its last place, where SQLite does, in an arm too", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		for _, src := range []string{
+			"select z, max(a) from (select a, r * 0.0 as z, 1 as one from t) group by z",
+			`select "z:1", max(k) from (select r as z, r * 0.0 as z, r as "z:1", k, 1 as one from t) group by "z:1"`,
+			"select z, max(a) from (select a, z from (select a, r * 0.0 as z, 'x' as one from t) where one = 'x') group by z",
+			"with q (a, z, one) as (select a, r * 0.0, 1 from t) select z, max(a) from q group by z",
+			"select z, max(a) from (select a, z, 1 as one from (select distinct a, k, r * 0.0 as z from t)) where one = 1 group by z",
+			"select z, max(k) from (select k, r * 0.0 as z, 1 as one from t) group by 1",
+			"select z, max(a) from (select a, r * 0.0 as z, 1 as one from t) group by z having z > -1.0 order by z",
+			"select z, max(k) from (select k, z, 1 as one from (select k, r as z from t union all select k, r * 0.0 from t)) group by z",
+			"select z, max(k) from (select k, cast(cast(r * 0.0 as text) as real) as z, 1 as one from t) group by z",
+			"select z, max(k) from (select k, r * 0.0 as z from t order by k limit 10) group by z union all select 2.0, 3",
+			"select z, max(a) from (select distinct a, k, r * 0.0 as z from t) group by z union select 2.0, 3 order by 1",
+			"select g, max(k) from (select g, k, 1 as one from t) group by g",
+			"select r, max(k) from (select r, k, 1 as one from (select r, k, 'x' as one from t)) group by r",
+			"select r, max(m) from (select r, m, 'x' as one from (select r, max(k) as m, min(k) as n, count(*) as c, sum(a) as s, avg(a) as v from t group by r)) group by r",
+			"select r * 0.0, max(k) from t group by r * 0.0 union all select 5.0, 1",
+			"select z, m from (select r * 0.0 as z, max(k) as m from t group by r * 0.0 union all select 5.0, 1) order by m desc",
+			"select cast(a as real) as x, max(k) as k from t group by x union select r, k from t",
+			"select abs(r) as x, max(k) from t group by x union select 5.0, 1",
+			"select total, max(latest) from (select total, latest, 'x' as kind from (select g, max(k) as latest, sum(r) as total from t group by g)) group by total",
+			"select -(r * 0.0) as x, max(k) from t group by x union select 5.0, 1",
+			"select r - 1.0 as x, max(k) from t group by x union select 5.0, 1",
+			"select z, max(k) from (select z, k, 1 as one from (select g, max(k) as k, sum(r * -0.0) as z from t group by g)) group by z",
+			"select k = null, max(k) from t group by k = null union select 5, 1",
+			"select g * 2, max(k) from (select g, k, 1 as one from t) group by g * 2 union all select g + 0, min(k) from t group by g + 0",
+		} {
+			is.Equal(t, d.o.run(t, src).String(), d.i.queryValues(src, nil).String())
+		}
+	})
+}
+
+// ordersOtherwise gives why the engine's answer got for the select s with the text src, which sums, is not SQLite's
+// answer text, or "" where it should be: SQLite gives got to the bit on one of [pathAnswers], or s sums the rows of a
+// body with a window, which SQLite gives in the order of the window, and s4ql in that of the table, which no path
+// changes, and the two answers differ in reals alone, or in an integer overflow. The model has the engine's order in
+// both.
+func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got, text answer) string {
+	t.Helper()
+	if lower := strings.ToLower(src); !strings.Contains(lower, "sum(") && !strings.Contains(lower, "avg(") {
+		return ""
+	}
+	if sumsOtherwise(t, o, src, args, s, got) {
+		return "a sum that SQLite gives on another path"
+	}
+	const overflow = "1/1: integer overflow"
+	if got.err != overflow && text.err != overflow && withoutReals(got) != withoutReals(text) {
+		return ""
+	}
+	for _, arm := range stmttest.Arms(s) {
+		for arm.Body != nil {
+			body := arm.Body.Select
+			// [pathAnswers] has the answer for a body of one table, and a LIMIT has an order of its own.
+			exact := (windowOfTable(body) || body.Limited()) && !arm.Compound && !body.Compound
+			if arm = body; numbered(arm) && !exact {
+				return "a sum over a body that SQLite orders by its window"
+			}
+		}
+	}
+	return ""
+}
+
+// windowOfTable reports whether the body has a window function over the rows of one table, and no clause that orders
+// them or leaves some out after it.
+func windowOfTable(body *stmt.Select) bool {
+	return stmttest.HasWindow(body) && !body.Limited() && body.OrderBy == nil && body.GroupBy == nil && body.Table.Raw != "" && body.Body == nil && body.Joins == nil
+}
+
+// numbered reports whether the select s has a row_number, whose ORDER BY can order its rows.
+func numbered(s *stmt.Select) bool {
+	return slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
+		e := r.Value.Expression
+		return e.Kind == stmt.ExprWindow && e.Window.Function == stmt.WindowRowNumber
+	})
+}
+
+// withoutReals gives the text of the answer a with one word for every real.
+func withoutReals(a answer) string {
+	b, value := a, regexp.MustCompile(`(^|,)real [^,]*`)
+	b.rows = nil
+	for _, row := range a.rows {
+		b.rows = append(b.rows, value.ReplaceAllString(row, "${1}real"))
+	}
+	return b.String()
+}
+
+func TestOrdersOtherwise(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{
+		"create table t (k int primary key, r real not null) strict, without rowid",
+		"insert into t values (1, 1e100), (2, 0.5), (3, -1e100)",
+	} {
+		is.Equal(t, "", o.run(t, src).err, src)
+	}
+	const window = "a sum over a body that SQLite orders by its window"
+	for _, test := range []struct {
+		name, src, row, expected string
+	}{
+		{"should take a real that the order of a window decides", "select count(*), sum(n), SUM(r) from (select a.k, b.r, row_number() over (order by b.r, a.k) as n from t as a join t as b on b.k = a.k)", "3,6,real 0.25", window},
+		{"should refuse another count beside a real over a window", "select count(*), sum(n), sum(r) from (select a.k, b.r, row_number() over (order by b.r, a.k) as n from t as a join t as b on b.k = a.k)", "2,6,real 0.25", ""},
+		{"should refuse another sum of integers over a window", "select count(*), sum(n) from (select k, row_number() over (order by k) as n from t)", "3,7", ""},
+		{"should take the sum of a body with a window function in the order of its table", "select sum(r) from (select r, row_number() over (order by r) as n from t)", "real 0.5", "a sum that SQLite gives on another path"},
+		{"should refuse another real of a body with a LIMIT", "select sum(n), max(r) from (select k, r, row_number() over (order by k) as n from t order by k limit 3)", "6,real 0.25", ""},
+		{"should take a real over a window of a named body", "with q as (select k, r from t) select sum(r) from (select r, row_number() over (order by k desc) as n from q)", "real 0.25", window},
+		{"should refuse a real that no order of the table gives", "select sum(r) from (select r, row_number() over (order by r) as n from t)", "real 0.25", ""},
+		{"should refuse another real over a window that orders nothing", "select sum(r) from (select r, count(*) over () as n from t)", "real 0.25", ""},
+		{"should refuse another real without a window", "select sum(r) from (select distinct k, r from t)", "real 0.25", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			text := o.run(t, test.src)
+			is.Equal(t, "", text.err)
+			got := text
+			got.rows = []string{test.row}
+			is.Equal(t, test.expected, ordersOtherwise(t, o, test.src, nil, stmtOf(test.src).(*stmt.Select), got, text))
+		})
+	}
+}
+
+// SQLite makes an inner join of a left join whose rows of NULLs a later condition drops, and reads its tables in an
+// order of its own then, also before a cross join.
+func TestOrdersOtherwise_leftJoin(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{
+		"create table a (k int primary key, g int) strict, without rowid",
+		"create index a_g on a (g)",
+		"create table b (k int primary key, g int, r real) strict, without rowid",
+		"create index b_g on b (g, k desc)",
+		"insert into a values (1, null), (2, 1), (3, 1), (4, 1)",
+		"insert into b values (1, 1, 1e308), (2, 1, -1e308)",
+	} {
+		is.Equal(t, "", o.run(t, src).err, src)
+	}
+	for _, src := range []string{
+		"select avg(b.r) from a as a left join b as b on b.g = a.g join a as c on c.k = b.k where a.g = 1",
+		"select avg(q.r) from (select b.r from a as a left join b as b on b.g = a.g where a.g = 1 and (b.k + 1) * 2 > 0) as q",
+	} {
+		s := stmtOf(src).(*stmt.Select)
+		text := o.run(t, src)
+		is.Equal(t, "real -Inf", strings.Join(text.rows, ","), src)
+		got := text
+		got.rows = []string{"real 0"}
+		is.Equal(t, "a sum that SQLite gives on another path", ordersOtherwise(t, o, src, nil, s, got, text), src)
+		got.rows = []string{"real 0.5"}
+		is.Equal(t, "", ordersOtherwise(t, o, src, nil, s, got, text), src)
+	}
 }
 
 // limitsSums reports whether the select s, or a body in it, has a LIMIT on groups with a sum.
@@ -1052,27 +1566,12 @@ func limitsSums(s *stmt.Select) bool {
 	return false
 }
 
-// sumsOtherwise reports whether SQLite gives the answer got for the text src when it reads the table of the
-// innermost select by another path than the one that its planner chose: by the primary key or by an index,
-// in either direction.
-func sumsOtherwise(t testing.TB, o *oracle, src string, args []any, innermost *stmt.Select, got answer) bool {
+// sumsOtherwise reports whether SQLite gives the answer got for the text src of the select s on one of [pathAnswers].
+func sumsOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got answer) bool {
 	t.Helper()
-	if !innermost.HasTable() {
-		return false
-	}
-	// SQLite ignores NOT INDEXED for a table without rowids, whose primary key has an index of this name.
-	paths := []string{fmt.Sprintf(" indexed by %q", "sqlite_autoindex_"+innermost.Table.Value+"_1")}
-	for _, ix := range o.joinTable(t, innermost.Table).Indexes {
-		paths = append(paths, fmt.Sprintf(" indexed by %q", ix.Name))
-	}
-	at := max(innermost.Table.Offset+len(innermost.Table.Raw), innermost.Alias.Offset+len(innermost.Alias.Raw))
-	defer func() { is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = off").err) }()
-	for _, reverse := range []string{"off", "on"} {
-		is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = "+reverse).err)
-		for _, path := range paths {
-			if a := o.run(t, src[:at]+path+src[at:], args...); a.err == "" && unsigned(a) == unsigned(got) {
-				return true
-			}
+	for a := range pathAnswers(t, o, src, args, s) {
+		if a.String() == got.String() {
+			return true
 		}
 	}
 	return false
@@ -1133,8 +1632,14 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 		return fail("the engine gives %v (%v), and SQLite %v", a, a.message, want)
 	case want.err != "":
 		p.y.excused("SQLite's error in a select over a body outside its profile")
-	case c.Query && unsigned(a) != unsigned(want):
-		return fail("the engine gives %v, and SQLite %v", a, want)
+	case c.Query && a.String() != want.String():
+		kind := otherZeroKind
+		if !otherZero(t, p.o, c.Src, oracleArgs(c.Args), s, a, want) {
+			if kind = ordersOtherwise(t, p.o, c.Src, oracleArgs(c.Args), s, a, want); kind == "" {
+				return fail("the engine gives %v, and SQLite %v", a, want)
+			}
+		}
+		p.y.excused(kind)
 	default:
 		p.count("cte: select over a body outside its profile")
 		if p.correlated && c.Follows != "" {

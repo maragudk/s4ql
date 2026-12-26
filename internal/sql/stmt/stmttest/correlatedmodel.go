@@ -313,7 +313,9 @@ func (m *JoinModel) computeLateral(i int, values []*string) error {
 			c.text = "null"
 		default:
 			c.text = literalSQL(got.Rows[0])
-			if _, err := parseLiteral(c.text); err != nil {
+			if row, err := splitRow(got.Rows[0]); err == nil && len(row) == 1 && m.sums {
+				c.text = valueSQL(row[0])
+			} else if _, err := parseLiteral(c.text); err != nil {
 				return fmt.Errorf("a subquery that gives %v", got.Rows[0])
 			}
 		}

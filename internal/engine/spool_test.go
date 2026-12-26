@@ -209,6 +209,7 @@ func TestEngine_wideSortLimit(t *testing.T) {
 	insert := func(k int64, b []byte) {
 		is.Equal(t, "", i.execValues("insert into t values(?,?)", values([]any{k, b})).err)
 	}
+	insert(0, []byte("b"))
 	insert(1, make([]byte, size))
 	insert(2, []byte("b"))
 	// Each of these packed keys takes half of the limit, so only one row fits at a time, and the last
@@ -246,17 +247,15 @@ func TestEngine_wideSortLimit(t *testing.T) {
 			is.True(t, n < unsorted+size, fmt.Sprint(n, " bytes allocated, and ", unsorted, " without the sort"))
 		}
 		is.Equal(t, 1, len(i.query(sorted("k = 2", "b, k")).rows))
-		// Row 2 comes first, and the long key of row 1 loses to it.
-		i.e.SetPath(engine.Path{Backward: true})
-		for _, tail := range []string{"k desc, b limit 1", "b desc, k limit 1"} {
-			got := i.query(sorted("k <= 2", tail))
+		// Row 0 comes first, and the long key of row 1 loses to it.
+		for _, tail := range []string{"k, b limit 1", "b desc, k limit 1"} {
+			got := i.query(sorted("k <= 1", tail))
 			is.Equal(t, "", got.err, got.message)
 			is.Equal(t, 1, len(got.rows))
-			is.True(t, strings.HasSuffix(got.rows[0], "2"), got.rows[0])
+			is.True(t, strings.HasSuffix(got.rows[0], "0"), got.rows[0])
 		}
-		_, err := i.drain(sorted("k <= 2", "b, k limit 1"))
+		_, err := i.drain(sorted("k <= 1", "b, k limit 1"))
 		is.Error(t, core.ErrSpoolLimit, err)
-		i.e.SetPath(engine.Path{Forward: true})
 		got := i.query(sorted("k > 2", "b, k limit 1"))
 		is.Equal(t, "", got.err, got.message)
 		is.Equal(t, 1, len(got.rows))

@@ -274,6 +274,8 @@ type oracle struct {
 	// twin, if not nil, runs every statement too, on tables that were created with every column that c
 	// added: see [oracle.follow].
 	twin *oracle
+	// reals makes the models hold the columns of type REAL, as [stmttest.JoinTable.Reals] says.
+	reals bool
 }
 
 // ranStatement is a statement that an [oracle] ran, with its arguments and the time of its clock.
@@ -1522,6 +1524,9 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 		if failure := p.stepAt(c); failure != "" {
 			return fail("%v", failure)
 		}
+		if failure := p.determined(c); failure != "" {
+			return fail("%v", failure)
+		}
 		if failure := p.reachForms(c); failure != "" {
 			return fail("%v", failure)
 		}
@@ -1539,6 +1544,105 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 		}
 	}
 	return ""
+}
+
+// determined runs the query of the call c, whose answer of the engine is that of the last step, again on the
+// instance, with every direction forward and then with every one backward, as the engine can draw them, and gives
+// what [differentAnswers] says of the three answers, or "". The runs are in the state in which the step left
+// the tables, draw nothing, and count nothing but themselves, for a sequence of [stmttest.Forward].
+func (p *pair) determined(c stmttest.Call) string {
+	p.t.Helper()
+	s, promises := determinedSelect(c)
+	if s == nil || p.last.err == "not supported" || p.i.e.Directed() {
+		return ""
+	}
+	path, computed := p.i.e.ForcedPath(), p.computed
+	defer func() {
+		p.i.e.SetPath(path)
+		p.computed = computed
+	}()
+	answers := []answer{p.last}
+	for _, backward := range []bool{false, true} {
+		if !c.At.IsZero() {
+			p.i.clock.set(c.At)
+			p.i.clock.moveWithin()
+		}
+		again := path
+		again.Forward, again.Backward = !backward, backward
+		p.i.e.SetPath(again)
+		answers = append(answers, p.i.queryValues(c.Src, values(c.Args)))
+	}
+	if failure := differentAnswers(answers, promises); failure != "" {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, failure)
+	}
+	if p.forward {
+		p.count("forward: select run again in each direction")
+	}
+	return ""
+}
+
+// determinedSelect gives the select of the call c if two runs of it in one state must give one answer, up to the
+// order of rows that it leaves open, and nil for any other text: one that calls randomblob, and one that does not run
+// through Query. promises is whether the order of its rows and which error comes first are not open either: under a
+// LIMIT, whose ORDER BY is total, and for the one row of an aggregate.
+func determinedSelect(c stmttest.Call) (s *stmt.Select, promises bool) {
+	parsed, err := stmt.Check(c.Src)
+	s, ok := parsed.(*stmt.Select)
+	if err != nil || !ok || !c.Query || c.Statements > 0 || strings.Contains(strings.ToLower(c.Src), "randomblob") {
+		return nil, false
+	}
+	return s, s.Limited() || s.HasAggregate() && s.GroupBy == nil
+}
+
+// differentAnswers says how the answers of runs of one select in one state differ in more than their draws may
+// decide, or gives "". A draw decides the order of the rows, unless the select promises one, and with it which of
+// several errors comes first and the rows before it. It decides neither whether an error comes nor a row.
+func differentAnswers(answers []answer, promises bool) string {
+	first := answers[0]
+	for _, a := range answers[1:] {
+		same := (a.err == "") == (first.err == "")
+		switch {
+		case same && promises:
+			same = a.err == first.err && a.message == first.message && slices.Equal(a.rows, first.rows) && slices.Equal(a.before, first.before)
+		case same && a.err == "":
+			same = slices.Equal(slices.Sorted(slices.Values(a.rows)), slices.Sorted(slices.Values(first.rows)))
+		}
+		if !same {
+			return fmt.Sprintf("the answer depends on the draw of a direction: one run gives %v (%v), and another %v (%v)", first, first.message, a, a.message)
+		}
+	}
+	return ""
+}
+
+func TestDifferentAnswers(t *testing.T) {
+	value, overflow := answer{rows: []string{"9223372036854775807"}}, answer{err: "1/1: integer overflow", message: "integer overflow"}
+	for _, test := range []struct {
+		name     string
+		answers  []answer
+		promises bool
+		differ   bool
+	}{
+		{"should refuse a value in one direction and an overflow in the other", []answer{value, value, overflow}, true, true},
+		{"should refuse an overflow in one direction and a value in the other", []answer{overflow, value}, true, true},
+		{"should refuse them where the order of the rows is open too", []answer{value, overflow}, false, true},
+		{"should refuse a zero of the other sign", []answer{{rows: []string{"real 0"}}, {rows: []string{"real -0"}}}, false, true},
+		{"should refuse another order of the rows of a LIMIT", []answer{{rows: []string{"1", "2"}}, {rows: []string{"2", "1"}}}, true, true},
+		{"should refuse other rows before the error under a LIMIT", []answer{{err: "e", before: []string{"1"}}, {err: "e"}}, true, true},
+		{"should take one overflow", []answer{overflow, overflow}, true, false},
+		{"should take another order of the rows that is open", []answer{{rows: []string{"1", "2"}}, {rows: []string{"2", "1"}}}, false, false},
+		{"should take other rows before an error where the order is open", []answer{{err: "e", before: []string{"1"}}, {err: "e"}}, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			is.Equal(t, test.differ, differentAnswers(test.answers, test.promises) != "")
+		})
+	}
+}
+
+// isForward reports whether s is a select of [stmttest.Forward] that [pair.checkBodyModel] judges without a body.
+func isForward(t testing.TB, o *oracle, s stmt.Statement) bool {
+	t.Helper()
+	sel, ok := s.(*stmt.Select)
+	return ok && sel.HasTable() && !lateral(t, o, s)
 }
 
 // reachForms counts what the call c, whose answer of the engine is that of the last step, reaches of CASE
@@ -1711,6 +1815,9 @@ type pair struct {
 	schemas bool
 	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder], with keys and windows.
 	uniqueOrders bool
+	// forward is set for a sequence of [stmttest.Forward], every select of which [pair.checkBodyModel] judges, but for
+	// those with a correlated subquery.
+	forward bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1911,6 +2018,8 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.inserting = profile == stmttest.InsertSelect
 	p.json = profile == stmttest.JSON
 	p.insertErrors = profile == stmttest.InsertErrors
+	p.forward = profile == stmttest.Forward
+	p.o.reals = p.forward
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -1920,6 +2029,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return p.advice
 	case p.inserting:
 		return "insertselect: "
+	case p.forward:
+		return "forward: "
 	case p.correlated:
 		return "correlated: "
 	case p.distinct:
@@ -2068,8 +2179,8 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return p.checkDropColumn(c, drop)
 		}
 	}
-	if s, err := stmt.Check(src); err == nil && bodies(s) {
-		if p.bodies || p.windows {
+	if s, err := stmt.Check(src); err == nil && (bodies(s) || p.forward && isForward(t, o, s)) {
+		if p.bodies || p.windows || p.forward {
 			return p.checkBodyModel(c, s.(*stmt.Select))
 		}
 		return p.checkBody(c, s.(*stmt.Select))
@@ -5595,7 +5706,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.InsertSelect:
 		// Include each form of a select under each ON CONFLICT, and each advice that is followed.
 		n *= 3
-	case stmttest.CTE, stmttest.Union:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward:
 		// Include each form of a body, and of an arm, under each form of select.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:
@@ -6562,6 +6673,9 @@ var fuzzSetUp = []string{
 	`insert into j1 values (1, '{"a":"x\u0031","n":3,"b":true,"l":[1,[2]],"o":{"p":null}}'), (2, ' {"a":null, "n" : 1.5 } '), (3, null), (4, '{a:1}'), (5, '{"a":1,"a":2}'), (6, '{"a"')`,
 	"create table u3 (k int primary key, e text not null unique, a int not null, b int not null, n int unique, unique (a, b)) strict, without rowid",
 	"insert into u3 values (1, 'x', 1, 1, null), (2, 'w', 1, 2, null), (3, 'v', 2, 1, 7), (4, 'u', 2, 2, null)",
+	"create table fw (k int primary key, g int, r real, i int, h int not null) strict, without rowid",
+	"create index fw_g on fw (g, h desc)",
+	"insert into fw values (1, 1, -1e100, 9223372036854775807, 0), (2, 1, -2e10, 1, 1), (3, 2, 1.0, -1, 2), (4, 2, 0.3, 0, -1), (5, null, 0.1, 0, 1), (6, 1, 1e100, 0, 2)",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -6599,8 +6713,8 @@ func FuzzSQL_core(f *testing.F) {
 // common table expressions, of functions and CAST, of compounds, of inserts of the rows of a select, of expressions in VALUES, of strftime, of the
 // current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, of
 // foreign keys, of
-// sqlite_master, and of JSON, and with correlated subqueries and parameters that are numbers or names. The
-// clock of the instance moves
+// sqlite_master, of JSON, of correlated subqueries, of parameters that are numbers or names, and of rows whose
+// order decides the answer. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -7063,6 +7177,18 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k from ts where exists (select k from ts union all select v1 from t1)",
 		"with recursive x(n) as (select 1 union select n + 1 from x where n < 3) select n from x limit 2",
 		"select 0.0 union select -0.0",
+		// Rows whose order decides a sum, an overflow, a zero, a number, or an error, which the pair runs in each
+		// direction by [pair.determined].
+		"select sum(r), avg(r) from (select k, r from fw where g = 1 union select k, r from fw)",
+		"select sum(i) from (select distinct k, i from fw) where k > ?",
+		"select g, sum(i), max(h * -0.0) from (select k, g, i, h from fw union all select k, g, i, h from fw where g = 2) group by g having sum(i) > 0 order by g",
+		"select g, sum(r) from (select distinct k, g, r from fw) group by g order by sum(r) desc, g limit 1",
+		"select h * -0.0 as z from fw where g = 1 union select h * 0.0 from fw order by z",
+		"select distinct z from (select distinct k, h * -0.0 as z from fw)",
+		"select z, row_number() over (order by z) as n from (select h * -0.0 as z from fw union all select h * 0.0 from fw)",
+		"select k, 6 / (h - 1) as n from (select distinct k, h from fw) order by h desc, k limit 1",
+		"select k, (select sum(y.r) from fw y where y.g = x.g) as n from fw x order by k",
+		"select sum(b.r), min(b.h * -0.0) from fw a left join fw b on b.g = a.g",
 		"select ?1 union all select ?1",
 		"select a.k from ts a join (select k from ts) b on b.k = a.k",
 		// Names with the table or the alias of a select of one table.
@@ -7446,7 +7572,11 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 			}
 		}
 		p.fuzzed = true
-		if failure := p.step(stmttest.Call{Src: src, Query: !exec}); failure != "" {
+		c := stmttest.Call{Src: src, Query: !exec}
+		if failure := p.step(c); failure != "" {
+			t.Fatal(failure)
+		}
+		if failure := p.determined(c); failure != "" {
 			t.Fatal(failure)
 		}
 		if got, want := i.state(), p.o.state(t); got != want {

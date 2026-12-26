@@ -463,6 +463,10 @@ type bugs struct {
 	groupSignedZero bool
 	// groupLastKey shows the last input key instead of the first.
 	groupLastKey bool
+	// groupColumnFirst shows a grouping column as the first row has it, beside a min or max too.
+	groupColumnFirst bool
+	// groupZerosTaken takes a GROUP BY of a real that can be both 0.0 and -0.0 where s4ql refuses it.
+	groupZerosTaken bool
 	// groupNoWinner keeps the first representative even after a new extremum.
 	groupNoWinner bool
 	// groupUnstable breaks ties in the input spool in reverse arrival order.
@@ -683,6 +687,7 @@ type bugs struct {
 	bodyBugs
 	compoundBugs
 	parameterBugs
+	forwardBugs
 	setBugs
 	lateralBugs
 	schemaBugs
@@ -2392,7 +2397,7 @@ type bodyBugs struct {
 	bodyListByName bool
 	// bodyShadowIgnored reads the table whose name a common table expression has in place of that.
 	bodyShadowIgnored bool
-	// bodyTurned reads the rows of a body with ORDER BY backward where the draw of the body is.
+	// bodyTurned gives the rows of a body with ORDER BY from the last to the first.
 	bodyTurned bool
 	// bodyUncharged charges the spools of a body to no budget of the statement.
 	bodyUncharged bool
@@ -2558,6 +2563,47 @@ func (b *parameterBugs) place(src string, s stmt.Statement, names []string, args
 		}
 	}
 	return values, true
+}
+
+// forwardBugs are the planted bugs of what reads its rows forward, whatever is drawn: see [Engine.queryReading].
+type forwardBugs struct {
+	// forwardAggregate reads the body under an aggregate in the direction that the body draws.
+	forwardAggregate bool
+	// forwardGroup is forwardAggregate for an aggregate with GROUP BY alone.
+	forwardGroup bool
+	// forwardDistinct reads the body under a DISTINCT, and the arms of a UNION, in the directions that they draw.
+	forwardDistinct bool
+	// forwardNumber reads the rows of a UNION ALL under a row_number() in the directions that the arms draw.
+	forwardNumber bool
+	// forwardLimit reads the rows of a select with a LIMIT in the direction that it draws.
+	forwardLimit bool
+	// forwardOneLevel reads the body that an aggregate reads forward, and the bodies in that body as they draw.
+	forwardOneLevel bool
+	// forwardFirstArm reads the first arm of a compound forward, and the others as they draw.
+	forwardFirstArm bool
+	// forwardInner reads the later tables of a join in a body as they draw.
+	forwardInner bool
+	// forwardBackward reads backward in place of forward, on every run.
+	forwardBackward bool
+	// forwardSubquery reads the rows of a subquery in the direction of the statement around it.
+	forwardSubquery bool
+	// unionArmDrawn reads each arm of a UNION in the direction that it draws.
+	unionArmDrawn bool
+	// unionFirstArm shows the first of the rows that a UNION takes for equal, whichever arm holds it.
+	unionFirstArm bool
+	// zeroSignLost gives 0.0 for each -0.0 of a result.
+	zeroSignLost bool
+}
+
+// unsigned gives the row with 0.0 for -0.0, for the planted bug zeroSignLost.
+func unsigned(row []*s4qlpb.Value) []*s4qlpb.Value {
+	row = slices.Clone(row)
+	for i, v := range row {
+		if v.HasReal() && v.GetReal() == 0 {
+			row[i] = s4qlpb.Value_builder{Real: new(0.0)}.Build()
+		}
+	}
+	return row
 }
 
 // plantCompounds moves the LIMIT or the ORDER BY of each compound in and around the level root into its arms, for the

@@ -851,7 +851,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		// A min or max selects the row whose keys a result, a sort term, and a HAVING read: see
 		// [aggregate.keyed].
 		first := len(agg.Aggregates)
-		if r.extremum != 0 && r.inputs != nil {
+		if r.extremum != 0 && r.inputs != nil && !r.bugs.groupColumnFirst {
 			first += len(r.group)
 		}
 		// A column has a name with its table and one without, and the statement can write either in each place.
@@ -900,10 +900,17 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		}
 		return slots[idx], nil
 	}
+	// listed is whether lookup binds the select list, which a select with a window function computes over the
+	// groups. SQLite computes a term there from the columns that it reads: one of a body that is a term has the value
+	// of the first row, and every other that of the row of the last min or max.
+	listed := true
 	lookup := func(e stmt.Expression) (expr.Slot, error) {
 		if e.Group != 0 {
 			pos := len(agg.Aggregates) + e.Group - 1
-			if r.extremum != 0 {
+			if r.extremum == 0 {
+				return r.inputs.bound[e.Group-1].Slot(pos), nil
+			}
+			if !listed || !r.windowed() || agg.GroupReads == nil || agg.GroupReads[e.Group-1] != stmt.GroupReadsTerms {
 				pos += len(r.group)
 			}
 			return r.inputs.bound[e.Group-1].Slot(pos), nil
@@ -976,6 +983,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		it.bound = bound
 		it.resultClass = expressionClass(e, bound)
 	}
+	listed = false
 	for _, e := range agg.Having {
 		// SQLite moves each deterministic condition on grouping columns
 		// and constants into WHERE, but none with a subquery. Bind it

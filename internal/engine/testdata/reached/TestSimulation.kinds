@@ -1581,7 +1581,8 @@
 487	cte: selects in a chain: 2
 336	cte: selects in a chain: 3
 102	cte: selects in a chain: 4
-133	cte: streamed body in a drawn direction
+# Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 53.
+17	cte: streamed body in a drawn direction
 160	cte: streamed body that is not run
 81	cte: streamed body with DISTINCT
 76	cte: streamed body with DISTINCT and LIMIT
@@ -2576,6 +2577,121 @@
 2	foreign keys: upsert of no column of a key of several rows that fails: UNIQUE constraint failed of the key
 20	foreign keys: upsert of no column of a key that changes rows
 3	foreign keys: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
+
+# Answers that depend on the order of the rows, of the profile forward, and zeros of both signs in all profiles: a
+# third of what they reach.
+8	distinct: a zero of the sign that SQLite gives on another path
+64	forward: LIMIT that cuts a compound
+237	forward: SQLite's error of a compound: no such
+30	forward: UNION ALL and UNION as a body
+132	forward: UNION ALL as a body
+73	forward: UNION ALL as a statement
+144	forward: UNION as a body
+73	forward: UNION as a statement
+10	forward: a merged body under DISTINCT
+70	forward: a merged body under GROUP BY
+5	forward: a merged body under GROUP BY and LIMIT
+63	forward: a merged body under ORDER BY and LIMIT
+140	forward: a merged body under an aggregate
+34	forward: a streamed body under DISTINCT
+92	forward: a streamed body under GROUP BY
+29	forward: a streamed body under GROUP BY and LIMIT
+42	forward: a streamed body under ORDER BY and LIMIT
+257	forward: a streamed body under an aggregate
+1	forward: a sum that SQLite gives on another path
+30	forward: a zero of the sign that SQLite gives on another path
+4	forward: answer that another order changes: DISTINCT over a UNION
+4	forward: answer that another order changes: DISTINCT over a body with DISTINCT
+1	forward: answer that another order changes: DISTINCT over a body with GROUP BY
+6	forward: answer that another order changes: ORDER BY and LIMIT of a join
+9	forward: answer that another order changes: ORDER BY and LIMIT over a UNION
+9	forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
+33	forward: answer that another order changes: a window function over a UNION ALL
+7	forward: answer that another order changes: an aggregate over a UNION
+7	forward: answer that another order changes: an aggregate over a body with DISTINCT
+3	forward: answer that another order changes: an aggregate over a body with GROUP BY
+16	forward: answer that another order changes: no clause over a UNION
+20	forward: answer that another order changes: no clause over a UNION ALL
+62	forward: arm with DISTINCT
+66	forward: arm with GROUP BY
+51	forward: arm with a body
+45	forward: arm with a join
+19	forward: arm with a join of three tables
+723	forward: arm with no clause
+10	forward: beside an error: 1/1: integer overflow
+12	forward: beside an error: s4ql: real result that is not finite
+5	forward: bodies of both kinds under DISTINCT
+12	forward: bodies of both kinds under GROUP BY
+35	forward: bodies of both kinds under an aggregate
+111	forward: body merged
+545	forward: body streamed
+393	forward: compound of 2 arms
+60	forward: compound of 3 arms
+64	forward: compound whose rows can come in several orders
+38	forward: compound with ORDER BY
+73	forward: compound with ORDER BY and LIMIT
+341	forward: compound with no ORDER BY
+1	forward: condition on the number of a row in its partition
+119	forward: condition over a compound
+1	forward: condition over a merged body: full scan
+1	forward: condition over a merged body: index
+2	forward: condition over a merged body: primary key
+28	forward: duplicates that a UNION drops: across arms
+52	forward: duplicates that a UNION drops: across arms, with NULL
+94	forward: duplicates that a UNION drops: none
+5	forward: duplicates that a UNION drops: within an arm
+65	forward: duplicates that a UNION drops: within an arm and across arms
+2	forward: duplicates that a UNION drops: within an arm and across arms, with NULL
+23	forward: error in a compound: 1/1: integer overflow
+11	forward: error in a compound: s4ql: division by zero
+16	forward: error in a compound: s4ql: real result that is not finite
+4	forward: error of a streamed body: 1/1: integer overflow
+3	forward: error of a streamed body: s4ql: real result that is not finite
+1	forward: error of the last arm of a UNION
+2	forward: error over a merged body: 1/1: integer overflow
+3	forward: error over a merged body: s4ql: real result that is not finite
+21	forward: error over a streamed body: 1/1: integer overflow
+15	forward: error over a streamed body: s4ql: division by zero
+21	forward: error over a streamed body: s4ql: real result that is not finite
+9	forward: error without a body: 1/1: integer overflow
+20	forward: error without a body: s4ql: division by zero
+14	forward: error without a body: s4ql: real result that is not finite
+49	forward: join of three tables or more in a merged body
+19	forward: join of three tables or more in a streamed body
+3	forward: join of three tables or more in bodies of both kinds
+49	forward: refused by the rules: join without a lookup in a body
+4	forward: refused by the rules: join without a lookup on rates
+3	forward: refused by the rules: left join without a lookup on ledger
+3	forward: refused by the rules: left join without a lookup on rates
+35	forward: row that a correlated subquery leaves out
+5	forward: rows before an error
+1	forward: rows before the error of a compound
+47	forward: scalar subquery in WHERE
+85	forward: scalar subquery in the select list
+155	forward: select of one table
+29	forward: select over a compound with DISTINCT
+43	forward: select over a compound with GROUP BY
+38	forward: select over a compound with ORDER BY and LIMIT
+103	forward: select over a compound with an aggregate
+91	forward: select over a compound with no clause
+253	forward: selects in a chain: 1
+452	forward: selects in a chain: 2
+85	forward: selects in a chain: 3
+11	forward: selects in a chain: 4
+26	forward: selects run again in each direction
+322	forward: streamed body with DISTINCT
+121	forward: streamed body with GROUP BY
+53	forward: streamed body with ORDER BY and LIMIT
+48	forward: streamed body with a window function
+42	forward: subquery for a NULL of the statement
+74	forward: subquery of the table of the statement
+101	forward: subquery that differs from row to row
+57	forward: subquery that gives a NULL
+132	forward: subquery with an aggregate
+33	forward: zeros of both signs that a UNION merges: across arms
+41	forward: zeros of both signs that a UNION merges: within an arm
+5	union: zeros of both signs that a UNION merges: across arms
+3	union: zeros of both signs that a UNION merges: within an arm
 # Left out on 2026-12-25, when a catch-up came to download each commit object once, which moves
 # the draws of the seeds with the engine unchanged. Each was reached three or four
 # times by one environment before, and is still reached, but by none three times:
@@ -3635,3 +3751,18 @@
 2	key updates: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 8	key updates: upsert of no column of a key that changes rows
 2	key updates: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
+
+3	forward: arm with no table
+5	forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
+4	forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
+10	forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
+18	forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
+# Left out on 2026-12-25, with the merge of the profile json: no run reaches these three times any
+# more, as a required kind must be.
+#   forward: answer that another order changes: GROUP BY and LIMIT over a body with DISTINCT
+#   forward: answer that another order changes: GROUP BY over a UNION
+#   forward: answer that another order changes: GROUP BY over a body with DISTINCT
+#   forward: answer that another order changes: an aggregate over a UNION ALL
+#   forward: bodies of both kinds under GROUP BY and LIMIT
+#   forward: total of a body whose rows a LIMIT leaves out
+#   union: a zero of the sign that SQLite gives on another path

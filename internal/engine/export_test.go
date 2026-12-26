@@ -30,6 +30,15 @@ func (o *Options) Plant(name string) {
 	set(&o.bugs)
 }
 
+// PlantAny plants the bugs with the names in o that [Options.Plant] knows, and leaves out the others.
+func (o *Options) PlantAny(names []string) {
+	for _, name := range names {
+		if set, ok := plantable[name]; ok {
+			set(&o.bugs)
+		}
+	}
+}
+
 // Path that the tests force every statement of an engine to read its rows by, as [path] says. The
 // zero value forces nothing.
 type Path struct {
@@ -693,6 +702,8 @@ var plantable = map[string]func(b *bugs){
 	"groupRankExpr":         func(b *bugs) { b.groupRankExpr = true },
 	"groupSignedZero":       func(b *bugs) { b.groupSignedZero = true },
 	"groupLastKey":          func(b *bugs) { b.groupLastKey = true },
+	"groupColumnFirst":      func(b *bugs) { b.groupColumnFirst = true },
+	"groupZerosTaken":       func(b *bugs) { b.groupZerosTaken = true },
 	"groupNoWinner":         func(b *bugs) { b.groupNoWinner = true },
 	"groupUnstable":         func(b *bugs) { b.groupUnstable = true },
 	"groupHavingIgnored":    func(b *bugs) { b.groupHavingIgnored = true },
@@ -848,6 +859,19 @@ var plantable = map[string]func(b *bugs){
 	"paramMixed":               func(b *bugs) { b.paramMixed = true },
 	"paramPrefixes":            func(b *bugs) { b.paramPrefixes = true },
 	"paramOuterCollides":       func(b *bugs) { b.paramOuterCollides = true },
+	"forwardAggregate":         func(b *bugs) { b.forwardAggregate = true },
+	"forwardGroup":             func(b *bugs) { b.forwardGroup = true },
+	"forwardDistinct":          func(b *bugs) { b.forwardDistinct = true },
+	"forwardNumber":            func(b *bugs) { b.forwardNumber = true },
+	"forwardLimit":             func(b *bugs) { b.forwardLimit = true },
+	"forwardOneLevel":          func(b *bugs) { b.forwardOneLevel = true },
+	"forwardFirstArm":          func(b *bugs) { b.forwardFirstArm = true },
+	"forwardInner":             func(b *bugs) { b.forwardInner = true },
+	"forwardBackward":          func(b *bugs) { b.forwardBackward = true },
+	"forwardSubquery":          func(b *bugs) { b.forwardSubquery = true },
+	"unionArmDrawn":            func(b *bugs) { b.unionArmDrawn = true },
+	"unionFirstArm":            func(b *bugs) { b.unionFirstArm = true },
+	"zeroSignLost":             func(b *bugs) { b.zeroSignLost = true },
 	"bodyWindowMerged":         func(b *bugs) { b.bodyWindowMerged = true },
 	"bodyNumberOnce":           func(b *bugs) { b.bodyNumberOnce = true },
 	"bodyTotalLimited":         func(b *bugs) { b.bodyTotalLimited = true },

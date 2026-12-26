@@ -586,6 +586,70 @@ union arm 3
 `, engine.Format(engine.NewPlan(s)))
 }
 
+// TestEngine_compoundSurvivor has the row that shows of those that a UNION takes for equal: 0.0 or -0.0 is all that
+// they can differ in.
+func TestEngine_compoundSurvivor(t *testing.T) {
+	d := newDuo(t, 0, "create table t (k int primary key, h int, r real) strict, without rowid", "insert into t values (1, -1, 0.5), (2, 1, 2.0), (3, 0, -1.0), (4, 2, 0.5)",
+		"create table u (k int primary key, h int) strict, without rowid", "insert into u values (1, 1), (2, -1)")
+	for _, src := range []string{
+		"select 0.0 union select -0.0",
+		"select -0.0 union select 0.0",
+		"select 0.0 as z union select -0.0 order by z",
+		"select 0.0 as z union select -0.0 order by z desc limit 5",
+		"select 0.0 as z union select 3.0 union select -0.0 union select 2.0 order by z limit 1",
+		"select 0.0 as z union select 3.0 union select -0.0 union select 2.0 order by z desc limit 3",
+		"select 0.0 union select -0.0 union select 0.0",
+		"select 0.0 union select -0.0 union select 7.0",
+		"select 0.0 union all select -0.0 union select 7.0",
+		"select -0.0 union all select 0.0 union select 7.0",
+		"select 0.0 union select -0.0 union all select 0.0",
+		"select 0.0 union select -0.0 union all select 0.0 union select 7.0",
+		"select 7.0 union all select 0.0 union all select -0.0 union select 7.0 union all select 1.0",
+		"select h * 0.0 from t union select h * 0.0 from u",
+		"select h * 0.0 from u union select h * 0.0 from t",
+		"select h * 0.0 from t union select h * 0.0 from u where h > 5",
+		"select h * 0.0 from t union select -7.0",
+		"select h * 0.0, r from t union select h * -0.0, r from t",
+		"select r, h * 0.0, k from t union select r, h * -0.0, k from t where k < 3 union all select 1.0, -0.0, 9",
+		"select null, h * 0.0 from t union select null, h * -0.0 from u order by 2, 1",
+		"select z from (select h * 0.0 as z from t union select h * 0.0 from u)",
+		"select z, count(*) from (select h * 0.0 as z from t union select h * 0.0 from u) group by z",
+		"select distinct z from (select h * 0.0 as z from t union all select h * 0.0 from u)",
+		"select z, count(*) from (select h * 0.0 as z from t union all select h * 0.0 from u) group by z",
+		"select min(z), max(z) from (select h * 0.0 as z from u union all select h * 0.0 from t)",
+		"with x as (select 0.0 as z union select -0.0) select z from x union all select z from x",
+		"with x as (select 0.0 as z union select -0.0) select z from x union select 0.0",
+		"select * from (select 0.0 union select -0.0) union all select * from (select -0.0 union select 0.0)",
+		"select * from (select 0.0 as z union select -0.0) where z = 0.0",
+		"select 0.0 union select * from (select -0.0 union select 0.0)",
+	} {
+		want := d.o.run(t, src)
+		is.Equal(t, "", want.err, src)
+		for seed := range uint64(12) {
+			d.i.e.SetSeed(seed)
+			got := d.i.queryValues(src, nil)
+			is.Equal(t, want.columns, got.columns, src)
+			slices.Sort(got.rows)
+			is.Equal(t, strings.Join(slices.Sorted(slices.Values(want.rows)), " "), strings.Join(got.rows, " "), src)
+		}
+	}
+
+	t.Run("should refuse every other pair of equal values that differ, an integer and a real", func(t *testing.T) {
+		const mixed = "case when k > 2 then 1 else 1.0 end"
+		for _, src := range []string{
+			"select 1 union select 1.0", "select k from t union select r from t", "select " + mixed + " from t union select 7",
+			"select " + mixed + " as x from t union all select 7 union select 8", "select distinct " + mixed + " from t",
+			"select " + mixed + " as x from t group by x", "select max(" + mixed + ") from t",
+			"select distinct x from (select k as x from t union all select r from t)", "select x, count(*) from (select " + mixed + " as x from t union all select 7) group by x",
+			"with x as (select " + mixed + " as x from t) select x from x union select x from x", "select min(x) from (select k as x from t union all select r from t)",
+		} {
+			got := d.i.query(src)
+			is.Equal(t, "not supported", got.err, src)
+			is.True(t, strings.Contains(got.message, "several types") || strings.Contains(got.message, "integers and reals"), got.message)
+		}
+	})
+}
+
 func TestEngine_compoundAccess(t *testing.T) {
 	h := &events{}
 	i := newInstance(t, engine.Options{Logger: slog.New(h)})
@@ -687,8 +751,24 @@ func judgeCompound(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	case failure != "":
 		return fail("%v", failure)
 	case got.err == "" && c.Query:
-		if text := o.run(t, c.Src, args...); text.err != "" || unsigned(text) != unsigned(got) {
-			return fail("the engine gives %v, and SQLite for the text %v", got, text)
+		text := o.run(t, c.Src, args...)
+		switch {
+		case text.String() == got.String():
+		case otherZero(t, o, c.Src, args, s, got, text):
+			if count != nil {
+				count(otherZeroKind)
+			}
+		default:
+			kind := ""
+			if o.reals {
+				kind = ordersOtherwise(t, o, c.Src, args, s, got, text)
+			}
+			if kind == "" {
+				return fail("the engine gives %v, and SQLite for the text %v", got, text)
+			}
+			if count != nil {
+				count(kind)
+			}
 		}
 	}
 	if got.err != "not supported" && c.Follows != "" && count != nil {

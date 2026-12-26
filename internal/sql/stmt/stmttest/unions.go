@@ -194,14 +194,14 @@ func (d *unionDraw) column(from unionFrom, of unionType) string {
 // value of the type of over the columns of from. It is a column alone if plain says so. No column of the tables is
 // a real, so one of that type is an integer times a real.
 func (d *unionDraw) value(from unionFrom, of unionType, plain bool) joinTerm {
-	literal := map[unionType][]string{unionInteger: {"1", "2", "3", "null"}, unionText: {"'a'", "'b'", "'p'", "null"}, unionReal: {"1.0", "2.5", "null"}}[of]
+	literal := map[unionType][]string{unionInteger: {"1", "2", "3", "null"}, unionText: {"'a'", "'b'", "'p'", "null"}, unionReal: {"1.0", "2.5", "0.0", "-0.0", "0.0 * -1", "null"}}[of]
 	c := d.column(from, of)
 	if of == unionReal && (plain || from.joined) {
 		// The models of a join and of a DISTINCT hold no real.
 		return joinTerm{text: "null"}
 	}
 	if n := d.column(from, unionInteger); c == "" && of == unionReal && n != "" && !d.one(5) {
-		return joinTerm{text: n + d.pick(" * 1.0", " * 1.0", " * 0.5")}
+		return joinTerm{text: n + d.pick(" * 1.0", " * 0.5", " * 0.0", " * 0.0", " * -0.0")}
 	}
 	if c == "" {
 		return joinTerm{text: d.pick(literal...)}
@@ -303,7 +303,7 @@ func (d *unionDraw) arm(types []unionType, named bool) (joinTerm, []unionColumn)
 	if kind == 18 {
 		// No FROM.
 		for _, of := range types {
-			v := joinTerm{text: map[unionType]string{unionInteger: d.pick("1", "2", "null", "6 / 3"), unionText: d.pick("'a'", "'b'", "null"), unionReal: d.pick("1.0", "null")}[of]}
+			v := joinTerm{text: map[unionType]string{unionInteger: d.pick("1", "2", "null", "6 / 3"), unionText: d.pick("'a'", "'b'", "null"), unionReal: d.pick("1.0", "0.0", "-0.0", "0.0 * -1", "null")}[of]}
 			if of == unionInteger && d.one(4) {
 				v = joinTerm{text: "?", args: []any{int64(1 + r.IntN(2))}}
 			}

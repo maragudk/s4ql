@@ -573,7 +573,7 @@ func splitRow(row string) ([]any, error) {
 		} else {
 			field, _, _ = strings.Cut(rest, ",")
 			number := strings.TrimPrefix(strings.TrimPrefix(field, "real "), "float64:")
-			if n, err := strconv.ParseInt(field, 10, 64); err == nil {
+			if n, err := strconv.ParseInt(field, 10, 64); err == nil && field != "-0" {
 				value = n
 			} else if f, err := strconv.ParseFloat(number, 64); err == nil {
 				value = f
@@ -650,7 +650,7 @@ func (d *DistinctModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		count("refused by the rules: " + kind)
 		return "", nil
 	}
-	drawn := got.Event["statement.direction"] == "backward"
+	drawn := got.Event["statement.direction"] == "backward" && d.limit < 0
 	want, compared, kept, err := d.Outcome(drawn)
 	if err != nil {
 		return "", err
@@ -730,7 +730,7 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 	}
 	unsure := d.visits.Unsure
 	scan := d.joined || !d.access.None && !d.access.Get
-	drawn := scan && !d.joined && d.delivered && d.turns || !d.delivered && len(d.rest()) > 0
+	drawn := d.limit < 0 && (scan && !d.joined && d.delivered && d.turns || !d.delivered && len(d.rest()) > 0)
 	want := map[string]string{"statement.order": d.order(), "statement.direction": map[bool]string{true: "forward or backward"}[drawn], "statement.distinct.rows": fmt.Sprint(compared)}
 	if !d.joined {
 		want["statement.access"], want["statement.index"] = d.access.kind(), ""

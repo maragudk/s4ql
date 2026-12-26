@@ -53,6 +53,7 @@ import (
 	"errors"
 	"iter"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -191,19 +192,120 @@ func (e *Engine) reading(query bool) reading {
 // rows as they come, and draws only for the order of the groups or of the distinct rows that it
 // leaves open; the body draws after it, as the same select does as a statement, and each arm of a compound
 // after the one before it.
+//
+// A draw decides the order of rows and nothing else. Where the order of what a query reads decides more
+// than the order of what it gives, as [Query.settles] says, the draws of what it reads are made and
+// not used, so that the sequence of draws is that of the text alone.
 func (e *Engine) queryReading(q *Query) reading {
 	base := q
 	for base.Body != nil && base.Body.Merged {
 		base = base.Body.Query
 	}
 	how := e.levelReading(q, base.Joins, base.Body != nil)
-	if base.Body != nil {
-		how.body = new(e.queryReading(base.Body.Query))
-		for _, a := range base.Body.Arms {
-			how.arms = append(how.arms, e.queryReading(a.Query))
+	settles, numbers, limited := q.settles(e.bugs)
+	if limited {
+		how.settle()
+	}
+	if base.Body == nil {
+		return how
+	}
+	how.body = new(e.queryReading(base.Body.Query))
+	for _, a := range base.Body.Arms {
+		how.arms = append(how.arms, e.queryReading(a.Query))
+	}
+	numbers = numbers && q.repeats()
+	if numbers {
+		// The rows that tie in the ORDER BY of the query, or all of them without one, turn in place of what the
+		// query reads.
+		if how.backward, how.drawn = how.below(); !how.backward && !how.drawn {
+			turn := e.reading(true)
+			how.backward, how.drawn = turn.backward, turn.drawn
 		}
 	}
+	if (settles || numbers || limited) && (!e.bugs.unionArmDrawn || how.arms == nil) {
+		how.settleBodies()
+	}
 	return how
+}
+
+// below gives the first direction by which something that the query reads turns, at any depth, or no draw.
+func (r *reading) below() (backward, drawn bool) {
+	if r.body == nil {
+		return false, false
+	}
+	for _, in := range slices.Concat([]reading{*r.body}, r.arms) {
+		if in.backward || in.drawn {
+			return in.backward, in.drawn
+		}
+		if backward, drawn = in.below(); backward || drawn {
+			return backward, drawn
+		}
+	}
+	return false, false
+}
+
+// repeats reports whether the query reads rows that can be equal in every column, and so tie in the window of
+// a row_number(): those of a UNION ALL in a body at any depth.
+func (q *Query) repeats() bool {
+	for q.Body != nil {
+		if q.Body.Arms != nil {
+			return true
+		}
+		q = q.Body.Query
+		if p, ok := q.Root.(*Project); ok && p.Distinct {
+			return false
+		}
+	}
+	return false
+}
+
+// settles reports what of the query makes the order of the rows that it reads decide more than the order of
+// those that it gives:
+//
+//   - settles: an aggregate, whose sum can overflow or not, and differ in its last bits, by the order of the
+//     rows; and a DISTINCT, which a UNION is too, which gives one of the rows that are equal by their
+//     order, 0.0 or -0.0, as GROUP BY does;
+//   - numbers: a row_number(), which rows that are equal in every column get in the order in which they come;
+//   - limited: a LIMIT, which leaves out rows before their values are computed, or before they are read, and
+//     with them their errors. Its ORDER BY is total, so that no order is left to draw.
+func (q *Query) settles(bugs bugs) (settles, numbers, limited bool) {
+	p, ok := q.Root.(*Project)
+	if !ok {
+		return false, false, false
+	}
+	a, _ := q.aggregate()
+	aggregates := a != nil && !bugs.forwardAggregate && (!bugs.forwardGroup || a.GroupBy == nil)
+	_, limited = p.Source.(*Limit)
+	limited = limited && !bugs.forwardLimit
+	numbers = !bugs.forwardNumber && slices.ContainsFunc(p.Results, func(c ResultColumn) bool {
+		v, ok := c.Value.(*Arithmetic)
+		return ok && v.Expression.Kind == stmt.ExprWindow && v.Expression.Window.Function == stmt.WindowRowNumber
+	})
+	return aggregates || p.Distinct && !bugs.forwardDistinct, numbers, limited
+}
+
+// settle makes the query and all that it reads run forward, whatever was drawn.
+func (r *reading) settle() {
+	inner := r.innerBackward
+	r.backward, r.drawn, r.innerBackward = r.bugs.forwardBackward, false, nil
+	if r.bugs.forwardInner {
+		r.innerBackward = inner
+	}
+	if !r.bugs.forwardOneLevel {
+		r.settleBodies()
+	}
+}
+
+// settleBodies is [reading.settle] for what the query reads and not for the query.
+func (r *reading) settleBodies() {
+	if r.body != nil {
+		r.body.settle()
+	}
+	for i := range r.arms {
+		if !r.bugs.forwardFirstArm {
+			r.arms[i].settle()
+		}
+	}
 }
 
 // levelReading is that of the query q alone, whose FROM joins that many tables to the first, and is a
@@ -1050,7 +1152,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 	}
 	r.reads(tx, src)
 	r.drew(how)
-	rows := &Rows{ctx: ctx, tx: tx, src: src, columns: src.columns(), report: r}
+	rows := &Rows{ctx: ctx, tx: tx, src: src, columns: src.columns(), report: r, unsigned: c.e.bugs.zeroSignLost}
 	if c.e.bugs.columnsKept {
 		if p, ok := q.Root.(*Project); ok && p.Star && src.scanned() != nil {
 			// The planted bug returns the first SELECT * metadata.
@@ -1099,6 +1201,8 @@ type Rows struct {
 	// free is set for the rows of a RETURNING or of a statement that is no query outside a
 	// transaction, whose statement is committed.
 	free bool
+	// unsigned is set for the planted bug zeroSignLost.
+	unsigned bool
 }
 
 // Holds reports whether the rows hold a read transaction or the connection
@@ -1172,6 +1276,9 @@ func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 			return
 		}
 		r.report.rows++
+		if r.unsigned {
+			row = unsigned(row)
+		}
 		if !yield(row, nil) {
 			return
 		}

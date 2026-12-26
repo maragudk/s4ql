@@ -103,6 +103,7 @@ type ReadSpool struct {
 	c               *sqlite.Conn
 	put, next       *sqlite.Stmt
 	evict, held     *sqlite.Stmt
+	body, replace   *sqlite.Stmt
 	prepareEviction func() error
 	sequence        int64
 	scan            string
@@ -413,26 +414,8 @@ func (s *ReadSpool) Held(ctx context.Context, key []*s4qlpb.Value) (bool, error)
 		return s.rows > 0, nil
 	}
 	if s.held == nil {
-		// Seek by a prefix of a wide key where the stack is small, as the
-		// eviction does, and compare the terms after it without the index.
-		seek := s.keys
-		if runtime.GOARCH == "wasm" && seek > 31 {
-			seek = 31
-		}
-		var names, args, rest, restArgs []string
-		for i := range s.keys {
-			if i < seek {
-				names, args = append(names, fmt.Sprintf("p%d,k%d", i, i)), append(args, "?,?")
-			} else {
-				rest, restArgs = append(rest, fmt.Sprintf("+p%d,+k%d", i, i)), append(restArgs, "?,?")
-			}
-		}
-		where := "(" + strings.Join(names, ",") + ")=(" + strings.Join(args, ",") + ")"
-		if rest != nil {
-			where += " and (" + strings.Join(rest, ",") + ")=(" + strings.Join(restArgs, ",") + ")"
-		}
 		var err error
-		if s.held, err = s.c.Prepare("select 1 from spool where " + where + " limit 1"); err != nil {
+		if s.held, err = s.c.Prepare("select 1 from spool where " + s.lookup() + " limit 1"); err != nil {
 			return false, s.fail(ctx, err)
 		}
 	}
@@ -449,6 +432,100 @@ func (s *ReadSpool) Held(ctx context.Context, key []*s4qlpb.Value) (bool, error)
 		return false, s.fail(ctx, err)
 	}
 	return ok, nil
+}
+
+// lookup is the condition for the rows of a key, whose values are the first parameters.
+func (s *ReadSpool) lookup() string {
+	// Seek by a prefix of a wide key where the stack is small, as the
+	// eviction does, and compare the terms after it without the index.
+	seek := s.keys
+	if runtime.GOARCH == "wasm" && seek > 31 {
+		seek = 31
+	}
+	var names, args, rest, restArgs []string
+	for i := range s.keys {
+		value := fmt.Sprintf("?%d,?%d", 2*i+1, 2*i+2)
+		if i < seek {
+			names, args = append(names, fmt.Sprintf("p%d,k%d", i, i)), append(args, value)
+		} else {
+			rest, restArgs = append(rest, fmt.Sprintf("+p%d,+k%d", i, i)), append(restArgs, value)
+		}
+	}
+	where := "(" + strings.Join(names, ",") + ")=(" + strings.Join(args, ",") + ")"
+	if rest != nil {
+		where += " and (" + strings.Join(rest, ",") + ")=(" + strings.Join(restArgs, ",") + ")"
+	}
+	return where
+}
+
+// Replace the first row that the spool holds for the key, as [ReadSpool.Held] finds it, by the one that by gives for
+// it, unless that is nil. Both take the same bytes, so the counts stay. The row keeps its key and its place.
+func (s *ReadSpool) Replace(ctx context.Context, key []*s4qlpb.Value, by func(held []*s4qlpb.Value) []*s4qlpb.Value) error {
+	if err := s.d.Err(); err != nil {
+		return err
+	}
+	if len(key) != s.keys || s.keys == 0 || s.put == nil {
+		return invalidf("invalid read spool lookup")
+	}
+	if s.body == nil {
+		var err error
+		if s.body, err = s.c.Prepare("select seq, body from spool where " + s.lookup() + " order by seq limit 1"); err != nil {
+			return s.fail(ctx, err)
+		}
+		update := fmt.Sprintf("update spool set body = ?%d where %s and seq = ?%d", 2*s.keys+2, s.lookup(), 2*s.keys+1)
+		if s.replace, err = s.c.Prepare(update); err != nil {
+			return s.fail(ctx, err)
+		}
+	}
+	args := s.key(key)
+	sequence := len(args) - 1
+	err := bind(s.body, args[:sequence]...)
+	found := false
+	if err == nil {
+		found, err = s.body.Step()
+	}
+	if err != nil {
+		return s.fail(ctx, err)
+	}
+	var held []*s4qlpb.Value
+	var size int
+	if found {
+		args[sequence] = s.body.ColumnInt64(0)
+		size = len(s.body.ColumnBlob(1))
+		if held, err = s.decode(ctx, s.body.ColumnBlob(1)); err != nil {
+			return err
+		}
+	}
+	if err := s.body.Reset(); err != nil {
+		return s.fail(ctx, err)
+	}
+	if !found {
+		return invalidf("no row of the read spool to replace")
+	}
+	row := by(held)
+	if row == nil {
+		return nil
+	}
+	data, err := proto.Marshal(s4qlpb.Row_builder{Values: row}.Build())
+	if err != nil {
+		return s.fail(ctx, err)
+	}
+	if len(data) != size {
+		return invalidf("a row of %v bytes for one of %v in the read spool", len(data), size)
+	}
+	if err = bind(s.replace, args...); err == nil {
+		err = s.replace.BindBlob(len(args)+1, data)
+	}
+	if err == nil {
+		_, err = s.replace.Step()
+	}
+	if err == nil {
+		err = s.replace.Reset()
+	}
+	if err != nil {
+		return s.fail(ctx, err)
+	}
+	return nil
 }
 
 // writable reports whether the spool takes rows: until the first Next or [ReadSpool.SealReturning],
@@ -612,6 +689,14 @@ func (s *ReadSpool) finalizeWriters() error {
 	if s.held != nil {
 		err = errors.Join(err, s.held.Finalize())
 		s.held = nil
+	}
+	if s.body != nil {
+		err = errors.Join(err, s.body.Finalize())
+		s.body = nil
+	}
+	if s.replace != nil {
+		err = errors.Join(err, s.replace.Finalize())
+		s.replace = nil
 	}
 	s.prepareEviction = nil
 	return err

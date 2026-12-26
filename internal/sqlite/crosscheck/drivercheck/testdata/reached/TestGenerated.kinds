@@ -1905,7 +1905,8 @@
 395	reached: cte: selects in a chain: 2
 261	reached: cte: selects in a chain: 3
 81	reached: cte: selects in a chain: 4
-113	reached: cte: streamed body in a drawn direction
+# Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 47.
+15	reached: cte: streamed body in a drawn direction
 111	reached: cte: streamed body that is not run
 62	reached: cte: streamed body with DISTINCT
 75	reached: cte: streamed body with DISTINCT and LIMIT
@@ -3420,3 +3421,129 @@
 2	reached: key updates: upsert of columns that reference that fails: FOREIGN KEY constraint failed
 4	reached: key updates: upsert of no column of a key
 3	reached: key updates: upsert of no column of a key of several rows
+
+
+# Answers that depend on the order of the rows, of the profile forward, and zeros of both signs in all profiles: a
+# third of what they reach.
+48	reached: forward: LIMIT that cuts a compound
+26	reached: forward: UNION ALL and UNION as a body
+86	reached: forward: UNION ALL as a body
+49	reached: forward: UNION ALL as a statement
+93	reached: forward: UNION as a body
+42	reached: forward: UNION as a statement
+9	reached: forward: a merged body under DISTINCT
+41	reached: forward: a merged body under GROUP BY
+1	reached: forward: a merged body under GROUP BY and LIMIT
+42	reached: forward: a merged body under ORDER BY and LIMIT
+92	reached: forward: a merged body under an aggregate
+24	reached: forward: a streamed body under DISTINCT
+47	reached: forward: a streamed body under GROUP BY
+11	reached: forward: a streamed body under GROUP BY and LIMIT
+19	reached: forward: a streamed body under ORDER BY and LIMIT
+155	reached: forward: a streamed body under an aggregate
+2	reached: forward: answer that another order changes: DISTINCT over a UNION
+1	reached: forward: answer that another order changes: DISTINCT over a UNION ALL
+1	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
+1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
+5	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
+6	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
+3	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
+17	reached: forward: answer that another order changes: a window function over a UNION ALL
+4	reached: forward: answer that another order changes: an aggregate over a UNION
+1	reached: forward: answer that another order changes: an aggregate over a UNION ALL
+3	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
+2	reached: forward: answer that another order changes: an aggregate over a body with GROUP BY
+9	reached: forward: answer that another order changes: no clause over a UNION
+14	reached: forward: answer that another order changes: no clause over a UNION ALL
+46	reached: forward: arm with DISTINCT
+54	reached: forward: arm with GROUP BY
+34	reached: forward: arm with a body
+32	reached: forward: arm with a join
+12	reached: forward: arm with a join of three tables
+464	reached: forward: arm with no clause
+5	reached: forward: beside an error: 1/1: integer overflow
+1	reached: forward: beside an error: s4ql: real result that is not finite
+1	reached: forward: bodies of both kinds under DISTINCT
+6	reached: forward: bodies of both kinds under GROUP BY
+1	reached: forward: bodies of both kinds under GROUP BY and LIMIT
+24	reached: forward: bodies of both kinds under an aggregate
+70	reached: forward: body merged
+308	reached: forward: body streamed
+249	reached: forward: compound of 2 arms
+48	reached: forward: compound of 3 arms
+40	reached: forward: compound whose rows can come in several orders
+19	reached: forward: compound with ORDER BY
+49	reached: forward: compound with ORDER BY and LIMIT
+228	reached: forward: compound with no ORDER BY
+3	reached: forward: condition on the number of a row in its partition
+77	reached: forward: condition over a compound
+18	reached: forward: duplicates that a UNION drops: across arms
+41	reached: forward: duplicates that a UNION drops: across arms, with NULL
+57	reached: forward: duplicates that a UNION drops: none
+4	reached: forward: duplicates that a UNION drops: within an arm
+38	reached: forward: duplicates that a UNION drops: within an arm and across arms
+1	reached: forward: duplicates that a UNION drops: within an arm, with NULL
+10	reached: forward: error in a compound: 1/1: integer overflow
+8	reached: forward: error in a compound: s4ql: division by zero
+11	reached: forward: error in a compound: s4ql: real result that is not finite
+1	reached: forward: error of a streamed body: s4ql: real result that is not finite
+2	reached: forward: error of the last arm of a UNION
+1	reached: forward: error over a merged body: 1/1: integer overflow
+2	reached: forward: error over a merged body: s4ql: real result that is not finite
+11	reached: forward: error over a streamed body: 1/1: integer overflow
+6	reached: forward: error over a streamed body: s4ql: division by zero
+9	reached: forward: error over a streamed body: s4ql: real result that is not finite
+6	reached: forward: error without a body: 1/1: integer overflow
+14	reached: forward: error without a body: s4ql: division by zero
+6	reached: forward: error without a body: s4ql: real result that is not finite
+21	reached: forward: first row of a join
+122	reached: forward: first row over a body
+63	reached: forward: first row over a compound
+34	reached: forward: join of three tables or more in a merged body
+11	reached: forward: join of three tables or more in a streamed body
+2	reached: forward: join of three tables or more in bodies of both kinds
+6	reached: forward: refused by the rules: join without a lookup in a body
+23	reached: forward: row that a correlated subquery leaves out
+1	reached: forward: rows before an error
+2	reached: forward: rows before the error of a compound
+32	reached: forward: scalar subquery in WHERE
+54	reached: forward: scalar subquery in the select list
+92	reached: forward: select of one table
+21	reached: forward: select over a compound with DISTINCT
+28	reached: forward: select over a compound with GROUP BY
+23	reached: forward: select over a compound with ORDER BY and LIMIT
+78	reached: forward: select over a compound with an aggregate
+55	reached: forward: select over a compound with no clause
+166	reached: forward: selects in a chain: 1
+262	reached: forward: selects in a chain: 2
+45	reached: forward: selects in a chain: 3
+8	reached: forward: selects in a chain: 4
+177	reached: forward: streamed body with DISTINCT
+68	reached: forward: streamed body with GROUP BY
+30	reached: forward: streamed body with ORDER BY and LIMIT
+32	reached: forward: streamed body with a window function
+24	reached: forward: subquery for a NULL of the statement
+48	reached: forward: subquery of the table of the statement
+71	reached: forward: subquery that differs from row to row
+32	reached: forward: subquery that gives a NULL
+86	reached: forward: subquery with an aggregate
+17	reached: forward: zeros of both signs that a UNION merges: across arms
+22	reached: forward: zeros of both signs that a UNION merges: within an arm
+1	reached: union: zeros of both signs that a UNION merges: across arms
+2	reached: union: zeros of both signs that a UNION merges: within an arm
+1	reached: forward: arm with no table
+1	reached: forward: compound in an arm of another
+1	reached: forward: condition over a merged body: index
+2	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
+2	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
+8	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
+1	reached: forward: refused by the rules: left join without a lookup on rates
+10	reached: forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
+2	reached: union: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
+# Left out on 2026-12-25, with the merge of the profile json: no run reaches these three times any
+# more, as a required kind must be. The least number of "a merged body under GROUP BY and LIMIT" went from 6
+# to 1 with it, a third of the 4 that are left.
+#   reached: forward: answer that another order changes: GROUP BY over a UNION
+#   reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
+#   reached: forward: answer that another order changes: GROUP BY over a body with GROUP BY
+#   reached: forward: condition over a merged body: primary key

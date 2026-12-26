@@ -841,6 +841,7 @@ func (p *pair) afterSchema(c stmttest.Call, table string, got answer, rows []str
 func (r *run) newOracle() *oracle {
 	r.t.Helper()
 	o := newOracle(r.t)
+	o.reals = r.q.Profile() == stmttest.Forward
 	if r.q.Profile() == stmttest.AddColumns {
 		o.twin = newOracle(r.t)
 	}

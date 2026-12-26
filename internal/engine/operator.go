@@ -698,7 +698,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				} else {
 					// Equal values of the columns differ in the sign of a zero alone.
 					for i, pos := range a.group {
-						if keyRow[pos].HasReal() {
+						if keyRow[pos].HasReal() && !a.bugs.groupColumnFirst {
 							key[i] = cloneValue(keyRow[pos])
 						}
 					}
@@ -2934,7 +2934,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			if err := b.list.bindAggregate(b, s.table, b.agg); err != nil {
 				return nil, err
 			}
-			if err := b.level.oneExtremum(s.table, b.agg, b.list.inputs); err != nil {
+			if err := b.level.oneExtremum(s.table, b.agg, b.list); err != nil {
 				return nil, err
 			}
 		} else if err := b.list.bind(b, s.table); err != nil {
