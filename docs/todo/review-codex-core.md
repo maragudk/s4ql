@@ -41,7 +41,7 @@ A fault of the new renewal task was found and fixed before it was merged: a rene
 
 ### Proposed for the spec
 
-The spec says of an unknown outcome: "`Commit` returns an "outcome unknown" error only if the caller gives up first, or if the instance has to look for the transaction in a log that it cannot read." The fix of 6 gives that error also where the manifest is what the instance cannot read. Proposed: "... or if the instance has to look for the transaction in a manifest or a log that it cannot read." It is not agreed yet.
+**Decided, to remove.** The fix of 6 gives "outcome unknown" where the manifest is what the instance cannot read, which the spec does not allow: "`Commit` returns an "outcome unknown" error only if the caller gives up first, or if the instance has to look for the transaction in a log that it cannot read." Markus on 2026-12-26, asked to widen the sentence: "Don't build for a corrupt manifest. Why would that happen? It's fine that it hangs if internal state is broken." So the spec stays, and the fix of 6 with its test and its planted bug goes: the commit waits as before.
 
 ### The checks
 
