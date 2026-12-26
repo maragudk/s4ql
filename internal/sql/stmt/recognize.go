@@ -66,6 +66,10 @@ type recognizer struct {
 	// aggregates is the number of aggregates recognized in the statement so far, counted as they
 	// stand in the text.
 	aggregates int
+	// selectEnd is the token after the select of an insert, or the absent token, and always holds the WHERE
+	// clauses of its selects, which can be WHERE TRUE: see [recognizer.alwaysTrue].
+	selectEnd ast.Token
+	always    []*ast.Where
 	reading
 }
 
@@ -892,8 +896,27 @@ func isWord(t ast.Token, w string) bool {
 // insert: INSERT INTO table, an optional list of columns, VALUES with one or more rows of values,
 // where each value is a literal, a parameter, or an expression, an optional ON CONFLICT, and an
 // optional RETURNING.
+//
+// In place of VALUES, a select as [recognizer.wholeSelect] reads one that is a statement. A WITH stands
+// before the INSERT or before the SELECT, or both, and the select sees the common table expressions of both,
+// the inner ones first.
 func (r *recognizer) insert(c *ast.Insert) *Insert {
+	if s := r.failedInsert(c); s != nil {
+		return s
+	}
 	r.accept(c)
+	sel := selectOfInsert(c)
+	if c.With != nil {
+		if sel == nil {
+			// VALUES reads no table.
+			r.unexpected()
+		}
+		r.scope = &scope{with: c.With}
+		r.resolveBodies(sel, c)
+		r.with(c.With)
+	} else if sel != nil {
+		r.resolveBodies(sel, c)
+	}
 	// The row that an ON CONFLICT clause proposes has the default of each column that the statement
 	// leaves out, so setting every column from excluded gives the row that REPLACE gives.
 	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
@@ -962,14 +985,24 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 		}
 		r.unexpected()
 	}
-	r.accept(c.Select)
-	values, ok := c.Select.First.(*ast.Values)
-	if !ok {
-		if r.at() == c.Select.First.Bounds().Start {
-			r.reject("INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows")
-		}
-		r.unexpected()
+	if sel != nil {
+		s.Select = r.selectToInsert(c)
+		// SQLite gives this error while it parses, before it looks for the table.
+		s.failed = s.Select.withError != nil && duplicateName(c) != nil
+	} else {
+		r.values(c.Select, s)
 	}
+	if c.Upserts != nil {
+		s.Conflict = r.conflict(s.Table, c.Upserts)
+	}
+	s.Returning = r.returning(c.Returning)
+	return s
+}
+
+// values of the insert s: VALUES with one or more rows.
+func (r *recognizer) values(sel *ast.Select, s *Insert) {
+	r.accept(sel)
+	values := sel.First.(*ast.Values)
 	r.accept(values)
 	r.take(values.Values)
 	for i, row := range values.Rows {
@@ -986,11 +1019,9 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 		}
 		s.More = append(s.More, terms)
 	}
-	if c.Upserts != nil {
-		s.Conflict = r.conflict(s.Table, c.Upserts)
+	if len(sel.Compounds) > 0 && r.isNext(sel.Compounds[0].Op) {
+		r.reject(valuesInCompound)
 	}
-	s.Returning = r.returning(c.Returning)
-	return s
 }
 
 // row of VALUES: one or more values in parentheses, each as [recognizer.setValue] reads the value of
@@ -1627,8 +1658,15 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 	if s := r.failedCompound(c.Select); s != nil {
 		return s
 	}
-	r.resolveBodies(c.Select)
-	s := r.statementSelect(c.Select)
+	r.resolveBodies(c.Select, c.Select)
+	return r.wholeSelect(c.Select)
+}
+
+// wholeSelect sel of a statement, whose bodies [recognizer.resolveBodies] has resolved: the select with
+// SQLite's error for the names of its common table expressions, and with the parameters of those that nothing
+// reads.
+func (r *recognizer) wholeSelect(sel *ast.Select) *Select {
+	s := r.statementSelect(sel)
 	if r.withError != nil {
 		// Its bodies can go in a circle.
 		value := Term{Value: Integer(1), Span: s.Span}
@@ -1767,7 +1805,12 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	if core.Where == nil && len(onDepths) > 1 {
 		r.whereHeight = r.checkOnDepth(s, onDepths[0], onDepths[1:])
 	}
-	if core.Where != nil {
+	if core.Where != nil && r.alwaysTrue(core.Where) {
+		s.Always = true
+		if len(onDepths) > 1 {
+			r.whereHeight = r.checkOnDepth(s, onDepths[0], onDepths[1:])
+		}
+	} else if core.Where != nil {
 		if r.inner.Present() {
 			r.inAggWhere = aggregate
 			var where int
@@ -2242,7 +2285,7 @@ func (r *recognizer) withoutFrom(core *ast.SimpleSelect, start int, columns []Na
 		r.reject("ORDER BY without FROM")
 	case core.Limit != nil && r.isNext(core.Limit.Limit):
 		r.reject("LIMIT without FROM")
-	case hasAggregate(results) && (r.next == len(r.tokens) || r.isNext(r.tree.Semi) || r.isNext(r.bodyEnd)):
+	case hasAggregate(results) && (r.next == len(r.tokens) || r.isNext(r.tree.Semi) || r.isNext(r.bodyEnd) || r.isNext(r.selectEnd)):
 		r.reject("aggregate without FROM")
 	}
 	return &Select{Columns: columns, Results: results, Subqueries: r.subqueries, Span: Span{Start: start, End: r.tokens[r.next-1].End()}}
@@ -5910,20 +5953,20 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 // PRIMARY KEY and a default that is not constant are part of the form, since SQLite gives them an
 // error of its own once it has found the table: see [AddColumn.ColumnError].
 func (r *recognizer) alterTable(c *ast.AlterTable) Statement {
-	// The rows are read in full before the table is dropped, since the drop deletes them.
-	const rebuild = "; in one transaction, read all rows, drop the table, create it "
+	// The rows are in a second table while the table is dropped, since s4ql renames none.
+	const rebuild = "; in one transaction, create a second table like it but without its foreign keys, copy the rows there with INSERT INTO ... SELECT, drop the table, create it "
 	// A table that another references cannot be dropped.
-	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT"
+	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way"
 	switch a := c.Action.(type) {
 	case *ast.RenameTable:
-		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one" + children)
+		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, also in a FOREIGN KEY to itself, copy the rows there with INSERT INTO ... SELECT, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, first copy the rows of that table to a second table without foreign keys and drop it, and last create it again with the new name in its FOREIGN KEY, copy its rows back, drop the second table, and create its indexes again, and for a table that references that one, do all this around it with its FOREIGN KEY unchanged")
 	case *ast.RenameColumn:
-		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again" + children)
+		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, copy the rows back, drop the second table, and create its indexes again" + children)
 	case *ast.AlterColumnNotNull:
 		if a.Set.Present() {
-			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again" + children)
+			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again" + children)
 		}
-		r.reject("ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again" + children)
+		r.reject("ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again" + children)
 	case *ast.AddCheck:
 		r.reject("ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write")
 	case *ast.DropConstraint:

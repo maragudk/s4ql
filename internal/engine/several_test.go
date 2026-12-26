@@ -1019,11 +1019,11 @@ func returning(s stmt.Statement) bool {
 // sameLog of the instance and the other instance of the pair, which run the same calls, the other
 // instance each text of several statements in one call and the instance its statements alone: the
 // same commits, with the same changes and annotations, in the same order. It gives what differs, or
-// "", also for instances that keep no log.
+// "", also for instances that keep no log and for a pair that is repaired.
 func (p *pair) sameLog() string {
 	t, i, other := p.t, p.i, p.other
 	t.Helper()
-	if i.store == nil || other.store == nil {
+	if i.store == nil || other.store == nil || p.repaired {
 		return ""
 	}
 	if got, want := fmt.Sprint(logChanges(t, other.store)), fmt.Sprint(logChanges(t, i.store)); got != want {

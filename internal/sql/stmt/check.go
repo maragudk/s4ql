@@ -69,7 +69,7 @@ func statementAt(src string, at int) (Statement, int, error) {
 		if e.Limit {
 			return nil, 0, &NotSupportedError{What: "statement beyond a limit of the parser", Offset: firstToken(src, at)}
 		}
-		return nil, 0, &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: e.Message, Offset: e.Offset}
+		return nil, 0, &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: e.Message, Offset: e.Offset, Advice: conflictAdvice(src, at, e.Offset)}
 	}
 	if tree == nil {
 		return nil, tail, nil

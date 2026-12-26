@@ -613,6 +613,12 @@ type Insert struct {
 	// insert of one row. A row may have another number of values than the first, which SQLite refuses as
 	// [RowsError] and [NamesError] say.
 	More [][]Term
+	// Select whose rows the statement inserts in place of those of Values, which is then nil, or nil. Its value
+	// at a position goes to the column at that position, whatever the names of the two. The number of its result
+	// columns may differ from that of the columns, which SQLite refuses once it has every name of the select.
+	Select *Select
+	// failed reports whether the error of Select is one that SQLite gives before it looks for the table.
+	failed bool
 	// Conflict of the ON CONFLICT clause, after the values, which says what the statement does in
 	// place of the insert of a row that has the key of a row of the table, or the zero Conflict if the
 	// statement has none; see [Conflict.Present].
@@ -1480,6 +1486,10 @@ type Select struct {
 	// AND, so that a row is read only if it meets every one, or nil if the statement has no WHERE.
 	// Two of them may test one column.
 	Where []Condition
+	// Always reports whether the WHERE clause is WHERE TRUE, which only a select of an [Insert] has, not a body or a
+	// subquery of it. Where is then nil. SQLite reads TRUE as the column of that name of a table that has one,
+	// or as the result column with that alias, which is not decided here.
+	Always bool
 	// GroupBy holds the distinct grouping expressions, in text order. A term that is the position of a
 	// result column holds the column or the expression of that result column, and so does one that is an
 	// alias, once [Select.ResolveGroups] has told it from a column of the table. A position that no
@@ -2054,14 +2064,22 @@ func (s *CreateTable) Parameters() int {
 	return n
 }
 
-// Rows of the insert, one or more, each with its values in the order of the text.
+// Rows of the insert, one or more, each with its values in the order of the text, or nil for an insert of the
+// rows of a [Insert.Select].
 func (s *Insert) Rows() [][]Term {
+	if s.Select != nil {
+		return nil
+	}
 	return append([][]Term{s.Values}, s.More...)
 }
 
 // RowsError of the statement: that of the numbers of values of its rows which SQLite gives before it
-// looks for the table, as [RowsError] gives it.
+// looks for the table, as [RowsError] gives it. For the rows of a [Insert.Select], it is the error of a compound or of
+// two common table expressions of one name, which SQLite gives there too.
 func (s *Insert) RowsError() *sqlerr.Error {
+	if s.failed {
+		return s.Select.withError
+	}
 	return RowsError(s.shapes())
 }
 
@@ -2179,13 +2197,16 @@ func NamesError(rows []RowShape, names func(row int) error) error {
 	return nil
 }
 
-// Parameters of the statement: the number of those of its values, and of the parameters of the
+// Parameters of the statement: the number of those of its values, or of its select, and of the parameters of the
 // assignments and the conditions of its ON CONFLICT, which come after them in the text.
 func (s *Insert) Parameters() int {
 	if s.names != nil {
 		return s.number
 	}
 	n := 0
+	if s.Select != nil {
+		n = s.Select.Parameters()
+	}
 	for _, row := range s.Rows() {
 		for _, v := range row {
 			n += parametersOf(v, nil)

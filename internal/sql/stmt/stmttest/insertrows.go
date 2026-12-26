@@ -194,7 +194,7 @@ var InsertRefused = []struct{ Form, Advice, Src string }{
 	{"INSERT OR FAIL", "insert each row in a statement of its own", "insert or fail into %[1]v (%[2]v) values (1), (2)"},
 	{"INSERT OR ROLLBACK", "leave OR ROLLBACK out", "insert or rollback into %[1]v (%[2]v) values (1), (2)"},
 	{"REPLACE", "write ON CONFLICT (key) DO UPDATE SET", "replace into %[1]v (%[2]v) values (1), (2)"},
-	{"INSERT with SELECT", "insert them with one INSERT of several rows", "insert into %[1]v (%[2]v) select %[2]v from %[1]v where %[2]v = 1"},
+	{"VALUES in a compound SELECT", "with the same operator before each", "insert into %[1]v (%[2]v) values (1), (2) union all select 3"},
 	{"DEFAULT VALUES", "name one column and give its default in VALUES", "insert into %[1]v default values"},
 	{"VALUES", "write SELECT with the values of one row", "values (1), (2)"},
 	{"WITH", "run its SELECT as a statement of its own", "with w as (select 1) insert into %[1]v (%[2]v) values (1), (2)"},

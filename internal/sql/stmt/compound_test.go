@@ -148,6 +148,81 @@ func TestCompound_refusals(t *testing.T) {
 		checkNotSupported(t, tc.sql, err, refused)
 	}
 
+	t.Run("should not give the error of a compound where SQLite fails before it", func(t *testing.T) {
+		const compound = " select 1 limit 1 union select 2"
+		for src, supports := range map[string]bool{
+			"with a(x collate nocase) as (select 1)" + compound:                                                                                                                                                false,
+			"with a(x asc) as (select 1)" + compound:                                                                                                                                                           false,
+			"with a as (select 1 from b natural outer join c)" + compound:                                                                                                                                      false,
+			"with a as (select 1 from b inner left join c)" + compound:                                                                                                                                         false,
+			"with a as (select 1 from b on 1)" + compound:                                                                                                                                                      false,
+			"with a as (select 1 from (b on 1))" + compound:                                                                                                                                                    false,
+			"with a as (select sum(x) over (rows between current row and 1 preceding) from b)" + compound:                                                                                                      false,
+			"select (1, 2) in ((1), (2)) limit 1 union select 2":                                                                                                                                               false,
+			"select ((1, 2)) in ((1), (2)) limit 1 union select 2":                                                                                                                                             false,
+			"with a as (select sum(distinct x) over () from b)" + compound:                                                                                                                                     false,
+			"insert into t select sum(distinct x) over () from b limit 1 union select 2":                                                                                                                       false,
+			"with a as (select sum(distinct x) over () from b), c as (select 1), c as (select 2) insert into t select 1":                                                                                       false,
+			"with a as (select sum(x order by x) over () from b)" + compound:                                                                                                                                   false,
+			"with a as (select 1 from b window w as (order by x), v as (w order by x))" + compound:                                                                                                             false,
+			"with a as (select sum(x) over (w order by x) from b window w as (order by x))" + compound:                                                                                                         false,
+			"select * from (values (1), (2, 3)) limit 1 union select 2":                                                                                                                                        false,
+			"insert into t values (1), (2, 3) on conflict (a) do update set c = (select 1 limit 1 union select 2)":                                                                                             false,
+			"insert into t select 1 from b where true on conflict (a) do update set (a, b) = (1, 2, 3), c = (select 1 limit 1 union select 2)":                                                                 false,
+			"with a as (select max(1" + strings.Repeat(", 1", 1200) + "))" + compound:                                                                                                                          false,
+			"with a as (select 1 from b" + strings.Repeat(", b", 200) + ")" + compound:                                                                                                                         false,
+			"with a as (select 1" + strings.Repeat(" + 1", 1100) + ")" + compound:                                                                                                                              false,
+			"with a as (select 1 not in (1" + strings.Repeat(" not in (1", 600) + strings.Repeat(")", 602) + compound:                                                                                          false,
+			"select ?" + strings.Repeat(", ?", 32769) + " limit 1 union select 2":                                                                                                                              false,
+			"with a as (select count(distinct x), count(*) over (partition by x order by y) from b where x like 'a' and (y between 1 and 2) or c in (1, 2))" + compound:                                        true,
+			"select k from t where k in (1" + strings.Repeat(", 1", 450) + ") limit 1 union all select 1":                                                                                                      false,
+			"select k from t where k in (1" + strings.Repeat(", 1", 450) + ") order by k union all select 1":                                                                                                   false,
+			"select k from t where k in (1" + strings.Repeat(", 1", 450) + ")" + strings.Repeat(" union all select 1", 500):                                                                                    false,
+			"insert into t select k from t where k in (1" + strings.Repeat(", 1", 450) + ")" + strings.Repeat(" union all select 1", 500):                                                                      false,
+			"insert into t select 1" + strings.Repeat(" union all select 1", 500):                                                                                                                              true,
+			"select * from (values (0x10000000000000000), (1)) limit 1 union select 2":                                                                                                                         false,
+			"insert into t values (1 = 2 collate nosuch), (2) on conflict (a) do update set c = (select 1 limit 1 union select 2)":                                                                             false,
+			"insert into t select * from (values (0x10000000000000000), (1)) where 1 in (with a as (select 1), a as (select 2) select 1)":                                                                      false,
+			"select 1 not in (1" + strings.Repeat(" not in (1", 369) + strings.Repeat(")", 370) + " limit 1 union select 2":                                                                                    false,
+			"select 1 from (b" + strings.Repeat(", b", 199) + "), c limit 1 union select 2":                                                                                                                    false,
+			"select ?1 limit 1 union select 2":                                                                                                                                                                 false,
+			"select k from t" + strings.Repeat(" union all select k from t", 500):                                                                                                                              true,
+			"select k from t" + strings.Repeat(" union all select k from t", 150) + " limit 1 union select 2":                                                                                                  true,
+			"with a as (select 1), a as (select 2) select 1 limit 1 union select 2":                                                                                                                            true,
+			"with a as (select 1), a as (select 2) select k from t" + strings.Repeat(" union all select k from t", 500):                                                                                        true,
+			"with x as (select 1 limit 1" + strings.Repeat(" union all select 1", 499) + " union all values (2)), x as (select 2) select 1 order by 1 union select 2":                                          true,
+			"insert into t select 1" + strings.Repeat(" on conflict(k) do update set k=1", 195) + " returning " + strings.Repeat("1 in (", 150) + "select 1 limit 1 union select 2" + strings.Repeat(")", 150): false,
+			"with a as (select 1 from b natural left outer join c)" + compound:                                                                                                                                 true,
+			"select 1 limit 1 union select 2 from b inner left join c":                                                                                                                                         false,
+			"select 1 where 1 in (select 1 limit 1 union select 2) union select 2 from b inner left join c":                                                                                                    true,
+			"with a(x) as (select 1 from b left join c on 1)" + compound:                                                                                                                                       true,
+			"with a(x asc) as (select 1), a as (select 2) insert into t select 1":                                                                                                                              false,
+			"with a as (select 1 from b on 1) insert into t select 1 limit 1 union select 2":                                                                                                                   false,
+			"with a as (select 1), a as (select 2), c(x asc) as (select 3) insert into t select 1":                                                                                                             true,
+		} {
+			_, err := stmt.Check(src)
+			if supports {
+				is.NotError(t, err, src)
+			} else {
+				is.True(t, errors.Is(err, stmt.ErrNotSupported), src)
+			}
+			verify(t, src)
+		}
+	})
+
+	t.Run("should take what it says to write for a LIMIT or an ORDER BY before an operator and for more than 500 selects", func(t *testing.T) {
+		arms := "(select 1" + strings.Repeat(" union select 1", 299) + ")"
+		for _, src := range []string{
+			"select * from (select k from t order by k limit 1) union all select 1",
+			"select k from t union all select 1",
+			"select * from " + arms + " union select * from " + arms,
+		} {
+			_, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			verify(t, src)
+		}
+	})
+
 	t.Run("should refuse more than 1,000 selects, where an arm reads a CTE again", func(t *testing.T) {
 		src := "with x0 as (select 1)"
 		for i := range 10 {

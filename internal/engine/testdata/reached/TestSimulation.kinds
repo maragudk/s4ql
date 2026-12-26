@@ -921,7 +921,6 @@
 10	rows: refused: INSERT OR IGNORE
 11	rows: refused: INSERT OR REPLACE
 9	rows: refused: INSERT OR ROLLBACK
-13	rows: refused: INSERT with SELECT
 12	rows: refused: REPLACE
 14	rows: refused: VALUES
 13	rows: refused: WITH
@@ -3331,3 +3330,90 @@
 14	params: wrong arguments: no argument of a name
 36	params: wrong arguments: one argument too many
 68	params: wrong arguments: too few arguments
+13	rows: refused: VALUES in a compound SELECT
+# Inserts of the rows of a select, of the profile insertselect: a third of what it reaches.
+6	budget: rows of the select of an insert
+6	budget: rows of the select of an insert and its groups
+32	insertselect: DO UPDATE of some rows beside inserted ones
+139	insertselect: a column left out with a default
+109	insertselect: a column left out with a default that is an expression
+3	insertselect: a later row fails: NOT NULL constraint failed
+48	insertselect: a later row fails: UNIQUE constraint failed
+143	insertselect: a read-only transaction
+71	insertselect: a result column with the name of another column
+6	insertselect: advice followed: move the order out of the body
+6	insertselect: advice followed: order the rows of a LIMIT
+7	insertselect: advice followed: write ON CONFLICT DO NOTHING for OR IGNORE
+7	insertselect: advice followed: write VALUES in a compound as SELECT
+182	insertselect: columns in another order
+3	insertselect: do nothing with RETURNING: a row meets one of the statement
+33	insertselect: do nothing with RETURNING: no row
+33	insertselect: do nothing with RETURNING: ok
+2	insertselect: do nothing: UNIQUE constraint failed
+4	insertselect: do nothing: a row meets one of the statement
+3	insertselect: do nothing: an evaluation error of the select
+39	insertselect: do nothing: no row
+66	insertselect: do nothing: ok
+3	insertselect: do update with RETURNING: NOT NULL constraint failed
+5	insertselect: do update with RETURNING: UNIQUE constraint failed
+8	insertselect: do update with RETURNING: a row meets one of the statement
+2	insertselect: do update with RETURNING: an evaluation error of the select
+79	insertselect: do update with RETURNING: no row
+67	insertselect: do update with RETURNING: ok
+3	insertselect: do update: NOT NULL constraint failed
+8	insertselect: do update: UNIQUE constraint failed
+8	insertselect: do update: a row meets one of the statement
+74	insertselect: do update: no row
+80	insertselect: do update: ok
+421	insertselect: insert in a write transaction
+253	insertselect: insert of its own that changes nothing
+11	insertselect: insert of its own that fails
+267	insertselect: insert of the log
+5	insertselect: insert with RETURNING: NOT NULL constraint failed
+43	insertselect: insert with RETURNING: UNIQUE constraint failed
+3	insertselect: insert with RETURNING: an evaluation error of the select
+97	insertselect: insert with RETURNING: no row
+61	insertselect: insert with RETURNING: ok
+3	insertselect: insert: NOT NULL constraint failed
+50	insertselect: insert: UNIQUE constraint failed
+2	insertselect: insert: an evaluation error of the select
+105	insertselect: insert: no row
+65	insertselect: insert: ok
+490	insertselect: names
+57	insertselect: not held by a model
+79	insertselect: order: ORDER BY
+45	insertselect: order: ORDER BY and LIMIT
+122	insertselect: order: none
+9	insertselect: refused: cast a number for a column of text
+6	insertselect: refused: cast in the list around a window function
+7	insertselect: refused: order the rows of a LIMIT
+73	insertselect: rows of the table that the insert writes, read in FROM
+37	insertselect: rows of the table that the insert writes, read in a body
+31	insertselect: rows of the table that the insert writes, read in a join
+23	insertselect: rows of the table that the insert writes, read in a subquery
+35	insertselect: rows of the table that the insert writes, read in an arm
+127	insertselect: rows: one
+246	insertselect: rows: several
+21	insertselect: select: DISTINCT: fails
+75	insertselect: select: DISTINCT: ok
+19	insertselect: select: GROUP BY: fails
+64	insertselect: select: GROUP BY: ok
+14	insertselect: select: UNION ALL: fails
+50	insertselect: select: UNION ALL: ok
+6	insertselect: select: UNION: fails
+19	insertselect: select: UNION: ok
+10	insertselect: select: a common table expression: fails
+77	insertselect: select: a common table expression: ok
+15	insertselect: select: a join: fails
+75	insertselect: select: a join: ok
+6	insertselect: select: a subquery in FROM: fails
+49	insertselect: select: a subquery in FROM: ok
+11	insertselect: select: a subquery in WHERE: fails
+99	insertselect: select: a subquery in WHERE: ok
+29	insertselect: select: a table: fails
+210	insertselect: select: a table: ok
+7	insertselect: select: a window function: fails
+40	insertselect: select: a window function: ok
+4	insertselect: select: no table: fails
+41	insertselect: select: no table: ok
+7	insertselect: the select fails after a row

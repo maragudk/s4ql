@@ -244,8 +244,11 @@ func (i *insert) takeHeld(ctx context.Context, n int, row []*s4qlpb.Value) ([]*s
 	return row, nil
 }
 
-// discardHeld closes the spool of [insert.hold], if there is one.
+// discardHeld closes the spool of [insert.hold], or that of the rows of a select, if there is one.
 func (i *insert) discardHeld(ctx context.Context) {
+	if i.query != nil {
+		i.query.discard(ctx)
+	}
 	if i.held != nil {
 		_ = i.held.Close(ctx)
 	}

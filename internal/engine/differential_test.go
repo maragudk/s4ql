@@ -1602,6 +1602,11 @@ type pair struct {
 	// sets is set for one of [stmttest.InSubquery].
 	sets   bool
 	advice string
+	// inserting is set for one of [stmttest.InsertSelect], for the names of what it counts.
+	inserting bool
+	// repaired is whether [pair.checkInsertSelect] gave the other instance the rows of the instance, in statements of its
+	// own, after an insert whose drawn order decided on the rows. The two logs then differ, as they may.
+	repaired bool
 	// correlated is set for one of [stmttest.CorrelatedSubqueries], whose statements [pair.checkLateral] judges.
 	correlated bool
 	// filters is what [filtersOf] gives for the profile of the sequence, whose statements with an OR, a LIKE,
@@ -1844,6 +1849,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.unions = profile == stmttest.Union
 	p.schemas = profile == stmttest.Schema
 	p.params = profile == stmttest.Params
+	p.inserting = profile == stmttest.InsertSelect
 	p.json = profile == stmttest.JSON
 	p.insertErrors = profile == stmttest.InsertErrors
 }
@@ -1853,6 +1859,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 	switch {
 	case p.uniqueOrders:
 		return p.advice
+	case p.inserting:
+		return "insertselect: "
 	case p.correlated:
 		return "correlated: "
 	case p.distinct:
@@ -1932,6 +1940,8 @@ func (p *pair) step(c stmttest.Call) string {
 	}
 	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
 		return p.checkInsertValues(c, s.(*stmt.Insert))
+	} else if err == nil && insertsSelect(s) {
+		return p.checkInsertSelect(c, s.(*stmt.Insert))
 	}
 	var walk *insertWalk
 	if !p.drops {
@@ -5528,6 +5538,9 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
 		// Include each error, and each advice that is followed.
 		n *= 2
+	case stmttest.InsertSelect:
+		// Include each form of a select under each ON CONFLICT, and each advice that is followed.
+		n *= 3
 	case stmttest.CTE, stmttest.Union:
 		// Include each form of a body, and of an arm, under each form of select.
 		n *= 3
@@ -6523,7 +6536,7 @@ func FuzzSQL_core(f *testing.F) {
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
-// common table expressions, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the
+// common table expressions, of functions and CAST, of compounds, of inserts of the rows of a select, of expressions in VALUES, of strftime, of the
 // current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, of
 // foreign keys, of
 // sqlite_master, and of JSON, and with correlated subqueries and parameters that are numbers or names. The
@@ -6613,6 +6626,23 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"alter table ts drop column nope",
 		"alter table nope drop column s",
 		"alter table ts drop s; alter table ts add s int default 7; insert into ts (k) values (9)",
+		// An insert of the rows of a select, which the pair judges by [stmttest.PlanSelected].
+		"insert into ts select * from ts",
+		"insert into ts (k) select k + 10 from ts order by k desc limit 1 returning *",
+		"insert into ts select k + ?, s from ts where true on conflict (k) do update set s = excluded.s || ts.s returning k, s",
+		"insert into ts (s, k) select x.s, y.k from ts x left join ts y on y.k = x.k + 1 where true on conflict do nothing",
+		"with x as (select max(k) as k from ts) insert into ts (k) select k + 1 from x union all select k + 2 from x",
+		"insert into d1 (k) with x (k) as (select 5) select k from x returning s, n, r",
+		"insert into d2 (k) select v1 from t1 where 1 = 0",
+		"insert into d2 (k, o, z) select 1, 6 / (k - 2), 1 from ts order by k",
+		"insert into m2 select s, 1, count(*) from ts group by s on conflict (a, b) do update set v = v + 1",
+		"insert into u2 (k, e) select k + 10, s from ts union select k + 20, 'x' from ts order by 1",
+		"insert into u2 (k, a, b) select row_number() over (order by k desc) + 10, 1, (select max(v1) from t1 where t1.v1 = ts.k) from ts",
+		"insert into ts select k, k from ts",
+		"insert into ts (k) select * from ts",
+		"insert into ts select * from ts on conflict do nothing",
+		"insert into t1 select * from t1 where v1 not in (select v1 from t1)",
+		"insert or ignore into ts select * from ts",
 		// IN of a subquery, which the pair judges as it does an OR.
 		"select * from ts where k in (select v1 from t1)",
 		"select k from ts where k not in (select v1 from t1 where v1 > 1) order by k desc limit 2",
@@ -7278,6 +7308,9 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select s, (select count(*) from t1 where v1 = max(ts.k)) from ts group by s",
 		"select k as n from ts where exists (select 1 from t1 where v1 = n)",
 		"select k, (select ts.s from t1 where v1 = 1) from ts",
+		"insert into fc (a, b, c) select 9, 9, s from ts where true on conflict (a, b) do nothing returning c",
+		"insert into fc (a, b, p) select 8, k, k from ts where k = 1 returning b",
+		"insert into fp (k, up) select k + 7, 99 from ts where k = 2",
 	} {
 		add(src, false)
 		add(src, true)

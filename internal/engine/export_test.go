@@ -861,6 +861,18 @@ var plantable = map[string]func(b *bugs){
 	"chainOrderCrossed":   func(b *bugs) { b.chainOrderCrossed = true },
 	"chainLaterOnFirst":   func(b *bugs) { b.chainLaterOnFirst = true },
 
+	"selectedReadsOwn":        func(b *bugs) { b.selectedReadsOwn = true },
+	"selectedPartial":         func(b *bugs) { b.selectedPartial = true },
+	"selectedByName":          func(b *bugs) { b.selectedByName = true },
+	"selectedReversed":        func(b *bugs) { b.selectedReversed = true },
+	"selectedUncharged":       func(b *bugs) { b.selectedUncharged = true },
+	"selectedReturningTurned": func(b *bugs) { b.selectedReturningTurned = true },
+	"selectedDefaultNull":     func(b *bugs) { b.selectedDefaultNull = true },
+	"selectedUnchecked":       func(b *bugs) { b.selectedUnchecked = true },
+	"selectedDeduplicated":    func(b *bugs) { b.selectedDeduplicated = true },
+	"selectedCounted":         func(b *bugs) { b.selectedCounted = true },
+	"selectedUnordered":       func(b *bugs) { b.selectedUnordered = true },
+
 	"valuesTimePerRow":       func(b *bugs) { b.valuesTimePerRow = true },
 	"valuesTimeApart":        func(b *bugs) { b.valuesTimeApart = true },
 	"valuesRandomOnce":       func(b *bugs) { b.valuesRandomOnce = true },

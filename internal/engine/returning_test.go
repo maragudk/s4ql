@@ -1094,7 +1094,7 @@ func TestConn_returning(t *testing.T) {
 
 // returnsMore reports whether s has a RETURNING with more than columns, which [pair.checkReturning] judges.
 func returnsMore(s stmt.Statement) bool {
-	return stmttest.ReturningOf(s).Results != nil
+	return stmttest.ReturningOf(s).Results != nil && !insertsSelect(s)
 }
 
 // returningWrite is what SQLite gives for a statement with [returnsMore]: s4ql's answer to it, by

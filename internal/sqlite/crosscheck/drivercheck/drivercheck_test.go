@@ -944,8 +944,9 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		return
 	}
 	insert, ok := s.(*stmt.Insert)
-	if !ok || stmttest.HasValueExpressions(s) {
-		// What an insert with expressions in VALUES reaches is counted by [pair.valuesOutcome].
+	if !ok || stmttest.HasValueExpressions(s) || insertsSelect(s) {
+		// What an insert with expressions in VALUES, or of the rows of a select, reaches is counted by
+		// [pair.valuesOutcome] and [pair.selectedOutcome].
 		return
 	}
 	if insert.More != nil {
@@ -1796,8 +1797,8 @@ type pair struct {
 	keys, uniques, lookups bool
 	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder], for which keys and windows are set too.
 	uniqueOrders bool
-	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
-	correlated bool
+	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries], and inserting for one of [stmttest.InsertSelect].
+	correlated, inserting bool
 	// insertErrors is set for a sequence of [stmttest.InsertErrors].
 	insertErrors bool
 	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys].
@@ -2245,7 +2246,11 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	tb.Helper()
 	t := p.tx
 	got := outcome{call: callQueryOpen}
-	rows, err := s.QueryContext(tb.Context(), src, runs[0]...)
+	ctx := tb.Context()
+	if st, _ := stmt.Check(src); insertsSelect(st) {
+		ctx = eventContext(ctx, src, &got.event)
+	}
+	rows, err := s.QueryContext(ctx, src, runs[0]...)
 	var first string
 	if err != nil {
 		got.failed, got.err = "query", s4qlText(tb, err)
@@ -2287,7 +2292,11 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	firstSQL, replay := firstStatement(src), runs
 	if st, _ := stmt.Check(src); st != nil {
 		var failure string
-		if p.beyondRules(st) {
+		if insertsSelect(st) {
+			var raw []any
+			firstSQL, raw, failure = p.selectedOpen(src, st.(*stmt.Insert), runs[0], got.event, o)
+			replay = [][]any{raw}
+		} else if p.beyondRules(st) {
 			// SQLite's rows alone judge it.
 		} else if returnsMore(st) {
 			failure = p.returningOpenWrite(src, st, runs[0], got, o)
@@ -5558,7 +5567,7 @@ var sequences = map[string][]step{
 	},
 	"statements and texts that are not supported": {
 		{callExec, t1, "exec: 0 affected, last insert id 0"},
-		{callExec, "insert into t1 (v1) select 1", ""},
+		{callExec, "insert or ignore into t1 (v1) values (1)", ""},
 		{callExec, "insert into t1 (v1) values (9223372036854775808)", ""},
 		{callQuery, "select v1 from t1", ""},
 		{callExec, "insert into t1 (v1) values (?)", "exec: exec failed with s4ql: wrong number of arguments: 0 for a statement with 1 parameter"},
@@ -5766,7 +5775,7 @@ var sequences = map[string][]step{
 		{callQueryOpen, "select * from t1", ""},
 		{callExecArgument, "insert into t1 (v1) values (1)", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		{callQueryOpen, "select * from t1", ""},
-		{callExec, "insert into t1 (v1) select 1", ""},
+		{callExec, "insert or ignore into t1 (v1) values (1)", ""},
 		{callQueryOpen, "select * from t1", ""},
 		{callCommit, "", "commit"},
 		{callBeginReadOnly, "", "begin read-only"},
@@ -8275,6 +8284,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.foreigns, p.drops = q.Profile().HasForeignKeys(), q.Profile() == stmttest.DropColumns
 	p.schemas = q.Profile() == stmttest.Schema
 	p.insertErrors = q.Profile() == stmttest.InsertErrors
+	p.inserting = q.Profile() == stmttest.InsertSelect
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8603,7 +8613,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.DropColumns, stmttest.CorrelatedSubqueries, stmttest.InsertErrors:
+	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.DropColumns, stmttest.CorrelatedSubqueries, stmttest.InsertErrors, stmttest.InsertSelect:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns, stmttest.JSON:

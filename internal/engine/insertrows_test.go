@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
@@ -393,8 +391,8 @@ func TestInsertAdvice(t *testing.T) {
 		{"or rollback", "insert or rollback into t values (3, 30, 'c'), (1, 11, 'b')",
 			"INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails", unique,
 			[]string{"insert into t values (3, 30, 'c'), (1, 11, 'b')"}, unique, false},
-		{"select", "insert into t select k + 10, n, s from t where n > 5 order by k", "INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows", "",
-			[]string{"insert into t values (11, 10, 'a'), (12, 20, null)"}, "", false},
+		{"values in a compound", "insert into t values (11, 10, 'a') union all select k + 11, n, s from t where n > 10", "VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each", "",
+			[]string{"insert into t select 11, 10, 'a' union all select k + 11, n, s from t where n > 10"}, "", false},
 		{"default values", "insert into d default values", "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out", "",
 			[]string{"insert into d (k) values (5)"}, "", false},
 	} {
@@ -444,28 +442,6 @@ func TestInsertAdvice(t *testing.T) {
 			is.Equal(t, !c.differs, o.state(t) == i.state(), "SQLite has\n"+o.state(t)+"and s4ql\n"+i.state())
 		})
 	}
-
-	t.Run("should follow the advice for a select with the rows that it reads", func(t *testing.T) {
-		d := newDuo(t, 0, "create table a (k int primary key, s text) strict, without rowid", "create table b (k int primary key, s text) strict, without rowid",
-			"insert into a values (1, 'x'), (2, null), (3, 'z')", "insert into b values (9, 'old')")
-		is.Equal(t, "", d.o.run(t, "insert into b select k, s from a where k > 1").err)
-		is.NotError(t, d.i.c.Begin(t.Context()))
-		rows, err := d.i.c.Query(t.Context(), "select k, s from a where k > 1")
-		is.NotError(t, err)
-		var places []string
-		var args []*s4qlpb.Value
-		for row, err := range rows.All() {
-			is.NotError(t, err)
-			places = append(places, "(?, ?)")
-			for _, v := range row {
-				args = append(args, proto.CloneOf(v))
-			}
-		}
-		_, err = d.i.c.Exec(t.Context(), "insert into b values "+strings.Join(places, ", "), args...)
-		is.NotError(t, err)
-		is.NotError(t, d.i.c.Commit(t.Context()))
-		is.Equal(t, d.o.state(t), d.i.state())
-	})
 
 	t.Run("should follow the advice for VALUES and WITH as a statement", func(t *testing.T) {
 		d := newDuo(t, 0, "create table a (k int primary key) strict, without rowid", "insert into a values (1), (2), (3)")

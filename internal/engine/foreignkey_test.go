@@ -640,7 +640,9 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 			[]string{"insert into t values (1, 1), (2, 1), (3, 2)", "delete from t where k = 2"},
 			[]string{"create table t (k int primary key, up int not null references t (k)" + tail, "insert into t values (1, 1), (2, 1), (3, 2)", "-delete from t where k = 2"}},
 		{"rebuild a table that references itself", "alter table t rename column up to above", "ALTER TABLE RENAME COLUMN; ", []string{"create table t (k int primary key, up int references t (k)" + tail, "insert into t values (1, 2), (2, null)"}, nil,
-			[]string{"drop table t", "create table t (k int primary key, above int references t (k)" + tail, "-insert into t values (1, 2)", "insert into t values (1, 2), (2, null)"}},
+			[]string{"create table t2 (k int primary key, up int" + tail, "insert into t2 select * from t", "drop table t", "create table t (k int primary key, above int references t (k)" + tail, "insert into t select * from t2", "drop table t2"}},
+		{"rename a table that references itself", "alter table t rename to u", "ALTER TABLE RENAME TO; ", []string{"create table t (k int primary key, up int references t (k)" + tail, "insert into t values (1, 2), (2, null)"}, nil,
+			[]string{"create table u (k int primary key, up int references u (k)" + tail, "insert into u select * from t", "drop table t"}},
 		{"replace of a row that others reference", "insert or replace into p values (1, 11)", "INSERT OR REPLACE; ", []string{parent, rows, child("on delete cascade"), children, "create table s (k int primary key, a int references p (id) on delete set null" + tail, "insert into s values (1, 1), (2, 2)"}, nil,
 			[]string{"delete from c where a = 1", "update s set a = null where a = 1", "insert into p values (1, 11) on conflict (id) do update set u = excluded.u"}},
 		{"a key that replaces a row that others reference", "create table p (id int, u int, primary key (id) on conflict replace" + tail, "ON CONFLICT REPLACE in a PRIMARY KEY; ", nil,
@@ -731,10 +733,11 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 			[]string{"drop table c", "create table c (k int primary key, u int unique references p (id)" + tail, "create table d (k int primary key, u int references c (u)" + tail, "insert into c values (1, 1), (2, 2)", "update c set u = null where u = 1", "delete from p where id = 1"}},
 		{"drop a parent", "drop table p", "DROP TABLE of a table that a FOREIGN KEY references; ", []string{parent, child("on delete cascade")},
 			[]string{parent, rows, children}, []string{"drop table c", "drop table p", parent, child("on delete cascade"), rows, children}},
-		{"rename a parent", "alter table p rename to q", "ALTER TABLE RENAME TO; ", []string{parent, child(""), rows, children}, nil,
-			[]string{"create table q (id int primary key, u int unique" + tail, "drop table c", "insert into q values (1, 10), (2, 20), (3, 30)", "drop table p", "create table c (k int primary key, a int default 3 references q (id)" + tail, children}},
+		{"rename a parent", "alter table p rename to q", "ALTER TABLE RENAME TO; ", []string{parent, child(""), "create unique index ca on c (a, k)", "create table g (k int primary key, c int references c (k)" + tail, rows, children, "insert into g values (1, 4), (2, null)"}, nil,
+			[]string{"create table g2 (k int primary key, c int" + tail, "insert into g2 select * from g", "drop table g", "create table c2 (k int primary key, a int default 3" + tail, "insert into c2 select * from c", "drop table c", "create table q (id int primary key, u int unique" + tail, "insert into q select * from p", "drop table p", "create table c (k int primary key, a int default 3 references q (id)" + tail, "insert into c select * from c2", "drop table c2", "create unique index ca on c (a, k)", "create table g (k int primary key, c int references c (k)" + tail, "insert into g select * from g2", "drop table g2"}},
 		{"rename a column of a parent", "alter table p rename column id to pk", "ALTER TABLE RENAME COLUMN; ", []string{parent, child(""), rows, children}, nil,
-			[]string{"drop table c", "drop table p", "create table p (pk int primary key, u int unique" + tail, rows, "create table c (k int primary key, a int default 3 references p (pk)" + tail, children}},
+			[]string{"create table c2 (k int primary key, a int default 3" + tail, "insert into c2 select * from c", "drop table c", "create table p2 (id int primary key, u int unique" + tail, "insert into p2 select * from p", "drop table p",
+				"create table p (pk int primary key, u int unique" + tail, "insert into p select * from p2", "drop table p2", "create table c (k int primary key, a int default 3 references p (pk)" + tail, "insert into c select * from c2", "drop table c2"}},
 	} {
 		t.Run("should do by the statements that the refusal says what SQLite does for "+c.name, func(t *testing.T) {
 			i, o := newInstance(t, engine.Options{}), newOracle(t)
@@ -764,7 +767,8 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 			var texts [2][]string
 			for n, state := range []string{o.state(t), i.state()} {
 				for line := range strings.Lines(state) {
-					if !strings.Contains(line, " references ") {
+					// An ALTER TABLE keeps the foreign keys, and the other rewrites change them.
+					if strings.HasPrefix(c.refused, "alter") || !strings.Contains(line, " references ") {
 						texts[n] = append(texts[n], line)
 					}
 				}
@@ -1000,7 +1004,8 @@ var readsHost = regexp.MustCompile(`(?i)\b(randomblob|strftime|date|time|datetim
 // declares a foreign key, that changes the rows or the schema of a table with one, or that drops an index. It
 // leaves to the other checks a statement that the engine refuses for its types or that fails with an error of
 // evaluation, which the keys do not decide, and does not run one that reads the clock or draws random bytes,
-// whose values would differ between the two.
+// whose values would differ between the two, or that inserts the rows of a select that can
+// give more than one, whose order can decide.
 func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 	t := p.t
 	t.Helper()
@@ -1041,6 +1046,20 @@ func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 		is.NotError(t, p.i.c.Rollback(t.Context()))
 		if got.err == "not supported" || got.err == evaluationError {
 			return "", false
+		}
+	}
+	if insertsSelect(s) && p.o.prepare(t, c.Src) == nil && !p.readOnly {
+		plan, err := selectedPlan(t, p.o, c.Src, s.(*stmt.Insert), oracleArgs(c.Args), 0, nil, nil)
+		if errors.Is(err, stmttest.ErrSelectNotHeld) || errors.Is(err, stmttest.ErrNotHeld) {
+			p.y.excused("foreign keys: an insert of the fuzzer of a select that the model does not hold")
+			return "", true
+		}
+		if err != nil {
+			return fmt.Sprintf("%q: the model of the insert: %v", c.Src, err), true
+		}
+		if slices.ContainsFunc(plan.Outcomes, func(o stmttest.SelectedOutcome) bool { return len(o.Rows) > 1 }) {
+			p.y.excused("foreign keys: an insert of the fuzzer of a select that can give more than one row, whose order can decide")
+			return "", true
 		}
 	}
 	return p.checkKeyed(c), true

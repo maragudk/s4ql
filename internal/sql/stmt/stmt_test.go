@@ -690,6 +690,9 @@ func canonical(s stmt.Statement) string {
 			}
 			from += " on " + strings.TrimPrefix(canonicalWhere(j.On, s.Subqueries), " where ")
 		}
+		if s.Always {
+			from += " where true"
+		}
 		return with + fmt.Sprintf("select %v from %v%v%v", list, from, canonicalWhere(s.Where, s.Subqueries)+groupText(s, canonicalExpression), canonicalOrder(s))
 	case *stmt.Update:
 		var set []string
@@ -1300,7 +1303,11 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		return d
 	}
 	if sel, ok := s.(*stmt.Select); ok && (sel.Body != nil || sel.Unread != nil || sel.WithError() != nil) {
-		checkBodies(t, open, src, sel)
+		checkBodies(t, open, src, sel, sel)
+		return
+	}
+	if insert, ok := s.(*stmt.Insert); ok && insert.Select != nil {
+		checkInsertSelect(t, open, src, insert)
 		return
 	}
 	checkPositions(t, src, s)
@@ -2527,7 +2534,11 @@ func insertText(s *stmt.Insert, expression func(stmt.Expression) string) string 
 	if s.Columns != nil {
 		list = " (" + quoteNames(s.Columns) + ")"
 	}
-	return fmt.Sprintf("insert into %v%v values %v%v%v", quote(s.Table.Value), list, strings.Join(rows, ", "),
+	source := "values " + strings.Join(rows, ", ")
+	if s.Select != nil {
+		source = canonical(s.Select)
+	}
+	return fmt.Sprintf("insert into %v%v %v%v%v", quote(s.Table.Value), list, source,
 		canonicalConflict(s.Conflict, expression), canonicalReturning(s.Returning, canonicalExpression))
 }
 
@@ -5358,12 +5369,15 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		is.Equal(t, parameters, s.Parameters(), src)
 	case *stmt.Insert:
 		names = append([]stmt.Name{s.Table}, s.Columns...)
-		if s.Columns != nil && len(s.Columns) == 0 || len(s.Values) == 0 {
+		if s.Columns != nil && len(s.Columns) == 0 || (len(s.Values) == 0) != (s.Select != nil) {
 			t.Fatalf("%q: %v columns and %v values", src, len(s.Columns), len(s.Values))
 		}
 		checkOnce(t, src, s.Columns)
 		parameters := 0
 		end := b.Start
+		if s.Select != nil {
+			parameters, end = s.Select.Parameters(), s.Select.Span.End
+		}
 		for _, row := range s.Rows() {
 			if len(row) == 0 {
 				t.Fatalf("%q: a row of no values", src)

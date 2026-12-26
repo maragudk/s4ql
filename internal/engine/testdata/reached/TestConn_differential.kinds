@@ -760,7 +760,6 @@
 11	reached: rows: refused: INSERT OR IGNORE
 9	reached: rows: refused: INSERT OR REPLACE
 10	reached: rows: refused: INSERT OR ROLLBACK
-10	reached: rows: refused: INSERT with SELECT
 9	reached: rows: refused: REPLACE
 10	reached: rows: refused: VALUES
 7	reached: rows: refused: WITH
@@ -3242,3 +3241,95 @@
 21	reached: params: wrong arguments: no argument of a name
 40	reached: params: wrong arguments: one argument too many
 78	reached: params: wrong arguments: too few arguments
+10	reached: rows: refused: VALUES in a compound SELECT
+# Inserts of the rows of a select, of the profile insertselect: a third of what it reaches.
+19	reached: insertselect: DO UPDATE of some rows beside inserted ones
+85	reached: insertselect: a column left out with a default
+75	reached: insertselect: a column left out with a default that is an expression
+2	reached: insertselect: a later row fails: NOT NULL constraint failed
+33	reached: insertselect: a later row fails: UNIQUE constraint failed
+248	reached: insertselect: a read-only transaction
+48	reached: insertselect: a result column with the name of another column
+6	reached: insertselect: advice followed: cast a number for a column of text
+7	reached: insertselect: advice followed: cast in the list around a window function
+5	reached: insertselect: advice followed: move the order out of the body
+5	reached: insertselect: advice followed: order the rows of a LIMIT
+6	reached: insertselect: advice followed: write ON CONFLICT DO NOTHING for OR IGNORE
+5	reached: insertselect: advice followed: write VALUES in a compound as SELECT
+5	reached: insertselect: an order of the rows that the engine draws decides
+623	reached: insertselect: as SQLite does the text
+128	reached: insertselect: columns in another order
+3	reached: insertselect: do nothing with RETURNING: a row meets one of the statement
+20	reached: insertselect: do nothing with RETURNING: no row
+23	reached: insertselect: do nothing with RETURNING: ok
+2	reached: insertselect: do nothing: UNIQUE constraint failed
+5	reached: insertselect: do nothing: a row meets one of the statement
+2	reached: insertselect: do nothing: an evaluation error of the select
+20	reached: insertselect: do nothing: no row
+49	reached: insertselect: do nothing: ok
+2	reached: insertselect: do update with RETURNING: NOT NULL constraint failed
+3	reached: insertselect: do update with RETURNING: UNIQUE constraint failed
+3	reached: insertselect: do update with RETURNING: a row meets one of the statement
+2	reached: insertselect: do update with RETURNING: an evaluation error of the select
+45	reached: insertselect: do update with RETURNING: no row
+50	reached: insertselect: do update with RETURNING: ok
+2	reached: insertselect: do update: NOT NULL constraint failed
+5	reached: insertselect: do update: UNIQUE constraint failed
+7	reached: insertselect: do update: a row meets one of the statement
+2	reached: insertselect: do update: an evaluation error of the select
+39	reached: insertselect: do update: no row
+45	reached: insertselect: do update: ok
+76	reached: insertselect: insert in a write transaction: fails
+293	reached: insertselect: insert in a write transaction: ok
+4	reached: insertselect: insert with RETURNING: NOT NULL constraint failed
+32	reached: insertselect: insert with RETURNING: UNIQUE constraint failed
+4	reached: insertselect: insert with RETURNING: an evaluation error of the select
+68	reached: insertselect: insert with RETURNING: no row
+45	reached: insertselect: insert with RETURNING: ok
+2	reached: insertselect: insert: NOT NULL constraint failed
+34	reached: insertselect: insert: UNIQUE constraint failed
+2	reached: insertselect: insert: an evaluation error of the select
+65	reached: insertselect: insert: no row
+50	reached: insertselect: insert: ok
+266	reached: insertselect: names: no such table
+14	reached: insertselect: not held by a model
+58	reached: insertselect: order: ORDER BY
+26	reached: insertselect: order: ORDER BY and LIMIT
+92	reached: insertselect: order: none
+6	reached: insertselect: refused: cast a number for a column of text
+8	reached: insertselect: refused: cast in the list around a window function
+7	reached: insertselect: refused: move the order out of the body
+5	reached: insertselect: refused: order the rows of a LIMIT
+10	reached: insertselect: refused: write ON CONFLICT DO NOTHING for OR IGNORE
+10	reached: insertselect: refused: write VALUES in a compound as SELECT
+49	reached: insertselect: rows of the table that the insert writes, read in FROM
+33	reached: insertselect: rows of the table that the insert writes, read in a body
+22	reached: insertselect: rows of the table that the insert writes, read in a join
+19	reached: insertselect: rows of the table that the insert writes, read in a subquery
+30	reached: insertselect: rows of the table that the insert writes, read in an arm
+86	reached: insertselect: rows: one
+176	reached: insertselect: rows: several
+16	reached: insertselect: select: DISTINCT: fails
+49	reached: insertselect: select: DISTINCT: ok
+10	reached: insertselect: select: GROUP BY: fails
+46	reached: insertselect: select: GROUP BY: ok
+11	reached: insertselect: select: UNION ALL: fails
+36	reached: insertselect: select: UNION ALL: ok
+5	reached: insertselect: select: UNION: fails
+16	reached: insertselect: select: UNION: ok
+10	reached: insertselect: select: a common table expression: fails
+52	reached: insertselect: select: a common table expression: ok
+7	reached: insertselect: select: a join: fails
+43	reached: insertselect: select: a join: ok
+4	reached: insertselect: select: a subquery in FROM: fails
+30	reached: insertselect: select: a subquery in FROM: ok
+7	reached: insertselect: select: a subquery in WHERE: fails
+68	reached: insertselect: select: a subquery in WHERE: ok
+24	reached: insertselect: select: a table: fails
+129	reached: insertselect: select: a table: ok
+5	reached: insertselect: select: a window function: fails
+23	reached: insertselect: select: a window function: ok
+6	reached: insertselect: select: no table: fails
+25	reached: insertselect: select: no table: ok
+11	reached: insertselect: the error of the select, where SQLite gives that of a row before it
+5	reached: insertselect: the select fails after a row

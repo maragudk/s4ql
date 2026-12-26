@@ -272,6 +272,9 @@ type Profile struct {
 	// UniqueOrders makes every call one of [uniqueOrderSequence]: a statement whose order must tie no two rows, on
 	// tables with unique sets of columns, or a write to them. Its area is off without it.
 	UniqueOrders bool
+	// InsertSelects makes every call one of [selectedSequence]: an insert of the rows of a select, or a write to
+	// its tables. The area of these inserts is off without it.
+	InsertSelects bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one
@@ -598,6 +601,13 @@ var (
 	// parameter, and the parameters that s4ql refuses with advice, each followed by the statement that the
 	// advice leads to.
 	Params = &Profile{Name: "params", slot: 46, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Params: true}
+	// InsertSelect writes inserts of the rows of a select, into the table that the select reads and into another:
+	// of a table, a join, a body before the insert and before the select, groups, DISTINCT, a compound, a window
+	// function, and the rows that the table lacks, with the columns in another order and some left out, with ON CONFLICT
+	// for rows that meet each other and rows of the table, with RETURNING, with an ORDER BY of every row, of some, and none,
+	// and with errors of the select and of a constraint; and the forms that s4ql refuses with advice, each followed
+	// by the statement that the advice leads to.
+	InsertSelect = &Profile{Name: "insertselect", slot: 47, Weights: weights(1, 16, 0, 0, 1, 3, 0, 0), Transactions: 4, Parameters: 1, InsertSelects: true}
 	// JSON writes -> and ->> with a CAST or a test for NULL on two tables of documents: in the select list, WHERE,
 	// ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates and functions, SET, VALUES, an upsert, RETURNING,
 	// subqueries, CTEs, compounds, and windows, over documents of a column, a literal, a parameter, and a string
@@ -702,10 +712,10 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
 // that it names, which leaves the slots before it to profiles to come:
-// slots 38, 42, 44, 45, 47, 50 to 52, 54 to 56, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// slots 38, 42, 44, 45, 50 to 52, 54 to 56, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Params, Schema, JSON, InLookups, DropColumns, InsertErrors, Snapshots}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Params, InsertSelect, Schema, JSON, InLookups, DropColumns, InsertErrors, Snapshots}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -836,6 +846,8 @@ const (
 	areaCorrelated = "correlated"
 	// areaLookups draws the tables of [newLookupSequence].
 	areaLookups = "lookups"
+	// areaInsertSelect draws the tables and the calls of [selectedSequence].
+	areaInsertSelect = "insertselect"
 	// areaUniques draws the tables and the calls of [uniqueSequence].
 	areaUniques = "uniques"
 	// areaForeignKeys draws the tables and the calls of [foreignSequence].
@@ -942,6 +954,8 @@ func (p *Profile) on(area string) bool {
 		return p.Correlated
 	case areaLookups:
 		return p.Lookups
+	case areaInsertSelect:
+		return p.InsertSelects
 	case areaUniques:
 		return p.Uniques
 	case areaForeignKeys:

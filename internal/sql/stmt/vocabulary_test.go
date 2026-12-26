@@ -35,7 +35,7 @@ var allowed = map[string]bool{
 	"TableOption": true, "TableOption.Without": true, "TableOption.Name": true,
 
 	"Insert": true, "Insert.Insert": true, "Insert.Into": true, "Insert.Table": true, "Insert.LParen": true,
-	"Insert.Columns": true, "Insert.RParen": true, "Insert.Select": true,
+	"Insert.Columns": true, "Insert.RParen": true, "Insert.Select": true, "Insert.With": true,
 	"TargetTable": true, "TargetTable.Name.Name": true,
 	"IDList": true, "IDList.Names": true, "IDList.Commas": true,
 	"Select": true, "Select.First": true,
@@ -193,6 +193,7 @@ var allowListExtra = []string{
 	"create table t (v int primary key autoincrement) strict, without rowid",
 	"insert into t (v) default values",
 	"insert or ignore into t (v) values (1)",
+	"with c as (select 1 as k) insert into t (k) select k from c",
 	"select g, j, sum(i) from t group by g, j having count(*) > 1",
 }
 

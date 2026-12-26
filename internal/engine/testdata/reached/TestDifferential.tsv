@@ -7916,9 +7916,9 @@ inserts	36	12	reached: rows: refused: INSERT OR FAIL
 inserts	20	6	reached: rows: refused: INSERT OR IGNORE
 inserts	26	8	reached: rows: refused: INSERT OR REPLACE
 inserts	20	6	reached: rows: refused: INSERT OR ROLLBACK
-inserts	25	8	reached: rows: refused: INSERT with SELECT
 inserts	17	5	reached: rows: refused: REPLACE
 inserts	25	8	reached: rows: refused: VALUES
+inserts	25	8	reached: rows: refused: VALUES in a compound SELECT
 inserts	28	9	reached: rows: refused: WITH
 inserts	115	38	reached: select * of 2 columns ok
 inserts	73	24	reached: select * of 3 columns ok
@@ -12249,6 +12249,156 @@ params	8	2	reached: values: insert of one row: UNIQUE constraint failed
 params	8	2	reached: values: insert of one row: ok
 params	12	4	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
 params	17	5	reached: values: insert with RETURNING of one row: ok
+insertselect	4	1	insert NOT NULL constraint failed
+insertselect	141	47	insert with a parameter UNIQUE constraint failed
+insertselect	3	1	insert with a parameter not supported
+insertselect	338	112	insert with a parameter ok
+insertselect	12	4	reached: SET with argument int64 ok, rows changed
+insertselect	13	4	reached: SET with argument nil ok, rows changed
+insertselect	15	5	reached: SET with argument string ok, rows changed
+insertselect	209	69	reached: WHERE run by a sample of its paths
+insertselect	209	69	reached: WHERE run by every path
+insertselect	209	69	reached: WHERE run by every path on a table with an index
+insertselect	209	69	reached: changed both ways
+insertselect	74	24	reached: chosen a get of a table of several indexes
+insertselect	240	80	reached: create index if not exists did its work
+insertselect	176	58	reached: create index if not exists did nothing: an index of the name exists
+insertselect	108	36	reached: create index of 1 columns ok
+insertselect	132	44	reached: create index of 2 columns ok
+insertselect	341	113	reached: create index of a column of type INT ok
+insertselect	31	10	reached: create index of a column of type TEXT ok
+insertselect	271	90	reached: create index of a column that takes NULL ok
+insertselect	110	36	reached: create index of a descending column ok
+insertselect	240	80	reached: create index ok
+insertselect	33	11	reached: create index that holds the primary key ok
+insertselect	360	120	reached: create table if not exists did its work
+insertselect	264	88	reached: create table if not exists did nothing: a table of the name exists
+insertselect	360	120	reached: create table of mixed types ok
+insertselect	360	120	reached: create table of which some columns outside the key take NULL ok
+insertselect	208	69	reached: create table with a default expression of a concatenation
+insertselect	208	69	reached: create table with a default expression of arithmetic
+insertselect	208	69	reached: create table with a default expression on a column that does not take NULL
+insertselect	208	69	reached: create table with a default expression on a column that takes NULL
+insertselect	360	120	reached: create table with a default of integer ok
+insertselect	120	40	reached: create table with a default of text ok
+insertselect	360	120	reached: create table with the key at 0 ok
+insertselect	360	120	reached: create table with two columns of a type ok
+insertselect	46	15	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+insertselect	114	38	reached: delete that changes every row of a table with rows
+insertselect	55	18	reached: delete that changes no row of a table with rows
+insertselect	41	13	reached: delete that changes some rows of a table
+insertselect	89	29	reached: delete with WHERE ok, no row found
+insertselect	46	15	reached: delete with WHERE ok, rows changed
+insertselect	77	25	reached: delete without WHERE ok, no row found
+insertselect	109	36	reached: delete without WHERE ok, rows changed
+insertselect	83	27	reached: insertselect: DO UPDATE of some rows beside inserted ones
+insertselect	271	90	reached: insertselect: a column left out with a default
+insertselect	259	86	reached: insertselect: a column left out with a default that is an expression
+insertselect	7	2	reached: insertselect: a later row fails: NOT NULL constraint failed
+insertselect	146	48	reached: insertselect: a later row fails: UNIQUE constraint failed
+insertselect	161	53	reached: insertselect: a result column with the name of another column
+insertselect	14	4	reached: insertselect: advice followed: cast a number for a column of text
+insertselect	19	6	reached: insertselect: advice followed: cast in the list around a window function
+insertselect	18	6	reached: insertselect: advice followed: move the order out of the body
+insertselect	17	5	reached: insertselect: advice followed: order the rows of a LIMIT
+insertselect	20	6	reached: insertselect: advice followed: write ON CONFLICT DO NOTHING for OR IGNORE
+insertselect	13	4	reached: insertselect: advice followed: write VALUES in a compound as SELECT
+insertselect	27	9	reached: insertselect: an order of the rows that the engine draws decides
+insertselect	1828	609	reached: insertselect: as SQLite does the text
+insertselect	411	137	reached: insertselect: columns in another order
+insertselect	15	5	reached: insertselect: do nothing with RETURNING: a row meets one of the statement
+insertselect	57	19	reached: insertselect: do nothing with RETURNING: no row
+insertselect	97	32	reached: insertselect: do nothing with RETURNING: ok
+insertselect	11	3	reached: insertselect: do nothing: UNIQUE constraint failed
+insertselect	12	4	reached: insertselect: do nothing: a row meets one of the statement
+insertselect	6	2	reached: insertselect: do nothing: an evaluation error of the select
+insertselect	53	17	reached: insertselect: do nothing: no row
+insertselect	156	52	reached: insertselect: do nothing: ok
+insertselect	7	2	reached: insertselect: do update with RETURNING: NOT NULL constraint failed
+insertselect	30	10	reached: insertselect: do update with RETURNING: UNIQUE constraint failed
+insertselect	18	6	reached: insertselect: do update with RETURNING: a row meets one of the statement
+insertselect	11	3	reached: insertselect: do update with RETURNING: an evaluation error of the select
+insertselect	102	34	reached: insertselect: do update with RETURNING: no row
+insertselect	152	50	reached: insertselect: do update with RETURNING: ok
+insertselect	31	10	reached: insertselect: do update: UNIQUE constraint failed
+insertselect	24	8	reached: insertselect: do update: a row meets one of the statement
+insertselect	100	33	reached: insertselect: do update: no row
+insertselect	156	52	reached: insertselect: do update: ok
+insertselect	6	2	reached: insertselect: insert with RETURNING: NOT NULL constraint failed
+insertselect	135	45	reached: insertselect: insert with RETURNING: UNIQUE constraint failed
+insertselect	12	4	reached: insertselect: insert with RETURNING: an evaluation error of the select
+insertselect	169	56	reached: insertselect: insert with RETURNING: no row
+insertselect	122	40	reached: insertselect: insert with RETURNING: ok
+insertselect	131	43	reached: insertselect: insert: UNIQUE constraint failed
+insertselect	14	4	reached: insertselect: insert: an evaluation error of the select
+insertselect	157	52	reached: insertselect: insert: no row
+insertselect	129	43	reached: insertselect: insert: ok
+insertselect	33	11	reached: insertselect: not held by a model
+insertselect	204	68	reached: insertselect: order: ORDER BY
+insertselect	83	27	reached: insertselect: order: ORDER BY and LIMIT
+insertselect	297	99	reached: insertselect: order: none
+insertselect	14	4	reached: insertselect: refused: cast a number for a column of text
+insertselect	19	6	reached: insertselect: refused: cast in the list around a window function
+insertselect	18	6	reached: insertselect: refused: move the order out of the body
+insertselect	17	5	reached: insertselect: refused: order the rows of a LIMIT
+insertselect	20	6	reached: insertselect: refused: write ON CONFLICT DO NOTHING for OR IGNORE
+insertselect	14	4	reached: insertselect: refused: write VALUES in a compound as SELECT
+insertselect	172	57	reached: insertselect: rows of the table that the insert writes, read in FROM
+insertselect	88	29	reached: insertselect: rows of the table that the insert writes, read in a body
+insertselect	77	25	reached: insertselect: rows of the table that the insert writes, read in a join
+insertselect	55	18	reached: insertselect: rows of the table that the insert writes, read in a subquery
+insertselect	69	23	reached: insertselect: rows of the table that the insert writes, read in an arm
+insertselect	228	76	reached: insertselect: rows: one
+insertselect	584	194	reached: insertselect: rows: several
+insertselect	64	21	reached: insertselect: select: DISTINCT: fails
+insertselect	119	39	reached: insertselect: select: DISTINCT: ok
+insertselect	50	16	reached: insertselect: select: GROUP BY: fails
+insertselect	127	42	reached: insertselect: select: GROUP BY: ok
+insertselect	35	11	reached: insertselect: select: UNION ALL: fails
+insertselect	83	27	reached: insertselect: select: UNION ALL: ok
+insertselect	18	6	reached: insertselect: select: UNION: fails
+insertselect	39	13	reached: insertselect: select: UNION: ok
+insertselect	40	13	reached: insertselect: select: a common table expression: fails
+insertselect	129	43	reached: insertselect: select: a common table expression: ok
+insertselect	37	12	reached: insertselect: select: a join: fails
+insertselect	128	42	reached: insertselect: select: a join: ok
+insertselect	19	6	reached: insertselect: select: a subquery in FROM: fails
+insertselect	102	34	reached: insertselect: select: a subquery in FROM: ok
+insertselect	37	12	reached: insertselect: select: a subquery in WHERE: fails
+insertselect	213	71	reached: insertselect: select: a subquery in WHERE: ok
+insertselect	88	29	reached: insertselect: select: a table: fails
+insertselect	374	124	reached: insertselect: select: a table: ok
+insertselect	30	10	reached: insertselect: select: a window function: fails
+insertselect	70	23	reached: insertselect: select: a window function: ok
+insertselect	13	4	reached: insertselect: select: no table: fails
+insertselect	66	22	reached: insertselect: select: no table: ok
+insertselect	48	16	reached: insertselect: the error of the select, where SQLite gives that of a row before it
+insertselect	22	7	reached: insertselect: the select fails after a row
+insertselect	422	140	reached: path backward
+insertselect	414	138	reached: path forward
+insertselect	73	24	reached: path of an index of a descending column
+insertselect	421	140	reached: path of an index with 0 pinned
+insertselect	208	69	reached: path of every row
+insertselect	131	43	reached: path of the primary key with 0 pinned and a range
+insertselect	76	25	reached: path of the primary key with 1 pinned
+insertselect	231	77	reached: plan of the cache checked
+insertselect	129	43	reached: replay of indexes into an empty cache
+insertselect	143	47	reached: restart with indexes in the cache
+insertselect	9	3	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+insertselect	750	250	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+insertselect	16	5	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+insertselect	9	3	reached: several statements: one commit of a text outside a transaction
+insertselect	20	6	reached: update WHERE that reads a get of one key ok, rows changed
+insertselect	3	1	reached: update that changes every row of a table with rows
+insertselect	33	11	reached: update that changes no row of a table with rows
+insertselect	17	5	reached: update that changes some rows of a table
+insertselect	54	18	reached: update with WHERE ok, no row found
+insertselect	20	6	reached: update with WHERE ok, rows changed
+insertselect	740	246	reached: upsert do nothing on a conflict ok
+insertselect	1036	345	reached: upsert do nothing without a conflict ok
+insertselect	64	21	reached: upsert do update on a conflict ok
+insertselect	36	12	reached: upsert do update without a conflict ok
+insertselect	64	21	reached: upsert with excluded.c in DO UPDATE ok
 schema	6	2	addcolumn duplicate column name
 schema	117	39	addcolumn ok
 schema	31	10	reached: create index already exists
