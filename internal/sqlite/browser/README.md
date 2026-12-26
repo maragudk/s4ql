@@ -76,9 +76,9 @@ The program's working directory is the root of the file system of `fs.js`, which
 - `BROWSERFLAGS` go to `go test`, such as `BROWSERFLAGS='-run TestSimulation -v'`.
 - `BROWSERTIMEOUT` is the timeout of each test binary, by default `30m`.
 - `BROWSERSKIP` are the tests to skip, described below.
-- `BROWSERSHARD=i/6` runs the i-th of six shards of the default `BROWSERPKGS`, so that CI can run them at the same time. Every test is in exactly one shard. `BROWSERFLAGS` must then hold no `-run` or `-skip`.
+- `BROWSERSHARD=i/8` runs the i-th of eight shards of the default `BROWSERPKGS`, so that CI can run them at the same time. Every test is in exactly one shard. `BROWSERFLAGS` must then hold no `-run` or `-skip`.
 
-Shards 1 to 4 split the tests of `internal/core` by name, and shard 4 runs every test that the first three leave. Shards 5 and 6 share the other packages, and shard 6 takes every package that no other shard names, so a new package lands there. The comment above `test-browser` in the Makefile lists what each shard runs.
+Shards 1 to 5 split the planted bugs of `internal/core` by index, shard 6 runs its simulation, and shard 7 the rest of its tests. Shard 8 takes every other package, so a new package lands there. The comment above `test-browser` in the Makefile lists what each shard runs.
 
 To run one package by hand:
 
@@ -109,7 +109,7 @@ Variables whose names start with `S4QL_CHROMIUM` stay with the runner. The progr
 
 `make lint` also runs `golangci-lint` over the browser's build of `BROWSERPKGS`, whose files a native run does not see.
 
-CI's job `browser` runs `make check-browser` and lints the browser's build. Its job `browser-test` runs `make test-browser` in the headless Chrome of the runner image, in six shards at the same time, with `BROWSERTIMEOUT=7m`, `BROWSERFLAGS=-v`, `S4QL_CHROMIUM_FLAGS=--no-sandbox`, and `S4QL_CHROMIUM_STEPS=1`.
+CI's job `browser` runs `make check-browser` and lints the browser's build. Its job `browser-test` runs `make test-browser` in the headless Chrome of the runner image, in eight shards at the same time, with `BROWSERTIMEOUT=7m`, `BROWSERFLAGS=-v`, `S4QL_CHROMIUM_FLAGS=--no-sandbox`, and `S4QL_CHROMIUM_STEPS=1`.
 
 ## Measurements
 

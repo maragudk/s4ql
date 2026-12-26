@@ -4,7 +4,8 @@
 
 - **Fixed: `crosscheck` neared its `go test` timeout.** The driver check took 1,073 of 1,200 s there on pull request #431, and the six profiles merged after it are 16% of the time of `TestGenerated`, which would bring it to about 1,275 s. The job `crosscheck-drivercheck` now runs `TestGenerated` under the race detector in two shards by profile, as `asan-drivercheck` does under the sanitizer, in about 640 s each by the same arithmetic. A shard checks the least numbers of its own profiles alone, so `crosscheck` runs the test whole without the race detector, which checks the totals and the exact counts. On the Mac Mini that takes a third of the time.
 - **Two more shards and groups for `asan-engine`, and one for `sql-engine`.** The same six branches bring 64 planted bugs, 536 in all. One run of all of them on the Mac Mini, scaled by the times of #431, puts the longest `go test` of `test-engine` at about 840 s in its eight shards, and that of `asan-engine` at about 870 s in thirteen and 780 s in fifteen. In `sql-engine`, `TestSimulation` and `TestConn_differential` took 770 s in one shard, and grow by about a sixth, so each has a shard of its own.
-- **What to watch.** A pull request has 58 checks now, and the account runs at most 60 jobs at once. The next shards need room from elsewhere.
+- **Fixed: `browser-test (1)` reached its `go test` timeout of 8 minutes on #432.** It ran the same planted bugs of the core in 411 s on #431. Their times in that run, by index, sum to 390 s in the longest of four shards and to 281 s in the longest of five, so they have five shards now, and the job eight.
+- **What to watch.** A pull request has 60 checks now, and the account runs at most 60 jobs at once. The next shards need room from elsewhere.
 
 ## More shards for the engine's planted bugs, 2026-12-26
 

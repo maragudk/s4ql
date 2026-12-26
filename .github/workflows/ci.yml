@@ -689,10 +689,10 @@ jobs:
         run: '"$RUNNER_TEMP/simlint" ./internal/sqlite ./internal/sqlite/faultvfs ./internal/core ./internal/sim ./internal/store/simstore ./internal/simulator ./internal/simulator/engine ./internal/simulator/handoff'
 
   # The tests of the packages that run in a browser, in headless Chrome, which the runner image has,
-  # in shards that run at the same time. On 2026-12-18 the core's planted bugs took 81 and 408 s
-  # on #348. By index across three shards the longest group takes about 197 s. The other core
-  # shards took up to 207 s including startup. Allow 8 minutes per binary for about 4 minutes of
-  # work and up to 3.5 minutes for Chromium to start. The runner stops it 30 seconds later.
+  # in shards that run at the same time. On 2026-12-26 a third of the core's planted bugs
+  # reached the limit on #432. By index across five shards the longest group takes about 281 s. The
+  # other core shards took up to 348 s. Allow 8 minutes per binary for its work and up to 3.5 minutes
+  # for Chromium to start. The runner stops it 30 seconds later.
   browser-test:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -701,7 +701,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
 
     steps:
       - uses: actions/checkout@v7

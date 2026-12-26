@@ -391,20 +391,20 @@ check-browser:
 #
 # BROWSERSHARD=i/n, with n BROWSERSHARDS, runs the i-th shard of the tests of the default
 # BROWSERPKGS, so that CI can run them in jobs at the same time; BROWSERFLAGS must then hold no -run
-# or -skip. Shards 1 to 3 split the core's planted bugs by index with internal/testshard. In CI
-# on 2026-12-18 (run 50293605270) their subtest times sum to 188, 104, and 197 s by index modulo
-# three, against 272 and 217 s modulo two. Shard 4 runs BROWSERSIM and shard 5 the rest of the
-# core. Shard 6 runs all other packages side by side, including any added to BROWSERPKGS.
+# or -skip. Shards 1 to 5 split the core's planted bugs by index with internal/testshard. In CI
+# on 2026-12-26 (run 51876916762) their subtest times sum to at most 281 s by index modulo five,
+# against 390 s modulo four and 388 s modulo three. Shard 6 runs BROWSERSIM and shard 7 the rest of
+# the core. Shard 8 runs all other packages side by side, including any added to BROWSERPKGS.
 # The divisor is the matrix size less those three jobs. Refuse a different matrix size.
 #
 # A shard must pass at least one test. For the planted bugs, require a subtest, since the browser
 # build leaves out bugs that need a small page cache even when internal/testshard holds their index.
-BROWSERSHARDS := 6
+BROWSERSHARDS := 8
 BROWSERSHARD ?=
 BROWSERCORE := ./internal/core
 BROWSERPLANTED := TestSimulation_plantedBugs
 BROWSERSIM := TestSimulation|TestFreeRunning
-BROWSERSHARD6 = $(filter-out $(BROWSERCORE),$(BROWSERPKGS))
+BROWSERSHARD8 = $(filter-out $(BROWSERCORE),$(BROWSERPKGS))
 # browserskip is BROWSERSKIP with the pattern given after it as an alternative, which a -skip takes
 # at every level of a test's name. An empty alternative would skip every test.
 browserskip = $(if $(BROWSERSKIP),$(1)|$(BROWSERSKIP),$(1))
@@ -418,12 +418,12 @@ test-browser:
 	export S4QL_TEST_SHARD=; \
 	pass='--- PASS: '; \
 	case "$$shard" in \
-	[123]/$(BROWSERSHARDS)) S4QL_TEST_SHARD=$${shard%/*}/$$(($${shard#*/} - 3)); pass='--- PASS: $(BROWSERPLANTED)/'; \
+	[12345]/$(BROWSERSHARDS)) S4QL_TEST_SHARD=$${shard%/*}/$$(($${shard#*/} - 3)); pass='--- PASS: $(BROWSERPLANTED)/'; \
 		set -- -run '^$(BROWSERPLANTED)$$' -skip '$(BROWSERSKIP)' $(BROWSERCORE) ;; \
-	4/$(BROWSERSHARDS)) set -- -run '^($(BROWSERSIM))$$' -skip '$(BROWSERSKIP)' $(BROWSERCORE) ;; \
-	5/$(BROWSERSHARDS)) set -- -skip '$(call browserskip,^($(BROWSERPLANTED)|$(BROWSERSIM))$$)' $(BROWSERCORE) ;; \
-	6/$(BROWSERSHARDS)) [ -n '$(BROWSERSHARD6)' ] || { echo "test-browser: shard 6 has no package of BROWSERPKGS left" >&2; exit 1; }; \
-		set -- -skip '$(BROWSERSKIP)' $(BROWSERSHARD6) ;; \
+	6/$(BROWSERSHARDS)) set -- -run '^($(BROWSERSIM))$$' -skip '$(BROWSERSKIP)' $(BROWSERCORE) ;; \
+	7/$(BROWSERSHARDS)) set -- -skip '$(call browserskip,^($(BROWSERPLANTED)|$(BROWSERSIM))$$)' $(BROWSERCORE) ;; \
+	8/$(BROWSERSHARDS)) [ -n '$(BROWSERSHARD8)' ] || { echo "test-browser: shard 8 has no package of BROWSERPKGS left" >&2; exit 1; }; \
+		set -- -skip '$(BROWSERSKIP)' $(BROWSERSHARD8) ;; \
 	*) echo "test-browser: BROWSERSHARD is i/$(BROWSERSHARDS), such as 1/$(BROWSERSHARDS), or empty, not $$shard" >&2; exit 1 ;; \
 	esac; \
 	{ t -v "$$@"; echo $$? > "$$dir/status"; } | tee "$$dir/log" || exit 1; \
