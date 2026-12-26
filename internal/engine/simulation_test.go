@@ -6807,7 +6807,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		", and in SQLite ", ", and SQLite gives columns", "after the statements of the commit", "rows in SQLite, and its caller was told", "by the rules of order", "gives the rows of RETURNING",
 		"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column",
 		"before its failure, and the rules", "changes no row, is in no commit, and changes")
-	chosen = append([]string{"and the rules, in their order"}, chosen...)
+	// The groups of a REAL column have no model, and SQLite shows the other value: in seed 26 of ifnullTurned and of
+	// caseFirstType, and in seed 154 of nullifSecond.
+	chosen = append([]string{"and the rules, in their order", ", and SQLite columns "}, chosen...)
 	// The rules and SQLite both show another value of a -> or ->>, and the rules alone an error that is lost.
 	readJSON := []string{"and the rules, in their order", " before its failure, and the rules ", "\nand SQLite\n", ", and SQLite columns ", ", and in SQLite ", "by the rules of order", ", and by the rules ", "the replay of the log holds",
 		"for its key after the statements of the commit", "for it after the statements of the commit", "gives the rows of RETURNING", "is in no commit, and changes", "rows in SQLite, and its caller was told", "fails in SQLite", "justifies it for no row that the rule may evaluate"}
@@ -7982,16 +7984,21 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"extremeNull", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"roundEven", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"jsonComma", defaultWorkload, "default", stmttest.JSON, lostJSON},
-		{"jsonFirstName", defaultWorkload, "default", stmttest.JSON, lostJSON},
+		// In the seed 1137 after the first, the document with a name twice is a constant.
+		{"jsonFirstName", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(lostJSON), ", and an expression without a column has the error ")},
 		{"jsonMalformedNull", defaultWorkload, "default", stmttest.JSON, readJSON},
 		{"jsonLastOff", defaultWorkload, "default", stmttest.JSON, readJSON},
-		{"jsonSplitName", defaultWorkload, "default", stmttest.JSON, readJSON},
+		// In the seed 113 after the first, a CAST of a value at $."a.b" in a join takes nothing, and not the value of another type.
+		{"jsonSplitName", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(readJSON), "which is an answer without an error, where SQLite shows ")},
 		{"jsonMissingNull", defaultWorkload, "default", stmttest.JSON, readJSON},
 		{"jsonSpace", defaultWorkload, "default", stmttest.JSON, readJSON},
 		{"jsonCanonical", defaultWorkload, "default", stmttest.JSON, readJSON},
-		{"jsonEscaped", defaultWorkload, "default", stmttest.JSON, readJSON},
-		{"jsonNullText", defaultWorkload, "default", stmttest.JSON, readJSON},
-		{"jsonTrueAny", defaultWorkload, "default", stmttest.JSON, lostJSON},
+		// In the seed 337 after the first, a -> reads the text of a ->> with its escapes, which is no JSON.
+		{"jsonEscaped", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(readJSON), invented)},
+		// In the seed 113 after the first, a coalesce of a left join takes the text null of a row before one that fails.
+		{"jsonNullText", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(readJSON), " before its error, and SQLite no row like that")},
+		// In the seed 369 after the first, the CAST of a boolean of a constant document lets rows through to a LIMIT.
+		{"jsonTrueAny", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(lostJSON), "] in order, and SQLite [")},
 		{"jsonWide", defaultWorkload, "default", stmttest.JSON, lostJSON},
 		// The bugs of ALTER TABLE ADD COLUMN. A wrong value of a row that is older than the column shows in
 		// a read first, and then in the rows that a later write takes, changes, and gives back.
