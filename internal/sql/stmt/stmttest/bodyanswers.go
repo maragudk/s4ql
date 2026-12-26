@@ -434,7 +434,7 @@ func writtenColumns(b *stmt.Body) map[string]stmt.Expression {
 		case r.Value.Parameter > 0:
 			e = stmt.Expression{Kind: stmt.ExprParameter, Parameter: r.Value.Parameter}
 		case !e.Present():
-			e = stmt.Expression{Kind: stmt.ExprValue, Value: r.Value.Value}
+			e = stmt.Expression{Kind: stmt.ExprValue, Value: r.Value.Value, Spelling: r.Value.Spelling}
 		}
 		if r.Alias.Raw != "" {
 			name = r.Alias.Value

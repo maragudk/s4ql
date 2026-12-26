@@ -1303,10 +1303,16 @@ func TestEngine_windowCarried(t *testing.T) {
 			{overflow, "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b), max(k), min(b), count(*) over () from y group by c"},
 			{overflow, "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b), max(k), count(*) over () from y group by c having min(b) > 0"},
 			{"", "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, max(b), min(k), max(b), count(*) over () from y group by c"},
+			{overflow, "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b) as m, max(k), count(*) over () from y group by c order by 2"},
+			{overflow, "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b) as m, max(k), count(*) over () from y group by c order by m"},
+			{"", "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b) as m, max(k), count(*) over () from y group by c order by c"},
+			// The sign of a zero is that of the row, and the text names the table of one column alone.
+			{"", "select x.v * 0.0 as a, x.v * 0.0 as b, max(k) from (select k, k * 2 - 3 as v from t order by k limit 2) as x group by x.v * 0.0"},
 			// The ORDER BY has the deciding call as a second name of what it sorts by before.
 			{overflow, "with x as (select k, g, v, k as p, g is null as n from t), y as (select k, p, g, abs(v) as a, k + 1 as b from x where n = 0) select coalesce(g, a) as c, min(k + 1), max(k), count(*) over () from y group by c having max(p) > 0 order by min(k + 1), min(b)"},
 			// A column that nothing names has too many parts to be written out.
 			{overflow, "with x as (select k, g, v, k+k+k+k+k+k+k+k as a from t), y as (select k, g, v, a+a+a+a+a+a+a+a as a from x), z as (select k, g, v, a+a+a+a+a+a+a+a as a from y), w as (select k, g, abs(v) as a, k as b from z) select coalesce(g, a) as c, max(b), min(k), max(k), count(*) over () from w group by c"},
+			{overflow, "with x as (select k, g, v, k as p, k+k+k+k+k+k+k+k as a from t), y as (select k, g, v, p, a+a+a+a+a+a+a+a as a from x), z as (select k, g, v, p, a+a+a+a+a+a+a+a as a from y), w as (select k, g, abs(v) as a, p, a as b from z) select coalesce(g, a) as c, max(p), min(k), max(k), sum(b), count(*) over () from w group by c"},
 			{"", "with x as (select distinct k, g, v, k as b from t), y as (select k, g, abs(v) as a, b from x) select coalesce(g, a) as c, max(b), min(k + 1), max(k), count(*) over () from y group by c"},
 			{"", "with x as (select k, g, abs(v) as a, k as b from t) select coalesce(g, a) as c, max(k) like min(k), max(b), count(*) over () from x group by c"},
 			{overflow, "with x as (select k, g, abs(v) as a, cast(k as int) as b, cast(k as integer) as d from t) select coalesce(g, a) as c, min(d), max(k), min(b), count(*) over () from x group by c"},
@@ -1353,12 +1359,26 @@ func TestEngine_windowCarried(t *testing.T) {
 		}
 	})
 
+	t.Run("should refuse to tell which of two calls decides on the row of a group where a value is too large to compare", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, g int, v int) strict, without rowid", "insert into t values (1, 1, 1), (2, 1, 2)")
+		const large = "with x as (select k, g, v, k+k+k+k+k+k+k+k as a from t), y as (select k, g, v, a+a+a+a+a+a+a+a as a from x), z as (select k, g, v, a+a+a+a+a+a+a+a as a from y) "
+		bothAnswer(t, d, "", large+"select coalesce(g, v) as c, max(a) from z group by c")
+		bothAnswer(t, d, "", large+"select g, max(a), min(k) from z group by g")
+		r := d.i.query(large + "select coalesce(g, v) as c, v as w, max(a), min(k) from z group by coalesce(g, v), v")
+		is.Equal(t, "", r.err)
+		r = d.i.query(large + "select coalesce(g, v) as c, max(a), min(k), count(*) over () from (select k, g, abs(v) as v, a from z) group by c")
+		is.Equal(t, "not supported", r.err)
+	})
+
 	t.Run("should count both of two names of one value that the rows are sorted by", func(t *testing.T) {
 		d := newDuo(t, 2000, "create table u (k int primary key, s text) strict, without rowid", "insert into u values (1, '"+strings.Repeat("z", 360)+"')")
 		const src = "select a || a || a || a, count(*) over () from (select s as a, s as b from u) order by a"
 		bothAnswer(t, d, "", src)
 		is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src+", b").err)
 		is.Equal(t, "not supported", d.i.query(src+", b").err)
+		const three = "select s || s || s, count(*) over () from (select s, substr(s, 1, 330) as a, substr(s, 1, 330) as b, substr(s, 1, 330) as c from u) order by a, b, c"
+		is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, three).err)
+		is.Equal(t, "not supported", d.i.query(three).err)
 	})
 
 	t.Run("should give a row whose columns fit, also of one value twice or of a long constant", func(t *testing.T) {
@@ -1367,6 +1387,8 @@ func TestEngine_windowCarried(t *testing.T) {
 			"select a, b, count(*) over () from (select s || s as a, s || s as b from u)",
 			"select k, a, b, count(*) over () from (select k, s as a, s as b from u)",
 			"select a, b, count(*) over () from (select s as a, s as b from u) group by a, b",
+			"select a, b, min(s || s), count(*) over () from (select k as a, k as b, s from u) group by a, b",
+			"select k, lower(a), count(*) over () from (select k, s || s as a from u) order by k",
 			"select k, b, count(*) over () from (select k, '" + strings.Repeat("q", 1000) + "' as b from u)",
 		} {
 			bothAnswer(t, d, "", src)

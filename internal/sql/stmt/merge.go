@@ -92,8 +92,8 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 	}
 	aggregated := s.GroupBy != nil || s.HasAggregate()
 	out.OrderBy = nil
-	// order is that ORDER BY with each term of s, also of two that sort alike.
-	var order []OrderColumn
+	// every is out with an ORDER BY of each term of s, also of two that sort alike.
+	var every Select
 	for _, c := range s.OrderBy {
 		c.Expression = m.expression(c.Expression, false)
 		if c.Group > 0 {
@@ -115,17 +115,20 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 				}
 			}
 		}
-		order = append(order, c)
+		every.OrderBy = append(every.OrderBy, c)
 		key := out.sortKey(c)
 		if !slices.ContainsFunc(out.OrderBy, func(o OrderColumn) bool {
 			// Two calls of randomblob are two values.
 			return out.sortKey(o).Equal(key) && !key.Random()
 		}) {
 			out.OrderBy = append(out.OrderBy, c)
+		} else {
+			out.OrderRepeated++
 		}
 	}
-	if s.GroupExtremum.Present() {
-		out.GroupExtremum = out.extremum(order)
+	every.Results, every.Having = out.Results, out.Having
+	if calls := every.Extrema(); s.GroupExtremum.Present() && calls != nil {
+		out.GroupExtremum = calls[LastNew(calls)]
 	}
 	out.Subqueries = m.subqueries
 	if s.HasWindow() {
@@ -508,15 +511,15 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 	return &out
 }
 
-// extremum is the [Select.GroupExtremum] of s, or none, with the terms of order as its ORDER BY: the last of its calls of
-// min and max that is new in the order in which SQLite looks at them. In a merged select, two calls of the text can be
-// one, and one that the text repeats can be two.
-func (s *Select) extremum(order []OrderColumn) Expression {
+// Extrema gives the calls of min and max of s in the order in which SQLite looks at them, each as often as it does: those
+// of the select list, of the ORDER BY, also through the number or the alias of a result column, and of the HAVING.
+// The last that is no earlier one by [Expression.Same] decides on the row that stands for a group.
+func (s *Select) Extrema() []Expression {
 	var calls []Expression
 	var walk func(Expression)
 	walk = func(e Expression) {
 		if e.Kind == ExprAggregate {
-			if (e.Aggregate == AggMin || e.Aggregate == AggMax) && !slices.ContainsFunc(calls, e.Same) {
+			if e.Aggregate == AggMin || e.Aggregate == AggMax {
 				calls = append(calls, e)
 			}
 			return
@@ -533,14 +536,21 @@ func (s *Select) extremum(order []OrderColumn) Expression {
 	for _, r := range s.Results {
 		walk(r.Value.Expression)
 	}
-	for _, c := range order {
-		walk(c.Expression)
+	for _, c := range s.OrderBy {
+		walk(s.sortKey(c))
 	}
 	for _, e := range s.Having {
 		walk(e)
 	}
-	if calls == nil {
-		return Expression{}
+	return calls
+}
+
+// LastNew gives the index of the last of the expressions that is no earlier one by [Expression.Same], or -1 for none.
+func LastNew(expressions []Expression) int {
+	for i, e := range slices.Backward(expressions) {
+		if !slices.ContainsFunc(expressions[:i], e.Same) {
+			return i
+		}
 	}
-	return calls[len(calls)-1]
+	return -1
 }

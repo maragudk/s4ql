@@ -289,6 +289,8 @@ type resultList struct {
 	windows []*window
 	// carried are the values computed before the window functions, in the order in which they are.
 	carried []carried
+	// repeated is the [stmt.Select.OrderRepeated] of the select.
+	repeated int
 }
 
 // resultAlias records the spelling and scope of an aliased result.
@@ -547,6 +549,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 		}
 	}
 	r.carry(p.Carried, t, b.agg != nil)
+	r.repeated = p.OrderRepeated
 	return r, nil
 }
 

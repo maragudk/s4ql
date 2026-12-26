@@ -1552,6 +1552,9 @@ type Select struct {
 	// Carried are the values that the select computes for every row that its window functions see, or for
 	// every group, before it computes them: see [Select.Merge], which alone gives them.
 	Carried []Carried
+	// OrderRepeated is the number of the terms of the ORDER BY that [Select.Merge] left out, since each has the value of
+	// an earlier one. SQLite's sort has them all.
+	OrderRepeated int
 	// withError is what [Select.WithError] gives.
 	withError *sqlerr.Error
 }

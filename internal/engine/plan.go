@@ -435,6 +435,8 @@ type Project struct {
 	DistinctAt int
 	// Carried are the values that a select with a window function computes for every row, as [stmt.Select] has them.
 	Carried []stmt.Carried
+	// OrderRepeated is that of the select.
+	OrderRepeated int
 }
 
 // ResultColumn of a [Project]: `*`, if Star; the column of the name Column, if Value is nil; or else
@@ -672,7 +674,7 @@ func rootOf(s *stmt.Select) Node {
 		source = &Limit{Source: source, Count: term(s.Limit), Offset: s.Limit.Span.Start}
 	}
 	if s.Results != nil {
-		return &Project{Source: source, Stars: s.Stars, Results: resultColumnsOf(s.Results), Distinct: s.Distinct, DistinctAt: s.DistinctAt, Carried: s.Carried}
+		return &Project{Source: source, Stars: s.Stars, Results: resultColumnsOf(s.Results), Distinct: s.Distinct, DistinctAt: s.DistinctAt, Carried: s.Carried, OrderRepeated: s.OrderRepeated}
 	}
 	return &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}
 }

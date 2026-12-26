@@ -299,7 +299,6 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 	}
 	used := r.usedColumns(s.table, keys)
 	length := b.windowLength(limited)
-	length.sorted = len(keys) > 0
 	in := &windowInput{source: src, counts: at.windows, width: width, sequence: width + len(r.windows), total: r.sortWidth(s.table), used: used, carried: r.carried, length: length, bugs: how.bugs}
 	if how.bugs.windowCountUnfiltered && s.join == nil && !s.streams {
 		// The planted bug counts the rows that the scan reads.
@@ -436,8 +435,6 @@ type windowLength struct {
 	// limited reports whether the statement has a LIMIT, which can drop a row that SQLite computed the
 	// select list of.
 	limited bool
-	// sorted reports whether the rows have an ORDER BY.
-	sorted bool
 }
 
 // windowGrowth bounds the bytes of a value, with every value that is computed for it, by those of the
@@ -492,15 +489,13 @@ func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64)
 	if size+l.growth.of(size)+unknown <= l.limit {
 		return nil
 	}
+	// SQLite sorts by each term of the ORDER BY, also by those that have the value of an earlier one. The values beside
+	// the row are in no record with the list.
+	repeated := int64(l.list.repeated)*longest(key) - l.held
 	var list []*s4qlpb.Value
-	var held int64
-	if !l.sorted {
-		// No sort has the list. In one, SQLite can sort by a column that has the value of an earlier term.
-		held = l.held
-	}
 	for i, it := range l.list.items {
 		if it.arithmetic != nil && !fixedLength(it.arithmetic.Expression) {
-			if unknown += l.growths[i].of(size); l.size(key, list)-held+unknown > l.limit {
+			if unknown += l.growths[i].of(size); l.size(key, list)+repeated+unknown > l.limit {
 				return l.refusal()
 			}
 			continue
@@ -518,11 +513,20 @@ func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64)
 		default:
 			// The error comes with the row.
 		}
-		if l.size(key, list)-held+unknown > l.limit {
+		if l.size(key, list)+repeated+unknown > l.limit {
 			return l.refusal()
 		}
 	}
 	return nil
+}
+
+// longest gives the length of a record of the longest of the values alone.
+func longest(values []*s4qlpb.Value) int64 {
+	var n int64
+	for _, v := range values {
+		n = max(n, sorterLength([]*s4qlpb.Value{v}, nil, nil, false, 0))
+	}
+	return n
 }
 
 func (l *windowLength) size(key, columns []*s4qlpb.Value) int64 {
@@ -986,19 +990,16 @@ func (b build) countGroups(src source, limited bool) source {
 	return w
 }
 
-// repeated bounds the bytes of the columns of a body that the select names beside those of a group that has only plain
-// columns as its terms: each is a constant or one of these columns again.
-func (w *windowGroups) repeated(row []*s4qlpb.Value) int64 {
+// repeated bounds the bytes of the columns of a body that the select names beside those of a group whose terms
+// are plain columns: each is a constant or one of these columns again.
+func (w *windowGroups) repeated(terms []*s4qlpb.Value) int64 {
 	var constants []*s4qlpb.Value
-	var longest, columns int64
-	for _, v := range row {
-		longest = max(longest, sorterLength([]*s4qlpb.Value{v}, nil, nil, false, 0))
-	}
+	var columns int64
 	for _, c := range w.list.carried {
 		if c.constant != nil {
 			constants = append(constants, c.constant.value)
 		} else {
-			columns += longest
+			columns += longest(terms)
 		}
 	}
 	return sorterLength(constants, nil, nil, false, 0) + columns
@@ -1025,7 +1026,7 @@ func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 			// Every row is grouped by now.
 			w.length.beside = numbers + in.longest
 		} else if w.list.carried != nil {
-			w.length.beside = numbers + w.repeated(columns)
+			w.length.beside = numbers + w.repeated(row[len(w.list.aggTerms):])
 		}
 		keys, unknown := w.sortKeys(row)
 		if err := w.length.results(keys, columns, row, unknown); err != nil {

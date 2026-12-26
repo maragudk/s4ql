@@ -444,11 +444,14 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 			return nil, err
 		}
 		if l.in != nil && !l.compound() && l.query.Select.GroupExtremum.Present() {
-			if s, small := l.written(nil); small {
-				calls := aggregateCalls(l.expanded(l.bugs.nameBugs))
-				if i := slices.IndexFunc(calls, func(e stmt.Expression) bool { return e.Span == s.GroupExtremum.Span }); i >= 0 {
-					l.stands = calls[i]
-				}
+			calls := l.expanded(l.bugs.nameBugs).Extrema()
+			written, small := l.writtenCalls(calls)
+			switch last := stmt.LastNew(calls); {
+			case small && calls != nil:
+				l.stands = calls[stmt.LastNew(written)]
+			case last > 0 && l.query.Select.HasWindow():
+				// The row decides which values of the body the window function computes.
+				return nil, &stmt.NotSupportedError{What: "min or max of a value with more than 1,000 parts beside another and a window function; leave out one", Offset: calls[last].Span.Start}
 			}
 		}
 	}
@@ -581,9 +584,17 @@ func (l *level) extremum(a *Aggregate) int {
 	if l == nil || !l.stands.Present() || l.bugs.carriedGroupWritten {
 		return a.Extremum
 	}
-	return slices.IndexFunc(a.Aggregates, func(t AggregateTerm) bool {
-		return t.Aggregate == l.stands.Aggregate && t.Argument.Equal(l.stands.Operands[0])
-	}) + 1
+	stands := l.stands
+	for _, e := range aggregateCalls(l.query.Select) {
+		if e.Span == stands.Span {
+			// The names of its operand are those of the text, as in a.
+			stands = e
+		}
+	}
+	if i := aggregateTermIndex(a.Aggregates, aggregateTermOf(stands)); i >= 0 {
+		return i + 1
+	}
+	return a.Extremum
 }
 
 // stream the rows of the segment l, which reads those of the segments in it as they come.
@@ -669,8 +680,7 @@ func (l *level) randomTwice() error {
 	if l.query.Body == nil || l.compound() || len(random(l.query.Select)) < 2 || l.bugs.bodyRandomTwice {
 		return nil
 	}
-	s, small := l.written(nil)
-	calls := random(s)
+	calls, small := l.writtenCalls(random(l.expanded(l.bugs.nameBugs)))
 	for i, e := range calls {
 		if slices.ContainsFunc(calls[:i], func(c stmt.Expression) bool {
 			// The planted bug forgets which of the two the body gives.
@@ -707,24 +717,30 @@ func aggregateCalls(s *stmt.Select) []stmt.Expression {
 	return calls
 }
 
-// written is the select of the level with the values of its body in place of their names, and so on inward, as
-// SQLite writes it, without its conditions, and whether each of its values has at most 1,000 parts, without which it is
-// not written further. Only the result columns that need takes have their values, or all for nil.
-func (l *level) written(need func(at int) bool) (*stmt.Select, bool) {
-	s := l.expanded(l.bugs.nameBugs)
-	s.Where, s.Joins = nil, slices.Clone(s.Joins)
-	for i := range s.Joins {
-		s.Joins[i].On = nil
+// writtenCalls gives the calls of the level with the values of its body in place of their names, and whether each of the
+// values has at most 1,000 parts, as [level.written] does.
+func (l *level) writtenCalls(calls []stmt.Expression) ([]stmt.Expression, bool) {
+	var results []stmt.ResultColumn
+	for _, e := range calls {
+		results = append(results, stmt.ResultColumn{Value: stmt.Term{Expression: e}})
 	}
+	s, small := l.written(results)
+	written := slices.Clone(calls)
+	for i := range written {
+		written[i] = s.Results[i].Value.Expression
+	}
+	return written, small
+}
+
+// written is a select of the results alone, which are those of the level, with the values of its body in place of their
+// names, and so on inward, as SQLite writes them. It reports whether each value has at most 1,000 parts, without which
+// it is not written further.
+func (l *level) written(results []stmt.ResultColumn) (*stmt.Select, bool) {
+	expanded := l.expanded(l.bugs.nameBugs)
+	s := &stmt.Select{Table: expanded.Table, Alias: expanded.Alias, Body: expanded.Body, Results: results, Subqueries: expanded.Subqueries}
 	if l.in == nil || l.compound() || !flattened(l.in[0].query.Select) {
 		return s, true
 	}
-	for i := range s.Results {
-		if need != nil && !need(i) {
-			s.Results[i] = stmt.ResultColumn{Value: stmt.Term{Value: stmt.Null{}}}
-		}
-	}
-	names := l.columnNames()
 	named := map[string]bool{}
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {
@@ -735,26 +751,24 @@ func (l *level) written(need func(at int) bool) (*stmt.Select, bool) {
 			walk(o)
 		}
 	}
-	for _, r := range s.Results {
+	for _, r := range results {
 		named[fold(r.Column.Value)] = true
 		walk(r.Value.Expression)
 	}
-	for _, c := range s.OrderBy {
-		named[fold(c.Name.Value)] = true
-		walk(c.Expression)
+	names := l.columnNames()
+	list := l.in[0].expanded(l.bugs.nameBugs).Results
+	for i, r := range list {
+		switch v := r.Value; {
+		case !named[fold(names[i])]:
+			list[i] = stmt.ResultColumn{Value: stmt.Term{Value: stmt.Null{}}}
+		case r.Column == (stmt.Name{}) && v.Constant().Present():
+			// A body that is not merged can have a constant.
+			list[i].Value.Expression = v.Constant()
+		}
 	}
-	for _, e := range slices.Concat(s.GroupBy, s.Having) {
-		walk(e)
-	}
-	body, small := l.in[0].written(func(at int) bool { return named[fold(names[at])] })
+	body, small := l.in[0].written(list)
 	if !small {
 		return s, false
-	}
-	for i := range body.Results {
-		// A body that is not merged can have a constant.
-		if v := &body.Results[i].Value; v.Constant().Present() && body.Results[i].Column == (stmt.Name{}) {
-			v.Expression = v.Constant()
-		}
 	}
 	s, _ = s.Merge(body, names)
 	return s, !slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return expressionSize(r.Value.Expression) > 1000 })
