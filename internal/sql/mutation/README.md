@@ -229,7 +229,7 @@ The workflow [`.github/workflows/mutation.yml`](../../../.github/workflows/mutat
 | `run` | | A regular expression, as `-run` takes it, such as `^internal/engine/several\.go` for a file. |
 | `sample` | 300 | A number of mutants, or a fraction, as `-sample` takes it. 1 runs them all. |
 | `seed` | 1 | The seed of the sample. |
-| `skip` | `bugs\.` | A regular expression, as `-skip` takes it. The default leaves out the code of the planted bugs, which only tests run. |
+| `skip` | `bugs\.` | A regular expression, as `-skip` takes it. The default leaves out the mutants whose own code names a field of the planted bugs, most of which only tests run. Some code of the planted bugs does not name one, and stays in. |
 | `listed` | false | Run the listed equivalent mutants too, as `-listed` does. |
 | `shards` | 20 | A ceiling for the number of shards, not the number itself, which follows from the number of mutants: see the job `plan` below. |
 | `budget` | 2h | The time after which a shard stops, as for `-budget`. |

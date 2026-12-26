@@ -8,7 +8,7 @@ name: Mutation
 # worked through one, or a later run whose whole round left no work, which records itself as the
 # artifact mutation-round. Its inputs can narrow it to a package or a file, or widen it to everything.
 #
-# The job plan selects the mutants, measures the tests of the code as it is once for every shard, from
+# The job plan selects the mutants, measures the tests of the code as it is once for all the shards, from
 # which come the order of the stages and the time limits of the mutants, and estimates the cost. With
 # plan=true that is all. Each shard then runs its share, which the runner deals out by the mutants'
 # keys, so that every shard agrees on it without talking to the others. A shard that has not ended after
@@ -39,7 +39,7 @@ on:
         description: "The seed of the draw of the sample."
         default: "1"
       skip:
-        description: "A regular expression: the mutants whose key matches it are left out. The default leaves out the planted bugs, which run in tests only. Empty leaves out none."
+        description: "A regular expression: the mutants whose key matches it are left out. The default leaves out those that name a field of the planted bugs, most of which run in tests only. Empty leaves out none."
         default: 'bugs\.'
       listed:
         description: "Run the mutants in the list of equivalent mutants too, which survive every stage, to find entries that no longer hold."
@@ -231,7 +231,6 @@ jobs:
             ${{ runner.temp }}/mutation/fingerprint
             ${{ runner.temp }}/mutation/results.jsonl
             ${{ runner.temp }}/mutation/report.txt
-            ${{ runner.temp }}/mutation/timing
             ${{ runner.temp }}/mutation/log
           if-no-files-found: warn
           retention-days: 30
@@ -324,7 +323,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/round"
           echo "$SHA" >"$RUNNER_TEMP/round/round"
 
-      # A round of the default selection on main that left no work is complete: the commit of this
+      # A round of everything that changed, on main, that left no work is complete: the commit of this
       # run is then the last recorded round, which the job plan of the next round finds.
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.report.outputs.complete == 'true' && github.ref == 'refs/heads/main' }}

@@ -167,16 +167,21 @@ func TestParsePkgs(t *testing.T) {
 
 func TestValidateFlags(t *testing.T) {
 	t.Run("should accept valid boundary values", func(t *testing.T) {
-		is.NotError(t, validateFlags(1, 0.1, 0, 0, time.Minute, time.Minute))
-		is.NotError(t, validateFlags(4, 20, time.Minute, 4<<30, time.Minute, time.Minute))
+		is.NotError(t, validateFlags(1, 0.1, 0, 0, time.Minute, time.Minute, 0))
+		is.NotError(t, validateFlags(4, 20, time.Minute, 4<<30, time.Minute, time.Minute, 0))
 	})
 
 	t.Run("should reject invalid baseline and mutant limits", func(t *testing.T) {
 		for _, d := range []time.Duration{0, -time.Second} {
-			is.True(t, validateFlags(1, 20, 0, 0, d, time.Minute) != nil)
-			is.True(t, validateFlags(1, 20, 0, 0, time.Minute, d) != nil)
+			is.True(t, validateFlags(1, 20, 0, 0, d, time.Minute, 0) != nil)
+			is.True(t, validateFlags(1, 20, 0, 0, time.Minute, d, 0) != nil)
 		}
-		is.True(t, validateFlags(1, 20, time.Minute, 0, time.Minute, time.Second) != nil)
+		is.True(t, validateFlags(1, 20, time.Minute, 0, time.Minute, time.Second, 0) != nil)
+	})
+
+	t.Run("should refuse a negative budget, which would be none", func(t *testing.T) {
+		is.NotError(t, validateFlags(1, 20, 0, 0, time.Minute, time.Minute, time.Hour))
+		is.True(t, validateFlags(1, 20, 0, 0, time.Minute, time.Minute, -time.Second) != nil)
 	})
 
 	tests := []struct {
@@ -197,7 +202,7 @@ func TestValidateFlags(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run("should refuse "+test.name, func(t *testing.T) {
-			err := validateFlags(test.jobs, test.factor, test.minTime, test.memory, time.Minute, time.Minute)
+			err := validateFlags(test.jobs, test.factor, test.minTime, test.memory, time.Minute, time.Minute, 0)
 			is.True(t, err != nil, "expected error for "+test.name)
 		})
 	}

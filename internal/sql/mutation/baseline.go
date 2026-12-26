@@ -24,15 +24,9 @@ const plantedTest = "TestSimulation_plantedBugs"
 // The tests of a layer run in stages by their time on the code as it is, the short ones first, so
 // that most mutants cost no more than the short ones, and so that a mutant that hangs in a short test
 // is stopped soon.
-const (
-	// quickTest is the most that a test takes that runs with the other quick ones of its layer.
-	quickTest = time.Second
-	// longTest is the most that a test takes that shares a stage. One that takes longer has its own.
-	longTest = 10 * time.Second
-	// ownTest is the most that a test of the mutated package takes that runs before the longer tests of
-	// the other packages, since it is the more likely to fail.
-	ownTest = 2 * time.Minute
-)
+//
+// quickTest is the most that a test takes that runs with the other quick ones of its layer.
+const quickTest = time.Second
 
 // baselines are the times of the tests on the code as it is, by the directory of their package.
 type baselines struct {
@@ -172,17 +166,18 @@ func (r *runner) measure(tps []string, jobs int) (*baselines, error) {
 				took := time.Since(began).Seconds()
 				mu.Lock()
 				fmt.Fprintf(os.Stderr, "measured %v tests of %v, first %v, in %.1fs\n", len(u.tests), u.pkg, u.tests[0], took)
+				tests, bugs := times.times()
 				for _, t := range u.tests {
-					s, ok := times.tests[t]
+					s, ok := tests[t]
 					if !ok {
-						// Its line is not its own, such as after output without a newline. The time of the
-						// process is a bound.
+						// Its line is not its own, such as after output without a newline.
 						s = took
 					}
-					b.Packages[u.pkg].Tests[t] = s
+					// The time of the process is a bound: parallel subtests that share it sum to more.
+					b.Packages[u.pkg].Tests[t] = min(s, took)
 				}
 				if u.pkg == enginePkg {
-					maps.Copy(b.Packages[u.pkg].Bugs, times.bugs)
+					maps.Copy(b.Packages[u.pkg].Bugs, bugs)
 				}
 				mu.Unlock()
 			}
@@ -200,11 +195,12 @@ func (r *runner) measure(tps []string, jobs int) (*baselines, error) {
 	return b, nil
 }
 
-// timesWriter reads the time of each test, and of each planted bug, from the output of a test binary
-// that runs with -test.v.
+// timesWriter reads the time of each test and subtest from the output of a test binary that runs with
+// -test.v.
 type timesWriter struct {
-	line        []byte
-	tests, bugs map[string]float64
+	line []byte
+	// seconds of each test and subtest, by its full name.
+	seconds map[string]float64
 }
 
 var timeLine = regexp.MustCompile(`--- (?:PASS|SKIP): (\S+) \(([0-9.]+)s\)$`)
@@ -218,32 +214,54 @@ func (w *timesWriter) Write(p []byte) (int, error) {
 			break
 		}
 		if m := timeLine.FindSubmatch(w.line); m != nil {
-			w.add(string(m[1]), string(m[2]))
+			if s, err := strconv.ParseFloat(string(m[2]), 64); err == nil {
+				if w.seconds == nil {
+					w.seconds = map[string]float64{}
+				}
+				w.seconds[string(m[1])] = s
+			}
 		}
 		w.line = w.line[:0]
 	}
 	return len(p), nil
 }
 
-// add the time of the test name, if it is not a subtest, or of a planted bug.
-func (w *timesWriter) add(name, seconds string) {
-	s, err := strconv.ParseFloat(seconds, 64)
-	if err != nil {
-		return
+// times of the tests, and of the planted bugs by their names. Go leaves the time of parallel subtests
+// out of that of their parent, so a test takes at least the sum of the times of its subtests.
+func (w *timesWriter) times() (tests, bugs map[string]float64) {
+	names := map[int][]string{}
+	deepest := 0
+	for name := range w.seconds {
+		depth := strings.Count(name, "/")
+		names[depth] = append(names[depth], name)
+		deepest = max(deepest, depth)
 	}
-	test, sub, isSub := strings.Cut(name, "/")
-	switch {
-	case !isSub:
-		if w.tests == nil {
-			w.tests = map[string]float64{}
+	subtests := map[string]float64{}
+	for depth := deepest; depth > 0; depth-- {
+		for _, name := range names[depth] {
+			// A name can hold a slash of its own, so the parent is the longest prefix that is a test.
+			parent := name
+			for ok := false; !ok; _, ok = w.seconds[parent] {
+				i := strings.LastIndexByte(parent, '/')
+				if i < 0 {
+					break
+				}
+				parent = parent[:i]
+			}
+			subtests[parent] += max(w.seconds[name], subtests[name])
 		}
-		w.tests[test] = s
-	case test == plantedTest && !strings.Contains(sub, "/"):
-		if w.bugs == nil {
-			w.bugs = map[string]float64{}
-		}
-		w.bugs[sub] = s
 	}
+	tests, bugs = map[string]float64{}, map[string]float64{}
+	for name := range w.seconds {
+		s := max(w.seconds[name], subtests[name])
+		test, sub, isSub := strings.Cut(name, "/")
+		if !isSub {
+			tests[test] = s
+		} else if test == plantedTest && !strings.Contains(sub, "/") {
+			bugs[sub] = s
+		}
+	}
+	return tests, bugs
 }
 
 // layerOf the test t of the package tp against a mutant of the package pkg.
@@ -282,10 +300,12 @@ const (
 	// rankDeclared is of the planted bugs that the mutated declaration names.
 	rankDeclared
 	rankQuick
-	// The tests of the mutated package up to [longTest], and up to [ownTest].
+	// rankOwnSlow is of the other tests of the mutated package that share a stage, and rankOwnLong of
+	// its tests that take up to two minutes, each in a stage of its own. They come before the tests of
+	// the other packages, since they are the more likely to fail.
 	rankOwnSlow
 	rankOwnLong
-	// The other tests up to [longTest], and longer.
+	// rankSlow is of the remaining tests that share a stage, and rankLong of each that does not.
 	rankSlow
 	rankLong
 	// rankPlanted is of every planted bug. When a seed finds a bug, its test runs the seed again without
@@ -297,6 +317,8 @@ const (
 // stagesOf the tests of the packages tps for a mutant of pkg, in the order in which they run, by the
 // times of the tests in r.baselines.
 func (r *runner) stagesOf(pkg string, tps []string) ([]stage, error) {
+	// A test that takes longer than shared has a stage of its own.
+	const shared = 10 * time.Second
 	groups := map[string]*stage{}
 	var stages []*stage
 	for _, tp := range tps {
@@ -319,11 +341,11 @@ func (r *runner) stagesOf(pkg string, tps []string) ([]stage, error) {
 				s.rank = rankOwn
 			case d <= r.quick:
 				s.rank = rankQuick
-			case d <= longTest && tp == pkg:
+			case d <= shared && tp == pkg:
 				s.rank = rankOwnSlow
-			case d <= ownTest && tp == pkg:
+			case d <= 2*time.Minute && tp == pkg:
 				s.rank = rankOwnLong
-			case d <= longTest:
+			case d <= shared:
 				s.rank = rankSlow
 			}
 			key := fmt.Sprint(s.rank, " ", s.layer, " ", tp)
@@ -405,7 +427,7 @@ func (r *runner) declared(s stage, m mutant, src []byte) (stage, bool, error) {
 	return s, len(bugs) > 0, err
 }
 
-// headroom is how many times its baseline a stage may take at the least. The builds and tests of the
+// headroom is how many times its baseline a stage may take at the least, unless -factor asks for less. The builds and tests of the
 // other mutants share the machine, and a stage that only they slow down past its limit would count as
 // a kill that no test made.
 const headroom = 3

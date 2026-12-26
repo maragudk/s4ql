@@ -217,8 +217,8 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 // writePlan estimates two scenarios by the times of the tests on the code as it is, which were measured
-// once for every shard. The first assumes that only listed equivalents reach every stage.
-func (r *runner) writePlan(w io.Writer, ms []mutant, eq map[string]string, jobs, shards int) {
+// once for all the shards. The first assumes that only listed equivalents reach every stage.
+func (r *runner) writePlan(w io.Writer, ms []mutant, eq map[string]string, jobs, shards int, seed uint64) {
 	_, _ = fmt.Fprintf(w, "%v mutants (shards=%v, workers per shard=%v)\n", len(ms), shards, jobs)
 	count := map[string]int{}
 	for _, m := range ms {
@@ -241,7 +241,7 @@ func (r *runner) writePlan(w io.Writer, ms []mutant, eq map[string]string, jobs,
 		var minutes float64
 		for i := range min(shards, len(ms)) {
 			workers := make([]time.Duration, min(jobs, len(ms)))
-			for _, m := range shardOf(ms, eq, i+1, shards, 1) {
+			for _, m := range shardOf(ms, eq, i+1, shards, seed) {
 				d := times[m.Pkg]
 				if _, listed := eq[m.Key]; !full && !listed {
 					d = r.stages[m.Pkg][0].baseline

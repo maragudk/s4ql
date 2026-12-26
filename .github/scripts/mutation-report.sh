@@ -76,7 +76,7 @@ seconds() {
 	fi
 
 	# The cost of the round: the runner-minutes of the jobs plan and shard, which this job does not
-	# count itself, and how much of the shards' time went to their setup and their planning.
+	# count itself, and how much of the shards' time went to their setup.
 	jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[] | select(.status == "completed" and .started_at != null and .completed_at != null) | [.name, .started_at, .completed_at, ([.steps[]? | select(.name == "Run the mutants of the shard") | .started_at][0] // "-")] | @tsv') || jobs=
 	total=0
 	setup=0
@@ -106,7 +106,7 @@ EOF
 	if [ "$total" -gt 0 ]; then
 		echo "The jobs plan and shard used $(awk -v t="$total" 'BEGIN {printf "%.0f", t / 60}') runner-minutes, $(awk -v m="$ran" -v t="$total" 'BEGIN {printf "%.2f", m / (t / 60)}') mutants with a result a runner-minute, and found ${unexplained:-no count of} unexplained survivors."
 		if [ "$n" -gt 0 ]; then
-			echo "The job plan took $(awk -v s="$planned" 'BEGIN {printf "%.1f", s / 60}') of them, once for every shard, and each of the ${n} shards spent on average $(awk -v s="$setup" -v n="$n" 'BEGIN {printf "%.1f", s / n / 60}') minutes on its checkout and Go before its run."
+			echo "The job plan took $(awk -v s="$planned" 'BEGIN {printf "%.1f", s / 60}') of them, once for all the shards, and each of the ${n} shards spent on average $(awk -v s="$setup" -v n="$n" 'BEGIN {printf "%.1f", s / n / 60}') minutes on its checkout and Go before its run."
 		fi
 	else
 		echo "The runner-minutes of the run could not be read from GitHub's API."
@@ -118,7 +118,7 @@ EOF
 	if [ "$default" = true ] && [ "$work" = false ]; then
 		echo "The round counts from ${BASE} and left no work, so on \`main\` it records itself: the next round counts from ${SHA}."
 	elif [ "$default" = true ]; then
-		echo "The round counts from ${BASE}, the last recorded round, and until a new one is recorded, every round reports again what it lists here, with what changed since. Work through it: kill each unexplained survivor with a test, remove the code that nothing needs, or list it in \`internal/sql/mutation/equivalent.txt\` with its reason, and remove the stale entries, as the runner's README says. Then write ${SHA} into \`internal/sql/mutation/round.txt\` in the same pull request, and close the issue of the round."
+		echo "The round counts from ${BASE}, the last recorded round, and until a new one is recorded, every such round reports again what it lists here, with what changed since. Work through it: kill each unexplained survivor with a test, remove the code that nothing needs, or list it in \`internal/sql/mutation/equivalent.txt\` with its reason, and remove the stale entries, as the runner's README says. Then write ${SHA} into \`internal/sql/mutation/round.txt\` in the same pull request, and close the issue of the round."
 	else
 		echo "This run ran a selection of its own or a sample, or left mutants out, so it does not complete a round: the last recorded round stays as it is."
 	fi

@@ -4907,8 +4907,11 @@ func (s *turnSemaphore) Acquire(ctx context.Context) error {
 		}
 		(*f)()
 	}
-	defer s.free.Add(-1)
-	return s.Semaphore.Acquire(ctx)
+	err := s.Semaphore.Acquire(ctx)
+	if err == nil {
+		s.free.Add(-1)
+	}
+	return err
 }
 
 func (s *turnSemaphore) Release(ctx context.Context) {

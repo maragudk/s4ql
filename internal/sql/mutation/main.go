@@ -67,7 +67,7 @@ func start() error {
 	baselinesPath := flag.String("baselines", "", "file of the times of the tests on the code as it is: -plan writes it, and a run reads it instead of measuring")
 	budget := flag.Duration("budget", 0, "stop after this time and report what has a result, or 0 to run every mutant")
 	planShards := flag.Int("plan-shards", 1, "number of shards to estimate with -plan")
-	baselineTime := flag.Duration("baseline-time", 30*time.Minute, "time limit of each baseline stage")
+	baselineTime := flag.Duration("baseline-time", 30*time.Minute, "time limit of each test process that measures the code as it is")
 	maxTime := flag.Duration("max-time", 2*time.Hour, "largest time limit of a mutant stage")
 	reportOnly := flag.Bool("report", false, "write the report of the results in -out and exit")
 	factor := flag.Float64("factor", 20, "time limit of each stage, as a multiple of its time on the code as it is")
@@ -87,7 +87,7 @@ func start() error {
 	flag.Parse()
 	began := time.Now()
 
-	if err := validateFlags(*jobs, *factor, *minTime, *memory, *baselineTime, *maxTime); err != nil {
+	if err := validateFlags(*jobs, *factor, *minTime, *memory, *baselineTime, *maxTime, *budget); err != nil {
 		return err
 	}
 	if *planOnly && (*list || *reportOnly || *merge != "") {
@@ -184,7 +184,7 @@ func start() error {
 				return err
 			}
 		}
-		r.writePlan(os.Stdout, mutants, eq, *jobs, *planShards)
+		r.writePlan(os.Stdout, mutants, eq, *jobs, *planShards, *seed)
 		return nil
 	}
 	if *out == "" {
@@ -285,15 +285,11 @@ func start() error {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "ran %v mutants in %v\n", n, time.Since(began).Round(time.Second))
-	timing := fmt.Sprintf("plan=%.0f\nrun=%.0f\nworkers=%v\n", planned.Seconds(), (time.Since(began) - planned).Seconds(), *jobs)
-	if err := os.WriteFile(filepath.Join(*out, "timing"), []byte(timing), 0o644); err != nil {
-		return err
-	}
 	return writeReportFile()
 }
 
 // validateFlags for numeric bounds before running.
-func validateFlags(jobs int, factor float64, minTime time.Duration, memory int64, baselineTime, maxTime time.Duration) error {
+func validateFlags(jobs int, factor float64, minTime time.Duration, memory int64, baselineTime, maxTime, budget time.Duration) error {
 	if jobs < 1 {
 		return fmt.Errorf("-j must be at least 1, got %v", jobs)
 	}
@@ -308,6 +304,9 @@ func validateFlags(jobs int, factor float64, minTime time.Duration, memory int64
 	}
 	if maxTime <= 0 || maxTime < minTime {
 		return fmt.Errorf("-max-time must be positive and at least -min-time, got %v", maxTime)
+	}
+	if budget < 0 {
+		return fmt.Errorf("-budget must be non-negative, got %v", budget)
 	}
 	if memory < 0 {
 		return fmt.Errorf("-memory must be non-negative, got %v", memory)

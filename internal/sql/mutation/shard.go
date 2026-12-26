@@ -39,8 +39,7 @@ func parseShard(s string) (i, n int, err error) {
 // within one, of the mutants of every file, and so of every package, and of the listed ones of every
 // file. That balances the shards by expected cost without measuring it: a mutant of the engine costs
 // many times one of the statement pass, and a listed equivalent mutant survives, so it runs every
-// stage of its package. A shard measures the time of each stage on its own machine, and machines
-// differ, so a split by measured times would not be the same in every shard.
+// stage of its package.
 //
 // The shard's mutants come in the order of [drawOf] by seed, so that those that a shard with a budget
 // has run when it stops are spread over its whole share, and not only of its first files.

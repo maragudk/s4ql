@@ -11,7 +11,7 @@ import (
 
 func TestTimesWriter(t *testing.T) {
 	out := "=== RUN   TestA\n" +
-		"    --- PASS: TestA/should_be_a_subtest (3.00s)\n" +
+		"    --- PASS: TestA/should_be_a_subtest (1.00s)\n" +
 		"--- PASS: TestA (1.25s)\n" +
 		"output without a newline--- PASS: TestB (0.50s)\n" +
 		"--- SKIP: TestC (0.00s)\n" +
@@ -30,14 +30,31 @@ func TestTimesWriter(t *testing.T) {
 				is.NotError(t, err)
 				rest = rest[n:]
 			}
-			is.Equal(t, 5, len(w.tests))
-			is.Equal(t, 1.25, w.tests["TestA"])
-			is.Equal(t, 0.5, w.tests["TestB"])
-			is.Equal(t, 0.02, w.tests["FuzzD"])
-			is.Equal(t, 7.0, w.tests[plantedTest])
-			is.Equal(t, 1, len(w.bugs))
-			is.Equal(t, 2.0, w.bugs["keepValue"])
+			tests, bugs := w.times()
+			is.Equal(t, 5, len(tests))
+			is.Equal(t, 1.25, tests["TestA"])
+			is.Equal(t, 0.5, tests["TestB"])
+			is.Equal(t, 0.02, tests["FuzzD"])
+			is.Equal(t, 7.0, tests[plantedTest])
+			is.Equal(t, 1, len(bugs))
+			is.Equal(t, 2.0, bugs["keepValue"])
 		}
+	})
+
+	t.Run("should give a test with parallel subtests, which Go leaves out of its time, at least the sum of theirs", func(t *testing.T) {
+		var w timesWriter
+		_, err := w.Write([]byte("--- PASS: TestParallel (0.00s)\n" +
+			"    --- PASS: TestParallel/a (2.00s)\n" +
+			"    --- PASS: TestParallel/group (0.50s)\n" +
+			"        --- PASS: TestParallel/group/b (3.00s)\n" +
+			"        --- PASS: TestParallel/group/c (4.00s)\n" +
+			"--- PASS: TestSerial (5.00s)\n" +
+			"    --- PASS: TestSerial/a (4.99s)\n"))
+		is.NotError(t, err)
+		tests, _ := w.times()
+		is.Equal(t, 2, len(tests))
+		is.Equal(t, 9.0, tests["TestParallel"])
+		is.Equal(t, 5.0, tests["TestSerial"])
 	})
 }
 

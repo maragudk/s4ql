@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,6 +91,17 @@ func TestMergeShards(t *testing.T) {
 		is.NotError(t, err)
 		is.Equal(t, 1, len(results))
 		is.Equal(t, statusKilled, results["a"].Status)
+	})
+
+	t.Run("should take shards whose budget ended before any mutant had a result, all of which are then without one", func(t *testing.T) {
+		shards, out := t.TempDir(), t.TempDir()
+		is.NotError(t, os.WriteFile(filepath.Join(out, "fingerprint"), []byte("fp\n"), 0o644))
+		writeShard(t, filepath.Join(shards, "shard-1"), "fp")
+		is.NotError(t, os.WriteFile(filepath.Join(shards, "shard-1", "report.txt"), nil, 0o644))
+		is.NotError(t, mergeShards(out, filepath.Join(shards, "*"), ms))
+		results, err := readResults(filepath.Join(out, "results.jsonl"))
+		is.NotError(t, err)
+		is.Equal(t, 0, len(results))
 	})
 
 	t.Run("should refuse an output that holds results already, which the merge would replace", func(t *testing.T) {
@@ -221,11 +233,24 @@ func TestWriteSummary(t *testing.T) {
 		is.Equal(t, 120.0, c.seconds)
 	})
 
+	t.Run("should estimate nothing from a sample with mutants without a result, which survive more often than the others", func(t *testing.T) {
+		for _, some := range [][]mutant{ms, ms[2:]} {
+			var b bytes.Buffer
+			c := writeSummary(&b, some, all, results, eq, selection{sample: 0.2, seed: 3, of: 30})
+			is.Equal(t, 1, c.pending)
+			got := b.String()
+			is.True(t, strings.Contains(got, "no estimate for the whole selection"), got)
+			is.True(t, !strings.Contains(got, "extrapolate"), got)
+			is.True(t, !strings.Contains(got, "confidence"), got)
+		}
+	})
+
 	t.Run("should extrapolate a sample, and say what it cannot claim", func(t *testing.T) {
+		ms := slices.DeleteFunc(slices.Clone(ms), func(m mutant) bool { _, ok := results[m.Key]; return !ok })
 		var b bytes.Buffer
 		writeSummary(&b, ms, all, results, eq, selection{sample: 0.2, seed: 3, of: 30})
 		got := b.String()
-		is.True(t, strings.Contains(got, "drew 6 of the 30 mutants of the selection, by the sample 0.2 and the seed 3"), got)
+		is.True(t, strings.Contains(got, "drew 5 of the 30 mutants of the selection, by the sample 0.2 and the seed 3"), got)
 		is.True(t, strings.Contains(got, "Its 1 unexplained survivors among 5 mutants with a result extrapolate to about 6 in the whole selection"), got)
 		is.True(t, strings.Contains(got, "cannot say which mutants outside it survive"), got)
 

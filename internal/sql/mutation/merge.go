@@ -45,6 +45,8 @@ func mergeShards(out, pattern string, mutants []mutant) error {
 	}
 	merged := map[string]result{}
 	from := map[string]string{}
+	// ended is whether a shard came to its end, where it writes its report, and did not fail.
+	ended := false
 	for _, d := range dirs {
 		shardFP, err := os.ReadFile(filepath.Join(d, "fingerprint"))
 		// A shard that failed before it started can upload just its log.
@@ -58,6 +60,9 @@ func mergeShards(out, pattern string, mutants []mutant) error {
 		}
 		if !bytes.Equal(bytes.TrimSpace(shardFP), bytes.TrimSpace(fp)) {
 			return fmt.Errorf("the shard in %v ran on other code or another SQLite or Go", d)
+		}
+		if _, err := os.Stat(filepath.Join(d, "report.txt")); err == nil {
+			ended = true
 		}
 		results, err := readShardResults(filepath.Join(d, "results.jsonl"))
 		if err != nil {
@@ -74,7 +79,7 @@ func mergeShards(out, pattern string, mutants []mutant) error {
 			merged[k] = res
 		}
 	}
-	if len(mutants) > 0 && len(merged) == 0 {
+	if len(mutants) > 0 && len(merged) == 0 && !ended {
 		return fmt.Errorf("mutation round failed: no shard produced a result for the %v selected mutants", len(mutants))
 	}
 	var b bytes.Buffer
@@ -206,7 +211,9 @@ func writeSummary(w io.Writer, mutants []mutant, all map[string]bool, results ma
 
 	if sel.sample != 1 {
 		p("\n### The sample\n\nThe run drew %v of the %v mutants of the selection, by the sample %v and the seed %v. ", len(mutants), sel.of, sel.sample, sel.seed)
-		if run := len(mutants) - c.pending; run > 0 {
+		if run := len(mutants) - c.pending; c.pending > 0 {
+			p("Mutants without a result survive more often than the others, so the ones with a result give no estimate for the whole selection. ")
+		} else if run > 0 {
 			if c.unexplained > 0 {
 				p("Its %v unexplained survivors among %v mutants with a result extrapolate to about %.0f in the whole selection. ", c.unexplained, run, float64(c.unexplained)*float64(sel.of)/float64(run))
 			} else {

@@ -250,13 +250,13 @@ func TestWritePlan(t *testing.T) {
 		},
 	}}
 	ms := []mutant{{Pkg: exprPkg, Key: "1"}, {Pkg: exprPkg, Key: "2"}, {Pkg: exprPkg, Key: "3"}, {Pkg: exprPkg, Key: "4"}}
-	r.writePlan(&b, ms, nil, 2, 2)
+	r.writePlan(&b, ms, nil, 2, 2, 1)
 	for _, want := range []string{"4 mutants", "hand-written in internal/expr", "other packages in internal/engine", "2m0s", "Measuring took 4m0s", "equivalents: 2.0 runner-minutes", "every mutant: 6.0 runner-minutes"} {
 		is.True(t, strings.Contains(b.String(), want), b.String())
 	}
 
 	b.Reset()
-	r.writePlan(&b, ms, map[string]string{"4": "listed"}, 2, 1)
+	r.writePlan(&b, ms, map[string]string{"4": "listed"}, 2, 1, 1)
 	is.True(t, strings.Contains(b.String(), "equivalents: 3.0 runner-minutes"), b.String())
 	is.True(t, strings.Contains(b.String(), "every mutant: 6.0 runner-minutes"), b.String())
 }
