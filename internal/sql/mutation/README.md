@@ -232,7 +232,7 @@ The workflow [`.github/workflows/mutation.yml`](../../../.github/workflows/mutat
 | `skip` | `bugs\.` | A regular expression, as `-skip` takes it. The default leaves out the mutants whose own code names a field of the planted bugs, most of which only tests run. Some code of the planted bugs does not name one, and stays in. |
 | `listed` | false | Run the listed equivalent mutants too, as `-listed` does. |
 | `shards` | 20 | A ceiling for the number of shards, not the number itself, which follows from the number of mutants: see the job `plan` below. |
-| `budget` | 2h | The time after which a shard stops, as for `-budget`. |
+| `budget` | 4h | The time after which a shard stops, as for `-budget`. |
 | `baseline_time` | 1h | The limit for each test binary on the unchanged code, as for `-baseline-time`. |
 | `max_time` | 2h | The ceiling for each mutant stage, as for `-max-time`. |
 | `plan` | false | Measure the baselines once, write the estimates to the run summary, and skip the shards and report. |
@@ -244,7 +244,7 @@ A sample is the cheap first pass, and its size is a number of mutants because a 
 
 The workflow has three jobs:
 
-- **`plan` selects the mutants and measures the tests once,** and passes the times to every shard as the artifact `mutation-baselines`. It gives one shard for each 20 mutants or part of them, up to the input `shards`.
+- **`plan` selects the mutants and measures the tests once,** and passes the times to every shard as the artifact `mutation-baselines`. It gives one shard for each 30 mutants or part of them, up to the input `shards`.
 - **Each `shard` runs its share,** with three mutants at once on the four cores and 16 GB of a runner and a limit of 3 GiB on the memory of each test binary, and uploads its results as the artifact `mutation-shard-N`. When its budget ends, it stops and succeeds, and the mutants that it had not finished have no result. Those that survive take the longest, so a budget that ends too soon hides survivors first.
 - **`report` merges the results** with `-merge`. It writes the report into the summary of the run and uploads the merged results as the artifact `mutation-report`. It opens an issue labelled `mutation` for unexplained survivors, stale entries, missing results, or failed shards. If an issue is open, it replaces the report in the body and adds a comment. If no shard returns a result or the merge otherwise fails, the summary reports the failure with diagnostics from the merge and shard logs. The workflow omits the table and rate, leaves the issue alone, and records no round. A run for which no declaration changed runs no shard and opens nothing.
 - **The summary says what the round cost:** the runner-minutes of the jobs `plan` and `shard`, the mutants with a result a runner-minute, the unexplained survivors found, the minutes of the job `plan` and of each shard's setup, and where the workers' time went: mutants that do not compile, builds, the stages of each layer, and the mutants that survive every stage.

@@ -46,11 +46,11 @@ on:
         type: boolean
         default: false
       shards:
-        description: "A ceiling for the number of shards, from 1 to 256, not the number itself: the job plan takes one shard for each 20 mutants or part of them."
+        description: "A ceiling for the number of shards, from 1 to 256, not the number itself: the job plan takes one shard for each 30 mutants or part of them."
         default: "20"
       budget:
         description: "Time after which a shard stops and reports what it has, as a Go duration below 5h."
-        default: "2h"
+        default: "4h"
       baseline_time:
         description: "Time limit for the tests of the unmodified code, as a Go duration."
         default: "1h"
@@ -148,7 +148,7 @@ jobs:
           esac
           go run ./internal/sql/mutation -list -pkgs "$PKGS" -run "$RUN" -since "$base" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" >"$RUNNER_TEMP/mutants"
           mutants=$(wc -l <"$RUNNER_TEMP/mutants" | tr -d ' ')
-          shards=$(( (mutants + 19) / 20 ))
+          shards=$(( (mutants + 29) / 30 ))
           if [ "$shards" -gt "$MOST_SHARDS" ]; then
             shards=$MOST_SHARDS
           fi
