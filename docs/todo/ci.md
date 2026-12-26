@@ -1,5 +1,12 @@
 # CI
 
+## More shards for the engine's planted bugs, 2026-12-26
+
+- **Fixed: `test-engine` and `asan-engine` reached the `go test` timeout of 1,200 s.** On pull request #413, `test-engine (1)` and `asan-engine (5)` timed out, and no assertion failed. On `main` at c0d1ad09, the longest `go test` of the two jobs took 1,199.9 and 1,148 s. The planted bugs, 429 of them now, are what grew. Over the last three full runs on `main`, no other job had a `go test` within three minutes of its limit: `crosscheck` came nearest, with 944 s of 1,200.
+- **The shape now.** `test-engine` has eight shards and seven groups, up from four and three, and `asan-engine` thirteen and twelve, up from six and five. No timeout changed. One run of every planted bug on the Mac Mini, without a sanitizer, gave the share of each shard: the largest of eight holds 15% of the time, and the largest of thirteen 11%. The numbers were chosen for that, since the bugs are given out by index and a few take a minute each: twelve shards would leave one with 13%. If the slowest runner of 2026-12-25 ran every shard, the longest `go test` would take about 650 s in `test-engine` and 760 s in `asan-engine`, of 1,200. The groups were chosen by the times of the tests under the race detector, so for `asan-engine` they are an approximation.
+- **What to watch.** When a `go test` of either job passes 15 minutes, add shards and as many groups. A pull request now has 53 checks, up from 42: the 52 jobs of CI and `govulncheck`. The account runs at most 60 jobs at once, so the CI of two pull requests no longer fits at the same time, and one waits for the other.
+- **Open: run the planted bugs of a shard in parallel in CI too.** They run one after another on one of the runner's four cores, except in the nightly, where they run in parallel since 2026-12-25. The same in CI might allow fewer shards instead of more, which matters for the limit of 60 jobs. It was not measured under the race detector or the sanitizer.
+
 ## The nightly's planted bugs of the engine in parallel, 2026-12-25
 
 - **Fixed: eight of the fifteen shards of `simulation-engine` timed out after 150 minutes** in [run 51709191274](https://github.com/maragudk/s4ql/actions/runs/51709191274), and 21 of the 370 planted bugs did not finish. The subtests ran one after another, and a simulation runs on one core of the runner's four. With `S4QL_ENGINE_SIM_SEEDS` set, the bugs of a shard now run in parallel. The number of shards is unchanged. [Run 51729886273](https://github.com/maragudk/s4ql/actions/runs/51729886273) ran 42 bugs at 1,000 seeds that way on four runners: those 21, the 16 of window functions, which no nightly had run, and five whose symptoms had been widened. Each runner took 25 to 27 minutes for 10 or 11 bugs, and every bug was found by its own symptoms alone. In proportion a shard of 26 bugs, of the 386 there are now, takes about 65 minutes; that is an estimate until the next nightly.
@@ -12,7 +19,7 @@
 - **Fixed: the driver check neared its timeout under the address sanitizer.** It took 638 s on `main` and 961 s on #395, of 1,200, on every core. It now runs in the job `asan-drivercheck`, in two shards by profile. A shard checks the least numbers of its own profiles, and the job `crosscheck`, which runs the same sequences under the race detector, checks the totals and the exact counts.
 - **Fixed: `asan-engine` neared its timeout.** Its longest `go test` took 1,109 s of 1,200 on #395, and 781 s on `main`, all of it planted bugs, which doubled in number in two days. There are now six shards and five groups, up from four and three.
 - **Fixed: `test-engine` neared its timeout.** Its longest `go test`, a third of the planted bugs, took 893 s of 1,200 on #395 and 929 s on #396. It now has four shards and three groups, up from three and two.
-- **What to watch.** The planted bugs of `test-engine` and `asan-engine` grow with every feature. When a `go test` of either passes 15 minutes, add a shard and a group. A pull request now has 42 checks, up from 34.
+- **The checks.** A pull request had 42 checks after this, up from 34.
 
 ## Room for more profiles in the nightly, 2026-12-23
 

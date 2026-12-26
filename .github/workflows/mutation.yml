@@ -64,8 +64,8 @@ permissions:
   contents: read
 
 # The inputs reach the shell through the environment only. The account's plan, GitHub Team, runs at
-# most 60 jobs at once across the organization, and CI of one pull request runs up to 29 and the
-# nightly 15, so the default of at most 6 shards leaves room for both.
+# most 60 jobs at once across the organization, and CI of one pull request runs up to 52, so
+# the default of at most 6 shards leaves room for one, but not for the nightly beside it.
 env:
   SINCE: ${{ inputs.since }}
   PKGS: ${{ inputs.pkgs }}
