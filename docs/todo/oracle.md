@@ -37,7 +37,6 @@ It has slot 50, and draws two features in one statement: a body, a join, a left 
 ## Open
 
 - **What the text does not see.** Rows that are missing before an error. An error in the ON of a left join or in a HAVING, of a statement of several tables. An error in a row that a `limit` cuts. A second row of a scalar subquery beside an operand that is NULL, which SQLite does not run then and s4ql does where the subquery names nothing around it. The order by the position of a column behind a `*`. An error that comes only by an order of reading that s4ql does not use, since `Raised.Dues` tries more orders than the access has. The order of a compound.
-- **A refusal that a model of a join or a body gives** is compared by how it starts, and not by the offset and the advice behind that (`refusedWith`). Where only such a model has the refusal, as for an expression in the `order by` of a join, SQLite's rows pass for it.
 - **The sign of a zero** passes where SQLite gives the same rows, to the bit, when it reads the tables by another path (`otherZero`), and so does a sum of reals (`ordersOtherwise`). A sum over a body with a `row_number` that no path orders is compared up to its reals.
 - **The offset of SQLite's error is compared where the text judges.** The models of the older profiles compare code and message.
 - **`groupTooBig`** takes `string or blob too big` of a grouped `select` by an upper bound on the record of a group, and not by the exact length that SQLite's sorter builds.

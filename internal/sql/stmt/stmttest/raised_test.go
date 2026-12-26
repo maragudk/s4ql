@@ -458,3 +458,17 @@ func TestStrays(t *testing.T) {
 		})
 	}
 }
+
+func TestRaised_Text_parameters(t *testing.T) {
+	for src, want := range map[string]string{
+		"select k + ?, a + ? from t":                   "select k + ?1, a + ?2 from t",
+		"select k + $a, a + :b from t order by k + $a": "select k + ?1, a + ?2 from t order by k + ?1",
+		"select k + ?3, a + ?1, a + ? from t":          "select k + ?3, a + ?1, a + ?4 from t",
+	} {
+		t.Run("should number the parameters as SQLite does: "+src, func(t *testing.T) {
+			r, err := stmttest.Raise(src, 0)
+			is.NotError(t, err)
+			is.Equal(t, want, r.Text(stmttest.RaisedForm{Hard: []int{}, Quiet: func(string) bool { return false }}))
+		})
+	}
+}

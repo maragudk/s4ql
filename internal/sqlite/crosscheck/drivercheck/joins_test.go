@@ -684,7 +684,8 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			stmttest.CountAnswer(s, failure, reached)
 		}
 	}
-	if r.failed == "" {
+	if r.failed == "" && !p.forward {
+		// The sums of the profile Forward depend on the order of the rows, which its models follow.
 		if why := p.textRows(src, c, args, r, o); why != "" {
 			return why
 		}
@@ -762,6 +763,10 @@ func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) str
 		}
 		is.NotError(tb, err, soft)
 	}
+	if s, _ := stmt.Check(src); s != nil && stmttest.ShowsOne(s.(*stmt.Select)) {
+		// Which of two equal rows it shows depends on the path, which the models follow.
+		got, want = unsigned(got), unsigned(want)
+	}
 	slices.Sort(got)
 	slices.Sort(want)
 	if c == callQueryRow && len(got) == 1 && slices.Contains(want, got[0]) || slices.Equal(got, want) {
@@ -780,8 +785,20 @@ func reals(rows []string) []string {
 			if err != nil {
 				return value
 			}
-			return fmt.Sprintf("float64:%v", float64(n))
+			return fmt.Sprintf("real %v", float64(n))
 		}))
+	}
+	return texts
+}
+
+// negativeZero matches a negative zero in a row of [joinTexts].
+var negativeZero = regexp.MustCompile(`\breal -0(,|$)`)
+
+// unsigned gives the rows, each of [joinTexts], with every zero positive.
+func unsigned(rows []string) []string {
+	var texts []string
+	for _, row := range rows {
+		texts = append(texts, negativeZero.ReplaceAllString(row, "real 0$1"))
 	}
 	return texts
 }

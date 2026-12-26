@@ -99,7 +99,7 @@ PRAGMA table_info; the columns of a table t are those of the result of SELECT * 
 PRAGMA table_list; write SELECT name FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(<literal>), which leaves out the tables of SQLite itself
 PRAGMA table_list; write SELECT name FROM sqlite_master WHERE type = 'table', which leaves out the tables of SQLite itself
 PRAGMA table_xinfo; the columns of a table t are those of the result of SELECT * FROM t WHERE 1 = 0, which gives no row, and its key, NOT NULL, and defaults cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(<literal>)
-REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r + 0.0 for a column r, which gives a real
+REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r * 1.0 for a column r, which gives a real
 REFERENCES without the columns of the parent; name them, as in REFERENCES p (id)
 REPLACE with ON CONFLICT; write INSERT if no row has unique values that another row has in other columns than those of ON CONFLICT, nor NULL in a NOT NULL column, since REPLACE then deletes the other row, or gives the column its default
 REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL
@@ -112,6 +112,7 @@ VALUES as a statement; write SELECT with the values of one row, without FROM, on
 VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each
 WITH RECURSIVE; leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next
 WITH clause; run its SELECT as a statement of its own and give what it reads as arguments
+aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application
 aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY
 argument <number> in a call of <function>, which is <kind>; write CAST(... AS INTEGER)
 argument <number> in a call of <function>, which is <kind>; write CAST(... AS REAL)
@@ -133,6 +134,7 @@ condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WH
 condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real
 count(*) over () in ORDER BY; leave it out, since every row has the same count, and with a LIMIT order by columns that tell the rows apart, such as a primary key
 date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM
+duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names
 function like; write the operator, as in v LIKE p for like(p, v)
 function that s4ql does not have; compute the value in the application and pass it as a ?
 hex literal; compute the value in the application and pass it as a ?
@@ -172,6 +174,9 @@ pragma_table_list; write SELECT name FROM sqlite_master WHERE type = 'table' AND
 pragma_table_list; write SELECT name FROM sqlite_master WHERE type = 'table', which leaves out the tables of SQLite itself
 real as an argument; write CAST(... AS INTEGER)
 reserved table name
+result column <number> of the SELECT, of <kinds>, for the column <name> of type <type>; name it x and read the SELECT as a subquery in FROM, with CAST(x AS <type>) in the list around it<loss>
+result column <number> of the SELECT, of <kinds>, for the column <name> of type <type>; write CAST(x AS <type>) for its expression x<loss>
+result column <number> of the SELECT, of <kinds>, for the column <name> of type <type>; write CAST(x AS <type>) for the expression x that each SELECT has there<loss>
 row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and number its rows, by an ORDER BY of the window that ends with those terms, with those clauses, in a SELECT around it, whose ORDER BY ends with those terms too if it has a LIMIT
 row_number with GROUP BY; put the SELECT, without what reads the window function, ORDER BY, and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and number its rows, by an ORDER BY of the window that ends with those terms, in a SELECT around it, which is in a subquery in FROM too, and write what reads the number, with those clauses, in a SELECT around that, whose ORDER BY has an alias for each expression, and ends with those terms if it has a LIMIT
 row_number without ORDER BY in its window; add an ORDER BY with the columns of the primary key

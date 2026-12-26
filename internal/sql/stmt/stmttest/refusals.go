@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -13,12 +14,13 @@ import (
 
 // refusalForms are the whole messages of the refusals that a model of this package gives by their start, without
 // "s4ql: not supported: " and the offset. <name> is a name as a statement can write it, <column> one that can have
-// that of its table, <columns> a list of those, and <terms> a list of columns and expressions, which must parse as that of an ORDER BY.
+// that of its table, <columns> a list of those, and <terms> a list of columns and expressions, which must parse as that of an ORDER BY. <beside> is
+// what a message says of the other unique columns of the tables.
 var refusalForms = []string{
-	`LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of <name>, such as its primary key <columns>`,
-	`LIMIT under an ORDER BY that can tie; add <columns> to the ORDER BY, so that it holds the primary key <columns> of <name>`,
-	`LIMIT under an ORDER BY that can tie; add the columns of a unique key of <name> to the ORDER BY, such as its primary key <columns>`,
-	`LIMIT on a join without ORDER BY on (both|all) primary keys; include <columns>`,
+	`LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of <name>, such as its primary key <columns><beside>`,
+	`LIMIT under an ORDER BY that can tie; add <columns> to the ORDER BY, so that it holds the primary key <columns> of <name><beside>`,
+	`LIMIT under an ORDER BY that can tie; add the columns of a unique key of <name> to the ORDER BY, such as its primary key <columns><beside>`,
+	`LIMIT on a join without ORDER BY on (both|all) primary keys; include <columns><beside>`,
 	`LIMIT without ORDER BY on every GROUP BY column`,
 	`LIMIT on a compound SELECT without ORDER BY; add ORDER BY \d+(, \d+)*`,
 	`LIMIT on a compound SELECT whose rows can tie in the ORDER BY; order by \d+(, \d+)* too`,
@@ -28,8 +30,10 @@ var refusalForms = []string{
 		`(leave out ORDER BY, which decides nothing (for one row|in a subquery without LIMIT)` +
 		`|<add>|<group>|<add>, or <group>` +
 		`|read the values? in a statement of its own, and (write them in the list|bind it), or, if it names a column of the statement around it, run it for each row with the values of the row as arguments)`,
-	`(LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; <tie>order by|row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; <tie>order its window by) (<columns>|it( and <columns>)?) too(, with x as the alias of the subquery)?`,
-	`row_number under an ORDER BY that can tie; add <columns> to the ORDER BY of its window`,
+	`(LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; <tie>order by|row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; <tie>order its window by) (<columns>|it( and <columns>)?) too(, with x as the alias of the subquery)?<beside>`,
+	`(LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY; <adds>order by|row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; <adds>order its window by) (it|them)( and <columns>)? too<aliases>`,
+	`(left )?join without a lookup on <name>; a CTE or a subquery in FROM of more than one row needs an equality( in ON)? of one of its columns with a column of (the outer|the left|an earlier) table or a constant, and where none holds for every pair, a result column one\d* of the value 1, and <name>\.one\d* = 1 in the ON(, with every column under its name, such as x\.k AS k, in place of a \* that would show it)?<aliases>`,
+	`row_number under an ORDER BY that can tie; add <columns> to the ORDER BY of its window<beside>`,
 
 	`column named twice in (GROUP|ORDER) BY; leave out the later one(, and write its literals everywhere as the first one does)?`,
 
@@ -68,7 +72,7 @@ var adviceText string
 var advisedPattern = sync.OnceValue(func() *regexp.Regexp {
 	parts := strings.NewReplacer(
 		"<name>", `("([^"]|"")*"|\S+)`, "<type>", "[A-Z]+", "<function>", "[a-z_]+",
-		"<value>", "(column of type [A-Z]+|integer|real|text|blob)", "<kind>", "(an integer|a real|text|a blob)", "<number>", `\d+`, "<parameter>", `[?:@$]\w*`, "<literal>", `'([^']|'')*'`, "<columns>", `(\S+\.)?type, (\S+\.)?name, (\S+\.)?tbl_name`, "<path>", `'\$[^']*'`, "<statement>", `\n.+`,
+		"<value>", "(column of type [A-Z]+|integer|real|text|blob)", "<kinds>", "[a-z, ]+", "<loss>", "(, which [^;]+)?", "<kind>", "(an integer|a real|text|a blob)", "<number>", `\d+`, "<parameter>", `[?:@$]\w*`, "<literal>", `'([^']|'')*'`, "<columns>", `(\S+\.)?type, (\S+\.)?name, (\S+\.)?tbl_name`, "<path>", `'\$[^']*'`, "<statement>", `\n.+`,
 		"<operands>", "[^;]+", "<clause>", "(UNION|DISTINCT|ORDER BY)", "<other>", "(, and give each other type a result column of its own, with NULL in the SELECTs without it)?",
 		"<sorted>", "(, and in ORDER BY write the column of the [a-z]+( before that of the [a-z]+)+, each in the same direction)?",
 		"<arguments>", `(, with the arguments in the order \d+(, \d+)*)?`, "<limit>", "(; LIMIT needs the primary key of each table in ORDER BY)?",
@@ -90,6 +94,9 @@ var refusalPattern = sync.OnceValue(func() *regexp.Regexp {
 		{"<equality>", `an equality( in its ON)? of the first column of a key or index with a column of an earlier table or a constant, which can give other rows`},
 		{"<repeat>", `repeat the equality that finds the rows of <name> in its ON`},
 		{"<tie>", `(add (<column>|the expression of its GROUP BY)(, (<column>|the expression of its GROUP BY))* to its list( and to that of each body inside it that lacks it)?(, under a name of its own)?, and )?`},
+		{"<beside>", `(; <columns>(, which( with <columns>)? (are|is) unique and NOT NULL,)? (does|do) in place of <columns>|; <columns> (are|is) unique too, but several rows can have NULL there|; <columns> (does|do) not count, since NULL is allowed there)*`},
+		{"<adds>", `add <columns> to the list of <name>( and <columns> to the list of <name>)*( and to that of each body inside it that lacks it)?,( each)? under a name of its own, and `},
+		{"<aliases>", `(, with x\d*( and x\d*)* as the (alias of the subquery|aliases of the subqueries))?`},
 		{"<columns>", `<column>(, <column>)*`},
 		{"<column>", `<name>(\.<name>)?`},
 		{"<name>", `("([^"]|"")*"|[^\s,;().]+)`},
@@ -125,6 +132,11 @@ func wholeRefusal(message string) bool {
 func refusedWith(got, start string) bool {
 	plain := func(s string) string { return asciiFold(strings.ReplaceAll(s, `"`, "")) }
 	got, start = strings.TrimPrefix(got, "s4ql: not supported: "), strings.TrimPrefix(start, "s4ql: not supported: ")
+	if strings.HasSuffix(start, " (at offset ") {
+		// The rules give the whole message.
+		_, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(plain(got), plain(start)), ")"))
+		return err == nil && strings.HasSuffix(got, ")")
+	}
 	if strings.HasSuffix(start, "; ") && strings.Contains(start, refusedLookup) && strings.Contains(got, "; create an index on ") {
 		return false
 	}

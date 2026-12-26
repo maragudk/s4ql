@@ -28,6 +28,9 @@ type Raised struct {
 	Operators []RaisedOperator
 	number    map[ast.Node]int
 	variables map[ast.Node]int
+	// parameters has the number of each name, and largest is the largest number so far.
+	parameters map[string]int
+	largest    int
 	// operands are the literals and the parameters inside an operator.
 	operands map[ast.Node]bool
 	// around has the select around a body, by the WHERE of the body.
@@ -104,7 +107,7 @@ func Raise(src string, limit int) (*Raised, error) {
 	if root == nil {
 		return nil, errors.New("no statement")
 	}
-	r := &Raised{src: src, root: root, limit: limit, number: map[ast.Node]int{}, variables: map[ast.Node]int{}, operands: map[ast.Node]bool{}, around: map[*ast.Where]around{}, bodies: map[*ast.SimpleSelect]bool{}, sources: map[*ast.ColumnRef]*source{}, joined: map[*ast.Where][]ast.Expr{}, whereOf: map[*ast.JoinOn]*ast.Where{}, runs: map[*ast.Select]bool{}}
+	r := &Raised{src: src, root: root, limit: limit, number: map[ast.Node]int{}, variables: map[ast.Node]int{}, parameters: map[string]int{}, operands: map[ast.Node]bool{}, around: map[*ast.Where]around{}, bodies: map[*ast.SimpleSelect]bool{}, sources: map[*ast.ColumnRef]*source{}, joined: map[*ast.Where][]ast.Expr{}, whereOf: map[*ast.JoinOn]*ast.Where{}, runs: map[*ast.Select]bool{}}
 	r.collect(root, nil, false, nil)
 	r.bodiesIn()
 	r.locate(root, nil)
@@ -136,6 +139,21 @@ func (r *Raised) firsts(n ast.Node, selects int, waits bool, part ast.Node) {
 	for _, c := range ast.Children(n) {
 		r.firsts(c, selects, waits, part)
 	}
+}
+
+// parameter gives the number that SQLite gives the parameter that is written as text, after those before it: a ? has
+// the one after the largest so far, ?3 has 3, and a name has one number at each place.
+func (r *Raised) parameter(text string) int {
+	n, ok := r.parameters[text]
+	if !ok || text == "?" {
+		var err error
+		if n, err = strconv.Atoi(text[1:]); text[0] != '?' || err != nil {
+			n = r.largest + 1
+		}
+		r.parameters[text] = n
+	}
+	r.largest = max(r.largest, n)
+	return n
 }
 
 // locate finds the sources of the columns below n, whose selects around have the sources around, the innermost last.
@@ -227,7 +245,7 @@ func (r *Raised) collect(n ast.Node, whole ast.Node, inside bool, or ast.Expr) {
 		whole = x
 	}
 	if v, ok := n.(*ast.Variable); ok {
-		r.variables[v] = len(r.variables) + 1
+		r.variables[v] = r.parameter(v.Name.Text)
 	}
 	for _, c := range ast.Children(n) {
 		x, ok := n.(ast.Expr)

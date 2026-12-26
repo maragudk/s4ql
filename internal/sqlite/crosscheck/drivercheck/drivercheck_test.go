@@ -2298,6 +2298,7 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 			rows = nil
 		}
 	}
+	got.event = t.openedEvent
 	p.y.add(scope, src, got, runs)
 	p.reach(src, runs, got, o)
 	if rows == nil {
@@ -2317,6 +2318,10 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 			var raw []any
 			firstSQL, raw, failure = p.selectedOpen(src, st.(*stmt.Insert), runs[0], t.openedEvent, o)
 			replay = [][]any{raw}
+			if firstSQL == firstStatement(src) {
+				// No model holds the select, whose rows SQLite can read in another order.
+				t.openedEvent = nil
+			}
 		} else if p.nested && p.join.Nested != "" {
 			p.y.reached("nested: " + p.join.NestedKind("", true))
 		} else if p.beyondRules(st) {

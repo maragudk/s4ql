@@ -59,7 +59,7 @@ func FilterWord(s stmt.Statement) string {
 func (m *JoinModel) holdsTypes() error {
 	var failed error
 	see := func(n stmt.Name) {
-		if side, position, err := m.resolve(n); err == nil && !plainType(m.tables[side].Columns[position].Type) {
+		if side, position, err := m.resolve(n); err == nil && !m.tables[side].holds(m.tables[side].Columns[position]) {
 			failed = errors.New("a column of the type " + m.tables[side].Columns[position].Type + " outside of LIKE")
 		}
 	}
@@ -115,8 +115,8 @@ func (m *JoinModel) holdsTypes() error {
 	}
 	for _, l := range m.laterals {
 		for i := 0; l != nil && i < len(l.names); i++ {
-			if c := m.tables[l.names[i].side].Columns[l.names[i].position]; !plainType(c.Type) {
-				failed = errors.New("a column of the type " + c.Type + " in a subquery")
+			if t := m.tables[l.names[i].side]; !t.holds(t.Columns[l.names[i].position]) {
+				failed = errors.New("a column of the type " + t.Columns[l.names[i].position].Type + " in a subquery")
 			}
 		}
 	}
@@ -124,17 +124,20 @@ func (m *JoinModel) holdsTypes() error {
 }
 
 // holdsPlain is [JoinModel.holds] for a model that compares the values of the select list itself, and so has no
-// table with a column of REAL or BLOB.
+// table with a column of BLOB, or of REAL unless it is one of [JoinTable.Reals].
 func (m *JoinModel) holdsPlain() error {
 	for _, t := range m.tables {
 		for _, c := range t.Columns {
-			if !plainType(c.Type) {
+			if !t.holds(c) {
 				return fmt.Errorf("a column of the type %v", c.Type)
 			}
 		}
 	}
 	return m.holds()
 }
+
+// holds reports whether the model of joins has the column c of the table everywhere.
+func (t JoinTable) holds(c TableColumn) bool { return plainType(c.Type) || t.Reals && c.Type == "REAL" }
 
 // plainType reports whether the declared type is one of those that the model of joins has everywhere.
 func plainType(declared string) bool {
