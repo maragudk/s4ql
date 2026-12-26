@@ -20,7 +20,7 @@ None is new.
 
 ### What codex's blocked run left open
 
-One of its blocked runs said, without a statement or a cause, that the lease and the path of a commit may fail where a store applies writes, answers reads, and loses the answer to every write. It does not: `Commit` returns `ErrOutcomeUnknown`, no read or write is served meanwhile, and the commit is there once, after the store answers again. A subtest of `TestTx_Commit_unknownOutcome` runs it.
+One of its blocked runs said, without a statement or a cause, that the lease and the path of a commit may fail where a store applies writes, answers reads, and loses the answer to every write. It does not: `Commit` reads the manifest after its second swap without an answer, finds the commit there, and returns no error, and the commit is there once, also after the store answers again. A subtest of `TestTx_Commit_unknownOutcome` runs it.
 
 ### Open
 

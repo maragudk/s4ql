@@ -352,8 +352,10 @@ var (
 	// lease, which only this workload reaches often. On 2026-11-29 the random value in the header of
 	// each commit object moved the draws, and the 20 seeds reached no failed catch-up, which left the
 	// workload. Over 200 seeds the workload reached 16 of them, where it reached 20 before the change.
+	// On 2026-12-26, with the renewals during a catch-up and the drops of columns merged, the 20 seeds
+	// reached no bounded scan backward, which has no minimum here since: over 200 seeds they reached 11,
+	// and 17 before, and the seeds of [singleWorkload] and [hammerWorkload] still must reach them.
 	idleReaches = map[string]int64{
-		"bounded scans backward":                          1,
 		"bounded scans on a descending column":            1,
 		"broken reads":                                    7,
 		"callers that gave up":                            126,
@@ -1506,7 +1508,7 @@ var plantedBugs = []plantedBug{
 		bug:      "dropAfterRows",
 		name:     "a replay that applies the rows of a commit object before it drops a column",
 		workload: plant(competing(func(w *workload) { w.crashes = 1 }), "dropAfterRows"),
-		symptoms: []string{"columns of rows of the table", "a read saw at commit", "the cache of", "the replay of the whole log"},
+		symptoms: []string{"columns of rows of the table", ", which the index ", "a read saw at commit", "the cache of", "the replay of the whole log"},
 	},
 	{
 		// Only bytes that are damaged on their way give a commit object that cannot be read.
@@ -1652,7 +1654,7 @@ var plantedBugs = []plantedBug{
 		name:     "a full disk that is not taken for a local failure",
 		workload: plant(disking("full-disk write"), "fullNotLocal"),
 		control:  new(plant(disking("write"), "fullNotLocal")),
-		symptoms: []string{"the instance went on serving after a failed full-disk write", "full-disk writes, and the instance did not stop for it"},
+		symptoms: []string{"the instance went on serving after a failed full-disk write", "began a write transaction after its disk had failed a full-disk write", "full-disk writes, and the instance did not stop for it"},
 	},
 	{
 		// A scan of a write transaction reads the cache when its pages are not in SQLite's page cache,

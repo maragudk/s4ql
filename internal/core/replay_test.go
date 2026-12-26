@@ -815,7 +815,8 @@ func TestReplay(t *testing.T) {
 			defer cancel()
 			is.NotError(t, d.Wait(ctx))
 			is.Equal(t, baseState, read(t, d))
-			is.Equal(t, 2, s.count("get", "commits/"))
+			// The walk back and the replay read each of the two once.
+			is.Equal(t, 4, s.count("get", "commits/"))
 		})
 	})
 
@@ -826,7 +827,7 @@ func TestReplay(t *testing.T) {
 			l.publish()
 			s := newScriptStore(w.client())
 			s.on("get", "commits/", stall, 1)
-			s.on("get", "commits/", pass, 1)
+			s.on("get", "commits/", pass, 2)
 			s.on("get", "commits/", stall, 1)
 			d := w.openOn(t, "a", s, core.Options{ObjectTimeout: 30 * time.Second, CatchUpSpoolLimit: 1})
 			start := time.Now()
@@ -835,7 +836,7 @@ func TestReplay(t *testing.T) {
 			is.NotError(t, d.Wait(ctx))
 			is.True(t, time.Since(start) >= time.Minute && time.Since(start) < 2*time.Minute, fmt.Sprint(time.Since(start)))
 			is.Equal(t, baseState, read(t, d))
-			is.Equal(t, 4, s.count("get", "commits/"))
+			is.Equal(t, 6, s.count("get", "commits/"))
 		})
 	})
 

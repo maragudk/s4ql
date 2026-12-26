@@ -11888,275 +11888,6 @@ json	114	38	write transaction: rows left open
 json	3	1	write transaction: rows of RETURNING left open
 json	61	20	write transaction: select ok with rows after a write of the transaction
 json	40	13	write transaction: select while rows are open
-inserterrors	575	191	begin ok
-inserterrors	5	1	beside a write transaction: select ok with rows
-inserterrors	473	157	call begin
-inserterrors	22	7	call begin in a transaction
-inserterrors	10	3	call begin read-only in a transaction
-inserterrors	3720	1240	call exec
-inserterrors	2084	694	call exec with arguments
-inserterrors	1562	520	call prepare, exec
-inserterrors	753	251	call prepare, exec several times
-inserterrors	441	147	call prepare, exec several times with arguments
-inserterrors	910	303	call prepare, exec with arguments
-inserterrors	467	155	call prepare, query
-inserterrors	348	116	call prepare, query with arguments
-inserterrors	763	254	call query
-inserterrors	429	143	call query row
-inserterrors	330	110	call query row with arguments
-inserterrors	566	188	call query with arguments
-inserterrors	1265	421	createtable ok
-inserterrors	365	121	droptable ok
-inserterrors	136	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-inserterrors	31	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-inserterrors	9	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-inserterrors	43	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-inserterrors	88	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-inserterrors	36	12	insert UNIQUE constraint failed
-inserterrors	116	38	insert has no column named
-inserterrors	179	59	insert no such table
-inserterrors	642	214	insert ok
-inserterrors	397	132	insert with a parameter UNIQUE constraint failed
-inserterrors	758	252	insert with a parameter no such table
-inserterrors	612	204	insert with a parameter ok
-inserterrors	313	104	other not supported
-inserterrors	136	45	reached: > on another column ok
-inserterrors	41	13	reached: NULL literal into a column that takes NULL attempt to write a readonly database
-inserterrors	342	114	reached: NULL literal into a column that takes NULL ok
-inserterrors	4	1	reached: NULL literal into the key NOT NULL constraint failed
-inserterrors	8	2	reached: WHERE that gives every row of a table with rows
-inserterrors	9	3	reached: WHERE that gives some rows of a table
-inserterrors	136	45	reached: WHERE that reads a scan of every row ok
-inserterrors	34	11	reached: argument int64
-inserterrors	136	45	reached: comparison with argument int64 ok
-inserterrors	24	8	reached: create table if not exists attempt to write a readonly database
-inserterrors	437	145	reached: create table if not exists did its work
-inserterrors	585	195	reached: create table if not exists did nothing: a table of the name exists
-inserterrors	318	106	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-inserterrors	112	37	reached: delete with WHERE attempt to write a readonly database
-inserterrors	474	158	reached: delete with WHERE ok, no row found
-inserterrors	331	110	reached: delete with WHERE ok, rows changed
-inserterrors	22	7	reached: drop table if exists attempt to write a readonly database
-inserterrors	157	52	reached: drop table if exists did its work
-inserterrors	131	43	reached: drop table if exists did nothing: no table of the name exists
-inserterrors	329	109	reached: insert errors: NOT NULL constraint failed, of a text without an error
-inserterrors	57	19	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
-inserterrors	10	3	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong name in DO UPDATE
-inserterrors	297	99	reached: insert errors: UNIQUE constraint failed, of a text without an error
-inserterrors	73	24	reached: insert errors: advice followed: leave OR FAIL out beside DO UPDATE
-inserterrors	51	17	reached: insert errors: advice followed: leave OR IGNORE out beside DO UPDATE
-inserterrors	60	20	reached: insert errors: advice followed: leave OR IGNORE out for DO NOTHING without columns
-inserterrors	40	13	reached: insert errors: advice followed: leave OR REPLACE out
-inserterrors	53	17	reached: insert errors: advice followed: write INSERT for REPLACE
-inserterrors	10	3	reached: insert errors: all VALUES must have the same number of terms, of a text with a name in VALUES
-inserterrors	27	9	reached: insert errors: all VALUES must have the same number of terms, of a text with a table that is not there
-inserterrors	69	23	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong column in the list
-inserterrors	75	25	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong conflict target
-inserterrors	29	9	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in DO UPDATE
-inserterrors	55	18	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in RETURNING
-inserterrors	57	19	reached: insert errors: all VALUES must have the same number of terms, of a text with another number of values than columns
-inserterrors	564	188	reached: insert errors: all VALUES must have the same number of terms, of a text with rows of other numbers of values
-inserterrors	1105	368	reached: insert errors: an insert without an error
-inserterrors	195	65	reached: insert errors: attempt to write a readonly database, of a text without an error
-inserterrors	8	2	reached: insert errors: has no column named, of a text with a first row of more than 2000 values
-inserterrors	113	37	reached: insert errors: has no column named, of a text with a name in VALUES
-inserterrors	667	222	reached: insert errors: has no column named, of a text with a wrong column in the list
-inserterrors	106	35	reached: insert errors: has no column named, of a text with a wrong conflict target
-inserterrors	42	14	reached: insert errors: has no column named, of a text with a wrong name in DO UPDATE
-inserterrors	74	24	reached: insert errors: has no column named, of a text with a wrong name in RETURNING
-inserterrors	79	26	reached: insert errors: has no column named, of a text with another number of values than columns
-inserterrors	51	17	reached: insert errors: has no column named, of a text with rows of other numbers of values
-inserterrors	520	173	reached: insert errors: no such column, of a text with a name in VALUES
-inserterrors	259	86	reached: insert errors: no such column, of a text with a wrong conflict target
-inserterrors	103	34	reached: insert errors: no such column, of a text with a wrong name in DO UPDATE
-inserterrors	265	88	reached: insert errors: no such column, of a text with a wrong name in RETURNING
-inserterrors	60	20	reached: insert errors: no such column, of a text with another number of values than columns
-inserterrors	91	30	reached: insert errors: no such column, of a text with rows of other numbers of values
-inserterrors	143	47	reached: insert errors: no such table, of a text with a name in VALUES
-inserterrors	472	157	reached: insert errors: no such table, of a text with a table that is not there
-inserterrors	158	52	reached: insert errors: no such table, of a text with a wrong column in the list
-inserterrors	87	29	reached: insert errors: no such table, of a text with a wrong conflict target
-inserterrors	39	13	reached: insert errors: no such table, of a text with a wrong name in DO UPDATE
-inserterrors	83	27	reached: insert errors: no such table, of a text with a wrong name in RETURNING
-inserterrors	88	29	reached: insert errors: no such table, of a text with another number of values than columns
-inserterrors	61	20	reached: insert errors: no such table, of a text with rows of other numbers of values
-inserterrors	157	52	reached: insert errors: no such table, of a text without an error
-inserterrors	84	28	reached: insert errors: refused: leave OR FAIL out beside DO UPDATE
-inserterrors	57	19	reached: insert errors: refused: leave OR IGNORE out beside DO UPDATE
-inserterrors	64	21	reached: insert errors: refused: leave OR IGNORE out for DO NOTHING without columns
-inserterrors	49	16	reached: insert errors: refused: leave OR REPLACE out
-inserterrors	59	19	reached: insert errors: refused: write INSERT for REPLACE
-inserterrors	58	19	reached: insert errors: too many columns in result set, of a text with a first row of more than 2000 values
-inserterrors	7	2	reached: insert errors: too many columns in result set, of a text with a table that is not there
-inserterrors	6	2	reached: insert errors: too many columns in result set, of a text with a wrong column in the list
-inserterrors	8	2	reached: insert errors: too many columns in result set, of a text with a wrong conflict target
-inserterrors	58	19	reached: insert errors: too many columns in result set, of a text with another number of values than columns
-inserterrors	29	9	reached: insert errors: too many columns in result set, of a text with rows of other numbers of values
-inserterrors	21	7	reached: insert errors: values for, of a text with a wrong conflict target
-inserterrors	14	4	reached: insert errors: values for, of a text with a wrong name in DO UPDATE
-inserterrors	18	6	reached: insert errors: values for, of a text with a wrong name in RETURNING
-inserterrors	170	56	reached: insert errors: values for, of a text with another number of values than columns
-inserterrors	10	3	reached: insert errors: values were supplied, of a text with a wrong conflict target
-inserterrors	8	2	reached: insert errors: values were supplied, of a text with a wrong name in RETURNING
-inserterrors	67	22	reached: insert errors: values were supplied, of a text with another number of values than columns
-inserterrors	41	13	reached: insert into INT attempt to write a readonly database
-inserterrors	351	117	reached: insert into INT ok
-inserterrors	6	2	reached: insert into TEXT attempt to write a readonly database
-inserterrors	8	2	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
-inserterrors	8	2	reached: insert that leaves out a column that takes NULL ok
-inserterrors	3	1	reached: insert that leaves out a column with a default of integer ok
-inserterrors	4	1	reached: insert with NULL in the key: NOT NULL constraint failed
-inserterrors	24	8	reached: insert with RETURNING * UNIQUE constraint failed
-inserterrors	59	19	reached: insert with RETURNING * ok
-inserterrors	179	59	reached: insert with RETURNING of a name that the table does not have no such column
-inserterrors	35	11	reached: insert with RETURNING through prepare, query ok
-inserterrors	75	25	reached: insert with RETURNING through query ok
-inserterrors	31	10	reached: insert with RETURNING through query row ok
-inserterrors	17	5	reached: insert with RETURNING through query, rows left open ok
-inserterrors	13	4	reached: insert with a column without a value: NOT NULL constraint failed
-inserterrors	6	2	reached: insert with a list attempt to write a readonly database
-inserterrors	11	3	reached: insert with a list ok
-inserterrors	8	2	reached: insert with the wrong number of values:  values for 
-inserterrors	6	2	reached: insert with two faults: has no column named
-inserterrors	41	13	reached: insert without a list attempt to write a readonly database
-inserterrors	342	114	reached: insert without a list ok
-inserterrors	3719	1239	reached: listed: SQLite's error when it prepares the text
-inserterrors	804	268	reached: listed: a prepared statement run again
-inserterrors	595	198	reached: listed: in a read-only transaction
-inserterrors	1225	408	reached: listed: in a write transaction
-inserterrors	736	245	reached: literal integer
-inserterrors	335	111	reached: literal null
-inserterrors	374	124	reached: literal text
-inserterrors	5	1	reached: rows: do nothing with RETURNING: fails
-inserterrors	17	5	reached: rows: do nothing: fails
-inserterrors	9	3	reached: rows: do update: fails
-inserterrors	8	2	reached: rows: fails on the first row: NOT NULL constraint failed
-inserterrors	20	6	reached: rows: insert with RETURNING: fails
-inserterrors	3	1	reached: rows: insert with RETURNING: ok
-inserterrors	5	1	reached: rows: insert:  values for 
-inserterrors	11	3	reached: rows: insert: NOT NULL constraint failed
-inserterrors	9	3	reached: rows: insert: all VALUES must have the same number of terms
-inserterrors	44	14	reached: rows: insert: fails
-inserterrors	12	4	reached: rows: insert: has no column named
-inserterrors	4	1	reached: rows: insert: no such column
-inserterrors	12	4	reached: rows: insert: no such table
-inserterrors	9	3	reached: rows: insert: ok
-inserterrors	40	13	reached: rows: through exec: fails
-inserterrors	3	1	reached: rows: through prepare outside, exec in the transaction: fails
-inserterrors	13	4	reached: rows: through prepare, exec several times: fails
-inserterrors	14	4	reached: rows: through prepare, exec: fails
-inserterrors	5	1	reached: rows: through prepare, query: fails
-inserterrors	4	1	reached: rows: through query row: fails
-inserterrors	14	4	reached: rows: through query: fails
-inserterrors	140	46	reached: select * with NULL ok
-inserterrors	136	45	reached: select of names ok
-inserterrors	881	293	reached: table read back after an update or a delete
-inserterrors	28	9	reached: upsert do nothing on a conflict ok
-inserterrors	87	29	reached: upsert do nothing without a conflict ok
-inserterrors	10	3	reached: upsert do update on a conflict in a write transaction ok
-inserterrors	40	13	reached: upsert do update on a conflict ok
-inserterrors	127	42	reached: upsert do update without a conflict ok
-inserterrors	36	12	reached: upsert in a read-only transaction attempt to write a readonly database
-inserterrors	62	20	reached: upsert prepared and run again ok
-inserterrors	6	2	reached: upsert whose row SQLite refuses NOT NULL constraint failed
-inserterrors	9	3	reached: values: NULL of an expression for a column with a default
-inserterrors	69	23	reached: values: NULL of an expression for a column without a default
-inserterrors	58	19	reached: values: a later row fails: NOT NULL constraint failed
-inserterrors	206	68	reached: values: a later row fails: UNIQUE constraint failed
-inserterrors	176	58	reached: values: a read-only transaction
-inserterrors	11	3	reached: values: a row that meets an earlier row of its statement
-inserterrors	337	112	reached: values: a row without an expression beside one with one
-inserterrors	1000	333	reached: values: computed key
-inserterrors	910	303	reached: values: computed: +
-inserterrors	1189	396	reached: values: computed: a parameter in an expression
-inserterrors	130	43	reached: values: computed: lower
-inserterrors	166	55	reached: values: computed: ||
-inserterrors	4	1	reached: values: do nothing of one row: NOT NULL constraint failed
-inserterrors	29	9	reached: values: do nothing of one row: ok
-inserterrors	36	12	reached: values: do nothing of several rows: NOT NULL constraint failed
-inserterrors	303	101	reached: values: do nothing of several rows: ok
-inserterrors	10	3	reached: values: do nothing with RETURNING of one row: ok
-inserterrors	6	2	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
-inserterrors	21	7	reached: values: do nothing with RETURNING of several rows: ok
-inserterrors	13	4	reached: values: do update of one row: ok
-inserterrors	16	5	reached: values: do update of several rows: NOT NULL constraint failed
-inserterrors	70	23	reached: values: do update of several rows: ok
-inserterrors	7	2	reached: values: do update with RETURNING of one row: ok
-inserterrors	7	2	reached: values: do update with RETURNING of several rows: NOT NULL constraint failed
-inserterrors	17	5	reached: values: do update with RETURNING of several rows: ok
-inserterrors	4	1	reached: values: evaluation error: integer overflow
-inserterrors	6	2	reached: values: excluded.c of a computed value
-inserterrors	39	13	reached: values: insert of one row: NOT NULL constraint failed
-inserterrors	45	15	reached: values: insert of one row: UNIQUE constraint failed
-inserterrors	103	34	reached: values: insert of one row: ok
-inserterrors	185	61	reached: values: insert of several rows: NOT NULL constraint failed
-inserterrors	256	85	reached: values: insert of several rows: UNIQUE constraint failed
-inserterrors	223	74	reached: values: insert of several rows: ok
-inserterrors	12	4	reached: values: insert with RETURNING of one row: NOT NULL constraint failed
-inserterrors	6	2	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
-inserterrors	26	8	reached: values: insert with RETURNING of one row: ok
-inserterrors	51	17	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
-inserterrors	61	20	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
-inserterrors	73	24	reached: values: insert with RETURNING of several rows: ok
-inserterrors	243	81	reached: values: the first row fails: NOT NULL constraint failed
-inserterrors	169	56	reached: values: the first row fails: UNIQUE constraint failed
-inserterrors	4	1	reached: values: the first row fails: evaluation error
-inserterrors	170	56	read-only transaction begin ok
-inserterrors	51	17	read-only transaction commit ok on a pinned connection
-inserterrors	64	21	read-only transaction commit ok through the pool
-inserterrors	28	9	read-only transaction rollback ok on a pinned connection
-inserterrors	27	9	read-only transaction rollback ok through the pool
-inserterrors	72	24	read-only transaction: call prepare outside, exec in the transaction
-inserterrors	36	12	read-only transaction: call prepare outside, query in the transaction
-inserterrors	49	16	read-only transaction: call prepare, exec several times with arguments
-inserterrors	26	8	read-only transaction: createtable attempt to write a readonly database
-inserterrors	28	9	read-only transaction: droptable attempt to write a readonly database
-inserterrors	76	25	read-only transaction: insert attempt to write a readonly database
-inserterrors	29	9	read-only transaction: insert no such table
-inserterrors	148	49	read-only transaction: insert with a parameter attempt to write a readonly database
-inserterrors	9	3	read-only transaction: insert with a parameter while rows are open
-inserterrors	16	5	read-only transaction: rows left open
-inserterrors	26	8	read-only transaction: select ok with rows
-inserterrors	3	1	select no rows
-inserterrors	6	2	select no such table
-inserterrors	285	95	select ok
-inserterrors	205	68	select ok with rows
-inserterrors	405	135	write transaction begin ok
-inserterrors	45	15	write transaction commit ok after a create table
-inserterrors	50	16	write transaction commit ok after a drop table
-inserterrors	206	68	write transaction commit ok after a failed call
-inserterrors	21	7	write transaction commit ok after a statement with RETURNING
-inserterrors	105	35	write transaction commit ok after an insert
-inserterrors	127	42	write transaction commit ok on a pinned connection
-inserterrors	162	54	write transaction commit ok through the pool
-inserterrors	25	8	write transaction rollback ok after a create table
-inserterrors	19	6	write transaction rollback ok after a drop table
-inserterrors	89	29	write transaction rollback ok after a failed call
-inserterrors	13	4	write transaction rollback ok after a statement with RETURNING
-inserterrors	49	16	write transaction rollback ok after an insert
-inserterrors	63	21	write transaction rollback ok on a pinned connection
-inserterrors	53	17	write transaction rollback ok through the pool
-inserterrors	3	1	write transaction rollback ok while rows are open
-inserterrors	434	144	write transaction: call exec with arguments
-inserterrors	99	33	write transaction: call prepare outside, exec in the transaction with arguments
-inserterrors	34	11	write transaction: call prepare outside, query in the transaction with arguments
-inserterrors	89	29	write transaction: call prepare, exec several times with arguments
-inserterrors	215	71	write transaction: call prepare, exec with arguments
-inserterrors	37	12	write transaction: call prepare, query with arguments
-inserterrors	46	15	write transaction: call query beside the transaction
-inserterrors	49	16	write transaction: call query row with arguments
-inserterrors	28	9	write transaction: call query with arguments
-inserterrors	236	78	write transaction: call query, rows left open
-inserterrors	136	45	write transaction: createtable ok
-inserterrors	103	34	write transaction: droptable ok
-inserterrors	12	4	write transaction: insert UNIQUE constraint failed
-inserterrors	37	12	write transaction: insert no such table
-inserterrors	121	40	write transaction: insert ok
-inserterrors	4	1	write transaction: insert while rows are open
-inserterrors	146	48	write transaction: insert with a parameter ok
-inserterrors	23	7	write transaction: rows left open
-inserterrors	17	5	write transaction: rows of RETURNING left open
-inserterrors	22	7	write transaction: select ok with rows after a write of the transaction
 alterdrop	10	3	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
 alterdrop	66	22	addcolumn attempt to write a readonly database
 alterdrop	279	93	addcolumn duplicate column name
@@ -12526,6 +12257,275 @@ alterdrop	67	22	write transaction: rows left open
 alterdrop	26	8	write transaction: rows of RETURNING left open
 alterdrop	34	11	write transaction: select ok with rows after a write of the transaction
 alterdrop	9	3	write transaction: select while rows are open
+inserterrors	575	191	begin ok
+inserterrors	5	1	beside a write transaction: select ok with rows
+inserterrors	473	157	call begin
+inserterrors	22	7	call begin in a transaction
+inserterrors	10	3	call begin read-only in a transaction
+inserterrors	3720	1240	call exec
+inserterrors	2084	694	call exec with arguments
+inserterrors	1562	520	call prepare, exec
+inserterrors	753	251	call prepare, exec several times
+inserterrors	441	147	call prepare, exec several times with arguments
+inserterrors	910	303	call prepare, exec with arguments
+inserterrors	467	155	call prepare, query
+inserterrors	348	116	call prepare, query with arguments
+inserterrors	763	254	call query
+inserterrors	429	143	call query row
+inserterrors	330	110	call query row with arguments
+inserterrors	566	188	call query with arguments
+inserterrors	1265	421	createtable ok
+inserterrors	365	121	droptable ok
+inserterrors	136	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+inserterrors	31	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+inserterrors	9	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+inserterrors	43	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+inserterrors	88	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+inserterrors	36	12	insert UNIQUE constraint failed
+inserterrors	116	38	insert has no column named
+inserterrors	179	59	insert no such table
+inserterrors	642	214	insert ok
+inserterrors	397	132	insert with a parameter UNIQUE constraint failed
+inserterrors	758	252	insert with a parameter no such table
+inserterrors	612	204	insert with a parameter ok
+inserterrors	313	104	other not supported
+inserterrors	136	45	reached: > on another column ok
+inserterrors	41	13	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+inserterrors	342	114	reached: NULL literal into a column that takes NULL ok
+inserterrors	4	1	reached: NULL literal into the key NOT NULL constraint failed
+inserterrors	8	2	reached: WHERE that gives every row of a table with rows
+inserterrors	9	3	reached: WHERE that gives some rows of a table
+inserterrors	136	45	reached: WHERE that reads a scan of every row ok
+inserterrors	34	11	reached: argument int64
+inserterrors	136	45	reached: comparison with argument int64 ok
+inserterrors	24	8	reached: create table if not exists attempt to write a readonly database
+inserterrors	437	145	reached: create table if not exists did its work
+inserterrors	585	195	reached: create table if not exists did nothing: a table of the name exists
+inserterrors	318	106	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+inserterrors	112	37	reached: delete with WHERE attempt to write a readonly database
+inserterrors	474	158	reached: delete with WHERE ok, no row found
+inserterrors	331	110	reached: delete with WHERE ok, rows changed
+inserterrors	22	7	reached: drop table if exists attempt to write a readonly database
+inserterrors	157	52	reached: drop table if exists did its work
+inserterrors	131	43	reached: drop table if exists did nothing: no table of the name exists
+inserterrors	329	109	reached: insert errors: NOT NULL constraint failed, of a text without an error
+inserterrors	57	19	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
+inserterrors	10	3	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong name in DO UPDATE
+inserterrors	297	99	reached: insert errors: UNIQUE constraint failed, of a text without an error
+inserterrors	73	24	reached: insert errors: advice followed: leave OR FAIL out beside DO UPDATE
+inserterrors	51	17	reached: insert errors: advice followed: leave OR IGNORE out beside DO UPDATE
+inserterrors	60	20	reached: insert errors: advice followed: leave OR IGNORE out for DO NOTHING without columns
+inserterrors	40	13	reached: insert errors: advice followed: leave OR REPLACE out
+inserterrors	53	17	reached: insert errors: advice followed: write INSERT for REPLACE
+inserterrors	10	3	reached: insert errors: all VALUES must have the same number of terms, of a text with a name in VALUES
+inserterrors	27	9	reached: insert errors: all VALUES must have the same number of terms, of a text with a table that is not there
+inserterrors	69	23	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong column in the list
+inserterrors	75	25	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong conflict target
+inserterrors	29	9	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in DO UPDATE
+inserterrors	55	18	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in RETURNING
+inserterrors	57	19	reached: insert errors: all VALUES must have the same number of terms, of a text with another number of values than columns
+inserterrors	564	188	reached: insert errors: all VALUES must have the same number of terms, of a text with rows of other numbers of values
+inserterrors	1105	368	reached: insert errors: an insert without an error
+inserterrors	195	65	reached: insert errors: attempt to write a readonly database, of a text without an error
+inserterrors	8	2	reached: insert errors: has no column named, of a text with a first row of more than 2000 values
+inserterrors	113	37	reached: insert errors: has no column named, of a text with a name in VALUES
+inserterrors	667	222	reached: insert errors: has no column named, of a text with a wrong column in the list
+inserterrors	106	35	reached: insert errors: has no column named, of a text with a wrong conflict target
+inserterrors	42	14	reached: insert errors: has no column named, of a text with a wrong name in DO UPDATE
+inserterrors	74	24	reached: insert errors: has no column named, of a text with a wrong name in RETURNING
+inserterrors	79	26	reached: insert errors: has no column named, of a text with another number of values than columns
+inserterrors	51	17	reached: insert errors: has no column named, of a text with rows of other numbers of values
+inserterrors	520	173	reached: insert errors: no such column, of a text with a name in VALUES
+inserterrors	259	86	reached: insert errors: no such column, of a text with a wrong conflict target
+inserterrors	103	34	reached: insert errors: no such column, of a text with a wrong name in DO UPDATE
+inserterrors	265	88	reached: insert errors: no such column, of a text with a wrong name in RETURNING
+inserterrors	60	20	reached: insert errors: no such column, of a text with another number of values than columns
+inserterrors	91	30	reached: insert errors: no such column, of a text with rows of other numbers of values
+inserterrors	143	47	reached: insert errors: no such table, of a text with a name in VALUES
+inserterrors	472	157	reached: insert errors: no such table, of a text with a table that is not there
+inserterrors	158	52	reached: insert errors: no such table, of a text with a wrong column in the list
+inserterrors	87	29	reached: insert errors: no such table, of a text with a wrong conflict target
+inserterrors	39	13	reached: insert errors: no such table, of a text with a wrong name in DO UPDATE
+inserterrors	83	27	reached: insert errors: no such table, of a text with a wrong name in RETURNING
+inserterrors	88	29	reached: insert errors: no such table, of a text with another number of values than columns
+inserterrors	61	20	reached: insert errors: no such table, of a text with rows of other numbers of values
+inserterrors	157	52	reached: insert errors: no such table, of a text without an error
+inserterrors	84	28	reached: insert errors: refused: leave OR FAIL out beside DO UPDATE
+inserterrors	57	19	reached: insert errors: refused: leave OR IGNORE out beside DO UPDATE
+inserterrors	64	21	reached: insert errors: refused: leave OR IGNORE out for DO NOTHING without columns
+inserterrors	49	16	reached: insert errors: refused: leave OR REPLACE out
+inserterrors	59	19	reached: insert errors: refused: write INSERT for REPLACE
+inserterrors	58	19	reached: insert errors: too many columns in result set, of a text with a first row of more than 2000 values
+inserterrors	7	2	reached: insert errors: too many columns in result set, of a text with a table that is not there
+inserterrors	6	2	reached: insert errors: too many columns in result set, of a text with a wrong column in the list
+inserterrors	8	2	reached: insert errors: too many columns in result set, of a text with a wrong conflict target
+inserterrors	58	19	reached: insert errors: too many columns in result set, of a text with another number of values than columns
+inserterrors	29	9	reached: insert errors: too many columns in result set, of a text with rows of other numbers of values
+inserterrors	21	7	reached: insert errors: values for, of a text with a wrong conflict target
+inserterrors	14	4	reached: insert errors: values for, of a text with a wrong name in DO UPDATE
+inserterrors	18	6	reached: insert errors: values for, of a text with a wrong name in RETURNING
+inserterrors	170	56	reached: insert errors: values for, of a text with another number of values than columns
+inserterrors	10	3	reached: insert errors: values were supplied, of a text with a wrong conflict target
+inserterrors	8	2	reached: insert errors: values were supplied, of a text with a wrong name in RETURNING
+inserterrors	67	22	reached: insert errors: values were supplied, of a text with another number of values than columns
+inserterrors	41	13	reached: insert into INT attempt to write a readonly database
+inserterrors	351	117	reached: insert into INT ok
+inserterrors	6	2	reached: insert into TEXT attempt to write a readonly database
+inserterrors	8	2	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
+inserterrors	8	2	reached: insert that leaves out a column that takes NULL ok
+inserterrors	3	1	reached: insert that leaves out a column with a default of integer ok
+inserterrors	4	1	reached: insert with NULL in the key: NOT NULL constraint failed
+inserterrors	24	8	reached: insert with RETURNING * UNIQUE constraint failed
+inserterrors	59	19	reached: insert with RETURNING * ok
+inserterrors	179	59	reached: insert with RETURNING of a name that the table does not have no such column
+inserterrors	35	11	reached: insert with RETURNING through prepare, query ok
+inserterrors	75	25	reached: insert with RETURNING through query ok
+inserterrors	31	10	reached: insert with RETURNING through query row ok
+inserterrors	17	5	reached: insert with RETURNING through query, rows left open ok
+inserterrors	13	4	reached: insert with a column without a value: NOT NULL constraint failed
+inserterrors	6	2	reached: insert with a list attempt to write a readonly database
+inserterrors	11	3	reached: insert with a list ok
+inserterrors	8	2	reached: insert with the wrong number of values:  values for 
+inserterrors	6	2	reached: insert with two faults: has no column named
+inserterrors	41	13	reached: insert without a list attempt to write a readonly database
+inserterrors	342	114	reached: insert without a list ok
+inserterrors	3719	1239	reached: listed: SQLite's error when it prepares the text
+inserterrors	804	268	reached: listed: a prepared statement run again
+inserterrors	595	198	reached: listed: in a read-only transaction
+inserterrors	1225	408	reached: listed: in a write transaction
+inserterrors	736	245	reached: literal integer
+inserterrors	335	111	reached: literal null
+inserterrors	374	124	reached: literal text
+inserterrors	5	1	reached: rows: do nothing with RETURNING: fails
+inserterrors	17	5	reached: rows: do nothing: fails
+inserterrors	9	3	reached: rows: do update: fails
+inserterrors	8	2	reached: rows: fails on the first row: NOT NULL constraint failed
+inserterrors	20	6	reached: rows: insert with RETURNING: fails
+inserterrors	3	1	reached: rows: insert with RETURNING: ok
+inserterrors	5	1	reached: rows: insert:  values for 
+inserterrors	11	3	reached: rows: insert: NOT NULL constraint failed
+inserterrors	9	3	reached: rows: insert: all VALUES must have the same number of terms
+inserterrors	44	14	reached: rows: insert: fails
+inserterrors	12	4	reached: rows: insert: has no column named
+inserterrors	4	1	reached: rows: insert: no such column
+inserterrors	12	4	reached: rows: insert: no such table
+inserterrors	9	3	reached: rows: insert: ok
+inserterrors	40	13	reached: rows: through exec: fails
+inserterrors	3	1	reached: rows: through prepare outside, exec in the transaction: fails
+inserterrors	13	4	reached: rows: through prepare, exec several times: fails
+inserterrors	14	4	reached: rows: through prepare, exec: fails
+inserterrors	5	1	reached: rows: through prepare, query: fails
+inserterrors	4	1	reached: rows: through query row: fails
+inserterrors	14	4	reached: rows: through query: fails
+inserterrors	140	46	reached: select * with NULL ok
+inserterrors	136	45	reached: select of names ok
+inserterrors	881	293	reached: table read back after an update or a delete
+inserterrors	28	9	reached: upsert do nothing on a conflict ok
+inserterrors	87	29	reached: upsert do nothing without a conflict ok
+inserterrors	10	3	reached: upsert do update on a conflict in a write transaction ok
+inserterrors	40	13	reached: upsert do update on a conflict ok
+inserterrors	127	42	reached: upsert do update without a conflict ok
+inserterrors	36	12	reached: upsert in a read-only transaction attempt to write a readonly database
+inserterrors	62	20	reached: upsert prepared and run again ok
+inserterrors	6	2	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+inserterrors	9	3	reached: values: NULL of an expression for a column with a default
+inserterrors	69	23	reached: values: NULL of an expression for a column without a default
+inserterrors	58	19	reached: values: a later row fails: NOT NULL constraint failed
+inserterrors	206	68	reached: values: a later row fails: UNIQUE constraint failed
+inserterrors	176	58	reached: values: a read-only transaction
+inserterrors	11	3	reached: values: a row that meets an earlier row of its statement
+inserterrors	337	112	reached: values: a row without an expression beside one with one
+inserterrors	1000	333	reached: values: computed key
+inserterrors	910	303	reached: values: computed: +
+inserterrors	1189	396	reached: values: computed: a parameter in an expression
+inserterrors	130	43	reached: values: computed: lower
+inserterrors	166	55	reached: values: computed: ||
+inserterrors	4	1	reached: values: do nothing of one row: NOT NULL constraint failed
+inserterrors	29	9	reached: values: do nothing of one row: ok
+inserterrors	36	12	reached: values: do nothing of several rows: NOT NULL constraint failed
+inserterrors	303	101	reached: values: do nothing of several rows: ok
+inserterrors	10	3	reached: values: do nothing with RETURNING of one row: ok
+inserterrors	6	2	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+inserterrors	21	7	reached: values: do nothing with RETURNING of several rows: ok
+inserterrors	13	4	reached: values: do update of one row: ok
+inserterrors	16	5	reached: values: do update of several rows: NOT NULL constraint failed
+inserterrors	70	23	reached: values: do update of several rows: ok
+inserterrors	7	2	reached: values: do update with RETURNING of one row: ok
+inserterrors	7	2	reached: values: do update with RETURNING of several rows: NOT NULL constraint failed
+inserterrors	17	5	reached: values: do update with RETURNING of several rows: ok
+inserterrors	4	1	reached: values: evaluation error: integer overflow
+inserterrors	6	2	reached: values: excluded.c of a computed value
+inserterrors	39	13	reached: values: insert of one row: NOT NULL constraint failed
+inserterrors	45	15	reached: values: insert of one row: UNIQUE constraint failed
+inserterrors	103	34	reached: values: insert of one row: ok
+inserterrors	185	61	reached: values: insert of several rows: NOT NULL constraint failed
+inserterrors	256	85	reached: values: insert of several rows: UNIQUE constraint failed
+inserterrors	223	74	reached: values: insert of several rows: ok
+inserterrors	12	4	reached: values: insert with RETURNING of one row: NOT NULL constraint failed
+inserterrors	6	2	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
+inserterrors	26	8	reached: values: insert with RETURNING of one row: ok
+inserterrors	51	17	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
+inserterrors	61	20	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
+inserterrors	73	24	reached: values: insert with RETURNING of several rows: ok
+inserterrors	243	81	reached: values: the first row fails: NOT NULL constraint failed
+inserterrors	169	56	reached: values: the first row fails: UNIQUE constraint failed
+inserterrors	4	1	reached: values: the first row fails: evaluation error
+inserterrors	170	56	read-only transaction begin ok
+inserterrors	51	17	read-only transaction commit ok on a pinned connection
+inserterrors	64	21	read-only transaction commit ok through the pool
+inserterrors	28	9	read-only transaction rollback ok on a pinned connection
+inserterrors	27	9	read-only transaction rollback ok through the pool
+inserterrors	72	24	read-only transaction: call prepare outside, exec in the transaction
+inserterrors	36	12	read-only transaction: call prepare outside, query in the transaction
+inserterrors	49	16	read-only transaction: call prepare, exec several times with arguments
+inserterrors	26	8	read-only transaction: createtable attempt to write a readonly database
+inserterrors	28	9	read-only transaction: droptable attempt to write a readonly database
+inserterrors	76	25	read-only transaction: insert attempt to write a readonly database
+inserterrors	29	9	read-only transaction: insert no such table
+inserterrors	148	49	read-only transaction: insert with a parameter attempt to write a readonly database
+inserterrors	9	3	read-only transaction: insert with a parameter while rows are open
+inserterrors	16	5	read-only transaction: rows left open
+inserterrors	26	8	read-only transaction: select ok with rows
+inserterrors	3	1	select no rows
+inserterrors	6	2	select no such table
+inserterrors	285	95	select ok
+inserterrors	205	68	select ok with rows
+inserterrors	405	135	write transaction begin ok
+inserterrors	45	15	write transaction commit ok after a create table
+inserterrors	50	16	write transaction commit ok after a drop table
+inserterrors	206	68	write transaction commit ok after a failed call
+inserterrors	21	7	write transaction commit ok after a statement with RETURNING
+inserterrors	105	35	write transaction commit ok after an insert
+inserterrors	127	42	write transaction commit ok on a pinned connection
+inserterrors	162	54	write transaction commit ok through the pool
+inserterrors	25	8	write transaction rollback ok after a create table
+inserterrors	19	6	write transaction rollback ok after a drop table
+inserterrors	89	29	write transaction rollback ok after a failed call
+inserterrors	13	4	write transaction rollback ok after a statement with RETURNING
+inserterrors	49	16	write transaction rollback ok after an insert
+inserterrors	63	21	write transaction rollback ok on a pinned connection
+inserterrors	53	17	write transaction rollback ok through the pool
+inserterrors	3	1	write transaction rollback ok while rows are open
+inserterrors	434	144	write transaction: call exec with arguments
+inserterrors	99	33	write transaction: call prepare outside, exec in the transaction with arguments
+inserterrors	34	11	write transaction: call prepare outside, query in the transaction with arguments
+inserterrors	89	29	write transaction: call prepare, exec several times with arguments
+inserterrors	215	71	write transaction: call prepare, exec with arguments
+inserterrors	37	12	write transaction: call prepare, query with arguments
+inserterrors	46	15	write transaction: call query beside the transaction
+inserterrors	49	16	write transaction: call query row with arguments
+inserterrors	28	9	write transaction: call query with arguments
+inserterrors	236	78	write transaction: call query, rows left open
+inserterrors	136	45	write transaction: createtable ok
+inserterrors	103	34	write transaction: droptable ok
+inserterrors	12	4	write transaction: insert UNIQUE constraint failed
+inserterrors	37	12	write transaction: insert no such table
+inserterrors	121	40	write transaction: insert ok
+inserterrors	4	1	write transaction: insert while rows are open
+inserterrors	146	48	write transaction: insert with a parameter ok
+inserterrors	23	7	write transaction: rows left open
+inserterrors	17	5	write transaction: rows of RETURNING left open
+inserterrors	22	7	write transaction: select ok with rows after a write of the transaction
 snapshots	28	9	addcolumn attempt to write a readonly database
 snapshots	39	13	addcolumn duplicate column name
 snapshots	49	16	addcolumn no such table
