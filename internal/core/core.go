@@ -962,6 +962,11 @@ func (d *DB) useLocked(c *conn) error {
 func (d *DB) unuse(c *conn) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.unuseLocked(c)
+}
+
+// unuseLocked is [DB.unuse] with mu held.
+func (d *DB) unuseLocked(c *conn) {
 	c.users--
 	if d.closing {
 		d.closeIdleLocked()

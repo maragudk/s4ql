@@ -4212,8 +4212,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if len(v.Rows) == 0 {
 			return nil, internalError("an insert of no rows")
 		}
-		if err := rowsError(v); err != nil {
-			return nil, err
+		rows := rowsError(v, b)
+		if rows != nil && !b.insertTableFirst {
+			return nil, rows
 		}
 		t, err := w.table(ctx, p.Table.Value)
 		if err != nil {
@@ -4222,6 +4223,10 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if t == nil {
 			return nil, noSuchTable(p.Table.Value)
 		}
+		if rows != nil {
+			// The planted bug: the error of the rows comes after that of the table.
+			return nil, rows
+		}
 		if how.bugs.tableKept {
 			// The planted bug binds inserts against the first definition.
 			kept, _ := how.e.kept.LoadOrStore(keptTable(p.Table.Fold()), t)
@@ -4229,6 +4234,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		t = how.bugs.sameColumns(how.e, t)
 		var positions []int
+		var missing error
 		if p.Columns != nil {
 			var names []string
 			for _, c := range t.GetColumns() {
@@ -4237,6 +4243,13 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			of := positionsOf(names)
 			for _, c := range p.Columns {
 				position, ok := of[c.Fold()]
+				if !ok && (b.insertListLast || b.insertListLate) {
+					// The planted bugs: the error is of the last name, or comes after the names of the rows.
+					if missing == nil || b.insertListLast {
+						missing = noSuchColumn(p.Table.Value, c.Value)
+					}
+					continue
+				}
 				if !ok {
 					return nil, noSuchColumn(p.Table.Value, c.Value)
 				}
@@ -4261,20 +4274,44 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				positions[i] = i
 			}
 		}
-		if err := valueNames(v); err != nil {
-			return nil, err
+		if missing != nil && b.insertListLast {
+			return nil, missing
 		}
 		n := len(v.Rows[0])
+		var count error
 		switch {
 		case p.Columns == nil && n != width:
-			return nil, valuesSupplied(p.Table.Value, width, n)
-		case p.Columns == nil:
+			count = valuesSupplied(p.Table.Value, width, n)
+		case p.Columns != nil && n != len(p.Columns):
+			count = valuesForColumns(n, len(p.Columns))
+		}
+		if count != nil && missing == nil && b.insertCountFirst {
+			return nil, count
+		}
+		if err := valueNames(v, b); err != nil {
+			return nil, err
+		}
+		if missing != nil {
+			return nil, missing
+		}
+		if b.insertTargetFirst && p.Conflict != nil {
+			if _, _, err := conflictNames(ctx, w, t, p.Conflict, b); err != nil {
+				return nil, err
+			}
+		}
+		if count != nil {
+			return nil, count
+		}
+		if p.Columns == nil {
 			positions = make([]int, width)
 			for i := range positions {
 				positions[i] = i
 			}
-		case n != len(p.Columns):
-			return nil, valuesForColumns(n, len(p.Columns))
+		}
+		if b.insertReturningFirst {
+			if _, err := buildReturning(ctx, build{r: w, args: args, limit: limit, env: env, how: how, bugs: b}, t, p.Returning); err != nil {
+				return nil, err
+			}
 		}
 		var conflictPositions []int
 		var target uniqueSet

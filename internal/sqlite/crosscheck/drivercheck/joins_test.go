@@ -75,6 +75,8 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached("windows: " + kind) }
 	case p.exprs:
 		reached = func(kind string) { p.y.reached("values: " + kind) }
+	case p.insertErrors:
+		reached = func(kind string) { p.y.reached("insert errors: " + kind) }
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true, false, false) + kind) }
 	case p.keys, stmttest.FormsOf(p.advice) != nil:

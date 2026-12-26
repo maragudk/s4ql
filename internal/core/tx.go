@@ -266,33 +266,38 @@ func (tx *Tx) useToEnd() error {
 // leave a call of the transaction, which [Tx.check] began. If the lease task or the caller has
 // ended the transaction while the call ran, the last call to leave cleans up the connection and
 // gives back the writer lock.
+//
+// A call that finds nothing to clean up gives back the connection in the critical section in which
+// it looked. So the lease task and [Tx.end], which look under the same mutex whether a call uses the
+// connection, either are seen by the last call, which then cleans up, or see that no call is left,
+// and clean up themselves. Exactly one side gives back the writer lock.
 func (tx *Tx) leave(ctx context.Context) {
 	tx.c.leaveBudget()
 	d := tx.d
 	d.mu.Lock()
-	var lease, release bool
-	if tx.c.users == 1 {
-		switch {
-		case tx.lease != nil && !tx.lease.done:
-			tx.lease.done = true
-			lease = true
-		case tx.waitRelease:
-			tx.waitRelease = false
-			release = true
-		}
-	}
-	d.mu.Unlock()
-	if lease {
+	last := tx.c.users == 1
+	switch {
+	case last && tx.lease != nil && !tx.lease.done:
+		tx.lease.done = true
+		d.mu.Unlock()
 		tx.endForLease(ctx)
-		return
-	}
-	if release {
+	case last && tx.waitRelease:
+		tx.waitRelease = false
+		d.mu.Unlock()
 		tx.c.forget()
 		d.unuse(tx.c)
 		d.writerLock.Release(ctx)
-		return
+	default:
+		if d.bugs.leaveInTwoLooks {
+			// The planted bug. The goroutine can stand still for any time between the two.
+			d.mu.Unlock()
+			d.host.Yield(ctx, "core: a call of a write transaction between its two looks")
+			_ = d.host.Sleep(ctx, time.Duration(d.host.Uint64()%uint64(time.Second)))
+			d.mu.Lock()
+		}
+		d.unuseLocked(tx.c)
+		d.mu.Unlock()
 	}
-	d.unuse(tx.c)
 }
 
 // endForLease rolls back the transaction of the cache, gives back its connection, and frees the

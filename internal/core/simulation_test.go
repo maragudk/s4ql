@@ -135,6 +135,10 @@ type workload struct {
 	// the end of the workload: see [run.idler].
 	idlers int
 	idle   time.Duration
+	// busy makes the write transaction that an idler leaves open run a read about every second while
+	// its instance is cut off, instead of sitting idle, so that a call of it often runs when the
+	// instance finds that it has lost the lease.
+	busy bool
 	// diskIdlers is the number of callers of each instance, with diskFaults, whose write
 	// transactions sit idle while the instance stops, for up to idle: see [run.diskIdler].
 	diskIdlers int
@@ -1942,7 +1946,8 @@ func (w workload) run(ctx context.Context, c cluster, o *outcome) {
 // sits idle, while n is cut off from the store, often for long enough that another instance takes
 // the lease. The first runs one more statement after its idle time, and is rolled back. The second is
 // cut off always, and stays open after the end of the workload: see [run.verifyIdle]. An instance
-// that has lost its lease ends such a transaction, so that it can take the lease back.
+// that has lost its lease ends such a transaction, so that it can take the lease back. With
+// workload.busy the second reads about every second meanwhile.
 func (r *run) idler(ctx context.Context, n *node) {
 	o, world := r.o, r.c.world
 	for i := range 2 {
@@ -1993,7 +1998,18 @@ func (r *run) idler(ctx context.Context, n *node) {
 			n.cut.CutOff(ctx, cut)
 		}
 		if keep {
-			_ = n.host.Sleep(ctx, 3*time.Minute)
+			for end := n.host.Monotonic() + 3*time.Minute; r.w.busy && n.host.Monotonic() < end; {
+				if _, err := tx.Tables(ctx); err != nil {
+					if !expected(err) {
+						o.violate(ctx, world, "a read of a write transaction that stays open: %v", err)
+					}
+					break
+				}
+				_ = n.host.Sleep(ctx, time.Duration(intn(n.host, 1000))*time.Millisecond)
+			}
+			if !r.w.busy {
+				_ = n.host.Sleep(ctx, 3*time.Minute)
+			}
 			world.Trace(ctx, "the write transaction of %v at %v stays open", n.name, short(tx.Position()))
 			n.mu.Lock()
 			n.kept, n.keptOn = tx, d

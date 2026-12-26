@@ -71,8 +71,9 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 41 | `foreignkeys` | [Foreign keys](#foreign-keys) of three tables that reference each other, themselves, and now and then in a circle, by one column and by several, to the primary key and to other unique columns, with each action of ON DELETE. Inserts, upserts, updates, and deletes that break a key and that do not, chains of rows, and joins of a child and its parent. Also the parents that s4ql refuses, and ten refusals with advice, each followed by the statement that the advice leads to. | `foreignkeys` |
 | 48 | `schema` | [Reads of `sqlite_master`](#reading-the-schema) in every form of a select that runs, beside statements that create, drop, index, and alter four tables, whose constraints are drawn anew for each creation. Also writes that choose their rows by the schema, names that are not there, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `schema` |
 | 49 | `json` | [JSON](#json): `->`, and `->>` with a CAST or a test for NULL, in every place that takes an expression, on two tables of documents of its own, over one of them and over their joins, and over documents that are a literal, a parameter, or a string within another document. Some sequences have good documents alone, and the others now and then one that s4ql refuses, or a value of another type. Also texts that are no JSON, and twenty-seven refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `json` |
+| 59 | `inserterrors` | [Errors of inserts](#errors-of-inserts) of one row and of several on two tables, with up to several errors in one text: rows of other numbers of values, a table, a column, a conflict target, or a name that is not there, in rows with a CAST and without. Also the forms of REPLACE, OR IGNORE, and OR FAIL that s4ql refuses, each followed by the statement that the advice leads to. | `inserterrors` |
 
-No profile has the slots 38 and 42 to 47, which are kept for branches to come.
+No profile has the slots 38, 42 to 47, and 50 to 58, which are kept for branches to come.
 
 ### The fields of a profile
 
@@ -127,6 +128,7 @@ No profile has the slots 38 and 42 to 47, which are kept for branches to come.
 | `Union` | With `true`, every call of the sequence comes from `unionSequence`, as [Compounds](#compounds) says, and the sequence draws from the area `union` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `ForeignKeys` | With `true`, every call of the sequence comes from `foreignSequence`, as [Foreign keys](#foreign-keys) says, and the sequence draws from the area `foreignkeys` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Schema` | With `true`, every call of the sequence comes from `schemaSequence`, as [Reading the schema](#reading-the-schema) says, and the sequence draws from the area `schema` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
+| `InsertErrors` | With `true`, every call of the sequence comes from `insertErrorSequence`, as [Errors of inserts](#errors-of-inserts) says, and the sequence draws from the area `inserterrors` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Rows` | One insert in `Rows` has several rows, as [Inserts of several rows](#inserts-of-several-rows) says, and one call in `16*Rows` is a text of `InsertRefused`, which the statement pass refuses. The area `rows` is off with 0, as it is in every profile but `inserts`, `mixed` among them. |
 | `Ors` | With `true`, every call of the sequence comes from `orSequence`, as [OR](#or) says, and the sequence draws from the area `ors` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
 | `ReturningExprs` | With `true`, every call of the sequence comes from `returningSequence`, as [Expressions in RETURNING](#expressions-in-returning) says, and the sequence draws from the area `returningexprs` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
@@ -778,6 +780,16 @@ A sequence of `foreignkeys` does not go through the `Generator` either. `foreign
 - **`foreignDraw.refused` draws a form that s4ql refuses** and queues what the message says to write.
 
 `KeyRefusal` is the rule for the statements on the schema. It reads the tables through `ForeignSchema`, which each check implements on SQLite. SQLite judges the writes, but for one fault. It miscounts the broken keys of some updates of a table that references itself, and so refuses a statement that breaks no key or accepts one that does. `CountedRight` writes such an update so that SQLite counts right.
+
+### Errors of inserts
+
+A sequence of `inserterrors` does not go through the `Generator` either. `insertErrorSequence` in `inserterrors.go` writes each call as text. `e` has a key, a column that is NOT NULL or not, with a default or without, a text, and a unique column, and `f` a key of text. `nope` is never there.
+
+- **`insertErrorDraw.wrong` puts an error into the text** at the odds of its place, and notes its name in `Call.Errors`. A text can have several, so the check sees which SQLite gives. The errors are in the numbers of values, the table, the list of columns, the names in VALUES, the number of values against the columns, the conflict target, DO UPDATE, and RETURNING. A first row has more than 2,000 values now and then.
+- **A value is a CAST** in some rows and inside another expression in others, because a CAST in the first row changes the order of the errors.
+- **`insertErrorDraw.refused` draws a form whose rewrite can give other rows,** and queues what the message says to write. The generator keeps to the condition that the message names.
+
+SQLite judges the error, with its text, its codes, and its offset. `InsertErrorKinds` counts each error by what else was wrong in the text.
 
 ### CASE and its functions
 

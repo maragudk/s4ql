@@ -46,6 +46,7 @@ func TestProfileOf(t *testing.T) {
 		is.Equal(t, 1<<62+41-Slots, ForeignKeys.Seed(0))
 		is.Equal(t, 1<<62+48-Slots, Schema.Seed(0))
 		is.Equal(t, 1<<62+49-Slots, JSON.Seed(0))
+		is.Equal(t, 1<<62+59-Slots, InsertErrors.Seed(0))
 		for slot := range uint64(Slots) {
 			if !taken[slot] {
 				is.Equal(t, Mixed, ProfileOf(slot+7*Slots))
@@ -187,7 +188,7 @@ func TestNewSequence(t *testing.T) {
 			"transactions": "d131350fa1745ac7", "arguments": "1cd2f71d26f2d5ea", "order": "d4a45ffb8c202385",
 			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "6b4021677b71f6d5", "several": "ed3099e42c765aee", "textfunctions": "929e1581941f0270",
 			"upserts": "00d660afc343f90c", "selectlist": "c6fb84104cd0a88f", "computed": "c1db052cddd34358", "aggregates": "3fee3fdbdbd4fe0c", "joins": "51aa15df4771b666", "distinct": "273bde3e144f3bfa", "time": "3e4425bc78e33c93", "inserts": "37b2a636ae9e964b", "or": "595a64fb54f06c97", "joins3": "9d22210ece106f0b", "conditional": "f9d6a12ec6a9a5de", "countdistinct": "67c18efea27cccc3", "cte": "5ab3cde556c3de5f", "returningexprs": "4259cc9fdf2a4ba9", "like": "31c8f6f1680bd687", "valuesexprs": "f33cc697e766bbcf", "insubquery": "8d4e85ea7ae16199", "keys": "2f4efdf881fb4bc2", "windows": "992279173bfbd644", "textfns": "4f19a88579c189db", "addcolumn": "cb062bc21077a311", "unique": "f5d4708689273687", "correlated": "0fcfee5710e77f2f", "union": "043a5820aa24466f", "foreignkeys": "280bdd27a7962cd4",
-			"schema": "738ed96c7fc588c1", "json": "64185228b3dc830c",
+			"schema": "738ed96c7fc588c1", "json": "64185228b3dc830c", "inserterrors": "33eeededd9fa68c1",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {

@@ -79,6 +79,7 @@ var plantable = map[string]func(b *bugs){
 	"resendTake":            func(b *bugs) { b.resendTake = true },
 	"renewWaitsForWriter":   func(b *bugs) { b.renewWaitsForWriter = true },
 	"keepIdleTx":            func(b *bugs) { b.keepIdleTx = true },
+	"leaveInTwoLooks":       func(b *bugs) { b.leaveInTwoLooks = true },
 	"turnDescBound":         func(b *bugs) { b.turnDescBound = true },
 	"prefixBounds":          func(b *bugs) { b.prefixBounds = true },
 	"prefixSkip":            func(b *bugs) { b.prefixSkip = true },

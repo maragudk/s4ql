@@ -1531,6 +1531,18 @@ var plantedBugs = []plantedBug{
 		symptoms: []string{"is open and idle, does not serve"},
 	},
 	{
+		// Found by the review of 2026-12-25.
+		bug:  "leaveInTwoLooks",
+		name: "a call of a write transaction that looks for the end by the lease task and gives back its connection in two critical sections",
+		workload: plant(idling(func(w *workload) {
+			w.busy = true
+		}), "leaveInTwoLooks"),
+		control: new(plant(idling(func(w *workload) {
+			w.instances, w.busy = 1, true
+		}), "leaveInTwoLooks")),
+		symptoms: []string{"is open and idle, does not serve"},
+	},
+	{
 		bug:      "turnDescBound",
 		name:     "a scan that swaps its bounds on a descending column",
 		workload: plant(calm(singleWorkload), "turnDescBound"),

@@ -199,6 +199,8 @@ type Sequence struct {
 	values *valuesSequence
 	// schemas draws every call of a sequence of [Profile.Schema], or is nil.
 	schemas *schemaSequence
+	// insertErrors draws the calls of [Profile.InsertErrors], or is nil.
+	insertErrors *insertErrorSequence
 	// adds draws every call of a sequence of [Profile.AddColumns], or is nil.
 	adds *addSequence
 	// likes draws every call of a profile of LIKE, whose setup and queue are those of joins, or is nil.
@@ -561,6 +563,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
+	}
+	if p.on(areaInsertErrors) {
+		q.insertErrors = newInsertErrorSequence(q.entity(areaInsertErrors, "tables"))
 	}
 	if p.on(areaAddColumns) {
 		q.adds = newAddSequence(q.entity(areaAddColumns, "tables"))
@@ -2631,6 +2636,8 @@ type Call struct {
 	Follows string
 	// Besides is the statement of the call as [DrawBesides] drew it, whose refusal says what to do instead, or nil.
 	Besides *Besides
+	// Errors names the errors that the text of an insert of [Profile.InsertErrors] has, of which SQLite gives one.
+	Errors []string
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
 	At time.Time
 	// Sound reports whether no value that the call reads can fail an expression of it.
@@ -2926,6 +2933,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.values != nil {
 		return q.values.next(q.stream(areaValuesExprs))
+	}
+	if q.insertErrors != nil {
+		return q.insertErrors.next(q.stream(areaInsertErrors))
 	}
 	if q.adds != nil {
 		return q.adds.next(q.stream(areaAddColumns))

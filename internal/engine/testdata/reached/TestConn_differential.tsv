@@ -5131,3 +5131,143 @@ json	35	11	reached: values: insert in a write transaction: ok
 json	25	8	reached: values: names: no such table
 json	99	33	update attempt to write a readonly database
 json	10	3	update with a parameter attempt to write a readonly database
+inserterrors	515	171	reached: WHERE run by every path on a table with an index
+inserterrors	774	258	reached: changed both ways
+inserterrors	184	61	reached: changed both ways in a read-only transaction
+inserterrors	39	13	reached: commit of a transaction whose statement with RETURNING gave rows
+inserterrors	59	19	reached: commit of a transaction whose update or delete changed rows
+inserterrors	55	18	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+inserterrors	101	33	reached: create table if not exists did its work in a write transaction
+inserterrors	78	26	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+inserterrors	149	49	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+inserterrors	34	11	reached: drop table if exists attempt to write a readonly database in a read-only transaction
+inserterrors	48	16	reached: drop table if exists did its work in a write transaction
+inserterrors	36	12	reached: drop table if exists did nothing: no table of the name exists in a read-only transaction
+inserterrors	59	19	reached: drop table if exists did nothing: no table of the name exists in a write transaction
+inserterrors	250	83	reached: insert errors: NOT NULL constraint failed, of a text without an error
+inserterrors	48	16	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
+inserterrors	6	2	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong name in RETURNING
+inserterrors	224	74	reached: insert errors: UNIQUE constraint failed, of a text without an error
+inserterrors	48	16	reached: insert errors: advice followed: leave OR FAIL out beside DO UPDATE
+inserterrors	48	16	reached: insert errors: advice followed: leave OR IGNORE out beside DO UPDATE
+inserterrors	43	14	reached: insert errors: advice followed: leave OR IGNORE out for DO NOTHING without columns
+inserterrors	47	15	reached: insert errors: advice followed: leave OR REPLACE out
+inserterrors	42	14	reached: insert errors: advice followed: write INSERT for REPLACE
+inserterrors	16	5	reached: insert errors: all VALUES must have the same number of terms, of a text with a name in VALUES
+inserterrors	32	10	reached: insert errors: all VALUES must have the same number of terms, of a text with a table that is not there
+inserterrors	72	24	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong column in the list
+inserterrors	76	25	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong conflict target
+inserterrors	26	8	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in DO UPDATE
+inserterrors	78	26	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in RETURNING
+inserterrors	61	20	reached: insert errors: all VALUES must have the same number of terms, of a text with another number of values than columns
+inserterrors	516	172	reached: insert errors: all VALUES must have the same number of terms, of a text with rows of other numbers of values
+inserterrors	742	247	reached: insert errors: an insert without an error
+inserterrors	363	121	reached: insert errors: attempt to write a readonly database, of a text without an error
+inserterrors	99	33	reached: insert errors: has no column named, of a text with a name in VALUES
+inserterrors	520	173	reached: insert errors: has no column named, of a text with a wrong column in the list
+inserterrors	71	23	reached: insert errors: has no column named, of a text with a wrong conflict target
+inserterrors	22	7	reached: insert errors: has no column named, of a text with a wrong name in DO UPDATE
+inserterrors	58	19	reached: insert errors: has no column named, of a text with a wrong name in RETURNING
+inserterrors	67	22	reached: insert errors: has no column named, of a text with another number of values than columns
+inserterrors	51	17	reached: insert errors: has no column named, of a text with rows of other numbers of values
+inserterrors	409	136	reached: insert errors: no such column, of a text with a name in VALUES
+inserterrors	223	74	reached: insert errors: no such column, of a text with a wrong conflict target
+inserterrors	89	29	reached: insert errors: no such column, of a text with a wrong name in DO UPDATE
+inserterrors	198	66	reached: insert errors: no such column, of a text with a wrong name in RETURNING
+inserterrors	51	17	reached: insert errors: no such column, of a text with another number of values than columns
+inserterrors	63	21	reached: insert errors: no such column, of a text with rows of other numbers of values
+inserterrors	173	57	reached: insert errors: no such table, of a text with a name in VALUES
+inserterrors	441	147	reached: insert errors: no such table, of a text with a table that is not there
+inserterrors	143	47	reached: insert errors: no such table, of a text with a wrong column in the list
+inserterrors	118	39	reached: insert errors: no such table, of a text with a wrong conflict target
+inserterrors	43	14	reached: insert errors: no such table, of a text with a wrong name in DO UPDATE
+inserterrors	95	31	reached: insert errors: no such table, of a text with a wrong name in RETURNING
+inserterrors	100	33	reached: insert errors: no such table, of a text with another number of values than columns
+inserterrors	77	25	reached: insert errors: no such table, of a text with rows of other numbers of values
+inserterrors	208	69	reached: insert errors: no such table, of a text without an error
+inserterrors	68	22	reached: insert errors: refused: leave OR FAIL out beside DO UPDATE
+inserterrors	59	19	reached: insert errors: refused: leave OR IGNORE out beside DO UPDATE
+inserterrors	55	18	reached: insert errors: refused: leave OR IGNORE out for DO NOTHING without columns
+inserterrors	59	19	reached: insert errors: refused: leave OR REPLACE out
+inserterrors	57	19	reached: insert errors: refused: write INSERT for REPLACE
+inserterrors	58	19	reached: insert errors: too many columns in result set, of a text with a first row of more than 2000 values
+inserterrors	7	2	reached: insert errors: too many columns in result set, of a text with a wrong column in the list
+inserterrors	9	3	reached: insert errors: too many columns in result set, of a text with a wrong conflict target
+inserterrors	58	19	reached: insert errors: too many columns in result set, of a text with another number of values than columns
+inserterrors	22	7	reached: insert errors: too many columns in result set, of a text with rows of other numbers of values
+inserterrors	27	9	reached: insert errors: values for, of a text with a wrong conflict target
+inserterrors	8	2	reached: insert errors: values for, of a text with a wrong name in DO UPDATE
+inserterrors	17	5	reached: insert errors: values for, of a text with a wrong name in RETURNING
+inserterrors	156	52	reached: insert errors: values for, of a text with another number of values than columns
+inserterrors	11	3	reached: insert errors: values were supplied, of a text with a wrong conflict target
+inserterrors	8	2	reached: insert errors: values were supplied, of a text with a wrong name in RETURNING
+inserterrors	57	19	reached: insert errors: values were supplied, of a text with another number of values than columns
+inserterrors	3	1	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+inserterrors	245	81	reached: read both ways
+inserterrors	68	22	reached: read both ways in a read-only transaction
+inserterrors	18	6	reached: roll back of a transaction whose statement with RETURNING gave rows
+inserterrors	29	9	reached: roll back of a transaction whose update or delete changed rows
+inserterrors	4	1	reached: rows: fails before its rows:  values for 
+inserterrors	11	3	reached: rows: fails before its rows: 1/1: all VALUES must have the same number of terms
+inserterrors	4	1	reached: rows: fails before its rows: has no column named
+inserterrors	3	1	reached: rows: fails before its rows: no such column
+inserterrors	13	4	reached: rows: fails before its rows: no such table
+inserterrors	4	1	reached: rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
+inserterrors	4	1	reached: rows: insert in a read-only transaction: no such table
+inserterrors	6	2	reached: rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
+inserterrors	6	2	reached: rows: insert in a write transaction: no such table
+inserterrors	360	120	reached: select read by the access that the model chooses
+inserterrors	94	31	reached: select without ORDER BY whose rows came in the order of the key of its access
+inserterrors	91	30	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+inserterrors	19	6	reached: upsert do update on a conflict in a write transaction ok
+inserterrors	57	19	reached: upsert in a read-only transaction attempt to write a readonly database
+inserterrors	56	18	reached: upsert on a conflict ok
+inserterrors	179	59	reached: upsert without a conflict ok
+inserterrors	12	4	reached: values: NULL of an expression for a column with a default
+inserterrors	46	15	reached: values: NULL of an expression for a column without a default
+inserterrors	38	12	reached: values: a later row fails: NOT NULL constraint failed
+inserterrors	119	39	reached: values: a later row fails: UNIQUE constraint failed
+inserterrors	302	100	reached: values: a read-only transaction
+inserterrors	8	2	reached: values: a row that meets an earlier row of its statement
+inserterrors	158	52	reached: values: a row without an expression beside one with one
+inserterrors	552	184	reached: values: computed key
+inserterrors	573	191	reached: values: computed: +
+inserterrors	758	252	reached: values: computed: a parameter in an expression
+inserterrors	84	28	reached: values: computed: lower
+inserterrors	94	31	reached: values: computed: ||
+inserterrors	8	2	reached: values: do nothing of one row: NOT NULL constraint failed
+inserterrors	15	5	reached: values: do nothing of one row: ok
+inserterrors	14	4	reached: values: do nothing of several rows: NOT NULL constraint failed
+inserterrors	134	44	reached: values: do nothing of several rows: ok
+inserterrors	6	2	reached: values: do nothing with RETURNING of one row: ok
+inserterrors	9	3	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+inserterrors	12	4	reached: values: do nothing with RETURNING of several rows: ok
+inserterrors	3	1	reached: values: do update of one row: NOT NULL constraint failed
+inserterrors	13	4	reached: values: do update of one row: ok
+inserterrors	16	5	reached: values: do update of several rows: NOT NULL constraint failed
+inserterrors	33	11	reached: values: do update of several rows: ok
+inserterrors	5	1	reached: values: do update with RETURNING of one row: ok
+inserterrors	5	1	reached: values: do update with RETURNING of several rows: NOT NULL constraint failed
+inserterrors	11	3	reached: values: do update with RETURNING of several rows: ok
+inserterrors	6	2	reached: values: excluded.c of a computed value
+inserterrors	246	82	reached: values: insert in a write transaction: fails
+inserterrors	248	82	reached: values: insert in a write transaction: ok
+inserterrors	24	8	reached: values: insert of one row: NOT NULL constraint failed
+inserterrors	13	4	reached: values: insert of one row: UNIQUE constraint failed
+inserterrors	55	18	reached: values: insert of one row: ok
+inserterrors	104	34	reached: values: insert of several rows: NOT NULL constraint failed
+inserterrors	127	42	reached: values: insert of several rows: UNIQUE constraint failed
+inserterrors	131	43	reached: values: insert of several rows: ok
+inserterrors	10	3	reached: values: insert with RETURNING of one row: NOT NULL constraint failed
+inserterrors	5	1	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
+inserterrors	21	7	reached: values: insert with RETURNING of one row: ok
+inserterrors	45	15	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
+inserterrors	43	14	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
+inserterrors	59	19	reached: values: insert with RETURNING of several rows: ok
+inserterrors	147	49	reached: values: names:  values for 
+inserterrors	505	168	reached: values: names: 1/1: all VALUES must have the same number of terms
+inserterrors	508	169	reached: values: names: has no column named
+inserterrors	747	249	reached: values: names: no such column
+inserterrors	855	285	reached: values: names: no such table
+inserterrors	155	51	reached: values: the first row fails: NOT NULL constraint failed
+inserterrors	79	26	reached: values: the first row fails: UNIQUE constraint failed

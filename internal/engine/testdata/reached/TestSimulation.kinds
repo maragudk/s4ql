@@ -2866,3 +2866,63 @@
 14	json: refused: json_extract tested for NULL
 14	json: refused: json_set
 13	json: refused: json_type
+# Inserts with errors in their text, of the profile inserterrors: a third of what it reaches.
+121	insert errors: NOT NULL constraint failed, of a text without an error
+32	insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
+4	insert errors: ON CONFLICT clause does not match, of a text with a wrong name in DO UPDATE
+4	insert errors: ON CONFLICT clause does not match, of a text with a wrong name in RETURNING
+114	insert errors: UNIQUE constraint failed, of a text without an error
+16	insert errors: advice followed: leave OR FAIL out beside DO UPDATE
+16	insert errors: advice followed: leave OR IGNORE out beside DO UPDATE
+18	insert errors: advice followed: leave OR IGNORE out for DO NOTHING without columns
+18	insert errors: advice followed: leave OR REPLACE out
+17	insert errors: advice followed: write INSERT for REPLACE
+5	insert errors: all VALUES must have the same number of terms, of a text with a name in VALUES
+19	insert errors: all VALUES must have the same number of terms, of a text with a table that is not there
+31	insert errors: all VALUES must have the same number of terms, of a text with a wrong column in the list
+34	insert errors: all VALUES must have the same number of terms, of a text with a wrong conflict target
+16	insert errors: all VALUES must have the same number of terms, of a text with a wrong name in DO UPDATE
+27	insert errors: all VALUES must have the same number of terms, of a text with a wrong name in RETURNING
+27	insert errors: all VALUES must have the same number of terms, of a text with another number of values than columns
+250	insert errors: all VALUES must have the same number of terms, of a text with rows of other numbers of values
+306	insert errors: an insert without an error
+131	insert errors: attempt to write a readonly database, of a text without an error
+46	insert errors: has no column named, of a text with a name in VALUES
+261	insert errors: has no column named, of a text with a wrong column in the list
+30	insert errors: has no column named, of a text with a wrong conflict target
+15	insert errors: has no column named, of a text with a wrong name in DO UPDATE
+30	insert errors: has no column named, of a text with a wrong name in RETURNING
+31	insert errors: has no column named, of a text with another number of values than columns
+25	insert errors: has no column named, of a text with rows of other numbers of values
+206	insert errors: no such column, of a text with a name in VALUES
+101	insert errors: no such column, of a text with a wrong conflict target
+49	insert errors: no such column, of a text with a wrong name in DO UPDATE
+108	insert errors: no such column, of a text with a wrong name in RETURNING
+20	insert errors: no such column, of a text with another number of values than columns
+32	insert errors: no such column, of a text with rows of other numbers of values
+3	insert errors: no such table, of a text with a first row of more than 2000 values
+92	insert errors: no such table, of a text with a name in VALUES
+216	insert errors: no such table, of a text with a table that is not there
+103	insert errors: no such table, of a text with a wrong column in the list
+72	insert errors: no such table, of a text with a wrong conflict target
+27	insert errors: no such table, of a text with a wrong name in DO UPDATE
+56	insert errors: no such table, of a text with a wrong name in RETURNING
+64	insert errors: no such table, of a text with another number of values than columns
+53	insert errors: no such table, of a text with rows of other numbers of values
+149	insert errors: no such table, of a text without an error
+30	insert errors: refused: leave OR FAIL out beside DO UPDATE
+29	insert errors: refused: leave OR IGNORE out beside DO UPDATE
+29	insert errors: refused: leave OR IGNORE out for DO NOTHING without columns
+30	insert errors: refused: leave OR REPLACE out
+27	insert errors: refused: write INSERT for REPLACE
+29	insert errors: too many columns in result set, of a text with a first row of more than 2000 values
+3	insert errors: too many columns in result set, of a text with a wrong conflict target
+3	insert errors: too many columns in result set, of a text with a wrong name in RETURNING
+29	insert errors: too many columns in result set, of a text with another number of values than columns
+16	insert errors: too many columns in result set, of a text with rows of other numbers of values
+7	insert errors: values for, of a text with a wrong conflict target
+3	insert errors: values for, of a text with a wrong name in DO UPDATE
+7	insert errors: values for, of a text with a wrong name in RETURNING
+72	insert errors: values for, of a text with another number of values than columns
+4	insert errors: values were supplied, of a text with a wrong conflict target
+30	insert errors: values were supplied, of a text with another number of values than columns

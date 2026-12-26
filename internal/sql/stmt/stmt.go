@@ -2025,7 +2025,7 @@ func (s *Insert) RowsError() *sqlerr.Error {
 func (s *Insert) shapes() []RowShape {
 	shapes := make([]RowShape, 0, 1+len(s.More))
 	for _, row := range s.Rows() {
-		shapes = append(shapes, RowShape{Width: len(row), PerRow: slices.ContainsFunc(row, func(v Term) bool { return v.Expression.PerRow() })})
+		shapes = append(shapes, ShapeOf(row, func(v Term) Expression { return v.Expression }))
 	}
 	return shapes
 }
@@ -2037,6 +2037,20 @@ type RowShape struct {
 	// PerRow reports whether a value of the row is one of [Expression.PerRow], a column among them,
 	// which SQLite does not take for a constant.
 	PerRow bool
+	// Cast reports whether a value of the row is a CAST, and not an expression with a CAST in it. SQLite
+	// joins no row to a part that begins with such a row.
+	Cast bool
+}
+
+// ShapeOf the row, whose values have the expressions that expression gives, or none.
+func ShapeOf[V any](row []V, expression func(v V) Expression) RowShape {
+	shape := RowShape{Width: len(row)}
+	for _, v := range row {
+		e := expression(v)
+		shape.PerRow = shape.PerRow || e.PerRow()
+		shape.Cast = shape.Cast || e.Kind == ExprCall && e.Function.Cast() != 0
+	}
+	return shape
 }
 
 // part of the rows of an insert, as SQLite reads them: the rows from first up to end, which are more
@@ -2046,12 +2060,12 @@ type part struct {
 }
 
 // partsOf the rows, as SQLite's parser reads the second row and those after it: a row without a value
-// for each row joins those before it that have none either, up to the last that has one, and every
-// other row is a select of its own in a compound of them all.
+// for each row joins those before it that have none either, up to the last that has one, unless the first
+// of them has a CAST, and every other row is a select of its own in a compound of them all.
 func partsOf(rows []RowShape) []part {
 	var parts []part
 	for i, row := range rows {
-		if n := len(parts) - 1; n >= 0 && !row.PerRow && !rows[parts[n].first].PerRow {
+		if n := len(parts) - 1; n >= 0 && !row.PerRow && !rows[parts[n].first].PerRow && !rows[parts[n].first].Cast {
 			parts[n].end = i + 1
 			continue
 		}
@@ -2072,11 +2086,10 @@ func rowsError(message string) *sqlerr.Error {
 }
 
 // RowsError of an insert of the rows: the error that SQLite gives for them while it parses, before it
-// looks for the table, or nil. SQLite checks the rows without a value for each row there, which it
-// computes in one coroutine, each such part of two rows or more on its own: it refuses a first row of
-// more than 2,000 values with `too many columns in result set`, and then a row of another number of
-// values than the first with `all VALUES must have the same number of terms`. For an insert of one row
-// it gives neither. The other rows come later, in [NamesError].
+// looks for the table, or nil. SQLite checks each part of two rows or more there, as [partsOf] splits
+// them: it refuses a first row of more than 2,000 values with `too many columns in result set`, and
+// then a row of another number of values than the first with `all VALUES must have the same number of
+// terms`. For an insert of one row it gives neither. The other rows come later, in [NamesError].
 func RowsError(rows []RowShape) *sqlerr.Error {
 	for _, p := range partsOf(rows) {
 		if p.end-p.first < 2 {

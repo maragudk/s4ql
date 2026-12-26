@@ -185,6 +185,10 @@ type bugs struct {
 	// keepIdleTx makes the lease task leave a write transaction that is open and idle alone when the
 	// instance has lost its lease, and wait for its end before it takes the lease again.
 	keepIdleTx bool
+	// leaveInTwoLooks makes a call of a write transaction look whether the transaction was ended
+	// while it ran in one critical section, and give back the connection in another, so that after
+	// an end by the lease task between the two nobody gives back the writer lock.
+	leaveInTwoLooks bool
 	// turnDescBound makes a scan swap its lower and its upper bound on a column that the key of its
 	// index holds in descending order.
 	turnDescBound bool

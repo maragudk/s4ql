@@ -1559,6 +1559,8 @@ type pair struct {
 	json bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
+	// insertErrors is set for a sequence of [stmttest.InsertErrors].
+	insertErrors bool
 	// adds is set for a sequence of [stmttest.AddColumns], whose statements SQLite runs on a twin too, as
 	// [pair.addsColumns] sets it.
 	adds bool
@@ -1654,12 +1656,39 @@ func atTime(c stmttest.Call) string {
 	return " at " + c.At.Format(time.RFC3339Nano)
 }
 
+// stepInsertError is [pair.step] for the call c of a sequence of [stmttest.InsertErrors]. It also requires an
+// event of the call, and that an error of the text has the offset of SQLite's: two names in one text can give
+// one message.
+func (p *pair) stepInsertError(c stmttest.Call) string {
+	p.t.Helper()
+	if p.i.events != nil {
+		p.i.events.start()
+	}
+	failure := p.step(c)
+	if p.i.events != nil {
+		if events := p.i.events.stop(); failure == "" && len(events) == 0 {
+			return fmt.Sprintf("%q: the statement logs no event", c.Src)
+		}
+	}
+	if failure != "" {
+		return failure
+	}
+	if se := p.o.prepare(p.t, c.Src); se != nil && p.last.err != "not supported" && p.last.offset != se.Offset {
+		return fmt.Sprintf("%q: the engine gives %v at the offset %v, and SQLite %v at %v", c.Src, p.last, p.last.offset, se.Message, se.Offset)
+	}
+	stmttest.InsertErrorKinds(c, p.last.err, func(kind string) { p.count("insert errors: " + kind) })
+	return ""
+}
+
 // stepAt is [pair.step] at the time of the call c, if it has one: SQLite's clock stands at it, and that of
 // each instance gives it at its first read by a statement and a later time at every other read, as
 // [clock] says. It counts what the call reached of the time.
 func (p *pair) stepAt(c stmttest.Call) string {
 	p.t.Helper()
 	if c.At.IsZero() {
+		if p.insertErrors {
+			return p.stepInsertError(c)
+		}
 		failure := p.step(c)
 		if failure == "" && p.adds {
 			addReached(c, p.last.err, func(kind string) { p.count("addcolumn: " + kind) })
@@ -1725,6 +1754,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.unions = profile == stmttest.Union
 	p.schemas = profile == stmttest.Schema
 	p.json = profile == stmttest.JSON
+	p.insertErrors = profile == stmttest.InsertErrors
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -1746,6 +1776,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "windows: "
 	case p.exprs:
 		return "values: "
+	case p.insertErrors:
+		return "insert errors: "
 	case p.adds:
 		return "addcolumn: "
 	case p.schemas:
@@ -5338,8 +5370,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.AddColumns:
 		// Include each form of a column on each table, by each outcome.
 		n *= 3
-	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries:
-		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries, stmttest.InsertErrors:
+		// Include each error of a join, or each pair of errors of an insert, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
@@ -6451,6 +6483,13 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"update ts set s = 'b' where s = 'a' or k = 2 returning *",
 		"delete from ts where 1 = '1' or 1 = 1",
 		"delete from ts where (k = 1 or (s = 'a' and k + 9223372036854775807 > 0))",
+		// Inserts with several errors in their text, whose order a row with a CAST changes.
+		"insert into nope (nope) values (cast(1 as int)), (2, 3)",
+		"insert into ts (k, nope) values (cast(1 as int), 'a'), (2)",
+		"insert into ts (k, s) values (8, 'a'), (9), (cast(1 as int), 'b')",
+		"insert into ts (k, s) values (8, zz), (cast(9 as int), yy) on conflict (nope) do nothing",
+		"insert into ts (k, s) values (cast(8 as int), 'a', 1), (9, 'b', 2) returning nope",
+		"insert or ignore into ts (k) values (8), (8) on conflict (k) do nothing",
 		// A primary key of several columns.
 		"create table m3 (a int, b int, c text, primary key (c, a)) strict, without rowid",
 		"create table m3 (a int, b int, primary key (a, z)) strict, without rowid",

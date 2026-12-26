@@ -237,6 +237,9 @@ type Profile struct {
 	// ValuesExprs makes every call one of [valuesSequence]: an insert with expressions in VALUES, or a
 	// statement on its tables. The area of VALUES is off without it.
 	ValuesExprs bool
+	// InsertErrors makes every call one of [insertErrorSequence]: an insert whose text has errors, or a
+	// statement on its tables. The area of these is off without it.
+	InsertErrors bool
 	// Likes makes every call one of [likeSequence]: a statement with a LIKE, or a write to its tables. The
 	// area of LIKE is off without it.
 	Likes bool
@@ -581,6 +584,14 @@ var (
 	// that are no JSON, and writes the forms that s4ql refuses with advice, each followed by the statement that the
 	// advice leads to.
 	JSON = &Profile{Name: "json", slot: 49, Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, JSON: true}
+	// InsertErrors writes inserts whose text has none, one, or several of the errors that SQLite finds before
+	// it runs an insert: rows of other numbers of values, a table or a column of the list that is not there, a
+	// name in VALUES, another number of values than columns, a wrong conflict target, and a wrong name in DO
+	// UPDATE and in RETURNING. A value is often a CAST, alone or in an expression, since one that stands alone
+	// decides whether an error comes from [stmt.RowsError] or from [stmt.NamesError]. Each INSERT OR and
+	// REPLACE beside an ON CONFLICT, which s4ql refuses with advice, is followed by the insert that the advice
+	// leads to.
+	InsertErrors = &Profile{Name: "inserterrors", slot: 59, Weights: weights(1, 18, 2, 1, 0, 3, 0, 0), Transactions: 4, Parameters: 1, InsertErrors: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -631,11 +642,11 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slot 38 is reserved. A
+// that it names, which leaves the slots before it to profiles to come: slots 38 and 42 to 58 are reserved. A
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, Schema, JSON}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, Schema, JSON, InsertErrors}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -772,6 +783,8 @@ const (
 	areaReturningExprs = "returningexprs"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
 	areaValuesExprs = "valuesexprs"
+	// areaInsertErrors draws the tables and the calls of [insertErrorSequence].
+	areaInsertErrors = "inserterrors"
 	// areaLikes draws the tables and the calls of [likeSequence].
 	areaLikes = "likes"
 	// areaTextFns draws the calls of [textFnsSequence].
@@ -866,6 +879,8 @@ func (p *Profile) on(area string) bool {
 		return p.ReturningExprs
 	case areaValuesExprs:
 		return p.ValuesExprs
+	case areaInsertErrors:
+		return p.InsertErrors
 	case areaLikes:
 		return p.Likes
 	case areaTextFns:

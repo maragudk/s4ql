@@ -2483,7 +2483,7 @@ func valueExpressions(s *stmt.Insert) []stmt.Expression {
 func firstValueColumn(s *stmt.Insert) string {
 	var shapes []stmt.RowShape
 	for _, row := range s.Rows() {
-		shapes = append(shapes, stmt.RowShape{Width: len(row), PerRow: slices.ContainsFunc(row, func(v stmt.Term) bool { return v.Expression.PerRow() })})
+		shapes = append(shapes, stmt.ShapeOf(row, func(v stmt.Term) stmt.Expression { return v.Expression }))
 	}
 	err := stmt.NamesError(shapes, func(row int) error {
 		for _, v := range s.Rows()[row] {
@@ -7795,8 +7795,8 @@ func TestCheckMeaning_misusedAggregate(t *testing.T) {
 }
 
 func TestNamesError(t *testing.T) {
-	t.Run("should give with RowsError what SQLite gives for each insert of up to four rows of constants, of a value for each row, and of names, of one or two values", func(t *testing.T) {
-		values := []string{"1", "lower('a')", "randomblob(1)", "nosuch", "1, 2", "1, randomblob(1)", "nosuch, 2"}
+	t.Run("should give with RowsError what SQLite gives for each insert of up to four rows of constants, of a value for each row, of a CAST, and of names, of one or two values", func(t *testing.T) {
+		values := []string{"1", "lower('a')", "randomblob(1)", "nosuch", "1, 2", "1, randomblob(1)", "nosuch, 2", "cast(1 as int)", "2, cast('a' as blob)", "cast(1 as int) + 1"}
 		d, empty := open(t), open(t)
 		d.must("create table t (k any primary key, v any) strict, without rowid")
 		n := 0
@@ -7837,7 +7837,7 @@ func TestNamesError(t *testing.T) {
 			}
 		}
 		visit(nil)
-		is.Equal(t, 7+7*7+7*7*7+7*7*7*7, n)
+		is.Equal(t, 10+10*10+10*10*10+10*10*10*10, n)
 	})
 
 	t.Run("should give too many columns for a row of more than 2,000 values, as SQLite does", func(t *testing.T) {
