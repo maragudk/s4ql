@@ -194,15 +194,17 @@ func (b build) tells(ctx context.Context, s *scan, holds func(position int) bool
 		indexes, ok = b.level.apart(holds)
 		return indexes, ok, nil
 	}
-	if (uniqueSet{columns: primaryKey(s.table)}).held(holds) {
+	key := (uniqueSet{columns: primaryKey(s.table)}).held(holds)
+	if key && !b.joinsBodies(s) {
 		return nil, true, nil
 	}
+	// The key of a body can be a set of an index, which its own keys name.
 	keys, err := b.keysOf(ctx, s)
 	if err != nil {
 		return nil, false, err
 	}
 	indexes, ok = b.how.bugs.apartAny(keys, holds)
-	return indexes, ok, nil
+	return indexes, ok || key, nil
 }
 
 // held gives the first set of the table of which holds has every column, or false if there is none.

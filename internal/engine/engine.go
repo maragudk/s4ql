@@ -256,18 +256,15 @@ func (r *reading) below() (backward, drawn bool) {
 }
 
 // repeats reports whether the query reads rows that can be equal in every column, and so tie in the window of
-// a row_number(): those of a UNION ALL in a body at any depth, but not in one that a join reads.
+// a row_number(): those of a UNION ALL in a body at any depth, also in one that a join reads.
 func (q *Query) repeats() bool {
-	for q.Body != nil {
-		if q.Body.Arms != nil {
-			return true
+	return slices.ContainsFunc(append(slices.Clone(q.Items), q.Body), func(b *Body) bool {
+		if b == nil || b.Arms != nil {
+			return b != nil
 		}
-		q = q.Body.Query
-		if p, ok := q.Root.(*Project); ok && p.Distinct {
-			return false
-		}
-	}
-	return false
+		p, ok := b.Query.Root.(*Project)
+		return (!ok || !p.Distinct) && b.Query.repeats()
+	})
 }
 
 // settles reports what of the query makes the order of the rows that it reads decide more than the order of

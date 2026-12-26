@@ -754,6 +754,49 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		}
 	})
 
+	t.Run("should refuse to show a zero from the right of a left join that SQLite may run as an inner one", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, r real) strict, without rowid", "insert into t values (1, 0.0), (2, -0.0)")
+		const x = "left join (select k, r * 1.0 as g, 1 as a, 1 as b from t) as x on x.k = p.k "
+		for src, refused := range map[string]bool{
+			"select x.g, max(p.k) from t as p " + x + "where x.k > 0 group by x.g":                                                                         true,
+			"select x.g, max(p.k) from t as p " + x + "join t as z on z.k = x.k group by x.g":                                                              true,
+			"select q.g, max(q.k) from (select x.g, p.k from t as p " + x + ") as q where q.g > -1.0 group by q.g":                                         true,
+			"select x.g, max(p.k) from t as p " + x + "group by x.g":                                                                                       false,
+			"select x.g + 0.0, max(p.k) from t as p " + x + "where x.k > 0 group by x.g + 0.0":                                                             false,
+			"select x.g, max(p.k) from t as p " + x + "left join t as z on z.k = x.k group by x.g":                                                         false,
+			"select p.r, min(x.a), min(p.k), min(x.b) from t as p " + x + "group by p.r":                                                                   true,
+			"select p.r, min(x.a), min(y.c), min(x.b) from t as p " + x + "left join (select k, 1 as c from t) as y on y.k = p.k and p.k = 2 group by p.r": true,
+			// A 1 from the right of a left join is another value than the 1 from the left, and the second call decides.
+			"select p.r, min(y.c), min(p.a) from (select k, r, 1 as a from t) as p left join (select k, 1 as c from t) as y on y.k = p.k and p.k = 1 group by p.r":           false,
+			"select p.r, max(p.k), min(y.c), min(p.a) from (select k, r, 1 as a from t) as p left join (select k, 1 as c from t) as y on y.k = p.k and p.k = 3 group by p.r": false,
+			"select p.r, min(x.a), min(y.c), min(p.k) from t as p " + x + "left join (select k, 1 as c from t) as y on y.k = p.k and p.k = 2 group by p.r":                   false,
+		} {
+			got := d.i.query(src)
+			is.Equal(t, refused, strings.Contains(got.message, "not supported: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), src+": "+got.message)
+			if !refused {
+				is.Equal(t, d.o.run(t, src).String(), got.String(), src)
+			}
+		}
+	})
+
+	t.Run("should number the equal rows of a UNION ALL that a body joins as SQLite does, whatever the draw", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key) strict, without rowid", "insert into t values (1), (2)")
+		src := "with u as (select 1 as a, 0.0 as z union all select 1, -0.0), j as (select u.a, u.z, p.k, count(*) over () as c from u join t as p on p.k = u.a) select z, row_number() over (order by a, z, k) as n from j order by n"
+		for seed := range uint64(16) {
+			d.i.e.SetSeed(seed)
+			is.Equal(t, d.o.run(t, src).String(), d.i.query(src).String())
+		}
+	})
+
+	t.Run("should log the unique index that an order over a join of a body needs", func(t *testing.T) {
+		d, run := joinedEvents(t)
+		d.run("create table o (k int primary key, u int not null) strict, without rowid").ok()
+		d.run("create unique index o_u on o (u)").ok()
+		is.Equal(t, "o_u", run("select x.u, g.k from (select u, count(*) over () as c from o) as x join g on g.k = x.u order by x.u, g.k limit 1")["statement.order.unique"])
+		is.Equal(t, "o_u", run("select g.k from g join o on o.k = g.k order by g.k, o.u limit 1")["statement.order.unique"])
+		is.Equal(t, "", run("select g.k from g join o on o.k = g.k order by g.k, o.k limit 1")["statement.order.unique"])
+	})
+
 	t.Run("should follow the advice to create an index for a table after a body", func(t *testing.T) {
 		d := joinedLines(t)
 		d.run("create index g_s on g (s)").ok()

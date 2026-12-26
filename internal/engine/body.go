@@ -665,7 +665,18 @@ func (l *level) checkWritten() error {
 	written, small := l.writtenCalls(calls)
 	switch last := stmt.LastNew(calls); {
 	case small && calls != nil:
-		l.stands = calls[stmt.LastNew(written)]
+		w := newWritten()
+		var nulls []string
+		for i, c := range calls {
+			nulls = append(nulls, w.nullRows(l, c))
+			earlier := false
+			for j := range i {
+				earlier = earlier || written[j].Same(written[i]) && nulls[j] == nulls[i]
+			}
+			if !earlier {
+				l.stands = c
+			}
+		}
 	case last > 0 && l.query.Select.HasWindow() && slices.ContainsFunc(l.query.Select.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }):
 		// The columns of the body in an expression of the GROUP BY are computed from the row that the call decides
 		// on, and one can fail for one row of the group and not for another.
@@ -1217,6 +1228,8 @@ func plainBody(s *stmt.Select) bool {
 //     them by the names of the columns.
 //   - a computed key beside two keys that are one in the same way, or beside a key with a subquery.
 //   - a computed key in an arm of a compound whose rows SQLite sorts, since it computes the key again there.
+//   - a computed key from the right of a left join that SQLite may run as an inner one, as [written.nullRow] says: it
+//     takes the key for a column in the one and not in the other.
 //   - beside a window function, for which SQLite groups in a query of its own that gives the columns and the
 //     aggregates but no other value: a computed column of a body that stays apart here and not in SQLite, and an
 //     expression of one that is a key and of another column, which are of two rows.
@@ -1262,6 +1275,9 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, r *resultList
 		if computed < 0 {
 			computed = i
 		}
+		if _, inner := w.nullRow(l, e); inner {
+			return refusal(i)
+		}
 		const mixed = stmt.GroupReadsTerms | stmt.GroupReadsOthers
 		if l.sorted || last && l.query.Select.HasWindow() && (e.Kind == stmt.ExprColumn || agg.GroupReads != nil && agg.GroupReads[i] == mixed) {
 			return refusal(i)
@@ -1295,7 +1311,7 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, r *resultList
 		// SQLite sorts the rows of an arm by its results, which it takes a second time after the rest.
 		calls = append(calls, (&stmt.Select{Results: s.Results}).Extrema()...)
 	}
-	if len(calls) < 3 {
+	if len(calls) < 3 && !slices.ContainsFunc(calls, func(c stmt.Expression) bool { return strings.Trim(w.nullRows(l, c), "()") != "" }) {
 		// The rows of two calls for one value are the same.
 		return nil
 	}
@@ -1418,15 +1434,62 @@ func (w *written) computed(l *level, e stmt.Expression) bool {
 	return true
 }
 
+// nullRow gives the left join whose right side the value of the column e of the level l comes from, or "" for none, and
+// whether SQLite can run that join as an inner one. It does so where a condition of the WHERE, or of the ON of
+// an inner join, is true for no row of NULL, of the select or of one around it, which this does not look at: any
+// such condition counts. In a left join a value other than a column is NULL where no row matches, and SQLite takes it
+// for another value than the same text elsewhere, a constant too.
+func (w *written) nullRow(l *level, e stmt.Expression) (join string, inner bool) {
+	filtered := false
+	for e.Kind == stmt.ExprColumn {
+		in, value, ok := w.inside(l, e)
+		if !ok {
+			break
+		}
+		s := l.query.Select
+		filtered = filtered || len(s.Where) > 0
+		if l.items != nil {
+			within := func(j stmt.Join) bool { return !j.Left }
+			if in.item > 0 && s.Joins[in.item-1].Left {
+				w.position(l, stmt.Name{})
+				join += fmt.Sprintf("%v.%v ", w.numbers[l], in.item)
+				inner = inner || filtered || slices.ContainsFunc(s.Joins[in.item:], within)
+			}
+			filtered = filtered || slices.ContainsFunc(s.Joins, within)
+		}
+		l, e = in, value
+	}
+	if e.Kind == stmt.ExprColumn {
+		return "", false
+	}
+	return join, inner
+}
+
+// nullRows gives what [written.nullRow] does for each part of the expression e of the level l with the values of the
+// bodies in place of the columns.
+func (w *written) nullRows(l *level, e stmt.Expression) string {
+	join, _ := w.nullRow(l, e)
+	l, e = w.value(l, e)
+	for _, o := range e.Operands {
+		join += "(" + w.nullRows(l, o) + ")"
+	}
+	return join
+}
+
 // text is one for two expressions, e of the level l and another, that are the same but for the text of a literal,
 // and for two copies of a subquery. It is empty for an expression of more than 1,000 parts, or of more than 64 KiB as
-// it is written here.
+// it is written here, and for one with a value of which [written.nullRow] does not know the join.
 func (w *written) text(l *level, e stmt.Expression) string {
 	var b strings.Builder
 	left := 1000
 	var write func(l *level, e stmt.Expression)
 	write = func(l *level, e stmt.Expression) {
 		if left--; left < 0 {
+			return
+		}
+		join, inner := w.nullRow(l, e)
+		if inner {
+			left = -1
 			return
 		}
 		l, e = w.value(l, e)
@@ -1451,7 +1514,7 @@ func (w *written) text(l *level, e stmt.Expression) string {
 			w.position(l, stmt.Name{})
 			of = w.numbers[l]
 		}
-		fmt.Fprintf(&b, "%v %v %v %v %v %v.%v ", int(e.Kind), int(e.Function), e.Aggregate, e.Operator, e.Parameter, of, e.Subquery)
+		fmt.Fprintf(&b, "%v%v %v %v %v %v %v.%v ", join, int(e.Kind), int(e.Function), e.Aggregate, e.Operator, e.Parameter, of, e.Subquery)
 		if f, ok := e.Value.(stmt.Real); ok {
 			fmt.Fprintf(&b, "real %x", math.Float64bits(float64(f)))
 		} else {
