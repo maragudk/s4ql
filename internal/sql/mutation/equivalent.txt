@@ -267,8 +267,6 @@ stmt/recognize.go recognizer.column condition: !k.Not.Present() => true
 	With NOT, the next token is NOT or one before it, never NULL, so the test of isNext is false either way.
 stmt/recognize.go recognizer.column condition: !k.Not.Present() => false #2
 	A NULL constraint without NOT then goes on to take its absent NOT, which is never the next token, so the statement stops at the same next token.
-stmt/recognize.go recognizer.column remove statement: r.unexpected() => #2
-	A constraint of another kind then stays untaken, and the next take, or the check at the end, stops at its first token, as unexpected does.
 stmt/recognize.go recognizer.insert remove statement: r.accept(c.Columns) =>
 	Every token of the column list is taken in the order of the text, or the statement stops at it with a reject of its own, so describe never looks inside the list.
 stmt/recognize.go recognizer.resultColumn remove statement: r.accept(ref) =>
@@ -520,12 +518,8 @@ internal/core/tx.go conn.createKeyTable remove statement: return err =>
 	No test can reach it: typeSQL fails only for a type that the table, which the core checked when it was created or loaded, cannot have.
 internal/core/tx.go Tx.touch condition: err != nil => false #2
 	count gives 0 with its error, so the test of first that follows gives back the error.
-internal/core/tx.go Tx.spoolTouched condition: err != nil => false
-	No test can reach it: the transaction has read the table, so lookUp finds it in the map of the connection and reads nothing.
-internal/core/tx.go Tx.spoolTouched remove statement: return 0, err =>
-	No test can reach it: the transaction has read the table, so lookUp finds it in the map of the connection and reads nothing.
 internal/core/tx.go Tx.spoolTouched constant: return 0, err => return 1, err
-	No test can reach it: the transaction has read the table, so lookUp finds it in the map of the connection and reads nothing.
+	The number of changes is not used with an error.
 internal/core/tx.go Tx.spoolTouched condition: t == nil => false
 	No test can reach it: a table whose keys the transaction touched, and which it did not drop, is in the cache.
 internal/core/tx.go Tx.spoolTouched condition: err != nil => false #2
@@ -534,22 +528,14 @@ internal/core/tx.go Tx.spoolTouched remove statement: return err =>
 	readRow fails only for a value of no fundamental type of SQLite, which sqlite3_column_type never gives.
 internal/core/tx.go Tx.spoolTouched condition: err != nil => false #5
 	readRow fails only for a value of no fundamental type of SQLite, which sqlite3_column_type never gives.
-internal/core/tx.go Tx.spoolTouched remove statement: return err => #3
-	readRow fails only for a value of no fundamental type of SQLite, which sqlite3_column_type never gives.
-internal/core/tx.go Tx.spoolTouched condition: err != nil => false #3
-	The planted bug keyTwice: its first write of the row fails only as the second does, which the writer keeps and gives again.
 internal/core/tx.go Tx.spoolTouched remove statement: return err => #2
+	readRow fails only for a value of no fundamental type of SQLite, which sqlite3_column_type never gives.
+internal/core/tx.go Tx.spoolTouched condition: err != nil => false #6
 	The planted bug keyTwice: its first write of the row fails only as the second does, which the writer keeps and gives again.
-internal/core/tx.go Tx.spoolTouched condition: err != nil => false #4
-	SQLite rolls the transaction back when a read fails in it, so the commit fails at a later step with a local failure either way and writes no commit object, which TestTx_readFails shows.
-internal/core/tx.go Tx.spoolTouched remove statement: return 0, err => #2
-	SQLite rolls the transaction back when a read fails in it, so the commit fails at a later step with a local failure either way and writes no commit object, which TestTx_readFails shows.
+internal/core/tx.go Tx.spoolTouched remove statement: return err => #3
+	The planted bug keyTwice: its first write of the row fails only as the second does, which the writer keeps and gives again.
 internal/core/tx.go Tx.spoolTouched constant: return 0, err => return 1, err #2
 	The number of changes is not used with an error.
-internal/core/tx.go Tx.spoolTouched condition: err != nil => false #6
-	SQLite rolls the transaction back when a read fails in it, so the commit fails at a later step with a local failure either way and writes no commit object.
-internal/core/tx.go Tx.spoolTouched remove statement: return 0, err => #3
-	SQLite rolls the transaction back when a read fails in it, so the commit fails at a later step with a local failure either way and writes no commit object.
 internal/core/tx.go Tx.spoolTouched constant: return 0, err => return 1, err #3
 	The number of changes is not used with an error.
 internal/core/tx.go Tx.spoolTouched remove statement: row = tx.committed(t, row) =>
@@ -1119,7 +1105,7 @@ internal/core/tx.go Tx.spoolTouched operator: len(t.key) > maxOrderedTerms => le
 # The interrupted step of slice 13 in the binding, internal/sqlite.
 internal/sqlite/sqlite.go Stmt.StepContext remove statement: return s.Step() =>
 	A context without Done can never end, so its Err stays nil: the progress handler returns 0 at every look, and the step gives what Step gives, at the cost of the looks.
-internal/sqlite/sqlite.go Stmt.StepContext condition: err != nil => true
+internal/sqlite/sqlite.go Stmt.StepContext condition: err != nil => true #2
 	SQLite ends a step with SQLITE_INTERRUPT only when its progress handler returns nonzero, or after sqlite3_interrupt, which nothing calls. s4qlInterrupted returns nonzero only once ctx.Err is not nil, and the Err of a context that has ended stays so, so err is never nil here.
 internal/sqlite/progress.go s4qlInterrupted constant: return 1 => return 2
 	SQLite stops the step for any value of the progress handler other than 0.
@@ -1460,8 +1446,6 @@ internal/engine/operator.go build.values condition: !c.ValueFirst => true
 	The arguments of the tested expression are then also checked before a value written first: each check gives only SQLite's `string or blob too big`, at no offset, so the first too long of the two gives the same error.
 internal/engine/operator.go build.values condition: c.ValueFirst => true
 	The arguments of the tested expression are then checked a second time, after the value; the check is pure, and an error of it came the first time.
-internal/engine/operator.go build.types condition: !fc.Expression.Present() => true
-	A condition whose value is a column alone tests a column alone: the pass makes a side that is a column alone the tested one, also where both are, so a condition with a tested expression never has a column alone as its value.
 internal/engine/operator.go build.types condition: fc.Expression.Present() || arithmetic != nil => true
 	build.arithmetic of a condition without arithmetic binds nothing and refuses nothing; it sets only the flags of the planted bugs errorSkipsRow, which only a computed condition reads, and nullCompares, which only a computed or a paired condition reads.
 internal/engine/operator.go build.types condition: fc.Expression.Present() => true

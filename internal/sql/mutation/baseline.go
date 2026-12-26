@@ -178,7 +178,9 @@ func (r *runner) measure(tps []string, jobs int) (*baselines, error) {
 					}
 					b.Packages[u.pkg].Tests[t] = s
 				}
-				maps.Copy(b.Packages[u.pkg].Bugs, times.bugs)
+				if u.pkg == enginePkg {
+					maps.Copy(b.Packages[u.pkg].Bugs, times.bugs)
+				}
 				mu.Unlock()
 			}
 		})
