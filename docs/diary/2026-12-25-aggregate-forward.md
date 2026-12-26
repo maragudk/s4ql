@@ -180,6 +180,8 @@ The recount after the last merge failed at first, with "no run reaches ..., whic
 
 73 rows of the cell `hammer/insubquery` of the simulation moved, which no profile of mine explains. One seed of its 40 does it, 4611686018436988736: a statement under a `limit` drew `backward` and failed with "division by zero" before, reads forward and answers now, and the transactions after it run at other times.
 
+A nightly run on the branch, before the lead asked for none, found a wrong oracle at 400 sequences: seed 4611686018427400371 of `forward`, "the engine gives [...] rows [\"real 0,real -0\"], and SQLite for the text [...] rows [\"real -Inf,real -0\"]". SQLite makes an inner join of a left join whose NULL rows a later condition drops, and then reads the second table first, also before a `cross join`. `keepLeft` in `/internal/engine/body_test.go` gives the comparison the order of the text. The run's other failures are on `main` too: seed 3202412 of `subquery`, an input of `FuzzTypes_core`, and seed 202 of the planted bug `fullNotLocal` of the core.
+
 ### What I learned
 
 SQLite compares the literals of two calls as they are written, so `max(k * 1.0)` and `max(k * 1.00)` are two calls.

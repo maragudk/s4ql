@@ -2879,7 +2879,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `bodyConditionInGroup` | 390 of 1,000, 112 of them by its own violation, "a select over a streamed body with rows too many: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyListByName` | 913 of 1,000, 145 of them by its own violation, "a select over a streamed body with other rows: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyShadowIgnored` | 895 of 1,000, 704 of them by its own violation, "a select over a streamed body with another error: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyTurned` | 241 of 1,000, 202 of them by its own violation, "a select over a streamed body with its rows in another order: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyTurned` | 474 of 1,000, 417 of them by its own violation, "a select over a streamed body with its rows in another order: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyUncharged` | 277 of 1,000, 277 of them by its own violation, "spools of a body and around it exceeded" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyStarts` | 699 of 1,000, 151 of them by its own violation, "a select over a streamed body with another error: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `adviceComputes` | 362 of 1,000, 41 of them by its own violation, "says to write" | none, a bug of the refusal of a body beside another table | 0 |
@@ -2930,6 +2930,22 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `lateralRowKept` | 610 of 1,000, 232 of them by its own violation, "select of one table in the drawn order with other rows" | none, a bug of correlated subqueries | 0 |
 | `lateralFirstTaken` | 78 of 1,000, 59 of them by its own violation, "with another error: the engine gives the error "" and the rows" | none, a bug of correlated subqueries | 0 |
 | `lateralEager` | 451 of 1,000, 441 of them by its own violation, "the event of the join has statement.subqueries.runs" | none, a bug of correlated subqueries | 0 |
+| `forwardAggregate` | 950 of 1,000, 525 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
+| `forwardDistinct` | 702 of 1,000, 473 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
+| `forwardLimit` | 802 of 1,000, 730 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
+| `forwardOneLevel` | 64 of 1,000, 60 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
+| `forwardInner` | 175 of 1,000, 174 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
+| `forwardSubquery` | 244 of 1,000, 230 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
+| `forwardBackward` | 723 of 1,000, 616 of them by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `groupColumnFirst` | 126 of 1,000, 126 of them by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `unionArmDrawn` | 244 of 1,000, 51 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
+| `zeroSignLost` | 568 of 1,000, 568 of them by its own violation, "a compound select with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `zeroSignLost` in `distinct` | 769 of 1,000, 727 of them by its own violation, "DISTINCT over a table in sorted order with another row of a group" | none, a bug of the order of rows | 0 |
+| `forwardGroup` | 6 of 8 in the default run, 2 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
+| `forwardNumber` | 2 of 4 in the default run, 2 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
+| `forwardFirstArm` | 2 of 2 in the default run, 2 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
+| `groupZerosTaken` | 2 of 14 in the default run, 2 of them by its own violation, "a select over a body that is not refused, whose groups have zeros of both signs" | none, a bug of the order of rows | 0 |
+| `unionFirstArm` | 2 of 20 in the default run, 2 of them by its own violation, "a compound select with other rows: the engine gives" | none, a bug of the order of rows | 0 |
 | `keyTableOrder` | 469 of 1,000, 365 of them by its own violation, "the event of the join has statement.access" | none, a bug of keys of several columns | 0 |
 | `keyFirstFinds` | 376 of 1,000, 71 of them by its own violation, "inner join in delivered order without some rows" | none, a bug of keys of several columns | 0 |
 | `keyRangePast` | 401 of 1,000, 186 of them by its own violation, "select of one table in delivered order with rows too many" | none, a bug of keys of several columns | 0 |
