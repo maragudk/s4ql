@@ -184,6 +184,8 @@ A nightly run on the branch, before the lead asked for none, found a wrong oracl
 
 CI then stopped `test-engine (4)`, `asan-engine (3)`, and `asan-engine (4)` with "panic: test timed out after 20m0s" in the planted bugs. `main` was near that limit already: one shard took 1,199.9 of 1,200 s at c0d1ad09. The run without the bug now leaves out the second direction where the run with it does, and `sumReverse of forward` is found by the overflow that most seeds show, in 8 seeds and not in 77.
 
+The next run passed 40 of 41 jobs. In `asan-engine (3)`, `unionFirstArm` was "found by [...] too rarely", by 1 of 100 seeds, which the timeout had hidden: the sanitizer's job runs with `-short`, whose simulations are smaller. It, `unionArmDrawn`, `forwardOneLevel`, and `groupColumnFirst` run on `forward` under the hammer workload now. With `-short`, 34, 84, 12, and 29 of 100 seeds find them by their own violation there, and 5, 5, 5, and 3 did before.
+
 ### What I learned
 
 SQLite compares the literals of two calls as they are written, so `max(k * 1.0)` and `max(k * 1.00)` are two calls.

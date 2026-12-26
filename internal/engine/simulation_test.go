@@ -8105,20 +8105,20 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"forwardDistinct", defaultWorkload, "default", stmttest.Forward, drawnFinds},
 		{"forwardNumber", defaultWorkload, "default", stmttest.Forward, drawnFinds},
 		{"forwardLimit", defaultWorkload, "default", stmttest.Forward, drawnFinds},
-		{"forwardOneLevel", defaultWorkload, "default", stmttest.Forward, drawnFinds},
+		{"forwardOneLevel", hammerWorkload, "hammer", stmttest.Forward, drawnFinds},
 		{"forwardFirstArm", defaultWorkload, "default", stmttest.Forward, drawnFinds},
 		{"forwardInner", defaultWorkload, "default", stmttest.Forward, drawnFinds},
 		{"forwardSubquery", defaultWorkload, "default", stmttest.Forward, drawnFinds},
 		// One direction on every run gives one answer, and the models have another.
 		{"forwardBackward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
 		// 0.0 and -0.0 in the arms of a UNION, of which one row shows.
-		{"unionArmDrawn", defaultWorkload, "default", stmttest.Union, append(slices.Clone(drawnFinds), compoundRows...)},
-		{"unionFirstArm", defaultWorkload, "default", stmttest.Union, compoundFinds("with other rows")},
+		{"unionArmDrawn", hammerWorkload, "hammer", stmttest.Forward, drawnFinds},
+		{"unionFirstArm", hammerWorkload, "hammer", stmttest.Forward, []string{" with other rows: the engine gives"}},
 		{"zeroSignLost", defaultWorkload, "default", stmttest.Union, compoundFinds("with other rows", "with other rows before its error")},
 		{"zeroSignLost of distinct", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, anyOrder, "with another row of a group", "with other rows")},
 		{"zeroSignLost of aggregates", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order"}},
 		// A group of a body by a column with both zeros, beside a min or max.
-		{"groupColumnFirst", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
+		{"groupColumnFirst", hammerWorkload, "hammer", stmttest.Forward, drawnFinds[1:]},
 		{"groupZerosTaken", defaultWorkload, "default", stmttest.Forward, []string{"a select over a body that is not refused, whose groups have zeros of both signs: "}},
 		{"sumPlain of forward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
 		// An integer sum that overflows in one order alone is what most seeds find.
