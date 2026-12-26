@@ -249,6 +249,8 @@ type aggInput struct {
 	col   int
 	val   *s4qlpb.Value
 	bound *expr.Bound
+	// random is whether the argument calls randomblob, which only the planted bug bodyRandomOnce reads.
+	random bool
 }
 
 // eval computes the argument of a 1-argument aggregate on row.
@@ -326,6 +328,9 @@ type aggregate struct {
 	keyed  bool
 	having havingConditions
 	where  *filter
+	// inputs give the rows, each with the number of its failure after its keys, as [groupInputs.failed] gives it,
+	// or are nil. A group has that of the row that stands for it.
+	inputs *groupInputs
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
 	// shownLast makes that the last row of each group.
 	firstRow, shownLast bool
@@ -444,6 +449,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 		var blobBufs [][]byte
 		var seenRows int64
 		var key, representative []*s4qlpb.Value
+		var failure int64
 		skip := a.bugs.groupDropFirst && len(a.group) > 0
 		finish := func() bool {
 			if err := ctx.Err(); err != nil {
@@ -512,6 +518,14 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					}
 				}
 			}
+			if a.bugs.bodyRandomOnce {
+				// The planted bug: one draw serves the aggregates that differ in their arguments.
+				for i, term := range a.terms {
+					if j := slices.IndexFunc(a.terms[:i], func(t aggInput) bool { return t.random && term.random && t.agg == term.agg }); j >= 0 {
+						out[i] = out[j]
+					}
+				}
+			}
 			if firstOut != nil && seenRows >= 2 {
 				out = append(out, firstOut...)
 			}
@@ -523,8 +537,13 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				yield(nil, err)
 				return false
 			}
-			if !ok {
+			// The planted bug fails for a group that HAVING leaves out.
+			if !ok && (!a.bugs.carriedBeforeHaving || failure == 0) {
 				return true
+			}
+			if failure > 0 {
+				yield(nil, a.inputs.failures[failure-1])
+				return false
 			}
 			// The values go before the row, which can take room of the same budget.
 			if err := a.seen.reset(ctx); err != nil {
@@ -595,6 +614,9 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				for _, pos := range a.group {
 					key = append(key, cloneValue(keyRow[pos]))
 				}
+				if a.inputs != nil {
+					failure = keyRow[len(keyRow)-1].GetInteger()
+				}
 			}
 			// Only the key values can be observed outside aggregates.
 			// The last min/max replaces the representative on improvement,
@@ -604,6 +626,10 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				oldBest = bests[a.extremum-1]
 			}
 			seenRows++
+			if a.bugs.carriedGroupEvery && a.inputs != nil {
+				// The planted bug fails with any row of the group.
+				failure = max(failure, keyRow[len(keyRow)-1].GetInteger())
+			}
 			evalRow := row
 			if a.bugs.aggNoCopyWinner {
 				// The planted bug: reuse a single row buffer across scan iterations without cloning winners.
@@ -715,6 +741,13 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 						if keyRow[pos].HasReal() && !a.bugs.groupColumnFirst {
 							key[i] = cloneValue(keyRow[pos])
 						}
+					}
+				}
+				if a.inputs != nil {
+					representative = representative[:len(a.group)]
+					// The planted bugs keep the values of the first row, and a failure of any row.
+					if !a.bugs.carriedGroupFirst && !a.bugs.carriedGroupEvery {
+						failure = keyRow[len(keyRow)-1].GetInteger()
 					}
 				}
 			}

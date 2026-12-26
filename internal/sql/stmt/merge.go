@@ -13,6 +13,13 @@ import "slices"
 // The conditions of ON of the inner joins in body come after those of its WHERE in that of the merged
 // select, whose joins then have an empty On. The names of the result columns are lost. The last hidden result columns are not of s: they only
 // sort the rows.
+//
+// SQLite computes a window function over a select of its own, which has the rows of body and, as its result
+// columns, each column of body that s names outside of an aggregate and a window. So it computes every one of
+// them for every row, also one that an operator of s, such as coalesce, would leave out for a row, or that a
+// LIMIT drops. It computes the windows of s with different terms in selects within each other, as [Select.windows]
+// says, so that the terms of each but the innermost are result columns of the next select too.
+// [Select.Carried] of the merged select has those that body computes.
 func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int) {
 	return s.merge(body, names, "", 0)
 }
@@ -190,6 +197,8 @@ func (s *Select) merge(body *Select, names []string, as string, item int) (merge
 	}
 	aggregated := s.GroupBy != nil || s.HasAggregate()
 	out.OrderBy = nil
+	// every is out with an ORDER BY of each term of s, also of two that sort alike.
+	var every Select
 	for _, c := range s.OrderBy {
 		c.Expression = m.expression(c.Expression, false)
 		if c.Group > 0 {
@@ -210,19 +219,49 @@ func (s *Select) merge(body *Select, names []string, as string, item int) (merge
 				}
 			}
 		}
+		every.OrderBy = append(every.OrderBy, c)
 		key := out.sortKey(c)
-		if !slices.ContainsFunc(out.OrderBy, func(o OrderColumn) bool {
+		if i := slices.IndexFunc(out.OrderBy, func(o OrderColumn) bool {
 			// Two calls of randomblob are two values.
 			return out.sortKey(o).Equal(key) && !key.Random()
-		}) {
+		}); i >= 0 {
+			out.OrderBy[i].Repeated += 1 + c.Repeated
+		} else {
 			out.OrderBy = append(out.OrderBy, c)
 		}
 	}
-	if s.GroupExtremum.Present() {
-		out.GroupExtremum = m.expression(s.GroupExtremum, false)
+	every.Results, every.Having = out.Results, out.Having
+	if calls := every.Extrema(); s.GroupExtremum.Present() && calls != nil {
+		out.GroupExtremum = calls[LastNew(calls)]
 	}
 	out.Subqueries = m.subqueries
+	if s.HasWindow() && as == "" {
+		out.Carried = s.carried(&out, func(Name) *merge { return m })
+	}
 	return &out, hidden
+}
+
+// CarryItems gives the [Select.Carried] of merged, which is s with each body of bodies merged into it by
+// [Select.MergeItem], by the number of its item, with its names in names.
+func (s *Select) CarryItems(merged *Select, bodies map[int]*Select, names map[int][]string) []Carried {
+	if !s.HasWindow() {
+		return nil
+	}
+	merges := map[string]*merge{}
+	for item, body := range bodies {
+		as := s.itemName(item)
+		m := &merge{item: asciiLower(as.Value), columns: map[string]int{}, body: body.Renamed(func(n Name) Name {
+			n.Qualifier = as.Value
+			return n
+		})}
+		for i, name := range names[item] {
+			if _, ok := m.columns[asciiLower(name)]; !ok {
+				m.columns[asciiLower(name)] = i
+			}
+		}
+		merges[m.item] = m
+	}
+	return s.carried(merged, func(n Name) *merge { return merges[asciiLower(n.Qualifier)] })
 }
 
 // conditions of the merged select out, of s and of the body in place of its table.
@@ -265,6 +304,118 @@ func (m *merge) joined(s, out *Select, item int) {
 		return
 	}
 	out.Where = slices.Concat(before, out.Where)
+}
+
+// carried gives the [Select.Carried] of the merged select out of s, in the order in which SQLite computes them:
+// that of the select list, then of the ORDER BY, and then of the windows. A grouping term is computed for every row
+// all the same. of gives the merge of the body that a name is a column of, or nil for a column of a table.
+func (s *Select) carried(out *Select, of func(Name) *merge) []Carried {
+	type column struct {
+		of *merge
+		at int
+	}
+	var carried []Carried
+	// seen are the columns of the bodies that the walk has passed, and values what they are.
+	seen, values := map[column]bool{}, []Expression(nil)
+	name := func(n Name, result int) {
+		m := of(n)
+		if m == nil {
+			return
+		}
+		at := m.columns[asciiLower(n.Value)]
+		if seen[column{m, at}] {
+			return
+		}
+		seen[column{m, at}] = true
+		e := m.expression(Expression{Kind: ExprColumn, Column: n}, false)
+		if !e.Present() {
+			// The column is a constant or a subquery.
+			if e = m.body.Results[at].Value.Constant(); e.Present() {
+				carried = append(carried, Carried{Expression: e, Result: result, LengthOnly: true})
+			}
+			return
+		}
+		c := Carried{Expression: e, Result: result, LengthOnly: slices.ContainsFunc(values, e.Equal)}
+		values = append(values, e)
+		// The row has the other columns, and the grouping terms are computed anyway.
+		if c.LengthOnly || e.Kind != ExprColumn && e.Group == 0 && !slices.ContainsFunc(out.GroupBy, e.Equal) {
+			carried = append(carried, c)
+		}
+	}
+	var walk func(Expression)
+	walk = func(e Expression) {
+		switch e.Kind {
+		case ExprAggregate, ExprWindow:
+			return
+		case ExprColumn:
+			name(e.Column, 0)
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	// alone gives the number of the result column of out from from on that has the value of n, or 0.
+	alone := func(n Name, from int) int {
+		m := of(n)
+		if m == nil {
+			return 0
+		}
+		if i := resultWith(out.Results[from:], m.expression(Expression{Kind: ExprColumn, Column: n}, false)); i > 0 {
+			return from + i
+		}
+		return 0
+	}
+	for i, r := range s.Results {
+		if r.Column != (Name{}) {
+			name(r.Column, i+1)
+			continue
+		}
+		walk(r.Value.Expression)
+	}
+	for _, c := range s.OrderBy {
+		switch {
+		case c.Group > 0:
+			walk(s.GroupBy[c.Group-1])
+		case c.Result == 0 && !c.Expression.Present():
+			name(c.Name, alone(c.Name, len(s.Results)))
+		}
+		walk(c.Expression)
+	}
+	windows := s.windows()
+	for _, w := range windows[:max(len(windows)-1, 0)] {
+		for _, term := range w.Operands {
+			walk(term)
+		}
+	}
+	return carried
+}
+
+// windows of s, each in the select that SQLite computes it in, from the outermost inward: the first one of the
+// list, wherever the list has it, then each other one once, in the order of the list and then of the ORDER BY. A term
+// of the ORDER BY that names a result column is a copy of its window, which SQLite does not compute with the first.
+func (s *Select) windows() []Expression {
+	var list, windows []Expression
+	for _, r := range s.Results {
+		if e := r.Value.Expression; e.Kind == ExprWindow {
+			list = append(list, e)
+		}
+	}
+	first := list[:min(len(list), 1)]
+	list = slices.DeleteFunc(slices.Clone(list), func(e Expression) bool { return e.Same(first[0]) })
+	for _, c := range s.OrderBy {
+		if c.Result > 0 {
+			if e := s.Results[c.Result-1].Value.Expression; e.Kind == ExprWindow {
+				list = append(list, e)
+			}
+		}
+	}
+	for _, e := range list {
+		if !slices.ContainsFunc(windows, e.Same) {
+			windows = append(windows, e)
+		}
+	}
+	return slices.Concat(first, windows)
 }
 
 // sortKey is the value that the term c of the ORDER BY of s orders by.
@@ -391,6 +542,7 @@ func (m *merge) expression(e Expression, key bool) Expression {
 			return e
 		}
 		v := from.Value.Expression
+		v.FromBody = true
 		if !key {
 			v.Group = m.groups[m.key(e.Column)]
 		}
@@ -513,6 +665,17 @@ func (t Term) with(other func(Expression) Expression) Term {
 	return t
 }
 
+// Constant gives the value or the parameter of a term that is one alone as an expression, or none.
+func (t Term) Constant() Expression {
+	switch {
+	case t.Expression.Present() || t.Subquery > 0:
+		return Expression{}
+	case t.Parameter > 0:
+		return Expression{Kind: ExprParameter, Parameter: t.Parameter, Span: t.Span}
+	}
+	return Expression{Kind: ExprValue, Value: t.Value, Spelling: t.Spelling, Span: t.Span}
+}
+
 // span of the name in the text.
 func (n Name) span() Span { return Span{Start: n.Offset, End: n.Offset + len(n.Raw)} }
 
@@ -583,23 +746,46 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 	return &out
 }
 
-// Extrema are the calls of min and max in e, in the order in which SQLite looks at them.
-func (e Expression) Extrema() []Expression {
-	if e.Kind == ExprAggregate {
-		if e.Aggregate == AggMin || e.Aggregate == AggMax {
-			return []Expression{e}
-		}
-		return nil
-	}
-	operands := e.Operands
-	if e.Kind == ExprLike {
-		// SQLite looks at the pattern before the operand that LIKE tests.
-		operands = slices.Clone(operands)
-		operands[0], operands[1] = operands[1], operands[0]
-	}
+// Extrema gives the calls of min and max of s in the order in which SQLite looks at them, each as often as it does: those
+// of the select list, of the ORDER BY, also through the number or the alias of a result column, and of the HAVING.
+// The last that is no earlier one by [Expression.Same] decides on the row that stands for a group.
+func (s *Select) Extrema() []Expression {
 	var calls []Expression
-	for _, o := range operands {
-		calls = append(calls, o.Extrema()...)
+	var walk func(Expression)
+	walk = func(e Expression) {
+		if e.Kind == ExprAggregate {
+			if e.Aggregate == AggMin || e.Aggregate == AggMax {
+				calls = append(calls, e)
+			}
+			return
+		}
+		operands := e.Operands
+		if e.Kind == ExprLike {
+			// The pattern comes before the operand that LIKE tests.
+			operands = slices.Concat(operands[1:2], operands[:1], operands[2:])
+		}
+		for _, o := range operands {
+			walk(o)
+		}
+	}
+	for _, r := range s.Results {
+		walk(r.Value.Expression)
+	}
+	for _, c := range s.OrderBy {
+		walk(s.sortKey(c))
+	}
+	for _, e := range s.Having {
+		walk(e)
 	}
 	return calls
+}
+
+// LastNew gives the index of the last of the expressions that is no earlier one by [Expression.Same], or -1 for none.
+func LastNew(expressions []Expression) int {
+	for i, e := range slices.Backward(expressions) {
+		if !slices.ContainsFunc(expressions[:i], e.Same) {
+			return i
+		}
+	}
+	return -1
 }

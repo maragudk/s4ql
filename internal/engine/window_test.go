@@ -1239,6 +1239,260 @@ func TestEngine_windowAdvice(t *testing.T) {
 	}
 }
 
+// answersDuo has the table t, whose v holds the smallest integer in the row 1, a zero in the row 2, and NULL in the
+// row 4, and s a long text in the row 3.
+func answersDuo(t *testing.T) *duo {
+	t.Helper()
+	return newDuo(t, 2000,
+		"create table t (k int primary key, g int, v int, s text) strict, without rowid",
+		"create table e (k int primary key, w int) strict, without rowid",
+		"insert into t values (1, 1, -9223372036854775807 - 1, 'a'), (2, 1, 0, 'b'), (3, 2, 7, '"+strings.Repeat("z", 700)+"'), (4, null, null, null)",
+		"insert into e values (1, 5), (2, 6), (3, null)")
+}
+
+func TestEngine_windowCarried(t *testing.T) {
+	// bothAnswer requires of src what SQLite gives, in every direction, and that this is the error failure, or rows for "".
+	bothAnswer := func(t *testing.T, d *duo, failure, src string, args ...any) {
+		t.Helper()
+		is.Equal(t, failure, d.o.runAsWritten(t, src, args...).err, src)
+		d.draws(false, src, args...)
+	}
+
+	t.Run("should fail as SQLite does with a column of a body that the list names beside a window function, for a row where the expression around it does not read it", func(t *testing.T) {
+		d := answersDuo(t)
+		const overflow, big = "1/1: integer overflow", "18/18: string or blob too big"
+		for _, tc := range []struct{ failure, src string }{
+			{overflow, "with x as (select k, abs(v) as a from t) select coalesce(k, a), count(*) over () from x"},
+			{overflow, "select case when k > 1 then a else 0 end, row_number() over (order by k) from (select k, abs(v) as a from t)"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, coalesce(k, a) as c, count(*) over () from x order by k desc limit 1"},
+			{overflow, "with x as (select k, abs(v) as a from t) select a, count(*) over () from x order by k desc limit 1"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, count(*) over () from x order by a, k"},
+			{overflow, "with x as (select k, abs(v) as a from t), y as (select k, coalesce(k, a) as b, count(*) over () as c from x) select k, c from y"},
+			{overflow, "select coalesce(k, a), count(*) over () from (select t.k, abs(v) as a from t left join e on e.k = t.k) as x"},
+			{overflow, "select 1, 2 from e where k = 0 union all select coalesce(k, a), count(*) over () from (select k, abs(v) as a from t) as x"},
+			{big, "with x as (select k, s || s || s as a, s || s as b from t) select coalesce(k, length(a), length(b)), count(*) over () from x"},
+			// A body is a table of a join, first or second, or both are.
+			{overflow, "select x.k, coalesce(x.k, x.a), count(*) over () from (select k, abs(v) as a from t) as x join e on e.k = x.k order by x.k"},
+			{overflow, "select e.k, coalesce(e.k, x.a), count(*) over () from e join (select k, abs(v) as a from t) as x on e.k = x.k order by e.k"},
+			{overflow, "with x as (select k, abs(v) as a from t), y as (select k, w + 1 as b from e) select x.k, coalesce(x.k, y.b, x.a), count(*) over () from x join y on x.k = y.k order by x.k"},
+			{overflow, "with x as (select k, w + 1 as b from e), y as (select k, abs(v) as a from t) select x.k, coalesce(x.k, y.a, x.b), count(*) over () from x join y on x.k = y.k order by x.k"},
+			{"", "select x.k, count(*) over () from (select k, abs(v) as a from t) as x join e on e.k = x.k order by x.k"},
+			{"", "select x.k, coalesce(x.k, x.a) from (select k, abs(v) as a from t) as x join e on e.k = x.k order by x.k"},
+			// Nothing names it, a window alone does, or no row has it.
+			{"", "with x as (select k, abs(v) as a from t) select k, count(*) over () from x"},
+			{"", "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k) from x"},
+			// SQLite computes the terms of each window but the innermost for the select within it. The first of the
+			// text is the outermost, and an ORDER BY that names it has a copy of it further in.
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k), count(*) over () from x"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (order by coalesce(k, a), k), row_number() over (order by k) from x"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k) as n, count(*) over (), row_number() over (partition by coalesce(k, a) order by k) from x"},
+			{"", "with x as (select k, abs(v) as a from t) select k, count(*) over (), row_number() over (partition by coalesce(k, a) order by k) from x"},
+			{"", "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k), row_number() over (partition by coalesce(k, a) order by k) from x"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k) as n from x order by n, k"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k) as n from x order by k, 2 limit 1"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (order by k) as m, row_number() over (partition by coalesce(k, a) order by k) from x order by m"},
+			{"", "with x as (select k, abs(v) as a from t) select k, row_number() over (order by k), row_number() over (partition by coalesce(k, a) order by k) as n from x order by n, k"},
+			{"", "with x as (select k, abs(v) as a from t) select k, count(*) over (), row_number() over (partition by coalesce(k, a) order by k) as n from x order by n, k"},
+			{"", "with x as (select k, abs(v) as a from t) select coalesce(k, a), count(*) over () from x where k > 1"},
+			// SQLite compares the type of a CAST with the case and the spelling of its letters, so these are two windows.
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by cast(k as int), k), row_number() over (partition by coalesce(k, a) order by cast(k as integer), k) from x"},
+			{"", "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by cast(k as int), k), row_number() over (partition by coalesce(k, a) order by cast(k as int), k) from x"},
+			// It names a column of its own body, whose expression reads the failing one for no row.
+			{"", "with x as (select k, abs(v) as a from t), y as (select k, coalesce(k, a) as b from x) select b, count(*) over () from y"},
+			// Without a window function, the expression decides.
+			{"", "with x as (select k, abs(v) as a from t) select coalesce(k, a) from x"},
+			{"", "with x as (select k, abs(v) as a from t) select k, coalesce(k, a) from x order by k limit 2"},
+		} {
+			bothAnswer(t, d, tc.failure, tc.src)
+		}
+	})
+
+	t.Run("should fail as SQLite does for the row that stands for a group", func(t *testing.T) {
+		d := answersDuo(t)
+		const overflow = "1/1: integer overflow"
+		for _, tc := range []struct{ failure, src string }{
+			{overflow, "with x as (select k, abs(v) as a from t) select coalesce(k, a), min(k), count(*) over () from x group by 1"},
+			{overflow, "with x as (select k, g, abs(v) as a from t) select coalesce(g, a) as c, min(k), count(*) over () from x group by c order by c desc"},
+			{"", "with x as (select k, g, abs(v) as a from t) select coalesce(g, a) as c, max(k), count(*) over () from x group by c"},
+			{"", "with x as (select k, g, abs(v) as a from t) select coalesce(g, a) as c, min(k), count(*) over () from x group by c having max(k) > 2"},
+			{"", "with x as (select k, g, abs(v) as a from t where k > 1) select coalesce(g, a) as c, min(k), count(*) over () from x group by c"},
+			{overflow, "with x as (select k, g, abs(v) as a from t) select coalesce(x.g, x.a) as c, min(x.k), count(*) over () from x join e on e.k = x.k group by c"},
+			{"", "with x as (select k, g, abs(v) as a from t) select coalesce(x.g, x.a) as c, max(e.k), count(*) over () from x join e on e.k = x.k group by c"},
+			// The ORDER BY names it too, and a GROUP BY alone does not.
+			{overflow, "with x as (select k, g, abs(v) as a from t) select g, count(*) over () from x group by g, coalesce(k, a) order by g, coalesce(k, a)"},
+			{"", "with x as (select k, g, abs(v) as a from t) select g, count(*) over () from x group by g, coalesce(k, a) order by g"},
+			{"", "with x as (select k, g, abs(v) as a from t) select coalesce(g, 0) as c, sum(coalesce(k, a)), count(*) over () from x group by c"},
+			{"", "with x as (select k, g, abs(v) as a from t) select coalesce(g, a) as c, min(k) from x group by c"},
+			// The last min or max that SQLite has not seen before decides. A value that the text writes out is not that
+			// of a body with the same text, but two names of one value are one.
+			{overflow, "with x as (select k, g, abs(v) as a, k + 1 as b from t) select coalesce(g, a) as c, min(k + 1), max(k), min(b), count(*) over () from x group by c"},
+			{"", "with x as (select k, g, abs(v) as a, k + 1 as b from t) select coalesce(g, a) as c, min(b), max(k), min(b), count(*) over () from x group by c"},
+			{"", "with x as (select k, g, abs(v) as a, k + 1 as b, k + 1 as d from t) select coalesce(g, a) as c, min(d), max(k), min(b), count(*) over () from x group by c"},
+			{"", "with x as (select k, g, abs(v) as a, k as b from t) select coalesce(g, a) as c, min(k), max(k), min(b), count(*) over () from x group by c"},
+			// Two terms of the ORDER BY with one value are two calls too, and LIKE has its pattern looked at first.
+			{overflow, "with x as (select k, g, abs(v) as a, k + 1 as b from t) select coalesce(g, a) as c, min(k + 1), max(k), count(*) over () from x group by c order by min(k + 1), min(b)"},
+			{overflow, "with x as (select k, g, abs(v) as a, k as b from t) select coalesce(g, a) as c, min(k) like max(k), min(b), count(*) over () from x group by c"},
+			// SQLite writes a body with a constant or a test into the select around it too, which s4ql runs by itself.
+			{overflow, "with x as (select k, g, v, 7 as b, 7 as d from t), y as (select k, g, abs(v) as a, k + b as b, k + d as d from x) select coalesce(g, a) as c, max(b), min(k), max(d), count(*) over () from y group by c"},
+			{overflow, "with x as (select k, g, v, 7 as z, k as b from t), y as (select k, g, abs(v) as a, z + 1 as z, b from x) select coalesce(g, a) as c, max(b), min(k + 1), max(k), count(*) over () from y group by c"},
+			{overflow, "with x as (select k, g, v, g is null as n, k as b from t), y as (select k, g, abs(v) as a, n, b from x where n = 0) select coalesce(g, a) as c, max(b), min(k + 1), max(k), count(*) over () from y group by c"},
+			{overflow, "with x as (select k, g, v, 0 as b, -0 as d from t), y as (select k, g, abs(v) as a, k + b as b, k + d as d from x) select coalesce(g, a) as c, min(b), max(k), min(d), count(*) over () from y group by c"},
+			{"", "with x as (select k, g, v, 0 as b, 0 as d from t), y as (select k, g, abs(v) as a, k + b as b, k + d as d from x) select coalesce(g, a) as c, max(k), min(b), max(k), min(d), max(k + 0), count(*) over () from y group by c"},
+			// Two subqueries are never one expression.
+			{overflow, "with x as (select k, g, v, k as p, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b, p + n as d from x) select coalesce(g, a) as c, min(b), max(k), min(d), count(*) over () from y group by c"},
+			{overflow, "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b), max(k), min(b), count(*) over () from y group by c"},
+			{overflow, "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b), max(k), count(*) over () from y group by c having min(b) > 0"},
+			{"", "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, max(b), min(k), max(b), count(*) over () from y group by c"},
+			{overflow, "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b) as m, max(k), count(*) over () from y group by c order by 2"},
+			{overflow, "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b) as m, max(k), count(*) over () from y group by c order by m"},
+			{"", "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b) as m, max(k), count(*) over () from y group by c order by c"},
+			// The sign of a zero is that of the row, and the text names the table of one column alone.
+			{"", "select x.v * 0.0 as a, x.v * 0.0 as b, max(k) from (select k, k * 2 - 3 as v from t order by k limit 2) as x group by x.v * 0.0"},
+			{"", "select x.v * 0.0 as z, max(x.k), min(x.k), count(*) over () from (select k, k * 2 - 3 as v from t order by k limit 2) as x group by x.v * 0.0 having max(k) > 0"},
+			{"", "select x.v * 0.0 as z, max(x.k), min(x.k), count(*) over () from (select k, k * 2 - 3 as v from t order by k limit 2) as x group by x.v * 0.0 order by max(k)"},
+			// The ORDER BY has the deciding call as a second name of what it sorts by before.
+			{overflow, "with x as (select k, g, v, k as p, g is null as n from t), y as (select k, p, g, abs(v) as a, k + 1 as b from x where n = 0) select coalesce(g, a) as c, min(k + 1), max(k), count(*) over () from y group by c having max(p) > 0 order by min(k + 1), min(b)"},
+			// A column that nothing names has too many parts to be written out.
+			{overflow, "with x as (select k, g, v, k+k+k+k+k+k+k+k as a from t), y as (select k, g, v, a+a+a+a+a+a+a+a as a from x), z as (select k, g, v, a+a+a+a+a+a+a+a as a from y), w as (select k, g, abs(v) as a, k as b from z) select coalesce(g, a) as c, max(b), min(k), max(k), count(*) over () from w group by c"},
+			{overflow, "with x as (select k, g, v, k as p, k+k+k+k+k+k+k+k as a from t), y as (select k, g, v, p, a+a+a+a+a+a+a+a as a from x), z as (select k, g, v, p, a+a+a+a+a+a+a+a as a from y), w as (select k, g, abs(v) as a, p, a as b from z) select coalesce(g, a) as c, max(p), min(k), max(k), sum(b), count(*) over () from w group by c"},
+			{"", "with x as (select distinct k, g, v, k as b from t), y as (select k, g, abs(v) as a, b from x) select coalesce(g, a) as c, max(b), min(k + 1), max(k), count(*) over () from y group by c"},
+			{"", "with x as (select k, g, abs(v) as a, k as b from t) select coalesce(g, a) as c, max(k) like min(k), max(b), count(*) over () from x group by c"},
+			{overflow, "with x as (select k, g, abs(v) as a, cast(k as int) as b, cast(k as integer) as d from t) select coalesce(g, a) as c, min(d), max(k), min(b), count(*) over () from x group by c"},
+			{overflow, "with x as (select k, g, abs(v) as a, cast(k as int) as b from t) select coalesce(g, a) as c, min(cast(k as int)), max(k), min(b), count(*) over () from x group by c"},
+		} {
+			bothAnswer(t, d, tc.failure, tc.src)
+		}
+	})
+
+	t.Run("should take the first row of a group in its own order, where SQLite reads by an index that has another one first", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, g int, v int) strict, without rowid", "create index t_gv on t (g, v)",
+			"insert into t values (1, 1, 5), (2, 1, -9223372036854775807 - 1)")
+		const src = "with x as (select k, g, abs(v) as a from t) select coalesce(g, a) as c, count(*) over () from x group by c"
+		is.Equal(t, "1/1: integer overflow", d.o.runAsWritten(t, src).err)
+		for seed := range uint64(6) {
+			d.i.e.SetSeed(seed)
+			is.EqualSlice(t, []string{"1,1"}, d.i.query(src).rows)
+		}
+		// A min or max decides on the row in both.
+		bothAnswer(t, d, "", strings.Replace(src, "count(*)", "min(k), count(*)", 1))
+		bothAnswer(t, d, "1/1: integer overflow", strings.Replace(src, "count(*)", "max(k), count(*)", 1))
+	})
+
+	t.Run("should count the bytes of each column of a body that the select names, also of two with one value", func(t *testing.T) {
+		d := newDuo(t, 2000)
+		d.run("create table u (k int primary key, s text) strict, without rowid").ok()
+		d.run("insert into u values (1, replace('xxxxxxxxxxxxxxxxxxxx', 'x', 'zzzzzzzzzzzzzzzzzzzz'))").ok()
+		for _, tc := range []struct{ list, body, tail string }{
+			{"coalesce(k, length(a), length(b))", "s || s || s as a, s || s || s as b", ""},
+			{"coalesce(k, length(a), length(b))", "s || s || s as a, s || s || s as b", " group by 1"},
+			{"coalesce(k, length(a), length(b), length(c), length(d), length(e))", "s as a, s as b, s as c, s as d, s as e", ""},
+			{"coalesce(k, length(a), length(b), length(c), length(d), length(e))", "s as a, s as b, s as c, s as d, s as e", " group by 1"},
+			{"coalesce(k, length(a), length(b), length(c), length(d), length(e))", "s as a, s as b, s as c, s as d, s as e", " group by k, a, b, c, d, e"},
+			{"k", "s || s || s as a, s || s || s as b", " order by a, b"},
+			{"coalesce(k, length(a)), b", "s || s || s as a, '" + strings.Repeat("q", 1000) + "' as b", ""},
+			{"coalesce(k, length(a), length(b))", "s || s || s as a, '" + strings.Repeat("q", 1000) + "' as b", " group by 1"},
+		} {
+			src := "select " + tc.list + ", count(*) over () from (select k, " + tc.body + " from u)" + tc.tail
+			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src).err, src)
+			got := d.i.query(src)
+			is.True(t, got.err == "18/18: string or blob too big" || strings.Contains(got.message, "window function over a row over the length limit"), src+": "+got.message)
+			// The first column of them alone fits.
+			d.draws(false, "select coalesce(k, length(a), length(a)), count(*) over () from (select k, "+tc.body+" from u)")
+		}
+	})
+
+	t.Run("should refuse to tell which of two calls decides on the row of a group where a value is too large to compare", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, g int, v int) strict, without rowid", "insert into t values (1, 1, 1), (2, 1, 2)")
+		const large = "with x as (select k, g, v, k+k+k+k+k+k+k+k as a from t), y as (select k, g, v, a+a+a+a+a+a+a+a as a from x), z as (select k, g, v, a+a+a+a+a+a+a+a as a from y) "
+		bothAnswer(t, d, "", large+"select coalesce(g, v) as c, max(a) from z group by c")
+		bothAnswer(t, d, "", large+"select g, max(a), min(k), count(*) over () from z group by g")
+		bothAnswer(t, d, "", large+"select g + 1, max(a), min(k) from z group by g + 1")
+		for _, src := range []string{
+			"select coalesce(g, v) as c, max(a), min(k), count(*) over () from (select k, g, abs(v) as v, a from z) group by c",
+		} {
+			is.Equal(t, "not supported", d.i.query(large+src).err, src)
+		}
+	})
+
+	t.Run("should count both of two names of one value that the rows are sorted by", func(t *testing.T) {
+		d := newDuo(t, 2000, "create table u (k int primary key, s text) strict, without rowid", "insert into u values (1, '"+strings.Repeat("z", 360)+"')")
+		const src = "select a || a || a || a, count(*) over () from (select s as a, s as b from u) order by a"
+		bothAnswer(t, d, "", src)
+		is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src+", b").err)
+		is.Equal(t, "not supported", d.i.query(src+", b").err)
+		for _, src := range []string{
+			"select count(*) over () from (select k, substr(s, 1, 260) as a, substr(s, 1, 260) as b, substr(s, 1, 260) as c, substr(s, 1, 260) as d from u) group by k order by hex(max(a)), hex(max(b)), hex(max(c)), hex(max(d))",
+			"select length(max(a)), count(*) over () from (select k, s || substr(s, 1, 180) as a, s || substr(s, 1, 180) as b, s || substr(s, 1, 180) as c, s || substr(s, 1, 180) as d from u) group by k order by length(max(b)), length(max(c)), length(max(d))",
+		} {
+			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src).err)
+			is.Equal(t, "not supported", d.i.query(src).err, src)
+		}
+		// The groups come in the order of the sort.
+		short := newDuo(t, 2000, "create table u (k int primary key, s text) strict, without rowid", "insert into u values (1, '"+strings.Repeat("z", 88)+"')")
+		const grouped = "select hex(hex(hex(hex(a)))), count(*) over () from (select s as a, s as b from u) group by hex(hex(a)), hex(hex(b)) order by hex(hex(a))"
+		bothAnswer(t, short, "", grouped)
+		is.Equal(t, "18/18: string or blob too big", short.o.runAsWritten(t, grouped+", hex(hex(b))").err)
+		is.Equal(t, "not supported", short.i.query(grouped+", hex(hex(b))").err)
+		const three = "select s || s || s, count(*) over () from (select s, substr(s, 1, 330) as a, substr(s, 1, 330) as b, substr(s, 1, 330) as c from u) order by a, b, c"
+		is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, three).err)
+		is.Equal(t, "not supported", d.i.query(three).err)
+	})
+
+	t.Run("should give a row whose columns fit, also of one value twice or of a long constant", func(t *testing.T) {
+		d := newDuo(t, 2000, "create table u (k int primary key, s text) strict, without rowid", "insert into u values (1, '"+strings.Repeat("z", 400)+"')")
+		for _, src := range []string{
+			"select a, b, count(*) over () from (select s || s as a, s || s as b from u)",
+			"select k, a, b, count(*) over () from (select k, s as a, s as b from u)",
+			"select a, b, count(*) over () from (select s as a, s as b from u) group by a, b",
+			"select a, b, min(s || s), count(*) over () from (select k as a, k as b, s from u) group by a, b",
+			"select k, lower(a), count(*) over () from (select k, s || s as a from u) order by k",
+			"select s || s, count(*) over () from (select k as a, k as b, s from u) order by a, b, s",
+			"select k, b, count(*) over () from (select k, '" + strings.Repeat("q", 1000) + "' as b from u)",
+		} {
+			bothAnswer(t, d, "", src)
+		}
+	})
+
+	t.Run("should give its own error before the first row, for the first value that fails in the order of the text", func(t *testing.T) {
+		d := answersDuo(t)
+		for _, tc := range []struct{ src, message, at string }{
+			{"with x as (select k, 6 / v as a, v - 1 as b from t) select coalesce(k, b), coalesce(k, a), count(*) over () from x", "integer overflow in -", "v - 1"},
+			{"with x as (select k, 6 / v as a, v - 1 as b from t) select coalesce(k, a), coalesce(k, b), count(*) over () from x where k > 1", "division by zero in /", "6 / v"},
+			{"with x as (select k, 6 / v as a, 9223372036854775807 + k as b from t) select coalesce(k, a), coalesce(k, b), count(*) over () from x where k = 2", "division by zero in /", "6 / v"},
+			{"with x as (select k, 6 / v as a, 9223372036854775807 + k as b from t) select coalesce(k, b), coalesce(k, a), count(*) over () from x where k = 2", "integer overflow in +", "92"},
+			{"with x as (select k, 6 / v as a, v - 1 as b from t) select k, coalesce(k, a), count(*) over () from x order by k desc limit 1", "division by zero in /", "6 / v"},
+			{"with x as (select k, g, 6 / v as a from t) select coalesce(g, a) as c, max(k), count(*) over () from x group by c", "division by zero in /", "6 / v"},
+		} {
+			for seed := range uint64(6) {
+				d.i.e.SetSeed(seed)
+				got := d.i.query(tc.src)
+				is.Equal(t, fmt.Sprintf("s4ql: %v (at offset %v)", tc.message, strings.Index(tc.src, tc.at)), got.message, tc.src)
+				is.Equal(t, 0, len(got.rows), tc.src)
+			}
+		}
+	})
+
+	t.Run("should give and sort by the values that it carries, also where two columns have one", func(t *testing.T) {
+		d := answersDuo(t)
+		for _, src := range []string{
+			"with x as (select k, g, k * 2 as a, k - g as b from t) select a, b, a, count(*) over (), row_number() over (order by b, k) from x order by b desc, a",
+			"with x as (select k, g, k * 2 as a, k - g as b from t) select b, coalesce(a, b) as c, k, count(*) over () from x order by c, k limit 3",
+			"with x as (select k, g, k * 2 as a, k - g as b from t) select k, row_number() over (partition by b order by a desc, k) from x order by b, k limit 3",
+			"with x as (select k, (select max(w) from e where e.k = t.k) as a from t) select a, coalesce(k, a), count(*) over () from x order by k",
+			"with x as (select k, (select max(w) from e) as a, 'q' as b from t) select a, b, coalesce(k, a), count(*) over () from x order by k",
+			"with x as (select k, ? as a, v is null as b from t) select a, b, count(*) over () from x order by k",
+		} {
+			args := []any{}
+			if strings.Contains(src, "?") {
+				args = append(args, int64(4))
+			}
+			want := d.o.runAsWritten(t, src, args...)
+			is.Equal(t, "", want.err, src)
+			d.draws(strings.Contains(src, "order by k") || strings.Contains(src, "limit"), src, args...)
+		}
+	})
+}
+
 func TestEngine_windowEvent(t *testing.T) {
 	h := &events{}
 	i := newInstance(t, engine.Options{Logger: slog.New(h)})
@@ -1271,6 +1525,7 @@ func TestEngine_windowEvent(t *testing.T) {
 		ev, _ := h.last(t)
 		is.Equal(t, tc.windows, ev["statement.windows"], tc.src)
 		is.Equal(t, tc.windowed, ev["statement.windows.rows"], tc.src)
+		is.Equal(t, "", ev["statement.windows.carried"], tc.src)
 		is.Equal(t, tc.order, ev["statement.order"], tc.src)
 		is.Equal(t, tc.drawn, ev[engine.AttrDirection] != "", tc.src)
 		// A body with an ORDER BY of its key has no order that a draw decides.
@@ -1278,6 +1533,20 @@ func TestEngine_windowEvent(t *testing.T) {
 		if tc.rows != "" {
 			is.Equal(t, tc.rows, ev[engine.AttrRows], tc.src)
 		}
+	}
+	for src, carried := range map[string]string{
+		"select k, coalesce(k, b), b, count(*) over () from (select k, a + 1 as b, a + 2 as c from t)":                         "1",
+		"select b, c, k, count(*) over () from (select k, a + 1 as b, a + 2 as c from t)":                                      "2",
+		"select coalesce(k, b), count(*) over () from (select k, a + 1 as b from t) group by 1":                                "1",
+		"select n from (select coalesce(k, b), count(*) over () as n from (select k, a + 1 as b from t)) where n > 0":          "1",
+		"select k, b from (select k, a + 1 as b from t)":                                                                       "",
+		"select b, count(*) over () from (select k, a + 1 as b from t) union all select b, 1 from (select a + 1 as b from t)":  "1",
+		"select coalesce(k, b), count(*) over () from (select k, 7 as b, a + 1 as c from t) where k > 1 order by k, b limit 1": "",
+	} {
+		got := i.query(src)
+		is.Equal(t, "", got.err, src+" "+got.message)
+		ev, _ := h.last(t)
+		is.Equal(t, carried, ev["statement.windows.carried"], src)
 	}
 }
 

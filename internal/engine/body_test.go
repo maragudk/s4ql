@@ -898,6 +898,57 @@ func TestEngine_bodyRefusals(t *testing.T) {
 		is.Equal(t, 7, len(got.rows))
 	})
 
+	t.Run("should refuse two aggregates of randomblob that SQLite computes once, and draw for each where SQLite does", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		d.i.random.count()
+		is.NotError(t, d.o.c.AddCountingRandomblob())
+		const what = "duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names"
+		for _, tc := range []struct{ src, at string }{
+			{"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from p)", "min(randomblob(b))"},
+			{"with x(a, b) as (select k + 1, k + 1 from p where k > 1) select min(randomblob(a)) = min(randomblob(b)) from x", "min(randomblob(b))"},
+			{"select min(randomblob(a)) = min(randomblob(b)) from (select a, c as b from (select k as a, k as c from p))", "min(randomblob(b))"},
+			{"select max(randomblob(c)), min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b, k + 9 as c from p)", "min(randomblob(b))"},
+			{"select g from (select k as a, k as b, a as g from p) group by g having min(randomblob(a)) = min(randomblob(b))", "min(randomblob(b))"},
+			{"select min(randomblob(a)) = min(randomblob(b)) from (select p.k as a, p.k as b from p join c on c.p = p.k)", "min(randomblob(b))"},
+			{"select min(randomblob(a)) = min(randomblob(b)) from (select 4 as a, 4 as b from p)", "min(randomblob(b))"},
+			{"select min(randomblob(x.a)) = min(randomblob(x.b)) from (select k as a, k as b from p) as x join c on c.p = x.a", "min(randomblob(x.b))"},
+			{"select min(randomblob(x.a)) = min(randomblob(x.b)) from c join (select k as a, k as b from p) as x on c.p = x.a", "min(randomblob(x.b))"},
+		} {
+			for _, row := range d.o.runAsWritten(t, tc.src).rows {
+				is.True(t, !strings.HasSuffix(row, "0"), tc.src+": SQLite draws once: "+row)
+			}
+			d.refused(what, tc.at, tc.src)
+		}
+		for _, src := range []string{
+			"select min(randomblob(a)) = max(randomblob(b)) from (select k as a, k as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select k + 1 as a, 1 + k as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select distinct k as a, k as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from p order by k limit 5)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select max(k) as a, max(k) as b from p group by a)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from p union all select k, k from c)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b, count(*) over () as n from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select 4 as a, 4 as b)",
+			// SQLite keeps a value of a body apart from the same expression in the text around it.
+			"select min(randomblob(k + 1)) = min(randomblob(b)) from (select k, k + 1 as b from p)",
+			"select min(randomblob(a + 1)) = min(randomblob(b)) from (select k as a, k + 1 as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select a + 1 as a, k + 0 + 1 as b from (select k, k + 0 as a from p))",
+			"select min(randomblob(4)) = min(randomblob(a)) from (select 4 as a from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select cast(k as int) as a, cast(k as integer) as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select 16 as a, 17 as b from p)",
+			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(k)) = max(randomblob(k + 1)) from z",
+			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(16)) = min(randomblob(17)) from z",
+			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(k)) = min(randomblob(k + 1)) from z",
+			"select min(randomblob(a + 16)) = min(randomblob(b + 16)) from (select 0 as a, -0 as b from p)",
+			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(k)) = min(randomblob(k + 1)) from z having sum(a) > 0",
+		} {
+			want := d.o.runAsWritten(t, src)
+			is.EqualSlice(t, []string{"0"}, want.rows, src)
+			got := d.i.query(src)
+			is.Equal(t, "", got.err, src+" "+got.message)
+			is.EqualSlice(t, want.rows, got.rows, src)
+		}
+	})
+
 	t.Run("should refuse a type that the body gives as it refuses that of a column", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		got := d.i.query("select k from (select k, count(*) as n from p group by k) as x where n = 'a'")
@@ -1003,7 +1054,7 @@ func bodies(s stmt.Statement) bool {
 // rows with those that SQLite gives for the text.
 func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 	t.Helper()
-	if stmttest.Compounds(s) {
+	if !c.Draws && stmttest.Compounds(s) {
 		return judgeCompound(t, o, c, s, got, event, forced, count)
 	}
 	fail := func(format string, args ...any) string {
@@ -1019,6 +1070,9 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	}
 	if failure := judgeAdvice(c, got, count); failure != "" {
 		return fail("%v", failure)
+	}
+	if c.Draws {
+		return judgeDraws(c, s, got, text, count)
 	}
 	innermost := s
 	for innermost.Body != nil {
@@ -1071,6 +1125,13 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	countNeeds("a select over a body", got, event, count)
 	if got.err != "not supported" && c.Follows != "" && count != nil {
 		count("advice followed: " + c.Follows)
+	}
+	if c.Carries && count != nil {
+		failure := got.err
+		if got.eval != nil {
+			failure = got.eval.Kind.Error()
+		}
+		stmttest.CountAnswer(s, failure, count)
 	}
 	return ""
 }
@@ -1551,6 +1612,37 @@ func TestOrdersOtherwise_leftJoin(t *testing.T) {
 		got.rows = []string{"real 0.5"}
 		is.Equal(t, "", ordersOtherwise(t, o, src, nil, s, got, text), src)
 	}
+}
+
+// judgeDraws compares the answer got of the engine to the call c of the select s, whose aggregates call randomblob,
+// with want, that of SQLite: a select of which SQLite computes two at once is refused at the second, and the others give its rows.
+func judgeDraws(c stmttest.Call, s *stmt.Select, got, want answer, count func(string)) string {
+	at := stmttest.SharesDraw(s)
+	switch {
+	case at >= 0 && (got.err != "not supported" || !strings.HasSuffix(got.message, fmt.Sprintf("(at offset %v)", at))):
+		return fmt.Sprintf("%q: the engine gives %v (%v), and SQLite computes the aggregate at %v with another", c.Src, got, got.message, at)
+	case at >= 0 && slices.ContainsFunc(want.rows, func(row string) bool { return drewTwice(c.Src, row) }):
+		return fmt.Sprintf("%q: SQLite computes the aggregate at %v for itself: %v", c.Src, at, want)
+	case at < 0 && got.String() != want.String():
+		return fmt.Sprintf("%q: the engine gives %v, and SQLite %v", c.Src, got, want)
+	case at < 0 && count != nil:
+		count("two aggregates of randomblob that SQLite computes one by one")
+	}
+	return ""
+}
+
+// drewTwice reports whether the row that SQLite gives for src, whose last two columns are what two aggregates of
+// randomblob drew, or whether the two are equal and a count, shows that they are two draws.
+func drewTwice(src, row string) bool {
+	columns := strings.Split(row, ",")
+	if len(columns) < 2 {
+		return false
+	}
+	x, y := columns[len(columns)-2], columns[len(columns)-1]
+	if strings.Contains(src, ")) = ") {
+		return x == "0"
+	}
+	return x != y
 }
 
 // limitsSums reports whether the select s, or a body in it, has a LIMIT on groups with a sum.

@@ -45,6 +45,10 @@ type WindowModel struct {
 	from     string
 	fromArgs []any
 	ends     string
+	// carried are the values that each row or group computes before the windows see it, and chooses is
+	// [CountDistinctModel.chooses].
+	carried []stmt.Expression
+	chooses bool
 }
 
 // windowTerm is a term of an order: the result column of the number result, from 1, or the expression.
@@ -129,7 +133,12 @@ func listedOut(q *stmt.Select, tables []JoinTable) *stmt.Select {
 // PlanWindow models the select q of the tables, in the order of the text, as [PlanJoin] models a join. An
 // error is a statement that it does not model, or one of query.
 func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*WindowModel, error) {
-	w := &WindowModel{q: q, args: args, limit: -1}
+	return (&WindowModel{q: q, args: args, limit: -1}).plan(tables, forced, query)
+}
+
+// plan the select of w, as [PlanWindow] says.
+func (w *WindowModel) plan(tables []JoinTable, forced *Access, query JoinQuery) (*WindowModel, error) {
+	q, args := w.q, w.args
 	switch {
 	case slices.ContainsFunc(tables, func(t JoinTable) bool { return t.Columns == nil }):
 		return nil, errors.New("a table that SQLite does not have")
@@ -159,7 +168,7 @@ func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 	if w.limit == 0 {
 		m.limit = 0
 	}
-	w.visits, w.compute = m, &CountDistinctModel{q: &stmt.Select{Table: q.Table, Joins: q.Joins}, args: args, visits: m}
+	w.visits, w.compute = m, &CountDistinctModel{q: &stmt.Select{Table: q.Table, Joins: q.Joins}, args: args, visits: m, chooses: w.chooses}
 	if err := errors.Join(m.holds(), w.holds()); err != nil {
 		return nil, err
 	}
@@ -183,13 +192,13 @@ func PlanWindow(q *stmt.Select, args []any, tables []JoinTable, forced *Access, 
 // planWindowOver models the select q, without GROUP BY, over the rows of the text from, whose columns are those
 // of the one table. The first one numbers them.
 func planWindowOver(q *stmt.Select, args []any, tables []JoinTable, from string, fromArgs []any, query JoinQuery) (*WindowModel, error) {
-	w := &WindowModel{q: q, args: args, limit: -1, from: from, fromArgs: fromArgs}
+	w := &WindowModel{q: q, args: args, limit: -1, from: from, fromArgs: fromArgs, chooses: true}
 	if q.Limited() {
 		w.limit = BoundValue(q.Limit, args).(int64)
 	}
 	m := newJoinModel(&stmt.Select{Table: q.Table}, tables)
 	m.args, m.query = args, query
-	w.visits, w.compute = m, &CountDistinctModel{q: &stmt.Select{Table: q.Table}, args: args, visits: m}
+	w.visits, w.compute = m, &CountDistinctModel{q: &stmt.Select{Table: q.Table}, args: args, visits: m, chooses: true}
 	return w, errors.Join(w.holds(), w.order())
 }
 
@@ -231,7 +240,7 @@ func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQ
 		before.Results = append(before.Results, stmt.ResultColumn{Value: stmt.Term{Expression: call}})
 	}
 	var err error
-	if w.compute, err = planCounts(&after, w.args, tables, forced, query); err != nil {
+	if w.compute, err = planChoices(&after, w.args, tables, forced, query, w.chooses); err != nil {
 		return err
 	}
 	w.visits, w.refusal = w.compute.visits, w.compute.Refusal()
@@ -243,9 +252,10 @@ func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQ
 		}
 		before.OrderBy = append(before.OrderBy, o)
 	}
-	if w.before, err = planCounts(&before, w.args, tables, forced, query); err != nil {
+	if w.before, err = planChoices(&before, w.args, tables, forced, query, w.chooses); err != nil {
 		return err
 	}
+	w.before.carried, w.before.extremum = w.carried, extremumOf(w.q)
 	// It reads the groups as the statement does, whose LIMIT can choose another access.
 	w.before.plan = w.compute.plan
 	for i := range w.before.by {
@@ -309,7 +319,7 @@ func (w *WindowModel) holds() error {
 			expressions.GroupBy = append(expressions.GroupBy, e)
 		}
 	}
-	return errors.Join(failed, (&CountDistinctModel{q: expressions, visits: w.visits}).holds())
+	return errors.Join(failed, (&CountDistinctModel{q: expressions, visits: w.visits, chooses: w.chooses}).holds())
 }
 
 // column of the tables that the expression e is, or -1 for another expression.
@@ -521,9 +531,29 @@ func (w *WindowModel) outcome(backward bool) (windowOutcome, error) {
 		return o, err
 	}
 	o.visited, o.seen = rows, len(rows)
+	carry := func(r *windowRow) error {
+		for _, e := range w.carried {
+			if _, err := w.compute.evaluate(e, r.values, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if len(w.windows) == 0 {
+		for _, r := range rows {
+			if err := carry(r); err != nil {
+				return failed(err)
+			}
+		}
+	}
 	// Each sort takes every row before the next one starts, and the first one fails with WHERE.
 	for n, e := range w.windows {
 		for _, r := range rows {
+			if n == 0 {
+				if err := carry(r); err != nil {
+					return failed(err)
+				}
+			}
 			terms := make([]any, len(e.Operands))
 			for i, x := range e.Operands {
 				if terms[i], err = w.compute.evaluate(x, r.values, nil); err != nil {
@@ -846,7 +876,7 @@ func (w *WindowModel) places(f stmt.WindowFunction) []int {
 // Event gives what the event of the statement has of its access to the table, and of the order and the
 // direction of its rows, or nothing where the model does not know them.
 func (w *WindowModel) Event() map[string]string {
-	want := map[string]string{"statement.windows": fmt.Sprint(len(w.places(stmt.WindowCount)) + len(w.places(stmt.WindowRowNumber)))}
+	want := map[string]string{"statement.windows": fmt.Sprint(len(w.places(stmt.WindowCount)) + len(w.places(stmt.WindowRowNumber))), "statement.windows.carried": ""}
 	if w.limit == 0 || w.visits.Unsure {
 		return want
 	}

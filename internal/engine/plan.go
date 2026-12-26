@@ -296,6 +296,7 @@ type OrderColumn struct {
 	Result     int
 	Position   int
 	Descending bool
+	Repeated   int
 }
 
 // Limit gives the first rows of Source, at most as many as Count says, of the LIMIT of a select:
@@ -467,6 +468,8 @@ type Project struct {
 	Stars      []int
 	Distinct   bool
 	DistinctAt int
+	// Carried are the values that a select with a window function computes for every row, as [stmt.Select] has them.
+	Carried []stmt.Carried
 }
 
 // ResultColumn of a [Project]: `*`, if Star; the column of the name Column, if Value is nil; or else
@@ -721,7 +724,7 @@ func rootOf(s *stmt.Select) Node {
 	if s.OrderBy != nil {
 		o := &Order{Source: source}
 		for _, c := range s.OrderBy {
-			o.Columns = append(o.Columns, OrderColumn{Group: c.Group, Expression: c.Expression, Column: c.Name, Result: c.Result, Position: c.Position, Descending: c.Descending})
+			o.Columns = append(o.Columns, OrderColumn{Group: c.Group, Expression: c.Expression, Column: c.Name, Result: c.Result, Position: c.Position, Descending: c.Descending, Repeated: c.Repeated})
 		}
 		source = o
 	}
@@ -729,7 +732,7 @@ func rootOf(s *stmt.Select) Node {
 		source = &Limit{Source: source, Count: term(s.Limit), Offset: s.Limit.Span.Start}
 	}
 	if s.Results != nil {
-		return &Project{Source: source, Stars: s.Stars, Results: resultColumnsOf(s.Results), Distinct: s.Distinct, DistinctAt: s.DistinctAt}
+		return &Project{Source: source, Stars: s.Stars, Results: resultColumnsOf(s.Results), Distinct: s.Distinct, DistinctAt: s.DistinctAt, Carried: s.Carried}
 	}
 	return &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns, Stars: s.Stars, Distinct: s.Distinct, DistinctAt: s.DistinctAt}
 }

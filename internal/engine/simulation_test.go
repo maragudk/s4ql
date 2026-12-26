@@ -634,7 +634,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var ev severalEvent
 	var event map[string]string
 	logged := map[string]string{}
-	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.BodyJoins || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.DropColumns || p == stmttest.InsertErrors || p == stmttest.AddColumns || p == stmttest.Windows || p == stmttest.Schema || p == stmttest.Params || p == stmttest.InsertSelect || p == stmttest.Forward {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.BodyJoins || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.DropColumns || p == stmttest.InsertErrors || p == stmttest.AddColumns || p == stmttest.Windows || p == stmttest.Schema || p == stmttest.Params || p == stmttest.InsertSelect || p == stmttest.Forward || p == stmttest.BodyAnswers {
 		event = logged
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -2701,7 +2701,7 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
-	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE, stmttest.Union, stmttest.Windows, stmttest.BodyJoins, stmttest.CorrelatedSubqueries, stmttest.InsertSelect:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE, stmttest.Union, stmttest.Windows, stmttest.BodyJoins, stmttest.CorrelatedSubqueries, stmttest.InsertSelect, stmttest.BodyAnswers:
 		// The probes of these have no use for the sample of the sorter. A sort of their rows takes more
 		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
@@ -3012,6 +3012,8 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 		checkWindowSpools(check)
 	} else if r.q.Profile() == stmttest.CTE {
 		checkBodySpools(check)
+	} else if r.q.Profile() == stmttest.BodyAnswers {
+		checkCarriedSpools(check)
 	} else if r.q.Profile() == stmttest.Union {
 		checkCompoundSpools(check)
 	} else if r.q.Profile() == stmttest.BodyJoins {
@@ -3188,6 +3190,16 @@ func checkBodySpools(check func(src, kind string, refuse bool)) {
 	check("select n from "+groups+" order by m", "spools of a body and around it", true)
 	check("select n from "+groups+" order by m, n limit 2", "spool of a body and winners around it", false)
 	check("with x as (select k, g from spool_probe order by k limit 100) select k from x order by g, k", "sort of the rows of a body", false)
+}
+
+// checkCarriedSpools probes the sort of the rows of a window function, which holds a value of a body where the list or
+// the ORDER BY has it alone, and only its length counts where it is an operand.
+func checkCarriedSpools(check func(src, kind string, refuse bool)) {
+	const body = " from (select k, g || g as n from spool_probe) as x"
+	check("select k, count(*) over ()"+body+" order by k", "rows of a window function without a value of a body", false)
+	check("select coalesce(k, length(n)), count(*) over ()"+body+" order by k", "a value of a body in an expression beside a window function", false)
+	check("select n, count(*) over ()"+body+" order by k", "a value of a body beside a window function", true)
+	check("select k, count(*) over ()"+body+" order by n, k", "a value of a body that orders beside a window function", true)
 }
 
 // checkLateralSpools probes the spools of correlated subqueries. Those of one run count with those of the
@@ -5103,7 +5115,7 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return ok && (joins(s) || sel.Body != nil || sel.Distinct || hasWindow(s) || len(sel.GroupBy) > 0 || testsValue(s) || stmttest.FormOf(sel) != "")
 	case stmttest.Keys, stmttest.Unique, stmttest.CorrelatedSubqueries, stmttest.ForeignKeys, stmttest.InLookups, stmttest.Params, stmttest.AlterRename, stmttest.KeyUpdates:
 		return ok && (sel.HasTable() || sel.Body != nil)
-	case stmttest.CTE:
+	case stmttest.CTE, stmttest.BodyAnswers:
 		return ok && (sel.Body != nil || joins(s))
 	case stmttest.Schema:
 		return ok
@@ -5566,6 +5578,8 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"select", "selects", r.q.Profile().AdviceKind()}
 	case stmttest.BodyJoins:
 		return modelNames{"join of a body", "joins of a body", "bodyjoins: "}
+	case stmttest.BodyAnswers:
+		return modelNames{"select over a body", "selects over a body", "answers: "}
 	case stmttest.CTE:
 		return modelNames{"select over a body", "selects over a body", "cte: "}
 	case stmttest.Union:
@@ -6689,11 +6703,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}, {stmttest.BodyJoins, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 50}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 50}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}, {stmttest.BodyJoins, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 50}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 50}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}, {stmttest.Schema, 20}}, 0.25},
 }
 
@@ -7374,6 +7388,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		armRows, `the event of the compound select has statement.distinct.rows "`)
 	const merged, streamed, mixed = "a merged body", "a streamed body", "bodies of both kinds"
 	holding, running, anyBody := []string{merged, mixed}, []string{streamed, mixed}, []string{streamed, merged, mixed}
+	carriedFinds := bodyFinds([]string{merged}, "with another error")
 	anywhere, joinsAlone, table := []string{"a table", "a left join", "an inner join"}, []string{"a left join", "an inner join"}, []string{"a table"}
 	anyOrder, inSort := []string{"sorted", "delivered"}, []string{"sorted"}
 	const compared, spooled = `the event of the DISTINCT has statement.distinct.rows "`, `the event of the DISTINCT has statement.spool_rows "`
@@ -8527,7 +8542,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// ORDER BY of another column can draw no direction, around a body or in one.
 		// Whether a body is merged is decided by the right names, so the bug can put an IN of a merged body into a
 		// comparison.
-		{"bodyListByName", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(anyBody, "with other rows", "with rows too many", "without some rows", "with another error", "with its rows in another order"), bodyEvents("bodies.rows", "access", "index", "bodies", "direction", "bodies.direction"), []string{"the engine gives columns ", "the engine gives 1/1: no such column: ", `the engine refuses the select with "`, " operands in a comparison"})},
+		{"bodyListByName", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(anyBody, "with other rows", "with rows too many", "without some rows", "with another error", "with its rows in another order"), bodyEvents("bodies.rows", "access", "order", "index", "bodies", "direction", "bodies.direction"), []string{"the engine gives columns ", "the engine gives 1/1: no such column: ", `the engine refuses the select with "`, " operands in a comparison"})},
 		// The table can lack the columns, or be missing, or have columns of other types.
 		{"bodyShadowIgnored", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(anyBody, "with another error", "with other rows", "with rows too many", "without some rows", "with its rows in another order"), bodyEvents("bodies", "access"), []string{"the engine gives 1/1: no such column: ", " values for ", ", and SQLite 1/1: no such table: ", "the engine gives columns ", `the engine refuses the select with "`})},
 		// Of rows that tie, another one is under the LIMIT, whose list can fail.
@@ -8538,6 +8553,22 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"bodyStarts", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with another error"), bodyEvents("access", "bodies"))},
 		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
 		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{`the engine refuses the statement with "", and the advice is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie; `}},
+		// The bugs of the columns of a body that a select with a window function computes for every row or group, whose
+		// error comes where none is due, or is lost, and of the aggregates of randomblob over a body.
+		{"carriedLazy", defaultWorkload, "default", stmttest.BodyAnswers, append(slices.Clip(carriedFinds), bodyEvents("windows.carried")...)},
+		{"carriedLate", defaultWorkload, "default", stmttest.BodyAnswers, append(bodyFinds([]string{merged}, "with other rows before its error", "with another error"), bodyEvents("windows.carried")...)},
+		{"carriedUnnamed", defaultWorkload, "default", stmttest.BodyAnswers, append(slices.Clip(carriedFinds), bodyEvents("windows.carried")...)},
+		{"carriedTermsLost", defaultWorkload, "default", stmttest.BodyAnswers, append(slices.Clip(carriedFinds), bodyEvents("windows.carried")...)},
+		{"carriedOnce", defaultWorkload, "default", stmttest.BodyAnswers, bodyFinds([]string{merged}, "with other rows", "with other rows before its error", "with its rows in another order", "with another error")},
+		{"carriedErrorLost", defaultWorkload, "default", stmttest.BodyAnswers, bodyFinds([]string{merged}, "with another error", "with other rows before its error")},
+		{"carriedUnfiltered", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
+		{"carriedGroupFirst", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
+		{"carriedGroupWritten", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
+		{"carriedGroupEvery", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
+		{"carriedBeforeHaving", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
+		{"bodyRandomTwice", defaultWorkload, "default", stmttest.BodyAnswers, []string{`the engine refuses the statement with "", and the advice is "duplicate aggregate with randomblob`}},
+		{"bodyRandomWritten", defaultWorkload, "default", stmttest.BodyAnswers, []string{": the engine gives not supported, and SQLite columns "}},
+		{"bodyRandomOnce", defaultWorkload, "default", stmttest.BodyAnswers, []string{": the engine gives columns "}},
 		{"unionKeeps", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionWithinArms", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionNulls", defaultWorkload, "default", stmttest.Union, compoundRows},
@@ -8933,6 +8964,20 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"windowNullsLast":         "row_number()",
 		"windowSecondShared":      "row_number()",
 		"bodyWindowMerged":        " over (",
+		"carriedLazy":             " over (",
+		"carriedLate":             " over (",
+		"carriedUnnamed":          " over (",
+		"carriedTermsLost":        " over (",
+		"carriedOnce":             " over (",
+		"carriedErrorLost":        " over (",
+		"carriedUnfiltered":       " over (",
+		"carriedGroupFirst":       " group by ",
+		"carriedGroupWritten":     " max(k), min(b)",
+		"carriedGroupEvery":       " group by ",
+		"carriedBeforeHaving":     " having ",
+		"bodyRandomTwice":         "randomblob(b)",
+		"bodyRandomWritten":       "randomblob(c + 1)",
+		"bodyRandomOnce":          "randomblob(b)",
 		"bodyNumberOnce":          "partition by ",
 		"bodyTotalLimited":        " limit ",
 		"returningOld":            "update ",

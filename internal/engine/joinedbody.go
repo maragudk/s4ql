@@ -381,6 +381,41 @@ func (l *level) ambiguousStar(column stmt.Name) error {
 	return ambiguity(schema+"."+column.Qualifier+"."+column.Value, column.Offset)
 }
 
+// ofItems is the select s of the level, a join, in which every column has the name of its item before it, and every item
+// a name.
+func (l *level) ofItems(s *stmt.Select) *stmt.Select {
+	of := columnPositions(l.table)
+	s = s.Renamed(func(n stmt.Name) stmt.Name {
+		at, ok := of[n.Fold()]
+		if !ok {
+			return n
+		}
+		table, name, _ := strings.Cut(l.table.GetColumns()[at].GetName(), "\x00")
+		return stmt.Name{Qualifier: table, Value: name, Raw: identifier(name), Offset: n.Offset}
+	})
+	for i, name := range strings.Split(itemNames(l.table, l.items), "\x00") {
+		// A subquery without an alias has the name of its table in the merged select.
+		if as := (stmt.Name{Value: name, Raw: identifier(name)}); itemName(s, i) != "" {
+			continue
+		} else if i == 0 {
+			s.Alias = as
+		} else {
+			s.Joins[i-1].Alias = as
+		}
+	}
+	return s
+}
+
+// listing is a select of the results alone from the FROM of the level, whose joins have no conditions.
+func (l *level) listing(results []stmt.ResultColumn) *stmt.Select {
+	from := l.query.Select
+	s := &stmt.Select{Table: from.Table, Alias: from.Alias, Body: from.Body, Joins: slices.Clone(from.Joins), Results: results, Subqueries: from.Subqueries}
+	for i := range s.Joins {
+		s.Joins[i].On = nil
+	}
+	return s
+}
+
 // mergeItems gives the level with the bodies that its join holds merged into it, where in are the segments of the
 // levels in it.
 func (l *level) mergeItems(in []*level, bugs bugs) *level {
@@ -392,29 +427,13 @@ func (l *level) mergeItems(in []*level, bugs bugs) *level {
 		l.in = in
 		return l
 	}
-	of := columnPositions(l.table)
-	// Every column has the name of its item before it.
-	s := l.expanded(bugs.nameBugs).Renamed(func(n stmt.Name) stmt.Name {
-		at, ok := of[n.Fold()]
-		if !ok {
-			return n
-		}
-		table, name, _ := strings.Cut(l.table.GetColumns()[at].GetName(), "\x00")
-		return stmt.Name{Qualifier: table, Value: name, Raw: identifier(name), Offset: n.Offset}
-	})
+	s := l.ofItems(l.expanded(bugs.nameBugs))
+	names := strings.Split(itemNames(l.table, l.items), "\x00")
 	out := &level{items: slices.Clone(l.items), bugs: l.bugs, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last}
 	out.within, out.unkeyed, out.shown, out.deep, out.alike, out.keys, out.sorted = l.within, l.unkeyed, l.shown, l.deep, l.alike, l.keys, l.sorted
-	names := strings.Split(itemNames(l.table, l.items), "\x00")
-	for i, name := range names {
-		// A subquery without an alias has the name of its table in the merged select.
-		if as := (stmt.Name{Value: name, Raw: identifier(name)}); itemName(s, i) != "" {
-			continue
-		} else if i == 0 {
-			s.Alias = as
-		} else {
-			s.Joins[i-1].Alias = as
-		}
-	}
+	// alone has the call that decides on the row that stands for a group, and nothing else.
+	alone := l.ofItems(l.listing([]stmt.ResultColumn{{Value: stmt.Term{Expression: l.stands}}}))
+	before, values, columns := s, map[int]*stmt.Select{}, map[int][]string{}
 	for _, inner := range slices.Backward(in) {
 		if !merged(inner) {
 			out.in = slices.Insert(out.in, 0, inner)
@@ -426,13 +445,22 @@ func (l *level) mergeItems(in []*level, bugs bugs) *level {
 			shown = append(shown, c.GetName())
 		}
 		var hidden int
-		before := s
+		values[inner.item], columns[inner.item] = body, shown
+		on := 0
+		if inner.item > 0 {
+			on = len(s.Joins[inner.item-1].On)
+		}
 		s, hidden = s.MergeItem(inner.item, body, shown)
+		alone, _ = alone.MergeItem(inner.item, body, shown)
 		out.hidden += hidden
 		if n := inner.item; bugs.joinedAcross && n > 0 && s.Joins[n-1].Left {
-			s = across(s, n, len(s.Joins[n-1].On)-len(before.Joins[n-1].On))
+			s = across(s, n, len(s.Joins[n-1].On)-on)
 		}
 		out.items[inner.item] = bodyRead{table: inner.table}
+	}
+	s.Carried = before.CarryItems(s, values, columns)
+	if l.stands.Present() {
+		s.GroupExtremum = alone.Results[0].Value.Expression
 	}
 	out.query = queryOf(s)
 	out.query.Joins, out.query.Subqueries, out.query.Select = len(s.Joins), subqueriesOf(s.Subqueries), s

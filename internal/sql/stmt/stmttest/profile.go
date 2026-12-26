@@ -266,6 +266,9 @@ type Profile struct {
 	// JSON makes every call one of [jsonSequence]: a statement with -> or ->>, or a write to its tables. The area
 	// of these is off without it.
 	JSON bool
+	// BodyAnswers makes every call one of [answerSequence]: a select whose window functions or aggregates read
+	// the computed columns of a body, or a write to its table. The area of these is off without it.
+	BodyAnswers bool
 	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
 	// tables. The area of the columns that are added is off without it.
 	AddColumns bool
@@ -703,6 +706,13 @@ var (
 	// one statement. SQLite judges each of its statements itself, and no model does. Its tables are those of Joins
 	// and one more.
 	Nested = &Profile{Name: "nested", slot: 60, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Nested: true}
+	// BodyAnswers writes selects with a window function over a CTE or a subquery in FROM whose columns fail for
+	// some rows of one table: a column inside an expression that does not read it for the row that fails, alone in
+	// the list, in the ORDER BY alone, or not named; for each row, or for the row that stands for a group; under a
+	// WHERE, a HAVING, and a LIMIT that leave the row out; and the same without a window function. It also writes
+	// two aggregates of randomblob over the columns of a body, which SQLite computes once where the two have one
+	// value and writes the body into the select, and twice elsewhere.
+	BodyAnswers = &Profile{Name: "bodyanswers", slot: 63, Weights: weights(2, 4, 20, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, BodyAnswers: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -749,6 +759,8 @@ func (p *Profile) AdviceKind() string {
 		return "renames: "
 	case p.KeyUpdates:
 		return "key updates: "
+	case p.BodyAnswers:
+		return "answers: "
 	}
 	return "joins: "
 }
@@ -803,7 +815,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // slots 38, 44, 45, 50, 52, 54, 58, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Nested, Snapshots}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Nested, Snapshots, BodyAnswers}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -962,6 +974,8 @@ const (
 	areaTextFns = "textfns"
 	// areaJSON draws the calls of [jsonSequence].
 	areaJSON = "json"
+	// areaBodyAnswers draws the table and the calls of [answerSequence].
+	areaBodyAnswers = "bodyanswers"
 	// areaAddColumns draws the tables and the calls of [addSequence].
 	areaAddColumns = "addcolumn"
 	// areaSchema draws the tables and the calls of [schemaSequence].
@@ -1080,6 +1094,8 @@ func (p *Profile) on(area string) bool {
 		return p.TextFns
 	case areaJSON:
 		return p.JSON
+	case areaBodyAnswers:
+		return p.BodyAnswers
 	case areaAddColumns:
 		return p.AddColumns
 	case areaDropColumns:

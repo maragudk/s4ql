@@ -89,7 +89,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached("insert errors: " + kind) }
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true, false, false) + kind) }
-	case p.keys, stmttest.FormsOf(p.advice) != nil:
+	case p.keys, p.answers, stmttest.FormsOf(p.advice) != nil:
 		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case p.returnings:
 		reached = p.returningReached
@@ -130,8 +130,11 @@ func (p *pair) joinReached(src string) func(string) {
 	body := sel != nil && sel.Body != nil || s == nil && p.body
 	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct, body, p.union && (s == nil || body))
 	if body {
-		if p.windows {
+		switch {
+		case p.windows:
 			what = "windows: "
+		case p.answers:
+			what = p.advice
 		}
 		return func(kind string) { p.y.reached(what + kind) }
 	}
@@ -486,6 +489,10 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			return ""
 		}
 	}
+	if p.answers && strings.Contains(src, "randomblob(") {
+		// The rows that a transaction leaves open are judged when a later call of the sequence is current.
+		return p.drawsOutcome(src, c, s, args, raw, r, o)
+	}
 	side := func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }
 	tables := []stmttest.JoinTable{side(s.Table)}
 	for _, j := range s.Joins {
@@ -667,6 +674,15 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	case r.failed == "" && p.join.Follows != "":
 		reached("advice followed: " + p.join.Follows)
 	}
+	if p.join.Carries && p.join.Src == src {
+		failure := r.err
+		if e, ok := stmttest.EvaluationOf(r.err); ok {
+			failure = e.Kind.Error()
+		}
+		if r.failed == "" || failure != "no rows" {
+			stmttest.CountAnswer(s, failure, reached)
+		}
+	}
 	return p.listedColumns(src, c, args, raw, r, o)
 }
 
@@ -680,6 +696,41 @@ func (p *pair) forwardExec(src string, c call, args, raw []any, r outcome, o run
 	p.y.reached("forward: select through Exec")
 	return p.listedColumns(src, c, args, raw, r, o)
 }
+
+// drawsOutcome judges the run r of the call c of src, the select s whose aggregates call randomblob, which SQLite
+// can compute at once, as [stmttest.SharesDraw] says: it is refused then, and otherwise gives SQLite's rows.
+func (p *pair) drawsOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
+	at := stmttest.SharesDraw(s)
+	switch {
+	case at >= 0 != r.notSupported() || at >= 0 && !strings.HasSuffix(r.err, fmt.Sprintf("(at offset %v)", at)):
+		return fmt.Sprintf("SQLite computes the aggregate at %v with another, or none for -1", at)
+	case at >= 0:
+		p.y.excused(excusedListedRefusal)
+		return ""
+	}
+	// The arguments of a write that ran again can leave any length. SQLite takes one that is NULL, below 1, or a real,
+	// which a sum that does not fit is, and s4ql fails with either: unfit is SQLite's error where a row that the select reads
+	// has one, and failure that of a length that is too big. Either can come first.
+	_, failure := p.joinQuery(o)(firstStatement(src), args)
+	_, unfit := p.joinQuery(o)(randomLength.ReplaceAllString(firstStatement(src), "iif($1 >= 1 and typeof($1) = 'integer', randomblob(min($1, 99)), abs(-9223372036854775807 - 1))"), args)
+	_, evaluated := stmttest.EvaluationOf(r.err)
+	switch {
+	case r.failed == "" && (failure != nil || unfit != nil) && (c != callQueryRow || s.GroupBy == nil):
+		// A QueryRow reads the first group, and a later one can fail.
+		return fmt.Sprintf("SQLite fails with %v, and with %v where a length does not fit", failure, unfit)
+	case evaluated && (unfit == nil || !strings.Contains(r.err, "randomblob") && (!strings.Contains(r.err, "integer overflow in +") || !strings.Contains(src, "randomblob(c + 1)"))):
+		return "SQLite finds no length that does not fit, or the error is of something else"
+	case r.failed != "" && !evaluated && failure != nil && failure.Error() != r.err:
+		return fmt.Sprintf("SQLite fails with %v", failure)
+	case failure != nil || unfit != nil:
+		p.y.reached("answers: a length of randomblob that fails")
+		return ""
+	}
+	return p.unorderedOutcome(src, c, args, raw, r, o, "answers: two aggregates of randomblob that SQLite computes one by one")
+}
+
+// randomLength finds the calls of randomblob over a column, or a sum of one.
+var randomLength = regexp.MustCompile(`randomblob\(([\w +]+)\)`)
 
 // lateral reports whether s, on the tables of o, is a statement that [pair.lateralOutcome] judges, as
 // [stmttest.Lateral] says.

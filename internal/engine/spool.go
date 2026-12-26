@@ -212,9 +212,11 @@ func appendEscaped[T string | []byte](data []byte, raw T, limit int64) []byte {
 // an expression computed only for the sort.
 type groupKey struct {
 	position, result, group int
-	descending              bool
-	expression              *stmt.Expression
-	bound                   *expr.Bound
+	// repeated is the [stmt.OrderColumn.Repeated] of the term.
+	repeated   int
+	descending bool
+	expression *stmt.Expression
+	bound      *expr.Bound
 }
 
 func (r *resultList) spooling() bool {
@@ -233,7 +235,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 			}
 			continue
 		}
-		k := groupKey{group: c.Group, descending: c.Descending, result: c.Result}
+		k := groupKey{group: c.Group, descending: c.Descending, result: c.Result, repeated: c.Repeated}
 		switch {
 		case c.Expression.Present():
 			if err := r.orderNames(of, outer, subs, c.Expression); err != nil {
@@ -507,6 +509,9 @@ func (it *resultItem) groupValue(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 	if it.position >= 0 {
 		return row[it.position], nil
 	}
+	if it.carried {
+		return row[it.key], nil
+	}
 	if it.bound == nil && it.lateral() == nil {
 		return it.value, nil
 	}
@@ -617,14 +622,18 @@ type groupInputs struct {
 	// written are the grouping terms that are a column here and a computed value where SQLite writes a body
 	// into the query, as [level.computedKeys] gives them.
 	written map[int]bool
-	extra   []int
-	restore map[int]int
-	order   []core.KeyColumn
-	dirs    []bool
-	engine  *Engine
-	usage   *core.SpoolUsage
-	limit   int
-	having  []*expr.Bound
+	// carried are the values that the row that stands for a group computes before a window function. failures are
+	// their errors, each once, and the value after the keys of a row says which of them it has, from 1, or 0.
+	carried  []carried
+	failures []error
+	extra    []int
+	restore  map[int]int
+	order    []core.KeyColumn
+	dirs     []bool
+	engine   *Engine
+	usage    *core.SpoolUsage
+	limit    int
+	having   []*expr.Bound
 }
 
 func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[string]int, r *resultList) error {
@@ -641,6 +650,17 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 		if key.Kind == stmt.ExprColumn {
 			g.restore[of[key.Column.Fold()]] = i
 		}
+	}
+	for _, c := range r.carried {
+		if c.constant != nil {
+			g.carried = append(g.carried, c)
+			continue
+		}
+		var err error
+		if c.bound, err = bindExpression(t, c.expression, b.args, b.limit, b.env); err != nil {
+			return err
+		}
+		g.carried = append(g.carried, c)
 	}
 	seen := map[int]bool{}
 	var need func(stmt.Expression)
@@ -731,6 +751,9 @@ func (b build) groupedRows(src source) *aggregate {
 		g.dirs = append(g.dirs, true)
 	}
 	a := b.countingDistinct(r.aggregate(g, b.how.bugs))
+	if g.carried != nil {
+		a.inputs = g
+	}
 	if r.bugs.groupHavingIgnored {
 		// The planted bug loses the predicate on the completed group.
 		a.having.group = nil
@@ -756,6 +779,9 @@ func (g *groupInputs) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 				row[pos] = body[i]
 			}
 			copy(row[g.width:], body[:len(g.keys)])
+			if g.carried != nil {
+				row = append(row, body[len(body)-1])
+			}
 			if !yield(row, nil) {
 				return
 			}
@@ -805,11 +831,7 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 		return &stepError{err: tooBig()}
 	}
 	if g.computed != nil {
-		var values []*s4qlpb.Value
-		for _, pos := range g.computed {
-			values = append(values, row[pos])
-		}
-		g.longest = max(g.longest, sorterLength(values, nil, nil, false, 0))
+		g.longest = max(g.longest, g.columnsLength(row))
 	}
 	key := make([]*s4qlpb.Value, len(g.order))
 	for i, c := range g.order {
@@ -818,5 +840,43 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 	if len(g.dirs) > len(g.order) {
 		key = append(key, s4qlpb.Value_builder{Integer: new(sequence)}.Build())
 	}
+	if g.carried != nil {
+		body = append(body[:len(body):len(body)], integerValue(g.failed(row)))
+	}
 	return s.Put(ctx, key, body)
+}
+
+// failed computes the values of carried for the row, and gives the number of the first of their errors in
+// failures, or 0.
+func (g *groupInputs) failed(row []*s4qlpb.Value) int64 {
+	var values []*s4qlpb.Value
+	for i := range g.carried {
+		if of := g.carried[i].of; of > 0 {
+			values = append(values, values[of-1])
+			continue
+		}
+		v, err := g.carried[i].compute(row)
+		if err == nil {
+			values = append(values, v)
+			continue
+		}
+		// An error of an expression names its place and no value, so there are few.
+		n := slices.IndexFunc(g.failures, func(e error) bool { return e.Error() == err.Error() })
+		if n < 0 {
+			n = len(g.failures)
+			g.failures = append(g.failures, err)
+		}
+		return int64(n) + 1
+	}
+	g.longest = max(g.longest, sorterLength(values, nil, nil, false, 0)+g.columnsLength(row))
+	return 0
+}
+
+// columnsLength is the bytes of the columns of the row that computed names.
+func (g *groupInputs) columnsLength(row []*s4qlpb.Value) int64 {
+	var values []*s4qlpb.Value
+	for _, pos := range g.computed {
+		values = append(values, row[pos])
+	}
+	return sorterLength(values, nil, nil, false, 0)
 }

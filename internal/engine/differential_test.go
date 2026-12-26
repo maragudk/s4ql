@@ -1797,6 +1797,8 @@ type pair struct {
 	bodies, unions bool
 	// bodyJoins is set for a sequence of [stmttest.BodyJoins].
 	bodyJoins bool
+	// answers is set for a sequence of [stmttest.BodyAnswers], with bodies.
+	answers bool
 	// json is set for a sequence of [stmttest.JSON], for [pair.stepJSON].
 	json bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
@@ -2014,7 +2016,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.correlated = profile == stmttest.CorrelatedSubqueries
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
-	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
+	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union || profile == stmttest.BodyAnswers, profile == stmttest.Unique
 	p.lookups, p.uniqueOrders = profile == stmttest.InLookups, profile == stmttest.UniqueOrder
 	p.foreigns, p.renames = profile.HasForeignKeys(), profile == stmttest.AlterRename
 	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile.OfForeignKeys() || p.renames || p.uniqueOrders
@@ -2022,7 +2024,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.schemas = profile == stmttest.Schema
 	p.params, p.nested = profile == stmttest.Params, profile == stmttest.Nested
 	p.inserting = profile == stmttest.InsertSelect
-	p.json = profile == stmttest.JSON
+	p.json, p.answers = profile == stmttest.JSON, profile == stmttest.BodyAnswers
 	p.insertErrors = profile == stmttest.InsertErrors
 	p.forward = profile == stmttest.Forward
 	p.o.reals = p.forward
@@ -2047,6 +2049,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "union: "
 	case p.bodyJoins:
 		return "bodyjoins: "
+	case p.answers:
+		return "answers: "
 	case p.bodies:
 		return "cte: "
 	case p.returnings:
@@ -5700,7 +5704,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.InsertSelect:
 		// Include each form of a select under each ON CONFLICT, and each advice that is followed.
 		n *= 3
-	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers:
 		// Include each form of a body, and of an arm, under each form of select.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:
@@ -7149,6 +7153,14 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"with x as (select k from ts order by k) select 1 from t1",
 		"with x as (select k from y), y as (select k from ts) select k from x",
 		"with x as (select t.*, row_number() over (partition by s order by k desc) as rn from ts as t) select k, s from x where rn = 1 order by k limit 3",
+		// Of a body whose columns fail for a row where nothing around them reads them.
+		"with x as (select k, s, abs(k - 9223372036854775807 - 2) as a from ts) select coalesce(k, a), min(k), count(*) over () from x group by 1",
+		"with x as (select k, abs(k - 9223372036854775807 - 2) as a from ts) select coalesce(k, a), count(*) over () from x order by k desc limit 1",
+		"with x as (select k, abs(k - 9223372036854775807 - 2) as a from ts) select k, row_number() over (partition by coalesce(k, a) order by k) as n from x order by n, k",
+		"select k, count(*) over () from (select k, 6 / (k - 2) as a, abs(k) as b from ts) order by a, k",
+		"select case when k > 2 then 0 else a end, row_number() over (order by k) from (select k, 6 / (k - 2) as a from ts) where k <> 2",
+		"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from ts)",
+		"select min(randomblob(a)), max(randomblob(b)) from (select k as a, k + 1 as b from ts)",
 		"select k, n from (select k, s, count(*) over () as n from ts where k < ?) where s is not null order by k desc limit 1",
 		"select s, c, row_number() over (order by c desc, s) as n from (select s, count(*) as c from ts group by s) as x order by n",
 		"select s, row_number() over (order by s) from (select s, 6 / (k - 2) as d from ts order by k limit 3) as x",

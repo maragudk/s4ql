@@ -132,6 +132,10 @@ const (
 	// the LIMIT, of which [attrRows] are left. It counts those that each body of the select and each arm of a
 	// compound sees too. Only a select with a window function has it.
 	attrWindowRows = "statement.windows.rows"
+	// attrWindowCarried is the number of computed columns of bodies that a select with a window function
+	// computes for every row or group that it sees, also where an operator around one or the LIMIT leaves its
+	// value out. It tells why such a value fails a statement that does not give it. Only a select with one has it.
+	attrWindowCarried = "statement.windows.carried"
 	// attrBodies is how each common table expression and each subquery in FROM of a select ran, merged
 	// into the select around it, streamed, or materialized: computed once and held, for a join or for several places
 	// that read it. The innermost comes first, and those of a join in the order of the text, joined by commas, each once. Only a select with
@@ -372,6 +376,8 @@ type report struct {
 	seen      int64
 	// names of the parameters, for [ofNames].
 	names []string
+	// carried is the number of the values that the selects of the bodies carry, as [attrWindowCarried] says.
+	carried int
 	// bodies says how each body of a select ran, as [attrBodies] says, and source is the scan of the
 	// select that gives the rows, once the access is chosen, which leads to those of the bodies.
 	bodies []string
@@ -635,7 +641,7 @@ func (r *report) readsBodies() []slog.Attr {
 		directions = append(directions, direction)
 		if s != nil {
 			if s.windows != nil {
-				r.seen += s.windows.rows
+				r.seen, r.carried = r.seen+s.windows.rows, r.carried+s.windows.values()
 			}
 			r.read = slices.Concat(s.subqueries, r.read)
 		}
@@ -671,12 +677,14 @@ type armsRead struct {
 	subqueries             []subqueryRead
 	// windowed is the number of rows that the window functions of the arms and of the bodies around them see.
 	windowed int64
+	// carried is the number of the values that these carry.
+	carried int
 }
 
 // see adds the rows that the window functions of the scan s, or nil, see.
 func (a *armsRead) see(s *scan) {
 	if s != nil && s.windows != nil {
-		a.windowed += s.windows.rows
+		a.windowed, a.carried = a.windowed+s.windows.rows, a.carried+s.windows.values()
 	}
 }
 
@@ -734,7 +742,7 @@ func (a *armsRead) of(s *scan) bool {
 // readsArms records what the arms of a compound read, and gives the attributes of it.
 func (r *report) readsArms(read *armsRead) []slog.Attr {
 	r.read, r.access, r.index, r.join, r.lookups = slices.Concat(read.subqueries, r.read), "none", "", nil, nil
-	r.seen += read.windowed
+	r.seen, r.carried = r.seen+read.windowed, r.carried+read.carried
 	return read.attrs(r)
 }
 
@@ -1175,11 +1183,14 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 		attrs = append(attrs, slog.Int64(attrDistinctRows, r.distinct.rows))
 	}
 	if r.functions > 0 && r.source != nil {
-		seen := r.seen
+		seen, carried := r.seen, r.carried
 		if r.windows != nil {
-			seen += r.windows.rows
+			seen, carried = seen+r.windows.rows, carried+r.windows.values()
 		}
 		attrs = append(attrs, slog.Int(attrWindows, r.functions), slog.Int64(attrWindowRows, seen))
+		if carried > 0 {
+			attrs = append(attrs, slog.Int(attrWindowCarried, carried))
+		}
 	}
 	if r.access != "" {
 		attrs = append(attrs, slog.Int64(attrRowsRead, r.reader.rowsRead()-r.before))

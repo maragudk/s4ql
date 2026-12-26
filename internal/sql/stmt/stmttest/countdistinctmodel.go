@@ -33,6 +33,12 @@ type CountDistinctModel struct {
 	// ranked is whether the ORDER BY has a term that is no term of GROUP BY, so that a sort orders the groups.
 	ranked bool
 	limit  int64 // -1 for none
+	// chooses is whether the model computes what chooses among values, abs, and a cast of an integer to one.
+	chooses bool
+	// carried are the values that each group computes once HAVING took it, for the row that stands for it, and
+	// extremum the min or max that decides on that row, or none for the first.
+	carried  []stmt.Expression
+	extremum stmt.Expression
 }
 
 // countDistinctTerm is a term of the order: one of GROUP BY, or an expression over the aggregates.
@@ -95,10 +101,15 @@ func PlanCountDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *A
 
 // planCounts is [PlanCountDistinct] for a select with any aggregates or GROUP BY.
 func planCounts(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*CountDistinctModel, error) {
+	return planChoices(q, args, tables, forced, query, false)
+}
+
+// planChoices is [planCounts] for a select whose expressions can choose, as [CountDistinctModel.chooses] says.
+func planChoices(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery, chooses bool) (*CountDistinctModel, error) {
 	plain := *q
 	plain.Results, plain.Columns, plain.GroupBy, plain.Having, plain.OrderBy, plain.Limit = nil, nil, nil, nil, nil, stmt.Term{}
 	joined := len(tables) > 1
-	d := &CountDistinctModel{q: q, args: args, joined: joined, limit: -1}
+	d := &CountDistinctModel{q: q, args: args, joined: joined, limit: -1, chooses: chooses}
 	m := newJoinModel(&plain, tables)
 	d.visits, m.args, m.query, m.forced = m, args, query, forced != nil && forced.Full
 	if slices.ContainsFunc(tables, func(t JoinTable) bool { return t.Columns == nil }) {
@@ -149,10 +160,14 @@ func (d *CountDistinctModel) holds() error {
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {
 		switch e.Kind {
-		case stmt.ExprExists, stmt.ExprSubquery, stmt.ExprExcluded, stmt.ExprIn, stmt.ExprCase, stmt.ExprMatch, stmt.ExprOr, stmt.ExprAnd:
+		case stmt.ExprCase, stmt.ExprMatch:
+			if !d.chooses {
+				refuse("%v in the select list, HAVING, or ORDER BY", e.Kind)
+			}
+		case stmt.ExprExists, stmt.ExprSubquery, stmt.ExprExcluded, stmt.ExprIn, stmt.ExprOr, stmt.ExprAnd:
 			refuse("%v in the select list, HAVING, or ORDER BY", e.Kind)
 		case stmt.ExprCall:
-			if e.Function != stmt.FuncHex && e.Function != stmt.FuncLower {
+			if e.Function != stmt.FuncHex && e.Function != stmt.FuncLower && (!d.chooses || !e.Chooses() && e.Function != stmt.FuncAbs && e.Function != stmt.FuncCastInteger) {
 				refuse("the function %v", e.Function)
 			}
 		case stmt.ExprColumn:
@@ -161,7 +176,8 @@ func (d *CountDistinctModel) holds() error {
 			}
 		case stmt.ExprAggregate:
 			// A sum of reals depends on the order, and a tie of two zeros on the access.
-			if a := e.Aggregate; a != stmt.AggCount && a != stmt.AggCountStar && a != stmt.AggCountDistinct && e.Operands[0].Kind != stmt.ExprColumn {
+			if a := e.Aggregate; a != stmt.AggCount && a != stmt.AggCountStar && a != stmt.AggCountDistinct && e.Operands[0].Kind != stmt.ExprColumn &&
+				(!d.chooses || a != stmt.AggMin && a != stmt.AggMax || computesReal(e, d.visits.tables)) {
 				refuse("%v of an expression", a)
 			}
 		}
@@ -401,6 +417,11 @@ func (d *CountDistinctModel) evaluate(e stmt.Expression, row []any, aggregates f
 	case stmt.ExprAggregate:
 		return aggregates(e), nil
 	}
+	if d.chooses {
+		if v, ok, err := d.choice(e, row, aggregates); ok || err != nil {
+			return v, err
+		}
+	}
 	var operands []any
 	for _, o := range e.Operands {
 		v, err := d.evaluate(o, row, aggregates)
@@ -498,6 +519,126 @@ func (d *CountDistinctModel) evaluate(e stmt.Expression, row []any, aggregates f
 		return nil, fail("s4ql: real result that is not finite")
 	}
 	return n, nil
+}
+
+// choice gives the value of e and true if it chooses among its operands, of which it computes only those that
+// it needs, or if it is a call of abs or a cast of an integer to one.
+func (d *CountDistinctModel) choice(e stmt.Expression, row []any, aggregates func(e stmt.Expression) any) (any, bool, error) {
+	at := func(i int) (any, error) { return d.evaluate(e.Operands[i], row, aggregates) }
+	switch {
+	case e.Function == stmt.FuncAbs:
+		x, err := at(0)
+		if n, ok := x.(float64); ok {
+			return math.Abs(n), true, nil
+		}
+		if n, ok := x.(int64); ok && n < 0 {
+			if n == math.MinInt64 {
+				return nil, true, modelFailure("1/1: integer overflow")
+			}
+			return -n, true, nil
+		}
+		return x, true, err
+	case e.Function == stmt.FuncCastInteger:
+		x, err := at(0)
+		if _, ok := x.(int64); err == nil && x != nil && !ok {
+			err = fmt.Errorf("a cast of the %T %v", x, x)
+		}
+		return x, true, err
+	case !e.Chooses():
+		return nil, false, nil
+	case e.Function == stmt.FuncCoalesce, e.Function == stmt.FuncIfnull:
+		for i := range e.Operands {
+			if x, err := at(i); x != nil || err != nil {
+				return x, true, err
+			}
+		}
+		return nil, true, nil
+	case e.Function == stmt.FuncNullif:
+		x, err := at(0)
+		if err != nil {
+			return nil, true, err
+		}
+		y, err := at(1)
+		if x != nil && y != nil && compareDistinct(x, y) == 0 {
+			x = nil
+		}
+		return x, true, err
+	case e.Kind == stmt.ExprCall && e.Function != stmt.FuncIif:
+		return nil, true, fmt.Errorf("the function %v", e.Function)
+	}
+	first := 0
+	var base any
+	if e.Kind == stmt.ExprMatch {
+		var err error
+		if base, err = at(0); err != nil {
+			return nil, true, err
+		}
+		first = 1
+	}
+	for i := first; i+1 < len(e.Operands); i += 2 {
+		x, err := at(i)
+		if err != nil {
+			return nil, true, err
+		}
+		holds := x != nil && x != any(int64(0))
+		if e.Kind == stmt.ExprMatch {
+			holds = x != nil && base != nil && compareDistinct(base, x) == 0
+		}
+		if holds {
+			x, err = at(i + 1)
+			return x, true, err
+		}
+	}
+	if (len(e.Operands)-first)%2 == 0 {
+		return nil, true, nil
+	}
+	x, err := at(len(e.Operands) - 1)
+	return x, true, err
+}
+
+// stands gives the row that stands for the group: the first one, or the last on which the min or max that
+// decides changed, as its first value does and each NULL before that.
+func (d *CountDistinctModel) stands(g *countDistinctGroup) ([]any, error) {
+	stands := g.rows[0]
+	if !d.extremum.Present() {
+		return stands, nil
+	}
+	var best any
+	for _, row := range g.rows {
+		v, err := d.evaluate(d.extremum.Operands[0], row, nil)
+		if err != nil {
+			return nil, err
+		}
+		n := 0
+		if best != nil && v != nil {
+			if n = compareDistinct(v, best); d.extremum.Aggregate == stmt.AggMax {
+				n = -n
+			}
+		}
+		if best == nil || n < 0 {
+			best, stands = v, row
+		}
+	}
+	return stands, nil
+}
+
+// extremumOf the select q: the last of its different calls of min and max, in the order in which SQLite
+// looks at them, which takes HAVING last.
+func extremumOf(q *stmt.Select) stmt.Expression {
+	list := *q
+	list.Having = nil
+	having := &stmt.Select{Having: q.Having}
+	extremum := func(a stmt.Aggregate) bool { return a == stmt.AggMin || a == stmt.AggMax }
+	var calls []stmt.Expression
+	for _, e := range append(aggregatesOf(&list, extremum), aggregatesOf(having, extremum)...) {
+		if !slices.ContainsFunc(calls, e.Same) {
+			calls = append(calls, e)
+		}
+	}
+	if calls == nil {
+		return stmt.Expression{}
+	}
+	return calls[len(calls)-1]
 }
 
 // integerOf gives x op y, or false if it does not fit an int64. y is not 0 for a division.
@@ -671,6 +812,17 @@ func (d *CountDistinctModel) outcome(backward bool) (countDistinctOutcome, error
 		}
 		if ok, err := passes(late, first, aggregates); err != nil || !ok {
 			return true, err
+		}
+		if len(d.carried) > 0 {
+			stands, err := d.stands(g)
+			if err != nil {
+				return false, err
+			}
+			for _, e := range d.carried {
+				if _, err := d.evaluate(e, stands, nil); err != nil {
+					return false, err
+				}
+			}
 		}
 		o.kept++
 		rank, out := make([]any, len(d.by)), make([]any, len(d.q.Results))

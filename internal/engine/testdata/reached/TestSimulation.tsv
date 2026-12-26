@@ -3,8 +3,8 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-default	17584	5861	NULL values in the log
-default	66446	22148	SQLite's error
+default	17708	5902	NULL values in the log
+default	67587	22529	SQLite's error
 default	15	5	addcolumn: advice followed: add the column without UNIQUE
 default	11	3	addcolumn: advice followed: give the column a constant default
 default	7	2	addcolumn: advice followed: put the comment after a semicolon
@@ -242,6 +242,63 @@ default	79	26	alterdrop: refused: column that one index holds
 default	15	5	alterdrop: refused: column that several indexes hold
 default	68	22	alterdrop: the name of a dropped column added again in a later commit
 default	42	14	alterdrop: the name of a dropped column added again in its commit
+default	43	14	answers: a merged body under GROUP BY
+default	14	4	answers: a merged body under GROUP BY and LIMIT
+default	43	14	answers: a merged body under ORDER BY
+default	379	126	answers: a merged body under a window function
+default	265	88	answers: a merged body under a window function and LIMIT
+default	274	91	answers: a merged body under a window function over GROUP BY
+default	47	15	answers: a merged body under a window function over GROUP BY and LIMIT
+default	36	12	answers: a merged body under no clause
+default	1327	442	answers: body merged
+default	12	4	answers: computed columns under a HAVING: 1/1: integer overflow
+default	141	47	answers: computed columns under a HAVING: no error
+default	26	8	answers: computed columns under a LIMIT: 1/1: integer overflow
+default	257	85	answers: computed columns under a LIMIT: no error
+default	71	23	answers: computed columns under a LIMIT: not supported
+default	21	7	answers: computed columns under a LIMIT: s4ql: division by zero
+default	8	2	answers: computed columns under a LIMIT: s4ql: integer overflow
+default	11	3	answers: computed columns: no computed column of each group without a window function: no error
+default	3	1	answers: computed columns: no computed column of each group: 1/1: integer overflow
+default	52	17	answers: computed columns: no computed column of each group: no error
+default	3	1	answers: computed columns: no computed column of each group: s4ql: division by zero
+default	8	2	answers: computed columns: no computed column of each row without a window function: no error
+default	50	16	answers: computed columns: no computed column of each row: no error
+default	3	1	answers: computed columns: no computed column of each row: not supported
+default	5	1	answers: computed columns: one alone in the list of each row without a window function: 1/1: integer overflow
+default	12	4	answers: computed columns: one alone in the list of each row without a window function: no error
+default	30	10	answers: computed columns: one alone in the list of each row: 1/1: integer overflow
+default	137	45	answers: computed columns: one alone in the list of each row: no error
+default	34	11	answers: computed columns: one alone in the list of each row: not supported
+default	16	5	answers: computed columns: one alone in the list of each row: s4ql: division by zero
+default	4	1	answers: computed columns: one alone in the list of each row: s4ql: integer overflow
+default	6	2	answers: computed columns: one in the ORDER BY of each row: no error
+default	7	2	answers: computed columns: one in the ORDER BY of each row: not supported
+default	3	1	answers: computed columns: one in the ORDER BY of each row: s4ql: integer overflow
+default	3	1	answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
+default	43	14	answers: computed columns: one inside an expression of each group without a window function: no error
+default	34	11	answers: computed columns: one inside an expression of each group: 1/1: integer overflow
+default	218	72	answers: computed columns: one inside an expression of each group: no error
+default	7	2	answers: computed columns: one inside an expression of each group: s4ql: division by zero
+default	3	1	answers: computed columns: one inside an expression of each group: s4ql: integer overflow
+default	48	16	answers: computed columns: one inside an expression of each row without a window function: no error
+default	50	16	answers: computed columns: one inside an expression of each row: 1/1: integer overflow
+default	303	101	answers: computed columns: one inside an expression of each row: no error
+default	71	23	answers: computed columns: one inside an expression of each row: not supported
+default	32	10	answers: computed columns: one inside an expression of each row: s4ql: division by zero
+default	11	3	answers: computed columns: one inside an expression of each row: s4ql: integer overflow
+default	145	48	answers: condition over a merged body: full scan
+default	6	2	answers: condition over a merged body: index
+default	39	13	answers: condition over a merged body: primary key
+default	128	42	answers: error over a merged body: 1/1: integer overflow
+default	61	20	answers: error over a merged body: s4ql: division by zero
+default	23	7	answers: error over a merged body: s4ql: integer overflow
+default	36	12	answers: refused by the rules: LIMIT over a body whose rows can tie
+default	80	26	answers: refused by the rules: row_number over a body whose rows can tie
+default	90	30	answers: refused: two aggregates of randomblob that SQLite computes once
+default	875	291	answers: selects in a chain: 2
+default	226	75	answers: selects in a chain: 3
+default	226	75	answers: two aggregates of randomblob that SQLite computes one by one
 default	5	1	bodyjoins: DISTINCT over a join of a body under a LIMIT, with several rows
 default	57	19	bodyjoins: LIMIT on a join of a body
 default	788	262	bodyjoins: SQLite's error of a join of a body
@@ -404,7 +461,7 @@ default	56	18	budget: winners of an alias sort in Go
 default	56	18	budget: winners of an alias sort in a database
 default	56	18	budget: winners of an alias sort moved
 default	8	2	budget: winners of the rows of two arms
-default	139	46	budget: write after refusal
+default	147	49	budget: write after refusal
 default	229	76	case: - before a choice
 default	233	77	case: CASE in DEFAULT
 default	41	13	case: CASE in DO UPDATE
@@ -484,17 +541,17 @@ default	3	1	case: refused: a condition beside the operand of CASE
 default	16	5	case: refused: a condition without a comparison
 default	12	4	case: refused: a literal before IS in CASE
 default	8	2	case: refused: a subquery in a function
-default	2120	706	close and open
+default	2176	725	close and open
 default	184	61	columns dropped in a read-only transaction, judged by the rules
 default	566	188	columns dropped in a write transaction, judged by the rules
 default	75	25	columns dropped of its own that changes nothing, judged by the rules
 default	28	9	columns dropped of its own that fails, judged by the rules
 default	60	20	columns dropped of the log, judged by the rules
-default	21355	7118	commits
+default	21736	7245	commits
 default	1331	443	commits of an insert that computed a default expression
-default	4380	1460	commits of more than one statement
-default	6487	2162	commits with a parameter
-default	52556	17518	committed writes
+default	4448	1482	commits of more than one statement
+default	6679	2226	commits with a parameter
+default	53572	17857	committed writes
 default	364	121	compound selects in a read-only transaction compared with SQLite
 default	970	323	compound selects in a write transaction compared with SQLite
 default	911	303	compound selects of their own compared with SQLite
@@ -586,7 +643,7 @@ default	173	57	count(*) selects in a read-only transaction
 default	131	43	count(*) selects in a write transaction after its own writes
 default	43	14	count(*) selects refused for alias in WHERE
 default	56	18	count(*) selects refused for second aggregate in WHERE
-default	374	124	count(*) selects that failed with an evaluation error
+default	388	129	count(*) selects that failed with an evaluation error
 default	70	23	count(*) selects that succeeded through Exec
 default	23	7	count(*) selects with SQLite misuse of aggregate in WHERE
 default	131	43	count(*) selects: 0 rows on an empty table
@@ -637,15 +694,15 @@ default	16	5	countdistinct: rows before the error of a count(distinct x)
 default	203	67	countdistinct: several count(distinct x)
 default	48	16	countdistinct: value of another count(distinct x)
 default	252	84	countdistinct: value of the group before
-default	835	278	crash, then a copy of the cache
-default	771	257	crash, then an empty cache
-default	373	124	crash, then an empty cache, of a log with an index
+default	854	284	crash, then a copy of the cache
+default	792	264	crash, then an empty cache
+default	382	127	crash, then an empty cache, of a log with an index
 default	349	116	create index: 1/1: index … already exists
 default	189	63	create index: 1/1: no such column: …
-default	2186	728	create index: 1/1: no such table: …
+default	2205	735	create index: 1/1: no such table: …
 default	271	90	create index: 1/1: there is already a table named …
-default	454	151	create index: 8/8: attempt to write a readonly database
-default	9237	3079	create index: ok
+default	457	152	create index: 8/8: attempt to write a readonly database
+default	9457	3152	create index: ok
 default	503	167	create tables with a default expression in the log
 default	1068	356	create tables with a default in the log
 default	98	32	cte: CTE that shadows a table for a later one
@@ -798,24 +855,24 @@ default	362	120	distinct: sorted order
 default	110	36	distinct: sorted order with LIMIT
 default	7	2	distinct: ties backward
 default	5	1	distinct: ties forward
-default	762	254	drop index: 1/1: no such index: …
+default	763	254	drop index: 1/1: no such index: …
 default	77	25	drop index: 8/8: attempt to write a readonly database
-default	1646	548	drop index: ok
+default	1658	552	drop index: ok
 default	177	59	evaluation errors that SQLite's result of their operator justifies
-default	5395	1798	failed: no lease
-default	294	98	failed: stopped
-default	2133	711	failed: timeout
-default	1646	548	fault: broken read
-default	512	170	fault: conflict
-default	769	256	fault: cut-off
-default	2985	995	fault: lost request
-default	2767	922	fault: lost response
-default	2569	856	fault: no answer
-default	304	101	fault: outage
-default	6052	2017	fault: slow way
-default	214	71	fault: write applied after a crash
-default	648	216	fault: write applied after its caller gave up
-default	1866	622	fault: write stuck in the network
+default	5530	1843	failed: no lease
+default	306	102	failed: stopped
+default	2178	726	failed: timeout
+default	1681	560	fault: broken read
+default	522	174	fault: conflict
+default	788	262	fault: cut-off
+default	3045	1015	fault: lost request
+default	2832	944	fault: lost response
+default	2636	878	fault: no answer
+default	311	103	fault: outage
+default	6177	2059	fault: slow way
+default	216	72	fault: write applied after a crash
+default	658	219	fault: write applied after its caller gave up
+default	1895	631	fault: write stuck in the network
 default	95	31	foreign keys: delete from a child that changes no row
 default	94	31	foreign keys: delete from a child that changes rows
 default	30	10	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -1299,7 +1356,7 @@ default	67	22	in: write of its own that changes nothing
 default	20	6	in: write of its own that fails
 default	141	47	in: write of the log
 default	644	214	in: write of the log before a transaction
-default	723	241	indexes dropped while the rows of a query that read by them were open
+default	734	244	indexes dropped while the rows of a query that read by them were open
 default	12	4	inlookup: groups that a key gives
 default	3	1	inlookup: inner join in delivered order
 default	3	1	inlookup: inner join in sorted order
@@ -1522,10 +1579,10 @@ default	40	13	insertselect: select: a window function: ok
 default	3	1	insertselect: select: no table: fails
 default	51	17	insertselect: select: no table: ok
 default	5	1	insertselect: the select fails after a row
-default	1606	=	integrity checks after a crash
+default	1646	=	integrity checks after a crash
 default	38	=	integrity checks after a load of a snapshot
-default	1606	=	integrity checks after the replay
-default	3212	=	integrity checks at the end
+default	1646	=	integrity checks after the replay
+default	3292	=	integrity checks at the end
 default	1383	461	joins in a read-only transaction compared with SQLite
 default	4216	1405	joins in a write transaction compared with SQLite
 default	3689	1229	joins of their own compared with SQLite
@@ -2206,7 +2263,7 @@ default	112	37	nested: write: attempt to write a readonly database
 default	1339	446	nested: write: no rows
 default	514	171	nested: write: no such table
 default	819	273	nested: write: rows
-default	19613	6537	not run
+default	19869	6623	not run
 default	7	2	or: advice followed: write OR as a condition of its own
 default	13	4	or: advice followed: write the opposite operator
 default	639	213	or: and in an or
@@ -2337,10 +2394,10 @@ default	18	6	params: wrong arguments: named arguments for numbers
 default	13	4	params: wrong arguments: no argument of a name
 default	26	8	params: wrong arguments: one argument too many
 default	74	24	params: wrong arguments: too few arguments
-default	2156	718	pending
-default	10292	3430	query not read to its end
-default	7009	2336	read-only transactions
-default	4528	1509	refused for the type
+default	2204	734	pending
+default	10719	3573	query not read to its end
+default	7145	2381	read-only transactions
+default	4734	1578	refused for the type
 default	225	75	renames in a read-only transaction, judged by the rules
 default	811	270	renames in a write transaction, judged by the rules
 default	137	45	renames of its own that changes nothing, judged by the rules
@@ -2427,7 +2484,7 @@ default	6	2	renames: update that names what a rename named: no such column
 default	30	10	renames: update that names what a rename named: no such table
 default	6	2	renames: update that names what a rename named: ok
 default	12	4	renames: upsert of no column of a key of several rows that changes rows
-default	1124	374	replays of a log with an index
+default	1159	386	replays of a log with an index
 default	571	190	returning: * beside other result columns
 default	33	11	returning: SQLite's error: ESCAPE expression must be a single character
 default	61	20	returning: SQLite's error: NOT NULL constraint failed
@@ -2513,7 +2570,7 @@ default	847	282	returning: write of its own that changes nothing
 default	61	20	returning: write of its own that fails
 default	775	258	returning: write of the log
 default	4388	1462	returning: write of the log before a transaction
-default	30599	10199	rows of several columns
+default	30986	10328	rows of several columns
 default	50	16	rows: RETURNING in the order of the text
 default	46	15	rows: RETURNING in the reverse of the order of the text
 default	51	17	rows: a default with randomblob for each row
@@ -2783,16 +2840,16 @@ default	29	9	schema: write in a write transaction
 default	7	2	schema: write of its own that changes nothing
 default	25	8	schema: write of the log
 default	217	72	schema: write of the log before a transaction
-default	446	148	selects over a body in a read-only transaction compared with SQLite
-default	1185	395	selects over a body in a write transaction compared with SQLite
-default	1052	350	selects over a body of their own compared with SQLite
-default	91	30	selects over a body of their own refused or failed, checked by the rules
-default	3794	1264	selects read by an index
+default	762	254	selects over a body in a read-only transaction compared with SQLite
+default	2154	718	selects over a body in a write transaction compared with SQLite
+default	1835	611	selects over a body of their own compared with SQLite
+default	203	67	selects over a body of their own refused or failed, checked by the rules
+default	3855	1285	selects read by an index
 default	184	61	selects refused for a LIMIT whose ORDER BY can tie
 default	46	15	selects with LIMIT and without ORDER BY with SQLite's error
-default	6078	2026	selects with LIMIT that succeeded
-default	5210	1736	selects with ORDER BY that gave rows
-default	8477	2825	selects with ORDER BY with SQLite's error
+default	6469	2156	selects with LIMIT that succeeded
+default	5406	1802	selects with ORDER BY that gave rows
+default	8745	2915	selects with ORDER BY with SQLite's error
 default	4466	1488	selects with WHERE in a transaction compared with SQLite
 default	583	194	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default	1179	393	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
@@ -2813,7 +2870,7 @@ default	840	280	selects with subqueries that succeeded of their own
 default	264	88	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	137	45	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 default	1689	563	selects with subqueries with SQLite's error
-default	13573	4524	skipped
+default	13863	4621	skipped
 default	410	136	snapshots: UNIQUE after the key
 default	194	64	snapshots: UNIQUE before the key
 default	52	17	snapshots: a commit whose snapshot two caches gave
@@ -2837,10 +2894,10 @@ default	377	125	snapshots: an index that is not unique
 default	350	116	snapshots: an index with DESC
 default	11	3	snapshots: crash, then a cache that a snapshot is loaded into
 default	263	87	snapshots: indexes in another order than their names
-default	135713	45237	statements in a transaction
-default	12766	4255	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	9032	3010	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	2832	944	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	138456	46152	statements in a transaction
+default	13035	4345	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	9150	3050	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	2864	954	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default	225	75	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	16	5	statements of the select list judged by the rules, listed: EXISTS failed before any row
 default	146	48	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -2861,8 +2918,8 @@ default	279	93	statements of the select list of their own refused or failed, che
 default	590	196	statements of the select list refused or failed in a transaction, checked by the rules
 default	27741	9247	statements on an engine that forces an index path
 default	1220	406	statements read by the index that their engine forces
-default	7998	2666	statements that do nothing in a transaction, compared with SQLite
-default	4414	1471	statements that do nothing, compared with SQLite
+default	8141	2713	statements that do nothing in a transaction, compared with SQLite
+default	4540	1513	statements that do nothing, compared with SQLite
 default	13954	4651	statements with RETURNING
 default	1014	338	statements with RETURNING in a transaction whose rows are compared with SQLite
 default	808	269	statements with RETURNING of their own that gave rows
@@ -2914,23 +2971,23 @@ default	63	21	subqueries of the log: subquery whose value was that of its one ro
 default	8	2	subqueries of their own: subquery that gave ErrSubqueryRows
 default	74	24	subqueries of their own: subquery whose value was NULL
 default	49	16	subqueries of their own: subquery whose value was that of its one row
-default	114302	38100	succeeded
-default	4201	1400	texts of several statements in a transaction
-default	2386	795	texts of several statements of their own
+default	117343	39114	succeeded
+default	4288	1429	texts of several statements in a transaction
+default	2459	819	texts of several statements of their own
 default	141	47	texts of several statements refused before any statement ran
-default	760	253	texts of several statements that failed after a statement succeeded in a transaction
-default	827	275	texts of several statements that failed after a statement succeeded of their own
-default	761	253	texts of several statements that failed after a statement succeeded, as SQLite's error
-default	426	142	texts of several statements that failed after a statement succeeded, as failed
+default	775	258	texts of several statements that failed after a statement succeeded in a transaction
+default	846	282	texts of several statements that failed after a statement succeeded of their own
+default	776	258	texts of several statements that failed after a statement succeeded, as SQLite's error
+default	438	146	texts of several statements that failed after a statement succeeded, as failed
 default	141	47	texts of several statements that failed after a statement succeeded, as skipped
-default	259	86	texts of several statements that failed after a statement succeeded, as unknown
-default	1190	396	texts of several statements that failed at their first statement in a transaction
-default	678	226	texts of several statements that failed at their first statement of their own
-default	2165	721	texts of several statements that ran to their end in a transaction
-default	742	247	texts of several statements that ran to their end of their own
-default	28	9	texts of several statements whose call did not return after a statement succeeded
-default	834	278	texts of several statements with a commit of each of two statements or more
-default	328	109	texts of several statements with one commit
+default	266	88	texts of several statements that failed after a statement succeeded, as unknown
+default	1198	399	texts of several statements that failed at their first statement in a transaction
+default	683	227	texts of several statements that failed at their first statement of their own
+default	2229	743	texts of several statements that ran to their end in a transaction
+default	789	263	texts of several statements that ran to their end of their own
+default	29	9	texts of several statements whose call did not return after a statement succeeded
+default	850	283	texts of several statements with a commit of each of two statements or more
+default	343	114	texts of several statements with one commit
 default	335	111	texts with aggregate that s4ql does not support
 default	8	2	time: advice followed: leave the column out of an insert
 default	16	5	time: advice followed: leave the modifier out
@@ -2998,10 +3055,10 @@ default	39	13	time: unixepoch in a subquery
 default	42	14	time: unixepoch in the WHERE of DO UPDATE
 default	96	32	time: unixepoch in the argument of an aggregate
 default	110	36	time: unixepoch in the select list
-default	17706	5902	transactions committed
-default	553	184	transactions not committed
-default	6181	2060	transactions rolled back
-default	409	136	transactions unknown
+default	18071	6023	transactions committed
+default	562	187	transactions not committed
+default	6323	2107	transactions rolled back
+default	414	138	transactions unknown
 default	127	42	union: LIMIT that cuts a compound
 default	33	11	union: ORDER BY of a name of a later arm
 default	58	19	union: ORDER BY of a name with its table
@@ -3338,13 +3395,13 @@ default	15	5	uniqueorder: write in a write transaction
 default	5	1	uniqueorder: write of its own that changes nothing
 default	4	1	uniqueorder: write of the log
 default	13	4	uniqueorder: write of the log before a transaction
-default	1054	351	unknown
-default	28871	9623	updates and deletes
-default	6378	2126	updates and deletes in a transaction whose count of changes is compared with SQLite
-default	1643	547	updates and deletes of their own whose count of changes is compared with SQLite
-default	2350	783	updates and deletes that change no row, compared with SQLite
-default	5883	1961	updates and deletes that succeeded and changed rows
-default	11656	3885	updates and deletes with SQLite's error
+default	1075	358	unknown
+default	28985	9661	updates and deletes
+default	6422	2140	updates and deletes in a transaction whose count of changes is compared with SQLite
+default	1657	552	updates and deletes of their own whose count of changes is compared with SQLite
+default	2358	786	updates and deletes that change no row, compared with SQLite
+default	5923	1974	updates and deletes that succeeded and changed rows
+default	11700	3900	updates and deletes with SQLite's error
 default	737	245	updates read by an index
 default	1344	448	updates with arithmetic that changed rows in a transaction
 default	678	226	updates with arithmetic that changed rows of their own
@@ -3360,19 +3417,19 @@ default	166	55	updates with subqueries that succeeded of their own
 default	102	34	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	64	21	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 default	474	158	updates with subqueries with SQLite's error
-default	67444	22481	upserts
-default	21148	7049	upserts in a transaction whose count of changes is compared with SQLite
+default	69093	23031	upserts
+default	21683	7227	upserts in a transaction whose count of changes is compared with SQLite
 default	115	38	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	23	7	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default	4756	1585	upserts of their own in the log, checked by the rules
-default	4591	1530	upserts of their own whose count of changes is compared with SQLite
+default	4933	1644	upserts of their own in the log, checked by the rules
+default	4760	1586	upserts of their own whose count of changes is compared with SQLite
 default	232	77	upserts refused by s4ql's rules
-default	6547	2182	upserts that change no row, compared with SQLite
-default	16033	5344	upserts with DO NOTHING that succeeded and changed a row
-default	17283	5761	upserts with DO NOTHING that succeeded and changed no row
-default	1650	550	upserts with DO UPDATE that succeeded and changed a row
+default	6808	2269	upserts that change no row, compared with SQLite
+default	16322	5440	upserts with DO NOTHING that succeeded and changed a row
+default	17846	5948	upserts with DO NOTHING that succeeded and changed no row
+default	1832	610	upserts with DO UPDATE that succeeded and changed a row
 default	189	63	upserts with DO UPDATE that succeeded and changed no row
-default	15804	5268	upserts with SQLite's error
+default	16093	5364	upserts with SQLite's error
 default	177	59	upserts with an evaluation error
 default	4253	1417	values of a default in the log
 default	171	57	values: NULL of an expression for a column with a default
@@ -13057,6 +13114,152 @@ default/bodyjoins	297	99	upserts that change no row, compared with SQLite
 default/bodyjoins	530	176	upserts with DO NOTHING that succeeded and changed a row
 default/bodyjoins	725	241	upserts with DO NOTHING that succeeded and changed no row
 default/bodyjoins	297	99	upserts with SQLite's error
+default/bodyanswers	124	41	NULL values in the log
+default/bodyanswers	1141	380	SQLite's error
+default/bodyanswers	43	14	answers: a merged body under GROUP BY
+default/bodyanswers	14	4	answers: a merged body under GROUP BY and LIMIT
+default/bodyanswers	43	14	answers: a merged body under ORDER BY
+default/bodyanswers	379	126	answers: a merged body under a window function
+default/bodyanswers	265	88	answers: a merged body under a window function and LIMIT
+default/bodyanswers	274	91	answers: a merged body under a window function over GROUP BY
+default/bodyanswers	47	15	answers: a merged body under a window function over GROUP BY and LIMIT
+default/bodyanswers	36	12	answers: a merged body under no clause
+default/bodyanswers	1327	442	answers: body merged
+default/bodyanswers	12	4	answers: computed columns under a HAVING: 1/1: integer overflow
+default/bodyanswers	141	47	answers: computed columns under a HAVING: no error
+default/bodyanswers	26	8	answers: computed columns under a LIMIT: 1/1: integer overflow
+default/bodyanswers	257	85	answers: computed columns under a LIMIT: no error
+default/bodyanswers	71	23	answers: computed columns under a LIMIT: not supported
+default/bodyanswers	21	7	answers: computed columns under a LIMIT: s4ql: division by zero
+default/bodyanswers	8	2	answers: computed columns under a LIMIT: s4ql: integer overflow
+default/bodyanswers	11	3	answers: computed columns: no computed column of each group without a window function: no error
+default/bodyanswers	3	1	answers: computed columns: no computed column of each group: 1/1: integer overflow
+default/bodyanswers	52	17	answers: computed columns: no computed column of each group: no error
+default/bodyanswers	3	1	answers: computed columns: no computed column of each group: s4ql: division by zero
+default/bodyanswers	8	2	answers: computed columns: no computed column of each row without a window function: no error
+default/bodyanswers	50	16	answers: computed columns: no computed column of each row: no error
+default/bodyanswers	3	1	answers: computed columns: no computed column of each row: not supported
+default/bodyanswers	5	1	answers: computed columns: one alone in the list of each row without a window function: 1/1: integer overflow
+default/bodyanswers	12	4	answers: computed columns: one alone in the list of each row without a window function: no error
+default/bodyanswers	30	10	answers: computed columns: one alone in the list of each row: 1/1: integer overflow
+default/bodyanswers	137	45	answers: computed columns: one alone in the list of each row: no error
+default/bodyanswers	34	11	answers: computed columns: one alone in the list of each row: not supported
+default/bodyanswers	16	5	answers: computed columns: one alone in the list of each row: s4ql: division by zero
+default/bodyanswers	4	1	answers: computed columns: one alone in the list of each row: s4ql: integer overflow
+default/bodyanswers	6	2	answers: computed columns: one in the ORDER BY of each row: no error
+default/bodyanswers	7	2	answers: computed columns: one in the ORDER BY of each row: not supported
+default/bodyanswers	3	1	answers: computed columns: one in the ORDER BY of each row: s4ql: integer overflow
+default/bodyanswers	3	1	answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
+default/bodyanswers	43	14	answers: computed columns: one inside an expression of each group without a window function: no error
+default/bodyanswers	34	11	answers: computed columns: one inside an expression of each group: 1/1: integer overflow
+default/bodyanswers	218	72	answers: computed columns: one inside an expression of each group: no error
+default/bodyanswers	7	2	answers: computed columns: one inside an expression of each group: s4ql: division by zero
+default/bodyanswers	3	1	answers: computed columns: one inside an expression of each group: s4ql: integer overflow
+default/bodyanswers	48	16	answers: computed columns: one inside an expression of each row without a window function: no error
+default/bodyanswers	50	16	answers: computed columns: one inside an expression of each row: 1/1: integer overflow
+default/bodyanswers	303	101	answers: computed columns: one inside an expression of each row: no error
+default/bodyanswers	71	23	answers: computed columns: one inside an expression of each row: not supported
+default/bodyanswers	32	10	answers: computed columns: one inside an expression of each row: s4ql: division by zero
+default/bodyanswers	11	3	answers: computed columns: one inside an expression of each row: s4ql: integer overflow
+default/bodyanswers	145	48	answers: condition over a merged body: full scan
+default/bodyanswers	6	2	answers: condition over a merged body: index
+default/bodyanswers	39	13	answers: condition over a merged body: primary key
+default/bodyanswers	128	42	answers: error over a merged body: 1/1: integer overflow
+default/bodyanswers	61	20	answers: error over a merged body: s4ql: division by zero
+default/bodyanswers	23	7	answers: error over a merged body: s4ql: integer overflow
+default/bodyanswers	36	12	answers: refused by the rules: LIMIT over a body whose rows can tie
+default/bodyanswers	80	26	answers: refused by the rules: row_number over a body whose rows can tie
+default/bodyanswers	90	30	answers: refused: two aggregates of randomblob that SQLite computes once
+default/bodyanswers	875	291	answers: selects in a chain: 2
+default/bodyanswers	226	75	answers: selects in a chain: 3
+default/bodyanswers	226	75	answers: two aggregates of randomblob that SQLite computes one by one
+default/bodyanswers	8	2	budget: write after refusal
+default/bodyanswers	56	18	close and open
+default/bodyanswers	381	127	commits
+default/bodyanswers	68	22	commits of more than one statement
+default/bodyanswers	192	64	commits with a parameter
+default/bodyanswers	1016	338	committed writes
+default/bodyanswers	14	4	count(*) selects that failed with an evaluation error
+default/bodyanswers	19	6	crash, then a copy of the cache
+default/bodyanswers	21	7	crash, then an empty cache
+default/bodyanswers	9	3	crash, then an empty cache, of a log with an index
+default/bodyanswers	19	6	create index: 1/1: no such table: …
+default/bodyanswers	3	1	create index: 8/8: attempt to write a readonly database
+default/bodyanswers	220	73	create index: ok
+default/bodyanswers	12	4	drop index: ok
+default/bodyanswers	135	45	failed: no lease
+default/bodyanswers	12	4	failed: stopped
+default/bodyanswers	45	15	failed: timeout
+default/bodyanswers	35	11	fault: broken read
+default/bodyanswers	10	3	fault: conflict
+default/bodyanswers	19	6	fault: cut-off
+default/bodyanswers	60	20	fault: lost request
+default/bodyanswers	65	21	fault: lost response
+default/bodyanswers	67	22	fault: no answer
+default/bodyanswers	7	2	fault: outage
+default/bodyanswers	125	41	fault: slow way
+default/bodyanswers	10	3	fault: write applied after its caller gave up
+default/bodyanswers	29	9	fault: write stuck in the network
+default/bodyanswers	11	3	indexes dropped while the rows of a query that read by them were open
+default/bodyanswers	40	=	integrity checks after a crash
+default/bodyanswers	40	=	integrity checks after the replay
+default/bodyanswers	80	=	integrity checks at the end
+default/bodyanswers	256	85	not run
+default/bodyanswers	48	16	pending
+default/bodyanswers	427	142	query not read to its end
+default/bodyanswers	136	45	read-only transactions
+default/bodyanswers	206	68	refused for the type
+default/bodyanswers	35	11	replays of a log with an index
+default/bodyanswers	387	129	rows of several columns
+default/bodyanswers	316	105	selects over a body in a read-only transaction compared with SQLite
+default/bodyanswers	969	323	selects over a body in a write transaction compared with SQLite
+default/bodyanswers	783	261	selects over a body of their own compared with SQLite
+default/bodyanswers	112	37	selects over a body of their own refused or failed, checked by the rules
+default/bodyanswers	61	20	selects read by an index
+default/bodyanswers	391	130	selects with LIMIT that succeeded
+default/bodyanswers	196	65	selects with ORDER BY that gave rows
+default/bodyanswers	268	89	selects with ORDER BY with SQLite's error
+default/bodyanswers	290	96	skipped
+default/bodyanswers	2743	914	statements in a transaction
+default/bodyanswers	269	89	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/bodyanswers	118	39	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/bodyanswers	32	10	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/bodyanswers	143	47	statements that do nothing in a transaction, compared with SQLite
+default/bodyanswers	126	42	statements that do nothing, compared with SQLite
+default/bodyanswers	3041	1013	succeeded
+default/bodyanswers	87	29	texts of several statements in a transaction
+default/bodyanswers	73	24	texts of several statements of their own
+default/bodyanswers	15	5	texts of several statements that failed after a statement succeeded in a transaction
+default/bodyanswers	19	6	texts of several statements that failed after a statement succeeded of their own
+default/bodyanswers	15	5	texts of several statements that failed after a statement succeeded, as SQLite's error
+default/bodyanswers	12	4	texts of several statements that failed after a statement succeeded, as failed
+default/bodyanswers	7	2	texts of several statements that failed after a statement succeeded, as unknown
+default/bodyanswers	8	2	texts of several statements that failed at their first statement in a transaction
+default/bodyanswers	5	1	texts of several statements that failed at their first statement of their own
+default/bodyanswers	64	21	texts of several statements that ran to their end in a transaction
+default/bodyanswers	47	15	texts of several statements that ran to their end of their own
+default/bodyanswers	16	5	texts of several statements with a commit of each of two statements or more
+default/bodyanswers	15	5	texts of several statements with one commit
+default/bodyanswers	365	121	transactions committed
+default/bodyanswers	9	3	transactions not committed
+default/bodyanswers	142	47	transactions rolled back
+default/bodyanswers	5	1	transactions unknown
+default/bodyanswers	21	7	unknown
+default/bodyanswers	114	38	updates and deletes
+default/bodyanswers	44	14	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/bodyanswers	14	4	updates and deletes of their own whose count of changes is compared with SQLite
+default/bodyanswers	8	2	updates and deletes that change no row, compared with SQLite
+default/bodyanswers	40	13	updates and deletes that succeeded and changed rows
+default/bodyanswers	44	14	updates and deletes with SQLite's error
+default/bodyanswers	1649	549	upserts
+default/bodyanswers	535	178	upserts in a transaction whose count of changes is compared with SQLite
+default/bodyanswers	177	59	upserts of their own in the log, checked by the rules
+default/bodyanswers	169	56	upserts of their own whose count of changes is compared with SQLite
+default/bodyanswers	261	87	upserts that change no row, compared with SQLite
+default/bodyanswers	289	96	upserts with DO NOTHING that succeeded and changed a row
+default/bodyanswers	563	187	upserts with DO NOTHING that succeeded and changed no row
+default/bodyanswers	182	60	upserts with DO UPDATE that succeeded and changed a row
+default/bodyanswers	289	96	upserts with SQLite's error
 idle	11	3	NULL values in the log
 idle	1939	646	SQLite's error
 idle	96	32	close and open
@@ -13495,8 +13698,8 @@ idle/transactions	46	15	updates and deletes in a transaction whose count of chan
 idle/transactions	21	7	updates and deletes that succeeded and changed rows
 idle/transactions	118	39	updates and deletes with SQLite's error
 idle/transactions	7	2	updates read by an index
-hammer	27196	9065	NULL values in the log
-hammer	149629	49876	SQLite's error
+hammer	27352	9117	NULL values in the log
+hammer	151933	50644	SQLite's error
 hammer	9	3	addcolumn: advice followed: add the column without UNIQUE
 hammer	13	4	addcolumn: advice followed: give the column a constant default
 hammer	10	3	addcolumn: advice followed: put the comment after a semicolon
@@ -13741,6 +13944,67 @@ hammer	155	51	alterdrop: refused: column that one index holds
 hammer	19	6	alterdrop: refused: column that several indexes hold
 hammer	104	34	alterdrop: the name of a dropped column added again in a later commit
 hammer	53	17	alterdrop: the name of a dropped column added again in its commit
+hammer	98	32	answers: a merged body under GROUP BY
+hammer	24	8	answers: a merged body under GROUP BY and LIMIT
+hammer	50	16	answers: a merged body under ORDER BY
+hammer	771	257	answers: a merged body under a window function
+hammer	513	171	answers: a merged body under a window function and LIMIT
+hammer	573	191	answers: a merged body under a window function over GROUP BY
+hammer	122	40	answers: a merged body under a window function over GROUP BY and LIMIT
+hammer	82	27	answers: a merged body under no clause
+hammer	2668	889	answers: body merged
+hammer	43	14	answers: computed columns under a HAVING: 1/1: integer overflow
+hammer	314	104	answers: computed columns under a HAVING: no error
+hammer	12	4	answers: computed columns under a HAVING: s4ql: division by zero
+hammer	80	26	answers: computed columns under a LIMIT: 1/1: integer overflow
+hammer	511	170	answers: computed columns under a LIMIT: no error
+hammer	135	45	answers: computed columns under a LIMIT: not supported
+hammer	35	11	answers: computed columns under a LIMIT: s4ql: division by zero
+hammer	9	3	answers: computed columns under a LIMIT: s4ql: integer overflow
+hammer	16	5	answers: computed columns: no computed column of each group without a window function: no error
+hammer	8	2	answers: computed columns: no computed column of each group: 1/1: integer overflow
+hammer	148	49	answers: computed columns: no computed column of each group: no error
+hammer	11	3	answers: computed columns: no computed column of each row without a window function: no error
+hammer	104	34	answers: computed columns: no computed column of each row: no error
+hammer	20	6	answers: computed columns: no computed column of each row: not supported
+hammer	6	2	answers: computed columns: one alone in the list of each row without a window function: 1/1: integer overflow
+hammer	28	9	answers: computed columns: one alone in the list of each row without a window function: no error
+hammer	59	19	answers: computed columns: one alone in the list of each row: 1/1: integer overflow
+hammer	289	96	answers: computed columns: one alone in the list of each row: no error
+hammer	54	18	answers: computed columns: one alone in the list of each row: not supported
+hammer	27	9	answers: computed columns: one alone in the list of each row: s4ql: division by zero
+hammer	7	2	answers: computed columns: one alone in the list of each row: s4ql: integer overflow
+hammer	4	1	answers: computed columns: one in a window around another of each row: no error
+hammer	4	1	answers: computed columns: one in a window around another of each row: not supported
+hammer	13	4	answers: computed columns: one in the ORDER BY of each row: no error
+hammer	10	3	answers: computed columns: one in the ORDER BY of each row: not supported
+hammer	6	2	answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
+hammer	94	31	answers: computed columns: one inside an expression of each group without a window function: no error
+hammer	3	1	answers: computed columns: one inside an expression of each group without a window function: s4ql: division by zero
+hammer	83	27	answers: computed columns: one inside an expression of each group: 1/1: integer overflow
+hammer	429	143	answers: computed columns: one inside an expression of each group: no error
+hammer	20	6	answers: computed columns: one inside an expression of each group: s4ql: division by zero
+hammer	4	1	answers: computed columns: one inside an expression of each group: s4ql: integer overflow
+hammer	4	1	answers: computed columns: one inside an expression of each row without a window function: 1/1: integer overflow
+hammer	77	25	answers: computed columns: one inside an expression of each row without a window function: no error
+hammer	4	1	answers: computed columns: one inside an expression of each row without a window function: s4ql: division by zero
+hammer	101	33	answers: computed columns: one inside an expression of each row: 1/1: integer overflow
+hammer	595	198	answers: computed columns: one inside an expression of each row: no error
+hammer	117	39	answers: computed columns: one inside an expression of each row: not supported
+hammer	64	21	answers: computed columns: one inside an expression of each row: s4ql: division by zero
+hammer	15	5	answers: computed columns: one inside an expression of each row: s4ql: integer overflow
+hammer	261	87	answers: condition over a merged body: full scan
+hammer	10	3	answers: condition over a merged body: index
+hammer	108	36	answers: condition over a merged body: primary key
+hammer	271	90	answers: error over a merged body: 1/1: integer overflow
+hammer	123	41	answers: error over a merged body: s4ql: division by zero
+hammer	30	10	answers: error over a merged body: s4ql: integer overflow
+hammer	58	19	answers: refused by the rules: LIMIT over a body whose rows can tie
+hammer	147	49	answers: refused by the rules: row_number over a body whose rows can tie
+hammer	194	64	answers: refused: two aggregates of randomblob that SQLite computes once
+hammer	1798	599	answers: selects in a chain: 2
+hammer	435	145	answers: selects in a chain: 3
+hammer	484	161	answers: two aggregates of randomblob that SQLite computes one by one
 hammer	10	3	bodyjoins: DISTINCT over a join of a body under a LIMIT, with several rows
 hammer	152	50	bodyjoins: LIMIT on a join of a body
 hammer	1735	578	bodyjoins: SQLite's error of a join of a body
@@ -13904,7 +14168,7 @@ hammer	98	32	budget: winners of an alias sort in Go
 hammer	98	32	budget: winners of an alias sort in a database
 hammer	98	32	budget: winners of an alias sort moved
 hammer	10	3	budget: winners of the rows of two arms
-hammer	163	54	budget: write after refusal
+hammer	172	57	budget: write after refusal
 hammer	421	140	case: - before a choice
 hammer	497	165	case: CASE in DEFAULT
 hammer	57	19	case: CASE in DO UPDATE
@@ -13989,11 +14253,11 @@ hammer	958	319	columns dropped in a write transaction, judged by the rules
 hammer	113	37	columns dropped of its own that changes nothing, judged by the rules
 hammer	53	17	columns dropped of its own that fails, judged by the rules
 hammer	102	34	columns dropped of the log, judged by the rules
-hammer	30800	10266	commits
+hammer	31321	10440	commits
 hammer	2104	701	commits of an insert that computed a default expression
-hammer	6787	2262	commits of more than one statement
-hammer	12198	4066	commits with a parameter
-hammer	84644	28214	committed writes
+hammer	6875	2291	commits of more than one statement
+hammer	12553	4184	commits with a parameter
+hammer	86012	28670	committed writes
 hammer	734	244	compound selects in a read-only transaction compared with SQLite
 hammer	1672	557	compound selects in a write transaction compared with SQLite
 hammer	2055	685	compound selects of their own compared with SQLite
@@ -14089,7 +14353,7 @@ hammer	587	195	count(*) selects in a read-only transaction
 hammer	352	117	count(*) selects in a write transaction after its own writes
 hammer	204	68	count(*) selects refused for alias in WHERE
 hammer	243	81	count(*) selects refused for second aggregate in WHERE
-hammer	1082	360	count(*) selects that failed with an evaluation error
+hammer	1113	371	count(*) selects that failed with an evaluation error
 hammer	322	107	count(*) selects that succeeded through Exec
 hammer	114	38	count(*) selects with SQLite misuse of aggregate in WHERE
 hammer	267	89	count(*) selects: 0 rows on an empty table
@@ -14142,10 +14406,10 @@ hammer	99	33	countdistinct: value of another count(distinct x)
 hammer	418	139	countdistinct: value of the group before
 hammer	1109	369	create index: 1/1: index … already exists
 hammer	372	124	create index: 1/1: no such column: …
-hammer	4516	1505	create index: 1/1: no such table: …
+hammer	4548	1516	create index: 1/1: no such table: …
 hammer	627	209	create index: 1/1: there is already a table named …
-hammer	971	323	create index: 8/8: attempt to write a readonly database
-hammer	16098	5366	create index: ok
+hammer	984	328	create index: 8/8: attempt to write a readonly database
+hammer	16479	5493	create index: ok
 hammer	654	218	create tables with a default expression in the log
 hammer	1353	451	create tables with a default in the log
 hammer	249	83	cte: CTE that shadows a table for a later one
@@ -14302,22 +14566,22 @@ hammer	555	185	distinct: sorted order
 hammer	184	61	distinct: sorted order with LIMIT
 hammer	17	5	distinct: ties backward
 hammer	11	3	distinct: ties forward
-hammer	2024	674	drop index: 1/1: no such index: …
+hammer	2027	675	drop index: 1/1: no such index: …
 hammer	177	59	drop index: 8/8: attempt to write a readonly database
-hammer	3138	1046	drop index: ok
+hammer	3166	1055	drop index: ok
 hammer	347	115	evaluation errors that SQLite's result of their operator justifies
-hammer	7876	2625	failed: no lease
-hammer	20886	6962	failed: timeout
-hammer	123	41	fault: broken read
-hammer	1068	356	fault: conflict
-hammer	433	144	fault: cut-off
-hammer	1618	539	fault: lost request
-hammer	1528	509	fault: lost response
-hammer	1877	625	fault: no answer
-hammer	173	57	fault: outage
-hammer	3393	1131	fault: slow way
-hammer	685	228	fault: write applied after its caller gave up
-hammer	2994	998	fault: write stuck in the network
+hammer	8018	2672	failed: no lease
+hammer	21233	7077	failed: timeout
+hammer	126	42	fault: broken read
+hammer	1088	362	fault: conflict
+hammer	448	149	fault: cut-off
+hammer	1643	547	fault: lost request
+hammer	1559	519	fault: lost response
+hammer	1933	644	fault: no answer
+hammer	176	58	fault: outage
+hammer	3440	1146	fault: slow way
+hammer	696	232	fault: write applied after its caller gave up
+hammer	3076	1025	fault: write stuck in the network
 hammer	129	43	foreign keys: delete from a child that changes no row
 hammer	162	54	foreign keys: delete from a child that changes rows
 hammer	50	16	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -14821,7 +15085,7 @@ hammer	165	55	in: write of its own that changes nothing
 hammer	38	12	in: write of its own that fails
 hammer	240	80	in: write of the log
 hammer	2054	684	in: write of the log before a transaction
-hammer	1272	424	indexes dropped while the rows of a query that read by them were open
+hammer	1298	432	indexes dropped while the rows of a query that read by them were open
 hammer	23	7	inlookup: groups that a key gives
 hammer	12	4	inlookup: groups that are sorted
 hammer	9	3	inlookup: inner join in delivered order
@@ -15073,8 +15337,8 @@ hammer	11	3	insertselect: select: no table: fails
 hammer	90	30	insertselect: select: no table: ok
 hammer	13	4	insertselect: the select fails after a row
 hammer	40	=	integrity checks after a load of a snapshot
-hammer	1773	=	integrity checks after the replay
-hammer	1773	=	integrity checks at the end
+hammer	1813	=	integrity checks after the replay
+hammer	1813	=	integrity checks at the end
 hammer	3750	1250	joins in a read-only transaction compared with SQLite
 hammer	8397	2799	joins in a write transaction compared with SQLite
 hammer	9336	3112	joins of their own compared with SQLite
@@ -15799,7 +16063,7 @@ hammer	127	42	nested: write: attempt to write a readonly database
 hammer	3079	1026	nested: write: no rows
 hammer	816	272	nested: write: no such table
 hammer	1293	431	nested: write: rows
-hammer	59890	19963	not run
+hammer	60776	20258	not run
 hammer	19	6	or: advice followed: write OR as a condition of its own
 hammer	20	6	or: advice followed: write the opposite operator
 hammer	1340	446	or: and in an or
@@ -15930,9 +16194,9 @@ hammer	51	17	params: wrong arguments: named arguments for numbers
 hammer	31	10	params: wrong arguments: no argument of a name
 hammer	87	29	params: wrong arguments: one argument too many
 hammer	136	45	params: wrong arguments: too few arguments
-hammer	22394	7464	query not read to its end
-hammer	16706	5568	read-only transactions
-hammer	10853	3617	refused for the type
+hammer	23260	7753	query not read to its end
+hammer	16995	5665	read-only transactions
+hammer	11252	3750	refused for the type
 hammer	466	155	renames in a read-only transaction, judged by the rules
 hammer	1105	368	renames in a write transaction, judged by the rules
 hammer	249	83	renames of its own that changes nothing, judged by the rules
@@ -16023,7 +16287,7 @@ hammer	67	22	renames: update that names what a rename named: no such table
 hammer	15	5	renames: update that names what a rename named: ok
 hammer	5	1	renames: upsert of no column of a key of several rows that changes rows
 hammer	11	3	renames: upsert of no column of a key that changes rows
-hammer	1281	427	replays of a log with an index
+hammer	1320	440	replays of a log with an index
 hammer	1744	581	returning: * beside other result columns
 hammer	48	16	returning: SQLite's error: ESCAPE expression must be a single character
 hammer	130	43	returning: SQLite's error: NOT NULL constraint failed
@@ -16111,7 +16375,7 @@ hammer	1309	436	returning: write of its own that changes nothing
 hammer	113	37	returning: write of its own that fails
 hammer	1463	487	returning: write of the log
 hammer	13342	4447	returning: write of the log before a transaction
-hammer	48514	16171	rows of several columns
+hammer	49041	16347	rows of several columns
 hammer	100	33	rows: RETURNING in the order of the text
 hammer	64	21	rows: RETURNING in the reverse of the order of the text
 hammer	58	19	rows: a default with randomblob for each row
@@ -16389,16 +16653,16 @@ hammer	32	10	schema: write in a write transaction
 hammer	17	5	schema: write of its own that changes nothing
 hammer	23	7	schema: write of the log
 hammer	353	117	schema: write of the log before a transaction
-hammer	1078	359	selects over a body in a read-only transaction compared with SQLite
-hammer	2621	873	selects over a body in a write transaction compared with SQLite
-hammer	3110	1036	selects over a body of their own compared with SQLite
-hammer	238	79	selects over a body of their own refused or failed, checked by the rules
-hammer	8831	2943	selects read by an index
+hammer	1791	597	selects over a body in a read-only transaction compared with SQLite
+hammer	4292	1430	selects over a body in a write transaction compared with SQLite
+hammer	4935	1645	selects over a body of their own compared with SQLite
+hammer	515	171	selects over a body of their own refused or failed, checked by the rules
+hammer	9038	3012	selects read by an index
 hammer	466	155	selects refused for a LIMIT whose ORDER BY can tie
 hammer	179	59	selects with LIMIT and without ORDER BY with SQLite's error
-hammer	13841	4613	selects with LIMIT that succeeded
-hammer	10406	3468	selects with ORDER BY that gave rows
-hammer	22365	7455	selects with ORDER BY with SQLite's error
+hammer	14575	4858	selects with LIMIT that succeeded
+hammer	10738	3579	selects with ORDER BY that gave rows
+hammer	22973	7657	selects with ORDER BY with SQLite's error
 hammer	12107	4035	selects with WHERE in a transaction compared with SQLite
 hammer	496	165	selects with WHERE in a transaction compared with SQLite, read by an index
 hammer	2432	810	selects with WHERE in a transaction that give rows, compared with SQLite
@@ -16417,7 +16681,7 @@ hammer	735	245	selects with subqueries that succeeded, whose subqueries the engi
 hammer	460	153	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	79	26	selects with subqueries that the engine computed in a read-only transaction after a write was committed
 hammer	4574	1524	selects with subqueries with SQLite's error
-hammer	32685	10895	skipped
+hammer	33237	11079	skipped
 hammer	159	53	snapshots: UNIQUE after the key
 hammer	61	20	snapshots: UNIQUE before the key
 hammer	40	13	snapshots: a commit whose snapshot two caches gave
@@ -16440,10 +16704,10 @@ hammer	109	36	snapshots: an added column of a table with rows
 hammer	139	46	snapshots: an index that is not unique
 hammer	130	43	snapshots: an index with DESC
 hammer	88	29	snapshots: indexes in another order than their names
-hammer	278695	92898	statements in a transaction
-hammer	27346	9115	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer	11644	3881	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer	4697	1565	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer	283513	94504	statements in a transaction
+hammer	27866	9288	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer	11776	3925	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer	4755	1585	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 hammer	899	299	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer	68	22	statements of the select list judged by the rules, listed: EXISTS failed before any row
 hammer	517	172	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -16462,8 +16726,8 @@ hammer	4587	1529	statements of the select list judged by the rules, select read 
 hammer	91	30	statements of the select list of their own in the log, checked by the rules
 hammer	827	275	statements of the select list of their own refused or failed, checked by the rules
 hammer	1879	626	statements of the select list refused or failed in a transaction, checked by the rules
-hammer	15426	5142	statements that do nothing in a transaction, compared with SQLite
-hammer	10870	3623	statements that do nothing, compared with SQLite
+hammer	15676	5225	statements that do nothing in a transaction, compared with SQLite
+hammer	11140	3713	statements that do nothing, compared with SQLite
 hammer	29053	9684	statements with RETURNING
 hammer	1933	644	statements with RETURNING in a transaction whose rows are compared with SQLite
 hammer	1504	501	statements with RETURNING of their own that gave rows
@@ -16515,22 +16779,22 @@ hammer	175	58	subqueries of the log: subquery whose value was that of its one ro
 hammer	33	11	subqueries of their own: subquery that gave ErrSubqueryRows
 hammer	306	102	subqueries of their own: subquery whose value was NULL
 hammer	143	47	subqueries of their own: subquery whose value was that of its one row
-hammer	215047	71682	succeeded
-hammer	6847	2282	texts of several statements in a transaction
-hammer	4760	1586	texts of several statements of their own
+hammer	220426	73475	succeeded
+hammer	6990	2330	texts of several statements in a transaction
+hammer	4904	1634	texts of several statements of their own
 hammer	129	43	texts of several statements refused before any statement ran
-hammer	1333	444	texts of several statements that failed after a statement succeeded in a transaction
-hammer	2604	868	texts of several statements that failed after a statement succeeded of their own
-hammer	1406	468	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer	2171	723	texts of several statements that failed after a statement succeeded, as failed
+hammer	1365	455	texts of several statements that failed after a statement succeeded in a transaction
+hammer	2702	900	texts of several statements that failed after a statement succeeded of their own
+hammer	1438	479	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer	2262	754	texts of several statements that failed after a statement succeeded, as failed
 hammer	101	33	texts of several statements that failed after a statement succeeded, as skipped
-hammer	259	86	texts of several statements that failed after a statement succeeded, as unknown
-hammer	1786	595	texts of several statements that failed at their first statement in a transaction
-hammer	1344	448	texts of several statements that failed at their first statement of their own
-hammer	3656	1218	texts of several statements that ran to their end in a transaction
-hammer	755	251	texts of several statements that ran to their end of their own
-hammer	887	295	texts of several statements with a commit of each of two statements or more
-hammer	874	291	texts of several statements with one commit
+hammer	266	88	texts of several statements that failed after a statement succeeded, as unknown
+hammer	1799	599	texts of several statements that failed at their first statement in a transaction
+hammer	1353	451	texts of several statements that failed at their first statement of their own
+hammer	3754	1251	texts of several statements that ran to their end in a transaction
+hammer	792	264	texts of several statements that ran to their end of their own
+hammer	915	305	texts of several statements with a commit of each of two statements or more
+hammer	903	301	texts of several statements with one commit
 hammer	1466	488	texts with aggregate that s4ql does not support
 hammer	6	2	time: advice followed: leave the column out of an insert
 hammer	26	8	time: advice followed: leave the modifier out
@@ -16598,10 +16862,10 @@ hammer	60	20	time: unixepoch in a subquery
 hammer	76	25	time: unixepoch in the WHERE of DO UPDATE
 hammer	254	84	time: unixepoch in the argument of an aggregate
 hammer	231	77	time: unixepoch in the select list
-hammer	36694	12231	transactions committed
-hammer	1220	406	transactions not committed
-hammer	13143	4381	transactions rolled back
-hammer	792	264	transactions unknown
+hammer	37360	12453	transactions committed
+hammer	1239	413	transactions not committed
+hammer	13379	4459	transactions rolled back
+hammer	800	266	transactions unknown
 hammer	252	84	union: LIMIT that cuts a compound
 hammer	56	18	union: ORDER BY of a name of a later arm
 hammer	105	35	union: ORDER BY of a name with its table
@@ -16970,13 +17234,13 @@ hammer	24	8	uniqueorder: write in a write transaction
 hammer	9	3	uniqueorder: write of its own that changes nothing
 hammer	18	6	uniqueorder: write of the log
 hammer	109	36	uniqueorder: write of the log before a transaction
-hammer	1568	522	unknown
-hammer	64611	21537	updates and deletes
-hammer	11869	3956	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer	2903	967	updates and deletes of their own whose count of changes is compared with SQLite
-hammer	4692	1564	updates and deletes that change no row, compared with SQLite
-hammer	10457	3485	updates and deletes that succeeded and changed rows
-hammer	26280	8760	updates and deletes with SQLite's error
+hammer	1602	534	unknown
+hammer	64832	21610	updates and deletes
+hammer	11926	3975	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer	2950	983	updates and deletes of their own whose count of changes is compared with SQLite
+hammer	4711	1570	updates and deletes that change no row, compared with SQLite
+hammer	10542	3514	updates and deletes that succeeded and changed rows
+hammer	26340	8780	updates and deletes with SQLite's error
 hammer	1394	464	updates read by an index
 hammer	2413	804	updates with arithmetic that changed rows in a transaction
 hammer	1164	388	updates with arithmetic that changed rows of their own
@@ -16992,19 +17256,19 @@ hammer	414	138	updates with subqueries that succeeded of their own
 hammer	326	108	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	201	67	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	1600	533	updates with subqueries with SQLite's error
-hammer	135380	45126	upserts
-hammer	36874	12291	upserts in a transaction whose count of changes is compared with SQLite
+hammer	138454	46151	upserts
+hammer	37703	12567	upserts in a transaction whose count of changes is compared with SQLite
 hammer	278	92	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 hammer	36	12	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-hammer	4189	1396	upserts of their own in the log, checked by the rules
-hammer	4038	1346	upserts of their own whose count of changes is compared with SQLite
+hammer	4402	1467	upserts of their own in the log, checked by the rules
+hammer	4247	1415	upserts of their own whose count of changes is compared with SQLite
 hammer	502	167	upserts refused by s4ql's rules
-hammer	9451	3150	upserts that change no row, compared with SQLite
-hammer	22024	7341	upserts with DO NOTHING that succeeded and changed a row
-hammer	30326	10108	upserts with DO NOTHING that succeeded and changed no row
-hammer	3002	1000	upserts with DO UPDATE that succeeded and changed a row
+hammer	9747	3249	upserts that change no row, compared with SQLite
+hammer	22351	7450	upserts with DO NOTHING that succeeded and changed a row
+hammer	31077	10359	upserts with DO NOTHING that succeeded and changed no row
+hammer	3341	1113	upserts with DO UPDATE that succeeded and changed a row
 hammer	442	147	upserts with DO UPDATE that succeeded and changed no row
-hammer	25923	8641	upserts with SQLite's error
+hammer	26465	8821	upserts with SQLite's error
 hammer	396	132	upserts with an evaluation error
 hammer	7865	2621	values of a default in the log
 hammer	581	193	values: NULL of an expression for a column with a default
@@ -26764,6 +27028,150 @@ hammer/bodyjoins	484	161	upserts that change no row, compared with SQLite
 hammer/bodyjoins	746	248	upserts with DO NOTHING that succeeded and changed a row
 hammer/bodyjoins	1414	471	upserts with DO NOTHING that succeeded and changed no row
 hammer/bodyjoins	425	141	upserts with SQLite's error
+hammer/bodyanswers	156	52	NULL values in the log
+hammer/bodyanswers	2304	768	SQLite's error
+hammer/bodyanswers	98	32	answers: a merged body under GROUP BY
+hammer/bodyanswers	24	8	answers: a merged body under GROUP BY and LIMIT
+hammer/bodyanswers	50	16	answers: a merged body under ORDER BY
+hammer/bodyanswers	771	257	answers: a merged body under a window function
+hammer/bodyanswers	513	171	answers: a merged body under a window function and LIMIT
+hammer/bodyanswers	573	191	answers: a merged body under a window function over GROUP BY
+hammer/bodyanswers	122	40	answers: a merged body under a window function over GROUP BY and LIMIT
+hammer/bodyanswers	82	27	answers: a merged body under no clause
+hammer/bodyanswers	2668	889	answers: body merged
+hammer/bodyanswers	43	14	answers: computed columns under a HAVING: 1/1: integer overflow
+hammer/bodyanswers	314	104	answers: computed columns under a HAVING: no error
+hammer/bodyanswers	12	4	answers: computed columns under a HAVING: s4ql: division by zero
+hammer/bodyanswers	80	26	answers: computed columns under a LIMIT: 1/1: integer overflow
+hammer/bodyanswers	511	170	answers: computed columns under a LIMIT: no error
+hammer/bodyanswers	135	45	answers: computed columns under a LIMIT: not supported
+hammer/bodyanswers	35	11	answers: computed columns under a LIMIT: s4ql: division by zero
+hammer/bodyanswers	9	3	answers: computed columns under a LIMIT: s4ql: integer overflow
+hammer/bodyanswers	16	5	answers: computed columns: no computed column of each group without a window function: no error
+hammer/bodyanswers	8	2	answers: computed columns: no computed column of each group: 1/1: integer overflow
+hammer/bodyanswers	148	49	answers: computed columns: no computed column of each group: no error
+hammer/bodyanswers	11	3	answers: computed columns: no computed column of each row without a window function: no error
+hammer/bodyanswers	104	34	answers: computed columns: no computed column of each row: no error
+hammer/bodyanswers	20	6	answers: computed columns: no computed column of each row: not supported
+hammer/bodyanswers	6	2	answers: computed columns: one alone in the list of each row without a window function: 1/1: integer overflow
+hammer/bodyanswers	28	9	answers: computed columns: one alone in the list of each row without a window function: no error
+hammer/bodyanswers	59	19	answers: computed columns: one alone in the list of each row: 1/1: integer overflow
+hammer/bodyanswers	289	96	answers: computed columns: one alone in the list of each row: no error
+hammer/bodyanswers	54	18	answers: computed columns: one alone in the list of each row: not supported
+hammer/bodyanswers	27	9	answers: computed columns: one alone in the list of each row: s4ql: division by zero
+hammer/bodyanswers	7	2	answers: computed columns: one alone in the list of each row: s4ql: integer overflow
+hammer/bodyanswers	4	1	answers: computed columns: one in a window around another of each row: no error
+hammer/bodyanswers	4	1	answers: computed columns: one in a window around another of each row: not supported
+hammer/bodyanswers	13	4	answers: computed columns: one in the ORDER BY of each row: no error
+hammer/bodyanswers	10	3	answers: computed columns: one in the ORDER BY of each row: not supported
+hammer/bodyanswers	6	2	answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
+hammer/bodyanswers	94	31	answers: computed columns: one inside an expression of each group without a window function: no error
+hammer/bodyanswers	3	1	answers: computed columns: one inside an expression of each group without a window function: s4ql: division by zero
+hammer/bodyanswers	83	27	answers: computed columns: one inside an expression of each group: 1/1: integer overflow
+hammer/bodyanswers	429	143	answers: computed columns: one inside an expression of each group: no error
+hammer/bodyanswers	20	6	answers: computed columns: one inside an expression of each group: s4ql: division by zero
+hammer/bodyanswers	4	1	answers: computed columns: one inside an expression of each group: s4ql: integer overflow
+hammer/bodyanswers	4	1	answers: computed columns: one inside an expression of each row without a window function: 1/1: integer overflow
+hammer/bodyanswers	77	25	answers: computed columns: one inside an expression of each row without a window function: no error
+hammer/bodyanswers	4	1	answers: computed columns: one inside an expression of each row without a window function: s4ql: division by zero
+hammer/bodyanswers	101	33	answers: computed columns: one inside an expression of each row: 1/1: integer overflow
+hammer/bodyanswers	595	198	answers: computed columns: one inside an expression of each row: no error
+hammer/bodyanswers	117	39	answers: computed columns: one inside an expression of each row: not supported
+hammer/bodyanswers	64	21	answers: computed columns: one inside an expression of each row: s4ql: division by zero
+hammer/bodyanswers	15	5	answers: computed columns: one inside an expression of each row: s4ql: integer overflow
+hammer/bodyanswers	261	87	answers: condition over a merged body: full scan
+hammer/bodyanswers	10	3	answers: condition over a merged body: index
+hammer/bodyanswers	108	36	answers: condition over a merged body: primary key
+hammer/bodyanswers	271	90	answers: error over a merged body: 1/1: integer overflow
+hammer/bodyanswers	123	41	answers: error over a merged body: s4ql: division by zero
+hammer/bodyanswers	30	10	answers: error over a merged body: s4ql: integer overflow
+hammer/bodyanswers	58	19	answers: refused by the rules: LIMIT over a body whose rows can tie
+hammer/bodyanswers	147	49	answers: refused by the rules: row_number over a body whose rows can tie
+hammer/bodyanswers	194	64	answers: refused: two aggregates of randomblob that SQLite computes once
+hammer/bodyanswers	1798	599	answers: selects in a chain: 2
+hammer/bodyanswers	435	145	answers: selects in a chain: 3
+hammer/bodyanswers	484	161	answers: two aggregates of randomblob that SQLite computes one by one
+hammer/bodyanswers	9	3	budget: write after refusal
+hammer/bodyanswers	521	173	commits
+hammer/bodyanswers	88	29	commits of more than one statement
+hammer/bodyanswers	355	118	commits with a parameter
+hammer/bodyanswers	1368	456	committed writes
+hammer/bodyanswers	31	10	count(*) selects that failed with an evaluation error
+hammer/bodyanswers	32	10	create index: 1/1: no such table: …
+hammer/bodyanswers	13	4	create index: 8/8: attempt to write a readonly database
+hammer/bodyanswers	381	127	create index: ok
+hammer/bodyanswers	3	1	drop index: 1/1: no such index: …
+hammer/bodyanswers	28	9	drop index: ok
+hammer/bodyanswers	142	47	failed: no lease
+hammer/bodyanswers	347	115	failed: timeout
+hammer/bodyanswers	3	1	fault: broken read
+hammer/bodyanswers	20	6	fault: conflict
+hammer/bodyanswers	15	5	fault: cut-off
+hammer/bodyanswers	25	8	fault: lost request
+hammer/bodyanswers	31	10	fault: lost response
+hammer/bodyanswers	56	18	fault: no answer
+hammer/bodyanswers	3	1	fault: outage
+hammer/bodyanswers	47	15	fault: slow way
+hammer/bodyanswers	11	3	fault: write applied after its caller gave up
+hammer/bodyanswers	82	27	fault: write stuck in the network
+hammer/bodyanswers	26	8	indexes dropped while the rows of a query that read by them were open
+hammer/bodyanswers	40	=	integrity checks after the replay
+hammer/bodyanswers	40	=	integrity checks at the end
+hammer/bodyanswers	886	295	not run
+hammer/bodyanswers	866	288	query not read to its end
+hammer/bodyanswers	289	96	read-only transactions
+hammer/bodyanswers	399	133	refused for the type
+hammer/bodyanswers	39	13	replays of a log with an index
+hammer/bodyanswers	527	175	rows of several columns
+hammer/bodyanswers	713	237	selects over a body in a read-only transaction compared with SQLite
+hammer/bodyanswers	1671	557	selects over a body in a write transaction compared with SQLite
+hammer/bodyanswers	1825	608	selects over a body of their own compared with SQLite
+hammer/bodyanswers	277	92	selects over a body of their own refused or failed, checked by the rules
+hammer/bodyanswers	207	69	selects read by an index
+hammer/bodyanswers	734	244	selects with LIMIT that succeeded
+hammer/bodyanswers	332	110	selects with ORDER BY that gave rows
+hammer/bodyanswers	608	202	selects with ORDER BY with SQLite's error
+hammer/bodyanswers	552	184	skipped
+hammer/bodyanswers	4818	1606	statements in a transaction
+hammer/bodyanswers	520	173	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/bodyanswers	132	44	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/bodyanswers	58	19	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/bodyanswers	250	83	statements that do nothing in a transaction, compared with SQLite
+hammer/bodyanswers	270	90	statements that do nothing, compared with SQLite
+hammer/bodyanswers	5379	1793	succeeded
+hammer/bodyanswers	143	47	texts of several statements in a transaction
+hammer/bodyanswers	144	48	texts of several statements of their own
+hammer/bodyanswers	32	10	texts of several statements that failed after a statement succeeded in a transaction
+hammer/bodyanswers	98	32	texts of several statements that failed after a statement succeeded of their own
+hammer/bodyanswers	32	10	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer/bodyanswers	91	30	texts of several statements that failed after a statement succeeded, as failed
+hammer/bodyanswers	7	2	texts of several statements that failed after a statement succeeded, as unknown
+hammer/bodyanswers	13	4	texts of several statements that failed at their first statement in a transaction
+hammer/bodyanswers	9	3	texts of several statements that failed at their first statement of their own
+hammer/bodyanswers	98	32	texts of several statements that ran to their end in a transaction
+hammer/bodyanswers	37	12	texts of several statements that ran to their end of their own
+hammer/bodyanswers	28	9	texts of several statements with a commit of each of two statements or more
+hammer/bodyanswers	29	9	texts of several statements with one commit
+hammer/bodyanswers	666	222	transactions committed
+hammer/bodyanswers	19	6	transactions not committed
+hammer/bodyanswers	236	78	transactions rolled back
+hammer/bodyanswers	8	2	transactions unknown
+hammer/bodyanswers	34	11	unknown
+hammer/bodyanswers	221	73	updates and deletes
+hammer/bodyanswers	57	19	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/bodyanswers	47	15	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/bodyanswers	19	6	updates and deletes that change no row, compared with SQLite
+hammer/bodyanswers	85	28	updates and deletes that succeeded and changed rows
+hammer/bodyanswers	60	20	updates and deletes with SQLite's error
+hammer/bodyanswers	3074	1024	upserts
+hammer/bodyanswers	829	276	upserts in a transaction whose count of changes is compared with SQLite
+hammer/bodyanswers	213	71	upserts of their own in the log, checked by the rules
+hammer/bodyanswers	209	69	upserts of their own whose count of changes is compared with SQLite
+hammer/bodyanswers	296	98	upserts that change no row, compared with SQLite
+hammer/bodyanswers	327	109	upserts with DO NOTHING that succeeded and changed a row
+hammer/bodyanswers	751	250	upserts with DO NOTHING that succeeded and changed no row
+hammer/bodyanswers	339	113	upserts with DO UPDATE that succeeded and changed a row
+hammer/bodyanswers	542	180	upserts with SQLite's error
 turns	2859	953	NULL values in the log
 turns	849	283	SQLite's error
 turns	5	1	addcolumn: advice followed: put the comment after a semicolon

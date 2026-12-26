@@ -291,6 +291,10 @@ type resultList struct {
 	predicates []stmt.Expression
 	// windows are the window functions of the list, in the order of the text.
 	windows []*window
+	// carried are the values computed before the window functions, in the order in which they are.
+	carried []carried
+	// unsorted are the keys that the groups come in the order of, if they need no sort of their own.
+	unsorted []groupKey
 }
 
 // resultAlias records the spelling and scope of an aliased result.
@@ -361,6 +365,14 @@ type resultItem struct {
 	key         int
 	// window of an item of a window function, whose value is at position, or nil.
 	window *window
+	// carried is whether key is the position of a value that the item has before the window functions, as
+	// [resultList.carry] says, and ordered then whether an ORDER BY sorts by it.
+	carried, ordered bool
+}
+
+// sorts reports whether a sort compares the values of the item, which it computes.
+func (it *resultItem) sorts() bool {
+	return it.ordered || it.key >= 0 && !it.carried
 }
 
 // newResultList of the select list of p, on the table t, in the transaction of the build b: SQLite's
@@ -539,6 +551,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			return nil, names.pending
 		}
 	}
+	r.carry(p.Carried, t, b.agg != nil)
 	return r, nil
 }
 
@@ -654,6 +667,10 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 				return nil, nil, nil, err
 			}
 			switch it := &r.items[i]; {
+			case it.carried:
+				it.ordered = true
+				keys = append(keys, sortKey{position: it.key, descending: c.Descending, repeated: c.Repeated})
+				continue
 			case it.window != nil && it.window.expression.Window.Function == stmt.WindowCount:
 				// The pass refuses it where no * hides which result column the term is.
 				r.refuse(&stmt.NotSupportedError{What: stmt.WindowCountInOrder, Offset: c.Column.Offset})
@@ -670,7 +687,7 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 		if item == nil {
 			total = append(total, core.KeyColumn{Position: position, Descending: c.Descending})
 		}
-		keys = append(keys, sortKey{position: position, item: item, descending: c.Descending})
+		keys = append(keys, sortKey{position: position, item: item, descending: c.Descending, repeated: c.Repeated})
 	}
 	if len(o.Columns) > maxResultColumns {
 		return nil, nil, nil, tooManyOrderTerms()
@@ -824,7 +841,7 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 		if err != nil {
 			return err
 		}
-		if it.key >= 0 && expressionClass(e, bound).several() {
+		if it.sorts() && expressionClass(e, bound).several() {
 			// The rows of a DISTINCT have a key for each value of the list that depends on the row.
 			if b.order.distinct != nil {
 				return severalIn("DISTINCT", e.Span.Start)
@@ -832,6 +849,14 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 			return severalIn("ORDER BY", e.Span.Start)
 		}
 		it.bound = bound
+	}
+	for i := range r.carried {
+		if c := &r.carried[i]; c.item == nil && c.constant == nil {
+			var err error
+			if c.bound, err = bindExpression(t, c.expression, b.args, b.limit, b.env); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -1050,7 +1075,7 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 	default:
 		return aggInput{}, expr.Slot{}, internalError("an aggregate of %v", at.Aggregate)
 	}
-	in := aggInput{agg: at.Aggregate, col: -1, span: at.Span}
+	in := aggInput{agg: at.Aggregate, col: -1, span: at.Span, random: at.Argument.Random()}
 	var s expr.Slot
 	arg := at.Argument
 	switch arg.Kind {
@@ -1235,7 +1260,7 @@ func (it *resultItem) bindSubquery(b build) error {
 	}
 	class, _, err := b.subs.bind(b, it.subquery.value)
 	it.resultClass = class
-	if err == nil && it.key >= 0 && class.several() {
+	if err == nil && it.sorts() && class.several() {
 		return severalIn("ORDER BY", it.offset)
 	}
 	return err
@@ -1287,6 +1312,8 @@ type sortKey struct {
 	position   int
 	item       *resultItem
 	descending bool
+	// repeated is the [stmt.OrderColumn.Repeated] of the term.
+	repeated int
 }
 
 // compareKey a and b, values of one type or NULL, as an ascending ORDER BY orders them: NULL first.

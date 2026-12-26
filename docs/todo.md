@@ -68,6 +68,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [or.md](todo/or.md): the piece of work `or`, `or` and parentheses around conditions in `where`, `on`, and `having`, a filter that serves no access.
 - [distinct.md](todo/distinct.md): the piece of work `select distinct`, its refusals with their rewrites, its known differences from SQLite, and `count(distinct x)`.
 - [cte.md](todo/cte.md): common table expressions and subqueries in `from`, alone there and as tables of a join, both built, and `with recursive` refused.
+- [answers.md](todo/answers.md): a CTE or a subquery in `from` whose columns fail beside a window function, and two aggregates of `randomblob` over one, with the known differences from SQLite.
 - [union.md](todo/union.md): the piece of work `union all` and `union`, its decisions, its known differences from SQLite, and `intersect` and `except`, refused with a rewrite.
 - [params.md](todo/params.md): the piece of work parameters, `?1`, `:name`, `@name`, and `$name` beside `?`, one kind in each statement, and arguments by position or by name.
 - [insert-select.md](todo/insert-select.md): the piece of work `insert ... select`, its decisions, its refusals with their rewrites, and its known differences from SQLite.

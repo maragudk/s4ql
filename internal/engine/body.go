@@ -461,6 +461,9 @@ type level struct {
 	last   bool
 	hidden int
 	bugs   bugs
+	// stands is the min or max of the text that decides on the row that stands for a group once SQLite has written
+	// the bodies into the level, or the zero Expression if it is the one that the plan of the level has.
+	stands stmt.Expression
 	// planted are the arms with a planted bug of a compound, or nil.
 	planted *plantedArms
 	// taken is the LIMIT of its body that the planted bugs move to the level, or nil.
@@ -641,6 +644,32 @@ func (b build) checkLevels(ctx context.Context, root *level) error {
 				return err
 			}
 		}
+	}
+	for _, l := range b.written {
+		if err := l.checkWritten(); err != nil {
+			return root.withAliases(err)
+		}
+	}
+	return nil
+}
+
+// checkWritten checks and records what SQLite makes of the aggregates of the level once it has written its bodies into it.
+func (l *level) checkWritten() error {
+	if err := l.randomTwice(); err != nil {
+		return err
+	}
+	if l.in == nil || l.compound() || !l.query.Select.GroupExtremum.Present() {
+		return nil
+	}
+	calls := l.expanded(l.bugs.nameBugs).Extrema()
+	written, small := l.writtenCalls(calls)
+	switch last := stmt.LastNew(calls); {
+	case small && calls != nil:
+		l.stands = calls[stmt.LastNew(written)]
+	case last > 0 && l.query.Select.HasWindow() && slices.ContainsFunc(l.query.Select.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }):
+		// The columns of the body in an expression of the GROUP BY are computed from the row that the call decides
+		// on, and one can fail for one row of the group and not for another.
+		return &stmt.NotSupportedError{What: "min or max of a value with more than 1,000 parts beside another, with an expression in GROUP BY and a window function", Offset: calls[last].Span.Start}
 	}
 	return nil
 }
@@ -860,6 +889,13 @@ func mergeLevels(l *level, bugs bugs) *level {
 		body.Where = nil
 	}
 	s, hidden := l.expanded(bugs.nameBugs).Merge(body, l.columnNames())
+	if l.stands.Present() {
+		// The names of its operand are those of the body, as in the rest of the select.
+		alone := &stmt.Select{Results: []stmt.ResultColumn{{Value: stmt.Term{Expression: l.stands}}}}
+		alone, _ = alone.Merge(body, l.columnNames())
+		s.GroupExtremum = alone.Results[0].Value.Expression
+	}
+	plantCarried(s, l.expanded(bugs.nameBugs), body, l.columnNames(), bugs)
 	if n := len(s.Where) - len(l.query.Select.Where); bugs.bodyConditionLast {
 		s.Where = slices.Concat(s.Where[n:], s.Where[:n])
 	}
@@ -867,6 +903,24 @@ func mergeLevels(l *level, bugs bugs) *level {
 	q.Joins, q.Subqueries, q.Select, q.Items = len(s.Joins), subqueriesOf(s.Subqueries), s, inner.query.Items
 	// The merged level has the table of the level that it holds, by whose names it is written.
 	return &level{query: q, bodyRead: inner.bodyRead, items: inner.items, bugs: inner.bugs, table: inner.table, in: inner.in, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last, hidden: hidden, sorted: l.sorted}
+}
+
+// extremum is the number, from 1, of the term of a that decides on the row that stands for a group of the level, or 0.
+func (l *level) extremum(a *Aggregate) int {
+	if l == nil || !l.stands.Present() || l.bugs.carriedGroupWritten {
+		return a.Extremum
+	}
+	stands := l.stands
+	for _, e := range aggregateCalls(l.query.Select) {
+		if e.Span == stands.Span {
+			// The names of its operand are those of the text, as in a.
+			stands = e
+		}
+	}
+	if i := aggregateTermIndex(a.Aggregates, aggregateTermOf(stands)); i >= 0 {
+		return i + 1
+	}
+	return a.Extremum
 }
 
 // stream the rows of the segment l, which reads those of the segments in it as they come.
@@ -957,6 +1011,141 @@ func (b build) unreadLengths() error {
 	return nil
 }
 
+// flattened reports whether the select has a table, and no aggregate, GROUP BY, DISTINCT, LIMIT, or window function: as a
+// body, SQLite writes it into the select around it.
+func flattened(s *stmt.Select) bool {
+	return s.HasTable() && !s.Compound && !s.HasAggregate() && s.GroupBy == nil && s.Having == nil && !s.Distinct && !s.Limited() && !s.HasWindow()
+}
+
+// randomTwice refuses two aggregates of the level that call randomblob and differ only in the names that its body
+// gives to one value, as min(randomblob(a)) and min(randomblob(b)) over `select k as a, k as b from t`. SQLite
+// compares them with the values of the body in place of the names, by [stmt.Expression.Same], and then computes one
+// aggregate for both, as it does for one that the text repeats, which the statement pass refuses.
+func (l *level) randomTwice() error {
+	random := func(s *stmt.Select) []stmt.Expression {
+		return slices.DeleteFunc(aggregateCalls(s), func(e stmt.Expression) bool { return !e.Random() })
+	}
+	if l.in == nil || l.compound() || len(random(l.query.Select)) < 2 || l.bugs.bodyRandomTwice {
+		return nil
+	}
+	calls, small := l.writtenCalls(random(l.expanded(l.bugs.nameBugs)))
+	for i, e := range calls {
+		if slices.ContainsFunc(calls[:i], func(c stmt.Expression) bool {
+			// The planted bug forgets which of the two the body gives.
+			return c.Same(e) || (!small && c.HasColumn() && e.HasColumn() || l.bugs.bodyRandomWritten && c.Operands[0].Equal(e.Operands[0])) && c.Aggregate == e.Aggregate
+		}) {
+			return &stmt.NotSupportedError{What: "duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names", Offset: e.Span.Start}
+		}
+	}
+	return nil
+}
+
+// aggregateCalls gives the calls of aggregates in the select list, the HAVING, and the ORDER BY of s, each place in the
+// text once.
+func aggregateCalls(s *stmt.Select) []stmt.Expression {
+	var calls []stmt.Expression
+	var walk func(stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAggregate && !slices.ContainsFunc(calls, func(c stmt.Expression) bool { return c.Span == e.Span }) {
+			calls = append(calls, e)
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range s.Results {
+		walk(r.Value.Expression)
+	}
+	for _, e := range s.Having {
+		walk(e)
+	}
+	for _, c := range s.OrderBy {
+		walk(c.Expression)
+	}
+	return calls
+}
+
+// writtenCalls gives the calls of the level with the values of its body in place of their names, and whether each of the
+// values has at most 1,000 parts, as [level.written] does.
+func (l *level) writtenCalls(calls []stmt.Expression) ([]stmt.Expression, bool) {
+	var results []stmt.ResultColumn
+	for _, e := range calls {
+		results = append(results, stmt.ResultColumn{Value: stmt.Term{Expression: e}})
+	}
+	s, small := l.written(results)
+	written := slices.Clone(calls)
+	for i := range written {
+		written[i] = s.Results[i].Value.Expression
+	}
+	return written, small
+}
+
+// written is a select of the results alone, which are those of the level, with the values of its body in place of their
+// names, and so on inward, as SQLite writes them. It reports whether each value has at most 1,000 parts, without which
+// it is not written further.
+func (l *level) written(results []stmt.ResultColumn) (*stmt.Select, bool) {
+	s := l.listing(results)
+	if l.compound() {
+		return s, true
+	}
+	if l.items != nil {
+		s = l.ofItems(s)
+	}
+	named := map[string]bool{}
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprColumn {
+			named[fold(e.Column.Value)] = true
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range results {
+		named[fold(r.Column.Value)] = true
+		walk(r.Value.Expression)
+	}
+	for _, in := range l.in {
+		if !flattened(in.query.Select) {
+			continue
+		}
+		var names []string
+		if l.items == nil {
+			names = l.columnNames()
+		} else {
+			for _, c := range l.items[in.item].from.GetColumns() {
+				names = append(names, c.GetName())
+			}
+		}
+		list := in.expanded(l.bugs.nameBugs).Results
+		for i, r := range list {
+			switch v := r.Value; {
+			case !named[fold(names[i])]:
+				list[i] = stmt.ResultColumn{Value: stmt.Term{Value: stmt.Null{}}}
+			case r.Column == (stmt.Name{}) && v.Constant().Present():
+				// A body that is not merged can have a constant.
+				list[i].Value.Expression = v.Constant()
+			}
+		}
+		body, small := in.written(list)
+		if !small {
+			return s, false
+		}
+		if l.items == nil {
+			s, _ = s.Merge(body, names)
+			continue
+		}
+		// The names of a join in a join keep those of its items.
+		s, _ = s.MergeItem(in.item, body.Renamed(func(n stmt.Name) stmt.Name {
+			if in.items != nil {
+				n.Value = n.Qualifier + "\x00" + n.Value
+			}
+			return n
+		}), names)
+	}
+	return s, !slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return expressionSize(r.Value.Expression) > 1000 })
+}
+
 // expanded is the select of the level with its whole list in [stmt.Select.Results], without a *, with
 // each column of the list by the one name that the table of the level has for it, and with each term of the
 // ORDER BY resolved in that list.
@@ -982,7 +1171,10 @@ func (l *level) expanded(bugs nameBugs) *stmt.Select {
 		}
 		return e
 	}
-	s.Columns, s.Results = nil, nil
+	s.Columns, s.Results, s.Having = nil, nil, slices.Clone(s.Having)
+	for i, e := range s.Having {
+		s.Having[i] = canonical(e)
+	}
 	for _, r := range results {
 		switch {
 		case r.Star:
@@ -1002,6 +1194,7 @@ func (l *level) expanded(bugs nameBugs) *stmt.Select {
 	if o := resolvedOrder(l.query.Root.(*Project), l.query.order(), l.table, true, bugs); o != nil {
 		s.OrderBy = slices.Clone(s.OrderBy)
 		for i, c := range o.Columns {
+			s.OrderBy[i].Expression = canonical(s.OrderBy[i].Expression)
 			s.OrderBy[i].Name, s.OrderBy[i].Result, s.OrderBy[i].Position = c.Column, c.Result, c.Position
 		}
 	}
@@ -1097,24 +1290,10 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, r *resultList
 		return nil
 	}
 	s := l.expanded(nameBugs{})
-	var calls []stmt.Expression
-	for _, r := range s.Results {
-		calls = append(calls, r.Value.Expression.Extrema()...)
-	}
-	for _, c := range s.OrderBy {
-		if c.Result > 0 {
-			c.Expression = s.Results[c.Result-1].Value.Expression
-		}
-		calls = append(calls, c.Expression.Extrema()...)
-	}
-	for _, e := range s.Having {
-		calls = append(calls, e.Extrema()...)
-	}
+	calls := s.Extrema()
 	if l.sorted {
 		// SQLite sorts the rows of an arm by its results, which it takes a second time after the rest.
-		for _, r := range s.Results {
-			calls = append(calls, r.Value.Expression.Extrema()...)
-		}
+		calls = append(calls, (&stmt.Select{Results: s.Results}).Extrema()...)
 	}
 	if len(calls) < 3 {
 		// The rows of two calls for one value are the same.
