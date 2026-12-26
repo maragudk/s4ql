@@ -537,6 +537,21 @@ func difference(a, b stmt.Statement) string {
 			diffs = append(diffs, "table name")
 		}
 		names([]stmt.Name{a.Column}, []stmt.Name{b.Column}, "column")
+	case *stmt.RenameColumn:
+		b := b.(*stmt.RenameColumn)
+		if a.Table.Value != b.Table.Value {
+			diffs = append(diffs, "table name")
+		}
+		names([]stmt.Name{a.Column}, []stmt.Name{b.Column}, "column")
+		names([]stmt.Name{a.New}, []stmt.Name{b.New}, "new name")
+	case *stmt.RenameTable:
+		b := b.(*stmt.RenameTable)
+		if a.Table.Value != b.Table.Value {
+			diffs = append(diffs, "table name")
+		}
+		if a.New.Value != b.New.Value {
+			diffs = append(diffs, "new name")
+		}
 	}
 	if diffs == nil {
 		return fmt.Sprintf("the same %T", a)
@@ -665,6 +680,31 @@ func TestDifference(t *testing.T) {
 			name: "DropColumn.Column",
 			a:    "alter table t drop v",
 			b:    "alter table t drop w",
+		},
+		{
+			name: "RenameColumn.Table",
+			a:    "alter table t rename v to w",
+			b:    "alter table u rename v to w",
+		},
+		{
+			name: "RenameColumn.Column",
+			a:    "alter table t rename v to w",
+			b:    "alter table t rename x to w",
+		},
+		{
+			name: "RenameColumn.New",
+			a:    "alter table t rename v to w",
+			b:    "alter table t rename v to W",
+		},
+		{
+			name: "RenameTable.Table",
+			a:    "alter table t rename to w",
+			b:    "alter table u rename to w",
+		},
+		{
+			name: "RenameTable.New",
+			a:    "alter table t rename to w",
+			b:    "alter table t rename to x",
 		},
 		{
 			name: "Insert.Conflict presence",
@@ -1517,10 +1557,10 @@ var nearMisses = map[string][]string{
 		"alter table %[1]v add column %[2]v int /*;",
 		"alter table %[1]v add column %[2]v int -- x\n;",
 		"alter table %[1]v add column %[2]v int /* x */ --\n ; ",
-		"alter table %[1]v rename to u",
-		"alter table %[1]v rename to %[1]v",
-		"alter table %[1]v rename column %[2]v to w",
-		"alter table %[1]v rename %[2]v to w",
+		"alter table %[1]v rename to 'u'",
+		"alter table %[1]v rename to s4ql_u",
+		"alter table %[1]v rename column %[2]v to [w]",
+		"alter table %[1]v rename %[2]v to ''",
 		"alter table %[1]v drop constraint c",
 		"alter table %[1]v alter column %[2]v set not null",
 		"alter table %[1]v alter %[2]v drop not null",

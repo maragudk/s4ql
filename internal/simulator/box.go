@@ -115,6 +115,10 @@ func namesApp(text string) bool {
 		names = []stmt.Name{s.Table}
 	case *stmt.DropColumn:
 		names = []stmt.Name{s.Table}
+	case *stmt.RenameColumn:
+		names = []stmt.Name{s.Table}
+	case *stmt.RenameTable:
+		names = []stmt.Name{s.Table, s.New}
 	}
 	for _, n := range names {
 		if n.Fold() == tableName {

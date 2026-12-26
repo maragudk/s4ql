@@ -159,7 +159,7 @@ func TestTx_AddColumn(t *testing.T) {
 			state:  t0 + "\nt1(k*0,v,w=7,x?) +i1(1): 2,20,7,null | 3,30,7,null | 4,40,8,9\n" + t2,
 		},
 		{
-			name:   "should list a column that is added to a table that the transaction created after its create",
+			name:   "should list a column that is added to a table that the transaction created after its create, and before its rows",
 			steps:  []step{create("t3", 2, "a", "b"), upsert("t3", 1, 2), addColumn("t3", intColumn("w", 7)), upsert("t3", 0, 0, 1)},
 			commit: []string{"create t3(a*0,b*1)", "add t3 w=7", "upsert t3 [0 1 2] 0,0,1", "upsert t3 [0 1 2] 1,2,7"},
 			state:  t0 + "\n" + t1 + "\n" + t2 + "\nt3(a*0,b*1,w=7): 0,0,1 | 1,2,7",
@@ -171,15 +171,15 @@ func TestTx_AddColumn(t *testing.T) {
 			state:  t0 + "\n" + t1 + "\n" + t2 + "\nt3(k*0,w): ",
 		},
 		{
-			name:   "should leave nothing of a column that was added to a table that was then dropped",
+			name:   "should list a column that was added to a table that was then dropped before the drop, and no row",
 			steps:  []step{addColumn("t1", nullColumn("w")), upsert("t1", 5, 5, 5), dropTable("t1")},
-			commit: []string{"drop t1"},
+			commit: []string{"add t1 w?", "drop t1"},
 			state:  t0 + "\n" + t2,
 		},
 		{
-			name:   "should list a drop, a create, and the column for a table that was dropped, created again, and given one, and nothing of the column that it had",
+			name:   "should list each change in its order for a table that was given a column, dropped, created again, and given one",
 			steps:  []step{addColumn("t1", nullColumn("w")), dropTable("t1"), create("t1", 1, "k"), upsert("t1", 1), addColumn("t1", intColumn("W", 3))},
-			commit: []string{"drop t1", "create t1(k*0)", "add t1 W=3", "upsert t1 [0 1] 1,3"},
+			commit: []string{"add t1 w?", "drop t1", "create t1(k*0)", "add t1 W=3", "upsert t1 [0 1] 1,3"},
 			state:  t0 + "\nt1(k*0,W=3): 1,3\n" + t2,
 		},
 		{
@@ -725,9 +725,9 @@ func TestTx_DropColumn(t *testing.T) {
 			state:  "t1(k*0,b,d=7) +i2(2,1): 1,100,7 | 2,200,8\n" + t2,
 		},
 		{
-			name:   "should leave nothing of the drop of a column of a table that was then dropped",
+			name:   "should list the drop of a column of an older table that was then dropped before the drop, and nothing of a table that it created and dropped",
 			steps:  []step{dropColumn("t1", 1), dropTable("t1"), create("t3", 1, "k", "v"), dropColumn("t3", 1), dropTable("t3")},
-			commit: []string{"drop t1"},
+			commit: []string{"drop column 1 of t1", "drop t1"},
 			state:  t2,
 		},
 		{

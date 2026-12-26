@@ -485,6 +485,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.rowBugs, planted.nameBugs, planted.valueBugs, planted.returningBugs, planted.columnBugs = c.e.bugs.rowBugs, c.e.bugs.nameBugs, c.e.bugs.valueBugs, c.e.bugs.returningBugs, c.e.bugs.columnBugs
 	planted.foreignKeyBugs, planted.insertBugs = c.e.bugs.foreignKeyBugs, c.e.bugs.insertBugs
 	planted.selectedBugs = c.e.bugs.selectedBugs
+	planted.renameBugs = c.e.bugs.renameBugs
 	order := c.e.order(p)
 	how := c.e.reading(false)
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered

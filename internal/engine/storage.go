@@ -52,6 +52,11 @@ type writer interface {
 	// too big` for a row whose record is too long once it holds the defaults of columns that were added
 	// after it.
 	dropColumn(ctx context.Context, name string, position int) error
+	// renameColumn at the position of the table with the name, which exists, to a name that no other column of
+	// the table has.
+	renameColumn(ctx context.Context, name string, position int, to string) error
+	// renameTable with the name, which exists, to one that no table and no index has.
+	renameTable(ctx context.Context, name, to string) error
 	// upsert the row into the table with the name: insert it, or replace the row with its key. It
 	// fails with SQLite's `string or blob too big` for a row whose record is too long, and with SQLite's
 	// `UNIQUE constraint failed` for one that has the unique values of another row.
@@ -388,6 +393,22 @@ func (c coreTx) addColumn(ctx context.Context, name string, column *s4qlpb.Colum
 
 func (c coreTx) dropColumn(ctx context.Context, name string, position int) error {
 	return fromCore(c.tx.DropColumn(ctx, name, position))
+}
+
+func (c coreTx) renameColumn(ctx context.Context, name string, position int, to string) error {
+	err := c.tx.RenameColumn(ctx, s4qlpb.RenameColumn_builder{Table: new(name), Column: new(uint32(position)), Name: new(to)}.Build())
+	if errors.Is(err, core.ErrTooLongForCache) {
+		return renameTooLong("column", to)
+	}
+	return fromCore(err)
+}
+
+func (c coreTx) renameTable(ctx context.Context, name, to string) error {
+	err := c.tx.RenameTable(ctx, s4qlpb.RenameTable_builder{Table: new(name), Name: new(to)}.Build())
+	if errors.Is(err, core.ErrTooLongForCache) {
+		return renameTooLong("table", to)
+	}
+	return fromCore(err)
 }
 
 func (c coreTx) createTable(ctx context.Context, ct *s4qlpb.CreateTable) error {

@@ -3335,3 +3335,30 @@
 5	reached: insertselect: select: no table: fails
 32	reached: insertselect: select: no table: ok
 7	reached: insertselect: the select fails after a row
+# Renames, of the profile alterrename: a third of what it reaches.
+5	reached: renames: delete that names what a rename named: no such table
+4	reached: renames: delete that names what a rename named: ok
+4	reached: renames: insert that names what a rename named: 19/787: FOREIGN KEY constraint failed
+2	reached: renames: insert that names what a rename named: NOT NULL constraint failed
+2	reached: renames: insert that names what a rename named: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+3	reached: renames: insert that names what a rename named: UNIQUE constraint failed
+3	reached: renames: insert that names what a rename named: attempt to write a readonly database
+8	reached: renames: insert that names what a rename named: has no column named
+39	reached: renames: insert that names what a rename named: no such table
+32	reached: renames: insert that names what a rename named: ok
+8	reached: renames: rename of a column: attempt to write a readonly database
+12	reached: renames: rename of a column: duplicate column name
+13	reached: renames: rename of a column: no such column
+64	reached: renames: rename of a column: no such table
+80	reached: renames: rename of a column: ok
+8	reached: renames: rename of a table: attempt to write a readonly database
+49	reached: renames: rename of a table: no such table
+46	reached: renames: rename of a table: ok
+28	reached: renames: rename of a table: there is already another table or index with this name
+3	reached: renames: select that names what a rename named: no rows
+20	reached: renames: select that names what a rename named: no such column
+75	reached: renames: select that names what a rename named: no such table
+54	reached: renames: select that names what a rename named: ok
+2	reached: renames: update that names what a rename named: no such column
+7	reached: renames: update that names what a rename named: no such table
+5	reached: renames: update that names what a rename named: ok

@@ -10,8 +10,8 @@
 //     not valid UTF-8, or that has a NUL byte, is not supported either, and is rejected before it is
 //     parsed.
 //   - A supported statement: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-//     a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], or a [*DropColumn]. Its
-//     [Statement.Parameters] says how many arguments it takes.
+//     a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], a [*DropColumn], a
+//     [*RenameColumn], or a [*RenameTable]. Its [Statement.Parameters] says how many arguments it takes.
 //   - No statement, for a text of only spaces, comments, and semicolons, which SQLite prepares into no
 //     statement and no error.
 //
@@ -20,8 +20,8 @@
 // UPDATE and DELETE of slice 8, the CREATE INDEX and DROP INDEX of slice 9, the IF NOT EXISTS and
 // IF EXISTS of slice 10, the DEFAULT of slice 11, the value on the left of a comparison of slice 12,
 // the ORDER BY and LIMIT of a select of slice 13, the RETURNING of an insert, an update, and a
-// delete of slice 14, the scalar subquery in a WHERE of slice 15, and ALTER TABLE ADD COLUMN. The README next to this file
-// defines them token for token, and lists the names that a "not supported" error gives.
+// delete of slice 14, the scalar subquery in a WHERE of slice 15, and ALTER TABLE ADD COLUMN, RENAME COLUMN, and RENAME TO. The
+// README next to this file defines them token for token, and lists the names that a "not supported" error gives.
 //
 // Names compare as SQLite compares them, by [Name.Fold]. What a statement means for a table, such as
 // whether its columns exist, its values are as many as the columns, or a value has the type of its
@@ -116,7 +116,8 @@ func asciiLower(s string) string {
 }
 
 // Statement that s4ql supports: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-// a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], or a [*DropColumn].
+// a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], a [*DropColumn], a [*RenameColumn], or a
+// [*RenameTable].
 type Statement interface {
 	// Bounds of the statement in the text, from its first token to the end of its semicolon, or of
 	// its last token if it has none.
@@ -2006,6 +2007,84 @@ func (s *AddColumn) RowsError() *sqlerr.Error {
 	return nil
 }
 
+// RenameColumn is ALTER TABLE RENAME COLUMN: it gives one column of a table another name. No row changes, and
+// whatever names the column follows: the constraints and the indexes of the table, and the foreign keys
+// that reference the column.
+type RenameColumn struct {
+	parameterNames
+
+	Span  Span
+	Table Name
+	// Column to rename, and New, its new name, which can be that of the column in another case, or the same.
+	Column, New Name
+}
+
+// ColumnError of the statement on a table with the columns of the given names: the error that SQLite gives,
+// when it prepares the statement and has found the table, for a column that the table does not have, or nil.
+// It holds the name as the text writes it, in one more pair of double quotes, and its offset.
+func (s *RenameColumn) ColumnError(columns []string) *sqlerr.Error {
+	if s.position(columns) < 0 {
+		e := addError(`no such column: "` + s.Column.Raw + `"`)
+		e.Offset = s.Column.Offset
+		return e
+	}
+	return nil
+}
+
+// NameError of the statement on the table of the given name, as it was created, with the columns of the
+// given names, of which [RenameColumn.ColumnError] gives none: the error that SQLite gives when it runs the
+// statement for a new name that another column has, as [Name.Fold] compares names, or nil. It names the
+// table by its new form, whose second column of the name, in the order of the table, is the one that SQLite
+// refuses. The offset is -1.
+func (s *RenameColumn) NameError(table string, columns []string) *sqlerr.Error {
+	position := s.position(columns)
+	for i, c := range columns {
+		if i == position || (Name{Value: c}).Fold() != s.New.Fold() {
+			continue
+		}
+		if i < position {
+			c = s.New.Value
+		}
+		return addError("error in table " + table + " after rename: duplicate column name: " + c)
+	}
+	return nil
+}
+
+// position of the column to rename among the columns of the given names, or -1.
+func (s *RenameColumn) position(columns []string) int {
+	return slices.IndexFunc(columns, func(c string) bool { return Name{Value: c}.Fold() == s.Column.Fold() })
+}
+
+// Bounds of the statement in the text.
+func (s *RenameColumn) Bounds() Span { return s.Span }
+
+// Parameters of the statement, which has none.
+func (s *RenameColumn) Parameters() int { return 0 }
+
+// RenameTable is ALTER TABLE RENAME TO: it gives a table another name. Its rows, columns, constraints, and
+// indexes stay, and the foreign keys that reference it follow.
+type RenameTable struct {
+	parameterNames
+
+	Span Span
+	// Table to rename, and New, its new name.
+	Table, New Name
+}
+
+// TakenError of the statement: the error that SQLite gives, when it prepares the statement and has found the
+// table, for a new name that a table or an index has, as [Name.Fold] compares names. The table itself is
+// one of them, so SQLite renames no table to another case of its name, nor to the name that it has. The
+// offset is -1.
+func (s *RenameTable) TakenError() *sqlerr.Error {
+	return addError("there is already another table or index with this name: " + s.New.Value)
+}
+
+// Bounds of the statement in the text.
+func (s *RenameTable) Bounds() Span { return s.Span }
+
+// Parameters of the statement, which has none.
+func (s *RenameTable) Parameters() int { return 0 }
+
 func addError(message string) *sqlerr.Error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
 }
@@ -2317,13 +2396,15 @@ func (s *DropIndex) Parameters() int { return 0 }
 // Parameters of the statement, which has none.
 func (s *DropColumn) Parameters() int { return 0 }
 
-func (s *CreateTable) setSpan(sp Span) { s.Span = sp }
-func (s *Insert) setSpan(sp Span)      { s.Span = sp }
-func (s *Select) setSpan(sp Span)      { s.Span = sp }
-func (s *Update) setSpan(sp Span)      { s.Span = sp }
-func (s *Delete) setSpan(sp Span)      { s.Span = sp }
-func (s *DropTable) setSpan(sp Span)   { s.Span = sp }
-func (s *CreateIndex) setSpan(sp Span) { s.Span = sp }
-func (s *DropIndex) setSpan(sp Span)   { s.Span = sp }
-func (s *AddColumn) setSpan(sp Span)   { s.Span = sp }
-func (s *DropColumn) setSpan(sp Span)  { s.Span = sp }
+func (s *CreateTable) setSpan(sp Span)  { s.Span = sp }
+func (s *Insert) setSpan(sp Span)       { s.Span = sp }
+func (s *Select) setSpan(sp Span)       { s.Span = sp }
+func (s *Update) setSpan(sp Span)       { s.Span = sp }
+func (s *Delete) setSpan(sp Span)       { s.Span = sp }
+func (s *DropTable) setSpan(sp Span)    { s.Span = sp }
+func (s *CreateIndex) setSpan(sp Span)  { s.Span = sp }
+func (s *DropIndex) setSpan(sp Span)    { s.Span = sp }
+func (s *AddColumn) setSpan(sp Span)    { s.Span = sp }
+func (s *RenameColumn) setSpan(sp Span) { s.Span = sp }
+func (s *RenameTable) setSpan(sp Span)  { s.Span = sp }
+func (s *DropColumn) setSpan(sp Span)   { s.Span = sp }

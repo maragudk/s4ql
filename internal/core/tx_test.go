@@ -90,7 +90,12 @@ func changes(name format.Name, data []byte) (format.Name, []string, error) {
 		case change.HasDropIndex():
 			lines = append(lines, "drop index "+change.GetDropIndex().GetIndex())
 		case change.HasAddColumn():
-			lines = append(lines, "add "+change.GetAddColumn().GetTable()+" "+describeColumn(change.GetAddColumn().GetColumn()))
+			lines = append(lines, "add "+change.GetAddColumn().GetTable()+" "+describeColumn(change.GetAddColumn().GetColumn())+describeKeys(change.GetAddColumn().GetForeignKeys()))
+		case change.HasRenameColumn():
+			rc := change.GetRenameColumn()
+			lines = append(lines, fmt.Sprint("rename ", rc.GetTable(), " column ", rc.GetColumn(), " to ", rc.GetName()))
+		case change.HasRenameTable():
+			lines = append(lines, "rename "+change.GetRenameTable().GetTable()+" to "+change.GetRenameTable().GetName())
 		case change.HasDropColumn():
 			lines = append(lines, fmt.Sprint("drop column ", change.GetDropColumn().GetColumn(), " of ", change.GetDropColumn().GetTable()))
 		case change.HasUpsertRows():
@@ -282,7 +287,7 @@ func TestTx_Commit(t *testing.T) {
 			state:  "T1(K*0): 4\nt2(a*0,b*1,c): 1,1,100",
 		},
 		{
-			name:   "should list the changes of tables before all rows, and the rows by table in the order in which the transaction first changed them",
+			name:   "should list the created tables first, and the rows of the changes of tables before all rows, and the rows by table in the order in which the transaction first changed them",
 			steps:  []step{upsert("t2", 2, 2, 200), create("t0", 1, "k"), upsert("t1", 3, 30), upsert("t2", 0, 0, 0)},
 			commit: []string{"create t0(k*0)", "upsert t2 [0 1 2] 0,0,0", "upsert t2 [0 1 2] 2,2,200", "upsert t1 [0 1] 3,30"},
 			state:  "t0(k*0): \nt1(k*0,v): 1,10 | 2,20 | 3,30\nt2(a*0,b*1,c): 0,0,0 | 1,1,100 | 2,2,200",
@@ -2427,8 +2432,8 @@ func randomSavepoints(t *testing.T, seed uint64, verbose bool) savepointCounts {
 			if m.now.tables[folded] == nil {
 				return false
 			}
-			ch, ok := m.changed[folded]
-			return !ok || (!ch.created && ch.touched[text(stored(key))] == nil)
+			ch := m.changed(folded)
+			return ch == nil || (!ch.created && ch.touched[text(stored(key))] == nil)
 		}
 		rollbackTo := func() {
 			is.NotError(t, tx.RollbackTo(ctx))
@@ -2449,7 +2454,7 @@ func randomSavepoints(t *testing.T, seed uint64, verbose bool) savepointCounts {
 			if v := key[0]; v.WhichKind() == s4qlpb.Value_Real_case && v.GetReal() == 0 && math.Signbit(v.GetReal()) {
 				c.negativeZero++
 			}
-			if ch := m.changed[folded]; ch == nil || ch.created {
+			if ch := m.changed(folded); ch == nil || ch.created {
 				return
 			}
 			switch key[0].WhichKind() {

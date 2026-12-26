@@ -1649,6 +1649,8 @@ type pair struct {
 	drops    bool
 	freed    map[string]string
 	dropping string
+	// renames is set for a sequence of [stmttest.AlterRename].
+	renames bool
 	// windows is set for a sequence of [stmttest.Windows], for [pair.checkWindowModel].
 	windows bool
 	// schemas is set for a sequence of [stmttest.Schema], for [pair.checkSchema].
@@ -1787,6 +1789,9 @@ func (p *pair) stepAt(c stmttest.Call) string {
 		if failure == "" && p.drops && p.last.err == "" {
 			p.dropReached(c, func(kind string) { p.count("alterdrop: " + kind) })
 		}
+		if failure == "" && p.renames {
+			renameReached(c, p.last.err, func(kind string) { p.count("renames: " + kind) })
+		}
 		return failure
 	}
 	for _, i := range []*instance{p.i, p.other} {
@@ -1844,8 +1849,8 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
 	p.lookups, p.uniqueOrders = profile == stmttest.InLookups, profile == stmttest.UniqueOrder
-	p.foreigns = profile.HasForeignKeys()
-	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile == stmttest.ForeignKeys || p.uniqueOrders
+	p.foreigns, p.renames = profile.HasForeignKeys(), profile == stmttest.AlterRename
+	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile == stmttest.ForeignKeys || p.renames || p.uniqueOrders
 	p.unions = profile == stmttest.Union
 	p.schemas = profile == stmttest.Schema
 	p.params = profile == stmttest.Params
@@ -1893,6 +1898,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return p.filters + ": "
 	case p.uniques:
 		return "unique: "
+	case p.renames:
+		return "renames: "
 	case p.foreigns:
 		return "foreign keys: "
 	case p.lookups:
@@ -1921,6 +1928,11 @@ func (p *pair) step(c stmttest.Call) string {
 			return p.sameSchema(c.Src)
 		}
 		return failure
+	}
+	if s, _ := stmt.Check(c.Src); s != nil {
+		if _, _, _, ok := renames(s); ok {
+			return p.checkRename(c, s)
+		}
 	}
 	if p.foreigns && (c.Query || c.Statements == 0) {
 		s, _ := stmt.Check(c.Src)
@@ -5550,7 +5562,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional, stmttest.TextFns, stmttest.JSON:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.Snapshots, stmttest.InLookups, stmttest.Params:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.Snapshots, stmttest.InLookups, stmttest.Params, stmttest.AlterRename:
 		// Include each advice that is followed, and a snapshot of each form of a schema.
 		n *= 3
 	}
@@ -6608,7 +6620,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"update m2 set a = a + 1 where a in (1, 2) returning a, b",
 		"update u2 set k = 3 - k where k in (1, 2)",
 		"delete from u2 where e in ('x', 'z', null)",
-		// ALTER TABLE, whose ADD COLUMN the pair judges by [stmttest.RuleOfAdd].
+		// ALTER TABLE, whose ADD COLUMN the pair judges by [stmttest.RuleOfAdd], and whose RENAME by [stmttest.RuleOfRename].
 		"alter table ts add column n int not null default 7",
 		"alter table t1 add \"a \"\"b\" real default (-0.5) not null;",
 		"alter table TS add S text",
@@ -6620,6 +6632,17 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"alter table ts add n int /* c */",
 		"alter table nope add n int not null default (null)",
 		"alter table ts rename to other",
+		"alter table ts rename to TS",
+		"alter table TS rename to \"a \"\"b\" ; -- c",
+		"alter table ts rename to t1",
+		"alter table ts rename to s4ql_t",
+		"alter table nope rename to other",
+		"alter table ts rename s to \"it's\"",
+		"alter table ts rename column k to K",
+		"alter table ts rename column s to s",
+		"alter table ts rename s to k",
+		"alter table t1 rename nope to n",
+		"alter table ts rename column \"no \"\"pe\" to 'n'",
 		"alter table ts drop column s",
 		"alter table ts drop s; -- c",
 		"alter table TS drop \"K\"",

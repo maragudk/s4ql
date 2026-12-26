@@ -140,6 +140,22 @@ func TestCheckAddColumn(t *testing.T) {
 	})
 }
 
+func TestCheckRenameColumn(t *testing.T) {
+	t.Run("should accept a position and a name, also the first position, and refuse nil and no position as malformed", func(t *testing.T) {
+		is.NotError(t, format.CheckRenameColumn(renameColumn("t", 0, "b").GetRenameColumn()))
+		assertRefusal(t, format.CheckRenameColumn(nil), format.ErrMalformed, "malformed: change has no kind")
+		assertRefusal(t, format.CheckRenameColumn(s4qlpb.RenameColumn_builder{Table: new("t"), Name: new("b")}.Build()), format.ErrMalformed, "malformed: change.rename_column has no column")
+	})
+}
+
+func TestCheckRenameTable(t *testing.T) {
+	t.Run("should accept another name, and refuse nil and the same name as malformed", func(t *testing.T) {
+		is.NotError(t, format.CheckRenameTable(renameTable("æ", "Æ").GetRenameTable()))
+		assertRefusal(t, format.CheckRenameTable(nil), format.ErrMalformed, "malformed: change has no kind")
+		assertRefusal(t, format.CheckRenameTable(renameTable("t", "T").GetRenameTable()), format.ErrMalformed, `malformed: change.rename_table gives the table "t" its own name, "T"`)
+	})
+}
+
 func TestCheckCreateIndex(t *testing.T) {
 	t.Run("should accept a valid create index", func(t *testing.T) {
 		is.NotError(t, format.CheckCreateIndex(createIndex("i", "t", descending(1), ascending(0)).GetCreateIndex()))

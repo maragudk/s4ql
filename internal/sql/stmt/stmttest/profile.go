@@ -266,6 +266,9 @@ type Profile struct {
 	// DropColumns makes every call one of [dropSequence]: an ALTER TABLE DROP COLUMN, or a statement on its
 	// tables. The area of the columns that are dropped is off without it.
 	DropColumns bool
+	// Renames makes every call one of [renameSequence]: an ALTER TABLE RENAME COLUMN or RENAME TO, or a
+	// statement on its tables. The area of the renames is off without it.
+	Renames bool
 	// Windows makes every call one of [windowSequence]: a select with a window function, or a write to its
 	// tables. The area of the window functions is off without it.
 	Windows bool
@@ -651,6 +654,14 @@ var (
 	// no row has, as literals, arguments, and constants that are computed; in every order, with LIMIT, groups,
 	// DISTINCT, and errors; and updates that move a row to another value of the list.
 	InLookups = &Profile{Name: "inlookup", slot: 53, Weights: weights(1, 4, 16, 0, 6, 2, 0, 0), Transactions: 4, Parameters: 1, Lookups: true}
+	// AlterRename writes ALTER TABLE RENAME COLUMN and RENAME TO on three tables whose foreign keys reference
+	// each other and themselves: of columns in every role, in the key, in a unique constraint and a unique
+	// index, in an index, with a default, and in a foreign key of the table and of another; to names of their
+	// own, to another case, to the name that they have, to one that is taken, and back; exchanges of the names
+	// of two columns and of two tables; and a new table under the name that another had. Beside them stands
+	// every kind of statement, which reads and writes by the new names and by the old, and other changes of
+	// the schema. It has more transactions than most profiles.
+	AlterRename = &Profile{Name: "alterrename", slot: 56, Weights: weights(2, 8, 13, 1, 5, 4, 1, 1), Indexes: 1, Transactions: 2, Parameters: 1, Renames: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -658,12 +669,12 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
 func (p *Profile) DrawsJoins() bool {
-	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.ForeignKeys || p.TextFns || p.UniqueOrders || p.Lookups
+	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.ForeignKeys || p.Renames || p.TextFns || p.UniqueOrders || p.Lookups
 }
 
 // HasForeignKeys reports whether p draws tables with foreign keys, whose writes need SQLite to enforce them:
-// [ForeignKeys] and [Snapshots].
-func (p *Profile) HasForeignKeys() bool { return p.ForeignKeys || p.Snapshots }
+// [ForeignKeys], [Snapshots], and [AlterRename].
+func (p *Profile) HasForeignKeys() bool { return p.ForeignKeys || p.Snapshots || p.Renames }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
 // [Call.JudgeAdvice] counts them.
@@ -689,6 +700,8 @@ func (p *Profile) AdviceKind() string {
 		return "uniqueorder: "
 	case p.Lookups:
 		return "inlookup: "
+	case p.Renames:
+		return "renames: "
 	}
 	return "joins: "
 }
@@ -712,10 +725,10 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
 // that it names, which leaves the slots before it to profiles to come:
-// slots 38, 42, 44, 45, 50 to 52, 54 to 56, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// slots 38, 42, 44, 45, 50 to 52, 54, 55, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Params, InsertSelect, Schema, JSON, InLookups, DropColumns, InsertErrors, Snapshots}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Params, InsertSelect, Schema, JSON, InLookups, AlterRename, DropColumns, InsertErrors, Snapshots}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -874,6 +887,8 @@ const (
 	areaSchema = "schema"
 	// areaDropColumns draws the tables and the calls of [dropSequence].
 	areaDropColumns = "alterdrop"
+	// areaRenames draws the tables and the calls of [renameSequence].
+	areaRenames = "alterrename"
 	// areaWindows draws the tables and the calls of [windowSequence].
 	areaWindows = "windows"
 	// areaUniqueOrders draws the tables and the calls of [uniqueOrderSequence].
@@ -980,6 +995,8 @@ func (p *Profile) on(area string) bool {
 		return p.AddColumns
 	case areaDropColumns:
 		return p.DropColumns
+	case areaRenames:
+		return p.Renames
 	case areaWindows:
 		return p.Windows
 	case areaSchema:

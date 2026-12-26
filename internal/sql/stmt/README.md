@@ -11,7 +11,7 @@ The function is `stmt.Check(src) (stmt.Statement, error)`. The rule of the proje
 
 ## The typed form
 
-A supported statement is one of ten types. The engine is built on them and never reads the syntax tree.
+A supported statement is one of twelve types. The engine is built on them and never reads the syntax tree.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
@@ -25,6 +25,8 @@ A supported statement is one of ten types. The engine is built on them and never
 | `DropIndex` | `IfExists`, `Index` | Drop one index. `IfExists` reports whether the statement says IF EXISTS. With it, SQLite does nothing and gives no error when no index of the name exists, also when a table has the name. |
 | `AddColumn` | `Table`, `Column stmt.Column`, `ForeignKeys []stmt.ForeignKey` | Add one column to one table, after its last one. Every row that the table has then reads the default of the column there, or NULL. `Column` is as in `CreateTable`, and can be one that SQLite refuses: `ColumnError(table, columns)` gives the error of the column beside those of the table, and `RowsError()` that on a table with a row. `ForeignKeys` holds the constraints REFERENCES of the column. |
 | `DropColumn` | `Table`, `Column stmt.Name` | Drop one column of one table, with its value in every row. |
+| `RenameColumn` | `Table`, `Column`, `New stmt.Name` | Give one column of one table another name. No row changes. `ColumnError(columns)` gives the error of a column that the table does not have, and `NameError(table, columns)` that of a new name that another column has. |
+| `RenameTable` | `Table`, `New stmt.Name` | Give one table another name. No row changes, and its indexes and the foreign keys of every table follow. `TakenError()` gives the error of a new name that a table or an index has. |
 
 Every type has `Span`, the bytes of the statement from its first token to the end of its semicolon, or of its last token if it has none.
 
@@ -1582,6 +1584,25 @@ Not supported:
 
 SQLite has no IF EXISTS here, no CASCADE, and no second DROP after a comma: `alter table t drop column if exists a` is `near "exists": syntax error`.
 
+### ALTER TABLE RENAME COLUMN and RENAME TO
+
+```
+ALTER TABLE table RENAME [COLUMN] column TO name
+ALTER TABLE table RENAME TO name
+```
+
+- The new name of a column is a name of a column of [CREATE TABLE](#create-table), and that of a table the name of a table there. What CREATE TABLE refuses in a name is refused here with the same names: a schema, a name in brackets, in backticks, or in single quotes, an empty one, and for a table `reserved table name`, where SQLite gives `object name reserved for internal use` for one that starts with `sqlite_` and takes one that starts with `s4ql_`.
+- The new name of a column cannot be CAST, RAISE, CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP without quotes: `new name of a column that is a keyword; write it in double quotes`. SQLite writes a new name into the statements that it keeps as it is written, where the old one stood there without quotes, and these five are no name in the list of an index or of a table's key. So `alter table t rename a to cast` fails there with `error in index i after rename: near ")": syntax error` if an index has the column and was created without quotes, and runs otherwise. A table takes these names without quotes.
+- COLUMN after RENAME can be left out. A bare word `column` after RENAME is that keyword, so a column named `column` needs both: `alter table t rename column column to c`. A bare `to` is a keyword too, so a column named `to` needs quotes.
+
+These facts of SQLite are for the engine, and `checkRenameColumn` and `checkRenameTable` in the tests check them against SQLite. Each error has the result code 1.
+
+- SQLite gives these when it prepares the statement: `no such table: t`, with the value of the name and the offset -1; then for a column `no such column: "c"`, with the text of the name as it is written between two double quotes, so `no such column: ""c""` for a quoted one, and the offset of the name; and for a table `there is already another table or index with this name: u`, with the value of the new name and the offset -1. The renamed table itself counts, so `alter table t rename to T` has that error too.
+- It gives this when it runs the statement: `error in table t after rename: duplicate column name: c`, with the offset -1, the name of the table as it was created, and the later of the two columns in the order of the table. In a read-only transaction, `attempt to write a readonly database` comes before it.
+- A column takes the name that it has, also in another case of its letters. In the same case nothing changes.
+- The names in the statements that SQLite keeps for the table, for its indexes, and for each table whose foreign key references it follow, also while foreign keys are not enforced, unless `pragma legacy_alter_table` is on. The indexes of its constraints get the name `sqlite_autoindex_` with the new name of the table. The names of its own indexes stay.
+- The statement leaves SQLite's count of changes as it was.
+
 ### Names
 
 `table`, `column`, and `index` are names:
@@ -1770,6 +1791,7 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `name in brackets` | A name is in `[brackets]`. |
 | `name in backticks` | A name is in backticks. |
 | `single-quoted name` | A name is a string in single quotes. |
+| `new name of a column that is a keyword; write it in double quotes` | The new name of a column of ALTER TABLE RENAME is CAST, RAISE, CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP without quotes. SQLite refuses it where the statement of an index or of the table names the column in a key without quotes. |
 | `empty name` | A name is `""`. |
 | `reserved table name` | A table name starts with `sqlite_` or `s4ql_`. |
 | `name of a virtual table of SQLite` | A table name is that of an eponymous virtual table. |
@@ -1803,9 +1825,7 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `comment /*; at the end of CREATE INDEX` | CREATE INDEX without a semicolon token ends in the three-byte comment `/*;`. SQLite drops one final `;` byte from the kept text, turning `/*;` into an unclosed `/*` that it cannot parse again: it gives `malformed database schema (i) - near "/": syntax error` (code 11) and creates nothing. The offset is the start of that comment. |
 | `UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and then write CREATE UNIQUE INDEX on it` | The column of ALTER TABLE ADD COLUMN is UNIQUE. SQLite gives `Cannot add a UNIQUE column`. Without a default the rows of the table hold NULL there, which are never equal, so the index can be made on any table. The offset is that of UNIQUE. |
 | `comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon` | The text of the added column ends in a comment that is not closed there: `--` with nothing but spaces after its line, before the semicolon or the end of the text, or a `/*` without its `*/`. SQLite writes the text into the statement that it keeps for the table, without the spaces at its end, so the comment swallows the rest of that statement: it gives `error in table t after add column: incomplete input` when it runs the statement, and adds nothing. The offset is that of the comment. |
-| `ALTER TABLE RENAME TO; in one transaction, create the table under the new name, also in a FOREIGN KEY to itself, copy the rows there with INSERT INTO ... SELECT, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, first copy the rows of that table to a second table without foreign keys and drop it, and last create it again with the new name in its FOREIGN KEY, copy its rows back, drop the second table, and create its indexes again, and for a table that references that one, do all this around it with its FOREIGN KEY unchanged` | ALTER TABLE with RENAME TO. The offset of this name and of the next five is that of ALTER. |
-| `ALTER TABLE RENAME COLUMN; in one transaction, create a second table like it but without its foreign keys, copy the rows there with INSERT INTO ... SELECT, drop the table, create it with the new name of the column, copy the rows back, drop the second table, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way` | ALTER TABLE with RENAME COLUMN, or RENAME and a column. |
-| `ALTER TABLE ALTER COLUMN SET NOT NULL; in one transaction, create a second table like it but without its foreign keys, copy the rows there with INSERT INTO ... SELECT, drop the table, create it with NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way` | ALTER TABLE with ALTER COLUMN and SET NOT NULL. |
+| `ALTER TABLE ALTER COLUMN SET NOT NULL; in one transaction, create a second table like it but without its foreign keys, copy the rows there with INSERT INTO ... SELECT, drop the table, create it with NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way` | ALTER TABLE with ALTER COLUMN and SET NOT NULL. The offset of this name and of the next three is that of ALTER. |
 | `ALTER TABLE ALTER COLUMN DROP NOT NULL; in one transaction, create a second table like it but without its foreign keys, copy the rows there with INSERT INTO ... SELECT, drop the table, create it without NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way` | ALTER TABLE with ALTER COLUMN and DROP NOT NULL. |
 | `ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write` | ALTER TABLE with ADD CHECK, or ADD CONSTRAINT and a name before CHECK. |
 | `ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name` | ALTER TABLE with DROP CONSTRAINT. |

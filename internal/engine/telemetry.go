@@ -48,7 +48,7 @@ const eventStatement = "statement"
 // and underscores inside words.
 const (
 	// attrKind is the kind of the statement: create_table, drop_table, create_index, drop_index,
-	// add_column, insert, update, delete, or select.
+	// add_column, rename_column, rename_table, insert, update, delete, or select.
 	attrKind = "statement.kind"
 	// attrTable is the name of the table that the statement names, as its value. A drop index and a
 	// select without FROM name none, and have the empty name.
@@ -71,6 +71,9 @@ const (
 	// has none, which tells one whose IN is left to test every row that the access reads, and so has one
 	// with [attrArms].
 	attrInLookups = "statement.in.lookups"
+	// attrRenamedTo is the new name that a rename of a table or of a column gives, as its value. The later
+	// statements on a renamed table have it as their [attrTable].
+	attrRenamedTo = "statement.renamed_to"
 	// attrDirection is the direction that the engine drew for a query, forward or backward, as
 	// [Engine.reading] draws it, so that a run whose rows depend on it can be told from its event: the
 	// direction of the scan of a query without ORDER BY, of the rows that tie of a query whose rows are
@@ -420,6 +423,8 @@ type report struct {
 	// ors, likes, and jsonReads are the numbers of ORs, of LIKEs, and of -> and ->> in the conditions of the
 	// statement, as [attrOrs], [attrLikes], and [attrJSONReads] say.
 	ors, likes, jsonReads int
+	// renamed is the new name of a rename.
+	renamed string
 	// clause is set for a statement of IF NOT EXISTS or IF EXISTS, looked once its sink is built, and
 	// nothing if that sink does nothing.
 	clause, looked, nothing bool
@@ -454,6 +459,10 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table = "add_column", s.Table.Value
 	case *stmt.DropColumn:
 		r.kind, r.table = "drop_column", s.Table.Value
+	case *stmt.RenameColumn:
+		r.kind, r.table, r.renamed = "rename_column", s.Table.Value, s.New.Value
+	case *stmt.RenameTable:
+		r.kind, r.table, r.renamed = "rename_table", s.Table.Value, s.New.Value
 	case *stmt.Insert:
 		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
 		for i, name := range s.Conflict.Target {
@@ -981,6 +990,9 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.lookups != nil {
 		attrs = append(attrs, slog.Int(attrInLookups, *r.lookups))
+	}
+	if r.renamed != "" {
+		attrs = append(attrs, slog.String(attrRenamedTo, r.renamed))
 	}
 	if r.kind == "create_index" {
 		attrs = append(attrs, slog.Bool(attrIndexUnique, r.unique))

@@ -345,7 +345,7 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 	for _, k := range added.keysOf(len(added.columns) - 1) {
 		ac.ForeignKeys = append(ac.ForeignKeys, k.data(true))
 	}
-	tx.changedSchema(added.name, s4qlpb.Change_builder{AddColumn: ac.Build()}.Build())
+	tx.changedSchema(e, s4qlpb.Change_builder{AddColumn: ac.Build()}.Build())
 	return nil
 }
 
@@ -443,7 +443,7 @@ func (tx *Tx) DropColumn(ctx context.Context, name string, position int) error {
 	if refused != nil {
 		return refused
 	}
-	tx.changed(t.name)
+	e := tx.changed(t.name)
 	if tx.d.bugs.dropForgotten {
 		// The planted bug.
 		return nil
@@ -452,7 +452,7 @@ func (tx *Tx) DropColumn(ctx context.Context, name string, position int) error {
 		// The planted bug.
 		position = t.neighbour(position)
 	}
-	tx.changedSchema(t.name, s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: new(t.name), Column: new(uint32(position))}.Build()}.Build())
+	tx.changedSchema(e, s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: new(t.name), Column: new(uint32(position))}.Build()}.Build())
 	return nil
 }
 

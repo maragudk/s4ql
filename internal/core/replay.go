@@ -14,7 +14,7 @@ import (
 // replayed is what [replay] applied from one commit object.
 type replayed struct {
 	// changes is the number of changes: each table or index created or dropped, each column added,
-	// each row upserted, and each row deleted.
+	// each table or column renamed, each row upserted, and each row deleted.
 	changes int
 	// annotations that the commit object holds, which replay does not use.
 	annotations int
@@ -52,7 +52,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 // columns than a write takes, a column position outside the table, a row or a key that does not fit
 // the table, a value of the wrong storage class, a row to change or delete that is not there, a
 // column to add that the table has, that is one too many, or that the rows of the table have no value
-// for, an index on a table that is not there or on a column outside the table, an index whose name a
+// for, a rename of a table or a column that is not there or to a name that is taken or reserved, an index on a table that is not there or on a column outside the table, an index whose name a
 // table or an index has or that is reserved, an index to drop that is not there, and two rows with the same
 // values in the columns of a constraint of uniqueness or of a unique index. The cache is right
 // up to the parent, so such a commit object is wrong, and applying a part of it would leave the
@@ -142,6 +142,8 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 
 	// out holds the rows that a later row of the commit object must write again.
 	out := &displaced{c: c, refuses: bugs.swapRefused}
+	// again holds the renames of the planted bug renamedTwice.
+	var again []func() error
 	for {
 		change, annotation, err := next()
 		if errors.Is(err, io.EOF) {
@@ -170,6 +172,10 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 				return done, err
 			}
 		}
+		if rc := change.GetRenameColumn(); bugs.renamedTwice && rc != nil {
+			// The planted bug.
+			again = append(again, renameAgain(c, rc))
+		}
 		n, err := apply(c, change, out)
 		if err != nil {
 			kind := bugs.classify(err)
@@ -188,6 +194,11 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		done.changes += n
 	}
 
+	for _, rename := range again {
+		if err := rename(); err != nil {
+			return done, err
+		}
+	}
 	if err := out.end(); err != nil {
 		if !errors.Is(err, ErrLogBroken) {
 			return done, err
@@ -408,6 +419,12 @@ func apply(c *conn, change *s4qlpb.Change, out *displaced) (int, error) {
 
 	case s4qlpb.Change_DropColumn_case:
 		return applyDropColumn(c, change.GetDropColumn())
+
+	case s4qlpb.Change_RenameColumn_case:
+		return applyRenameColumn(c, change.GetRenameColumn())
+
+	case s4qlpb.Change_RenameTable_case:
+		return applyRenameTable(c, change.GetRenameTable())
 
 	case s4qlpb.Change_UpsertRows_case:
 		return applyUpsertRows(c, change.GetUpsertRows(), out)

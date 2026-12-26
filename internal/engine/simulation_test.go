@@ -674,7 +674,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 		if k := len(text.events); k < len(text.attempts) && k < len(text.calls) && h.r.q.Profile() == stmttest.Params {
 			text.attempts[k].event, text.attempts[k].call = event, text.calls[k]
 		}
-		h.r.logged(text, ev, position, access, index, nothing)
+		h.r.logged(text, ev, position, access, index, nothing, event)
 		h.r.mu.Unlock()
 	}
 	return nil
@@ -1084,7 +1084,7 @@ func (r *run) several(ctx context.Context, n *node, c *engine.Conn, gen int, cal
 // logged the event ev of a statement of the text, which the engine logged in its call of ExecAll,
 // and record what it says in the attempt in its place, as [run.several] says; the values of its
 // subqueries are there already, from the observer of [run.open]. The caller holds r.mu.
-func (r *run) logged(text *severalText, ev severalEvent, position, access, index string, nothing bool) {
+func (r *run) logged(text *severalText, ev severalEvent, position, access, index string, nothing bool, event map[string]string) {
 	text.events = append(text.events, ev)
 	k := len(text.events) - 1
 	if k >= len(text.attempts) {
@@ -1092,6 +1092,10 @@ func (r *run) logged(text *severalText, ev severalEvent, position, access, index
 	}
 	a := text.attempts[k]
 	a.position, a.access, a.index, a.nothing = position, access, index, nothing
+	if _, _, _, ok := renames(stmtOf(a.src)); ok {
+		// [run.rename] judges it.
+		a.event = event
+	}
 	a.stop = r.tick()
 	if text.failedAt >= 0 || ev.outcome != "ok" {
 		if text.failedAt < 0 {
@@ -3302,6 +3306,9 @@ func commitRows(t testing.TB, o *oracle, c logCommit, defs map[string]*s4qlpb.Cr
 			table := fold(ch.GetDropColumn().GetTable())
 			defs[table] = withoutColumn(defs[table], ch.GetDropColumn())
 			continue
+		case ch.HasRenameColumn(), ch.HasRenameTable():
+			renameIn(defs, ch)
+			continue
 		case ch.HasUpsertRows():
 			table = ch.GetUpsertRows().GetTable()
 			for _, row := range ch.GetUpsertRows().GetRows() {
@@ -3412,6 +3419,10 @@ func (r *run) verifyRows(ctx context.Context, log []logCommit) {
 				dropped[table+"."+fold(def.GetColumns()[ch.GetDropColumn().GetColumn()].GetName())] = k
 				if slices.ContainsFunc(c.changes, func(o *s4qlpb.Change) bool { return o.HasUpsertRows() && fold(o.GetUpsertRows().GetTable()) == table }) {
 					r.event("alterdrop: a drop beside rows of its table in a commit")
+				}
+			case ch.HasRenameColumn(), ch.HasRenameTable():
+				if !renameIn(tables, ch) {
+					r.violate(ctx, "commit %v renames what the log does not have there: %v", k+1, ch)
 				}
 			case ch.HasUpsertRows():
 				u := ch.GetUpsertRows()
@@ -3699,8 +3710,8 @@ func (r *run) verify(ctx context.Context) {
 		// The statements that are compared with SQLite on the state that they saw: those that failed with
 		// SQLite's error, the queries that succeeded and were read to their end, the updates, deletes,
 		// and upserts that succeeded and changed no row by the engine's count, and the statements that
-		// did nothing, which are in no commit object.
-		if a.state != sqliteFailed && (a.state != succeeded || !a.query || a.write || a.partial) && (a.state != succeeded || !a.unchanged && !a.nothing) && !r.listedExec(a) {
+		// did nothing, which are in no commit object, as the renames of a column to the name that it has.
+		if a.state != sqliteFailed && (a.state != succeeded || !a.query || a.write || a.partial) && (a.state != succeeded || !a.unchanged && !a.nothing && (inLog[a.id] > 0 || !renamesToSame(a.src))) && !r.listedExec(a) {
 			continue
 		}
 		if a.position == "" {
@@ -3769,8 +3780,15 @@ func (r *run) verify(ctx context.Context) {
 			if r.judged(s) {
 				// It changed nothing in the engine, and SQLite stays at the state of the log.
 				is.Equal(r.t, "", o.run(r.t, "savepoint s4ql_seen").err)
+				before := ""
+				if a.state == succeeded && renamesToSame(a.src) {
+					before = o.state(r.t)
+				}
 				if failure := r.judgedWrite(o, a, s, a.src, oracleValues(a.args), false, "of its own that changes nothing"); failure != "" {
 					r.violate(ctx, "the write %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				if before != "" && o.state(r.t) != before {
+					r.violate(ctx, "the committed statement %v, %q, is not in the log, and changes SQLite's database at commit %v", a.id, a.src, k)
 				}
 				is.Equal(r.t, "", o.run(r.t, "rollback to s4ql_seen").err)
 				is.Equal(r.t, "", o.run(r.t, "release s4ql_seen").err)
@@ -4093,8 +4111,9 @@ func (r *run) verify(ctx context.Context) {
 	nothing := r.verifyTxs(ctx, log, index, inLog)
 	for _, id := range r.committed {
 		// An update, a delete, or an upsert that changed no row changes nothing, and is in the log only if
-		// the transaction that ran it changed something else.
-		if inLog[id] == 0 && !nothing[id] && !r.attempts[id].unchanged {
+		// the transaction that ran it changed something else. A rename of a column to the name that it has
+		// changes nothing either, which the state that it saw has shown above.
+		if inLog[id] == 0 && !nothing[id] && !r.attempts[id].unchanged && (r.attempts[id].tx != nil || !renamesToSame(r.attempts[id].src)) {
 			r.violate(ctx, "the committed statement %v, %q, is not in the log", id, r.attempts[id].src)
 		}
 	}
@@ -4216,7 +4235,14 @@ func (r *run) runKeyed(o *oracle, src string, args []any, readOnly, counted bool
 		return answer{err: "not supported", message: k.rule}
 	}
 	if counted && k.kind != "" {
-		r.event(map[bool]string{true: "alterdrop: ", false: "foreign keys: "}[r.q.Profile() == stmttest.DropColumns] + k.kind)
+		prefix := "foreign keys: "
+		switch r.q.Profile() {
+		case stmttest.DropColumns:
+			prefix = "alterdrop: "
+		case stmttest.AlterRename:
+			prefix = "renames: "
+		}
+		r.event(prefix + k.kind)
 	}
 	if counted && k.miscount != "" {
 		r.event(k.miscount)
@@ -4539,6 +4565,9 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			// A drop index names no table, and is of a table that is there.
 			if s, _ := stmt.Check(a.src); s != nil {
 				if _, ok := s.(*stmt.DropIndex); ok {
+					return true
+				}
+				if s, ok := s.(*stmt.RenameTable); ok && (before[s.New.Fold()] || after[s.New.Fold()]) {
 					return true
 				}
 			}
@@ -4994,7 +5023,7 @@ func (r *run) modelled(s stmt.Statement) bool {
 	case stmttest.JSON:
 		// The rules of the select list judge the others, and require an error where one is due.
 		return ok && (joins(s) || sel.Body != nil || sel.Distinct || hasWindow(s) || len(sel.GroupBy) > 0 || testsValue(s) || stmttest.FormOf(sel) != "")
-	case stmttest.Keys, stmttest.Unique, stmttest.CorrelatedSubqueries, stmttest.ForeignKeys, stmttest.InLookups, stmttest.Params:
+	case stmttest.Keys, stmttest.Unique, stmttest.CorrelatedSubqueries, stmttest.ForeignKeys, stmttest.InLookups, stmttest.Params, stmttest.AlterRename:
 		return ok && (sel.HasTable() || sel.Body != nil)
 	case stmttest.CTE:
 		return ok && (sel.Body != nil || joins(s))
@@ -5021,8 +5050,11 @@ func (r *run) filterChange(s stmt.Statement) bool {
 }
 
 // judged reports whether [run.judgedWrite] judges the write s: an update or a delete with an OR or a LIKE of the
-// profile of either, an insert with expressions in VALUES or of the rows of a select, or an ALTER TABLE ADD COLUMN or DROP COLUMN.
+// profile of either, an insert with expressions in VALUES or of the rows of a select, or an ALTER TABLE ADD COLUMN or DROP COLUMN or RENAME.
 func (r *run) judged(s stmt.Statement) bool {
+	if _, _, _, ok := renames(s); ok {
+		return true
+	}
 	if _, ok := s.(*stmt.DropColumn); ok {
 		return true
 	}
@@ -5045,6 +5077,9 @@ func (r *run) judgedWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 	}
 	if drop, ok := s.(*stmt.DropColumn); ok {
 		return r.dropColumn(o, a, drop, src, readOnly, where)
+	}
+	if _, _, _, ok := renames(s); ok {
+		return r.rename(o, a, s, src, readOnly, where)
 	}
 	return r.filterWrite(o, a, s, src, args, readOnly, where)
 }
@@ -5432,7 +5467,7 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"join", "joins", "time: "}
 	case stmttest.Or, stmttest.Like:
 		return modelNames{"join", "joins", r.q.Profile().Name + ": "}
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.InLookups:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.InLookups, stmttest.AlterRename:
 		switch {
 		case distincts(s):
 			return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
@@ -5735,6 +5770,10 @@ func tableOf(src string) string {
 		return s.Table.Fold()
 	case *stmt.DropColumn:
 		return s.Table.Fold()
+	case *stmt.RenameColumn:
+		return s.Table.Fold()
+	case *stmt.RenameTable:
+		return s.Table.Fold()
 	}
 	panic(fmt.Sprintf("a statement of type %T", s))
 }
@@ -5801,6 +5840,12 @@ func indexesAtEnd(log []logCommit) int {
 			switch {
 			case ch.HasCreateIndex():
 				indexes[fold(ch.GetCreateIndex().GetIndex())] = fold(ch.GetCreateIndex().GetTable())
+			case ch.HasRenameTable():
+				for index, table := range indexes {
+					if table == fold(ch.GetRenameTable().GetTable()) {
+						indexes[index] = fold(ch.GetRenameTable().GetName())
+					}
+				}
 			case ch.HasDropIndex():
 				delete(indexes, fold(ch.GetDropIndex().GetIndex()))
 			case ch.HasDropTable():
@@ -6136,6 +6181,9 @@ func tallyOf(s simulation) map[string]int {
 		}
 		if r.q.Profile() == stmttest.InsertErrors && (a.state == succeeded || a.state == sqliteFailed) {
 			stmttest.InsertErrorKinds(a.call, a.answer.err, func(kind string) { counts["insert errors: "+kind]++ })
+		}
+		if r.q.Profile() == stmttest.AlterRename && (a.state == succeeded || a.state == sqliteFailed) {
+			renameReached(a.call, a.answer.err, func(kind string) { counts["renames: "+kind]++ })
 		}
 		if isChange(s) {
 			counts["updates and deletes"]++
@@ -6544,11 +6592,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}, {stmttest.Schema, 20}}, 0.25},
 }
 
@@ -7431,6 +7479,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		childAccepted = "SQLite 19/787: FOREIGN KEY constraint failed"
 		childRefused  = "gives 19/787: FOREIGN KEY constraint failed"
 	)
+	// renamed are what a wrong name of a table or of a column, or a row that lost its default to one, changes else.
+	renamed := []string{"the replay of the log holds", " fails in SQLite: 19/787: FOREIGN KEY constraint failed", " for its key after the statements of the commit", " for it after the statements of the commit", "different result columns: ", ", and in SQLite ", "and the rules ", " and SQLite ",
+		" in SQLite, and its caller read columns ", ", is not in the log", " whose net effect is nothing, is in commit "}
 	const toldOther = " rows in SQLite, and its caller was told "
 	const orphanCommitted = "fails in SQLite: 19/787: FOREIGN KEY constraint failed"
 	orphaned := []string{childAccepted, "a commit with a row whose foreign key has no parent", orphanCommitted}
@@ -8497,6 +8548,22 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"addedDefaultLost", defaultWorkload, "default", stmttest.AddColumns, append([]string{"Cannot add a column with non-constant default (", "the table has rows, which the column has no value for", "which only a table without rows takes, on the table ", "and the rules not supported (", differs}, olderRow...)},
 		// The commit of a writer that another instance has taken over from lands on the log of the other.
 		{"staleSwap", turnsWorkload, "turns", stmttest.AddColumns, []string{"commit across takeover: swap refused true, commit <nil>", " is not in the log"}},
+		// The bugs of ALTER TABLE RENAME. The first three and renamedTwice make a log or a replay that gives another
+		// name, or stops where the name is taken or the renamed table is not there. What a table or a column of
+		// another name does to later statements comes after the own violation of each.
+		{"schemaPerTable", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the log is broken: it renames the table ", " renames what the log does not have there: ", `" references the column "`}, renamed...)},
+		{"renameForgotten", defaultWorkload, "default", stmttest.AlterRename, append([]string{", is not in the log"}, renamed...)},
+		{"renamesReversed", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the log is broken: it renames the column ", "the log is broken: it renames a column of the table ", " renames what the log does not have there: "}, renamed...)},
+		{"renamedTwice", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the replay of the log holds", "the log is broken: it renames the "}, renamed...)},
+		// The instance stops, or refuses its cache, with an error that says what does not agree.
+		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, append([]string{"that the transaction changed is gone", "that the transaction created is gone", "the log is broken: ", ": commit: sqlite: no such column: ", "sqlite: table temp.s4ql_touched_"}, renamed...)},
+		{"renameLegacy", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
+		{"parentKept", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
+		// The engine takes a table, an index, a unique set, or a default for another after a rename of its own.
+		{"renamedReadable", defaultWorkload, "default", stmttest.AlterRename, append([]string{"1/1: no such table: ", "does nothing, is in no commit, and changes SQLite's database from", "does nothing, and changes SQLite's database from", " fails in SQLite: 1/1: "}, renamed...)},
+		{"renamedIndexLost", defaultWorkload, "default", stmttest.AlterRename, []string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the engine refuses the join with "`, " with its rows in another order: "}},
+		{"renamedUniqueLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", `the event of the join has statement.access "`, `the event of the join has statement.index "`, `the engine refuses the join with "`}, renamed...)},
+		{"renamedDefaultLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"gives 19/1299: NOT NULL constraint failed: "}, renamed...)},
 		// The bugs of constraints of uniqueness and unique indexes. The first five let two rows have the same
 		// values, or lose one of them.
 		{"uniquePlain", defaultWorkload, "default", stmttest.Unique, append([]string{accepted, "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},

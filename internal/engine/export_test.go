@@ -16,6 +16,10 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
+func newRenamedNames() *renamedNames {
+	return &renamedNames{tables: map[string]string{}, columns: map[string]bool{}}
+}
+
 // Plant the bug with the given name in o, which is a field of [bugs]. It panics for a name that is
 // none.
 func (o *Options) Plant(name string) {
@@ -610,6 +614,10 @@ var plantable = map[string]func(b *bugs){
 	"addedDefaultLost":      func(b *bugs) { b.addedDefaultLost = true },
 	"dropByPlace":           func(b *bugs) { b.dropByPlace = true },
 	"dropFirstHeld":         func(b *bugs) { b.dropFirstHeld = true },
+	"renamedReadable":       func(b *bugs) { b.renamedReadable, b.renamed = true, newRenamedNames() },
+	"renamedIndexLost":      func(b *bugs) { b.renamedIndexLost, b.renamed = true, newRenamedNames() },
+	"renamedUniqueLost":     func(b *bugs) { b.renamedUniqueLost, b.renamed = true, newRenamedNames() },
+	"renamedDefaultLost":    func(b *bugs) { b.renamedDefaultLost, b.renamed = true, newRenamedNames() },
 	"tableKept":             func(b *bugs) { b.tableKept = true },
 	"indexesKept":           func(b *bugs) { b.indexesKept = true },
 	"columnsKept":           func(b *bugs) { b.columnsKept = true },
@@ -951,6 +959,7 @@ var plantable = map[string]func(b *bugs){
 const (
 	EventStatement   = eventStatement
 	AttrKind         = attrKind
+	AttrRenamedTo    = attrRenamedTo
 	AttrTable        = attrTable
 	AttrSQL          = attrSQL
 	AttrRows         = attrRows

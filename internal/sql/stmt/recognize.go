@@ -5946,22 +5946,20 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 	return nil
 }
 
-// alterTable: ALTER TABLE name ADD, an optional COLUMN, and a column, as CREATE TABLE declares one, or
-// ALTER TABLE name DROP, an optional COLUMN, and the name of a column. Every other action is not
-// supported, by its own name and with what to write in its place, at the first token of the statement.
+// alterTable: ALTER TABLE name and one of four actions: ADD, an optional COLUMN, and a column, as CREATE
+// TABLE declares one; DROP, an optional COLUMN, and the name of a column; RENAME, an optional COLUMN, a
+// column, TO, and its new name; or RENAME TO and the new name of the table, which CREATE TABLE must take.
+// Every other action is not supported, by its own name and with what to write in its place, at the
+// first token of the statement.
 //
-// PRIMARY KEY and a default that is not constant are part of the form, since SQLite gives them an
+// PRIMARY KEY and a default that is not constant are part of the form of ADD, since SQLite gives them an
 // error of its own once it has found the table: see [AddColumn.ColumnError].
 func (r *recognizer) alterTable(c *ast.AlterTable) Statement {
-	// The rows are in a second table while the table is dropped, since s4ql renames none.
+	// The rows are in a second table while the table is dropped.
 	const rebuild = "; in one transaction, create a second table like it but without its foreign keys, copy the rows there with INSERT INTO ... SELECT, drop the table, create it "
 	// A table that another references cannot be dropped.
 	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way"
 	switch a := c.Action.(type) {
-	case *ast.RenameTable:
-		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, also in a FOREIGN KEY to itself, copy the rows there with INSERT INTO ... SELECT, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, first copy the rows of that table to a second table without foreign keys and drop it, and last create it again with the new name in its FOREIGN KEY, copy its rows back, drop the second table, and create its indexes again, and for a table that references that one, do all this around it with its FOREIGN KEY unchanged")
-	case *ast.RenameColumn:
-		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, copy the rows back, drop the second table, and create its indexes again" + children)
 	case *ast.AlterColumnNotNull:
 		if a.Set.Present() {
 			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again" + children)
@@ -5975,16 +5973,38 @@ func (r *recognizer) alterTable(c *ast.AlterTable) Statement {
 	r.accept(c)
 	r.take(c.Alter)
 	r.take(c.Table)
-	table := r.tableName(c.Name)
-	if d, ok := c.Action.(*ast.DropColumn); ok {
-		r.accept(d)
-		r.take(d.Drop)
-		if d.Column.Present() {
-			r.take(d.Column)
+	name := r.tableName(c.Name)
+	switch a := c.Action.(type) {
+	case *ast.DropColumn:
+		r.accept(a)
+		r.take(a.Drop)
+		if a.Column.Present() {
+			r.take(a.Column)
 		}
-		return &DropColumn{Table: table, Column: r.name(d.Name)}
+		return &DropColumn{Table: name, Column: r.name(a.Name)}
+	case *ast.RenameColumn:
+		r.accept(a)
+		r.take(a.Rename)
+		if a.Column.Present() {
+			r.take(a.Column)
+		}
+		s := &RenameColumn{Table: name, Column: r.name(a.Old)}
+		r.take(a.To)
+		if slices.Contains([]string{"current_date", "current_time", "current_timestamp", "cast", "raise"}, asciiLower(a.New.Text)) {
+			// Where an expression can stand, these are a value or the start of one. SQLite writes a name
+			// without quotes into the statements that it keeps for the table and its indexes, and refuses it
+			// where one names the column in a key: `error in index i after rename`.
+			r.reject("new name of a column that is a keyword; write it in double quotes")
+		}
+		s.New = r.name(a.New)
+		return s
+	case *ast.RenameTable:
+		r.accept(a)
+		r.take(a.Rename)
+		r.take(a.To)
+		return &RenameTable{Table: name, New: r.tableName(ast.QualifiedName{Name: a.Name})}
 	}
-	return r.addColumn(c.Action.(*ast.AddColumn), table)
+	return r.addColumn(c.Action.(*ast.AddColumn), name)
 }
 
 // addColumn a to the table with the name, as [recognizer.alterTable] says.

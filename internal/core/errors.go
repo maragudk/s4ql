@@ -87,7 +87,8 @@ var (
 	// the table of the call does not have.
 	ErrNoIndex = errors.New("no such index")
 
-	// ErrColumnExists is wrapped by the error of [Tx.AddColumn] for a column whose name the table has.
+	// ErrColumnExists is wrapped by the error of [Tx.AddColumn] for a column whose name the table has, and
+	// of [Tx.RenameColumn] for a name that another column of the table has.
 	ErrColumnExists = errors.New("the column exists")
 
 	// ErrTableHasRows is wrapped by the error of [Tx.AddColumn] for a column that only a table

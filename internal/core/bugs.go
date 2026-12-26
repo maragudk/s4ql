@@ -137,6 +137,26 @@ type bugs struct {
 	// addedReversed makes a commit object list the columns that the transaction added to a table from
 	// the last to the first.
 	addedReversed bool
+	// schemaPerTable makes a commit object hold the changes of the schema of each table together, and not in
+	// the order in which the transaction made them.
+	schemaPerTable bool
+	// renameForgotten makes a commit object leave out the renamed columns.
+	renameForgotten bool
+	// renamesReversed makes a commit object hold the renamed columns of a table from the last to the first.
+	renamesReversed bool
+	// renameUndoneKept makes a roll back to a savepoint keep the renames after it in the commit object.
+	renameUndoneKept bool
+	// renamedEntryKept leaves what the transaction did to a table under the name that it had before a rename.
+	renamedEntryKept bool
+	// renameLegacy renames a table as SQLite's legacy_alter_table does, which leaves the foreign keys of
+	// other tables as they are while they are not enforced, as in replay.
+	renameLegacy bool
+	// parentKept leaves the old name of a renamed table in the cache's record of the foreign keys that
+	// reference it.
+	parentKept bool
+	// renamedTwice makes replay rename each column again at the end of the commit object, by the names that it
+	// had and got.
+	renamedTwice bool
 	// addedNull makes the rows that a table holds when a column with a default is added to it hold NULL
 	// there, if the column takes it.
 	addedNull bool
@@ -401,23 +421,11 @@ func (b bugs) forgetSchema(change *s4qlpb.Change) *s4qlpb.Change {
 	return change
 }
 
-// addedReversed is changes with the columns that were added to each table from the last to the first, for
-// the planted bug of the name.
-func addedReversed(changes []schemaChange) []schemaChange {
-	return reversedByTable(changes, (*s4qlpb.Change).HasAddColumn)
-}
-
-// dropsReversed is changes with the columns that were dropped from each table from the last to the first,
-// for the planted bug of the name.
-func dropsReversed(changes []schemaChange) []schemaChange {
-	return reversedByTable(changes, (*s4qlpb.Change).HasDropColumn)
-}
-
 // reversedByTable is changes with those of each table that are of the kind of is in the reverse order, in
 // the places that they have.
 func reversedByTable(changes []schemaChange, is func(*s4qlpb.Change) bool) []schemaChange {
 	reversed := slices.Clone(changes)
-	var tables []string
+	var tables []int
 	for _, c := range changes {
 		if is(c.change) && !slices.Contains(tables, c.table) {
 			tables = append(tables, c.table)
@@ -474,12 +482,12 @@ func (t *table) neighbour(position int) int {
 }
 
 // staleIndex gives the columns of an index the positions that they had before the drops of columns of its
-// table in changes, or the last position of the table, which has n columns, for the planted bug
+// table, at the place table in [Tx.order], in changes, or the last position of the table, which has n columns, for the planted bug
 // dropIndexStale.
-func staleIndex(ci *s4qlpb.CreateIndex, changes []schemaChange, n int) {
+func staleIndex(ci *s4qlpb.CreateIndex, changes []schemaChange, table, n int) {
 	for _, c := range ci.GetColumns() {
 		for _, change := range slices.Backward(changes) {
-			if dc := change.change.GetDropColumn(); dc != nil && change.table == fold(ci.GetTable()) && c.GetColumn() >= dc.GetColumn() {
+			if dc := change.change.GetDropColumn(); dc != nil && change.table == table && c.GetColumn() >= dc.GetColumn() {
 				c.SetColumn(min(c.GetColumn()+1, uint32(n-1)))
 			}
 		}
@@ -545,18 +553,35 @@ func (c *conn) loseDefault(t *table, position int) {
 	}
 }
 
-// addedLast splits the changes of [Tx.schema], for [bugs.addedAfterRows], before the columns at their end that the
-// transaction added to tables that it did not create.
-func (tx *Tx) addedLast() (before, added []schemaChange) {
-	at := len(tx.schema)
-	for at > 0 && tx.schema[at-1].change.HasAddColumn() && !tx.changed(tx.schema[at-1].table).created {
+// addedLast splits the changes schema, for [bugs.addedAfterRows], before the columns at their end that the
+// transaction added to tables that were there when it began and of which it changed rows.
+func (tx *Tx) addedLast(schema []schemaChange) (before, added []schemaChange) {
+	at := len(schema)
+	for at > 0 {
+		c := schema[at-1]
+		if e := tx.order[c.table]; !c.change.HasAddColumn() || e.created || e.touched == "" {
+			break
+		}
 		at--
 	}
-	return tx.schema[:at], tx.schema[at:]
+	return schema[:at], schema[at:]
 }
 
-// PlantColumn sets a fault of [Tx.AddColumn] or [Tx.DropColumn], of its commit, or of its replay, for tests with the
-// package key.
+// keepChanged keeps, of the entries changed that [Tx.order] had before a rollback to a savepoint, those of
+// tables that the transaction first changed after the savepoint, without what it did to them, for the planted
+// bug dropNotRolledBack.
+func (tx *Tx) keepChanged(changed []*txTable) {
+	for _, was := range changed[len(tx.order):] {
+		e := &txTable{place: was.place, folded: was.folded}
+		tx.order = append(tx.order, e)
+		if !was.created && !was.dropped {
+			tx.tables[e.folded] = e
+		}
+	}
+}
+
+// PlantColumn sets a fault of [Tx.AddColumn] or [Tx.DropColumn], [Tx.RenameColumn], or [Tx.RenameTable], of its commit, or of its
+// replay, for tests with the package key.
 func PlantColumn(o *Options, name string, _ testonly.Key) bool {
 	switch name {
 	case "addedAfterRows":
@@ -587,6 +612,20 @@ func PlantColumn(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.dropNotRolledBack = true
 	case "dropsReversed":
 		o.bugs.dropsReversed = true
+	case "schemaPerTable":
+		o.bugs.schemaPerTable = true
+	case "renameForgotten":
+		o.bugs.renameForgotten = true
+	case "renamesReversed":
+		o.bugs.renamesReversed = true
+	case "renamedEntryKept":
+		o.bugs.renamedEntryKept = true
+	case "renameLegacy":
+		o.bugs.renameLegacy = true
+	case "parentKept":
+		o.bugs.parentKept = true
+	case "renamedTwice":
+		o.bugs.renamedTwice = true
 	default:
 		return false
 	}
@@ -643,6 +682,24 @@ func dropByFirstColumn(c *conn, ur *s4qlpb.UpsertRows) error {
 		}
 	}
 	return nil
+}
+
+// renameAgain is the planted bug renamedTwice: the rename of the column that rc renames, which it has not
+// yet, by its name and the new one, which does nothing where the table has no column of the one or has one
+// of the other.
+func renameAgain(c *conn, rc *s4qlpb.RenameColumn) func() error {
+	name := ""
+	if t, err := c.lookUp(rc.GetTable()); err == nil && t != nil && int(rc.GetColumn()) < len(t.columns) {
+		name = t.columns[rc.GetColumn()].name
+	}
+	return func() error {
+		t, err := c.lookUp(rc.GetTable())
+		if err != nil || t == nil || t.position(name) < 0 || t.position(rc.GetName()) >= 0 {
+			return err
+		}
+		_, err = c.renameColumn(t, t.position(name), rc.GetName())
+		return err
+	}
 }
 
 // walkFile holds the names of the last walk of a catch-up, oldest first, under the planted bug walkKept.

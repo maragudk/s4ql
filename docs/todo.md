@@ -70,7 +70,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [union.md](todo/union.md): the piece of work `union all` and `union`, its decisions, its known differences from SQLite, and `intersect` and `except`, refused with a rewrite.
 - [params.md](todo/params.md): the piece of work parameters, `?1`, `:name`, `@name`, and `$name` beside `?`, one kind in each statement, and arguments by position or by name.
 - [insert-select.md](todo/insert-select.md): the piece of work `insert ... select`, its decisions, its refusals with their rewrites, and its known differences from SQLite.
-- [schema.md](todo/schema.md): the decisions on foreign keys, primary keys of several columns, `unique` constraints, `alter table ... add column`, `alter table ... drop column`, and on reading the schema from `sqlite_master`, all six built, and what is open for each.
+- [schema.md](todo/schema.md): the decisions on foreign keys, primary keys of several columns, `unique` constraints, `alter table ... add column`, `alter table ... drop column`, and on reading the schema from `sqlite_master`, `rename column`, and `rename to`, all six built, and what is open for each.
 - [review-fixes.md](todo/review-fixes.md): what was done about the findings of the deep reviews, their known differences from SQLite, and what is open.
 - [review-codex-core.md](todo/review-codex-core.md): what was done about the findings of the second review by codex on the lease, the commit, and the cache, the decisions, and what is open.
 - [next-forms.md](todo/next-forms.md): the order of the next forms of queries, and the forms that stay refused, agreed and not built.

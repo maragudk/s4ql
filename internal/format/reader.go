@@ -80,6 +80,8 @@ var unmarshalOptions = proto.UnmarshalOptions{RecursionLimit: 2*MaxExpressionDep
 //     with different numbers of values
 //   - a create index with no name, no table name, the name of its table as its own, no columns, a
 //     column without a position, or a column listed twice, and a drop index with no name
+//   - a rename column without a table, a position, or a new name, a rename table without a table or a
+//     new name, or whose new name is its own, and either after a change of a row
 //   - the name of a table, a column, or an index that holds the character NUL
 //   - text that is not valid UTF-8, anywhere, and, in a row, a primary key, or the default of a
 //     column, text that holds the character NUL and a real that is NaN, infinite, or -0.0

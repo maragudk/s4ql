@@ -32,7 +32,7 @@ func TestCommitWriter(t *testing.T) {
 
 		var whole s4qlpb.CommitObject
 		is.NotError(t, proto.Unmarshal(b.Bytes(), &whole))
-		is.Equal(t, 10, len(whole.GetChanges()))
+		is.Equal(t, 12, len(whole.GetChanges()))
 		is.Equal(t, 2, len(whole.GetAnnotations()))
 
 		again, err := proto.MarshalOptions{Deterministic: true}.Marshal(&whole)
@@ -62,19 +62,21 @@ func TestCommitWriter(t *testing.T) {
 		is.True(t, bytes.Equal(parent[:], h.GetParent()), "parent differs")
 		is.True(t, bytes.Equal(testRandom[:], h.GetRandom()), "random value differs")
 
-		is.Equal(t, 12, len(items))
-		is.True(t, proto.Equal(exampleCreateTable(), items[0].change.GetCreateTable()), "create table differs")
-		is.True(t, proto.Equal(dropColumn("u", 2), items[1].change), "drop column differs")
-		is.True(t, proto.Equal(upsertRows("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1), text("a")}, []*s4qlpb.Value{integer(2), null()}), items[2].change), "first upsert differs")
-		is.True(t, proto.Equal(upsertRows("t", []uint32{1, 0}, []*s4qlpb.Value{blob([]byte{1}), integer(3)}), items[3].change), "upsert with other columns differs")
-		is.True(t, proto.Equal(deleteRows("t", []*s4qlpb.Value{integer(1)}, []*s4qlpb.Value{integer(2)}), items[4].change), "delete differs")
-		is.True(t, proto.Equal(upsertRows("t", []uint32{0}, []*s4qlpb.Value{integer(4)}), items[5].change), "upsert after delete differs")
-		is.True(t, proto.Equal(dropTable("t"), items[6].change), "drop differs")
-		is.True(t, proto.Equal(createIndex("u_v", "u", descending(1), ascending(0)), items[7].change), "create index differs")
-		is.True(t, proto.Equal(dropIndex("u_w"), items[8].change), "drop index differs")
-		is.True(t, proto.Equal(addColumn("u", "w", s4qlpb.Type_TYPE_INT, literal(integer(1))), items[9].change), "add column differs")
-		is.True(t, proto.Equal(statement("insert into t values (?, ?)"), items[10].annotation), "first annotation differs")
-		is.True(t, proto.Equal(statement("drop table t"), items[11].annotation), "second annotation differs")
+		is.Equal(t, 14, len(items))
+		is.True(t, proto.Equal(renameTable("t", "u"), items[0].change), "rename table differs")
+		is.True(t, proto.Equal(renameColumn("u", 1, "v"), items[1].change), "rename column differs")
+		is.True(t, proto.Equal(exampleCreateTable(), items[2].change.GetCreateTable()), "create table differs")
+		is.True(t, proto.Equal(dropColumn("u", 2), items[3].change), "drop column differs")
+		is.True(t, proto.Equal(upsertRows("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1), text("a")}, []*s4qlpb.Value{integer(2), null()}), items[4].change), "first upsert differs")
+		is.True(t, proto.Equal(upsertRows("t", []uint32{1, 0}, []*s4qlpb.Value{blob([]byte{1}), integer(3)}), items[5].change), "upsert with other columns differs")
+		is.True(t, proto.Equal(deleteRows("t", []*s4qlpb.Value{integer(1)}, []*s4qlpb.Value{integer(2)}), items[6].change), "delete differs")
+		is.True(t, proto.Equal(upsertRows("t", []uint32{0}, []*s4qlpb.Value{integer(4)}), items[7].change), "upsert after delete differs")
+		is.True(t, proto.Equal(dropTable("t"), items[8].change), "drop differs")
+		is.True(t, proto.Equal(createIndex("u_v", "u", descending(1), ascending(0)), items[9].change), "create index differs")
+		is.True(t, proto.Equal(dropIndex("u_w"), items[10].change), "drop index differs")
+		is.True(t, proto.Equal(addColumn("u", "w", s4qlpb.Type_TYPE_INT, literal(integer(1))), items[11].change), "add column differs")
+		is.True(t, proto.Equal(statement("insert into t values (?, ?)"), items[12].annotation), "first annotation differs")
+		is.True(t, proto.Equal(statement("drop table t"), items[13].annotation), "second annotation differs")
 	})
 
 	t.Run("should write other bytes and another name for another random value, and nothing else different", func(t *testing.T) {
@@ -315,7 +317,7 @@ func TestCommitWriter(t *testing.T) {
 	t.Run("should make one call of Write for the header and for each change and annotation", func(t *testing.T) {
 		var cw countingWriter
 		writeExample(t, &cw)
-		is.Equal(t, 13, cw.writes)
+		is.Equal(t, 15, cw.writes)
 	})
 
 	t.Run("should refuse a change after an annotation", func(t *testing.T) {
@@ -491,6 +493,24 @@ func TestCommitWriter(t *testing.T) {
 			_ = w.UpsertRow("u", []uint32{0}, []*s4qlpb.Value{integer(1)})
 			return w.DropColumn("t", 1)
 		}, cause: format.ErrMalformed, why: "change drop_column comes after a change of rows"},
+		{name: "should refuse a rename column without a position", write: func(w *format.CommitWriter) error {
+			return w.RenameColumn(s4qlpb.RenameColumn_builder{Table: new("t"), Name: new("b")}.Build())
+		}, cause: format.ErrMalformed, why: "rename_column has no column"},
+		{name: "should refuse a rename table without a new name", write: func(w *format.CommitWriter) error {
+			return w.RenameTable(renameTable("t", "").GetRenameTable())
+		}, cause: format.ErrMalformed, why: "rename_table.name is empty"},
+		{name: "should refuse a rename column after an upserted row", write: func(w *format.CommitWriter) error {
+			if err := w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{integer(1)}); err != nil {
+				return err
+			}
+			return w.RenameColumn(renameColumn("t", 0, "b").GetRenameColumn())
+		}, cause: format.ErrMalformed, why: "change renames after a change of a row"},
+		{name: "should refuse a rename table after a deleted row", write: func(w *format.CommitWriter) error {
+			if err := w.DeleteRow("t", []*s4qlpb.Value{integer(1)}); err != nil {
+				return err
+			}
+			return w.RenameTable(renameTable("t", "u").GetRenameTable())
+		}, cause: format.ErrMalformed, why: "change renames after a change of a row"},
 		{name: "should refuse a drop index without a name", write: func(w *format.CommitWriter) error {
 			return w.DropIndex("")
 		}, cause: format.ErrMalformed, why: "drop_index.index is empty"},
@@ -991,6 +1011,8 @@ func writeExample(t *testing.T, w interface{ Write([]byte) (int, error) }) forma
 	t.Helper()
 	cw, err := format.NewCommitWriter(w, format.Name(sha256.Sum256([]byte("parent"))), testCommitTime, testRandom)
 	is.NotError(t, err)
+	is.NotError(t, cw.RenameTable(renameTable("t", "u").GetRenameTable()))
+	is.NotError(t, cw.RenameColumn(renameColumn("u", 1, "v").GetRenameColumn()))
 	is.NotError(t, cw.CreateTable(exampleCreateTable()))
 	is.NotError(t, cw.DropColumn("u", 2))
 	is.NotError(t, cw.UpsertRow("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1), text("a")}))

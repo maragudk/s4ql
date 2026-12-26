@@ -639,10 +639,8 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 		{"set null of a column that is not null, of a table that references itself", "create table t (k int primary key, up int not null references t (k) on delete set null" + tail, "ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY; ", nil,
 			[]string{"insert into t values (1, 1), (2, 1), (3, 2)", "delete from t where k = 2"},
 			[]string{"create table t (k int primary key, up int not null references t (k)" + tail, "insert into t values (1, 1), (2, 1), (3, 2)", "-delete from t where k = 2"}},
-		{"rebuild a table that references itself", "alter table t rename column up to above", "ALTER TABLE RENAME COLUMN; ", []string{"create table t (k int primary key, up int references t (k)" + tail, "insert into t values (1, 2), (2, null)"}, nil,
-			[]string{"create table t2 (k int primary key, up int" + tail, "insert into t2 select * from t", "drop table t", "create table t (k int primary key, above int references t (k)" + tail, "insert into t select * from t2", "drop table t2"}},
-		{"rename a table that references itself", "alter table t rename to u", "ALTER TABLE RENAME TO; ", []string{"create table t (k int primary key, up int references t (k)" + tail, "insert into t values (1, 2), (2, null)"}, nil,
-			[]string{"create table u (k int primary key, up int references u (k)" + tail, "insert into u select * from t", "drop table t"}},
+		{"rebuild a table that references itself", "alter table t alter column up drop not null", "ALTER TABLE ALTER COLUMN DROP NOT NULL; ", []string{"create table t (k int primary key, up int not null references t (k)" + tail, "insert into t values (1, 2), (2, 2)"}, nil,
+			[]string{"create table t2 (k int primary key, up int not null" + tail, "insert into t2 select * from t", "drop table t", "create table t (k int primary key, up int references t (k)" + tail, "insert into t select * from t2", "drop table t2"}},
 		{"replace of a row that others reference", "insert or replace into p values (1, 11)", "INSERT OR REPLACE; ", []string{parent, rows, child("on delete cascade"), children, "create table s (k int primary key, a int references p (id) on delete set null" + tail, "insert into s values (1, 1), (2, 2)"}, nil,
 			[]string{"delete from c where a = 1", "update s set a = null where a = 1", "insert into p values (1, 11) on conflict (id) do update set u = excluded.u"}},
 		{"a key that replaces a row that others reference", "create table p (id int, u int, primary key (id) on conflict replace" + tail, "ON CONFLICT REPLACE in a PRIMARY KEY; ", nil,
@@ -733,11 +731,8 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 			[]string{"drop table c", "create table c (k int primary key, u int unique references p (id)" + tail, "create table d (k int primary key, u int references c (u)" + tail, "insert into c values (1, 1), (2, 2)", "update c set u = null where u = 1", "delete from p where id = 1"}},
 		{"drop a parent", "drop table p", "DROP TABLE of a table that a FOREIGN KEY references; ", []string{parent, child("on delete cascade")},
 			[]string{parent, rows, children}, []string{"drop table c", "drop table p", parent, child("on delete cascade"), rows, children}},
-		{"rename a parent", "alter table p rename to q", "ALTER TABLE RENAME TO; ", []string{parent, child(""), "create unique index ca on c (a, k)", "create table g (k int primary key, c int references c (k)" + tail, rows, children, "insert into g values (1, 4), (2, null)"}, nil,
-			[]string{"create table g2 (k int primary key, c int" + tail, "insert into g2 select * from g", "drop table g", "create table c2 (k int primary key, a int default 3" + tail, "insert into c2 select * from c", "drop table c", "create table q (id int primary key, u int unique" + tail, "insert into q select * from p", "drop table p", "create table c (k int primary key, a int default 3 references q (id)" + tail, "insert into c select * from c2", "drop table c2", "create unique index ca on c (a, k)", "create table g (k int primary key, c int references c (k)" + tail, "insert into g select * from g2", "drop table g2"}},
-		{"rename a column of a parent", "alter table p rename column id to pk", "ALTER TABLE RENAME COLUMN; ", []string{parent, child(""), rows, children}, nil,
-			[]string{"create table c2 (k int primary key, a int default 3" + tail, "insert into c2 select * from c", "drop table c", "create table p2 (id int primary key, u int unique" + tail, "insert into p2 select * from p", "drop table p",
-				"create table p (pk int primary key, u int unique" + tail, "insert into p select * from p2", "drop table p2", "create table c (k int primary key, a int default 3 references p (pk)" + tail, "insert into c select * from c2", "drop table c2"}},
+		{"rebuild a parent", "alter table p alter column u set not null", "ALTER TABLE ALTER COLUMN SET NOT NULL; ", []string{parent, child(""), "create unique index ca on c (a, k)", "create table g (k int primary key, c int references c (k)" + tail, rows, children, "insert into g values (1, 4), (2, null)"}, nil,
+			[]string{"create table g2 (k int primary key, c int" + tail, "insert into g2 select * from g", "drop table g", "create table c2 (k int primary key, a int default 3" + tail, "insert into c2 select * from c", "drop table c", "create table p2 (id int primary key, u int unique" + tail, "insert into p2 select * from p", "drop table p", "create table p (id int primary key, u int not null unique" + tail, "insert into p select * from p2", "drop table p2", child(""), "insert into c select * from c2", "drop table c2", "create unique index ca on c (a, k)", "create table g (k int primary key, c int references c (k)" + tail, "insert into g select * from g2", "drop table g2"}},
 	} {
 		t.Run("should do by the statements that the refusal says what SQLite does for "+c.name, func(t *testing.T) {
 			i, o := newInstance(t, engine.Options{}), newOracle(t)
@@ -1111,9 +1106,14 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 		}
 		count := func(string) {}
 		if n == 0 {
-			count = func(kind string) {
-				p.count(map[bool]string{true: "alterdrop: ", false: "foreign keys: "}[p.drops] + kind)
+			prefix := "foreign keys: "
+			switch {
+			case p.drops:
+				prefix = "alterdrop: "
+			case p.renames:
+				prefix = "renames: "
 			}
+			count = func(kind string) { p.count(prefix + kind) }
 			p.last = got
 			p.y.add(c.Src, got)
 			if c.Refusal == "" {
