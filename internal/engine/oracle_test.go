@@ -668,14 +668,17 @@ func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOn
 	t.Helper()
 	s = stmttest.WithLeaves(s)
 	rules := listedRefusals(t, o, s, args)
+	columnsOf := func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }
 	if table, _ := tableWhere(s); table.Raw != "" {
 		rules = append(rules, arithmeticRefusals(t, o, s, args, readOnly)...)
+		_, columns := columnsOf(table.Value)
+		rules = append(rules, stmttest.OuterAggregateRefusals(s, columns, columnsOf)...)
 	}
 	if insert, ok := s.(*stmt.Insert); ok {
 		name, columns := o.columns(t, insert.Table.Value)
 		rules = append(rules, stmttest.UpsertRefusals(name, columns, insert, args, readOnly)...)
 	}
-	return append(rules, stmttest.MergedRefusals(s, args, readOnly, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })...)
+	return append(rules, stmttest.MergedRefusals(s, args, readOnly, columnsOf)...)
 }
 
 // modelRefuses judges the refusal got of the statement of c by the model of its form, and gives what is wrong

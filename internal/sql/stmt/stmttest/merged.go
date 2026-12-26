@@ -60,6 +60,9 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 		}
 		return mergedTable, tables[i]
 	}
+	// asExpression has the name of each subquery of IN that gives a column of a table around it, and behind it the one of
+	// an expression, which a refusal has there. That of a comparison names the column.
+	var asExpression []string
 	// merge gives q with its names resolved in its tables, and then in those around it.
 	var merge func(q stmt.Select, around []scoped) stmt.Select
 	resolved := func(v any, scopes []scoped) {
@@ -130,6 +133,15 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 		}
 		subs := make([]stmt.Select, len(q.Subqueries))
 		for i, sub := range q.Subqueries {
+			if n, ok := onlyColumn(sub); ok && !scopeOf(sub.Table, sub.Alias, columnsOf).has(n) && slices.ContainsFunc(q.Where, func(c stmt.Condition) bool { return isIn(c) && c.Value.Subquery == i+1 }) {
+				if at := slices.IndexFunc(append(outer, around...), func(t scoped) bool { return t.has(n) }); at >= 0 {
+					t := append(outer, around...)[at]
+					c := t.columns[ColumnOf(t.columns, n)]
+					class := ColumnClass(c.Type)
+					c.Name = t.column(c)
+					asExpression = append(asExpression, fmt.Sprintf("subquery %v, of %v,", i+1, columnNamed(mergedTable, c)), fmt.Sprintf("subquery %v, of an expression of type %v,", i+1, class))
+				}
+			}
 			subs[i] = merge(sub, append(outer, around...))
 		}
 		q.Subqueries = nil
@@ -195,13 +207,27 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 	}
 	_, columns = subquery(name)
 	refusals = append(append(refusals, typeRefusals(mergedTable, columns, all, args, readOnly, subquery)...), selectListRefusals(mergedTable, columns, all, args, subquery)...)
+	named := strings.NewReplacer(asExpression...)
 	for i := range refusals {
+		refusals[i] = named.Replace(refusals[i])
 		refusals[i] = scopedAlias.ReplaceAllString(strings.ReplaceAll(refusals[i], mergedTable+".", ""), "")
 	}
 	// The conditions of ON stand in the WHERE here.
 	return slices.DeleteFunc(slices.Compact(refusals), func(r string) bool {
 		return slices.Contains(refusals, strings.Replace(r, "alias in WHERE", "alias in ON", 1)) && strings.Contains(r, "alias in WHERE")
 	})
+}
+
+// onlyColumn gives the name of the column that is the select list of the select q of one table.
+func onlyColumn(q stmt.Select) (stmt.Name, bool) {
+	switch {
+	case q.Joins != nil || q.Body != nil:
+	case len(q.Columns) == 1:
+		return q.Columns[0], true
+	case len(q.Results) == 1 && q.Results[0].Column.Raw != "":
+		return q.Results[0].Column, true
+	}
+	return stmt.Name{}, false
 }
 
 // bodyColumns gives the columns that the body b of a statement with the arguments args has, but for those whose type its arms or its select do not say: each

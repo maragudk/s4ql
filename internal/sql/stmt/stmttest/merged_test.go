@@ -6,6 +6,7 @@ import (
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -55,6 +56,12 @@ func TestMergedRefusals(t *testing.T) {
 			want: []string{"s4ql: not supported: column named twice in ORDER BY; leave out the later one (at offset 50)"}},
 		{name: "should refuse a correlated subquery of SET that reads the table of the update", src: "update t set a = (select max(x.a) from t as x where x.k < t.k)",
 			want: []string{"s4ql: not supported: correlated subquery in SET that reads the table of the update, where SQLite sees the rows that the update has changed so far, which no rewrite gives; to compute from the rows as they were before it, select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...) (at offset 17)"}},
+		{name: "should name a column of the table around a subquery of IN by its type", src: "delete from t where a in (select s from u)",
+			want: []string{"s4ql: not supported: subquery 1, of an expression of type text, compared with the column t.a of type INT" + expr.ConvertSet}},
+		{name: "should name a column of the table around a subquery that a comparison reads", src: "delete from t where a = (select s from u)",
+			want: []string{"s4ql: not supported: subquery 1, of the column t.s of type TEXT, compared with the column t.a of type INT"}},
+		{name: "should name the subquery of SET without a comma behind it", src: "update t set a = (select z from u)",
+			want: []string{"s4ql: not supported: subquery 1, of the column u.z of type TEXT for the column t.a of type INT"}},
 		{name: "should give nothing for one that reads another table", src: "update t set a = (select max(c) from u where u.k = t.k)"},
 		{name: "should give nothing for a delete by a correlated subquery", src: "delete from t where exists (select 1 from u where u.k = t.k)"},
 		{name: "should give nothing for an insert", src: "insert into t (k) values (1)"},

@@ -417,6 +417,9 @@ func termSide(v stmt.Term, columns []TableColumn, subs []stmt.Select, args []any
 		case q.Results != nil && q.Results[0].Column.Raw != "":
 			position = ColumnOf(innerColumns, q.Results[0].Column)
 		case q.Results != nil && !q.Results[0].Star:
+			if slices.ContainsFunc(expressionNames(q.Results[0].Value.Expression), func(n stmt.Name) bool { return ColumnOf(innerColumns, n) < 0 }) {
+				return side{unknown: true}
+			}
 			if r := listRefusals(q.Results, innerColumns, args); len(r) > 0 {
 				return side{unknown: true, refusals: r}
 			}
@@ -467,7 +470,7 @@ func setRefusals(name string, columns []TableColumn, set []stmt.Assignment, subs
 			if side.unknown || len(side.refusals) > 0 {
 				continue
 			}
-			value, valueName = side.class, side.name
+			value, valueName = side.class, strings.TrimSuffix(side.name, ",")
 		default:
 			value, valueName = ArgumentClass(BoundValue(v, args)), plainName(v, args)
 		}

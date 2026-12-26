@@ -275,6 +275,7 @@ func TestRaised_Keyed(t *testing.T) {
 	for _, src := range []string{"create table t (k int primary key, a int, s text) strict, without rowid", "insert into t values (1, 0, 'a'), (2, 2, 'b'), (3, null, 'a')"} {
 		is.NotError(t, c.Exec(src))
 	}
+	fails := func(src string) bool { return c.Exec(src) != nil }
 	for _, test := range []struct {
 		name, src, want string
 		columns         int
@@ -288,11 +289,15 @@ func TestRaised_Keyed(t *testing.T) {
 		{"should give the result column of a position, and not that of its name as an alias", "select k as a, a as k from t where k < 3 order by 1", "1,0,1,0;2,2,2,0;", 2},
 		{"should read a FROM that follows a * without a space", "select *from t where k = 2", "2,2,b,0;", 1},
 		{"should mark the error of an aggregate", "select sum(k * 1e308), count(*) from t", "Inf,3,1;", 1},
+		{"should give the first column of a * for a name of several tables", "select * from t as x join t as y on y.k = 4 - x.k order by s, x.k", "1,0,a,3,,a,a,1,0;3,,a,1,0,a,a,3,0;2,2,b,2,2,b,b,2,0;", 3},
+		{"should give the column of the first * for a name of several tables", "select y.*, x.* from t as x join t as y on y.k = x.k + 1 order by a", "3,,a,2,2,b,,0;2,2,b,1,0,a,2,0;", 2},
+		{"should give a column of a * before an alias behind it", "select *, -k as a from t where k < 3 order by a", "1,0,a,-1,0,0;2,2,b,-2,2,0;", 2},
+		{"should give an alias before the column of a * behind it", "select -k as a, * from t where k < 3 order by a", "-2,2,2,b,-2,0;-1,1,0,a,-1,0;", 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r, err := stmttest.Raise(test.src, 0)
 			is.NotError(t, err)
-			text, columns := r.Keyed(stmttest.RaisedForm{Hard: []int{}})
+			text, columns := r.Keyed(stmttest.RaisedForm{Hard: []int{}, Quiet: fails})
 			is.Equal(t, test.columns, columns)
 			is.Equal(t, test.want, rowsOf(t, c, text), text)
 		})

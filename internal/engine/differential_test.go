@@ -7155,6 +7155,15 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select s, (select count(*) from t1 where v1 = max(ts.k)) from ts group by s",
 		"select k as n from ts where exists (select 1 from t1 where v1 = n)",
 		"select k, (select ts.s from t1 where v1 = 1) from ts",
+		"select * from ts as x join ts as y on y.k = x.k order by s",
+		"select y.*, x.* from ts as x join ts as y on y.k = x.k + 1 order by s",
+		"select *, -k as s from ts order by s",
+		"update ts set s = (select k from t1)",
+		"update ts set s = (select v1 from t1 where v1 = k)",
+		"update ts set s = (select max(v1) from t1)",
+		"select k from ts where k in (select s from t1)",
+		"select k from ts where k in (select k + 1 from t1)",
+		"select k from ts where k = (select max(k) from t1)",
 	} {
 		add(src, false)
 		add(src, true)

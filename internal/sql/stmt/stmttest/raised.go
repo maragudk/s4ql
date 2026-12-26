@@ -513,8 +513,9 @@ type RaisedForm struct {
 	// Likes has a subquery check each LIKE of its WHERE that is in no OR, and whose pattern and escape character have
 	// no column, before it reads a row.
 	Likes bool
-	// Quiet reports whether the text of a select of one value has an error of SQLite. A LIKE whose pattern or escape
-	// character has one whatever the rows are is NULL. Nil leaves every LIKE as it is.
+	// Quiet reports whether the text of a select has an error of SQLite. A LIKE whose pattern or escape character has one
+	// whatever the rows are is NULL, and a name in an ORDER BY is that of a column of a * where the text with it has none.
+	// Nil leaves both as they are.
 	Quiet func(src string) bool
 	// Sorted leaves out the LIMIT of the statement itself, as for one whose rows s4ql sorts before it gives the first.
 	Sorted bool
@@ -1411,12 +1412,16 @@ func (r *Raised) Keyed(f RaisedForm) (text string, columns int) {
 				continue
 			}
 			if c, ok := x.(*ast.ColumnRef); ok && !strings.Contains(r.src[c.Bounds().Start:c.Bounds().End], ".") {
-				// A name alone is that of a result column first.
-				for _, result := range s.Columns {
-					if result.Alias.Present() && unquoted(result.Alias.Text) == unquoted(c.Column.Text) {
-						x = result.Expr
-						break
-					}
+				// A name alone is that of the first result column with it, also of one that a * stands for.
+				at := slices.IndexFunc(s.Columns, func(result *ast.ResultColumn) bool {
+					return result.Alias.Present() && unquoted(result.Alias.Text) == unquoted(c.Column.Text)
+				})
+				if of := r.starred(s, at, c, f); of != "" {
+					behind = append(behind, of)
+					continue
+				}
+				if at >= 0 {
+					x = s.Columns[at].Expr
 				}
 			}
 			behind = append(behind, r.text(x, f))
@@ -1445,6 +1450,39 @@ func (r *Raised) Keyed(f RaisedForm) (text string, columns int) {
 	behind = append(behind, failed)
 	f.behind = ", " + strings.Join(behind, ", ")
 	return r.Text(f), len(behind)
+}
+
+// starred gives the column with the name of c that the first * of s with one stands for, by its table, and "" where none
+// does. Only those before the result column at the index before count, or all of them if it is negative. A text has no
+// schema, so SQLite says by f.Quiet whether a table has the column.
+func (r *Raised) starred(s *ast.SimpleSelect, before int, c *ast.ColumnRef, f RaisedForm) string {
+	if s.From == nil || f.Quiet == nil {
+		return ""
+	}
+	columns := s.Columns
+	if before >= 0 {
+		columns = columns[:before]
+	}
+	for _, result := range columns {
+		if result.Expr != nil {
+			continue
+		}
+		for _, item := range s.From.Items {
+			name := item.Alias
+			if t, ok := item.Source.(*ast.TableSource); ok && !name.Present() {
+				name = t.Name.Name
+			}
+			if !name.Present() || result.Table.Present() && unquoted(result.Table.Text) != unquoted(name.Text) {
+				continue
+			}
+			of := name.Text + "." + c.Column.Text
+			f.behind = ", " + of
+			if !f.Quiet(r.Text(f)) {
+				return of
+			}
+		}
+	}
+	return ""
 }
 
 // readsTable reports whether s reads one table alone, and no result column of it reads the rows beside its own.
