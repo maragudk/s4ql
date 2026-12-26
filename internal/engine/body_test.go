@@ -1076,7 +1076,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 
 // pathAnswers gives SQLite's answers for the select s with the text src when it reads the tables by another path than
 // the ones that its planner chose: each table, also that of a subquery, by its primary key or by one of its indexes,
-// every pair of them, the loops of the inner joins in the order of the text or in its own, what no path orders in
+// every pair of them, the loops of the joins in the order of the text or in its own, what no path orders in
 // either direction, and the rows of a DISTINCT in a body sorted, as s4ql gives them where it sorts, or not. The orders
 // of the engine's rows are among these.
 func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select) iter.Seq[answer] {
@@ -1210,9 +1210,40 @@ func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select
 				if !yield(o.run(t, crossed, args...)) || crossed != varied && !yield(o.run(t, varied, args...)) {
 					return
 				}
+				if kept := keepLeft(crossed); kept != crossed && !yield(o.run(t, kept, args...)) {
+					return
+				}
 			}
 		}
 	}
+}
+
+// keepLeft writes the text src so that SQLite makes no inner join of its left joins, whose tables it would read in an
+// order of its own: the conditions after a left join test the columns of its table inside a call, through which SQLite
+// does not see that a NULL fails them.
+func keepLeft(src string) string {
+	left := regexp.MustCompile(`left join \w+ as (\w+)`)
+	after := regexp.MustCompile(` (join|where) `)
+	end := regexp.MustCompile(`^ (group by|order by|limit|union) `)
+	for _, m := range slices.Backward(left.FindAllStringSubmatchIndex(src, -1)) {
+		at := after.FindStringIndex(src[m[1]:])
+		if at == nil {
+			continue
+		}
+		start := m[1] + at[0]
+		stop, depth := start, 0
+		for ; stop < len(src) && depth >= 0 && (depth > 0 || !end.MatchString(src[stop:])); stop++ {
+			switch src[stop] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+		}
+		column := regexp.MustCompile(`\b` + src[m[2]:m[3]] + `\.\w+`)
+		src = src[:start] + column.ReplaceAllString(src[start:stop], "coalesce($0, null)") + src[stop:]
+	}
+	return src
 }
 
 // otherZeroKind counts what [otherZero] takes.
@@ -1490,6 +1521,35 @@ func TestOrdersOtherwise(t *testing.T) {
 			got.rows = []string{test.row}
 			is.Equal(t, test.expected, ordersOtherwise(t, o, test.src, nil, stmtOf(test.src).(*stmt.Select), got, text))
 		})
+	}
+}
+
+// SQLite makes an inner join of a left join whose rows of NULLs a later condition drops, and reads its tables in an
+// order of its own then, also before a cross join.
+func TestOrdersOtherwise_leftJoin(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{
+		"create table a (k int primary key, g int) strict, without rowid",
+		"create index a_g on a (g)",
+		"create table b (k int primary key, g int, r real) strict, without rowid",
+		"create index b_g on b (g, k desc)",
+		"insert into a values (1, null), (2, 1), (3, 1), (4, 1)",
+		"insert into b values (1, 1, 1e308), (2, 1, -1e308)",
+	} {
+		is.Equal(t, "", o.run(t, src).err, src)
+	}
+	for _, src := range []string{
+		"select avg(b.r) from a as a left join b as b on b.g = a.g join a as c on c.k = b.k where a.g = 1",
+		"select avg(q.r) from (select b.r from a as a left join b as b on b.g = a.g where a.g = 1 and (b.k + 1) * 2 > 0) as q",
+	} {
+		s := stmtOf(src).(*stmt.Select)
+		text := o.run(t, src)
+		is.Equal(t, "real -Inf", strings.Join(text.rows, ","), src)
+		got := text
+		got.rows = []string{"real 0"}
+		is.Equal(t, "a sum that SQLite gives on another path", ordersOtherwise(t, o, src, nil, s, got, text), src)
+		got.rows = []string{"real 0.5"}
+		is.Equal(t, "", ordersOtherwise(t, o, src, nil, s, got, text), src)
 	}
 }
 
