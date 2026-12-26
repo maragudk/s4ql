@@ -135,10 +135,10 @@ func TestTx_AddColumn(t *testing.T) {
 			state:  t0 + "\n" + t1 + "\nt2(a*0,b*1,c,d=7): 1,1,100,7",
 		},
 		{
-			name:   "should store a default of -0.0 as 0.0",
+			name:   "should store a default of -0.0 with its sign",
 			steps:  []step{addColumn("t1", negativeZero)},
-			commit: []string{"add t1 w:real=r0"},
-			state:  t0 + "\nt1(k*0,v,w:real=r0) +i1(1): 1,10,r0 | 2,20,r0\n" + t2,
+			commit: []string{"add t1 w:real=r-0"},
+			state:  t0 + "\nt1(k*0,v,w:real=r-0) +i1(1): 1,10,r-0 | 2,20,r-0\n" + t2,
 		},
 		{
 			name:   "should add columns that need a table without rows to one that had none, and take rows of it",
@@ -301,7 +301,7 @@ func TestTx_AddColumn(t *testing.T) {
 			c := column(fmt.Sprint("c", n), typ)
 			c.SetDefault(literal(v))
 			transact(t, d, addColumn("t", c))
-			want += "," + text(stored([]*s4qlpb.Value{v}))
+			want += "," + text([]*s4qlpb.Value{v})
 			n++
 		}
 		for _, typ := range types {
@@ -558,11 +558,11 @@ func TestTx_AddColumn_limit(t *testing.T) {
 }
 
 func TestReplay_addColumn(t *testing.T) {
-	t.Run("should stop when only SQLite's check of the older rows cannot read a page, which SQLite does not report, and apply the commit object on the next open", func(t *testing.T) {
+	t.Run("should read no page of the older rows when a replay adds a column", func(t *testing.T) {
 		vfs, err := faultvfs.New()
 		is.NotError(t, err)
 		w := newWorld(t)
-		// The rows take more pages than the open and the replay read before the check.
+		// The rows take more pages than the open and the replay read.
 		const rows = 1000
 		a := w.serve(t, "a", core.Options{})
 		transact(t, a, func(t *testing.T, tx *core.Tx) {
@@ -573,7 +573,6 @@ func TestReplay_addColumn(t *testing.T) {
 		})
 		is.NotError(t, a.Close(t.Context()))
 		b := w.serve(t, "b", core.Options{})
-		before := read(t, b)
 		is.NotError(t, b.Close(t.Context()))
 		a = w.serve(t, "a", core.Options{})
 		transact(t, a, addColumn("t", intColumn("w", 7)))
@@ -583,19 +582,12 @@ func TestReplay_addColumn(t *testing.T) {
 		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB | faultvfs.WAL, After: 100, Times: 1})
 		o := core.Options{}
 		o.VFS = vfs.Name()
-		b = w.open(t, "b", o)
-		err = b.Wait(t.Context())
+		b = w.serve(t, "b", o)
 		vfs.Fail(faultvfs.Fault{})
-		is.Equal(t, 1, vfs.Failures(), "no read failed in the check")
-		isUnreportedStop(t, b, err)
+		is.Equal(t, 0, vfs.Failures(), "the replay read the older rows")
+		is.Equal(t, want, read(t, b))
 		is.NotError(t, b.Close(t.Context()))
 		is.NotError(t, vfs.Close())
-		_, state, err := cacheDump(filepath.Join(w.dir, "b.db"))
-		is.NotError(t, err)
-		is.Equal(t, before, show(state))
-
-		b = w.serve(t, "b", core.Options{})
-		is.Equal(t, want, read(t, b))
 	})
 
 	t.Run("should add a column before and after other changes of its table, also where the core never puts it", func(t *testing.T) {

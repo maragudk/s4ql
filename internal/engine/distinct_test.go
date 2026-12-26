@@ -240,6 +240,34 @@ func TestEngine_distinct(t *testing.T) {
 	})
 }
 
+func TestEngine_distinctZeros(t *testing.T) {
+	t.Run("should give the zero of the first row in the order of the key, whatever direction the engine draws, as SQLite does by the same index", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, r real, s text) strict, without rowid", "create index tr on t (r)", "create index trs on t (s, r)",
+			"insert into t values (1, -0.0, 'a'), (2, 0.0, 'a'), (3, 0.0, 'b'), (4, -0.0, 'b'), (5, 1.5, 'b')")
+		for _, src := range []string{"select distinct r from t", "select distinct s, r from t", "select distinct r from t where s = 'b'", "select r from t group by r", "select distinct r from t order by r", "select distinct s, r from t order by s", "select distinct s, r from t order by s desc"} {
+			want := d.o.run(t, src)
+			if slices.Sort(want.rows); strings.HasSuffix(src, "desc") {
+				slices.Reverse(want.rows)
+			}
+			forward, backward := 0, 0
+			for range 40 {
+				got := d.i.query(src)
+				is.Equal(t, "", got.err, src+got.message)
+				if slices.Equal(want.rows, got.rows) {
+					forward++
+					continue
+				}
+				backward++
+				slices.Reverse(got.rows)
+				is.EqualSlice(t, want.rows, got.rows, src)
+			}
+			// Each of 40 queries draws the direction of its groups, unless the ORDER BY decides it.
+			is.True(t, forward > 0, src)
+			is.Equal(t, !strings.Contains(src, "order by"), backward > 0, src)
+		}
+	})
+}
+
 // TestEngine_distinctAdvice follows the message of each refusal of a DISTINCT: the statement that it
 // tells to write runs, and gives the rows that SQLite gives for the refused one, or for the one that
 // the reader means.

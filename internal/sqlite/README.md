@@ -21,7 +21,7 @@ The binding covers only what slice 1 of [docs/roadmap.md](../../docs/roadmap.md)
 
 It also reports the SQLite version, the source ID, the compile options, the keywords, and with `MemoryUsed` the memory that SQLite allocates and its high-water mark (`sqlite3_status64`), so that a test can bound what SQLite holds as well as what Go does. `Tokenize` splits SQL text with SQLite's private tokenizer `sqlite3GetToken`, which no public API exposes, so that the Go tokenizer in `internal/sql/token` can be checked against it. It is a wrapper in the binding's translation unit and not a second compile of SQLite: production builds then carry no second copy, and the build cache tracks the vendored source through `source.h` as it does for the rest of the binding. The stubs of `AddTestFunctions` and the function of `AddTestRandomblob`, from `fixedrandom.h`, are static C in the same translation unit, so the rules under "Symbols" below hold. More is added when a slice needs it.
 
-The vendored version is SQLite 3.54.1, from https://sqlite.org/2026/sqlite-amalgamation-3540100.zip.
+The vendored version is SQLite 3.55.0, from https://sqlite.org/2026/sqlite-amalgamation-3550000.zip.
 
 ## Why our own binding
 
@@ -63,11 +63,11 @@ The VFS counts only files SQLite can discard on a statement error. Transient tab
 
 `tempfile.h` reserves only the growth before a write or truncate. Shrinking or closing a file releases bytes. `TempBudget.Peak` records the most bytes the files held at once. The browser VFS in `browser/vfs.js` applies the same checks to anonymous files in memory. It installs the budget around each SQLite step and restores the previous one when the step returns.
 
-The binding returns `ErrTempLimit` only when the VFS marks a refusal and SQLite returns the private extended code `S4QL_TEMP_LIMIT`. The code extends `SQLITE_TOOBIG` because `SQLITE_FULL` and `SQLITE_IOERR` can roll back the whole transaction. A real disk failure still reaches the core as a local I/O error.
+The binding returns `ErrTempLimit` only when the VFS marks a refusal and SQLite returns the private extended code `S4QL_TEMP_LIMIT`. The code extends `SQLITE_TOOBIG` because `SQLITE_FULL` and `SQLITE_IOERR` can roll back the whole transaction, also at a read. `SQLITE_TOOBIG` does so only at a write without a statement journal, so a write that can sort must have one, as `create index` and an insert from a `select` do. A real disk failure still reaches the core as a local I/O error.
 
 ## Failures of the disk that SQLite does not report
 
-SQLite drops the error of some reads. A rollback in the journal mode wal reads again the pages that the transaction changed, and `sqlite3RollbackAll` ignores a read that fails. `alter table ... add column` on a strict table runs `pragma quick_check`, and a page that the check cannot read becomes a row of its report that the statement does not look at. The core has to stop for each such failure, so the binding does not rely on SQLite's result alone.
+SQLite drops the error of some reads. A rollback in the journal mode wal reads again the pages that the transaction changed, and `sqlite3RollbackAll` ignores a read that fails. `alter table ... add column` of a column with a CHECK constraint runs `pragma quick_check`, and a page that the check cannot read becomes a row of its report that the statement does not look at. The core has to stop for each such failure, so the binding does not rely on SQLite's result alone.
 
 The wrapper of `tempvfs.h` wraps every file of a connection to a named database, not only the temporary ones. `s4ql_file_note` in `tempfile.h` records the first read, write, truncate, sync, look at the size, or map of the wal-index that fails with `SQLITE_IOERR` or `SQLITE_FULL`. A short read is no failure, and neither is a lock that another connection holds. The next result of `Stmt.Step`, or failed prepare, takes the record: if SQLite's own result is not such a failure, the call fails with the recorded code and "which SQLite did not report". The record belongs to the connection, so a failure on another connection to the same file does not fail its statements. `browser/vfs.js` does the same.
 
@@ -124,7 +124,7 @@ Run these steps from the repository root:
 4. Check that `SQLITE_DEFAULT_WORKER_THREADS` is zero and that only tests set `pragma threads`. Any failing step clears the connection's refusal marker. Move the marker to the statement before enabling sorter threads.
 5. Run `make test`, `make test-asan`, and `make lint`.
 
-SQLite upgrades wait for mattn: the cross-check fails unless mattn bundles exactly the vendored version, so the project moves to a new SQLite only once a mattn release bundles it. This is deliberate, because the check guards against drift between the two references. The project pins SQLite on its own terms and does not chase releases. The one exception is an urgent SQLite fix that arrives before mattn has it: for that upgrade only, the version and source checks against mattn are skipped on purpose, and restored when mattn catches up.
+SQLite upgrades wait for mattn: the cross-check fails unless mattn bundles exactly the vendored version, so the project moves to a new SQLite only once a mattn release bundles it. This is deliberate, because the check guards against drift between the two references. The pin is kept at the newest release; [docs/todo/sqlite-pin.md](../../docs/todo/sqlite-pin.md#the-next-move) has the checklist of a move beyond the steps above, and what the last one changed. The one exception is an urgent SQLite fix that arrives before mattn has it: for that upgrade only, the version and source checks against mattn are skipped on purpose, and restored when mattn catches up.
 
 For a version that is no longer on the download page, replace step 1 with:
 

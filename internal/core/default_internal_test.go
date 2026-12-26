@@ -178,6 +178,7 @@ func TestDefaultSQL(t *testing.T) {
 			{integer(math.MinInt64), s4qlpb.Type_TYPE_INT, "-9223372036854775808"},
 			{integer(math.MaxInt64), s4qlpb.Type_TYPE_INT, "9223372036854775807"},
 			{realValue(0), s4qlpb.Type_TYPE_REAL, "0e+00"},
+			{realValue(math.Copysign(0, -1)), s4qlpb.Type_TYPE_REAL, "-0e+00"},
 			{realValue(1), s4qlpb.Type_TYPE_REAL, "1e+00"},
 			{realValue(-1.5), s4qlpb.Type_TYPE_REAL, "-1.5e+00"},
 			{realValue(0.1), s4qlpb.Type_TYPE_REAL, "1e-01"},
@@ -213,7 +214,7 @@ func TestDefaultSQL(t *testing.T) {
 					if r.IntN(4) == 0 {
 						f = math.Ldexp(r.Float64(), -1074+r.IntN(2100))
 					}
-					if !math.IsNaN(f) && !math.IsInf(f, 0) && !(f == 0 && math.Signbit(f)) {
+					if !math.IsNaN(f) && !math.IsInf(f, 0) {
 						return realValue(f)
 					}
 				}
@@ -262,7 +263,7 @@ func TestDefaultSQL(t *testing.T) {
 		for typ, refused := range map[s4qlpb.Type][]string{
 			s4qlpb.Type_TYPE_INT:     {"", "+1", "01", "00012", "- 1", "-0", "1.0", "1e0", "0x10", "1_000", "9223372036854775808", "-9223372036854775809", "'1'", "x'01'", "NULL", "Null", " null", "null ", "(1)", " 1", "1 ", "true", "current_time", `"1"`},
 			s4qlpb.Type_TYPE_INTEGER: {"+0", "1.", "1e+00", "١"},
-			s4qlpb.Type_TYPE_REAL: {"1", "1.0", "1.5", "0.5", "5e-1", "1E+00", "1e+0", "1e00", "+1e+00", "-0e+00", "0e-00", "NaN", "nan", "Inf", "+Inf", "-Inf", "1e+999", "1e-400", "0x1p-2",
+			s4qlpb.Type_TYPE_REAL: {"1", "1.0", "1.5", "0.5", "5e-1", "1E+00", "1e+0", "1e00", "+1e+00", "-0.0", "0e-00", "NaN", "nan", "Inf", "+Inf", "-Inf", "1e+999", "1e-400", "0x1p-2",
 				"1_0e+00", "'1e+00'", "1e+00 ", "10e+00", "1.50e+00", "1.7976931348623159e+308"},
 			s4qlpb.Type_TYPE_TEXT: {"", "'", "a", "'a", "a'", "'a'b'", "'''", `"a"`, "X'61'", "x'61'", "1", "null'", "'it's'", "N'a'", "'\x00'", "'\xff'", "'a'' "},
 			s4qlpb.Type_TYPE_BLOB: {"", "x'", "x'0'", "X'00'", "x'AB'", "x'0g'", "x'00", "x 'aa'", "''", "'ab'", "0", "x''x''"},
@@ -278,33 +279,5 @@ func TestDefaultSQL(t *testing.T) {
 			_, ok = parseDefault(sql, s4qlpb.Type_TYPE_UNSPECIFIED)
 			is.True(t, !ok, "a default of an unknown type", sql)
 		}
-	})
-}
-
-func TestWithoutNegativeZero(t *testing.T) {
-	t.Run("should give the table it is handed when no default is -0.0, and a copy with 0.0 where one is", func(t *testing.T) {
-		literal := func(v *s4qlpb.Value) *s4qlpb.Expression { return s4qlpb.Expression_builder{Literal: v}.Build() }
-		column := func(typ s4qlpb.Type, e *s4qlpb.Expression) *s4qlpb.Column {
-			return s4qlpb.Column_builder{Name: new("c"), Type: new(typ), Default: e}.Build()
-		}
-		zero := s4qlpb.Value_builder{Real: new(0.0)}.Build()
-		// The operand -0.0 of an operation is no default that is -0.0, and stays.
-		negated := s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operator: new(s4qlpb.Operator_OPERATOR_NEGATE), Operands: []*s4qlpb.Expression{
-			literal(s4qlpb.Value_builder{Real: new(math.Copysign(0, -1))}.Build()),
-		}}.Build()}.Build()
-		ct := s4qlpb.CreateTable_builder{Table: new("t"), Columns: []*s4qlpb.Column{
-			column(s4qlpb.Type_TYPE_REAL, literal(zero)), column(s4qlpb.Type_TYPE_REAL, nil), column(s4qlpb.Type_TYPE_INT, literal(s4qlpb.Value_builder{Integer: new(int64(0))}.Build())),
-			column(s4qlpb.Type_TYPE_REAL, negated),
-		}, PrimaryKey: []uint32{0}}.Build()
-		is.True(t, !ct.GetColumns()[1].HasDefault(), "the column without a default has one")
-		is.True(t, withoutNegativeZero(ct) == ct, "a table without -0.0 is copied")
-
-		ct.GetColumns()[1].SetDefault(literal(s4qlpb.Value_builder{Real: new(math.Copysign(0, -1))}.Build()))
-		got := withoutNegativeZero(ct)
-		is.True(t, got != ct, "the table with -0.0 is changed in place")
-		is.True(t, math.Signbit(ct.GetColumns()[1].GetDefault().GetLiteral().GetReal()), "the table that was handed in changed")
-		is.True(t, !math.Signbit(got.GetColumns()[1].GetDefault().GetLiteral().GetReal()), "the copy holds -0.0")
-		ct.GetColumns()[1].SetDefault(literal(zero))
-		is.True(t, proto.Equal(ct, got), "the copy differs in another way")
 	})
 }

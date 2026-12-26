@@ -1268,7 +1268,7 @@ func TestTypes(t *testing.T) {
 		is.Equal(t, len(typedTables), len(commits(t, w)))
 	})
 
-	t.Run("should store -0.0 as 0.0, give it back as 0.0, take it for the key 0.0, and annotate the statement by its text", func(t *testing.T) {
+	t.Run("should store -0.0 with its sign, give it back so, take it for the key 0.0, and annotate the statement by its text", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		exec(t, db, typedTables[2])
@@ -1276,7 +1276,7 @@ func TestTypes(t *testing.T) {
 		is.NotError(t, err)
 		var v float64
 		is.NotError(t, db.QueryRowContext(t.Context(), "select * from reals").Scan(&v))
-		is.True(t, v == 0 && !math.Signbit(v), fmt.Sprint(v))
+		is.True(t, v == 0 && math.Signbit(v), fmt.Sprint(v))
 		for _, src := range []string{"insert into reals (v) values (0.0)", "insert into reals (v) values (-0.0)"} {
 			_, err = db.ExecContext(t.Context(), src)
 			sqliteError(t, 19, 1555, "UNIQUE constraint failed: reals.v", err)
@@ -1286,7 +1286,7 @@ func TestTypes(t *testing.T) {
 		is.EqualSlice(t, []string{typedTables[2], "insert into reals (v) values (?)"}, annotations(t, w))
 		is.NotError(t, db.Close())
 		is.NotError(t, w.serve(t, "b").QueryRowContext(t.Context(), "select * from reals").Scan(&v))
-		is.True(t, v == 0 && !math.Signbit(v), fmt.Sprint(v))
+		is.True(t, v == 0 && math.Signbit(v), fmt.Sprint(v))
 	})
 
 	t.Run("should give SQLite's error of a key that exists for every type", func(t *testing.T) {
@@ -1657,7 +1657,7 @@ func TestWhere(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		fill(t, db)
-		is.Equal(t, "k INT, s TEXT, r REAL, b BLOB: 1 a 1.5 [1]; 10 a 0 [10]", rowsText(t, db, "select * from w where s = ?", "a"))
+		is.Equal(t, "k INT, s TEXT, r REAL, b BLOB: 1 a 1.5 [1]; 10 a -0 [10]", rowsText(t, db, "select * from w where s = ?", "a"))
 		is.Equal(t, "s TEXT: a; c", rowsText(t, db, "select s from w where k >= 1 and k < 10 and s is not null"))
 		is.Equal(t, "k INT: 2", rowsText(t, db, "select k from w where s is null"))
 		is.Equal(t, "k INT: 10", rowsText(t, db, "select k from w where r = 0.0 and r == -0.0 and b > x'01'"))
@@ -2403,7 +2403,7 @@ func TestDefaults(t *testing.T) {
 		_, err = tx.ExecContext(t.Context(), "insert into d (k, n) values (5, null)")
 		sqliteError(t, 19, 1299, "NOT NULL constraint failed: d.n", err)
 		is.NotError(t, tx.Commit())
-		const want = "k INT, n INTEGER, r REAL, s TEXT, b BLOB, u TEXT: 1 0 0 it's [10] <nil>; 2 0 0 <nil> [10] <nil>; 3 0 0 x [10] <nil>; 4 5 0 it's [10] u"
+		const want = "k INT, n INTEGER, r REAL, s TEXT, b BLOB, u TEXT: 1 0 -0 it's [10] <nil>; 2 0 -0 <nil> [10] <nil>; 3 0 -0 x [10] <nil>; 4 5 -0 it's [10] u"
 		is.Equal(t, want, rowsText(t, db, "select * from d"))
 		is.Equal(t, "insert into d (k) values (?)", annotations(t, w)[1])
 
@@ -2412,7 +2412,7 @@ func TestDefaults(t *testing.T) {
 		db = w.serve(t, "b")
 		is.Equal(t, want, rowsText(t, db, "select * from d"))
 		exec(t, db, "insert into d (k) values (6)")
-		is.Equal(t, "k INT, n INTEGER, r REAL, s TEXT, b BLOB, u TEXT: 6 0 0 it's [10] <nil>", rowsText(t, db, "select * from d where k = 6"))
+		is.Equal(t, "k INT, n INTEGER, r REAL, s TEXT, b BLOB, u TEXT: 6 0 -0 it's [10] <nil>", rowsText(t, db, "select * from d where k = 6"))
 	})
 
 	t.Run("should refuse at once what s4ql does not support of a DEFAULT", func(t *testing.T) {
@@ -3317,7 +3317,7 @@ func TestReturning(t *testing.T) {
 		// Another instance replays the changes of the statements with RETURNING.
 		is.NotError(t, db.Close())
 		other := w.serve(t, "b")
-		is.Equal(t, "k INT, n INTEGER, x REAL, s TEXT, b BLOB: 2 7 0 a <nil>; 3 7 0.5 x [1]", rowsText(t, other, "select * from r"))
+		is.Equal(t, "k INT, n INTEGER, x REAL, s TEXT, b BLOB: 2 7 -0 a <nil>; 3 7 0.5 x [1]", rowsText(t, other, "select * from r"))
 	})
 
 	t.Run("should give SQLite's errors of a statement with RETURNING, and no rows", func(t *testing.T) {
@@ -3695,7 +3695,7 @@ func TestArithmetic(t *testing.T) {
 		}
 	})
 
-	t.Run("should store -0.0 from arithmetic in a REAL column as 0.0, as SQLite does, in the cache, in the commit object, after a replay, and through RETURNING", func(t *testing.T) {
+	t.Run("should store -0.0 from arithmetic in a REAL column with its sign, as SQLite does, in the cache, in the commit object, after a replay, and through RETURNING", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		setUp := []string{"create table t (k int primary key, r real) strict, without rowid", "insert into t values (1, 1.5)"}
@@ -3707,16 +3707,16 @@ func TestArithmetic(t *testing.T) {
 			got, err := rowsInOrder(t, db, src)
 			is.NotError(t, err, src)
 			is.EqualSlice(t, want, got, src)
-			is.EqualSlice(t, []string{"float64 0"}, got, src)
+			is.EqualSlice(t, []string{"float64 -0"}, got, src)
 		}
 		var r float64
-		is.NotError(t, db.QueryRowContext(t.Context(), "update t set r = r * -1 returning r").Scan(&r))
-		is.True(t, r == 0 && !math.Signbit(r))
-		is.EqualSlice(t, []string{"real 0"}, committedReals(t, w))
+		is.NotError(t, db.QueryRowContext(t.Context(), "update t set r = r * 1 returning r").Scan(&r))
+		is.True(t, r == 0 && math.Signbit(r))
+		is.EqualSlice(t, []string{"real -0"}, committedReals(t, w))
 		is.NotError(t, db.Close())
 		other := w.serve(t, "b")
 		is.NotError(t, other.QueryRowContext(t.Context(), "select r from t").Scan(&r))
-		is.True(t, r == 0 && !math.Signbit(r))
+		is.True(t, r == 0 && math.Signbit(r))
 	})
 }
 

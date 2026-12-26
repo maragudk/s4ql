@@ -195,13 +195,13 @@ sim-hang:
 sim-speed:
 	go test -tags s4ql_speed -count 1 -run '^TestSimulationSpeed$$' -v ./internal/sim/
 
-# sqlite-update vendors the SQLite amalgamation of VERSION, such as make sqlite-update VERSION=3.54.1.
+# sqlite-update vendors the SQLite amalgamation of VERSION, such as make sqlite-update VERSION=3.55.0.
 .PHONY: sqlite-update
 sqlite-update:
 	go run ./internal/sqlite/update -version $(VERSION)
 
 # sqlite-browser-update vendors the official SQLite WebAssembly build of VERSION into
-# internal/sqlite/browser, such as make sqlite-browser-update VERSION=3.54.1. It is the version of the
+# internal/sqlite/browser, such as make sqlite-browser-update VERSION=3.55.0. It is the version of the
 # amalgamation, which the browser's tests require.
 .PHONY: sqlite-browser-update
 sqlite-browser-update:

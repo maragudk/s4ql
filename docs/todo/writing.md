@@ -88,7 +88,7 @@ The other forms that a select list refuses are refused here with the same messag
 
 The first four need a value or a record near the length limit.
 
-- **`string or blob too big` in a transaction.** Where `s || s` of a later row is too long, `update t set n = 1 returning s || s` and `delete from t returning s || s` fail in both. SQLite keeps the rows changed before the one that failed, and s4ql changes nothing. [text-functions.md](text-functions.md) has the cause.
+- **`string or blob too big` in a transaction.** Where `s || s` of a later row is too long, `delete from t returning s || s` fails in both. SQLite rolls back the whole transaction and ends it, and s4ql changes nothing and keeps the transaction. For `update t set n = 1 returning s || s` SQLite keeps the transaction too. [text-functions.md](text-functions.md) has the cause.
 - **A row of `returning` that is too long** is given in s4ql and refused in SQLite, as for [inserts of several rows](#known-differences-from-sqlite). With two texts of 600 bytes under a limit of 1,000, `returning s, s` is one.
 - **`in` computes every element.** `returning b in (b, randomblob(?))` with a length above the limit gives 1 in SQLite, which stops at the first equal element, and `string or blob too big` in s4ql, as in [a select](in-list.md). So does a text or a blob in the list that is within two bytes of the limit.
 - **A literal longer than the limit** fails the statement in s4ql wherever it stands. In SQLite, one inside a constant with a call or a comparison with a column fails it only once a row is written, so `delete from t where k = 99 returning lower('...')` gives no row there.

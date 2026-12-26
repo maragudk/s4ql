@@ -845,12 +845,12 @@ func judgeValues(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.S
 	}
 	subqueries := len(subqueriesIn(s)) > 0
 	run := func() answer {
-		is.NotError(t, o.c.Exec("savepoint s4ql_values"))
+		is.Equal(t, "", o.run(t, "savepoint s4ql_values").err)
 		want := o.run(t, src, args...)
 		if got.err != "" || want.err != "" {
-			is.NotError(t, o.c.Exec("rollback to s4ql_values"))
+			is.Equal(t, "", o.run(t, "rollback to s4ql_values").err)
 		}
-		is.NotError(t, o.c.Exec("release s4ql_values"))
+		is.Equal(t, "", o.run(t, "release s4ql_values").err)
 		return want
 	}
 	want := run()

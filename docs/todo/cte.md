@@ -46,7 +46,7 @@ In each but the first two, s4ql gives an error where SQLite gives rows. In none 
 - **A comparison with NULL around a streamed body** reads the body, since SQLite runs it and gives its error. So `select h from (select h, k from t order by k limit 2) as x where h / h <> 3 and k > null` fails on an `h` of 0, where the same select of a table reads no row and gives none, as SQLite does for both.
 - **The differences of every `select`** hold in a body too. `select n from (select 6 / h as n from t order by k limit 3) as x` fails on an `h` of 0, where SQLite gives NULL.
 
-An aggregate around a streamed body takes its rows in the direction drawn for the body, so the last bits of a real sum, and the sign of a zero that a group shows, can differ between two runs. Each is SQLite's answer for that order.
+An aggregate around a streamed body takes its rows in the direction drawn for the body, so the last bits of a real sum, and the sign of a zero that a group shows, can differ between two runs. Each is SQLite's answer for that order. Since SQLite 3.55.0 a plain `real` column can hold both zeros, so this holds for `select min(r) from (select distinct k, r from t) as x` too.
 
 A syntax error after two names of one `with` comes before `duplicate WITH table name`, which SQLite gives while it parses.
 

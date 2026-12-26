@@ -161,7 +161,8 @@ func notOfIs(stmt *ast.Statement) []func() string {
 }
 
 // notOutward moves the NOT of NOT BETWEEN, NOT LIKE, NOT IN, and NOT NULL over the whole operation:
-// x NOT BETWEEN a AND b becomes NOT (x BETWEEN a AND b).
+// x NOT BETWEEN a AND b becomes NOT (x BETWEEN a AND b). It leaves x NOT IN () alone, which SQLite reads
+// as the constant 1.
 func notOutward(stmt *ast.Statement) []func() string {
 	var sites []func() string
 	for _, slot := range exprSlots(stmt) {
@@ -172,7 +173,9 @@ func notOutward(stmt *ast.Statement) []func() string {
 		case *ast.Like:
 			not = &e.Not
 		case *ast.InList:
-			not = &e.Not
+			if len(e.List) > 0 {
+				not = &e.Not
+			}
 		case *ast.InSelect:
 			not = &e.Not
 		case *ast.InTable:
@@ -795,7 +798,7 @@ var mutations = []mutation{
 	{"move CONSTRAINT name", moveConstraintName, ""},
 	{"move a column's CONSTRAINT name", moveColumnConstraintName, ""},
 	{"split a number with digit separators", splitNumber, ""},
-	{"move GENERATED ALWAYS between type and AS", generatedAlwaysToAs, "sqlite3AddColumn drops GENERATED ALWAYS from the end of a type of 16 bytes or more, which a type that ends in these words always is"},
+	{"move GENERATED ALWAYS between type and AS", generatedAlwaysToAs, "sqlite3AddColumn drops GENERATED ALWAYS from the end of a type"},
 	{"move the last word of a type into AS", typeWordToAs, ""},
 	{"move a column's first constraint into its type", constraintToType, ""},
 	{"move ON CONFLICT to the next constraint", moveConflict, ""},
@@ -816,6 +819,8 @@ type outcome struct {
 	detected, undetected, notCompared int
 	// examples of undetected mutations, by what was done.
 	examples map[string][]string
+	// detection is an example of a detected mutation.
+	detection string
 	// byWhat counts the detected, the undetected, and those not compared, by what was done.
 	byWhat map[string]*[3]int
 	// byDeclared counts the mutations that only the comparison of what the tree declares detected.
@@ -872,6 +877,9 @@ func mutate(t *testing.T, outcomes map[string]*outcome, sqls []string, perKind i
 				switch {
 				case r.Fault != "":
 					o.detected++
+					if o.detected == 1 {
+						o.detection = fmt.Sprintf("%v in %q, printed as %q: %v", what, src, r.Printed, r.Fault)
+					}
 					o.byWhat[what][0]++
 					if strings.HasPrefix(r.Fault, declaredFault) {
 						o.byDeclared++
@@ -991,7 +999,7 @@ func TestCheck_mutations(t *testing.T) {
 		o := outcomes[m.kind]
 		switch {
 		case m.same != "" && o.detected > 0:
-			t.Errorf("the check noticed the mutation %q, which should be the same for SQLite: %s", m.kind, m.same)
+			t.Errorf("the check noticed the mutation %q, which should be the same for SQLite: %s: %v", m.kind, m.same, o.detection)
 		case m.same == "" && o.detected == 0:
 			t.Errorf("the check never noticed the mutation %q", m.kind)
 		}
@@ -1006,28 +1014,28 @@ func TestCheck_mutations(t *testing.T) {
 		o := outcomes[m.kind]
 		fmt.Fprintf(&b, "%v: %v detected, %v undetected, %v not compared\n", m.kind, o.detected, o.undetected, o.notCompared)
 	}
-	want := `rotate two operators: 2320 detected, 72 undetected, 32 not compared
-swap the operands: 4480 detected, 133 undetected, 179 not compared
-move the NOT of IS NOT to its operand: 125 detected, 0 undetected, 3 not compared
-move the NOT of NOT BETWEEN, LIKE, IN out: 0 detected, 744 undetected, 8 not compared
-swap the operands of LIMIT: 19 detected, 1 undetected, 0 not compared
-move ON or USING to the next join: 6 detected, 1 undetected, 0 not compared
-swap two join operators: 140 detected, 10 undetected, 2 not compared
+	want := `rotate two operators: 2394 detected, 71 undetected, 30 not compared
+swap the operands: 4587 detected, 100 undetected, 190 not compared
+move the NOT of IS NOT to its operand: 127 detected, 0 undetected, 3 not compared
+move the NOT of NOT BETWEEN, LIKE, IN out: 0 detected, 741 undetected, 9 not compared
+swap the operands of LIMIT: 16 detected, 2 undetected, 0 not compared
+move ON or USING to the next join: 7 detected, 2 undetected, 1 not compared
+swap two join operators: 136 detected, 21 undetected, 0 not compared
 move ORDER BY or LIMIT: 33 detected, 0 undetected, 0 not compared
 move the ELSE of a nested CASE: 1 detected, 0 undetected, 0 not compared
-move FILTER or OVER to an argument: 3 detected, 0 undetected, 0 not compared
-move ORDER BY between arguments and window: 83 detected, 0 undetected, 0 not compared
-swap the WHEREs of an upsert: 7 detected, 0 undetected, 0 not compared
-move a column constraint: 494 detected, 16 undetected, 14 not compared
-move CONSTRAINT name: 5 detected, 6 undetected, 0 not compared
-move a column's CONSTRAINT name: 2 detected, 4 undetected, 2 not compared
+move FILTER or OVER to an argument: 2 detected, 0 undetected, 0 not compared
+move ORDER BY between arguments and window: 85 detected, 0 undetected, 0 not compared
+swap the WHEREs of an upsert: 4 detected, 0 undetected, 0 not compared
+move a column constraint: 509 detected, 24 undetected, 14 not compared
+move CONSTRAINT name: 4 detected, 8 undetected, 0 not compared
+move a column's CONSTRAINT name: 4 detected, 2 undetected, 0 not compared
 split a number with digit separators: 2 detected, 0 undetected, 0 not compared
-move GENERATED ALWAYS between type and AS: 0 detected, 13 undetected, 1 not compared
-move the last word of a type into AS: 3 detected, 0 undetected, 0 not compared
-move a column's first constraint into its type: 773 detected, 0 undetected, 17 not compared
+move GENERATED ALWAYS between type and AS: 0 detected, 6 undetected, 0 not compared
+move the last word of a type into AS: 7 detected, 0 undetected, 0 not compared
+move a column's first constraint into its type: 810 detected, 0 undetected, 21 not compared
 move ON CONFLICT to the next constraint: 3 detected, 0 undetected, 0 not compared
-swap ON DELETE and ON UPDATE: 4 detected, 0 undetected, 0 not compared
-change the form of DEFAULT: 29 detected, 0 undetected, 0 not compared
+swap ON DELETE and ON UPDATE: 7 detected, 0 undetected, 0 not compared
+change the form of DEFAULT: 33 detected, 0 undetected, 0 not compared
 `
 	if got := b.String(); got != want {
 		t.Errorf("the outcomes of the mutations are\n%v\nbut the test pins\n%v\nChange the pinned outcomes only on purpose, and say why in the commit", got, want)

@@ -456,7 +456,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		if len(a.GroupBy) > core.MaxSpoolKeys {
 			return &stmt.NotSupportedError{What: "more than 999 grouping keys", Offset: a.GroupOffsets[core.MaxSpoolKeys]}
 		}
-		list.inputs = &groupInputs{keys: a.GroupBy, width: len(t.GetColumns()), sortKeys: keys, extremum: a.Extremum}
+		list.inputs = &groupInputs{keys: a.GroupBy, width: len(t.GetColumns()), sortKeys: keys}
 		// Computed keys occupy slots after the table columns. Only the
 		// spool sees this order. The access reads in its own forward order.
 		o.columns = nil
@@ -490,6 +490,10 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	o.explicit = len(o.columns)
 	for i, e := range a.GroupBy {
 		pos := of[e.Column.Fold()]
+		if list.inputs != nil || t.GetColumns()[pos].GetType() == s4qlpb.Type_TYPE_REAL {
+			// Equal values of a column of another type are the same value.
+			list.extremum = a.Extremum
+		}
 		if list.inputs != nil {
 			pos = list.inputs.width + i
 		}

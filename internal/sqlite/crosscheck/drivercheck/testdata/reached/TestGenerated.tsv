@@ -51,8 +51,7 @@ mixed	6	=	excused: an insert that computes a default, checked against s4ql's rul
 mixed	45	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 mixed	13	=	excused: an upsert refused by the rules of its types, checked against s4ql's rules
 mixed	65	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
-mixed	5	=	excused: mattn's result of 0 rows affected after a text of several statements that ends in an empty statement, where s4ql gives SQLite's count
-mixed	9	=	excused: mattn's result of the statement before a last statement with RETURNING, where s4ql gives SQLite's count
+mixed	12	=	excused: mattn's result of the statement before a last statement with RETURNING, where s4ql gives SQLite's count
 mixed	5	=	excused: spaces that mattn trims and SQLite does not take for spaces
 mixed	11	=	excused: the wrong number of arguments of a text of several statements, checked against s4ql's rule
 mixed	290	=	excused: the wrong number of arguments, checked against s4ql's rule
@@ -3496,8 +3495,7 @@ several	31	10	excused: an evaluation error of arithmetic, which SQLite's result 
 several	45	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 several	23	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 several	2	=	excused: error about the database before a syntax error, a known gap
-several	83	=	excused: mattn's result of 0 rows affected after a text of several statements that ends in an empty statement, where s4ql gives SQLite's count
-several	34	=	excused: mattn's result of the statement before a last statement with RETURNING, where s4ql gives SQLite's count
+several	56	=	excused: mattn's result of the statement before a last statement with RETURNING, where s4ql gives SQLite's count
 several	40	=	excused: spaces that mattn trims and SQLite does not take for spaces
 several	93	=	excused: the wrong number of arguments of a text of several statements, checked against s4ql's rule
 several	102	=	excused: the wrong number of arguments, checked against s4ql's rule
@@ -4877,7 +4875,7 @@ computed	10	3	reached: upsert in a read-only transaction attempt to write a read
 computed	7	2	reached: upsert prepared and run again ok
 computed	5	1	reached: upsert prepared and run again refused for the proposed row
 computed	3	1	reached: upsert whose row SQLite refuses NOT NULL constraint failed
-computed	9	3	reached: upsert whose row SQLite refuses refused for the proposed row
+computed	10	3	reached: upsert whose row SQLite refuses refused for the proposed row
 computed	7	2	reached: upsert with DO NOTHING that computes a default expression: ok
 computed	9	3	reached: upsert with DO UPDATE that computes a default expression: ok
 computed	3	1	reached: upsert with RETURNING on a conflict ok
@@ -8279,7 +8277,7 @@ returningexprs	29	9	reached: returning: advice followed: add seconds to the time
 returningexprs	46	15	reached: returning: advice followed: run a subquery of RETURNING after the statement
 returningexprs	24	8	reached: returning: advice followed: run an EXISTS of RETURNING after the statement
 returningexprs	31	10	reached: returning: advice followed: write * for * of a table in RETURNING
-returningexprs	39	13	reached: returning: advice followed: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+returningexprs	39	13	reached: returning: advice followed: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 returningexprs	716	238	reached: returning: alias
 returningexprs	122	40	reached: returning: call of coalesce
 returningexprs	21	7	reached: returning: call of date
@@ -8325,8 +8323,8 @@ returningexprs	237	79	reached: returning: insert or update that returns a row
 returningexprs	33	11	reached: returning: insert or update that returns no row
 returningexprs	17	5	reached: returning: insert that fails
 returningexprs	160	53	reached: returning: insert that returns a row
-returningexprs	233	77	reached: returning: operator *
-returningexprs	320	106	reached: returning: operator +
+returningexprs	256	85	reached: returning: operator *
+returningexprs	295	98	reached: returning: operator +
 returningexprs	382	127	reached: returning: operator -
 returningexprs	228	76	reached: returning: operator /
 returningexprs	33	11	reached: returning: operator AND
@@ -8336,7 +8334,7 @@ returningexprs	31	10	reached: returning: refused: add seconds to the time in RET
 returningexprs	65	21	reached: returning: refused: run a subquery of RETURNING after the statement
 returningexprs	28	9	reached: returning: refused: run an EXISTS of RETURNING after the statement
 returningexprs	33	11	reached: returning: refused: write * for * of a table in RETURNING
-returningexprs	42	14	reached: returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+returningexprs	42	14	reached: returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 returningexprs	53	17	reached: returning: result of !=
 returningexprs	46	15	reached: returning: result of <
 returningexprs	42	14	reached: returning: result of <=
@@ -9355,7 +9353,7 @@ textfns	156	52	droptable ok
 textfns	62	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 textfns	18	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 textfns	6	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-textfns	120	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+textfns	122	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 textfns	125	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 textfns	15	5	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 textfns	7	=	excused: an insert that computes a default, checked against s4ql's rule
@@ -9364,7 +9362,7 @@ textfns	1	=	excused: an upsert refused by the rules of its types, checked agains
 textfns	27	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 textfns	96	32	insert UNIQUE constraint failed
 textfns	113	37	insert no such table
-textfns	627	209	insert ok
+textfns	624	208	insert ok
 textfns	17	5	insert with a parameter no such table
 textfns	135	45	insert with a parameter ok
 textfns	103	34	other not supported
@@ -9384,7 +9382,7 @@ textfns	12	4	reached: aggregates: max(x) integer
 textfns	19	6	reached: aggregates: max(x) no rows
 textfns	37	12	reached: aggregates: max(x) text
 textfns	17	5	reached: aggregates: max(x) with NULL left out
-textfns	24	8	reached: aggregates: min(x) integer
+textfns	25	8	reached: aggregates: min(x) integer
 textfns	13	4	reached: aggregates: min(x) no rows
 textfns	16	5	reached: aggregates: min(x) text
 textfns	13	4	reached: aggregates: min(x) with NULL left out
@@ -9417,15 +9415,15 @@ textfns	8	2	reached: count(*): ok, some rows
 textfns	8	2	reached: evaluation error justified by SQLite's result of its operator: s4ql: integer overflow
 textfns	4	1	reached: evaluation error justified by SQLite's result of its operator: s4ql: real result that is not finite
 textfns	806	268	reached: functions: a function in DEFAULT
-textfns	218	72	reached: functions: a function in DO UPDATE
+textfns	216	72	reached: functions: a function in DO UPDATE
 textfns	230	76	reached: functions: a function in GROUP BY
 textfns	80	26	reached: functions: a function in HAVING
 textfns	242	80	reached: functions: a function in ON
-textfns	482	160	reached: functions: a function in ORDER BY
+textfns	481	160	reached: functions: a function in ORDER BY
 textfns	301	100	reached: functions: a function in SET
-textfns	1433	477	reached: functions: a function in WHERE
+textfns	1431	477	reached: functions: a function in WHERE
 textfns	469	156	reached: functions: a function in an aggregate
-textfns	3568	1189	reached: functions: a function in the select list
+textfns	3562	1187	reached: functions: a function in the select list
 textfns	400	133	reached: functions: a function of an aggregate
 textfns	292	97	reached: functions: abs
 textfns	9	3	reached: functions: advice followed: CAST to numeric
@@ -9448,14 +9446,14 @@ textfns	17	5	reached: functions: advice followed: several types in max
 textfns	456	152	reached: functions: cast as BLOB
 textfns	366	122	reached: functions: cast as INTEGER
 textfns	281	93	reached: functions: cast as REAL
-textfns	325	108	reached: functions: cast as TEXT
+textfns	323	107	reached: functions: cast as TEXT
 textfns	156	52	reached: functions: char
-textfns	337	112	reached: functions: instr
+textfns	336	112	reached: functions: instr
 textfns	768	256	reached: functions: length
 textfns	214	71	reached: functions: ltrim
 textfns	345	115	reached: functions: max
 textfns	279	93	reached: functions: min
-textfns	218	72	reached: functions: octet_length
+textfns	217	72	reached: functions: octet_length
 textfns	11	3	reached: functions: refused: CAST to numeric
 textfns	8	2	reached: functions: refused: NULL as the replacement
 textfns	10	3	reached: functions: refused: NULL for a text
@@ -9474,30 +9472,30 @@ textfns	8	2	reached: functions: refused: arithmetic of reals for an integer
 textfns	16	5	reached: functions: refused: char without an argument
 textfns	15	5	reached: functions: refused: several types in max
 textfns	531	177	reached: functions: replace
-textfns	486	162	reached: functions: round
+textfns	484	161	reached: functions: round
 textfns	195	65	reached: functions: rtrim
-textfns	945	315	reached: functions: substr
+textfns	942	314	reached: functions: substr
 textfns	335	111	reached: functions: substring
 textfns	271	90	reached: functions: trim
 textfns	271	90	reached: functions: typeof
 textfns	192	64	reached: functions: unicode
-textfns	566	188	reached: functions: upper
+textfns	564	188	reached: functions: upper
 textfns	4	1	reached: groups: HAVING keeps some
 textfns	6	2	reached: groups: NULL aggregate HAVING rejects a group
-textfns	16	5	reached: groups: NULL expression key
+textfns	15	5	reached: groups: NULL expression key
 textfns	16	5	reached: groups: NULL key
 textfns	14	4	reached: groups: aggregate HAVING on expression groups
 textfns	3	1	reached: groups: aggregate HAVING on ranked column groups
 textfns	17	5	reached: groups: aggregate HAVING rejects a group
 textfns	7	2	reached: groups: aggregate and key order
-textfns	14	4	reached: groups: aggregate ascending
+textfns	13	4	reached: groups: aggregate ascending
 textfns	6	2	reached: groups: aggregate descending
-textfns	20	6	reached: groups: aggregate order without LIMIT
-textfns	7	2	reached: groups: expression ordered by aggregate
-textfns	23	7	reached: groups: expression total order
+textfns	19	6	reached: groups: aggregate order without LIMIT
+textfns	6	2	reached: groups: expression ordered by aggregate
+textfns	22	7	reached: groups: expression total order
 textfns	12	4	reached: groups: expression unordered
 textfns	46	15	reached: groups: one expression
-textfns	20	6	reached: groups: order by aggregate alias
+textfns	19	6	reached: groups: order by aggregate alias
 textfns	16	5	reached: groups: order by expression key
 textfns	26	8	reached: groups: result alias
 textfns	25	8	reached: groups: several results
@@ -9534,14 +9532,14 @@ textfns	20	6	reached: joins: sorted order with LIMIT
 textfns	139	46	reached: listed: SQLite's error when it prepares the text
 textfns	14	4	reached: listed: a failure at a later row
 textfns	39	13	reached: listed: a failure at the first row
-textfns	3	1	reached: listed: a key of the sort failed
-textfns	89	29	reached: listed: a select sorted by an alias of an expression
+textfns	4	1	reached: listed: a key of the sort failed
+textfns	88	29	reached: listed: a select sorted by an alias of an expression
 textfns	178	59	reached: listed: a select without FROM
 textfns	147	49	reached: listed: in a read-only transaction
 textfns	300	100	reached: listed: in a write transaction
-textfns	173	57	reached: listed: no row
+textfns	169	56	reached: listed: no row
 textfns	103	34	reached: listed: refused by the rules
-textfns	749	249	reached: listed: rows
+textfns	753	251	reached: listed: rows
 textfns	7	2	reached: several statements: 5 statements failed
 textfns	58	19	reached: several statements: 5 statements ok
 textfns	89	29	reached: several statements: createindex that ran
@@ -9564,19 +9562,19 @@ textfns	19	6	read-only transaction: createtable attempt to write a readonly data
 textfns	4	1	read-only transaction: droptable attempt to write a readonly database
 textfns	38	12	read-only transaction: insert attempt to write a readonly database
 textfns	41	13	read-only transaction: insert no such table
-textfns	8	2	read-only transaction: insert with a parameter attempt to write a readonly database
+textfns	7	2	read-only transaction: insert with a parameter attempt to write a readonly database
 textfns	7	2	read-only transaction: reached: several statements: failed
-textfns	41	13	read-only transaction: rows left open
+textfns	42	14	read-only transaction: rows left open
 textfns	68	22	read-only transaction: select ok with rows
 textfns	77	25	select no rows
 textfns	175	58	select no such table
-textfns	1417	472	select ok
-textfns	932	310	select ok with rows
+textfns	1416	472	select ok
+textfns	935	311	select ok with rows
 textfns	199	66	write transaction begin ok
 textfns	27	9	write transaction commit ok after a create table
 textfns	18	6	write transaction commit ok after a drop table
 textfns	54	18	write transaction commit ok after a failed call
-textfns	50	16	write transaction commit ok after an insert
+textfns	49	16	write transaction commit ok after an insert
 textfns	69	23	write transaction commit ok on a pinned connection
 textfns	72	24	write transaction commit ok through the pool
 textfns	19	6	write transaction commit ok while rows are open
@@ -9601,11 +9599,11 @@ textfns	39	13	write transaction: createtable ok
 textfns	33	11	write transaction: droptable ok
 textfns	22	7	write transaction: insert UNIQUE constraint failed
 textfns	32	10	write transaction: insert no such table
-textfns	101	33	write transaction: insert ok
-textfns	6	2	write transaction: insert while rows are open
+textfns	98	32	write transaction: insert ok
+textfns	9	3	write transaction: insert while rows are open
 textfns	30	10	write transaction: insert with a parameter ok
 textfns	11	3	write transaction: reached: several statements: ok
-textfns	138	46	write transaction: rows left open
+textfns	139	46	write transaction: rows left open
 textfns	83	27	write transaction: select ok with rows after a write of the transaction
 textfns	48	16	write transaction: select while rows are open
 windows	297	99	begin ok
@@ -11220,7 +11218,6 @@ foreignkeys	36	12	reached: foreign keys: update of columns that reference that f
 foreignkeys	23	7	reached: foreign keys: update of columns that reference that fails: FOREIGN KEY constraint failed
 foreignkeys	80	26	reached: foreign keys: update of no column of a key
 foreignkeys	27	9	reached: foreign keys: update of no column of a key that fails
-foreignkeys	152	50	reached: foreign keys: update that SQLite runs with a column of the key set to itself
 foreignkeys	23	7	reached: foreign keys: upsert of columns that reference
 foreignkeys	15	5	reached: foreign keys: upsert of columns that reference of several rows
 foreignkeys	7	2	reached: foreign keys: upsert of columns that reference of several rows that fails
@@ -13006,7 +13003,6 @@ fkupdate	209	69	call query with arguments
 fkupdate	190	63	createtable ok
 fkupdate	3	1	dropindex ok
 fkupdate	338	112	droptable ok
-fkupdate	1	=	excused: SQLite's count of broken keys misses a row without its parent, which its own check finds
 fkupdate	396	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 fkupdate	35	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 fkupdate	29	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
@@ -13191,7 +13187,6 @@ fkupdate	31	10	reached: key updates: update of columns that reference that fails
 fkupdate	18	6	reached: key updates: update of columns that reference that fails: FOREIGN KEY constraint failed
 fkupdate	65	21	reached: key updates: update of no column of a key
 fkupdate	16	5	reached: key updates: update of no column of a key that fails
-fkupdate	621	207	reached: key updates: update that SQLite runs with a column of the key set to itself
 fkupdate	9	3	reached: key updates: upsert of columns that reference of several rows
 fkupdate	6	2	reached: key updates: upsert of columns that reference that fails: FOREIGN KEY constraint failed
 fkupdate	13	4	reached: key updates: upsert of no column of a key
@@ -13500,7 +13495,6 @@ alterrename	9	3	reached: foreign keys: update of columns that reference that fai
 alterrename	6	2	reached: foreign keys: update of columns that reference that fails: FOREIGN KEY constraint failed
 alterrename	43	14	reached: foreign keys: update of no column of a key
 alterrename	26	8	reached: foreign keys: update of no column of a key that fails
-alterrename	41	13	reached: foreign keys: update that SQLite runs with a column of the key set to itself
 alterrename	5	1	reached: foreign keys: upsert of columns that reference
 alterrename	5	1	reached: foreign keys: upsert of columns that reference of several rows
 alterrename	4	1	reached: foreign keys: upsert of columns that reference of several rows that fails
@@ -14487,7 +14481,6 @@ snapshots	42	14	reached: foreign keys: do nothing into a child and parent
 snapshots	100	33	reached: foreign keys: do nothing into a parent of several rows
 snapshots	22	7	reached: foreign keys: update of no column of a key
 snapshots	5	1	reached: foreign keys: update of no column of a key that fails
-snapshots	21	7	reached: foreign keys: update that SQLite runs with a column of the key set to itself
 snapshots	9	3	reached: insert into BLOB UNIQUE constraint failed
 snapshots	13	4	reached: insert into BLOB attempt to write a readonly database
 snapshots	33	11	reached: insert into BLOB ok

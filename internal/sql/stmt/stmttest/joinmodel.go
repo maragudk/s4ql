@@ -35,8 +35,8 @@ type JoinTable struct {
 }
 
 // JoinQuery runs a query on SQLite with the arguments of its parameters. It gives each row as its
-// values joined by commas, an integer in digits, a text as [strconv.Quote] writes it, NULL as null, and
-// a value of another type in any other way.
+// values joined by commas, an integer in digits, a text as [strconv.Quote] writes it, NULL as null, a
+// real as [fmt.Sprint] does, after any other text, and a value of another type in any other way.
 // With an error it gives the rows before it.
 type JoinQuery func(src string, args []any) ([]string, error)
 

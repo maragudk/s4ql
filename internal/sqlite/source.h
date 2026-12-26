@@ -5,8 +5,8 @@
 ** file in its own directory changes, but not when a file in a subdirectory changes, so this header
 ** makes a change to the vendored files rebuild the binding.
 */
-#define S4QL_SQLITE_VERSION "3.54.1"
-#define S4QL_SHA256_SQLITE3_C "0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52"
-#define S4QL_SHA256_SQLITE3_H "d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c"
+#define S4QL_SQLITE_VERSION "3.55.0"
+#define S4QL_SHA256_SQLITE3_C "d16663a4682aed21b2e595c68d94758b94c1efba655636093cf18f12b4c1df5a"
+#define S4QL_SHA256_SQLITE3_H "40f64c4288bb9ec835d5f8926bfcbb610e715af625d4041a4d82beaaa3945ed6"
 #define S4QL_SHA256_SQLITE3EXT_H "48963abfefb41ac329ef9d706acb5eadba952a99a748285c9ded6b5e0942721b"
-#define S4QL_SHA256_SHELL_C "00c5cba13701f8c02771f147190aca4faacdf6f6b0def48246fc6c2af656e9ee"
+#define S4QL_SHA256_SHELL_C "ad3f9030c8064762aa0417a97c3f0851dd01c8f116a1d5d69e42b2c323dda6f9"

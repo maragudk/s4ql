@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -228,6 +229,46 @@ func TestReplay(t *testing.T) {
 		d = w.serve(t, "b", core.Options{})
 		transact(t, d, upsert("t1", 7, 70))
 		is.Equal(t, "T2(x*0): \nt1(k*0,v): 1,11 | 5,50 | 6,60 | 7,70\nt3(k*0,x,y?): 1,1,5 | 2,2,null", read(t, d))
+	})
+
+	t.Run("should only look for the row where the primary key alone is listed, also for one that an added column has made too long to write", func(t *testing.T) {
+		w := newWorld(t)
+		l := newHandLog(t, w)
+		l.commit(func(cw *format.CommitWriter) {
+			is.NotError(t, cw.CreateTable(typedTable("r", s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_TEXT)))
+			is.NotError(t, cw.UpsertRow("r", []uint32{0, 1}, row(1.0, strings.Repeat("x", 600))))
+			is.NotError(t, cw.UpsertRow("r", []uint32{0, 1}, row(0.0, "y")))
+		})
+		l.raw(nil, []*s4qlpb.Change{addColumnChange("r", s4qlpb.Column_builder{Name: new("w"), Type: new(s4qlpb.Type_TYPE_TEXT), Default: s4qlpb.Expression_builder{Literal: row(strings.Repeat("d", 500))[0]}.Build()}.Build()), upsertRows("r", []uint32{0}, row(0.0), row(1.0))}, nil)
+		l.publish()
+		d := w.serve(t, "a", core.Options{LengthLimit: 1000})
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		got, err := r.Get(t.Context(), "r", row(1.0))
+		is.NotError(t, err)
+		is.Equal(t, 500, len(got[2].GetText()))
+		is.NotError(t, r.Close(t.Context()))
+	})
+
+	t.Run("should take the sign of a zero in the key of a row that lists only some columns", func(t *testing.T) {
+		negative := math.Copysign(0, -1)
+		for _, columns := range [][]uint32{{0, 1}, {0}} {
+			w := newWorld(t)
+			l := newHandLog(t, w)
+			l.commit(func(cw *format.CommitWriter) {
+				is.NotError(t, cw.CreateTable(typedTable("r", s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT)))
+				is.NotError(t, cw.UpsertRow("r", []uint32{0, 1, 2}, row(0.0, 1, 1)))
+				is.NotError(t, cw.UpsertRow("r", columns, row(negative, 1)[:len(columns)]))
+			})
+			l.publish()
+			d := w.serve(t, "a", core.Options{})
+			r, err := startRead(t, d)
+			is.NotError(t, err)
+			got, err := r.Get(t.Context(), "r", row(0.0))
+			is.NotError(t, err)
+			is.True(t, math.Signbit(got[0].GetReal()), fmt.Sprint(columns))
+			is.NotError(t, r.Close(t.Context()))
+		}
 	})
 
 	t.Run("should give the test that plants a change of the rows each change of a commit object with its annotations, and apply what the test leaves", func(t *testing.T) {

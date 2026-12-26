@@ -126,6 +126,9 @@ func TestSource(t *testing.T) {
 			// mattn wraps the amalgamation in #ifndef USE_LIBSQLITE3, so that it can be switched off.
 			theirs, ok := bytes.CutPrefix(theirs, []byte("#ifndef USE_LIBSQLITE3\n"))
 			is.True(t, ok, bundled+" prefix")
+			// Before the C file, it also sets the version of Windows that it needs.
+			theirs = bytes.TrimPrefix(theirs, []byte("#if defined(_WIN32) && (!defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0600)\n"+
+				"#undef _WIN32_WINNT\n#define _WIN32_WINNT 0x0600\n#endif\n"))
 			i := bytes.LastIndex(theirs, []byte("#else // USE_LIBSQLITE3\n"))
 			is.True(t, i >= 0, bundled+" suffix")
 			is.True(t, bytes.Equal(ours, theirs[:i]), vendored+" differs from "+bundled)

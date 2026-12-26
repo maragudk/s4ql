@@ -1,7 +1,9 @@
 package engine_test
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +11,8 @@ import (
 	"log/slog"
 	"math"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -26,6 +30,7 @@ import (
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
@@ -563,18 +568,18 @@ func TestEngine_types(t *testing.T) {
 		is.Equal(t, `columns "v INT", rows []`, i.query("select * from a").String())
 	})
 
-	t.Run("should store -0.0 as 0.0, take it for the key 0.0, and annotate the statement by its text", func(t *testing.T) {
+	t.Run("should store -0.0 with its sign, take it for the key 0.0, and annotate the statement by its text", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		i.asWritten = true
 		is.Equal(t, "", i.exec("create table t (v real primary key) strict, without rowid").err)
 		negative := []*s4qlpb.Value{s4qlpb.Value_builder{Real: new(math.Copysign(0, -1))}.Build()}
 		is.Equal(t, "", i.execValues("insert into t (v) values (?)", negative).err)
-		is.Equal(t, `columns "v REAL", rows ["real 0"]`, i.query("select * from t").String())
+		is.Equal(t, `columns "v REAL", rows ["real -0"]`, i.query("select * from t").String())
 		is.Equal(t, "19/1555: UNIQUE constraint failed: t.v", i.exec("insert into t (v) values (0.0)").err)
 		is.Equal(t, "19/1555: UNIQUE constraint failed: t.v", i.exec("insert into t (v) values (-0.0)").err)
 		is.Equal(t, "insert into t (v) values (?)", logAnnotations(t, i.store)[1][0])
 		i.restart(true, engine.Options{})
-		is.Equal(t, "t (v REAL): real 0\n", i.state())
+		is.Equal(t, "t (v REAL): real -0\n", i.state())
 	})
 
 	t.Run("should give a []byte of the rows of its own, and a blob that is empty and not nil", func(t *testing.T) {
@@ -3230,5 +3235,82 @@ func TestEngine_delete(t *testing.T) {
 		is.NotError(t, err)
 		is.Equal(t, int64(1000), res.Changes)
 		is.Equal(t, "t1 (v1 INT): \n", w.byKey.state())
+	})
+}
+
+// TestEngine_cacheOfAnOlderSQLite opens a cache that s4ql wrote with an older SQLite. The archive in
+// testdata/cache holds the statements that wrote it, the tables that the build before gave after them as
+// [instance.state] writes them, the file of the cache, and the objects of the store.
+func TestEngine_cacheOfAnOlderSQLite(t *testing.T) {
+	f, err := os.Open("testdata/cache/sqlite-3.54.1.tar.gz")
+	is.NotError(t, err)
+	defer func() { is.NotError(t, f.Close()) }()
+	z, err := gzip.NewReader(f)
+	is.NotError(t, err)
+	files := map[string][]byte{}
+	for r := tar.NewReader(z); ; {
+		h, err := r.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		is.NotError(t, err)
+		files[h.Name], err = io.ReadAll(r)
+		is.NotError(t, err)
+	}
+	// older is an instance that opens the cache, over a store that holds the objects for which keep holds.
+	older := func(t *testing.T, keep func(key string) bool) *instance {
+		t.Helper()
+		h := sim.NewFree(sim.Buggify{})
+		i := &instance{t: t, host: h, store: simstore.New(h, simstore.Options{}), dir: t.TempDir()}
+		i.seeded()
+		client := i.store.Client("older", nil)
+		for name, content := range files {
+			if key, ok := strings.CutPrefix(name, "store/"); ok && keep(key) {
+				_, err := client.Create(t.Context(), key, bytes.NewReader(content), nil)
+				is.NotError(t, err)
+			}
+		}
+		i.path = filepath.Join(i.dir, "older.db")
+		is.NotError(t, os.WriteFile(i.path, files["cache.db"], 0o600))
+		i.open(false, engine.Options{})
+		t.Cleanup(func() {
+			i.close()
+			is.NotError(t, i.c.Close(context.WithoutCancel(t.Context())))
+		})
+		return i
+	}
+
+	t.Run("should read the tables from the cache alone, without a commit object in the store", func(t *testing.T) {
+		i := older(t, func(key string) bool { return key == "db/manifest.json" })
+		is.Equal(t, string(files["state.txt"]), i.state())
+	})
+
+	t.Run("should write to the cache, and hold what a replay of the log from the start gives", func(t *testing.T) {
+		i := older(t, func(string) bool { return true })
+		for _, src := range []string{
+			"insert into author (id, name) values ('a_4', 'Tove')",
+			"insert into book (author, n, title, price) values ('a_4', 1, 'One', -0.0), ('a_1', 1, 'Uno', 1.0) on conflict (author, n) do update set title = excluded.title",
+			"update book set price = 3.0, cover = x'02' where title = 'Two'",
+			"delete from author where id = 'a_2'",
+			"delete from node where id = 5",
+			"update reading set x = -0.0 where x = 0.0",
+			"insert into reading (r, x) values (-2.5, 0.25)",
+			"alter table reading add column late real not null default -0.0",
+			"create index reading_note on reading (note, zero)",
+			"update many set s = s || 'z' where s >= 'b'",
+		} {
+			got := i.exec(src)
+			is.Equal(t, "", got.err, src+": "+got.message)
+		}
+		is.Equal(t, "19/2067: UNIQUE constraint failed: reading.x", i.exec("insert into reading (r, x) values (3.0, 0.0)").err)
+		is.Equal(t, "19/787: FOREIGN KEY constraint failed", i.exec("insert into book (author, n) values ('a_2', 1)").err)
+		is.EqualSlice(t, []string{"real -1.5"}, i.query("select r from reading where x = 0.0").rows)
+		warm := i.state()
+		i.close()
+		faults, err := integrityCheck(i.path)
+		is.NotError(t, err)
+		is.EqualSlice(t, nil, faults)
+		i.open(true, engine.Options{})
+		is.Equal(t, warm, i.state())
 	})
 }

@@ -249,8 +249,20 @@ func (d Default) Present() bool {
 // minus sign or not, which is the only expression that SQLite computes for the rows of a table when it
 // adds the column.
 func (d Default) CastOfLiteral() bool {
+	return d.literal().Present()
+}
+
+// null reports whether d gives NULL to the rows of a table to which its column is added: there is no
+// default, or it is NULL, also under CAST or a sign.
+func (d Default) null() bool {
+	return !d.Present() || d.Value == Null{} || d.literal().Value == Null{}
+}
+
+// literal under the CASTs and the signs of the expression of d, or the zero Expression if there is
+// anything else.
+func (d Default) literal() Expression {
 	if !d.Expression.Present() {
-		return false
+		return Expression{}
 	}
 	e := d.Expression
 	for e.Kind != ExprValue {
@@ -258,11 +270,11 @@ func (d Default) CastOfLiteral() bool {
 		case e.Kind == ExprNegate:
 		case e.Kind == ExprCall && e.Function >= FuncCastInteger && e.Function <= FuncCastBlob:
 		default:
-			return false
+			return Expression{}
 		}
 		e = e.Operands[0]
 	}
-	return true
+	return e
 }
 
 // MaxDefaultNodes is the most nodes, literals, operators, and calls together, that the expression of
@@ -1990,19 +2002,18 @@ func (c Column) textError(keys []ForeignKey, s *CreateTable) *sqlerr.Error {
 }
 
 // RowsError of the statement: the error that SQLite gives for its column when it runs the statement
-// on a table that has a row, or nil. A column with a REFERENCES has no default other than NULL there, one
-// that is NOT NULL needs a default other than NULL there,
-// and the default is a literal, since SQLite does not compute one for the rows that are there. Each has
-// the offset -1. There is none for a default of [Default.CastOfLiteral].
+// on a table that has a row, or nil. The default is a literal there, or one of [Default.CastOfLiteral],
+// since SQLite computes no other for the rows that are there, a column with a REFERENCES has no default
+// other than NULL, and one that is NOT NULL needs a default other than NULL. Each has the offset -1.
 func (s *AddColumn) RowsError() *sqlerr.Error {
 	c := s.Column
 	switch {
-	case len(s.ForeignKeys) > 0 && c.Default.Present() && c.Default.Value != Null{}:
-		return addError("Cannot add a REFERENCES column with non-NULL default value")
-	case c.NotNull && (!c.Default.Present() || c.Default.Value == Null{}):
-		return addError("Cannot add a NOT NULL column with default value NULL")
 	case c.Default.Expression.Present() && !c.Default.CastOfLiteral():
 		return addError("Cannot add a column with non-constant default")
+	case len(s.ForeignKeys) > 0 && !c.Default.null():
+		return addError("Cannot add a REFERENCES column with non-NULL default value")
+	case c.NotNull && c.Default.null():
+		return addError("Cannot add a NOT NULL column with default value NULL")
 	}
 	return nil
 }

@@ -67,7 +67,7 @@ func TestEngine_countDistinct(t *testing.T) {
 		d := distinctDuo(t, 0)
 		everywhere(t, d,
 			"select a, count(distinct s) from p group by a order by a", "select a, count(distinct k) from p group by a order by a desc", "select s, count(distinct a), count(*) from p group by s order by s",
-			"select a, count(distinct a) from p group by a order by a", "select r, count(distinct a), count(distinct b) from p group by r order by r", "select b, sum(r), count(distinct r) from p group by b order by b",
+			"select a, count(distinct a) from p group by a order by a", "select r, count(distinct a), count(distinct b) from p where k <> 3 group by r order by r", "select b, sum(r), count(distinct r) from p group by b order by b",
 			"select a from p group by a having count(distinct s) > 1 order by a", "select a, count(distinct s) from p group by a having count(distinct s) = 1 order by a",
 			"select a, count(*) from p group by a having count(distinct s) < count(s) order by a", "select a from p group by a having count(distinct r) = 2 and count(distinct s) = 2 order by a",
 			"select a from p group by a order by count(distinct s), a", "select a, count(distinct s) as n from p group by a order by n desc, a", "select a, count(distinct k) from p group by a order by count(distinct k) desc, a limit 1",

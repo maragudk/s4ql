@@ -1514,7 +1514,7 @@ func TestPair_returning(t *testing.T) {
 		// An update of two rows builds the row of RETURNING of the first before it checks the key of the
 		// second, so SQLite refuses it for the length, and without RETURNING, and without the limit,
 		// with UNIQUE, which s4ql gives, as in sequence 8782 of TestDifferential.
-		for _, src := range []string{"update d set k = -0.0, p = ? returning p, p", "update d set k = -0.0, p = ? returning p, k, p"} {
+		for _, src := range []string{"update d set k = 0.0, p = ? returning p, p", "update d set k = 0.0, p = ? returning p, k, p"} {
 			y := tally{}
 			p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, stmttest.LengthLimit), y)
 			for _, c := range []stmttest.Call{{Src: "create table d (p blob not null, k real primary key not null) strict, without rowid", Supported: true},

@@ -133,7 +133,7 @@ func (x UpdateAction) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
-// An operator of an Expression. Each value means what SQLite 3.54.1 gives
+// An operator of an Expression. Each value means what SQLite 3.55.0 gives
 // for the operator of its comment and operands of the types named there, or
 // an error where s4ql refuses SQLite's answer: an integer result outside 64
 // bits, a division by zero, and a real result that is not finite. It also
@@ -272,7 +272,7 @@ func (x Operator) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
-// A function of an Expression. Each value means what SQLite 3.54.1 gives for
+// A function of an Expression. Each value means what SQLite 3.55.0 gives for
 // the function of its comment and arguments of the types named there, or an
 // error, as for an Operator. Some read what the host that computes them
 // gives, the time or random bytes, as their comments say. A value never
@@ -291,11 +291,11 @@ const (
 	Function_FUNCTION_HEX Function = 2
 	// `strftime(f)` of one argument, the format f, text: f with each of its
 	// specifiers replaced by a part of the instant of the statement that
-	// computes it, as SQLite 3.54.1's `strftime(f, 'now')` writes it. The
+	// computes it, as SQLite 3.55.0's `strftime(f, 'now')` writes it. The
 	// instant is the time of the host's clock, read once for that statement,
 	// in UTC and to the millisecond, rounded down, and every call of the
 	// statement sees it. SQL's `strftime(f)` and `strftime(f, 'now')` are both
-	// this call. The specifiers are those of SQLite 3.54.1: %d %e %f %F %G %g
+	// this call. The specifiers are those of SQLite 3.55.0: %d %e %f %F %G %g
 	// %H %k %I %l %j %J %m %M %p %P %R %s %S %T %u %w %U %V %W %Y %%. It gives
 	// text; NULL for a format with any other specifier or with a % at its
 	// end, and for NULL. It gives s4ql's error for an instant outside the
@@ -310,10 +310,10 @@ const (
 	// SQLite asks for room for the longest number that it may write there (19
 	// bytes for %f below 10 seconds and 20 from 10, and 25 for %J, or more
 	// before day 1). NULL comes before that error: a format with a specifier
-	// that SQLite 3.54.1 does not have, or with a % at its end that is not
+	// that SQLite 3.55.0 does not have, or with a % at its end that is not
 	// part of a %%, gives NULL also where the text before it is too long. A
 	// specifier that a later SQLite adds, or another text of one, would change
-	// what a stored format gives, and is a new value.
+	// what a stored format gives, and so falls under the rule of Expression.
 	Function_FUNCTION_STRFTIME Function = 3
 	// `randomblob(n)` of one argument, the length n, an integer: a blob of n
 	// bytes from the host's source of randomness, drawn anew at each
@@ -369,7 +369,7 @@ const (
 	// `substr(x, y)` or `substr(x, y, z)` of x, text or a blob, and integers:
 	// the z characters or bytes of x, or all, from the place y, counted from 1,
 	// or from the end where y is below 0; and where z is below 0, those before
-	// y. It gives the type of x, and NULL for an empty blob.
+	// y. It gives the type of x.
 	Function_FUNCTION_SUBSTR Function = 17
 	// `substring(x, y, z)`: FUNCTION_SUBSTR by its other name.
 	Function_FUNCTION_SUBSTRING Function = 18
@@ -392,7 +392,7 @@ const (
 	// smallest integer.
 	Function_FUNCTION_ABS Function = 24
 	// `round(x)` or `round(x, y)` of an integer or a real, and an integer: x
-	// rounded to y digits after the point, as SQLite 3.54.1 rounds it, where y
+	// rounded to y digits after the point, as SQLite 3.55.0 rounds it, where y
 	// counts from 0, also for no y, to 30. It gives a real.
 	Function_FUNCTION_ROUND Function = 25
 	// `unicode(x)` of one argument, text: the code point of its first
@@ -416,10 +416,10 @@ const (
 	Function_FUNCTION_CAST_INTEGER Function = 30
 	// `cast(x as real)` of one argument of any type: the nearest real, and for
 	// text and a blob that of the longest prefix that is a number, after
-	// spaces, as SQLite 3.54.1 reads it, or 0.0. It gives a real, and s4ql's
+	// spaces, as SQLite 3.55.0 reads it, or 0.0. It gives a real, and s4ql's
 	// error where SQLite gives an infinity.
 	Function_FUNCTION_CAST_REAL Function = 31
-	// `cast(x as text)` of one argument of any type: a number as SQLite 3.54.1
+	// `cast(x as text)` of one argument of any type: a number as SQLite 3.55.0
 	// writes it, a real with at most 17 digits, and a blob as the text of its
 	// bytes. It gives text, and s4ql's error for bytes that are not valid
 	// UTF-8 or have a NUL.
@@ -2079,7 +2079,7 @@ type Column_builder struct {
 	//
 	// A default that is a literal alone is an expression of that one literal:
 	// NULL, or a value of the column's type, which is an integer for INT and
-	// INTEGER, as a row holds it, so never -0.0. Every other default is an
+	// INTEGER, as a row holds it. Every other default is an
 	// operation or a call whose type is the column's type. A reader refuses a
 	// create table with another. DEFAULT NULL is allowed on a column that does
 	// not take NULL and on a primary-key column, as SQLite allows it.
@@ -2123,7 +2123,9 @@ func (b0 Column_builder) Build() *Column {
 // the operands that it takes, the value that it gives for them, and where it
 // gives an error. A change of any of these is a new value of the
 // enumeration, with a new number, and the old value keeps its meaning for
-// every expression that is stored with it.
+// every expression that is stored with it. While the format is not yet
+// final, a move to a newer SQLite that gives another answer redefines the
+// value in place.
 //
 // An Expression holds no field outside `kind`, now or later. A reader
 // refuses an expression with no known kind, as it does a change: if the
@@ -2148,10 +2150,9 @@ func (b0 Column_builder) Build() *Column {
 // whose comment names both takes both text and blobs, and nothing else takes
 // several types, nor does a column. A node whose choices are all NULL has no type, and stands
 // wherever a type is asked for; arithmetic of it has the type of the other
-// operand, or is an integer. FUNCTION_UNICODE gives NULL for the empty text,
-// and FUNCTION_SUBSTR and FUNCTION_SUBSTRING for the empty blob. No other
-// node gives NULL of itself. An operator or a function that gets NULL gives
-// what SQLite 3.54.1 gives for it: NULL, but FUNCTION_HEX the empty text,
+// operand, or is an integer. FUNCTION_UNICODE gives NULL for the empty text.
+// No other node gives NULL of itself. An operator or a function that gets NULL gives
+// what SQLite 3.55.0 gives for it: NULL, but FUNCTION_HEX the empty text,
 // FUNCTION_TYPEOF its name, FUNCTION_CHAR an error, and FUNCTION_REPLACE x
 // where only its last argument is NULL and its second the empty text.
 //
@@ -4152,7 +4153,7 @@ type Value_builder struct {
 	// A 64-bit signed integer.
 	Integer *int64
 	// A 64-bit IEEE 754 floating-point number. It is never NaN and never
-	// infinite, and never -0.0, which SQLite stores as 0.0.
+	// infinite. The sign of -0.0 is kept, which is the key of 0.0.
 	Real *float64
 	// Text. It is always valid UTF-8, and never holds the character NUL.
 	Text *string
@@ -4206,7 +4207,7 @@ type value_Integer struct {
 
 type value_Real struct {
 	// A 64-bit IEEE 754 floating-point number. It is never NaN and never
-	// infinite, and never -0.0, which SQLite stores as 0.0.
+	// infinite. The sign of -0.0 is kept, which is the key of 0.0.
 	Real float64 `protobuf:"fixed64,2,opt,name=real,oneof"`
 }
 

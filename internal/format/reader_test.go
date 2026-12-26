@@ -607,7 +607,6 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse a default that is text for a column of type BLOB", b: changeRecord(withDefault(everyType(), 4, text("a"))), why: "columns[4].default.literal is a value of kind text, which a column of type TYPE_BLOB does not hold"},
 		{name: "should refuse a default that is a real that is NaN", b: changeRecord(withDefault(everyType(), 2, realValue(math.NaN()))), why: "columns[2].default.literal is a real that is NaN"},
 		{name: "should refuse a default that is a real that is infinite", b: changeRecord(withDefault(everyType(), 2, realValue(math.Inf(1)))), why: "columns[2].default.literal is a real that is infinite"},
-		{name: "should refuse a default that is a real that is -0.0", b: changeRecord(withDefault(everyType(), 2, realValue(math.Copysign(0, -1)))), why: "columns[2].default.literal is a real that is -0.0"},
 		{name: "should refuse a default that is text with the character NUL", b: changeRecord(withDefault(everyType(), 3, text("a\x00b"))), why: "columns[3].default.literal is text that holds the character NUL"},
 		{name: "should refuse a default that is text that is not valid UTF-8", b: changeRecord(rawChange(1, join(
 			protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte("t")),
@@ -857,7 +856,6 @@ func TestCommitReader(t *testing.T) {
 			return c
 		}()), why: "add_column.foreign_keys[0] sets the column to NULL, which it does not take"},
 		{name: "should refuse an add column whose default is of another type", b: changeRecord(addColumn("t", "b", s4qlpb.Type_TYPE_INT, literal(text("x")))), why: "add_column.column.default"},
-		{name: "should refuse an add column whose default is -0.0", b: changeRecord(addColumn("t", "b", s4qlpb.Type_TYPE_REAL, literal(realValue(math.Copysign(0, -1))))), why: "add_column.column.default"},
 		{name: "should refuse an empty drop column", b: changeRecord(s4qlpb.Change_builder{DropColumn: &s4qlpb.DropColumn{}}.Build()), why: "drop_column.table is empty"},
 		{name: "should refuse a drop column whose table name holds NUL", b: changeRecord(dropColumn("a\x00", 1)), why: "holds the character NUL"},
 		{name: "should refuse a drop column without a position", b: changeRecord(s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: new("t")}.Build()}.Build()), why: "drop_column has no column"},
@@ -880,7 +878,6 @@ func TestCommitReader(t *testing.T) {
 		))), why: "record 2: string field contains invalid UTF-8"},
 		{name: "should refuse a real that is infinite in a row", b: changeRecord(upsertRows("t", []uint32{0}, []*s4qlpb.Value{realValue(math.Inf(1))})), why: "is a real that is infinite"},
 		{name: "should refuse a real that is negative and infinite in a row", b: changeRecord(upsertRows("t", []uint32{0}, []*s4qlpb.Value{realValue(math.Inf(-1))})), why: "is a real that is infinite"},
-		{name: "should refuse a real that is -0.0 in a row", b: changeRecord(upsertRows("t", []uint32{0}, []*s4qlpb.Value{realValue(math.Copysign(0, -1))})), why: "is a real that is -0.0"},
 		{name: "should refuse text with the character NUL in a row", b: changeRecord(upsertRows("t", []uint32{0}, []*s4qlpb.Value{text("a\x00")})), why: "is text that holds the character NUL"},
 		{name: "should refuse a delete rows without a table name", b: changeRecord(deleteRows("", []*s4qlpb.Value{integer(1)})), why: "delete_rows.table is empty"},
 		{name: "should refuse a delete rows without keys", b: changeRecord(deleteRows("t")), why: "delete_rows has no primary keys"},
@@ -889,7 +886,6 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse a value without a kind in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{{}})), why: "has no kind"},
 		{name: "should refuse a real that is NaN in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{realValue(math.NaN())})), why: "is a real that is NaN"},
 		{name: "should refuse a real that is infinite in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{realValue(math.Inf(-1))})), why: "is a real that is infinite"},
-		{name: "should refuse a real that is -0.0 in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{realValue(math.Copysign(0, -1))})), why: "is a real that is -0.0"},
 		{name: "should refuse text with the character NUL in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{text("\x00")})), why: "is text that holds the character NUL"},
 		{name: "should refuse an annotation that is not Protocol Buffers", b: join(record(1, testHeader()), protowire.AppendBytes([]byte{0x1a}, []byte{0x0a, 0x05})), why: "cannot parse invalid wire-format data"},
 		{name: "should refuse SQL text that is not valid UTF-8", b: join(record(1, testHeader()), protowire.AppendBytes([]byte{0x1a},

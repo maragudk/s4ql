@@ -27,9 +27,9 @@
 /* @preserve
 ** This code was built from sqlite3 version...
 **
-** SQLITE_VERSION "3.54.1"
-** SQLITE_VERSION_NUMBER 3054001
-** SQLITE_SOURCE_ID "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
+** SQLITE_VERSION "3.55.0"
+** SQLITE_VERSION_NUMBER 3055000
+** SQLITE_SOURCE_ID "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985"
 **
 ** Emscripten SDK: 5.0.1
 */
@@ -99,21 +99,20 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
       return this.emscriptenLocateFile(path, prefix);
     }
     'use strict';
-    let theFile;
-    const up = this.urlParams;
-    if(up?.has(path)){
-      theFile = up.get(path);
-    }else if(this.sqlite3Dir){
-      theFile = this.sqlite3Dir + path;
-    }else if(this.scriptDir){
-      theFile = this.scriptDir + path;
-    }else{
-      theFile = prefix + path;
+    let theFile = this.getPathArgument(path);
+    if( !theFile ){
+      if(this.sqlite3Dir){
+        theFile = this.sqlite3Dir + path;
+      }else if(this.scriptDir){
+        theFile = this.scriptDir + path;
+      }else{
+        theFile = prefix + path;
+      }
     }
     this.debugModule(
       "locateFile(",arguments[0], ',', arguments[1],")",
       'sqlite3InitModuleState.scriptDir =',this.scriptDir,
-      'up.entries() =',Array.from(up.entries()),
+      'urlParams.entries() =',Array.from(this.urlParams.entries()),
       "result =", theFile
     );
     return theFile;
@@ -4032,7 +4031,8 @@ if (Module['wasmBinary']) wasmBinary = Module['wasmBinary'];
 
 
 
-var _sqlite3_status64,
+var _sqlite3__wasm_disposal_notifier,
+  _sqlite3_status64,
   _sqlite3_status,
   _sqlite3_db_status64,
   _sqlite3_msize,
@@ -4301,6 +4301,7 @@ var _sqlite3_status64,
 
 
 function assignWasmExports(wasmExports) {
+  _sqlite3__wasm_disposal_notifier = Module['_sqlite3__wasm_disposal_notifier'] = wasmExports['sqlite3__wasm_disposal_notifier'];
   _sqlite3_status64 = Module['_sqlite3_status64'] = wasmExports['sqlite3_status64'];
   _sqlite3_status = Module['_sqlite3_status'] = wasmExports['sqlite3_status'];
   _sqlite3_db_status64 = Module['_sqlite3_db_status64'] = wasmExports['sqlite3_db_status64'];
@@ -4716,9 +4717,8 @@ Module.runSQLite3PostLoadInit = async function(
 
 
 
-
 'use strict';
-globalThis.sqlite3ApiBootstrap = async function sqlite3ApiBootstrap(
+const sqlite3ApiBootstrap = async function sqlite3ApiBootstrap(
   apiConfig = (globalThis.sqlite3ApiConfig || sqlite3ApiBootstrap.defaultConfig)
 ){
   if(sqlite3ApiBootstrap.sqlite3){ 
@@ -5688,7 +5688,6 @@ globalThis.sqlite3ApiBootstrap = async function sqlite3ApiBootstrap(
 
   
   delete globalThis.sqlite3ApiConfig;
-  delete globalThis.sqlite3ApiBootstrap;
   delete sqlite3ApiBootstrap.defaultConfig;
   return sqlite3.asyncPostInit().then((s)=>{
     if( 'undefined'!==typeof sqlite3InitScriptInfo ){
@@ -5704,31 +5703,37 @@ globalThis.sqlite3ApiBootstrap = async function sqlite3ApiBootstrap(
 };
 
 
-globalThis.sqlite3ApiBootstrap.initializers = [];
+sqlite3ApiBootstrap.initializers = [];
 
 
-globalThis.sqlite3ApiBootstrap.initializersAsync = [];
+sqlite3ApiBootstrap.initializersAsync = [];
 
 
-globalThis.sqlite3ApiBootstrap.defaultConfig = Object.create(null);
+sqlite3ApiBootstrap.defaultConfig = Object.create(null);
 
 
-globalThis.sqlite3ApiBootstrap.sqlite3 = undefined;
-globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
-  sqlite3.version = {"libVersion": "3.54.1", "libVersionNumber": 3054001, "sourceId": "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76","downloadVersion": 3540100,"scm":{ "sha3-256": "555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76","branch": "branch-3.54","tags": "release version-3.54.1","datetime": "2026-10-16T14:45:20.546Z"}};
+sqlite3ApiBootstrap.sqlite3 = undefined;
+sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+  sqlite3.version = {"libVersion": "3.55.0", "libVersionNumber": 3055000, "sourceId": "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985","downloadVersion": 3550000,"scm":{ "sha3-256": "c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985","branch": "trunk","tags": "release major-release version-3.55.0","datetime": "2026-12-07T14:18:39.794Z"}};
 });
 
 
-'use strict';
-globalThis.WhWasmUtilInstaller =
-function WhWasmUtilInstaller(target){
+const WhWasmUtilInstaller = function WhWasmUtilInstaller(target){
   'use strict';
   if(undefined===target.bigIntEnabled){
     target.bigIntEnabled = !!globalThis['BigInt64Array'];
   }
+  const LOGPREFIX = "common/whwasmutil.c-pp.js:";
 
   
-  const toss = (...args)=>{throw new Error(args.join(' '))};
+  const toss = (...args)=>{
+    throw new Error(LOGPREFIX+" "+args.join(' '))
+  };
+
+  const warn = target.logger?.warn
+        || ((...args)=>console.warn(LOGPREFIX,...args));
+  const debug = target.logger?.debug
+        || ((...args)=>console.debug(LOGPREFIX,...args));
 
   if( !target.pointerSize && !target.pointerIR
       && target.alloc && target.dealloc ){
@@ -5757,7 +5762,7 @@ function WhWasmUtilInstaller(target){
   
   const __BigInt = target.bigIntEnabled
         ? (v)=>BigInt(v || 0)
-        : (v)=>toss("BigInt support is disabled in this build.");
+        : toss("BigInt support is disabled in this build.");
 
   const __Number = (v)=>Number(v||0);
 
@@ -5768,11 +5773,21 @@ function WhWasmUtilInstaller(target){
   const __NullPtr = __asPtrType(0);
 
   
-  const __ptrAdd = function(...args){
-    let rc = __asPtrType(0);
-    for(const v of args) rc += __asPtrType(v);
-    return rc;
-  };
+  const __ptrAdd = (4 === __ptrSize)
+        ? function(a, b){
+          if(2 === arguments.length) return (Number(a || 0) + Number(b || 0)) | 0;
+          let rc = 0;
+          for(let i = 0; i < arguments.length; ++i) rc += Number(arguments[i] || 0);
+          return rc | 0;
+        }
+        : function(a, b){
+          if(2 === arguments.length) return BigInt(a || 0) + BigInt(b || 0);
+          let rc = 0n;
+          for(let i = 0; i < arguments.length; ++i) rc += BigInt(arguments[i] || 0);
+          return rc;
+        };
+
+  const nu = (...args)=>Object.assign(Object.create(null),...args);
 
   
   {
@@ -5789,19 +5804,13 @@ function WhWasmUtilInstaller(target){
         set: ()=>toss("ptr["+name+"] is read-only.")
       });
       return f;
-    })(
-      'null', __NullPtr
-    )(
-      'size', __ptrSize
-    )(
-      'ir', __ptrIR
-    )(
-      'coerce', __asPtrType
-    )(
-      'add', __ptrAdd
-    )(
-      'addn', (4===__ptrIR) ? __ptrAdd : (...args)=>Number(__ptrAdd(...args))
-    );
+    })
+    ('null', __NullPtr)
+    ('size', __ptrSize)
+    ('ir', __ptrIR)
+    ('coerce', __asPtrType)
+    ('add', __ptrAdd)
+    ('addn', (4===__ptrIR) ? __ptrAdd : (...args)=>Number(__ptrAdd(...args)));
   }
 
   if(!target.exports){
@@ -5814,8 +5823,6 @@ function WhWasmUtilInstaller(target){
   
   const cache = Object.create(null);
   
-  cache.heapSize = 0;
-  
   cache.memory = null;
   
   cache.freeFuncIndexes = [];
@@ -5823,13 +5830,20 @@ function WhWasmUtilInstaller(target){
   cache.scopedAlloc = [];
 
   
-  cache.scopedAlloc.pushPtr = (ptr)=>{
-    cache.scopedAlloc[cache.scopedAlloc.length-1].push(ptr);
+  cache.scopedAlloc.pushPtr = (ptr) => {
+    const top = cache.scopedAlloc[cache.scopedAlloc.length - 1];
+    if( top ) top.ptr.push(ptr);
     return ptr;
   };
 
+  
+  cache.scopedAlloc.pushFuncPtr = (indirectFuncPtr) => {
+    const top = cache.scopedAlloc[cache.scopedAlloc.length - 1];
+    if( top ) top.func.push(indirectFuncPtr);
+    return indirectFuncPtr;
+  };
   cache.utf8Decoder = new TextDecoder();
-  cache.utf8Encoder = new TextEncoder('utf-8');
+  cache.utf8Encoder = new TextEncoder();
 
   
   target.sizeofIR = (n)=>{
@@ -5845,82 +5859,139 @@ function WhWasmUtilInstaller(target){
   };
 
   
-  const heapWrappers = function(){
-    if(!cache.memory){
+  let __Memory = ()=>{
+    if( !cache.memory ){
       cache.memory = (target.memory instanceof WebAssembly.Memory)
         ? target.memory : target.exports.memory;
-    }else if(cache.heapSize === cache.memory.buffer.byteLength){
-      return cache;
-    }
-    
-    const b = cache.memory.buffer;
-    cache.HEAP8 = new Int8Array(b); cache.HEAP8U = new Uint8Array(b);
-    cache.HEAP16 = new Int16Array(b); cache.HEAP16U = new Uint16Array(b);
-    cache.HEAP32 = new Int32Array(b); cache.HEAP32U = new Uint32Array(b);
-    cache.HEAP32F = new Float32Array(b); cache.HEAP64F = new Float64Array(b);
-    if(target.bigIntEnabled){
-      if( 'undefined'!==typeof BigInt64Array ){
-        cache.HEAP64 = new BigInt64Array(b); cache.HEAP64U = new BigUint64Array(b);
-      }else{
-        toss("BigInt support is enabled, but the BigInt64Array type is missing.");
+      if( !(cache.memory instanceof WebAssembly.Memory) ){
+        toss("Missing target.memory or target.exports.memory",
+             "WebAssembly.Memory object.");
       }
     }
-    cache.heapSize = b.byteLength;
-    return cache;
-  };
+    
+    __Memory = ()=>cache.memory;
+    return cache.memory;
+  }
 
   
-  target.heap8 = ()=>heapWrappers().HEAP8;
+  const memoryViewNeedsUpdate = (view)=>
+        view?.byteLength !== __Memory().buffer.byteLength;
 
   
-  target.heap8u = ()=>heapWrappers().HEAP8U;
+  const __HEAP8 = ()=>(memoryViewNeedsUpdate(cache._view8)
+                       ? (cache._view8=new Int8Array(cache.memory.buffer))
+                       : cache._view8);
+  const __HEAP8U = ()=>(memoryViewNeedsUpdate(cache._view8u)
+                        ? (cache._view8u=new Uint8Array(cache.memory.buffer))
+                        : cache._view8u);
+  __HEAP8.shift = __HEAP8U.shift = 0;
+
+  const __HEAP16 = ()=>(memoryViewNeedsUpdate(cache._view16)
+                        ? (cache._view16=new Int16Array(cache.memory.buffer))
+                        : cache._view16);
+  const __HEAP16U = ()=>(memoryViewNeedsUpdate(cache._view16u)
+                         ? (cache._view16u=new Uint16Array(cache.memory.buffer))
+                         : cache._view16u);
+  __HEAP16.shift = __HEAP16U.shift = 1;
+
+  const __HEAP32 = ()=>(memoryViewNeedsUpdate(cache._view32)
+                        ? (cache._view32=new Int32Array(cache.memory.buffer))
+                        : cache._view32);
+  const __HEAP32U = ()=>(memoryViewNeedsUpdate(cache._view32u)
+                         ? (cache._view32u=new Uint32Array(cache.memory.buffer))
+                         : cache._view32u);
+  __HEAP32.shift = __HEAP32U.shift = 2;
+
+  const __HEAP64 = (target.bigIntEnabled && ('undefined'!==typeof BigInt64Array))
+        ? ()=>(memoryViewNeedsUpdate(cache._view64)
+               ? (cache._view64=new BigInt64Array(cache.memory.buffer))
+               : cache._view64)
+        : ()=>toss("BigInt64Array is not available.")
+  const __HEAP64U = (target.bigIntEnabled && ('undefined'!==typeof BigUint64Array))
+    ? ()=>(memoryViewNeedsUpdate(cache._view64u)
+           ? (cache._view64u=new BigUint64Array(cache.memory.buffer))
+           : cache._view64u)
+        : ()=>toss("BigUint64Array is not available.");
+  __HEAP64.shift = __HEAP64U.shift = 3;
+
+  const __HEAP32F = ()=>(memoryViewNeedsUpdate(cache._view32f)
+                         ? (cache._view32f=new Float32Array(cache.memory.buffer))
+                         : cache._view32f);
+  __HEAP32F.shift = 2;
+  const __HEAP64F = ('undefined'!==typeof Float64Array)
+        ? ()=>(memoryViewNeedsUpdate(cache._view64f)
+               ? (cache._view64f=new Float64Array(cache.memory.buffer))
+               : cache._view64f)
+        : ()=>toss("Float64Array is not available.");
+  __HEAP64F.shift = 3;
 
   
-  target.heap16 = ()=>heapWrappers().HEAP16;
+  const __typeToHeap = function(type){
+    return this[type] || toss("Unknown type ID:",type);
+  }.bind(Object.freeze(Object.seal(
+    nu({
+      i1: __HEAP8, i8: __HEAP8,
+      
+      i16: __HEAP16, 
+      i32: __HEAP32, 
+      i64: __HEAP64, 
+      f32: __HEAP32F,
+      f64: __HEAP64F,
+      double: __HEAP64F
+    })
+  )));
 
   
-  target.heap16u = ()=>heapWrappers().HEAP16U;
-
+  target.heap8 = __HEAP8;
   
-  target.heap32 = ()=>heapWrappers().HEAP32;
-
+  target.heap8u = __HEAP8U;
   
-  target.heap32u = ()=>heapWrappers().HEAP32U;
+  target.heap16 = __HEAP16;
+  
+  target.heap16u = __HEAP16U;
+  
+  target.heap32 = __HEAP32;
+  
+  target.heap32u = __HEAP32U;
+  
+  target.heap64 = __HEAP64;
+  
+  target.heap64u = __HEAP64U;
+  
+  target.heap32f = __HEAP32F;
+  
+  target.heap64f = __HEAP64F;
 
   
   target.heapForSize = function(n,unsigned = true){
-    let ctor;
-    const c = (cache.memory && cache.heapSize === cache.memory.buffer.byteLength)
-          ? cache : heapWrappers();
     switch(n){
-        case Int8Array: return c.HEAP8; case Uint8Array: return c.HEAP8U;
-        case Int16Array: return c.HEAP16; case Uint16Array: return c.HEAP16U;
-        case Int32Array: return c.HEAP32; case Uint32Array: return c.HEAP32U;
-        case 8:  return unsigned ? c.HEAP8U : c.HEAP8;
-        case 16: return unsigned ? c.HEAP16U : c.HEAP16;
-        case 32: return unsigned ? c.HEAP32U : c.HEAP32;
-        case 64:
-          if(c.HEAP64) return unsigned ? c.HEAP64U : c.HEAP64;
-          break;
-        default:
-          if(target.bigIntEnabled){
-            if(n===globalThis['BigUint64Array']) return c.HEAP64U;
-            else if(n===globalThis['BigInt64Array']) return c.HEAP64;
-            break;
-          }
+      case 8:  return unsigned ? __HEAP8U() : __HEAP8();
+      case 16: return unsigned ? __HEAP16U() : __HEAP16();
+      case 32: return unsigned ? __HEAP32U() : __HEAP32();
+      case 64: return unsigned ? __HEAP64U() : __HEAP64();
+      case Int8Array: return __HEAP8();
+      case Uint8Array: return __HEAP8U();
+      case Int16Array: return __HEAP16();
+      case Uint16Array: return __HEAP16U();
+      case Int32Array: return __HEAP32();
+      case Uint32Array: return __HEAP32U();
+      default:
+        if(n===globalThis['BigUint64Array']) return __HEAP64U();
+        else if(n===globalThis['BigInt64Array']) return __HEAP64();
+        else if(n===globalThis['Float32Array']) return __HEAP32F();
+        else if(n===globalThis['Float64Array']) return __HEAP64F();
+        toss("Invalid heapForSize() size: expecting 8, 16, 32,",
+             "or (if BigInt is enabled) 64, or a TypedArray constructor.");
     }
-    toss("Invalid heapForSize() size: expecting 8, 16, 32,",
-         "or (if BigInt is enabled) 64.");
   };
 
-  const __funcTable = target.functionTable;
-  delete target.functionTable;
-
   
-  target.functionTable = __funcTable
-    ? ()=>__funcTable
+  if( !(target.functionTable instanceof Function) ){
+    target.functionTable = target.functionTable
+      ? ((origFuncTable)=>{return ()=>origFuncTable})(target.functionTable)
     : ()=>target.exports.__indirect_function_table
     ;
+  }
 
   
   target.functionEntry = function(fptr){
@@ -6042,7 +6113,7 @@ function WhWasmUtilInstaller(target){
       
       ft.set(ptr, func);
       if(scoped){
-        cache.scopedAlloc.pushPtr(ptr);
+        cache.scopedAlloc.pushFuncPtr(ptr);
       }
       return ptr;
     }catch(e){
@@ -6056,7 +6127,7 @@ function WhWasmUtilInstaller(target){
       const fptr = target.jsFuncToWasm(func, sig);
       ft.set(ptr, fptr);
       if(scoped){
-        cache.scopedAlloc.pushPtr(ptr);
+        cache.scopedAlloc.pushFuncPtr(ptr);
       }
     }catch(e){
       if(ptr===oldLen) cache.freeFuncIndexes.push(oldLen);
@@ -6083,57 +6154,35 @@ function WhWasmUtilInstaller(target){
   };
 
   
-  target.peek = function f(ptr, type='i8'){
-    if(type.endsWith('*')) type = __ptrIR;
-    const c = (cache.memory && cache.heapSize === cache.memory.buffer.byteLength)
-          ? cache : heapWrappers();
-    const list = Array.isArray(ptr) ? [] : undefined;
-    let rc;
-    do{
-      if(list) ptr = arguments[0].shift();
-      switch(type){
-          case 'i1':
-          case 'i8': rc = c.HEAP8[Number(ptr)>>0]; break;
-          case 'i16': rc = c.HEAP16[Number(ptr)>>1]; break;
-          case 'i32': rc = c.HEAP32[Number(ptr)>>2]; break;
-          case 'float': case 'f32': rc = c.HEAP32F[Number(ptr)>>2]; break;
-          case 'double': case 'f64': rc = Number(c.HEAP64F[Number(ptr)>>3]); break;
-          case 'i64':
-            if(c.HEAP64){
-              rc = __BigInt(c.HEAP64[Number(ptr)>>3]);
-              break;
-            }
-            
-          default:
-            toss('Invalid type for peek():',type);
+  target.peek = function(ptr, type = 'i8') {
+    if( type.endsWith('*') ) type = __ptrIR;
+    const heaper = __typeToHeap(type), heap = heaper();
+    if( Array.isArray(ptr) ){
+      const res = new Array(ptr.length);
+      for (let i = 0; i < ptr.length; ++i) {
+        const p = Number(ptr[i]);
+        res[i] = (__HEAP64===heaper)
+          ? __BigInt(heap[p >> heaper.shift])
+          : Number(heap[p >> heaper.shift]);
       }
-      if(list) list.push(rc);
-    }while(list && arguments[0].length);
-    return list || rc;
+      return res;
+    }
+    return (__HEAP64===heaper)
+          ? __BigInt(heap[Number(ptr) >> heaper.shift])
+          : Number(heap[Number(ptr) >> heaper.shift]);
   };
 
   
   target.poke = function(ptr, value, type='i8'){
     if (type.endsWith('*')) type = __ptrIR;
-    const c = (cache.memory && cache.heapSize === cache.memory.buffer.byteLength)
-          ? cache : heapWrappers();
-    for(const p of (Array.isArray(ptr) ? ptr : [ptr])){
-      switch (type) {
-          case 'i1':
-          case 'i8': c.HEAP8[Number(p)>>0] = value; continue;
-          case 'i16': c.HEAP16[Number(p)>>1] = value; continue;
-          case 'i32': c.HEAP32[Number(p)>>2] = value; continue;
-          case 'float': case 'f32': c.HEAP32F[Number(p)>>2] = value; continue;
-          case 'double': case 'f64': c.HEAP64F[Number(p)>>3] = value; continue;
-          case 'i64':
-            if(c.HEAP64){
-              c.HEAP64[Number(p)>>3] = __BigInt(value);
-              continue;
-            }
-            
-          default:
-            toss('Invalid type for poke(): ' + type);
+    const heaper = __typeToHeap(type), heap = heaper();
+    if( __HEAP64===heaper && 'bigint'!==typeof value ) value = __BigInt(value);
+    if( Array.isArray(ptr) ){
+      for(const p of (Array.isArray(ptr) ? ptr : [ptr])){
+        heap[Number(ptr) >> heaper.shift] = value;
       }
+    }else{
+      heap[Number(ptr) >> heaper.shift] = value;
     }
     return this;
   };
@@ -6153,13 +6202,30 @@ function WhWasmUtilInstaller(target){
   
   target.poke16 = (ptr, value)=>target.poke(ptr, value, 'i16');
   
-  target.peek32 = (...ptr)=>target.peek( (1===ptr.length ? ptr[0] : ptr), 'i32' );
+  target.peek32 = function(ptr){
+    if( 'number' === typeof ptr && 1 === arguments.length ) {
+      
+      return __HEAP32()[ptr >> 2];
+    }
+    return target.peek(1 === arguments.length
+                       ? ptr
+                       : Array.from(arguments), 'i32');
+  };
   
-  target.poke32 = (ptr, value)=>target.poke(ptr, value, 'i32');
+  target.poke32 = (ptr, value)=>{
+    
+    if( 'number' === typeof ptr ){
+      __HEAP32()[ptr >> 2] = value;
+      return target;
+    }
+    return target.poke(ptr, value, 'i32');
+  };
   
-  target.peek64 = (...ptr)=>target.peek( (1===ptr.length ? ptr[0] : ptr), 'i64' );
+  target.peek64 = (ptr)=>target.peek( (1===ptr.length ? ptr[0] : ptr), 'i64' );
+
   
   target.poke64 = (ptr, value)=>target.poke(ptr, value, 'i64');
+
   
   target.peek32f = (...ptr)=>target.peek( (1===ptr.length ? ptr[0] : ptr), 'f32' );
   
@@ -6180,7 +6246,7 @@ function WhWasmUtilInstaller(target){
 
   
   target.isPtr32 = (ptr)=>(
-    'number'===typeof ptr && ptr>=0 && ptr===(ptr|0)
+    'number'===typeof ptr && ptr===(ptr>>>0)
   );
 
   
@@ -6194,11 +6260,9 @@ function WhWasmUtilInstaller(target){
   
   target.cstrlen = function(ptr){
     if(!ptr || !target.isPtr(ptr)) return null;
-    ptr = Number(ptr) ;
-    const h = heapWrappers().HEAP8U;
-    let pos = ptr;
-    for( ; h[pos] !== 0; ++pos ){}
-    return pos - ptr;
+    ptr = Number(ptr);
+    const end = __HEAP8U().indexOf(0, ptr);
+    return end < 0 ? null : end - ptr;
   };
 
   
@@ -6235,7 +6299,7 @@ function WhWasmUtilInstaller(target){
   target.cstrToJs = function(ptr){
     const n = target.cstrlen(ptr);
     return n
-      ? typedArrayToString(heapWrappers().HEAP8U, Number(ptr), Number(ptr)+n)
+      ? typedArrayToString(__HEAP8U(), Number(ptr), Number(ptr)+n)
       : (null===n ? n : "");
   };
 
@@ -6304,7 +6368,7 @@ function WhWasmUtilInstaller(target){
     if(!tgtPtr || !srcPtr) toss("cstrncpy() does not accept NULL strings.");
     if(n<0) n = target.cstrlen(strPtr)+1;
     else if(!(n>0)) return 0;
-    const heap = target.heap8u();
+    const heap = __HEAP8U();
     let i = 0, ch;
     const tgtNumber = Number(tgtPtr), srcNumber = Number(srcPtr);
     for(; i < n && (ch = heap[srcNumber+i]); ++i){
@@ -6334,7 +6398,7 @@ function WhWasmUtilInstaller(target){
           ptr = allocator(u.length+1);
     let toFree = ptr;
     try{
-      const heap = heapWrappers().HEAP8U;
+      const heap = __HEAP8U();
       heap.set(u, Number(ptr));
       heap[__ptrAdd(ptr, u.length)] = 0;
       toFree = __NullPtr;
@@ -6352,7 +6416,7 @@ function WhWasmUtilInstaller(target){
   
   target.scopedAllocPush = function(){
     __affirmAlloc(target, 'scopedAllocPush');
-    const a = [];
+    const a = nu({ptr:[], func:[]});
     cache.scopedAlloc.push(a);
     return a;
   };
@@ -6363,17 +6427,17 @@ function WhWasmUtilInstaller(target){
     const n = arguments.length
           ? cache.scopedAlloc.indexOf(state)
           : cache.scopedAlloc.length-1;
-    if(n<0) toss("Invalid state object for scopedAllocPop().");
-    if(0===arguments.length) state = cache.scopedAlloc[n];
-    cache.scopedAlloc.splice(n,1);
-    for(let p; (p = state.pop()); ){
-      if(target.functionEntry(p)){
-        
-        target.uninstallFunction(p);
-      }else{
-        target.dealloc(p);
-      }
+    if(n<0) toss('Invalid state object for scopedAllocPop().');
+    if(0 === arguments.length) state = cache.scopedAlloc[n];
+    cache.scopedAlloc.splice(n, 1);
+    let li = state.func;
+    while( li.length ){
+      try{target.uninstallFunction(li.pop())}
+      catch(e){}
     }
+    li = state.ptr;
+    while( li.length ) target.dealloc(li.pop());
+    state.ptr = state.func = null;
   };
 
   
@@ -6562,7 +6626,7 @@ function WhWasmUtilInstaller(target){
       this.name = opt.name || 'unnamed adapter';
     }
     
-    convertArg(v,argv,argIndex){
+    convertArg(){
       toss("AbstractArgAdapter must be subclassed.");
     }
   };
@@ -6572,9 +6636,9 @@ function WhWasmUtilInstaller(target){
     constructor(opt) {
       super(opt);
       if(xArg.FuncPtrAdapter.warnOnUse){
-        console.warn('xArg.FuncPtrAdapter is an internal-only API',
-                     'and is not intended to be invoked from',
-                     'client-level code. Invoked with:',opt);
+        warn('xArg.FuncPtrAdapter is an internal-only API',
+             'and is not intended to be invoked from',
+             'client-level code. It was invoked with:',opt);
       }
       this.name = opt.name || "unnamed";
       this.signature = opt.signature;
@@ -6600,7 +6664,7 @@ function WhWasmUtilInstaller(target){
     
 
     
-    contextKey(argv,argIndex){
+    contextKey(){
       return this;
     }
 
@@ -6650,7 +6714,7 @@ function WhWasmUtilInstaller(target){
             }
             try{
               
-              cache.scopedAlloc.pushPtr(pair[1]);
+              cache.scopedAlloc.pushFuncPtr(pair[1]);
             }
             catch(e){}
           }
@@ -6665,7 +6729,7 @@ function WhWasmUtilInstaller(target){
             FuncPtrAdapter.debugOut("FuncPtrAdapter uninstalling", this,
                                     this.contextKey(argv,argIndex), '@'+pair[1], v);
           }
-          try{cache.scopedAlloc.pushPtr(pair[1]);}
+          try{cache.scopedAlloc.pushFuncPtr(pair[1]);}
           catch(e){}
           pair[0] = pair[1] = (v || __NullPtr);
         }
@@ -6687,7 +6751,7 @@ function WhWasmUtilInstaller(target){
   xArg.FuncPtrAdapter.debugFuncInstall = false;
 
   
-  xArg.FuncPtrAdapter.debugOut = console.debug.bind(console);
+  xArg.FuncPtrAdapter.debugOut = debug;
 
   
   xArg.FuncPtrAdapter.bindScopes = [
@@ -6703,16 +6767,21 @@ function WhWasmUtilInstaller(target){
         (t)=>xResult.get(t) || toss("Result adapter not found:",t);
 
   
-  cache.xWrap.convertArg = (t,...args)=>__xArgAdapterCheck(t)(...args);
+  cache.xWrap.convertArg =
+    (t, v, argv, argIndex)=> __xArgAdapterCheck(t)(v, argv, argIndex);
   
-  cache.xWrap.convertArgNoCheck = (t,...args)=>xArg.get(t)(...args);
+  cache.xWrap.convertArgNoCheck =
+    (t, v, argv, argIndex)=> xArg.get(t)(v, argv, argIndex);
+
+  
+  const __typeIsNull = (t)=>(null===t || 'null'===t);
 
   
   cache.xWrap.convertResult =
-    (t,v)=>(null===t ? v : (t ? __xResultAdapterCheck(t)(v) : undefined));
+    (t,v)=>(__typeIsNull(t) ? v : (t ? __xResultAdapterCheck(t)(v) : undefined));
   
   cache.xWrap.convertResultNoCheck =
-    (t,v)=>(null===t ? v : (t ? xResult.get(t)(v) : undefined));
+    (t,v)=>(__typeIsNull(t) ? v : (t ? xResult.get(t)(v) : undefined));
 
   
   target.xWrap = function callee(fArg, resultType, ...argTypes){
@@ -6726,16 +6795,19 @@ function WhWasmUtilInstaller(target){
     const fIsFunc = (fArg instanceof Function);
     const xf = fIsFunc ? fArg : target.xGet(fArg);
     if(fIsFunc) fArg = xf.name || 'unnamed function';
-    if(argTypes.length!==xf.length) __argcMismatch(fArg, xf.length);
-    if( 0===xf.length
-        && (null===resultType || 'null'===resultType) ){
+    if(argTypes.length!==xf.length){
+      __argcMismatch(fArg, xf.length) ;
+    }
+    if( 0===xf.length && __typeIsNull(resultType) ){
       
       return xf;
     }
     ;
     __xResultAdapterCheck(resultType);
     for(const t of argTypes){
-      if(t instanceof AbstractArgAdapter) xArg.set(t, (...args)=>t.convertArg(...args));
+      if(t instanceof AbstractArgAdapter){
+        xArg.set(t, (v, argv, argIndex)=> t.convertArg(v, argv, argIndex));
+      }
       else __xArgAdapterCheck(t);
     }
     const cxw = cache.xWrap;
@@ -6745,22 +6817,34 @@ function WhWasmUtilInstaller(target){
                          ? __argcMismatch(fArg, xf.length)
                          : cxw.convertResult(resultType, xf.call(null)));
     }
-    return function(...args){
-      if(args.length!==xf.length) __argcMismatch(fArg, xf.length);
+    const resConverter =
+          
+          __typeIsNull(resultType)
+          ? null
+          : (resultType
+             ? __xResultAdapterCheck(resultType)
+             : undefined);
+
+    return function(...args) {
+      if( args.length !== xf.length ) __argcMismatch(fArg, xf.length);
       const scope = target.scopedAllocPush();
-      try{
+      try {
         
         let i = 0;
         if( callee.debug ){
-          console.debug("xWrap() preparing: resultType ",resultType, 'xf',xf,"argTypes",argTypes,"args",args);
+          debug('xWrap() preparing: resultType ', resultType,
+                'xf', xf,
+                'argTypes', argTypes, 'args', args);
         }
-        for(; i < args.length; ++i) args[i] = cxw.convertArgNoCheck(
-          argTypes[i], args[i], args, i
-        );
+        for(; i < args.length; ++i){
+          args[i] = cxw.convertArgNoCheck(argTypes[i], args[i], args, i);
+        }
         if( callee.debug ){
-          console.debug("xWrap() calling: resultType ",resultType, 'xf',xf,"argTypes",argTypes,"args",args);
+          debug('xWrap() calling: resultType ', resultType,
+                'xf', xf,'argTypes', argTypes, 'args', args);
         }
-        return cxw.convertResultNoCheck(resultType, xf.apply(null,args));
+        const rawRes = xf.apply(null, args);
+        return resConverter ? resConverter(rawRes) : rawRes;
       }finally{
         target.scopedAllocPop(scope);
       }
@@ -6814,85 +6898,50 @@ function WhWasmUtilInstaller(target){
   return target;
 };
 
+globalThis.WhWasmUtilInstaller = WhWasmUtilInstaller;
 
-globalThis.WhWasmUtilInstaller
-.yawl = function yawl(config){
-  'use strict';
-  const wfetch = ()=>fetch(config.uri, {credentials: 'same-origin'});
-  const wui = this;
-  const finalThen = function(arg){
-    
-    if(config.wasmUtilTarget){
-      const toss = (...args)=>{throw new Error(args.join(' '))};
-      const tgt = config.wasmUtilTarget;
-      tgt.module = arg.module;
-      tgt.instance = arg.instance;
-      
-      if(!tgt.instance.exports.memory){
-        
-        tgt.memory = config?.imports?.env?.memory
-          || toss("Missing 'memory' object!");
-      }
-      if(!tgt.alloc && arg.instance.exports.malloc){
-        const exports = arg.instance.exports;
-        tgt.alloc = function(n){
-          return exports.malloc(n) || toss("Allocation of",n,"bytes failed.");
-        };
-        tgt.dealloc = function(m){m && exports.free(m)};
-      }
-      wui(tgt);
-    }
-    arg.config = config;
-    if(config.onload) config.onload(arg);
-    return arg ;
-  };
-  const loadWasm = WebAssembly.instantiateStreaming
-        ? ()=>WebAssembly
-        .instantiateStreaming(wfetch(), config.imports||{})
-        .then(finalThen)
-        : ()=> wfetch()
-        .then(response => response.arrayBuffer())
-        .then(bytes => WebAssembly.instantiate(bytes, config.imports||{}))
-        .then(finalThen)
-  ;
-  return loadWasm;
-}.bind(
-globalThis.WhWasmUtilInstaller
-);
-
-'use strict';
-globalThis.Jaccwabyt =
-function StructBinderFactory(config){
+const Jaccwabyt = function StructBinderFactory(config){
   'use strict';
 
-
+  const LOGPREFIX = 'jaccwabyt/jaccwabyt.c-pp.js:';
   
-  const toss = (...args)=>{throw new Error(args.join(' '))};
-
+  const toss = (...args)=>{
+    throw new Error(LOGPREFIX+" "+args.join(' '))
+  };
+  const nu = (...args)=>Object.assign(Object.create(null),...args);
+  config = nu(config);
+  for(const k of ['alloc','dealloc']){
+    if( !(config[k] instanceof Function) ){
+      toss("Config option '"+k+"' must be a function.");
+    }
+  }
+  const error = config.logger?.error
+        || ((...args)=>console.error(LOGPREFIX,...args));
   {
     let h = config.heap;
     if( h instanceof WebAssembly.Memory ){
-      h = function(){return new Uint8Array(this.buffer)}.bind(h);
-    }else if( !(h instanceof Function) ){
-      
+      let u;
+      config.heap = function(){
+        
+        if( u?.length===this.byteLength ) return u;
+        return u = new Uint8Array(this.buffer);
+      }.bind(config.heap);
+    }else if( 1!==h?.()?.BYTES_PER_ELEMENT ){
+      error("The bothersome StructBinderFactory config:",config,
+            "heap =",h?.());
       toss("config.heap must be WebAssembly.Memory instance or",
-           "a function which returns one.");
+           "a function which returns a Uint8Array/Int8Array view of one.");
     }
-    config.heap = h;
   }
-  ['alloc','dealloc'].forEach(function(k){
-    (config[k] instanceof Function) ||
-      toss("Config option '"+k+"' must be a function.");
-  });
   const SBF = StructBinderFactory;
   const heap = config.heap,
         alloc = config.alloc,
         dealloc = config.dealloc,
-        realloc = (config.realloc || function(){
-          toss("This StructBinderFactory was configured without realloc()");
-          
-        }),
-        log = config.log || console.debug.bind(console),
+        log = config.log
+          || config.logger?.debug
+          || ((...args)=>console.debug(LOGPREFIX,...args)),
+        warn = config.logger?.warn
+          || ((...args)=>console.warn(LOGPREFIX,...args)),
         memberPrefix = (config.memberPrefix || ""),
         memberSuffix = (config.memberSuffix || ""),
         BigInt = globalThis['BigInt'],
@@ -6922,18 +6971,21 @@ function StructBinderFactory(config){
         : (v)=>toss("BigInt support is disabled in this build.");
   const __asPtrType = ('i32'==ptrIR) ? Number : __BigInt;
   const __NullPtr = __asPtrType(0);
-
-  
-  const __ptrAdd = function(...args){
-    let rc = __NullPtr;
-    for( let i = 0; i < args.length; ++i ){
-      rc += __asPtrType(args[i]);
-    }
-    return rc;
-  };
-
-  const __ptrAddSelf = function(...args){
-    return __ptrAdd(this.pointer,...args);
+  const __ptrAdd = (4 === ptrSize)
+        ? function(a, b){
+          if(2 === arguments.length) return (Number(a || 0) + Number(b || 0)) | 0;
+          let rc = 0;
+          for(let i = 0; i < arguments.length; ++i) rc += Number(arguments[i] || 0);
+          return rc | 0;
+        }
+        : function(a, b){
+          if(2 === arguments.length) return BigInt(a || 0) + BigInt(b || 0);
+          let rc = 0n;
+          for(let i = 0; i < arguments.length; ++i) rc += BigInt(arguments[i] || 0);
+          return rc;
+        };
+  const __ptrAddSelf = function(){
+    return __ptrAdd(this.pointer,...arguments);
   };
 
   if(!SBF.debugFlags){
@@ -7014,19 +7066,16 @@ function StructBinderFactory(config){
   
   const sigDVGetter = function(s){
     switch(sigLetter(s)) {
-        case 'p': case 'P': case 's': {
-          switch(ptrSize){
-              case 4: return 'getInt32';
-              case 8: return affirmBigIntArray() && 'getBigInt64';
-          }
-          break;
-        }
-        case 'i': return 'getInt32';
-        case 'c': return 'getInt8';
-        case 'C': return 'getUint8';
-        case 'j': return affirmBigIntArray() && 'getBigInt64';
-        case 'f': return 'getFloat32';
-        case 'd': return 'getFloat64';
+      case 'p': case 'P': case 's':
+        return 4===ptrSize
+          ? 'getInt32'
+          : (affirmBigIntArray() && 'getBigInt64');
+      case 'i': return 'getInt32';
+      case 'c': return 'getInt8';
+      case 'C': return 'getUint8';
+      case 'j': return affirmBigIntArray() && 'getBigInt64';
+      case 'f': return 'getFloat32';
+      case 'd': return 'getFloat64';
     }
     toss("Unhandled DataView getter for signature:",s);
   };
@@ -7034,19 +7083,16 @@ function StructBinderFactory(config){
   
   const sigDVSetter = function(s){
     switch(sigLetter(s)){
-        case 'p': case 'P': case 's': {
-          switch(ptrSize){
-              case 4: return 'setInt32';
-              case 8: return affirmBigIntArray() && 'setBigInt64';
-          }
-          break;
-        }
-        case 'i': return 'setInt32';
-        case 'c': return 'setInt8';
-        case 'C': return 'setUint8';
-        case 'j': return affirmBigIntArray() && 'setBigInt64';
-        case 'f': return 'setFloat32';
-        case 'd': return 'setFloat64';
+      case 'p': case 'P': case 's':
+        return 4===ptrSize
+          ? 'setInt32'
+          : (affirmBigIntArray() && 'setBigInt64');
+      case 'i': return 'setInt32';
+      case 'c': return 'setInt8';
+      case 'C': return 'setUint8';
+      case 'j': return affirmBigIntArray() && 'setBigInt64';
+      case 'f': return 'setFloat32';
+      case 'd': return 'setFloat64';
     }
     toss("Unhandled DataView setter for signature:",s);
   };
@@ -7083,13 +7129,18 @@ function StructBinderFactory(config){
   };
   getInstanceHandle.map = new WeakMap;
   getInstanceHandle.create = (forObj)=>{
-    return Object.assign(Object.create(null),{
+    return nu({
       o: forObj,
       p: undefined,
       ownsPointer: false,
       zod: false,
       xb: 0
     });
+  };
+
+  const __objOwnsOwnMemory = (v)=>{
+    const ii = getInstanceHandle(v, false);
+    return !!(ii?.p && ii?.ownsPointer);
   };
 
   
@@ -7112,7 +7163,7 @@ function StructBinderFactory(config){
     if( !ii || ii.isDisposing ) return;
     ii.isDisposing = true;
     if( !m && !(m = ii.p) ){
-      console.warn("Cannot(?) happen: __freeStruct() found no instanceInfo");
+      error("Cannot(?) happen: __freeStruct() found no instanceInfo");
       return;
     }
     if(Array.isArray(obj.ondispose)){
@@ -7125,22 +7176,22 @@ function StructBinderFactory(config){
           
           
         }catch(e){
-          console.warn("ondispose() for",ctor.structName,'@',
-                       m,'threw. NOT propagating it.',e);
+          warn("ondispose() for",ctor.structName,'@',
+               m,'threw. NOT propagating it.',e);
         }
       }
     }else if(obj.ondispose instanceof Function){
       try{obj.ondispose()}
       catch(e){
         
-        console.warn("ondispose() for",ctor.structName,'@',
-                     m,'threw. NOT propagating it.',e);
+        warn("ondispose() for",ctor.structName,'@',
+             m,'threw. NOT propagating it.',e);
       }
     }
     rmInstanceHandle(obj);
     delete obj.ondispose;
     if(ctor.debugFlags.__flags.dealloc){
-      log("debug.dealloc:",(ii.ownsPointer?"":"EXTERNAL"),
+      log("debug.dealloc:"+(ii.ownsPointer?"":" EXTERNAL"),
           ctor.structName,"instance:",
           ctor.structInfo.sizeof,"bytes @"+m);
     }
@@ -7155,7 +7206,7 @@ function StructBinderFactory(config){
 
   
   const rop0 = ()=>{return {configurable: false, writable: false,
-                            iterable: false}};
+                            iterable: true}};
 
   
   const rop = (v)=>{return {...rop0(), value: v}};
@@ -7173,10 +7224,10 @@ function StructBinderFactory(config){
         xm = opt?.wrap;
       }else{
         checkPtr(xm);
-        opt = {wrap: xm};
+        opt = nu({wrap: xm});
       }
     }else{
-      opt = {}
+      opt = Object.create(null);
     }
 
     const fill = !xm ;
@@ -7230,11 +7281,14 @@ function StructBinderFactory(config){
     return f.rxSig1.test(sig) || f.rxSig2.test(sig);
   };
 
+
   
-  const __adaptorsFor = function(who){
+  const __adaptorsFor = function(who, createIfNeeded=true){
     let x = this.get(who);
-    if( !x ){
-      x = [ Object.create(null), Object.create(null), Object.create(null) ];
+    if( !x && createIfNeeded ){
+      x = [ Object.create(null),
+            Object.create(null),
+            Object.create(null) ];
       this.set(who, x);
     }
     return x;
@@ -7243,15 +7297,15 @@ function StructBinderFactory(config){
   
   const __adaptor = function(who, which, key, proxy){
     const a = __adaptorsFor(who)[which];
-    if(3===arguments.length) return a[key];
-    if( proxy ) return a[key] = proxy;
-    return delete a[key];
+    if(3===arguments.length) return a[key] ;
+    if( proxy ) return a[key] = proxy      ;
+    return delete a[key]                   ;
   };
 
   const noopAdapter = (x)=>x;
 
   
-  const __adaptGet = function(key, ...args){
+  const __adaptGetter = function(key, ...args){
     return __adaptor(this, 0, key, ...args);
   };
 
@@ -7261,7 +7315,7 @@ function StructBinderFactory(config){
   };
 
   
-  const __adaptSet = function(key, ...args){
+  const __adaptSetter = function(key, ...args){
     __affirmNotASig('Setter adaptor',key);
     return __adaptor(this, 1, key, ...args);
   };
@@ -7277,6 +7331,7 @@ function StructBinderFactory(config){
     const si = ('string'===typeof key)
           ? __adaptor(who, 2, key) : key;
     if( 'object'!==typeof si ){
+      warn('adaptStruct2(',who,key,')', si);
       toss("Invalid struct mapping object. Arg =",key,JSON.stringify(si));
     }
     return si;
@@ -7303,11 +7358,8 @@ function StructBinderFactory(config){
   };
 
   
-  const __memberSignature = function f(obj,memberName,emscriptenFormat=false){
-    if(!f._) f._ = (x)=>x.replace(/[^vipPsjrdcC]/g,"").replace(/[pPscC]/g,'i');
-    const m = __lookupMember(obj.structInfo, memberName, true);
-    return emscriptenFormat ? f._(m.signature) : m.signature;
-  };
+  const __memberSignature = (obj,memberName,tossIfNotFNotFound=true)=>
+    __lookupMember(obj.structInfo, memberName, tossIfNotFNotFound)?.signature;
 
   
   const __structMemberKeys = rop(function(){
@@ -7318,22 +7370,22 @@ function StructBinderFactory(config){
     return a;
   });
 
-  const __utf8Decoder = new TextDecoder('utf-8');
+  const __utf8Decoder = new TextDecoder();
   const __utf8Encoder = new TextEncoder();
   
   const __SAB = ('undefined'===typeof SharedArrayBuffer)
         ? function(){} : SharedArrayBuffer;
-  const __utf8Decode = function(arrayBuffer, begin, end){
+  const __maybeSlice = (typedArray, begin, end)=>{
     if( 8===ptrSize ){
       begin = Number(begin);
       end = Number(end);
     }
-    return __utf8Decoder.decode(
-      (arrayBuffer.buffer instanceof __SAB)
-        ? arrayBuffer.slice(begin, end)
-        : arrayBuffer.subarray(begin, end)
-    );
+    return (typedArray.buffer instanceof __SAB)
+      ? typedArray.slice(begin, end)
+      : typedArray.subarray(begin, end);
   };
+  const __utf8Decode = (typedArray, begin, end)=>
+        __utf8Decoder.decode(__maybeSlice(typedArray, begin, end));
 
   
   const __memberIsString = function(obj,memberName, tossIfNotFound=false){
@@ -7428,13 +7480,17 @@ function StructBinderFactory(config){
     }),
     memberKey: __memberKeyProp,
     memberKeys: __structMemberKeys,
-    memberSignature: rop(function(memberName, emscriptenFormat=false){
-      return __memberSignature(this, memberName, emscriptenFormat);
+    memberSignature: rop(function(memberName, tossIfNotFNotFound=true){
+      return __memberSignature(this, memberName, tossIfNotFNotFound);
     }),
     memoryDump: rop(function(){
+      const ih = getInstanceHandle(this,false);
       const p = this.pointer;
       return p
-        ? new Uint8Array(heap().slice(Number(p), Number(p) + this.structInfo.sizeof))
+        ? new Uint8Array(
+          __maybeSlice(heap(), p,
+                       Number(p) + this.structInfo.sizeof + ih.xb)
+        )
         : null;
     }),
     extraBytes: {
@@ -7465,6 +7521,9 @@ function StructBinderFactory(config){
     addOnDispose: function(...v){
       __addOnDispose(this,...v);
       return this;
+    },
+    ownsOwnMemory: function(){
+      return __objOwnsOwnMemory(this);
     }
   });
 
@@ -7472,26 +7531,29 @@ function StructBinderFactory(config){
   Object.defineProperties(StructType, {
     allocCString: rop(__allocCString),
     isA: rop((v)=>v instanceof StructType),
-    hasExternalPointer: rop((v)=>{
-      const ii = getInstanceHandle(v, false);
-      return !!(ii?.p && !ii?.ownsPointer);
-    }),
     memberKey: __memberKeyProp
     
   });
 
   
   const memberGetterProxy = function(si){
-    return si.get || (si.adaptGet
-                      ? StructBinder.adaptGet(si.adaptGet)
-                      : undefined);
+    const g = si.getter;
+    return g
+      ? ((g instanceof Function)
+         ? g
+         : StructBinder.adaptGetter(g))
+      : undefined;
+
   };
 
   
   const memberSetterProxy = function(si){
-    return si.set || (si.adaptSet
-                      ? StructBinder.adaptSet(si.adaptSet)
-                      : undefined);
+    const s = si.setter;
+    return s
+      ? ((s instanceof Function)
+         ? s
+         : StructBinder.adaptSetter(s))
+      : undefined;
   };
 
   
@@ -7504,7 +7566,7 @@ function StructBinderFactory(config){
            ctor.structName,".",key,").");
     }
     if( memberSetterProxy(si) ){
-      toss("'set' and 'adaptSet' are not permitted for nested struct members.");
+      toss("'set' and 'adaptSetter' are not permitted for nested struct members.");
     }
     
     si.structName ??= ctor.structName+'::'+name;
@@ -7514,7 +7576,7 @@ function StructBinderFactory(config){
     
     
     const getterProxy = memberGetterProxy(si);
-    const prop = Object.assign(Object.create(null),{
+    const prop = nu({
       configurable: false,
       enumerable: false,
       set: __propThrowOnSet(ctor.structName, key),
@@ -7525,13 +7587,17 @@ function StructBinderFactory(config){
         let s = __innerStructs.get(k);
         if(dbg.getter){ log("debug.getter: k =",k); }
         if( !s ){
+          
           s = new si.constructor(__ptrAdd(p, si.offset));
           __innerStructs.set(k, s);
           this.addOnDispose(()=>s.dispose());
-          s.addOnDispose(()=>__innerStructs.delete(k));
+          s.addOnDispose(
+            ()=>__innerStructs.delete(k)
+            
+          );
           
         }
-        if(getterProxy) s = getterProxy.apply(this,[s,key]);
+        if(getterProxy) s = getterProxy.call(this, name, s);
         if(dbg.getter) log("debug.getter: result =",s);
         return s;
       }
@@ -7548,15 +7614,15 @@ function StructBinderFactory(config){
 
     if(!f.cache){
       
-      f.cache = {getters: {}, setters: {}, sw:{}};
-      const a = ['i','c','C','p','P','s','f','d','v()'];
+      f.cache = nu({getters: nu(), setters: nu(), sw:nu()});
+      const a = ['i','c','C','p','P','s','f','d'];
       if(bigIntEnabled) a.push('j');
-      a.forEach(function(v){
+      for(const v of a){
         f.cache.getters[v] = sigDVGetter(v) ;
         f.cache.setters[v] = sigDVSetter(v) ;
         f.cache.sw[v] = sigDVSetWrapper(v)  ;
-      });
-      f.sigCheck = function(obj, name, key,sig){
+      }
+      f.sigCheck = (obj, name, key,sig)=>{
         if(Object.prototype.hasOwnProperty.call(obj, key)){
           toss(obj.structName,'already has a property named',key+'.');
         }
@@ -7587,7 +7653,10 @@ function StructBinderFactory(config){
         new DataView(heap().buffer, Number(this.pointer) + si.offset, si.sizeof)
       )[f.cache.getters[sigGlyph]](0, isLittleEndian);
 
-      if(getterProxy) rc = getterProxy.apply(this,[key,rc]);
+      if(getterProxy){
+        
+        rc = getterProxy.call(this,name,rc);
+      }
       if(dbg.getter) log("debug.getter:",xPropName,"result =",rc);
       return rc;
     };
@@ -7605,7 +7674,7 @@ function StructBinderFactory(config){
           toss("Cannot set native property on a disposed",
                this.structName,"instance.");
         }
-        if( setterProxy ) v = setterProxy.apply(this,[key,v]);
+        if( setterProxy ) v = setterProxy.call(this,name,v);
         if( null===v || undefined===v ) v = __NullPtr;
         else if( isPtrSig(si.signature) && !__isPtr(v) ){
           if(isAutoPtrSig(si.signature) && (v instanceof StructType)){
@@ -7626,9 +7695,7 @@ function StructBinderFactory(config){
   };
 
   
-  const StructBinderImpl = function StructBinderImpl(
-    structName, si, opt = Object.create(null)
-  ){
+  const StructBinderImpl = function StructBinderImpl(structName, si){
     
     const StructCtor = function StructCtor(arg){
       
@@ -7637,12 +7704,13 @@ function StructBinderFactory(config){
       }
       __allocStruct(StructCtor, this, ...arguments);
     };
-    const self = this;
+    const thisBinder = this;
     
     const ads = (x)=>{
       
       return (('string'===typeof x) && looksLikeASig(x))
-        ? {signature: x} : __adaptStruct2(self,x);
+      
+        ? nu({signature: x}) : __adaptStruct2(thisBinder,x);
     };
     if(1===arguments.length){
       si = ads(structName);
@@ -7655,19 +7723,35 @@ function StructBinderFactory(config){
     }
     structName ??= si.structName;
     
-    structName ??= opt.structName;
-    if( !structName ) toss("One of 'name' or 'structName' are required.");
-    if( si.adapt ){
+    if( !structName ){
+      toss("Missing struct name. Pass it as the first argument",
+           "or in structDescriptor.structName.");
+    }
+    if( si.adaptor ){
       
-      Object.keys(si.adapt.struct||{}).forEach((k)=>{
-        __adaptStruct.call(StructBinderImpl, k, si.adapt.struct[k]);
-      });
-      Object.keys(si.adapt.set||{}).forEach((k)=>{
-        __adaptSet.call(StructBinderImpl, k, si.adapt.set[k]);
-      });
-      Object.keys(si.adapt.get||{}).forEach((k)=>{
-        __adaptGet.call(StructBinderImpl, k, si.adapt.get[k]);
-      });
+      for(const a of [['struct', __adaptStruct],
+                      ['setter', __adaptSetter],
+                      ['getter', __adaptGetter]]){
+        const ao = si.adaptor[a[0]];
+        if( !ao ) continue;
+        for(const e of Object.entries(ao)){
+          
+          const [key, proxy] = e;
+          if( 'struct'===a[0] ){
+            if( !proxy || ('object'!==typeof proxy ) ){
+              error("Offending struct adaptor", si, ao);
+              toss("Expecting an Object for struct adaptor",key);
+            }
+          }else if( !(proxy instanceof Function) ){
+            toss("Expecting a function for",a[0],"adaptor",key);
+          }
+          if( a[1].call(thisBinder, e[0]) ){
+            warn(structName,"is overriding adaptor", e[0]);
+            
+          }
+          a[1].call(thisBinder, e[0], e[1]);
+        }
+      }
     }
     if(!si.members && !si.sizeof){
       si.sizeof = sigSize(si.signature);
@@ -7675,6 +7759,7 @@ function StructBinderFactory(config){
 
     const debugFlags = rop(SBF.__makeDebugFlags(StructBinder.debugFlags));
     Object.defineProperties(StructCtor,{
+      
       debugFlags: debugFlags,
       isA: rop((v)=>v instanceof StructCtor),
       memberKey: __memberKeyProp,
@@ -7686,6 +7771,7 @@ function StructBinderFactory(config){
     });
     StructCtor.prototype = new StructType(structName, si, rop);
     Object.defineProperties(StructCtor.prototype,{
+      
       debugFlags: debugFlags,
       constructor: rop(StructCtor)
       ,
@@ -7700,13 +7786,12 @@ function StructBinderFactory(config){
         toss(structName,"description is missing its sizeof property.");
       }
       
-      si.offset ??= 0;
-    }else{
-      si.offset ??= 0;
     }
-    Object.keys(si.members || {}).forEach((k)=>{
+    si.offset ??= 0;
+    for( const e of Object.entries(si.members||{}) ){
       
-      let m = ads(si.members[k]);
+      const [k, v] = e;
+      const m = ads(v);
       if(!m.members && !m.sizeof){
         
         m.sizeof = sigSize(m.signature);
@@ -7726,12 +7811,12 @@ function StructBinderFactory(config){
       if(!lastMember || lastMember.offset < m.offset) lastMember = m;
       const oldAutoCalc = !!m.autoCalc;
       if( autoCalc ) m.autoCalcSizeOffset = true;
-      makeMemberWrapper.call(self, StructCtor, k, m);
+      makeMemberWrapper.call(thisBinder, StructCtor, k, m);
       if( oldAutoCalc ) m.autoCalcSizeOffset = true;
       else delete m.autoCalcSizeOffset;
       offset += m.sizeof;
       
-    });
+    }
 
     if( !lastMember ) toss("No member property descriptions found.");
     if( !si.sizeof ) si.sizeof = offset;
@@ -7744,16 +7829,16 @@ function StructBinderFactory(config){
       
       
       if(0!==(si.sizeof%4)){
-        console.warn("Invalid struct member description",si);
+        warn("Invalid struct member description",si);
         toss(structName,"sizeof is not aligned. sizeof="+si.sizeof);
       }
       if(0!==(si.offset%4)){
-        console.warn("Invalid struct member description",si);
+        warn("Invalid struct member description",si);
         toss(structName,"offset is not aligned. offset="+si.offset);
       }
     }
     if( si.sizeof < offset ){
-      console.warn("Suspect struct description:",si,"offset =",offset);
+      warn("Suspect struct descriptor:",si,"offset =",offset);
       toss("Mismatch in the calculated vs. the provided sizeof/offset info.",
            "Expected sizeof",offset,"but got",si.sizeof,"for",si);
       
@@ -7770,8 +7855,8 @@ function StructBinderFactory(config){
   StructBinder.StructType = StructType;
   StructBinder.config = config;
   StructBinder.allocCString = __allocCString;
-  StructBinder.adaptGet = __adaptGet;
-  StructBinder.adaptSet = __adaptSet;
+  StructBinder.adaptGetter = __adaptGetter;
+  StructBinder.adaptSetter = __adaptSetter;
   StructBinder.adaptStruct = __adaptStruct;
   StructBinder.ptrAdd = __ptrAdd;
   if(!StructBinder.debugFlags){
@@ -7779,31 +7864,14 @@ function StructBinderFactory(config){
   }
   return StructBinder;
 };
+globalThis.Jaccwabyt = Jaccwabyt;
 
-globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   'use strict';
   const toss = (...args)=>{throw new Error(args.join(' '))};
   const capi = sqlite3.capi, wasm = sqlite3.wasm, util = sqlite3.util;
-  globalThis.WhWasmUtilInstaller(wasm);
-  delete globalThis.WhWasmUtilInstaller;
+  WhWasmUtilInstaller(wasm);
 
-  if(0){
-    
-    
-    const dealloc = wasm.exports[sqlite3.config.deallocExportName];
-    const nFunc = wasm.functionTable().length;
-    let i;
-    for(i = 0; i < nFunc; ++i){
-      const e = wasm.functionEntry(i);
-      if(dealloc === e){
-        capi.SQLITE_WASM_DEALLOC = i;
-        break;
-      }
-    }
-    if(dealloc !== wasm.functionEntry(capi.SQLITE_WASM_DEALLOC)){
-      toss("Internal error: cannot find function pointer for SQLITE_WASM_DEALLOC.");
-    }
-  }
 
   
   const bindingSignatures = {
@@ -7837,9 +7905,9 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
       ]],
       ["sqlite3_busy_timeout","int", "sqlite3*", "int"],
       
-      
       ["sqlite3_changes", "int", "sqlite3*"],
       ["sqlite3_clear_bindings","int", "sqlite3_stmt*"],
+      ["sqlite3_close_v2", "int", "sqlite3*"],
       ["sqlite3_collation_needed", "int", "sqlite3*", "*", "*"],
       ["sqlite3_column_blob","*", "sqlite3_stmt*", "int"],
       ["sqlite3_column_bytes","int", "sqlite3_stmt*", "int"],
@@ -7946,16 +8014,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
       ]],
       
       ["sqlite3_set_auxdata", undefined, [
-        "sqlite3_context*", "int", "*",
-        true
-          ? "*"
-          : new wasm.xWrap.FuncPtrAdapter({
-            
-            name: 'xDestroyAuxData',
-            signature: 'v(p)',
-            contextKey: (argv, argIndex)=>argv[0]
-          })
-      ]],
+        "sqlite3_context*", "int", "*","*"]],
       ['sqlite3_set_errmsg', 'int', 'sqlite3*', 'int', 'string'],
       ["sqlite3_shutdown", undefined],
       ["sqlite3_sourceid", "string"],
@@ -8361,7 +8420,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   }
 
   
-  sqlite3.StructBinder = globalThis.Jaccwabyt({
+  sqlite3.StructBinder = Jaccwabyt({
     heap: wasm.heap8u,
     alloc: wasm.alloc,
     dealloc: wasm.dealloc,
@@ -8369,7 +8428,6 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
     pointerIR: wasm.ptr.ir,
     memberPrefix:  '$'
   });
-  delete globalThis.Jaccwabyt;
 
   {
 
@@ -8385,8 +8443,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
       function(v){
         if(wasm.isPtr(v)) return v;
         v = ''+v;
-        let rc = this[v];
-        return rc || (this[v] = wasm.allocCString(v));
+        return this[v] ??= wasm.allocCString(v);
       }.bind(Object.create(null))
     );
 
@@ -8483,7 +8540,35 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
       toss("Maintenance required: increase sqlite3__wasm_enum_json()'s",
            "static buffer size!");
     }
-    wasm.ctype = JSON.parse(wasm.cstrToJs(cJson));
+    const j = wasm.cstrToJs(cJson);
+    
+    wasm.ctype = JSON.parse(j);
+    if( wasm.exports.sqlite3__wasm_disposal_notifier ){
+    
+      util.disposers = Object.assign(Object.create(null),{
+        
+        db: [], stmt: []
+      });
+      
+      util.disposers[1] = util.disposers.db;
+      util.disposers[2] = util.disposers.stmt;
+      const funcNr = wasm.installFunction("v(ip)", (tid,ptr)=>{
+        
+        const li = util.disposers[tid]
+              ?? toss("Internal bug: invalid disposal type ID",tid);
+        for(const d of li){
+          try{d(ptr)}
+          catch(e){
+            sqlite3.config.error("on-dispose handler type",
+                                 tid,"threw:",e,d);
+          }
+        }
+      });
+      wasm.pokePtr(wasm.exports.sqlite3__wasm_disposal_notifier(), funcNr);
+    }else{
+      toss("Expecting WasmDisposalNotifier to have been exported.");
+    }
+
     
     const defineGroups = ['access', 'authorizer',
                           'blobFinalizers', 'changeset',
@@ -8521,6 +8606,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
     const notThese = Object.assign(Object.create(null),{
       
       WasmTestStruct: true,
+      WasmDisposalNotifier: true,
       
       sqlite3_index_info: !wasm.bigIntEnabled,
       sqlite3_index_constraint: !wasm.bigIntEnabled,
@@ -8562,7 +8648,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   };
 
   
-  const __argPDb = (pDb)=>wasm.xWrap.argAdapter('sqlite3*')(pDb);
+  const __argPDb = wasm.xWrap.argAdapter('sqlite3*');
   const __argStr = (str)=>wasm.isPtr(str) ? wasm.cstrToJs(str) : str;
   const __dbCleanupMap = function(
     pDb, mode
@@ -8611,6 +8697,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   
   __dbCleanupMap.cleanup = function(pDb){
     pDb = __argPDb(pDb);
+    
     
     
     for(const obj of [
@@ -8679,16 +8766,10 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
     delete m.wudf;
   };
 
-  {
-    const __sqlite3CloseV2 = wasm.xWrap("sqlite3_close_v2", "int", "sqlite3*");
-    capi.sqlite3_close_v2 = function(pDb){
-      if(1!==arguments.length) return __dbArgcMismatch(pDb, 'sqlite3_close_v2', 1);
-      if(pDb){
-        try{__dbCleanupMap.cleanup(pDb)} catch(e){}
-      }
-      return __sqlite3CloseV2(pDb);
-    };
-  }
+  util.disposers.db.push(
+    
+    __dbCleanupMap.cleanup
+  );
 
   if(capi.sqlite3session_create){
     const __sqlite3SessionDelete = wasm.xWrap(
@@ -8807,7 +8888,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
         callProxy: (callback)=>{
           return (pVoid)=>{
             try{ callback(pVoid) }
-            catch(e){ console.error("UDF xDestroy method threw:",e) }
+            catch(e){ sqlite3.config.error("UDF xDestroy(",pVoid,") threw:",e) }
           };
         }
       }
@@ -8865,7 +8946,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
         }
         return rc;
       }catch(e){
-        console.error("sqlite3_create_function_v2() setup threw:",e);
+        sqlite3.config.error("sqlite3_create_function_v2() setup threw:",e);
         return util.sqlite3__wasm_db_error(pDb, e, "Creation of UDF threw: "+e);
       }
     };
@@ -8911,7 +8992,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
           }
           return rc;
         }catch(e){
-          console.error("sqlite3_create_window_function() setup threw:",e);
+          sqlite3.config.error("sqlite3_create_window_function() setup threw:",e);
           return util.sqlite3__wasm_db_error(pDb, e, "Creation of UDF threw: "+e);
         }
       };
@@ -8940,6 +9021,9 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
     }
 
   };
+
+  
+  wasm.xWrap.FuncPtrAdapter.warnOnUse = true;
 
   {
 
@@ -9018,8 +9102,8 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
         return __bindText(pStmt, iCol, text, nText, xDestroy);
       }else if(text instanceof ArrayBuffer){
         text = new Uint8Array(text);
-      }else if(Array.isArray(pMem)){
-        text = pMem.join('');
+      }else if(Array.isArray(text)){
+        text = text.join('');
       }
       let p, n;
       try{
@@ -9027,7 +9111,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
           p = wasm.allocFromTypedArray(text);
           n = text.byteLength;
         }else if('string'===typeof text){
-          [p, n] = wasm.allocCString(text);
+          [p, n] = wasm.allocCString(text, true);
         }else{
           return util.sqlite3__wasm_db_error(
             capi.sqlite3_db_handle(pStmt), capi.SQLITE_MISUSE,
@@ -9061,7 +9145,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
           p = wasm.allocFromTypedArray(pMem);
           n = nMem>=0 ? nMem : pMem.byteLength;
         }else if('string'===typeof pMem){
-          [p, n] = wasm.allocCString(pMem);
+          [p, n] = wasm.allocCString(pMem, true);
         }else{
           return util.sqlite3__wasm_db_error(
             capi.sqlite3_db_handle(pStmt), capi.SQLITE_MISUSE,
@@ -9176,8 +9260,53 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
     };
   }
 
-  
-  wasm.xWrap.FuncPtrAdapter.warnOnUse = true;
+  {
+    const __jsOnDisposeTypes = (()=>{
+      
+      const jodt = util.nu({
+        
+        "sqlite3*": null,
+        "sqlite3_stmt*": null
+      });
+      for( const e of [['db','sqlite3*'], ['stmt','sqlite3_stmt*']] ){
+        const [disposerKey, typeName] = e;
+        util.disposers[disposerKey].push((ptr)=>{
+          
+          const di = jodt[typeName];
+          const set = di?.get?.(ptr);
+          if( !set  ) return;
+          
+          di.delete(ptr);
+          for(const f of set){
+            try{f(ptr)} catch(e){
+              sqlite3.config.error(
+                "sqlite3_js_on_pointer_dispose(",
+                t,ptr,f,") callback threw", e
+              );
+            }
+          }
+        });
+      }
+      return jodt;
+    })();
+
+    
+    capi.sqlite3_js_on_pointer_dispose = function(typeName, ptr, callback){
+      if( !ptr || !wasm.isPtr(ptr) ) return null;
+      else if( !(callback instanceof Function)
+               && !(callback = wasm.functionEntry(callback)) ){
+        return undefined;
+      }
+      else if( !Object.prototype.hasOwnProperty.call(__jsOnDisposeTypes, typeName) ){
+        return false;
+      }
+      const map = __jsOnDisposeTypes[typeName] ??= new Map;
+      if( !map.get(ptr)?.add?.(callback) ){
+        map.set(ptr, new Set([callback]));
+      }
+      return true;
+    };
+  }
 
   const StructBinder = sqlite3.StructBinder
   ;
@@ -9185,13 +9314,13 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   const installMethod = function callee(
     tgt, name, func, applyArgcCheck = callee.installMethodArgcCheck
   ){
-    if(!(tgt instanceof StructBinder.StructType)){
-      toss("Usage error: target object is-not-a StructType.");
-    }else if(!(func instanceof Function) && !wasm.isPtr(func)){
-      toss("Usage error: expecting a Function or WASM pointer to one.");
-    }
     if(1===arguments.length){
       return (n,f)=>callee(tgt, n, f, applyArgcCheck);
+    }
+    if(!(tgt instanceof StructBinder.StructType)){
+      toss("Usage error: target object is-not-a StructType.");
+    }else if(!(func instanceof Function) && !wasm.functionEntry(func)){
+      toss("Usage error: expecting a Function or WASM pointer to one.");
     }
     if(!callee.argcProxy){
       callee.argcProxy = function(tgt, funcName, func,sig){
@@ -9230,14 +9359,14 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
           ? callee.argcProxy(tgt, memKey, func, sigN)
           : func;
     if(wasm.isPtr(fProxy)){
-      if(fProxy && !wasm.functionEntry(fProxy)){
+      if(!fProxy || !wasm.functionEntry(fProxy)){
         toss("Pointer",fProxy,"is not a WASM function table entry.");
       }
       tgt[memKey] = fProxy;
     }else{
       const pFunc = wasm.installFunction(fProxy, sigN);
       tgt[memKey] = pFunc;
-      if(!tgt.ondispose || !tgt.ondispose.__removeFuncList){
+      if( !tgt.ondispose?.__removeFuncList ){
         tgt.addOnDispose('ondispose.__removeFuncList handler',
                          callee.removeFuncList);
         tgt.ondispose.__removeFuncList = [];
@@ -9285,7 +9414,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
 
 });
 
-globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   const toss3 = (...args)=>{throw new sqlite3.SQLite3Error(...args)};
 
   const capi = sqlite3.capi, wasm = sqlite3.wasm, util = sqlite3.util;
@@ -9307,6 +9436,8 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
 
   
   const __ptrMap = new WeakMap();
+  
+  const __disposerMap = new Map();
   
   const __doesNotOwnHandle = new Set();
   
@@ -9399,6 +9530,10 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
     }
     __ptrMap.set(this, pDb);
     __stmtMap.set(this, Object.create(null));
+    if( !__disposerMap.has(pDb) ){
+      
+      __disposerMap.set(pDb, this);
+    }
     if( !opt['sqlite3*'] ){
       try{
         
@@ -9473,6 +9608,9 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
     __ptrMap.set(this, arguments[1]);
     if( arguments.length>3 && !arguments[3] ){
       __doesNotOwnHandle.add(this);
+    }else{
+      
+      __disposerMap.set(arguments[1], this);
     }
   };
 
@@ -9645,6 +9783,68 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   
   DB.checkRc = (db,resultCode)=>checkSqlite3Rc(db,resultCode);
 
+  
+  const __disposerUnowned = (lbl, ptr, disposer)=>{
+    const unowned = Array.from(__doesNotOwnHandle).filter(x=>ptr===x.pointer);
+    if( unowned.length ){
+      sqlite3.config.warn("Closing",lbl,"handle",
+                          ptr,"out from under shared holders.",
+                         unowned);
+      
+      for(const u of unowned) __doesNotOwnHandle.delete(u);
+      for(const u of unowned) disposer(ptr, u);
+    }
+  };
+  
+  const __oo1NativeDisposerDB = (ptr, o)=>{
+    o ??= __disposerMap.get(ptr);
+    
+    if( !o ) return;
+    __doesNotOwnHandle.delete(o);
+    if( o===__disposerMap.get(ptr) ){
+      
+      __disposerMap.delete(ptr);
+      __disposerUnowned('DB', ptr, __oo1NativeDisposerDB);
+    }
+    const st = __stmtMap.get(o);
+    __stmtMap.delete(o);
+    if( st ){
+      for(const s of Object.values(st)){
+        try{s.finalize()}
+        catch(ex){}
+      }
+    }
+    __ptrMap.delete(o);
+  };
+
+  
+  const __oo1NativeDisposerStmt = (ptr, o)=>{
+    o ??= __disposerMap.get(ptr);
+    
+    if( !o ) return;
+    delete  __stmtMap.get(o.db)?.[ptr];
+    delete o.db;
+    __execLock.delete(o);
+    __stmtMayGet.delete(o);
+    __doesNotOwnHandle.delete(o);
+    if( o===__disposerMap.get(ptr) ){
+      
+      __disposerMap.delete(ptr);
+      __disposerUnowned('Stmt', ptr, __oo1NativeDisposerStmt);
+    }
+    __ptrMap.delete(o);
+  };
+  util.disposers.db.push(__oo1NativeDisposerDB);
+  util.disposers.stmt.push(__oo1NativeDisposerStmt);
+
+  
+  const __tryToRollBack = (dbPtr, sql)=>{
+    if( dbPtr && !capi.sqlite3_get_autocommit(dbPtr) ){
+      try{ capi.sqlite3_exec(dbPtr, sql, null, null, null) }
+      catch(e){}
+    }
+  };
+
   DB.prototype = {
     
     isOpen: function(){
@@ -9658,22 +9858,16 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
     close: function(){
       const pDb = this.pointer;
       if(pDb){
-        if(this.onclose?.before instanceof Function){
-          try{this.onclose.before(this)}
+        const owns = !__doesNotOwnHandle.delete(this);
+        const onclose = this.onclose;
+        delete this.onclose;
+        if(onclose?.before instanceof Function){
+          try{onclose.before(this)}
           catch(e){}
         }
-        for(const s of Object.values(__stmtMap.get(this))){
-          if(s?.pointer){
-            try{s.finalize()}
-            catch(ex){}
-          }
-        }
-        __ptrMap.delete(this);
-        __stmtMap.delete(this);
-        if( !__doesNotOwnHandle.delete(this) ){
-          capi.sqlite3_close_v2(pDb);
-        }
-        if(this.onclose?.after instanceof Function){
+        __oo1NativeDisposerDB(pDb, this);
+        if( owns ) capi.sqlite3_close_v2(pDb);
+        if(onclose?.after instanceof Function){
           try{this.onclose.after(this)}
           catch(e){}
         }
@@ -9979,7 +10173,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
         this.exec("COMMIT");
         return rc;
       }catch(e){
-        this.exec("ROLLBACK");
+        __tryToRollBack(this.pointer, "ROLLBACK");
         throw e;
       }
     },
@@ -9992,7 +10186,8 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
         this.exec("RELEASE oo1");
         return rc;
       }catch(e){
-        this.exec("ROLLBACK to SAVEPOINT oo1; RELEASE SAVEPOINT oo1");
+        __tryToRollBack(this.pointer,
+                        "ROLLBACK to SAVEPOINT oo1; RELEASE SAVEPOINT oo1");
         throw e;
       }
     },
@@ -10107,7 +10302,8 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
             }
           }else{ 
             val = Number(val);
-            if(wasm.bigIntEnabled && Number.isInteger(val)){
+            if(wasm.bigIntEnabled && Number.isInteger(val)
+               && util.bigIntFits64(val)){
               m = capi.sqlite3_bind_int64;
             }else{
               m = capi.sqlite3_bind_double;
@@ -10149,16 +10345,13 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
       const ptr = this.pointer;
       if(ptr){
         affirmNotLockedByExec(this,'finalize()');
-        const rc = (__doesNotOwnHandle.delete(this)
-                    ? 0
-                    : capi.sqlite3_finalize(ptr));
-        delete __stmtMap.get(this.db)[ptr];
-        __ptrMap.delete(this);
-        __execLock.delete(this);
-        __stmtMayGet.delete(this);
-        delete this.parameterCount;
-        delete this.db;
-        return rc;
+        if( __doesNotOwnHandle.delete(this) ){
+          __oo1NativeDisposerStmt(ptr, this);
+          return 0;
+        }
+        return capi.sqlite3_finalize(
+          ptr 
+        );
       }
     },
     
@@ -10413,7 +10606,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
 
 
 
-globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+sqlite3ApiBootstrap.initializers.push(function(sqlite3){
 const util = sqlite3.util;
 sqlite3.initWorker1API = function(){
   'use strict';
@@ -10678,7 +10871,7 @@ sqlite3.initWorker1API = function(){
 
 
 'use strict';
-globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   const wasm = sqlite3.wasm, capi = sqlite3.capi, toss = sqlite3.util.toss3;
   const vfs = Object.create(null);
   sqlite3.vfs = vfs;
@@ -10727,7 +10920,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
 
 
 'use strict';
-globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   if( !sqlite3.wasm.exports.sqlite3_declare_vtab ){
     return;
   }
@@ -10924,7 +11117,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
 
 
 
-globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   if( sqlite3.config.disable?.vfs?.kvvfs ){
     return;
   }
@@ -11214,7 +11407,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
               ev.data[1] = wcache[args[0]];
               continue;
             }
-            u8enc ??= new TextEncoder('utf-8');
+            u8enc ??= new TextEncoder();
             z0 ??= cache.memBuffer(10);
             z1 ??= cache.memBuffer(11);
             const u = u8enc.encode(args[1]);
@@ -11469,8 +11662,18 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
         cache.popError();
         try{
           const jzName = wasm.cstrToJs(zName);
-          if( cache.rxJournalSuffix.test(jzName) ){
-            recordHandler.xRcrdDelete(zName, cache.zKeyJrnl);
+          const store = cache.rxJournalSuffix.test(jzName)
+                ? storageForZClass(jzName) : undefined;
+          if( store ){
+            
+            const scope = wasm.scopedAllocPush();
+            try{
+              recordHandler.xRcrdDelete(
+                wasm.scopedAllocCString(store.jzClass), cache.zKeyJrnl
+              );
+            }finally{
+              wasm.scopedAllocPop(scope);
+            }
           }
           return 0;
         }catch(e){
@@ -11501,10 +11704,11 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
             }
           }
           if( s ){
-            const key = s.keyPrefix+
-                  (cache.rxJournalSuffix.test(jzPath) ? "jrnl" : "1");
-            const res = s.storage.getItem(key) ? 0 : 1;
             
+            const key = s.keyPrefix+
+                  (cache.rxJournalSuffix.test(wasm.cstrToJs(zPath))
+                   ? "jrnl" : "1");
+            const res = s.storage.getItem(key) ? 1 : 0;
             
             wasm.poke32(pResOut, res);
           }else{
@@ -11894,9 +12098,12 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
     }
     if( opt.decodePages ) cache.memBufferFree(1);
     
-    Object.keys(pages).map((v)=>+v).sort().forEach(
-      (v)=>rc.pages.push(pages[v])
-    );
+    for(const ndx of Object.keys(pages).map((v)=>+v)){
+      rc.pages[ndx-1] = pages[ndx];
+    }
+    for(let i = 0; i < rc.pages.length; ++i){
+      rc.pages[i] ??= null;
+    }
     return rc;
   };
 
@@ -11944,10 +12151,13 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
       const s = store.storage;
       s.setItem(keyPrefix+'sz', exp.size);
       if( exp.journal ) s.setItem(keyPrefix+'jrnl', exp.journal);
-      if( exp.pages[0] instanceof Uint8Array ){
+      
+      const pgFirst = exp.pages.find((p)=>p);
+      if( pgFirst instanceof Uint8Array ){
         
         
         exp.pages.forEach((u,ndx)=>{
+          if( !u ) return;
           const n = u.length;
           if( 0 && cache.fixedPageSize !== n ){
             util.toss3(capi.SQLITE_RANGE,"Unexpected page size:", n);
@@ -11967,15 +12177,18 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
           
           s.setItem(keyPrefix+(ndx+1), jenc);
         });
-      }else if( exp.pages[0] ){
+      }else if( pgFirst ){
         
-        exp.pages.forEach((v,ndx)=>s.setItem(keyPrefix+(ndx+1), v));
+        exp.pages.forEach((v,ndx)=>{
+          if( v ) s.setItem(keyPrefix+(ndx+1), v);
+        });
       }
       if( isNew ) installStorageAndJournal(store);
-    }catch{
+    }catch(e){
       if( !isNew ){
         try{sqlite3_js_kvvfs_clear(exp.name);}catch(ee){}
       }
+      throw e;
     }finally{
       if( zEnc ) cache.memBufferFree(1);
     }
@@ -12265,7 +12478,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
 
 });
 
-globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   'use strict';
   if( sqlite3.config.disable?.vfs?.opfs &&
       sqlite3.config.disable.vfs['opfs-vfs'] ){
@@ -12960,7 +13173,7 @@ const initS11n = function(){
   
   if(state.s11n) return state.s11n;
   const textDecoder = new TextDecoder(),
-        textEncoder = new TextEncoder('utf-8'),
+        textEncoder = new TextEncoder(),
         viewU8 = new Uint8Array(state.sabIO, state.sabS11nOffset, state.sabS11nSize),
         viewDV = new DataView(state.sabIO, state.sabS11nOffset, state.sabS11nSize);
   state.s11n = Object.create(null);
@@ -13236,7 +13449,7 @@ const initS11n = function(){
 });
 
 'use strict';
-globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   if( !sqlite3.opfs || sqlite3.config.disable?.vfs?.opfs ){
     return;
   }
@@ -13312,14 +13525,14 @@ const installOpfsVfs = async function(options){
     }
   });
 };
-globalThis.sqlite3ApiBootstrap.initializersAsync.push(async (sqlite3)=>{
+sqlite3ApiBootstrap.initializersAsync.push(async (sqlite3)=>{
   return installOpfsVfs().catch((e)=>{
     sqlite3.config.warn("Ignoring inability to install 'opfs' sqlite3_vfs:",e);
   })
 });
 });
 
-globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   'use strict';
   if( sqlite3.config.disable?.vfs?.['opfs-sahpool'] ){
     return;
@@ -13608,7 +13821,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
           if(pool.getFileCount() < pool.getCapacity()) {
             
             sah = pool.nextAvailableSAH();
-            pool.setAssociatedPath(sah, path, flags);
+            pool.setClientPath(sah, path, flags);
           }else{
             
             toss('SAH pool is full. Cannot create file',path);
@@ -13760,7 +13973,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
         const h = await this.#dhOpaque.getFileHandle(name, {create:true});
         const ah = await h.createSyncAccessHandle();
         this.#mapSAHToName.set(ah,name);
-        this.setAssociatedPath(ah, '', 0);
+        this.setClientPath(ah, '', 0);
         
       }
       return this.getCapacity();
@@ -13809,9 +14022,9 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
         this.#mapSAHToName.set(ah, name);
         if(clearFiles){
           ah.truncate(HEADER_OFFSET_DATA);
-          this.setAssociatedPath(ah, '', 0);
+          this.setClientPath(ah, '', 0);
         }else{
-          const path = this.getAssociatedPath(ah);
+          const path = this.getClientPath(ah);
           if(path){
             this.#mapFilenameToSAH.set(path, ah);
           }else{
@@ -13829,46 +14042,57 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
     }
 
     
-    getAssociatedPath(sah){
-      sah.read(this.#apBody, {at: 0});
+    getClientPath(sah){
+      const nRead = sah.read(this.#apBody, {at: 0});
+      const nSah = sah.getSize();
+      const minSz = Math.min(this.#apBody.byteLength, nSah);
+      if( nRead<minSz ){
+        toss("OPFSSAHPool[",this.vfsName,"]: Short header read:",
+             nRead,"of", minSz," bytes");
+      }
       
       
       const flags = this.#dvBody.getUint32(HEADER_OFFSET_FLAGS);
+      const nPath = this.#apBody.indexOf(0);
+      if( nPath>0
+          && nSah>HEADER_OFFSET_DATA
+          && 0===(flags & capi.SQLITE_OPEN_DELETEONCLOSE) ){
+        
+        return textDecoder.decode(this.#apBody.subarray(0, nPath));
+      }
       if(this.#apBody[0] &&
          ((flags & capi.SQLITE_OPEN_DELETEONCLOSE) ||
           (flags & PERSISTENT_FILE_TYPES)===0)){
         warn(`Removing file with unexpected flags ${flags.toString(16)}`,
              this.#apBody);
-        this.setAssociatedPath(sah, '', 0);
+        this.setClientPath(sah, '', 0);
         return '';
       }
-
       const fileDigest = new Uint32Array(HEADER_DIGEST_SIZE / 4);
       sah.read(fileDigest, {at: HEADER_OFFSET_DIGEST});
       const compDigest = this.computeDigest(this.#apBody, flags);
       
       if(fileDigest.every((v,i) => v===compDigest[i])){
         
-        const pathBytes = this.#apBody.findIndex((v)=>0===v);
-        if(0===pathBytes){
+        if(0===nPath){
           
           
           sah.truncate(HEADER_OFFSET_DATA);
         }
         
-        return pathBytes
-          ? textDecoder.decode(this.#apBody.subarray(0,pathBytes))
+        return nPath
+          ? textDecoder.decode(this.#apBody.subarray(0, nPath))
           : '';
       }else{
         
         warn('Disassociating file with bad digest.');
-        this.setAssociatedPath(sah, '', 0);
+        this.setClientPath(sah, '', 0);
         return '';
       }
     }
 
     
-    setAssociatedPath(sah, path, flags, nameToRemove){
+    setClientPath(sah, path, flags, nameToRemove){
       const enc = textEncoder.encodeInto(path, this.#apBody);
       if(HEADER_MAX_PATH_SIZE <= enc.written + 1){
         toss("Path too long:",path);
@@ -13947,7 +14171,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
     deletePath(path) {
       const sah = this.#mapFilenameToSAH.get(path);
       if(sah) {
-        this.setAssociatedPath(sah, '', 0, path);
+        this.setClientPath(sah, '', 0, path);
       }
       return !!sah;
     }
@@ -14096,10 +14320,10 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
           at: HEADER_OFFSET_DATA + 18
         });
       }catch(e){
-        this.setAssociatedPath(sah, '', 0);
+        this.setClientPath(sah, '', 0);
         throw e;
       }
-      this.setAssociatedPath(sah, name, capi.SQLITE_OPEN_MAIN_DB);
+      this.setClientPath(sah, name, capi.SQLITE_OPEN_MAIN_DB);
       return nWrote;
     }
 
@@ -14114,14 +14338,14 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
       const n = bytes.byteLength;
       const nWrote = sah.write(bytes, {at: HEADER_OFFSET_DATA});
       if(nWrote != n){
-        this.setAssociatedPath(sah, '', 0);
+        this.setClientPath(sah, '', 0);
         toss("Expected to write "+n+" bytes but wrote "+nWrote+".");
       }else{
         sah.truncate(HEADER_OFFSET_DATA + n
                      );
         sah.write(new Uint8Array([1,1]), {at: HEADER_OFFSET_DATA+18}
                    );
-        this.setAssociatedPath(sah, name, capi.SQLITE_OPEN_MAIN_DB);
+        this.setClientPath(sah, name, capi.SQLITE_OPEN_MAIN_DB);
       }
       return nWrote;
     }
@@ -14312,7 +14536,7 @@ globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
 });
 
 'use strict';
-globalThis.sqlite3ApiBootstrap.initializers.push(function(sqlite3){
+sqlite3ApiBootstrap.initializers.push(function(sqlite3){
   if( !sqlite3.opfs || sqlite3.config.disable?.vfs?.['opfs-wl'] ){
     return;
   }
@@ -14370,7 +14594,7 @@ const installOpfsWlVfs = async function(options){
     }
   });
 };
-globalThis.sqlite3ApiBootstrap.initializersAsync.push(async (sqlite3)=>{
+sqlite3ApiBootstrap.initializersAsync.push(async (sqlite3)=>{
   return installOpfsWlVfs().catch((e)=>{
     sqlite3.config.warn("Ignoring inability to install the",vfsName,"sqlite3_vfs:",e);
   });
@@ -14394,15 +14618,14 @@ try{
            ? EmscriptenModule['wasmExports']
            : EmscriptenModule['asm'])
     },
-    globalThis.sqlite3ApiBootstrap.defaultConfig, 
-    globalThis.sqlite3ApiConfig || {} 
+    sqlite3ApiBootstrap.defaultConfig, 
+    globalThis.sqlite3ApiConfig ?? {} 
   );
 
   sqlite3InitScriptInfo.debugModule("Bootstrapping lib config", bootstrapConfig);
 
   
-  const p = globalThis.sqlite3ApiBootstrap(bootstrapConfig);
-  delete globalThis.sqlite3ApiBootstrap;
+  const p = sqlite3ApiBootstrap(bootstrapConfig);
   return p ;
 }catch(e){
   console.error("sqlite3ApiBootstrap() error:",e);
@@ -14449,7 +14672,6 @@ if (typeof exports === 'object' && typeof module === 'object') {
   define([], () => sqlite3InitModule);
 
 
-
 (function(){
   
   
@@ -14458,33 +14680,54 @@ if (typeof exports === 'object' && typeof module === 'object') {
     throw new Error("Expecting sqlite3InitModule to be defined by the Emscripten build.");
   }
   
-  const sIMS = globalThis.sqlite3InitModuleState = Object.assign(Object.create(null),{
+  const sIMS = Object.assign(Object.create(null),{
     moduleScript: globalThis?.document?.currentScript,
     isWorker: ('undefined' !== typeof WorkerGlobalScope),
-    location: globalThis.location,
+    location: globalThis?.location,
     urlParams:  globalThis?.location?.href
       ? new URL(globalThis.location.href).searchParams
-      : new URLSearchParams(),
+      : new URLSearchParams()
     
-    wasmFilename: 'sqlite3.wasm' 
+    ,wasmFilename: 'sqlite3.wasm' 
   });
+  globalThis.sqlite3InitModuleState = sIMS;
   sIMS.debugModule =
     sIMS.urlParams.has('sqlite3.debugModule')
     ? (...args)=>console.warn('sqlite3.debugModule:',...args)
     : ()=>{};
 
-  if(sIMS.urlParams.has('sqlite3.dir')){
-    sIMS.sqlite3Dir = sIMS.urlParams.get('sqlite3.dir') +'/';
-  }else if(sIMS.moduleScript){
+  
+  const getPathArgument = (key)=>{
+    const s = sIMS.urlParams.get(key);
+    
+    if( !s ) return s;
+    if( s.indexOf(':')>=0 || s.indexOf('//')>=0 || s.indexOf('\\')>=0 ){
+      console.warn(
+        "Rejecting path string",key,"because it does not look",
+        "like a local path:",s
+      );
+      return null;
+    }
+    return s;
+  };
+  sIMS.getPathArgument = getPathArgument;
+  if( sIMS.urlParams.has('sqlite3.dir') ){
+    const s = getPathArgument('sqlite3.dir');
+    if( s ){
+      sIMS.sqlite3Dir = s + (s[s.length-1]==='/' ? '' : '/');
+    }
+  }else if( sIMS.moduleScript?.src ){
     const li = sIMS.moduleScript.src.split('/');
     li.pop();
     sIMS.sqlite3Dir = li.join('/') + '/';
   }
 
-  const sIM = globalThis.sqlite3InitModule = function ff(...args){
+  
+  const sIM = sqlite3InitModule = function ff(...args){
     
-    sIMS.emscriptenLocateFile = args[0]?.locateFile ;
-    sIMS.emscriptenInstantiateWasm = args[0]?.instantiateWasm ;
+    
+    sIMS.emscriptenLocateFile = args[0]?.locateFile;
+    sIMS.emscriptenInstantiateWasm = args[0]?.instantiateWasm;
     return originalInit(...args).then((EmscriptenModule)=>{
       sIMS.debugModule("sqlite3InitModule() sIMS =",sIMS);
       sIMS.debugModule("sqlite3InitModule() EmscriptenModule =",EmscriptenModule);
@@ -14494,34 +14737,28 @@ if (typeof exports === 'object' && typeof module === 'object') {
         !!ff.__isUnderTest
       );
       sIMS.debugModule("sqlite3InitModule() sqlite3 =",s);
-      
-      
       return s;
     }).catch((e)=>{
       console.error("Exception loading sqlite3 module:",e);
       throw e;
     });
   };
-  sIM.ready = originalInit.ready;
-
-  if(sIMS.moduleScript){
-    let src = sIMS.moduleScript.src.split('/');
+  if( sIMS.moduleScript?.src ){
+    
+    const src = sIMS.moduleScript.src.split('/');
     src.pop();
     sIMS.scriptDir = src.join('/') + '/';
   }
   sIMS.debugModule('extern-post-js.c-pp.js sqlite3InitModuleState =',sIMS);
-
-
-
   
-  if (typeof exports === 'object' && typeof module === 'object'){
+  if( typeof exports === 'object' && typeof module === 'object' ){
     module.exports = sIM;
-    module.exports.default = sIM;
-  }else if( 'function'===typeof define && define.amd ){
+    module.exports.default = sIM ;
+  }else if( 'function'===typeof define && define['amd'] ){
     define([], ()=>sIM);
-  }else if (typeof exports === 'object'){
+  }else if( typeof exports === 'object' ){
+    
     exports["sqlite3InitModule"] = sIM;
   }
-  
   return sIM;
 })();

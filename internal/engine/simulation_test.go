@@ -2884,12 +2884,12 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 			return
 		}
 		if refuse {
-			is.NotError(r.t, o.c.Exec("savepoint probe"))
+			is.Equal(r.t, "", o.run(r.t, "savepoint probe").err)
 		}
 		want := o.run(r.t, src)
 		if refuse {
-			is.NotError(r.t, o.c.Exec("rollback to probe"))
-			is.NotError(r.t, o.c.Exec("release probe"))
+			is.Equal(r.t, "", o.run(r.t, "rollback to probe").err)
+			is.Equal(r.t, "", o.run(r.t, "release probe").err)
 		}
 		if want.err != "" || len(want.rows) == 0 {
 			r.violate(ctx, "budget probe %q: SQLite gave %v", src, want)
@@ -4253,9 +4253,6 @@ func (r *run) runKeyed(o *oracle, src string, args []any, readOnly, counted bool
 		for _, kind := range k.cascades {
 			r.event(r.q.Profile().KeyKind() + kind)
 		}
-	}
-	if counted && k.miscount != "" {
-		r.event(strings.Replace(k.miscount, "foreign keys: ", r.q.Profile().KeyExcuseKind(), 1))
 	}
 	return k.want
 }

@@ -3,7 +3,7 @@
 //
 // Usage, from the repository root:
 //
-//	go run ./internal/sqlite/browser/update -version 3.54.1
+//	go run ./internal/sqlite/browser/update -version 3.55.0
 //	go run ./internal/sqlite/browser/update -verify
 //
 // With -version, the download URL, size, and SHA3-256 checksum of sqlite-wasm-X.zip are read from

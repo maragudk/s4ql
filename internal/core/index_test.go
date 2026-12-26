@@ -2027,7 +2027,7 @@ func checkIndexScans(t *testing.T, in *choices, every bool) scanStats {
 	}()
 	got, err := r.Table(t.Context(), table.GetTable())
 	is.NotError(t, err)
-	is.Equal(t, describe(storedTable(table)), describe(got))
+	is.Equal(t, describe(table), describe(got))
 
 	var stats scanStats
 	// all is the number of rows of the table.
@@ -2040,7 +2040,7 @@ func checkIndexScans(t *testing.T, in *choices, every bool) scanStats {
 		// The pinned values are those of a row, so that the scan finds something, or any values.
 		var from []*s4qlpb.Value
 		if len(rows) > 0 && in.intn(4) > 0 {
-			from = stored(rows[in.intn(len(rows))])
+			from = rows[in.intn(len(rows))]
 		}
 		for i := range pinned {
 			if from != nil && in.intn(8) > 0 {

@@ -165,8 +165,7 @@ func (c *conn) close(keepLog bool) error {
 }
 
 // bind args to the parameters of s, from the first on: an int64, a string, or a [*s4qlpb.Value]. A
-// real that is -0.0 is bound as 0.0, which is what a column of the cache holds for it, so that no
-// row, no key, and no temporary table of a transaction holds the sign.
+// real is bound with its bits as they are, since a REAL column keeps the sign of -0.0.
 func bind(s *sqlite.Stmt, args ...any) error {
 	for i, arg := range args {
 		var err error
@@ -180,12 +179,7 @@ func bind(s *sqlite.Stmt, args ...any) error {
 			case s4qlpb.Value_Integer_case:
 				err = s.BindInt64(i+1, arg.GetInteger())
 			case s4qlpb.Value_Real_case:
-				r := arg.GetReal()
-				if r == 0 {
-					// -0.0 becomes 0.0.
-					r = 0
-				}
-				err = s.BindDouble(i+1, r)
+				err = s.BindDouble(i+1, arg.GetReal())
 			case s4qlpb.Value_Text_case:
 				err = s.BindText(i+1, arg.GetText())
 			case s4qlpb.Value_Blob_case:
@@ -993,6 +987,33 @@ func (t *table) keyCondition(alias string) string {
 	return strings.Join(terms, " and ")
 }
 
+// keyRange is [table.keyCondition] with a range of one value for each column of [table.ranged], for an
+// update of a row that may be too big: see [conn.mayBeTooBig].
+func (t *table) keyRange(alias string) string {
+	ranged := t.ranged()
+	terms := make([]string, len(t.key))
+	for i, position := range t.key {
+		terms[i] = fmt.Sprint(alias, ".", quote(t.columns[position].name), " = ?", i+1)
+		if slices.Contains(ranged, position) {
+			terms[i] = fmt.Sprint(alias, ".", quote(t.columns[position].name), " between ?", i+1, " and ?", i+1)
+		}
+	}
+	return strings.Join(terms, " and ")
+}
+
+// ranged are the positions of the columns of the key that a range has to compare for SQLite to take a
+// condition on the key for one of several rows: the last, so that SQLite still searches by the others, or
+// every column if the others hold all columns of a unique index, whose values find one row at most.
+func (t *table) ranged() []int {
+	last := len(t.key) - 1
+	if !t.indexed || slices.ContainsFunc(t.indexes, func(ix *index) bool {
+		return ix.unique && !slices.ContainsFunc(ix.columns, func(c KeyColumn) bool { return !slices.Contains(t.key[:last], c.Position) })
+	}) {
+		return t.key
+	}
+	return t.key[last:]
+}
+
 // all positions of the columns of the table.
 func (t *table) all() []int {
 	positions := make([]int, len(t.columns))
@@ -1010,6 +1031,37 @@ func placeholders(n int) string {
 	}
 	return strings.Join(marks, ", ")
 }
+
+// mayBeTooBig reports whether SQLite may refuse a record of the values as longer than the length
+// limit of the connection. It never misses one: a value takes its bytes in a record, or at most 8 for
+// a number, and at most 9 in the header, whose own length takes at most 9.
+//
+// SQLite undoes a write that it refuses as too big by the journal of the statement, and where the
+// statement has none, it rolls back the whole transaction, its savepoints included. A statement has a
+// journal only if SQLite takes it for one that may write several rows. So a write of one row that may
+// be too big takes such a form: the SELECT of [conn.rowSQL] for an insert, and for an update a range of one
+// value for the columns of [table.ranged].
+func (c *conn) mayBeTooBig(vs []*s4qlpb.Value) bool {
+	size := 9
+	for _, v := range vs {
+		size += 9 + max(8, len(v.GetText()), len(v.GetBlob()))
+	}
+	return size > c.limit
+}
+
+// rowSQL is the source of an insert of one row, whose parameters are the values of row: VALUES, or a
+// SELECT where the row may be too big, for the reason that [conn.mayBeTooBig] gives. The condition
+// keeps an ON CONFLICT after it from being read as one of a join.
+func (c *conn) rowSQL(row []*s4qlpb.Value) string {
+	if c.mayBeTooBig(row) {
+		return selectSQL(len(row))
+	}
+	return valuesSQL(len(row))
+}
+
+// valuesSQL and selectSQL are the two sources of an insert of one row of n values, for [conn.rowSQL].
+func valuesSQL(n int) string { return "values (" + placeholders(n) + ")" }
+func selectSQL(n int) string { return "select " + placeholders(n) + " where true" }
 
 // checkValue v for the column at position of the table: its storage class is the one of the
 // column's type, or it is NULL in a column that takes NULL, which no primary-key column does; a
@@ -1411,7 +1463,7 @@ func (c *conn) upsert(t *table, row []*s4qlpb.Value, existed bool) error {
 		_, err := c.insert(t, row, Conflict{})
 		return err
 	}
-	sql := fmt.Sprint("insert or replace into main.", quote(t.name), " (", t.columnList(t.all()), ") values (", placeholders(len(t.columns)), ")")
+	sql := fmt.Sprint("insert or replace into main.", quote(t.name), " (", t.columnList(t.all()), ") ", c.rowSQL(row))
 	return c.exec(sql, values(row)...)
 }
 
@@ -1426,35 +1478,40 @@ func (c *conn) updates(t *table) (bool, error) {
 
 // update the row of the table that has the primary key of row, which is there, to row. SQLite checks
 // the constraints of uniqueness that hold a column that is not in the primary key, and never the row
-// against itself. The columns of the key keep their values, so none of them is set, and neither is a
-// column that a foreign key references and whose value stays, since SQLite reads the children of the row
-// for an update that sets one, also to the value that it has. It sets them all the same for a table that
-// references itself and a row whose referenced columns change: for an update that sets no child column, SQLite
-// looks for the children of the new values while the row is still there, finds the row itself, and counts it as
-// mended a second time, so that its count hides another row without its parent.
+// against itself. The columns of the key keep their values, so none of them is set but one that holds a
+// zero: 0.0 and -0.0 are one key, and the row can have either sign before. A column that a foreign key
+// references and whose value stays is not set either, since SQLite reads the children of the row for an
+// update that sets one, also to the value that it has.
 func (c *conn) update(t *table, row []*s4qlpb.Value) error {
-	kept, whole, err := c.unchangedParents(t, row)
+	kept, err := c.unchangedParents(t, row)
 	if err != nil {
 		return err
 	}
 	if len(kept) > 0 && len(kept)+len(t.key) == len(t.columns) {
 		// Nothing changes, but only a write has SQLite refuse a row that is larger than it takes, which an added
 		// column can have made it, and which a replay could not write.
-		kept, whole = nil, true
+		kept = nil
 	}
 	var sets, conditions []string
 	var args []any
+	var ranged []int
+	if c.mayBeTooBig(row) {
+		ranged = t.ranged()
+	}
 	for position, column := range t.columns {
 		if slices.Contains(kept, position) {
 			continue
 		}
 		args = append(args, row[position])
 		term := fmt.Sprint(quote(column.name), " = ?", len(args))
-		if t.inKey[position] {
-			conditions = append(conditions, term)
-		}
-		if whole || !t.inKey[position] {
+		if v := row[position]; !t.inKey[position] || v.HasReal() && v.GetReal() == 0 {
 			sets = append(sets, term)
+		}
+		if t.inKey[position] {
+			if slices.Contains(ranged, position) {
+				term = fmt.Sprint(quote(column.name), " between ?", len(args), " and ?", len(args))
+			}
+			conditions = append(conditions, term)
 		}
 	}
 	if len(sets) == 0 {
@@ -1464,12 +1521,11 @@ func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 }
 
 // unchangedParents are the columns of the table t outside its primary key that a foreign key references
-// and that have in row the value that the row with its key has. There are none, and whole is true, if t
-// references itself and one of the columns changes.
-func (c *conn) unchangedParents(t *table, row []*s4qlpb.Value) (unchanged []int, whole bool, err error) {
+// and that have in row the value that the row with its key has, with the same sign of a zero.
+func (c *conn) unchangedParents(t *table, row []*s4qlpb.Value) ([]int, error) {
 	references, err := c.references(t)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	var positions []int
 	for _, r := range references {
@@ -1480,18 +1536,16 @@ func (c *conn) unchangedParents(t *table, row []*s4qlpb.Value) (unchanged []int,
 		}
 	}
 	if len(positions) == 0 {
-		return nil, false, nil
+		return nil, nil
 	}
 	old, err := c.get(t, t.keyOf(row))
 	if err != nil || old == nil {
-		return nil, false, err
+		return nil, err
 	}
-	all := len(positions)
-	positions = slices.DeleteFunc(positions, func(position int) bool { return !proto.Equal(old[position], row[position]) })
-	if len(positions) < all && slices.ContainsFunc(references, func(r reference) bool { return fold(r.child.name) == fold(t.name) }) {
-		return nil, true, nil
-	}
-	return positions, false, nil
+	return slices.DeleteFunc(positions, func(position int) bool {
+		a, b := old[position], row[position]
+		return !proto.Equal(a, b) || math.Signbit(a.GetReal()) != math.Signbit(b.GetReal())
+	}), nil
 }
 
 // insert the row into the table, and report whether it did, which it does not where on has it do
@@ -1504,7 +1558,7 @@ func (c *conn) insert(t *table, row []*s4qlpb.Value, on Conflict) (bool, error) 
 	if err := t.checkIndexed(); err != nil {
 		return false, err
 	}
-	sql := fmt.Sprint("insert into main.", quote(t.name), " (", t.columnList(t.all()), ") values (", placeholders(len(t.columns)), ")")
+	sql := fmt.Sprint("insert into main.", quote(t.name), " (", t.columnList(t.all()), ") ", c.rowSQL(row))
 	// "on conflict do nothing" skips the row only for a constraint of uniqueness, and a NULL in a column
 	// that is declared "not null" still fails, where "insert or ignore" would skip that row too.
 	switch {
@@ -1513,8 +1567,17 @@ func (c *conn) insert(t *table, row []*s4qlpb.Value, on Conflict) (bool, error) 
 	case len(on.Target) > 0:
 		sql += " on conflict (" + t.columnList(on.Target) + ") do nothing"
 	}
-	n, err := c.count(sql+" returning 1", values(row)...)
-	return n > 0, c.uniqueError(t, err)
+	if !c.mayBeTooBig(row) {
+		n, err := c.count(sql+" returning 1", values(row)...)
+		return n > 0, c.uniqueError(t, err)
+	}
+	// With RETURNING, SQLite keeps the row of a SELECT in a record of its own first, which is longer than
+	// that of the table where a real holds an integer, and so refuses some rows that the table takes.
+	if err := c.exec(sql, values(row)...); err != nil {
+		return false, c.uniqueError(t, err)
+	}
+	n, err := c.count("select 1 where changes() > 0")
+	return n > 0, err
 }
 
 // uniqueError is err of a write to the table t as a [*UniqueError] if SQLite refused the write for a

@@ -1830,7 +1830,7 @@
 367	returning: result of LIKE
 263	returning: result of NOT LIKE
 24	returning: SQLite's error: ESCAPE expression must be a single character
-25	returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+25	returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 
 # The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
 208	functions: a function in an aggregate

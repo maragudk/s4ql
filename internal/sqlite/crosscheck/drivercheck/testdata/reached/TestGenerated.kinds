@@ -2142,8 +2142,8 @@
 30	reached: returning: result of LIKE
 15	reached: returning: result of NOT LIKE
 12	reached: returning: SQLite's error: ESCAPE expression must be a single character
-14	reached: returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
-13	reached: returning: advice followed: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+14	reached: returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
+13	reached: returning: advice followed: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 
 # The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
 152	reached: functions: a function in an aggregate
@@ -2670,7 +2670,6 @@
 7	reached: foreign keys: update of columns that reference that fails: FOREIGN KEY constraint failed
 26	reached: foreign keys: update of no column of a key
 9	reached: foreign keys: update of no column of a key that fails
-50	reached: foreign keys: update that SQLite runs with a column of the key set to itself
 7	reached: foreign keys: upsert of columns that reference
 5	reached: foreign keys: upsert of columns that reference of several rows
 2	reached: foreign keys: upsert of columns that reference of several rows that fails
@@ -3417,7 +3416,6 @@
 6	reached: key updates: update of columns that reference that fails: FOREIGN KEY constraint failed
 21	reached: key updates: update of no column of a key
 5	reached: key updates: update of no column of a key that fails
-207	reached: key updates: update that SQLite runs with a column of the key set to itself
 3	reached: key updates: upsert of columns that reference of several rows
 2	reached: key updates: upsert of columns that reference that fails: FOREIGN KEY constraint failed
 4	reached: key updates: upsert of no column of a key

@@ -24,7 +24,7 @@ import (
 // CASE and the functions that give one of their arguments. A case is an [exprCase] whose tree has one,
 // checked by [checker.checkChoice] against SQLite and [reference.choice].
 
-// The facts of SQLite 3.54.1 for CASE and the functions that give one of their arguments, measured through
+// The facts of SQLite 3.55.0 for CASE and the functions that give one of their arguments, measured through
 // the binding, and what s4ql gives for each, as for [TestBound_Eval].
 func TestBound_Eval_choice(t *testing.T) {
 	r := row(integer(1), null(), float(0.5), null())

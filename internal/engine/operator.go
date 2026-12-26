@@ -310,10 +310,14 @@ type aggregate struct {
 	terms    []aggInput
 	group    []int
 	extremum int // one-based min/max selecting the representative row, or zero
-	having   havingConditions
-	where    *filter
+	// keyed reports whether the rows hold the grouping terms beside the columns, in their order. The keys
+	// of the representative row then follow those of the first row, and otherwise they take their place.
+	keyed  bool
+	having havingConditions
+	where  *filter
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
-	firstRow bool
+	// shownLast makes that the last row of each group.
+	firstRow, shownLast bool
 	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
 	seen *seenValues
 	// bugs planted in the engine, for the tests of this package.
@@ -323,7 +327,7 @@ type aggregate struct {
 // aggregate detects boundaries before evaluating WHERE so that a LIMIT
 // can stop at the next key without computing anything from the next group.
 func (r *resultList) aggregate(src source, bugs bugs) *aggregate {
-	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, having: r.having, bugs: bugs}
+	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, extremum: r.extremum, keyed: r.inputs != nil, having: r.having, bugs: bugs}
 	if f, ok := src.(*filter); ok && len(r.group) > 0 {
 		a.src, a.where = f.src, f
 	}
@@ -689,7 +693,16 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 			// The planted bug keeps the first representative of each group.
 			if a.extremum != 0 && (oldBest == nil || oldBest != bests[a.extremum-1]) && (!a.bugs.groupNoWinner || seenRows == 1) {
-				representative = keyRow[a.group[0]:]
+				if a.keyed {
+					representative = keyRow[a.group[0]:]
+				} else {
+					// Equal values of the columns differ in the sign of a zero alone.
+					for i, pos := range a.group {
+						if keyRow[pos].HasReal() {
+							key[i] = cloneValue(keyRow[pos])
+						}
+					}
+				}
 			}
 			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
 				// The planted bug: snapshot the first row's aggregate values for outer expressions.
@@ -2915,7 +2928,13 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 	if b.list != nil {
 		if b.agg != nil {
+			if b.list.inputs != nil {
+				b.list.inputs.written = b.level.computedKeys(b.agg)
+			}
 			if err := b.list.bindAggregate(b, s.table, b.agg); err != nil {
+				return nil, err
+			}
+			if err := b.level.oneExtremum(s.table, b.agg, b.list.inputs); err != nil {
 				return nil, err
 			}
 		} else if err := b.list.bind(b, s.table); err != nil {
@@ -5057,7 +5076,7 @@ func storedColumn(c ColumnDef, b bugs, limit int, env expr.Env) (*s4qlpb.Column,
 		column.Default = tree
 	default:
 		// The literal of the DEFAULT, which the pass gives only of the type of its column, or
-		// NULL. The storage keeps a -0.0 as 0.0, which is what SQLite stores for it.
+		// NULL.
 		v, err := eval(c.Default, nil)
 		if err != nil {
 			return nil, err

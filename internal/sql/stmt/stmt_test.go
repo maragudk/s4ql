@@ -1844,11 +1844,8 @@ func checkAddColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 			continue
 		}
 		if c.Default.CastOfLiteral() {
-			// SQLite computes it, and stops only where a NULL breaks NOT NULL.
-			if err := d.exec(sql); err != nil {
-				is.True(t, c.NotNull, sql)
-				sqliteError(t, sql, err, 1, "NOT NULL constraint failed")
-			}
+			// SQLite computes it.
+			d.must(sql)
 			continue
 		}
 		d.must(sql)
@@ -1856,7 +1853,7 @@ func checkAddColumn(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 		if c.Default.Value != nil {
 			want = c.Default.Value
 		}
-		is.Equal(t, show(withoutNegativeZero(want)), show(d.value("select "+quote(c.Name.Value)+" from "+quote(table))), sql)
+		is.Equal(t, show(want), show(d.value("select "+quote(c.Name.Value)+" from "+quote(table))), sql)
 	}
 	is.Equal(t, c.Default.Parameters, s.Parameters(), src)
 }
@@ -2002,14 +1999,6 @@ func checkRenameTable(t testing.TB, open func(testing.TB) *db, src string, s *st
 	}
 }
 
-// withoutNegativeZero is v, or 0.0 for a -0.0, which SQLite stores as 0.0.
-func withoutNegativeZero(v stmt.Value) stmt.Value {
-	if r, ok := v.(stmt.Real); ok && r == 0 {
-		return stmt.Real(0)
-	}
-	return v
-}
-
 // checkCreateTable is [checkMeaning] of a CREATE TABLE: the schema that SQLite records for src is
 // that of the canonical text, with the names, the types, the primary key, and the options of s; a
 // second run gives `table <Raw> already exists`. For a statement with an error of its columns, SQLite
@@ -2118,9 +2107,7 @@ func checkCreateTable(t testing.TB, open func(testing.TB) *db, src string, s *st
 // checkDefaults of the create table s, which src holds and which has no error of its columns: on the
 // table that src creates, and on the one that its canonical text creates, an insert with a list of
 // columns that leaves out a column with a DEFAULT, and gives the other columns a value each, stores
-// the value of the DEFAULT, as SQLite gives it to the text of its literal. A real 0 comes back as 0.0
-// of either sign, since SQLite stores a real of a REAL column that has an integer value as an
-// integer. For DEFAULT NULL, the insert stores NULL, or gives `NOT NULL constraint failed` for a
+// the value of the DEFAULT, as SQLite gives it to the text of its literal. For DEFAULT NULL, the insert stores NULL, or gives `NOT NULL constraint failed` for a
 // column that is NOT NULL or the primary key, as for a column without a DEFAULT; and for a primary
 // key with a DEFAULT that is not NULL, a second insert gives `UNIQUE constraint failed`.
 //
@@ -2222,9 +2209,6 @@ func checkDefaults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.
 				t.Fatalf("%q: %q gave string or blob too big for src, succeeded for the canonical text", src, insert)
 			}
 			want := stored
-			if r, ok := want.(stmt.Real); ok && r == 0 {
-				want = stmt.Real(0)
-			}
 			got := d.value("select " + quote(c.Name.Value) + " from " + quote(s.Table.Value))
 			if show(got) != show(want) {
 				t.Fatalf("%q: %q stores %v in %v, want %v", src, insert, show(got), c.Name.Value, show(want))
@@ -2315,11 +2299,6 @@ func checkInsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.In
 		} else if key < 0 {
 			key = i
 			columns[i].PrimaryKey, columns[i].NotNull = true, false
-		}
-		// SQLite stores a real of a REAL column that has an integer value as an integer, which it
-		// reads back as a real, so -0.0 comes back as 0.0: the stored value is equal as a number.
-		if r, ok := stored[i].(stmt.Real); ok && r == 0 {
-			stored[i] = stmt.Real(0)
 		}
 	}
 	// With a list, the table has its columns in the reverse order, so that the values go by name, and
@@ -2581,7 +2560,11 @@ func checkRows(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Inse
 				}
 			}
 			d.stepLimit = 0
-			if failed != "" && len(texts) > 1 {
+			if d.c.Autocommit() {
+				// SQLite rolls the transaction back for a value that is too big in a statement of one row.
+				is.True(t, strings.Contains(failed, "string or blob too big"), failed)
+				given.Reset()
+			} else if failed != "" && len(texts) > 1 {
 				d.must("rollback")
 				given.Reset()
 			} else {

@@ -57,7 +57,7 @@ func TestQuote(t *testing.T) {
 }
 
 func TestBind(t *testing.T) {
-	t.Run("should bind each argument to its parameter, in order, as its type, and -0.0 as 0.0", func(t *testing.T) {
+	t.Run("should bind each argument to its parameter, in order, as its type, and -0.0 with its sign", func(t *testing.T) {
 		c, err := sqlite.Open(":memory:")
 		is.NotError(t, err)
 		defer func() { is.NotError(t, c.Close()) }()
@@ -80,8 +80,7 @@ func TestBind(t *testing.T) {
 		is.Equal(t, "X'0001'", s.ColumnText(4))
 		is.Equal(t, int64(1), s.ColumnInt64(5))
 		is.Equal(t, "'é'", s.ColumnText(6))
-		// SQLite keeps the sign of a parameter that it only selects; a column of the cache would not.
-		is.True(t, s.ColumnDouble(7) == 0 && !math.Signbit(s.ColumnDouble(7)), fmt.Sprint(s.ColumnDouble(7)))
+		is.True(t, s.ColumnDouble(7) == 0 && math.Signbit(s.ColumnDouble(7)), fmt.Sprint(s.ColumnDouble(7)))
 	})
 
 	t.Run("should refuse a value of no kind and an argument of another Go type, and give SQLite's error of a bind", func(t *testing.T) {
@@ -468,12 +467,16 @@ func TestScan_order(t *testing.T) {
 			is.NotError(t, s.Finalize())
 			is.NotError(t, c.Close())
 
-			// The model's order of the keys as a column holds them, each once.
+			// The model's order of the keys, each once, with the sign of a zero that was written last.
+			last := map[string]string{}
+			for _, k := range keys {
+				last[keyText([]*s4qlpb.Value{k})] = text([]*s4qlpb.Value{k})
+			}
 			var model []string
 			sorted := slices.Clone(keys)
 			slices.SortStableFunc(sorted, func(a, b *s4qlpb.Value) int { return compareKeys([]*s4qlpb.Value{a}, []*s4qlpb.Value{b}) })
 			for _, k := range sorted {
-				if k := text(stored([]*s4qlpb.Value{k})); len(model) == 0 || model[len(model)-1] != k {
+				if k := last[keyText([]*s4qlpb.Value{k})]; len(model) == 0 || model[len(model)-1] != k {
 					model = append(model, k)
 				}
 			}

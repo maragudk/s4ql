@@ -1235,37 +1235,3 @@ func crossing(table string, keys []stmt.ForeignKey, db ForeignSchema) bool {
 	}
 	return false
 }
-
-// CountedRight is the text src of s with an assignment more, of a column of a foreign key of the table to
-// itself, if s is an update, also of an upsert, of a table that references itself and sets no such column, and
-// "" otherwise.
-func CountedRight(s stmt.Statement, src string, db ForeignSchema) string {
-	var table stmt.Name
-	var set []stmt.Assignment
-	switch s := s.(type) {
-	case *stmt.Update:
-		table, set = s.Table, s.Set
-	case *stmt.Insert:
-		table, set = s.Table, s.Conflict.Set
-	}
-	if len(set) == 0 {
-		return ""
-	}
-	name, columns := db.Columns(table.Value)
-	var own string
-	for _, k := range db.Keys() {
-		if !sameName(k.Child, name) || !sameName(k.Parent, name) {
-			continue
-		}
-		for _, c := range k.Columns {
-			own = columns[c].Name
-			if slices.ContainsFunc(set, func(a stmt.Assignment) bool { return sameName(a.Column.Value, own) }) {
-				return ""
-			}
-		}
-	}
-	if own == "" {
-		return ""
-	}
-	return fmt.Sprint(src[:set[0].Column.Offset], Quote(own), " = ", Quote(own), ", ", src[set[0].Column.Offset:])
-}

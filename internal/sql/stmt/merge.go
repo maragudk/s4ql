@@ -114,7 +114,9 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 			out.OrderBy = append(out.OrderBy, c)
 		}
 	}
-	out.GroupExtremum = m.extremum(s, &out)
+	if s.GroupExtremum.Present() {
+		out.GroupExtremum = m.expression(s.GroupExtremum, false)
+	}
 	out.Subqueries = m.subqueries
 	return &out, hidden
 }
@@ -381,46 +383,23 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 	return &out
 }
 
-// extremum is the [Select.GroupExtremum] of the merged select out of s: that of s, unless two of its
-// calls of min and max became one.
-func (m *merge) extremum(s, out *Select) Expression {
-	if !s.GroupExtremum.Present() {
-		return Expression{}
+// Extrema are the calls of min and max in e, in the order in which SQLite looks at them.
+func (e Expression) Extrema() []Expression {
+	if e.Kind == ExprAggregate {
+		if e.Aggregate == AggMin || e.Aggregate == AggMax {
+			return []Expression{e}
+		}
+		return nil
 	}
-	before, _ := s.extrema()
-	if after, last := out.extrema(); after < before {
-		return last
+	operands := e.Operands
+	if e.Kind == ExprLike {
+		// SQLite looks at the pattern before the operand that LIKE tests.
+		operands = slices.Clone(operands)
+		operands[0], operands[1] = operands[1], operands[0]
 	}
-	return m.expression(s.GroupExtremum, false)
-}
-
-// extrema counts the distinct calls of min and max of the select, and gives the last of them that is
-// new in the order in which SQLite looks at them.
-func (s *Select) extrema() (int, Expression) {
 	var calls []Expression
-	var walk func(Expression)
-	walk = func(e Expression) {
-		if e.Kind == ExprAggregate {
-			if (e.Aggregate == AggMin || e.Aggregate == AggMax) && !slices.ContainsFunc(calls, e.Equal) {
-				calls = append(calls, e)
-			}
-			return
-		}
-		for _, o := range e.Operands {
-			walk(o)
-		}
+	for _, o := range operands {
+		calls = append(calls, o.Extrema()...)
 	}
-	for _, r := range s.Results {
-		walk(r.Value.Expression)
-	}
-	for _, c := range s.OrderBy {
-		walk(c.Expression)
-	}
-	for _, e := range s.Having {
-		walk(e)
-	}
-	if calls == nil {
-		return 0, Expression{}
-	}
-	return len(calls), calls[len(calls)-1]
+	return calls
 }

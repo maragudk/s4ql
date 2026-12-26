@@ -317,16 +317,16 @@ func compareKeys(a, b []*s4qlpb.Value) int {
 	return 0
 }
 
-// stored values as a column of SQLite holds them: a real that is -0.0 as 0.0. The values that are
-// not changed are shared.
-func stored(values []*s4qlpb.Value) []*s4qlpb.Value {
-	out := slices.Clone(values)
-	for i, v := range out {
-		if v.WhichKind() == s4qlpb.Value_Real_case && v.GetReal() == 0 {
-			out[i] = s4qlpb.Value_builder{Real: new(0.0)}.Build()
+// keyText is the text of a primary key, by which the model finds its row: the same for -0.0 and 0.0,
+// which are one key, although a column keeps the sign.
+func keyText(key []*s4qlpb.Value) string {
+	folded := slices.Clone(key)
+	for i, v := range folded {
+		if v.HasReal() && v.GetReal() == 0 {
+			folded[i] = s4qlpb.Value_builder{Real: new(0.0)}.Build()
 		}
 	}
-	return out
+	return text(folded)
 }
 
 // mstate is a state of the database in the model: its tables, by their folded names.
@@ -581,7 +581,7 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 						return nil, fmt.Errorf("it upserts into the table %q %v", ur.GetTable(), err)
 					}
 				}
-				key := text(t.key(row.GetValues()))
+				key := keyText(t.key(row.GetValues()))
 				if seen.keys[key] {
 					return nil, fmt.Errorf("it lists the key %v of the table %q twice", key, ur.GetTable())
 				}
@@ -603,7 +603,7 @@ func (s *mstate) apply(name format.Name, data []byte) (*mcommit, error) {
 				return nil, fmt.Errorf("it deletes rows of the table %q after it upserted some", dr.GetTable())
 			}
 			for _, pk := range dr.GetPrimaryKeys() {
-				key := text(pk.GetValues())
+				key := keyText(pk.GetValues())
 				if seen.keys[key] {
 					return nil, fmt.Errorf("it lists the key %v of the table %q twice", key, dr.GetTable())
 				}
@@ -892,17 +892,10 @@ func (m *mtx) dropIndex(name string) bool {
 	return true
 }
 
-// create the table, and report whether no table and no index had the name. A default of -0.0 is
-// 0.0 in the table, which is what a column stores for it.
+// create the table, and report whether no table and no index had the name.
 func (m *mtx) create(ct *s4qlpb.CreateTable) bool {
 	if m.taken(ct.GetTable()) != nil {
 		return false
-	}
-	for i, c := range ct.GetColumns() {
-		if d := c.GetDefault().GetLiteral(); d.HasReal() && d.GetReal() == 0 && math.Signbit(d.GetReal()) {
-			ct = proto.CloneOf(ct)
-			ct.GetColumns()[i].SetDefault(literal(row(0.0)[0]))
-		}
 	}
 	m.now.tables[foldName(ct.GetTable())] = &mtable{create: ct, rows: map[string][]*s4qlpb.Value{}}
 	c := m.change(ct.GetTable())
@@ -945,11 +938,6 @@ func (m *mtx) addColumn(name string, c *s4qlpb.Column, keys ...*s4qlpb.ForeignKe
 	}
 	if ch := m.changed(name); !filled(c) && ch != nil && !ch.created && len(m.before.tables[ch.was].rows) > 0 {
 		return core.ErrTableEmptied
-	}
-	if d := c.GetDefault().GetLiteral(); d.HasReal() && d.GetReal() == 0 {
-		// A column stores -0.0 as 0.0.
-		c = proto.CloneOf(c)
-		c.SetDefault(literal(row(0.0)[0]))
 	}
 	t.addColumn(c, keys...)
 	m.changeSchema(m.change(name), "add ", t.create.GetTable(), " ", describeColumn(c), describeKeys(keys))
@@ -1008,19 +996,30 @@ func (m *mtx) renameTable(from, to string) error {
 	return nil
 }
 
-// upsert the row, as a column holds it, and report whether the table is there.
+// upsert the row, and report whether the table is there.
 func (m *mtx) upsert(name string, row []*s4qlpb.Value) bool {
 	t := m.now.tables[foldName(name)]
 	if t == nil {
 		return false
 	}
-	row = stored(row)
 	key := t.key(row)
-	if c := m.change(name); !c.created {
-		c.touched[text(key)] = key
-	}
-	t.rows[text(key)] = row
+	m.touch(name, key)
+	t.rows[keyText(key)] = row
 	return true
+}
+
+// touch the row of the key: a table that existed when the transaction began keeps the key, with 0.0 for
+// -0.0, which is how a delete in the commit object names the row.
+func (m *mtx) touch(name string, key []*s4qlpb.Value) {
+	if c := m.change(name); !c.created {
+		key = slices.Clone(key)
+		for i, v := range key {
+			if v.HasReal() && v.GetReal() == 0 {
+				key[i] = row(0.0)[0]
+			}
+		}
+		c.touched[keyText(key)] = key
+	}
 }
 
 // remove the row with the key, and report whether the table is there and whether the row was.
@@ -1029,12 +1028,9 @@ func (m *mtx) remove(name string, key []*s4qlpb.Value) (table, found bool) {
 	if t == nil {
 		return false, false
 	}
-	key = stored(key)
-	if c := m.change(name); !c.created {
-		c.touched[text(key)] = key
-	}
-	found = t.rows[text(key)] != nil
-	delete(t.rows, text(key))
+	m.touch(name, key)
+	found = t.rows[keyText(key)] != nil
+	delete(t.rows, keyText(key))
 	return true, found
 }
 
@@ -1067,12 +1063,12 @@ func (m *mtx) effect() []string {
 		slices.SortFunc(keys, compareKeys)
 		was := m.before.tables[c.was]
 		for _, key := range keys {
-			if t.rows[text(key)] == nil && was != nil && was.rows[text(key)] != nil {
+			if t.rows[keyText(key)] == nil && was != nil && was.rows[keyText(key)] != nil {
 				lines = append(lines, fmt.Sprint("delete ", t.create.GetTable(), " ", text(key)))
 			}
 		}
 		for _, key := range keys {
-			if row := t.rows[text(key)]; row != nil {
+			if row := t.rows[keyText(key)]; row != nil {
 				lines = append(lines, fmt.Sprint("upsert ", t.create.GetTable(), " ", columns, " ", text(row)))
 			}
 		}

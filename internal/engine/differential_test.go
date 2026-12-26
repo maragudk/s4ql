@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/binary"
@@ -265,9 +266,21 @@ type oracle struct {
 	// filled holds the tables, folded, that held a row when the write transaction that is open began,
 	// and that it has not dropped since, for [oracle.addState].
 	filled map[string]bool
+	// ran holds the statements of the transaction that is open, each with the time of its run, for
+	// [oracle.restore].
+	ran []ranStatement
+	// now is the time of the clock of vfs.
+	now time.Time
 	// twin, if not nil, runs every statement too, on tables that were created with every column that c
 	// added: see [oracle.follow].
 	twin *oracle
+}
+
+// ranStatement is a statement that an [oracle] ran, with its arguments and the time of its clock.
+type ranStatement struct {
+	src  string
+	args []any
+	at   time.Time
 }
 
 // lengthLimit of SQLite, n bytes, 0 for SQLite's default.
@@ -306,7 +319,7 @@ func newOracle(t testing.TB) *oracle {
 	is.NotError(t, c.AddTestRandomblob())
 	counts, err := c.Prepare("select changes(), last_insert_rowid()")
 	is.NotError(t, err)
-	o := &oracle{c: c, vfs: vfs, counts: counts}
+	o := &oracle{c: c, vfs: vfs, counts: counts, now: standing}
 	t.Cleanup(o.close)
 	return o
 }
@@ -326,6 +339,7 @@ func (o *oracle) close() {
 // setClock of SQLite to at, which its 'now' gives from the next step of a statement.
 func (o *oracle) setClock(at time.Time) {
 	o.vfs.Set(at)
+	o.now = at
 	if o.twin != nil {
 		o.twin.setClock(at)
 	}
@@ -411,8 +425,46 @@ func (o *oracle) run(t testing.TB, src string, args ...any) answer {
 }
 
 // runAsWritten runs the statement of src, as sqlite3_prepare_v2 and sqlite3_step run it, with args
-// bound to its parameters by position: each an int64, a float64, a string, a []byte, or nil.
+// bound to its parameters by position: each an int64, a float64, a string, a []byte, or nil. SQLite can
+// roll a transaction back with a write of a row that is too big, where s4ql takes back the statement
+// alone, and [oracle.restore] then brings the transaction back.
 func (o *oracle) runAsWritten(t testing.TB, src string, args ...any) answer {
+	t.Helper()
+	open := !o.c.Autocommit()
+	a := o.step(t, src, args)
+	switch {
+	case open && a.err == tooBig && o.c.Autocommit():
+		o.restore(t)
+	case o.c.Autocommit():
+		o.ran = nil
+	case a.err == "":
+		o.ran = append(o.ran, ranStatement{src: src, args: args, at: o.now})
+	}
+	return a
+}
+
+// restore the transaction that SQLite rolled back with a statement that failed: run its statements again,
+// each at its time and without a length limit, under which they all ran, and set the count of changes to what it was after the failure. The bytes of randomblob
+// are the same for every call.
+func (o *oracle) restore(t testing.TB) {
+	t.Helper()
+	changes, _ := o.changes(t)
+	now, limit := o.now, cmp.Or(o.limit, math.MaxInt32)
+	is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
+	for _, r := range o.ran {
+		o.vfs.Set(r.at)
+		if a := o.step(t, r.src, r.args); a.err != "" {
+			t.Fatalf("%q: SQLite gives %v when it runs the transaction again", r.src, a)
+		}
+	}
+	o.vfs.Set(now)
+	is.NotError(t, o.c.SetLengthLimit(limit))
+	is.True(t, !o.c.Autocommit(), "the transaction is open again")
+	o.setChanges(t, changes)
+}
+
+// step is [oracle.runAsWritten] without the restoring of a transaction.
+func (o *oracle) step(t testing.TB, src string, args []any) answer {
 	t.Helper()
 	s, _, err := o.c.PrepareFirst(src)
 	if err != nil {
@@ -587,8 +639,7 @@ func columnText(name, typ string, nullable bool, dflt string) string {
 
 // defaultText of a column of the declared type typ whose default SQLite keeps as the text dflt, or ""
 // for none: the value that SQLite gives the literal, as [oracle.run] writes it, which is what an
-// insert that leaves the column out stores, but for -0.0, which a REAL column of a STRICT table
-// stores as 0.0. A default that is an expression, which SQLite keeps as the text between its
+// insert that leaves the column out stores. A default that is an expression, which SQLite keeps as the text between its
 // parentheses, is the tree that the statement pass reads from that text, as [stmttest.DefaultExpression] gives it and [expressionTree] writes
 // it, and not its value: the values that it gives are those of the rows of a state.
 func (o *oracle) defaultText(t testing.TB, typ, dflt string) string {
@@ -602,9 +653,6 @@ func (o *oracle) defaultText(t testing.TB, typ, dflt string) string {
 	a := o.run(t, "select "+dflt)
 	if a.err != "" || len(a.rows) != 1 {
 		t.Fatalf("SQLite gives %v for the default %q", a, dflt)
-	}
-	if a.rows[0] == "real -0" {
-		return "real 0"
 	}
 	return a.rows[0]
 }
@@ -2503,8 +2551,7 @@ func (p *pair) checkOrder(s *stmt.Select, args []any, got answer) string {
 // engine changes them, which is the order of the primary key of the rows that its WHERE finds. They
 // are the rows of a select of the columns of RETURNING with the WHERE of s, before the change, in
 // the order of the key, where a column that an update sets is its value, which the update gives
-// every row that it finds. A real of the SET is 0.0 for -0.0, as the table stores it. It gives nil
-// for another statement, and where SQLite fails the select.
+// every row that it finds. It gives nil for another statement, and where SQLite fails the select.
 func (p *pair) returnedInOrder(s stmt.Statement, args []any) []string {
 	t, o := p.t, p.o
 	t.Helper()
@@ -2551,21 +2598,14 @@ func (p *pair) returnedInOrder(s stmt.Statement, args []any) []string {
 			}
 			if a.Value.Expression.Present() {
 				// SQLite computes the arithmetic on the row as it is, before the update, as the update
-				// does, and a REAL column stores -0.0 as 0.0.
+				// does.
 				text, valueArgs := stmttest.TermText(a.Value, nil, args)
 				term = text
-				if c := stmttest.ColumnOf(columns, stmt.Name{Value: name}); c >= 0 && columns[c].Type == "REAL" {
-					term = "(" + text + " + 0.0)"
-				}
 				bound = append(bound, valueArgs...)
 				continue
 			}
-			v := termArg(a.Value, args)
 			term = "?"
-			if _, ok := v.(float64); ok {
-				term = "(? + 0.0)"
-			}
-			bound = append(bound, v)
+			bound = append(bound, termArg(a.Value, args))
 		}
 		list = append(list, term)
 	}
@@ -2708,7 +2748,7 @@ func createDefaults(s *stmt.CreateTable) []string {
 // the limit: every name in double quotes with each double quote doubled, the declared type in lower
 // case, PRIMARY KEY after the key, or the names of a key of several columns last, NOT NULL after every
 // other column that does not take NULL, and each default in the core's canonical form, an integer in
-// decimal, a real in the shortest exponent form and -0.0 as 0.0, text in single quotes with each
+// decimal, a real in the shortest exponent form, text in single quotes with each
 // doubled, a blob as x and its lower-case hex digits in single quotes, and null. A default that is an
 // expression is, in parentheses, the call `abs(-9223372036854775808)` concatenated with a blob literal
 // of the bytes of its tree as a commit object holds them, which [treeOf] and
@@ -2734,11 +2774,7 @@ func cacheStatementLength(s *stmt.CreateTable) int {
 		case stmt.Integer:
 			b.WriteString(" default " + fmt.Sprint(int64(v)))
 		case stmt.Real:
-			f := float64(v)
-			if f == 0 {
-				f = 0
-			}
-			b.WriteString(" default " + strconv.FormatFloat(f, 'e', -1, 64))
+			b.WriteString(" default " + strconv.FormatFloat(float64(v), 'e', -1, 64))
 		case stmt.Text:
 			b.WriteString(" default '" + strings.ReplaceAll(string(v), "'", "''") + "'")
 		case stmt.Blob:

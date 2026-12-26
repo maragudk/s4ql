@@ -820,7 +820,7 @@ A sequence of `foreignkeys` does not go through the `Generator` either. `foreign
 - **`foreignDraw.schema` drops a parent, a child, or the unique index that a key needs,** and creates `others` and `extras` with a key that no parent serves. What s4ql refuses there depends on the tables of the moment.
 - **`foreignDraw.refused` draws a form that s4ql refuses** and queues what the message says to write.
 
-`KeyRefusal` is the rule for the statements on the schema. It reads the tables through `ForeignSchema`, which each check implements on SQLite. SQLite judges the writes, but for one fault. It miscounts the broken keys of some updates of a table that references itself, and so refuses a statement that breaks no key or accepts one that does. `CountedRight` writes such an update so that SQLite counts right.
+`KeyRefusal` is the rule for the statements on the schema. It reads the tables through `ForeignSchema`, which each check implements on SQLite. SQLite judges the writes.
 
 ### Dropped columns
 

@@ -1198,7 +1198,7 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 			if err != nil {
 				return refused("get", err)
 			}
-			if want := t.rows[text(stored(key))]; (got == nil) != (want == nil) || text(got) != text(want) {
+			if want := t.rows[keyText(key)]; (got == nil) != (want == nil) || text(got) != text(want) {
 				r.o.violate(ctx, r.c.world, "a transaction read the row %v of %q as %v, and its own writes make it %v", text(key), name, text(got), text(want))
 			}
 

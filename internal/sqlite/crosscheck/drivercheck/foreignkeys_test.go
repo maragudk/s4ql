@@ -1,7 +1,6 @@
 package drivercheck_test
 
 import (
-	"database/sql"
 	"fmt"
 	"regexp"
 	"slices"
@@ -101,10 +100,7 @@ func (p *pair) keyRefused(src string, c call, s stmt.Statement, runs [][]any, go
 	p.tb.Helper()
 	rule := p.keyRefusal(s, o)
 	if rule == "" {
-		if failure, decided = p.moveRefused(src, c, s, runs, got, o); !decided {
-			failure, decided = p.miscounted(src, c, s, runs, got, o)
-		}
-		return failure, decided
+		return p.moveRefused(src, c, s, runs, got, o)
 	}
 	for _, r := range got.runs() {
 		if !r.notSupported() || !strings.Contains(r.err, rule) {
@@ -164,67 +160,6 @@ func (p *pair) compareRuns(src string, c call, s stmt.Statement, runs [][]any, g
 		return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, with, picked[0].full(), want.full())
 	}
 	return ""
-}
-
-// miscounted checks the outcome got of the write s against the rows without their parent that SQLite's own check
-// finds. SQLite counts such rows as it goes, and its count can miss one after an update of a table that references
-// itself, also by a cascade. So miscounted tries each run in SQLite in a savepoint that it takes back. Where SQLite
-// lets a run pass that leaves such a row, s4ql must give its error of a broken key, and the other runs are compared
-// as ever. It gives what is wrong, and whether it decided.
-func (p *pair) miscounted(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) (failure string, decided bool) {
-	tb := p.tb
-	tb.Helper()
-	switch s.(type) {
-	case *stmt.Update, *stmt.Insert:
-	default:
-		return "", false
-	}
-	if !p.foreigns || p.tx != nil && p.tx.readOnly || len(got.runs()) > len(runs) {
-		return "", false
-	}
-	on := o
-	if db, ok := o.(*sql.DB); ok {
-		// The savepoints need one connection.
-		conn, err := db.Conn(tb.Context())
-		is.NotError(tb, err)
-		defer func() { is.NotError(tb, conn.Close()) }()
-		on = conn
-	}
-	exec := func(src string) {
-		_, err := on.ExecContext(tb.Context(), src)
-		is.NotError(tb, err)
-	}
-	orphans := func() (found bool) {
-		is.NotError(tb, on.QueryRowContext(tb.Context(), "select exists (select * from pragma_foreign_key_check)").Scan(&found))
-		return found
-	}
-	if orphans() {
-		return fmt.Sprintf("%q: a row of SQLite lacks its parent before it", src), true
-	}
-	// The trial counts nothing.
-	y := p.y
-	p.y = nil
-	exec("savepoint s4ql_keys")
-	missed := map[int]bool{}
-	for i, r := range got.runs() {
-		exec("savepoint s4ql_run")
-		if want := p.runSQLite(on, callExec, s, firstStatement(src), [][]any{runs[i]}); want.failed == "" && orphans() {
-			missed[i] = true
-			exec("rollback to s4ql_run")
-			if r.err != "19/787: FOREIGN KEY constraint failed" || r.failed == "prepare" || r.failed == "rows" || len(r.rows)+len(r.before) > 0 {
-				failure = fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand in SQLite, whose count misses it, a row lacks its parent", src, runs[i], r.full())
-			}
-		}
-		exec("release s4ql_run")
-	}
-	exec("rollback to s4ql_keys")
-	exec("release s4ql_keys")
-	p.y = y
-	if len(missed) == 0 || failure != "" {
-		return failure, failure != ""
-	}
-	p.y.excused("SQLite's count of broken keys misses a row without its parent, which its own check finds")
-	return p.compareRuns(src, c, s, runs, got, o, func(i int) bool { return !missed[i] }), true
 }
 
 // reachForeign counts what the write s, whose outcome is got, does with the foreign keys on o, as

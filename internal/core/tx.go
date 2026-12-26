@@ -689,7 +689,6 @@ func (tx *Tx) CreateTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
 		return err
 	}
 	defer tx.leave(ctx)
-	ct = withoutNegativeZero(ct)
 	if err := checkCreateTable(ct); err != nil {
 		return err
 	}
@@ -781,11 +780,19 @@ func (tx *Tx) recording(t *table) bool {
 // A key is recorded after the change, and only when SQLite took the change, so that a change that
 // SQLite refuses leaves no record. A temporary table holds the key alone, and SQLite's record of a
 // key is never larger than the record of a row with that key, so SQLite takes the key whenever it
-// took the change, and does not refuse it as too big where a row of SQLite's own table would fit.
+// took the change, and does not refuse it as too big where a row of SQLite's own table would fit. For
+// that, a zero is recorded without its sign, which the key of a delete can have where the row has none,
+// since SQLite's record of -0.0 is the longer one.
 func (tx *Tx) touch(t *table, key []*s4qlpb.Value, existed bool) error {
 	e := tx.changed(t.name)
 	if e.created {
 		return nil
+	}
+	key = slices.Clone(key)
+	for i, v := range key {
+		if v.HasReal() && v.GetReal() == 0 {
+			key[i] = s4qlpb.Value_builder{Real: new(0.0)}.Build()
+		}
 	}
 	if e.touched == "" {
 		tx.temps++
@@ -876,9 +883,13 @@ func (tx *Tx) dropTouched(e *txTable) error {
 
 // refusedRow is the error of a write that SQLite refused with err, which wraps [ErrTooBig] if SQLite
 // refused it as too big, and is a [*UniqueError] if it did for the unique values of another row, and
-// nil otherwise. SQLite refuses such a statement before it changes anything, so the transaction can go
-// on.
-func refusedRow(err error) error {
+// nil otherwise. SQLite undoes such a statement alone, by the forms that [conn.mayBeTooBig] says, so
+// the transaction can go on. If SQLite has ended the transaction all the same, the error is none of a
+// row, and [Tx.fail] fails the transaction.
+func (c *conn) refusedRow(err error) error {
+	if err != nil && c.c.Autocommit() {
+		return nil
+	}
 	if isTooBig(err) {
 		return fmt.Errorf("%w: %v", ErrTooBig, err)
 	}
@@ -900,8 +911,8 @@ func keyColumns(prefix string, n int) string {
 
 // Upsert a row into the table with the given name: insert it, or replace the row with the same
 // primary key. The row has a value for each column of the table, in their order: a value of the
-// column's type, or NULL for a column that takes NULL. A real that is -0.0 is stored as 0.0, as
-// SQLite stores it. It fails with an error that wraps [ErrNoTable] if
+// column's type, or NULL for a column that takes NULL. A real that is -0.0 keeps its
+// sign, as SQLite stores it, and is the key of 0.0. It fails with an error that wraps [ErrNoTable] if
 // there is no such table, with [ErrInvalid] for a row that the table cannot hold, and with
 // [ErrTooBig] for a text or a blob, or a row, that is larger than SQLite takes, and with a
 // [*UniqueError] for a row that has the values of a row with another key in the columns of a
@@ -931,7 +942,7 @@ func (tx *Tx) Upsert(ctx context.Context, name string, row []*s4qlpb.Value) erro
 		}
 	}
 	if err := tx.c.upsert(t, row, existed); err != nil {
-		if refused := refusedRow(err); refused != nil {
+		if refused := tx.c.refusedRow(err); refused != nil {
 			return refused
 		}
 		return tx.fail(ctx, operation, err)
@@ -978,7 +989,7 @@ func (tx *Tx) Insert(ctx context.Context, name string, row []*s4qlpb.Value, on C
 	}
 	inserted, err := tx.c.insert(t, row, on)
 	if err != nil {
-		if refused := refusedRow(err); refused != nil {
+		if refused := tx.c.refusedRow(err); refused != nil {
 			return false, refused
 		}
 		return false, tx.fail(ctx, operation, err)
@@ -1034,7 +1045,8 @@ type KeySet struct {
 	// takes, and nil for a set of [Tx.Keys], which is in the order of the primary key.
 	by []KeyColumn
 	// add, first, and next are the statements of [KeySet.Add] and [KeySet.All], each on the
-	// temporary table of the set. For a set with by, first is unused and next reads the sorted table.
+	// temporary table of the set, add without its source, which [conn.rowSQL] gives. For a set with by,
+	// first is unused and next reads the sorted table.
 	add, first, next string
 	// has is the statement of [KeySet.Has].
 	has string
@@ -1111,14 +1123,14 @@ func (tx *Tx) keys(ctx context.Context, name string, by []KeyColumn, f func(*Key
 	if by == nil {
 		columns := keyColumns("", len(t.key))
 		from := fmt.Sprint(" from temp.", quote(temp))
-		k.add = fmt.Sprint("insert or ignore into temp.", quote(temp), " values (", placeholders(len(t.key)), ")")
+		k.add = fmt.Sprint("insert or ignore into temp.", quote(temp), " ")
 		k.has = fmt.Sprint("select 1", from, " where (", columns, ") = (", placeholders(len(t.key)), ")")
 		k.first = fmt.Sprint("select ", columns, from, " order by ", columns, " limit 1")
 		k.next = fmt.Sprint("select ", columns, from, " where (", columns, ") > (", placeholders(len(t.key)), ") order by ", columns, " limit 1")
 	} else {
 		k.sorted = temp + "_sorted"
 		terms, keyed := orderColumns(t, by)
-		k.add = fmt.Sprint("insert or ignore into temp.", quote(temp), " values (", placeholders(len(by)), ")")
+		k.add = fmt.Sprint("insert or ignore into temp.", quote(temp), " ")
 		k.sort = fmt.Sprint("insert into temp.", quote(k.sorted), " select row_number() over (order by ", terms, "), ", keyed, " from temp.", quote(temp))
 		k.next = fmt.Sprint("select n, ", keyColumns("", len(t.key)), " from temp.", quote(k.sorted), " where n > ? order by n limit 1")
 	}
@@ -1175,7 +1187,8 @@ func (tx *Tx) dropKeys(ctx context.Context, temp string, k *KeySet) error {
 		return tx.d.stoppedError()
 	}
 	defer tx.leave(ctx)
-	for _, sql := range []string{k.add, k.has, k.first, k.next, k.sort} {
+	n := cmp.Or(len(k.by), len(k.t.key))
+	for _, sql := range []string{k.add + valuesSQL(n), k.add + selectSQL(n), k.has, k.first, k.next, k.sort} {
 		if s, ok := tx.c.stmts[sql]; ok {
 			delete(tx.c.stmts, sql)
 			if err := s.Finalize(); err != nil {
@@ -1216,8 +1229,8 @@ func (k *KeySet) Add(ctx context.Context, key []*s4qlpb.Value) error {
 	if err := k.checkKey(key, tx.c.limit); err != nil {
 		return err
 	}
-	if err := tx.c.exec(k.add, values(key)...); err != nil {
-		if refused := refusedRow(err); refused != nil {
+	if err := tx.c.exec(k.add+tx.c.rowSQL(key), values(key)...); err != nil {
+		if refused := tx.c.refusedRow(err); refused != nil {
 			return refused
 		}
 		return tx.fail(ctx, operation, err)

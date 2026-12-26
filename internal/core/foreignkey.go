@@ -590,7 +590,7 @@ func (k *KeySet) addChildren(ctx context.Context, positions []int, of []*s4qlpb.
 		if err != nil {
 			return err
 		}
-		return tx.c.exec(k.add, values(row)...)
+		return tx.c.exec(k.add+tx.c.rowSQL(row), values(row)...)
 	}, values(of)...); err != nil {
 		ok, err := tx.c.harmless(ctx, tx.open(), err)
 		if ok {

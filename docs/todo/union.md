@@ -35,7 +35,7 @@
 
 In all but the first and the last, s4ql gives an error where SQLite gives rows. `t` has the columns `k`, its primary key, `h`, and `s`.
 
-- **The sign of a zero that a `union` shows.** `select 0.0 union select -0.0` gives 0.0, and SQLite gives -0.0. The two are equal, and s4ql shows the first that the arms give, as a [`distinct`](distinct.md) does.
+- **The sign of a zero that a `union` shows.** `select 0.0 union select -0.0` gives 0.0, and SQLite gives -0.0. The two are equal, and s4ql shows the first that the arms give, as a [`distinct`](distinct.md) does. Each arm draws its direction, so for `select r from t union select r from t`, with both zeros in `r`, the sign can differ between two runs.
 - **A `limit` behind which an arm fails.** `select k from t union all select k from t where s || s || s <> 'q' order by k limit 1`, where a later `s` is too long to repeat three times: SQLite reads each arm in the order of `k` and stops after one row. s4ql reads both arms whole and gives `string or blob too big`. The same holds with `union`.
 - **A condition around a compound.** `select w from (select k, s || s || s as w from t union all select k, s from t) as x where k = 1`, where the `s` of another row is too long: SQLite moves the condition into each arm. s4ql fails when it reaches the other row. The same holds with `union`.
 - **A column of a body that nothing names.** `select k from (select k, s || s || s as w from t union all select k, s from t) as x`, where an `s` is too long: SQLite leaves out the column. s4ql computes it and gives `string or blob too big`.

@@ -2554,8 +2554,8 @@
 36	reached: returning: result of LIKE
 20	reached: returning: result of NOT LIKE
 16	reached: returning: SQLite's error: ESCAPE expression must be a single character
-15	reached: returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
-14	reached: returning: advice followed: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+15	reached: returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
+14	reached: returning: advice followed: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 
 # The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
 281	reached: functions: a function in an aggregate

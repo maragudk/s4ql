@@ -203,7 +203,7 @@ func (c logCase) run(t *testing.T, every int) string {
 		case "tick":
 			now = now.Add(90 * time.Minute)
 			h.i.clock.set(now)
-			h.o.vfs.Set(now)
+			h.o.setClock(now)
 			continue
 		default:
 			if differs := h.hunt(s, inTx); differs != "" {

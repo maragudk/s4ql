@@ -281,7 +281,9 @@ type resultList struct {
 	// holds their values after the aggregate slots.
 	group  []int
 	inputs *groupInputs
-	record *groupResultRecord
+	// extremum is the [aggregate.extremum] of the groups.
+	extremum int
+	record   *groupResultRecord
 	// having holds the bound conditions of predicates, in text order within each stage.
 	having     havingConditions
 	predicates []stmt.Expression
@@ -838,19 +840,25 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregate) error {
 	of := columnPositions(t)
 	var columns map[string]expr.Column
+	// The grouping terms that are columns, by the position of the column in the table.
+	terms := make(map[int]int, len(r.group))
 	if len(r.group) > 0 {
-		// The grouping terms that are columns, by the position of the column in the table.
-		terms := make(map[int]int, len(r.group))
 		for i, e := range agg.GroupBy {
 			if e.Kind == stmt.ExprColumn {
 				terms[of[e.Column.Fold()]] = i
 			}
 		}
+		// A min or max selects the row whose keys a result, a sort term, and a HAVING read: see
+		// [aggregate.keyed].
+		first := len(agg.Aggregates)
+		if r.extremum != 0 && r.inputs != nil {
+			first += len(r.group)
+		}
 		// A column has a name with its table and one without, and the statement can write either in each place.
 		columns = make(map[string]expr.Column, len(of))
 		for name, pos := range of {
 			if i, ok := terms[pos]; ok && (!r.bugs.nameOneSpelling || name == agg.GroupBy[i].Column.Fold()) {
-				columns[name] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
+				columns[name] = expr.Column{Position: first + i, Type: t.GetColumns()[pos].GetType()}
 			}
 		}
 	}
@@ -862,6 +870,11 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			if it.arithmetic != nil {
 				last[it.arithmetic.Expression.Group] = i
 			}
+			if it.position >= 0 {
+				if key, ok := terms[of[r.results[i].Column.Fold()]]; ok && r.inputs.written[key] {
+					last[key+1] = i
+				}
+			}
 		}
 		for i, n := range agg.GroupResults {
 			if n > 0 {
@@ -872,7 +885,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			return err
 		}
 	}
-	terms := make([]aggInput, len(agg.Aggregates))
+	inputs := make([]aggInput, len(agg.Aggregates))
 	slots := make([]expr.Slot, len(agg.Aggregates))
 	done := make([]bool, len(agg.Aggregates))
 	ensure := func(idx int) (expr.Slot, error) {
@@ -881,7 +894,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			if err != nil {
 				return expr.Slot{}, err
 			}
-			terms[idx] = in
+			inputs[idx] = in
 			slots[idx] = s
 			done[idx] = true
 		}
@@ -890,7 +903,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 	lookup := func(e stmt.Expression) (expr.Slot, error) {
 		if e.Group != 0 {
 			pos := len(agg.Aggregates) + e.Group - 1
-			if r.inputs.extremum != 0 {
+			if r.extremum != 0 {
 				pos += len(r.group)
 			}
 			return r.inputs.bound[e.Group-1].Slot(pos), nil
@@ -922,6 +935,9 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 				return internalError("a result column outside the group")
 			}
 			it.position = col.Position
+			if key, ok := terms[of[r.results[i].Column.Fold()]]; ok && r.inputs != nil && r.inputs.written[key] && last[key+1] == i && !r.inputs.sortedResults[i+1] && !r.windowed() {
+				it.position = len(agg.Aggregates) + key
+			}
 			it.resultClass = columnClass(col.Type)
 			continue
 		}
@@ -1006,7 +1022,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			return err
 		}
 	}
-	r.aggTerms = terms
+	r.aggTerms = inputs
 	return nil
 }
 

@@ -17,7 +17,7 @@ import (
 // where a key in the list makes the rows differ already.
 //
 // Two rows are equal if their columns are, as a GROUP BY compares them: NULL equals NULL, and the two
-// zeros are equal, so the first row that the scan visits decides which zero shows. The select list is
+// zeros are equal, so [distinct.signed] says which zero shows. The select list is
 // computed for every row before the rows are compared, so an expression that fails on a duplicate
 // fails the statement.
 //
@@ -561,11 +561,11 @@ func (d *distinct) term(k distinctKey) string {
 
 // delivers reports whether a scan in the order of the key, for a filter of the conditions, gives
 // equal rows side by side and in the order of the ORDER BY, and whether it reads backward for that
-// order. matched is whether the ORDER BY decides the direction. The columns that the conditions pin
-// order nothing. After the terms of the ORDER BY, the key must hold the other columns of the select
-// list, in any order, or the select list must hold the whole primary key, which leaves no two rows
-// equal.
-func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition) (ok, backward, matched bool) {
+// order. turns is whether it can read in either direction: the ORDER BY decides none, and no LIMIT stops
+// it before the last row of a group that [distinct.signed] needs. The columns that the conditions pin order
+// nothing. After the terms of the ORDER BY, the key must hold the other columns of the select list, in any
+// order, or the select list must hold the whole primary key, which leaves no two rows equal.
+func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition) (ok, backward, turns bool) {
 	var by []core.KeyColumn
 	left := map[int]bool{}
 	computed := false
@@ -599,17 +599,26 @@ func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditi
 		delete(left, c.Position)
 		delete(unique, c.Position)
 	}
-	return len(unique) == 0 || len(left) == 0 && !computed, backward, len(by) > 0
+	return len(unique) == 0 || len(left) == 0 && !computed, backward, len(by) == 0 && (!d.limited || !d.signed(t))
+}
+
+// signed reports whether equal rows can differ in a column of the table t, which they do in the sign of a
+// zero of a REAL column. Where the engine draws the direction, the row that shows is then the first in the
+// order of the key all the same, and where the ORDER BY decides it, the first that the scan visits.
+func (d *distinct) signed(t *s4qlpb.CreateTable) bool {
+	return slices.ContainsFunc(d.keys, func(k distinctKey) bool {
+		return k.position >= 0 && t.GetColumns()[k.position].GetType() == s4qlpb.Type_TYPE_REAL
+	})
 }
 
 // placeDistinct places the rows of the access a, a scan by the key for a filter of the conditions, as
 // [orderBy.place] does for an ORDER BY.
 func (o orderBy) placeDistinct(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition, a access) access {
-	ok, backward, matched := o.distinct.delivers(t, key, conditions)
+	ok, backward, turns := o.distinct.delivers(t, key, conditions)
 	if !ok {
 		return o.sortDistinct(t, a)
 	}
-	a.order, a.backward, a.turns = delivered, backward, !matched
+	a.order, a.backward, a.turns = delivered, backward, turns
 	return a
 }
 
@@ -668,6 +677,7 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 		return r, nil
 	}
 	a := &aggregate{src: r, group: group, firstRow: true, bugs: b.how.bugs}
+	a.shownLast = s.access.turns && s.access.backward && d.signed(s.table)
 	if d.union && b.how.bugs.unionNulls {
 		r.bugs.distinctNulls, a.bugs.distinctNulls = true, true
 	}
@@ -809,16 +819,26 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 }
 
 // firstRows gives the first row of each group as soon as it arrives, so that a LIMIT stops the source
-// there.
+// there, or, with shownLast, the last row of each once the group has ended.
 func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		first, found := []*s4qlpb.Value{}, false
 		for row, err := range a.src.rows(ctx) {
+			same := false
 			if err == nil && found {
-				var same bool
-				if same, err = a.sameGroup(first, row); err == nil && same {
-					continue
+				same, err = a.sameGroup(first, row)
+			}
+			if a.shownLast && found && !same && !yield(first, nil) {
+				return
+			}
+			if same {
+				// Equal rows differ in the sign of a zero alone, so the reals make the last row.
+				for i, v := range row {
+					if a.shownLast && v.HasReal() {
+						first[i] = cloneValue(v)
+					}
 				}
+				continue
 			}
 			if err != nil {
 				yield(nil, err)
@@ -828,9 +848,12 @@ func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, er
 			for _, v := range row {
 				first = append(first, cloneValue(v))
 			}
-			if !yield(row, nil) {
+			if !a.shownLast && !yield(row, nil) {
 				return
 			}
+		}
+		if a.shownLast && found {
+			yield(first, nil)
 		}
 	}
 }

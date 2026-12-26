@@ -2,11 +2,10 @@ package expr
 
 import (
 	"fmt"
-	"math"
-	"math/bits"
-	"strconv"
 	"strings"
 	"time"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
 // SQLite's date and time functions hold an instant as a Julian day number times 86,400,000, which
@@ -112,15 +111,17 @@ func unixepoch(jd int64) int64 {
 	return jd/1000 - unixEpochMillis/1000
 }
 
-// dateText of d as date() of SQLite writes it, YYYY-MM-DD. A year before 0 is a - and four digits, so
-// that it is a byte longer than %Y of strftime: -0005 where that writes -005.
-func dateText(d date) string {
-	sign := ""
-	year := d.year
+// yearText of the year as SQLite writes it: four digits, after a - for a year before 0.
+func yearText(year int) string {
 	if year < 0 {
-		sign, year = "-", -year
+		return fmt.Sprintf("-%04d", -year)
 	}
-	return fmt.Sprintf("%v%04d-%02d-%02d", sign, year, d.month, d.day)
+	return fmt.Sprintf("%04d", year)
+}
+
+// dateText of d as date() of SQLite and %F of strftime write it, YYYY-MM-DD.
+func dateText(d date) string {
+	return fmt.Sprintf("%v-%02d-%02d", yearText(d.year), d.month, d.day)
 }
 
 // timeText of d as time() of SQLite writes it, HH:MM:SS, with the milliseconds cut off.
@@ -181,11 +182,12 @@ func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 			}
 			fmt.Fprintf(&s, "%02d.%03d", d.millis/1000, d.millis%1000)
 		case 'F':
-			fmt.Fprintf(&s, "%04d-%02d-%02d", d.year, d.month, d.day)
+			s.WriteString(dateText(d))
 		case 'G':
-			fmt.Fprintf(&s, "%04d", d.thursday().year)
+			s.WriteString(yearText(d.thursday().year))
 		case 'g':
-			fmt.Fprintf(&s, "%02d", d.thursday().year%100)
+			year := d.thursday().year
+			fmt.Fprintf(&s, "%02d", max(year, -year)%100)
 		case 'H':
 			fmt.Fprintf(&s, "%02d", d.hour)
 		case 'k':
@@ -247,7 +249,7 @@ func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 		case 'W':
 			fmt.Fprintf(&s, "%02d", (d.daysAfterJan01()-d.daysAfterMonday()+7)/7)
 		case 'Y':
-			fmt.Fprintf(&s, "%04d", d.year)
+			s.WriteString(yearText(d.year))
 		case '%':
 			s.WriteByte('%')
 		default:
@@ -280,69 +282,15 @@ func validStrftimeFormat(format string) bool {
 }
 
 // julianDay of the instant jd, from 1 to 464269060799999, the double jd/86,400,000, as SQLite writes
-// it with "%.16g", and the room in bytes that SQLite's printf asks for before it writes it.
-// sqlite3FpDecode takes the first 17 digits of the double, cut off, which are its exact digits,
-// since for such a jd it multiplies by a power of ten no greater than 10^25, which its table holds
-// exactly. It rounds them to 16 by the 17th alone, up from 5, so that a tie goes up, where
-// [strconv.FormatFloat] would round it to even. "%.16g" then writes them as %e for a number below
-// 10^-4, and as %f otherwise, without zeros at the end of the fraction, nor a point without one. The
-// room is the precision, 15 digits after the point of %e, and 15 less the exponent for %f; the digits
-// before the point of %f but one; and 10 bytes.
+// it with "%.16g", and the room in bytes that SQLite's printf asks for before it writes it: the
+// precision, 15 digits after the point of %e, which "%.16g" writes for a number below 10^-4, and 15
+// less the exponent for %f, which it writes otherwise; the digits before the point of %f but one; and
+// 10 bytes.
 func julianDay(jd int64) (string, int) {
-	x := float64(jd) / dayMillis
-	// x is m*2^e exactly, and its first 17 digits are those of m*10^p*2^e, rounded down, for the p at
-	// which that has 17 digits before the point: m*5^p shifted right by -(e+p), which is positive for
-	// every such jd.
-	frac, e2 := math.Frexp(x)
-	m, e := uint64(math.Ldexp(frac, 53)), e2-53
-	p := 16 - int(math.Floor(math.Log10(x)))
-	var digits uint64
-	for {
-		hi, lo := bits.Mul64(m, pow5(p))
-		// The shift is from 19 to 56 for every such jd.
-		shift := uint(-(e + p))
-		digits = lo>>shift | hi<<(64-shift)
-		if digits < 1e16 {
-			p++
-			continue
-		}
-		if digits >= 1e17 {
-			p--
-			continue
-		}
-		break
+	text := stmt.GeneralReal(float64(jd)/dayMillis, 16)
+	room := 25
+	if fraction, ok := strings.CutPrefix(text, "0."); ok {
+		room += 1 + len(fraction) - len(strings.TrimLeft(fraction, "0"))
 	}
-	// exp is the exponent of the first digit, which a carry of the rounding raises.
-	exp := 16 - p
-	up := digits%10 >= 5
-	digits /= 10
-	if up {
-		digits++
-	}
-	if digits == 1e16 {
-		digits, exp = 1e15, exp+1
-	}
-	sig := strings.TrimRight(strconv.FormatUint(digits, 10), "0")
-	switch {
-	case exp < -4:
-		text := sig[:1]
-		if len(sig) > 1 {
-			text += "." + sig[1:]
-		}
-		return fmt.Sprintf("%ve-%02d", text, -exp), 25
-	case exp < 0:
-		return "0." + strings.Repeat("0", -exp-1) + sig, 25 - exp
-	case len(sig) <= exp+1:
-		return sig + strings.Repeat("0", exp+1-len(sig)), 25
-	}
-	return sig[:exp+1] + "." + sig[exp+1:], 25
-}
-
-// pow5 is 5^p, for p from 0 to 27, which a uint64 holds.
-func pow5(p int) uint64 {
-	n := uint64(1)
-	for range p {
-		n *= 5
-	}
-	return n
+	return text, room
 }

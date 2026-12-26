@@ -162,16 +162,16 @@ func TestCheck_corpus(t *testing.T) {
 		// SQLite has PRAGMA lock_proxy_file only when it is built for Apple's systems, with
 		// SQLITE_ENABLE_LOCKING_STYLE, and there 7 statements of the corpus fail with "failed to set
 		// lock proxy file". Elsewhere the pragma is unknown, and they compile to the same program.
-		bytecode, sameError, uncompared := 60072, 9146, 4455
+		bytecode, sameError, uncompared := 61365, 9413, 4609
 		if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
 			bytecode, sameError, uncompared = bytecode-7, sameError+7, uncompared+7
 		}
 		pinnedOutcomes(t, fmt.Sprintf(`not checked, SQLite does not say that it parses: 11
-not checked, the parser does not parse it: 55232
+not checked, the parser does not parse it: 55262
 bytecode: %v
-probes: 12445
+probes: 12879
 same error: %v
-skipped: 2328
+skipped: 2408
 compared in no way but by an error: %v
 `, bytecode, sameError, uncompared), r)
 	}
