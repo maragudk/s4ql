@@ -198,7 +198,55 @@ func (e *Engine) reading(query bool) reading {
 // A draw decides the order of rows and nothing else. Where the order of what a query reads decides more
 // than the order of what it gives, as [Query.settles] says, the draws of what it reads are made and
 // not used, so that the sequence of draws is that of the text alone.
+//
+// The places of the text that share the rows of a common table expression read them by one reading, that of the first
+// place that asks for them. So where one of them settles it, it runs forward for all.
 func (e *Engine) queryReading(q *Query) reading {
+	how := e.bodyReading(q)
+	for how.share(how.settledBodies(map[*stmt.Body]bool{})) {
+	}
+	return how
+}
+
+// settledBodies adds the shared bodies that the query reads by a settled reading, at any depth, to of.
+func (r *reading) settledBodies(of map[*stmt.Body]bool) map[*stmt.Body]bool {
+	r.each(func(in *reading) {
+		if in.settled && in.of != nil {
+			of[in.of] = true
+		}
+		in.settledBodies(of)
+	})
+	return of
+}
+
+// share settles every reading of the bodies of that the query has, and reports whether one was not.
+func (r *reading) share(of map[*stmt.Body]bool) bool {
+	changed := false
+	r.each(func(in *reading) {
+		if !in.settled && of[in.of] {
+			in.settle()
+			changed = true
+		}
+		changed = in.share(of) || changed
+	})
+	return changed
+}
+
+// each calls f with the reading of each body that the query reads.
+func (r *reading) each(f func(in *reading)) {
+	if r.body != nil {
+		f(r.body)
+	}
+	for i := range r.arms {
+		f(&r.arms[i])
+	}
+	for i := range r.items {
+		f(&r.items[i])
+	}
+}
+
+// bodyReading is [Engine.queryReading] with a reading of its own for each place that reads a body.
+func (e *Engine) bodyReading(q *Query) reading {
 	base := q
 	for base.Body != nil && base.Body.Merged {
 		base = base.Body.Query
@@ -210,7 +258,9 @@ func (e *Engine) queryReading(q *Query) reading {
 	}
 	for _, b := range base.Items {
 		if b != nil && !b.Merged {
-			how.items = append(how.items, e.queryReading(b.Query))
+			in := e.bodyReading(b.Query)
+			in.of = b.shared()
+			how.items = append(how.items, in)
 		}
 	}
 	if base.Body == nil {
@@ -219,9 +269,12 @@ func (e *Engine) queryReading(q *Query) reading {
 		}
 		return how
 	}
-	how.body = new(e.queryReading(base.Body.Query))
+	how.body = new(e.bodyReading(base.Body.Query))
+	how.body.of = base.Body.shared()
 	for _, a := range base.Body.Arms {
-		how.arms = append(how.arms, e.queryReading(a.Query))
+		in := e.bodyReading(a.Query)
+		in.of = base.Body.shared()
+		how.arms = append(how.arms, in)
 	}
 	numbers = numbers && q.repeats()
 	if numbers {
@@ -295,6 +348,7 @@ func (q *Query) settles(bugs bugs) (settles, numbers, limited bool) {
 // settle makes the query and all that it reads run forward, whatever was drawn.
 func (r *reading) settle() {
 	inner := r.innerBackward
+	r.settled = true
 	r.backward, r.drawn, r.innerBackward = r.bugs.forwardBackward, false, nil
 	if r.bugs.forwardInner {
 		r.innerBackward = inner

@@ -1277,6 +1277,9 @@ func TestEngine_windowCarried(t *testing.T) {
 			{overflow, "with x as (select k, w + 1 as b from e), y as (select k, abs(v) as a from t) select x.k, coalesce(x.k, y.a, x.b), count(*) over () from x join y on x.k = y.k order by x.k"},
 			{"", "select x.k, count(*) over () from (select k, abs(v) as a from t) as x join e on e.k = x.k order by x.k"},
 			{"", "select x.k, coalesce(x.k, x.a) from (select k, abs(v) as a from t) as x join e on e.k = x.k order by x.k"},
+			{overflow, "select row_number() over (partition by coalesce(x.k, x.a) order by cast(x.k as int), x.k, e.k), row_number() over (partition by coalesce(x.k, x.a) order by cast(x.k as integer), x.k, e.k) from e join (select k, abs(v) as a from t) as x on e.k = x.k"},
+			{"", "select x.a, y.b, count(*) over () from (select k, (select min(k) from t) as a from t) as x join (select k, (select max(k) from t) as b from t) as y on y.k = x.k"},
+			{"", "select x.a, y.b, count(*) over () from (select k, (select min(k) from t) as a from t) as x join (select k, (select max(k) from t) as b from t) as y on y.k = x.k order by y.b, x.a, x.k"},
 			// Nothing names it, a window alone does, or no row has it.
 			{"", "with x as (select k, abs(v) as a from t) select k, count(*) over () from x"},
 			{"", "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k) from x"},

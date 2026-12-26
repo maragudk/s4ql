@@ -786,6 +786,27 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			d.i.e.SetSeed(seed)
 			is.Equal(t, d.o.run(t, src).String(), d.i.query(src).String())
 		}
+		// The place that numbers the rows and one that only reads them share the rows.
+		src = "with u as (select 1 as a, 0.0 as z union all select 1, -0.0), j as (select u.a, u.z, p.k, count(*) over () as c from u join t as p on p.k = u.a), n as (select z, row_number() over (order by a, z, k) as rn from j) select n.z from j as o join n on n.rn = o.a"
+		for seed := range uint64(16) {
+			d.i.e.SetSeed(seed)
+			is.Equal(t, d.o.run(t, src).String(), d.i.query(src).String())
+		}
+	})
+
+	t.Run("should tell the columns of two tables apart that a body joins, for the call that decides on the zero of a group", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, p int, r real) strict, without rowid", "insert into t values (1, 2, -0.0), (2, 1, 0.0), (3, 3, -0.0)")
+		d.draws(false, "select x.r, min(x.a), max(x.a), min(x.b) from (select p.k as a, q.k as b, p.r from t as p join t as q on q.k = p.p) as x join t as z on z.k = x.a group by x.r")
+	})
+
+	t.Run("should plan a group over a chain of bodies that each name the one before twice", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, r real) strict, without rowid", "insert into t values (1, 0.0), (2, -0.0)")
+		src := "with x0 as (select k as a, r from t)"
+		for i := range 40 {
+			src += fmt.Sprintf(", x%v as (select coalesce(a, a) as a, r from x%v)", i+1, i)
+		}
+		is.EqualSlice(t, []string{"real -0,2"}, d.i.query(src+" select r, max(a) from x40 group by r").rows)
+		is.Equal(t, "not supported", d.i.query(src+" select r, max(a), min(a), max(a) from x40 group by r").err)
 	})
 
 	t.Run("should log the unique index that an order over a join of a body needs", func(t *testing.T) {

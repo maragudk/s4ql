@@ -94,6 +94,14 @@ func planBody(of *stmt.Body) *Body {
 	return b
 }
 
+// shared is the body in the text if several places share its rows, and nil otherwise.
+func (b *Body) shared() *stmt.Body {
+	if b.of == nil || !b.of.Shared {
+		return nil
+	}
+	return b.of
+}
+
 // merged gives the bodies that the select of the body holds, by the numbers of their items.
 func (b *Body) merged() map[int]*Body {
 	all := map[int]*Body{0: b.Query.Body}
@@ -668,7 +676,8 @@ func (l *level) checkWritten() error {
 		w := newWritten()
 		var nulls []string
 		for i, c := range calls {
-			nulls = append(nulls, w.nullRows(l, c))
+			left := 10_000
+			nulls = append(nulls, w.nullRows(l, c, &left))
 			earlier := false
 			for j := range i {
 				earlier = earlier || written[j].Same(written[i]) && nulls[j] == nulls[i]
@@ -1146,9 +1155,9 @@ func (l *level) written(results []stmt.ResultColumn) (*stmt.Select, bool) {
 			s, _ = s.Merge(body, names)
 			continue
 		}
-		// The names of a join in a join keep those of its items.
+		// The names of a join in a join keep those of its tables.
 		s, _ = s.MergeItem(in.item, body.Renamed(func(n stmt.Name) stmt.Name {
-			if in.items != nil {
+			if in.items != nil || in.query.Select.Joins != nil {
 				n.Value = n.Qualifier + "\x00" + n.Value
 			}
 			return n
@@ -1311,7 +1320,8 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, r *resultList
 		// SQLite sorts the rows of an arm by its results, which it takes a second time after the rest.
 		calls = append(calls, (&stmt.Select{Results: s.Results}).Extrema()...)
 	}
-	if len(calls) < 3 && !slices.ContainsFunc(calls, func(c stmt.Expression) bool { return strings.Trim(w.nullRows(l, c), "()") != "" }) {
+	left := 10_000
+	if len(calls) == 1 || len(calls) == 2 && !slices.ContainsFunc(calls, func(c stmt.Expression) bool { return strings.Trim(w.nullRows(l, c, &left), "()") != "" }) {
 		// The rows of two calls for one value are the same.
 		return nil
 	}
@@ -1331,7 +1341,7 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, r *resultList
 			taken = i
 		}
 	}
-	left := 10_000
+	left = 10_000
 	for i := first + 1; i < len(calls); i++ {
 		if texts[i] != texts[first] && (i <= taken || w.hasSubquery(l, calls[i], &left)) {
 			return refusal(signed)
@@ -1466,12 +1476,18 @@ func (w *written) nullRow(l *level, e stmt.Expression) (join string, inner bool)
 }
 
 // nullRows gives what [written.nullRow] does for each part of the expression e of the level l with the values of the
-// bodies in place of the columns.
-func (w *written) nullRows(l *level, e stmt.Expression) string {
+// bodies in place of the columns, and "many" for each once it has looked at the number left of them.
+func (w *written) nullRows(l *level, e stmt.Expression, left *int) string {
+	if *left--; *left < 0 {
+		return "many"
+	}
 	join, _ := w.nullRow(l, e)
 	l, e = w.value(l, e)
 	for _, o := range e.Operands {
-		join += "(" + w.nullRows(l, o) + ")"
+		join += "(" + w.nullRows(l, o, left) + ")"
+		if *left < 0 {
+			break
+		}
 	}
 	return join
 }

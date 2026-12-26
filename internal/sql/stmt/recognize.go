@@ -1896,7 +1896,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	s.Qualified = r.hasQualifier
 	s.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
-	if s.Body != nil || r.bodyEnd.Present() {
+	if s.Body != nil || r.bodyEnd.Present() || slices.ContainsFunc(s.Joins, func(j Join) bool { return j.Body != nil }) {
 		for i := range s.Results {
 			v := &s.Results[i].Value
 			r.spell(&v.Expression)

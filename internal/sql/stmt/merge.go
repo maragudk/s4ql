@@ -335,7 +335,8 @@ func (s *Select) carried(out *Select, of func(Name) *merge) []Carried {
 			}
 			return
 		}
-		c := Carried{Expression: e, Result: result, LengthOnly: slices.ContainsFunc(values, e.Equal)}
+		// Each body numbers its subqueries by itself, and SQLite takes no two of them for one value.
+		c := Carried{Expression: e, Result: result, LengthOnly: e.Subquery == 0 && slices.ContainsFunc(values, e.Equal)}
 		values = append(values, e)
 		// The row has the other columns, and the grouping terms are computed anyway.
 		if c.LengthOnly || e.Kind != ExprColumn && e.Group == 0 && !slices.ContainsFunc(out.GroupBy, e.Equal) {

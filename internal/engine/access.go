@@ -706,6 +706,10 @@ type reading struct {
 	arms []reading
 	// items are those of the bodies that a query joins, but for the merged ones, in the order of the text.
 	items []reading
+	// of is the body of the text that it is the reading of, where several places of the text share its rows, or nil.
+	of *stmt.Body
+	// settled is whether [reading.settle] has made it run forward.
+	settled bool
 	// innerBackward is the draw of each table that a query joins to the first, in the order of the
 	// text. Without one, a table is read forward.
 	innerBackward []bool

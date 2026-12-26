@@ -1910,8 +1910,8 @@ func zeroValue(typ s4qlpb.Type) *s4qlpb.Value {
 // answers no write and the manifest that it reads is the one from before the swap, it goes on: a swap
 // that is on its way can still be applied, and only another write rules that out. It goes on with all
 // that when the instance stops meanwhile. It returns an error that wraps [ErrOutcomeUnknown], and no
-// other error, only if ctx is done before it knows, or if it can never read what would tell: the
-// manifest, or a commit object of the log. The instance then serves nothing until it has found out,
+// other error, only if ctx is done before it knows, or if it can never read a commit object of the
+// log that would tell. The instance then serves nothing until it has found out,
 // and finds out without the caller: see [DB.resumeLocked]. Every other error means that the
 // transaction is not committed: it wraps [ErrNoLease] if the instance did not hold the lease any
 // more, [ErrStopped] if the instance has stopped, and [ErrTooLarge] if the store refuses the commit

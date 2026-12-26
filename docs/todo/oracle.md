@@ -36,6 +36,10 @@ SQLite 3.55.0, stable answers, joins of bodies, and answers beside windows were 
 
 - **An order that needs the number of equal rows of a body that joins a `union all`** gave the rows in s4ql's own order. It is refused now unless the order holds the number (`level.describe`). An outer `row_number` over such a join runs over those rows in one order whatever the engine draws (`Query.repeats`).
 - **The zero that a group shows beside a left join** could be that of another row than SQLite's. SQLite takes a value from the right of a left join for another one than the same constant from the left, so another `min` or `max` decides on the row, and it runs a left join as an inner one where a condition refuses its NULL. s4ql follows the first (`written.nullRow`) and refuses the second where the sign can show. A search of 120,000 statements with left joins, windows, `having`, and `order by` found no difference after the fix.
+- **Two scalar subqueries, each a column of a body of its own, gave one value beside a window function.** `select x.a, y.b, count(*) over () from (select k, (select min(k) from t) as a from t) as x join (select k, (select max(k) from t) as b from t) as y on y.k = x.k` gave `x.a` twice. Each body numbers its subqueries by itself, and the columns that the window carries were compared by the number. This fault came with the merge, and `main` never had it.
+- **Two casts that differ in the spelling of their type** were one window where only a later item of the join is a body, so an error of SQLite's was lost. **Two tables that a body joins** were one for the call that decides on a group's zero. **A common table expression that several places share** was read by the draw of the first place where another one numbers its rows (`reading.share`). **A chain of bodies** that each name the one before twice took time and memory that double with each.
+
+A search of 120,000 statements over joins of bodies with subqueries, `union all`, `distinct`, shared common table expressions, groups, and windows then found no other value than SQLite's, but for the sign of 17 zeros that another path of SQLite's gives.
 
 What the checks needed:
 
