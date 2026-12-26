@@ -100,7 +100,7 @@ The first six are what the message says before the statement, so a reader who ch
 - **`select Title from t order by k limit 2 offset 1`, where the column is `title`:** SQLite names the column of the result `title`, and that of the statement, which reads it from a subquery, `Title`.
 - **`k collate nocase < n`, where both columns are numbers:** SQLite compares numbers, whatever the collation. The statement compares `lower(k)` with `lower(n)`, which s4ql refuses for a number. The same holds for a value that is a text or a number, such as `min(s, n) collate nocase`.
 - **A comparison with a collation in it, made a text and compared again,** as in `select x from (select s collate rtrim = 'a' as x from t) as q where cast(x as text) = '1 '`: SQLite carries the collation from the inner comparison to the outer one, and the statement does not.
-- **`select iif(s, 1, 0) from t`, where `s` is a text:** SQLite reads a number from the start of the text. The statement has `s <> 0`, which s4ql refuses for its types.
+- **`select iif(s, 1, 0) from t`, where `s` is a text:** SQLite reads a number from the start of the text. The statement has `s <> 0`, which s4ql refuses for its types. The same holds for a column that a subquery, a CTE, or a query around this one gives a text, as in `with e as (select d -> '$.done' as done from t) select 1 from e where not done`.
 - **`select (select max(a.k) from b) from a`, an aggregate of the outer query in a subquery, with an `offset`:** the statement moves it into a subquery, where SQLite refuses it. s4ql refuses an aggregate of columns outside its subquery alone.
 
 ### Open

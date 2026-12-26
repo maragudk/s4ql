@@ -258,7 +258,8 @@ func (r *respeller) call(c *ast.FuncCall) spelled {
 		}
 		return join(out, " ", r.word("end"))
 	}
-	if c.Filter != nil && c.Over == nil && c.OrderBy == nil && !c.Distinct.Present() && (c.Star.Present() || len(c.Args) == 1) {
+	ignoresNull := slices.Contains([]string{"count", "sum", "avg", "total", "min", "max", "group_concat", "string_agg"}, name)
+	if ignoresNull && c.Filter != nil && c.Over == nil && c.OrderBy == nil && !c.Distinct.Present() && (c.Star.Present() || len(c.Args) == 1) {
 		yes := spelled{sql: "1"}
 		if !c.Star.Present() {
 			yes = r.value(c.Args[0], false, false)
@@ -273,8 +274,14 @@ func (r *respeller) call(c *ast.FuncCall) spelled {
 func (r *respeller) caseOf(c *ast.Case) spelled {
 	if c.Operand != nil {
 		r.unnested(c.Operand)
+		collations := []string{collation(c.Operand)}
 		for _, w := range c.Whens {
 			r.unnested(w.Condition)
+			collations = append(collations, collation(w.Condition))
+		}
+		if slices.Contains(collations, "binary") && slices.ContainsFunc(collations, func(c string) bool { return c != "" && c != "binary" }) {
+			// Without the BINARY, the other one would hold.
+			r.fail()
 		}
 		return r.copied(c, nil)
 	}
@@ -512,13 +519,11 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 		}
 		return leaf(true, r.copied(e, nil))
 	}
-	text := givesText(e)
-	if ref, ok := peeled(e).(*ast.ColumnRef); ok && !ref.Table.Present() {
-		if alias := r.aliases[nameKey(ref.Column)]; alias != nil {
-			text = givesText(alias)
-		}
+	named := e
+	if ref, ok := peeled(e).(*ast.ColumnRef); ok && !ref.Table.Present() && r.aliases[nameKey(ref.Column)] != nil {
+		named = r.aliases[nameKey(ref.Column)]
 	}
-	if text {
+	if givesText(named) {
 		// SQLite reads a number from the start of a text that stands as a condition, and compares none with one.
 		r.fail()
 	}
@@ -526,7 +531,7 @@ func (r *respeller) condition(e ast.Expr, want bool) formula {
 		r.given("where an argument that stands alone as a condition is an integer, a real, or NULL")
 	}
 	zero := "0"
-	if givesReal(e) {
+	if givesReal(named) {
 		zero = "0.0"
 	}
 	if want {
@@ -542,8 +547,17 @@ func givesReal(e ast.Expr) bool {
 		return e.Value.Kind == token.Float
 	case *ast.Cast:
 		return affinityOf(e.Type) == "REAL"
+	case *ast.Unary:
+		return e.Op.Kind == token.Minus && givesReal(e.X)
+	case *ast.Binary:
+		return slices.Contains([]token.Kind{token.Plus, token.Minus, token.Star, token.Slash}, e.Op.Kind) && (givesReal(e.X) || givesReal(e.Y))
 	case *ast.FuncCall:
-		return slices.Contains([]string{"avg", "total", "round", "julianday"}, nameKey(e.Name))
+		switch nameKey(e.Name) {
+		case "avg", "total", "round", "julianday":
+			return true
+		case "abs", "coalesce", "ifnull", "sum", "min", "max", "nullif":
+			return slices.ContainsFunc(e.Args, givesReal)
+		}
 	}
 	return false
 }
@@ -565,16 +579,25 @@ func givesText(e ast.Expr) bool {
 	case *ast.Case:
 		return slices.ContainsFunc(e.Whens, func(w *ast.When) bool { return givesText(w.Result) }) || e.ElseX != nil && givesText(e.ElseX)
 	case *ast.Subquery:
-		s, ok := e.Select.First.(*ast.SimpleSelect)
-		return ok && slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Expr != nil && givesText(c.Expr) })
+		cores := []ast.SelectCore{e.Select.First}
+		for _, c := range e.Select.Compounds {
+			cores = append(cores, c.Core)
+		}
+		return slices.ContainsFunc(cores, func(c ast.SelectCore) bool {
+			s, ok := c.(*ast.SimpleSelect)
+			return !ok || slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return c.Expr != nil && givesText(c.Expr) })
+		})
 	case *ast.FuncCall:
-		switch nameKey(e.Name) {
+		name := nameKey(e.Name)
+		if strings.HasPrefix(name, "json") {
+			return !slices.Contains([]string{"json_valid", "json_array_length", "json_error_position"}, name)
+		}
+		switch name {
 		case "lower", "upper", "trim", "ltrim", "rtrim", "substr", "substring", "replace", "hex", "char", "typeof", "quote", "format", "printf",
 			"date", "time", "datetime", "strftime", "group_concat", "string_agg", "concat", "concat_ws", "timediff",
-			"unhex", "zeroblob", "randomblob", "json", "json_extract", "json_type", "json_quote", "json_array", "json_object", "json_pretty",
-			"json_set", "json_insert", "json_replace", "json_remove", "json_patch", "json_group_array", "json_group_object":
+			"unhex", "zeroblob", "randomblob":
 			return true
-		case "min", "max", "coalesce", "ifnull", "nullif", "iif", "if":
+		case "min", "max", "coalesce", "ifnull", "nullif", "iif", "if", "likely", "unlikely", "likelihood":
 			return slices.ContainsFunc(e.Args, givesText)
 		}
 	}
@@ -711,7 +734,7 @@ func (r *respeller) collated(e ast.Expr, collation string) spelled {
 	return r.fail()
 }
 
-// holdsField reports whether e has a ->> or a json_extract outside a CAST, whose value has the type of the field.
+// holdsField reports whether e has a ->>, a json_extract, or a jsonb_extract outside a CAST, whose value has the type of the field.
 func holdsField(e ast.Expr) bool {
 	found := false
 	ast.Walk(e, func(n ast.Node) bool {
@@ -721,7 +744,7 @@ func holdsField(e ast.Expr) bool {
 		case *ast.Binary:
 			found = found || jsonValue(n) != nil
 		case *ast.FuncCall:
-			found = found || nameKey(n.Name) == "json_extract"
+			found = found || slices.Contains([]string{"json_extract", "jsonb_extract"}, nameKey(n.Name))
 		}
 		return true
 	})
