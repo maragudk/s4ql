@@ -1754,6 +1754,9 @@ func (l *level) describe() {
 			for i, c := range r.results {
 				if v, ok := c.Value.(*Arithmetic); ok && v.Expression.Window.Function == stmt.WindowRowNumber {
 					key, around.alike = append(key, uint32(r.starts[i])), hidden != nil && around.alike
+					if around.keys != nil {
+						around.keys = append(around.keys, tableKeys{to: len(r.items), sets: []uniqueSet{{columns: []int{r.starts[i]}}}})
+					}
 					break
 				}
 			}

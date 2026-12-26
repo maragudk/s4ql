@@ -646,6 +646,28 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		})
 	}
 
+	t.Run("should refuse an order that leaves out the number of equal rows of a body that joins a UNION ALL", func(t *testing.T) {
+		const j = " from (select x.k, y.g, row_number() over (order by x.k, y.g) as n from l as x join (select g from l union all select g from l) as y on y.g = x.g) as j "
+		for src, what := range map[string]string{
+			"select k, n, row_number() over (order by k, g) as m" + j:                         "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ",
+			"select n" + j + "order by k, g limit 1":                                          "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ",
+			"select distinct k, g, n" + j + "order by k, g limit 1":                           "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; ",
+			"select z.k, j.n" + j + "join g as z on z.k = j.g order by z.k, j.k, j.g limit 1": "LIMIT on a join ",
+		} {
+			d := joinedLines(t)
+			got := d.i.query(src)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+what), src+": "+got.message)
+		}
+		for _, src := range []string{
+			"select k, n, row_number() over (order by k, g, n) as m" + j + "order by k, g, n",
+			"select n" + j + "order by k, g, n limit 3",
+			"select distinct k, g, n" + j + "order by k, g, n limit 3",
+			"select z.k, j.n" + j + "join g as z on z.k = j.g order by z.k, j.k, j.g, j.n limit 3",
+		} {
+			joinedLines(t).draws(true, src)
+		}
+	})
+
 	t.Run("should not take the column of one table for a constant of the same name in another", func(t *testing.T) {
 		d := joinedLines(t)
 		for _, src := range []string{
