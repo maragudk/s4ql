@@ -699,6 +699,7 @@ type bugs struct {
 	insertBugs
 	selectedBugs
 	jsonBugs
+	nestedBugs
 }
 
 // selectedBugs are the planted bugs of an insert of the rows of a select, which change nothing for another statement.
@@ -938,6 +939,36 @@ func (b orderBugs) apartAny(k rowKeys, holds func(position int) bool) (indexes [
 		}
 	}
 	return k.apart(holds)
+}
+
+// nestedBugs are the planted bugs of the names of a subquery, and of a value, a condition, or a DISTINCT in a
+// place where it does not stand alone.
+type nestedBugs struct {
+	// nestedNameOutward looks outside a subquery for a name that two of its tables have.
+	nestedNameOutward bool
+	// nestedNameArgument takes a name that two tables of a correlated subquery have for the column of the
+	// statement.
+	nestedNameArgument bool
+	// nestedNamesLost looks up no other name of a refused subquery of IN.
+	nestedNamesLost bool
+	// nestedColumnEnds ends the walk over the names after one that is missing at a column of the statement, as at
+	// a parameter.
+	nestedColumnEnds bool
+	// nestedScalarOrder keeps the ORDER BY of a scalar subquery with GROUP BY in a statement without a table.
+	nestedScalarOrder bool
+	// nestedBranchEarly computes every branch of a value in the list of IN in a RETURNING before the change.
+	nestedBranchEarly bool
+	// nestedNotGoesOn goes on past a NOT EXISTS after a name that is missing.
+	nestedNotGoesOn bool
+	// nestedKeysMerged takes two tables of one alias for one table, so that a DISTINCT needs the keys of both.
+	nestedKeysMerged bool
+	// nestedSpellings takes one expression of a DISTINCT in two spellings of its columns for two.
+	nestedSpellings bool
+	// nestedOrderDropped drops the ORDER BY of a DISTINCT in a subquery of IN also where it names a column
+	// outside its list.
+	nestedOrderDropped bool
+	// nestedAscending takes the DESC of an ORDER BY of a DISTINCT without LIMIT for ASC.
+	nestedAscending bool
 }
 
 // uniqueBugs are the planted bugs of constraints of uniqueness and of unique indexes, which change nothing

@@ -517,7 +517,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Aggregates:
 			// Include ungrouped maxima which ignore NULL inputs.
 			times = 23
-		case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.CorrelatedSubqueries:
+		case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.CorrelatedSubqueries, stmttest.Nested:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
 		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:

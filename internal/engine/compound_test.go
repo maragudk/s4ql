@@ -157,6 +157,20 @@ func TestEngine_compoundErrors(t *testing.T) {
 	})
 }
 
+func TestEngine_compoundOrderTerms(t *testing.T) {
+	t.Run("should count the terms of the ORDER BY before it looks one up", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		for _, term := range []string{"z", "9", "1"} {
+			src := "select k from p union all select k from c order by " + strings.Repeat("1, ", 2000) + term
+			want := d.o.runAsWritten(t, src)
+			is.Equal(t, "1/1: too many terms in ORDER BY clause", want.err)
+			got := d.i.query(src)
+			is.Equal(t, fmt.Sprint(want.err, " at ", want.offset), fmt.Sprint(got.err, " at ", got.offset))
+		}
+		checkNamed(t, d, true, "select k from p union all select k from c order by "+strings.Repeat("1, ", 1999)+"z")
+	})
+}
+
 // TestEngine_compoundEvaluation has the errors of the rows, whose place SQLite shares where the error is one
 // of its own: a text over the limit on the length of a value.
 func TestEngine_compoundEvaluation(t *testing.T) {

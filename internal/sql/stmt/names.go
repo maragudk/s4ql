@@ -390,12 +390,25 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 		group := r.matchGroup(s.GroupBy, key)
 		if group == 0 {
 			what := "ORDER BY other than a GROUP BY column"
-			// An expression of nothing but columns that the select groups by has one value in each group. A
-			// parameter in GROUP BY and one in ORDER BY are two.
-			if _, outside := columnOutside(key, func(n Name) bool {
-				return r.matchGroup(s.GroupBy, Expression{Kind: ExprColumn, Column: n}) > 0
-			}); !outside && key.Kind != ExprColumn && key.parameters() == 0 && !key.Random() && !s.Distinct {
-				what += "; add the expression to the end of GROUP BY too, which leaves the groups as they are"
+			one := key.HasColumn() && !key.Random() && r.allOutside(key)
+			switch advice := r.spelledApart(s.GroupBy, key); {
+			case advice == "" && !one:
+				// An expression of nothing but columns that the select groups by has one value in each group. A
+				// parameter in GROUP BY and one in ORDER BY are two.
+				if _, outside := columnOutside(key, func(n Name) bool {
+					return r.matchGroup(s.GroupBy, Expression{Kind: ExprColumn, Column: n}) > 0
+				}); !outside && key.Kind != ExprColumn && key.parameters() == 0 && !key.Random() && !s.Distinct {
+					what += "; add the expression to the end of GROUP BY too, which leaves the groups as they are"
+				}
+			case !check.limited:
+				what += "; leave out ORDER BY, which decides nothing in a subquery without LIMIT"
+			case one:
+				what += "; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have"
+			case slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn, ExprLike}, key.Kind):
+				// The calls below take no comparison.
+				what += "; " + advice + "; if not, read the rows in a statement of its own without GROUP BY, and choose the group in the application"
+			default:
+				what += "; " + advice + "; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms"
 			}
 			panic(stop{&NotSupportedError{What: what, Offset: at}})
 		}

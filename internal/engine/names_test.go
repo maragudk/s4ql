@@ -716,3 +716,329 @@ func ordersStar(s stmt.Statement) bool {
 	q, ok := s.(*stmt.Select)
 	return ok && !joins(s) && q.OrderBy != nil && q.Columns == nil && (q.Results == nil || slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Star }))
 }
+
+// nestedNames is a database whose tables share the names k, a, n, and b, so that a bare name in a subquery over
+// a join is most often one of both its tables and of the statement.
+func nestedNames(t *testing.T) *duo {
+	t.Helper()
+	return newDuo(t, 0,
+		"create table t (k int primary key, a int, n int) strict, without rowid",
+		"create table u (k int primary key, a int, b int) strict, without rowid",
+		"create table v (k int primary key, b int, n int) strict, without rowid",
+		"create index ta on t (a)", "create index vb on v (b)",
+		"insert into t values (1, null, 1), (2, 3, 1), (3, 3, null)",
+		"insert into u values (1, 7, 1), (2, 8, 2)",
+		"insert into v values (1, 1, 1), (2, 2, null), (5, 1, 3)")
+}
+
+// checkWriteFails requires SQLite's error of each write, which fails, with its offset, and the tables as before.
+func checkWriteFails(t *testing.T, d *duo, writes ...string) {
+	t.Helper()
+	before := d.same()
+	for _, src := range writes {
+		want := d.o.runAsWritten(t, src)
+		is.True(t, want.err != "", src)
+		got := d.i.exec(src)
+		is.Equal(t, fmt.Sprint(want.err, " at ", want.offset), fmt.Sprint(got.err, " at ", got.offset), src+": "+got.message)
+		is.Equal(t, before, d.same(), src)
+	}
+}
+
+func TestNames_ambiguousInside(t *testing.T) {
+	t.Run("should give SQLite's error for a bare name that two tables of a subquery of IN have, also where the subquery names the column of the statement with its table", func(t *testing.T) {
+		const both = "select x.k from u x join u y on y.k = x.k where a is null and t.a is null"
+		d := nestedNames(t)
+		checkNamed(t, d, true,
+			"select k from t where k in ("+both+")",
+			"select k from t where k not in ("+both+")",
+			"select k from t where k = 1 or k in ("+both+")",
+			"select k from t where k in (select x.k from u x join u y on y.k = x.k and a = t.a)",
+			"select k from t where k in (select a from u x join u y on y.k = x.k where x.a = t.a)",
+			"select k from t where k in (select x.k from u x join u y on y.k = x.k where x.a = t.a order by a limit 1)",
+			"select k from t where k in (select x.k from u x join u y on y.k = x.k where x.a = t.a group by x.k having max(a) > 1)",
+			"select t.k from t join v on v.k = t.k and t.k in ("+both+")",
+			"select t.k from t left join v on v.k in ("+both+")",
+			"select a, count(*) from t group by a having a in (select x.k from u x join u y on y.k = x.k where a = 1)",
+		)
+		checkWriteFails(t, d,
+			"delete from t where k in ("+both+")",
+			"delete from t where k not in ("+both+") returning k",
+			"update t set a = 5 where k in ("+both+")",
+			"update t set a = 5 where n = 1 or k in ("+both+")",
+		)
+	})
+
+	t.Run("should take the column of the statement where the subquery has the name in no table, and give its rows", func(t *testing.T) {
+		d := nestedNames(t)
+		for _, src := range []string{
+			"select k from t where k in (select x.k from v x join v y on y.k = x.k where a is null and t.a is null)",
+			"select k from t where k in (select x.k from v x join v y on y.k = x.k where a = 3 and t.a = 3)",
+		} {
+			d.draws(false, src)
+		}
+		d.run("update t set a = 5 where k in (select x.k from v x join v y on y.k = x.k where a = 3 and t.a = 3)").ok()
+		d.run("delete from t where k in (select x.k from v x join v y on y.k = x.k where a = 5 and t.a = 5)").ok()
+		d.same()
+	})
+
+	t.Run("should number the terms of ORDER BY as the text does, where no name in the subquery is of one column", func(t *testing.T) {
+		checkNamed(t, nestedNames(t), true,
+			"select k from v where k in (select 1 from t x join t x on 1 = 1 order by v.b, 2)",
+			"select k from v where k in (select 1 from t x join t x on 1 = 1 order by v.b, v.n, a)",
+			"select k from v where k in (select 1 from t x join u x on 1 = 1 order by v.b, 2)",
+		)
+	})
+
+	t.Run("should refuse a subquery with an aggregate of the statement before any later error, or give the error of SQLite", func(t *testing.T) {
+		d := nestedNames(t)
+		// SQLite takes the subquery for one without the aggregate, and its errors come in the order of that.
+		for _, src := range []string{
+			"select k from v where v.k in (select max(v.b) from t join u on u.k = t.k where a = 1) and no1 = 1",
+			"select k from v where v.k in (select count(v.b) from t where no2 = 1) and no1 = 1",
+			"select k from v where v.k in (select k from t group by k + sum(v.b)) and no1 = 1",
+			"select k from v where v.k in (select max(v.b) from t group by k having count(no2) > 1) and no1 = 1",
+			"select k from v where v.k in (select max(v.b) from t having count(no1) > 0)",
+			"select k from v where v.k in (select max(v.b) from t where no1 = 1 having 1 = 1)",
+			"select k from v where v.k in (select 1 from t having max(v.b) > 1) and no1 = 1",
+			"select k from v where v.k in (select max(v.b) from t where count(k) > 0 and no1 = 1)",
+			"select k from v where v.k in (select max(v.b) from t where count(v.b) > 0) and no1 = 1",
+			"select (select max(v.b) from t having count(no1) > 0) from v",
+			"select k from v where v.k in (select max(v.b) + max(k) from t having count(no1) > 0)",
+			"select k from v where v.k in (select v.b as z from t group by max(z)) and no1 = 1",
+			"select k from v where v.k in (select v.b as z from t group by max(z), count(k)) and no1 = 1",
+			"select v.b as z from v where v.k = (select max(z) from t having 1 = 1)",
+			"select 1 as z from v where v.k = (select max(z + v.b) from t having 1 = 1)",
+			"select 1 as z from v where v.k in (select max(z + v.b) from t having 1 = 1)",
+			"select 1 as z from v where v.k in (select max(z) from t having max(k) > 1)",
+			"select 1 as z from v where v.k in (select max(z) from t)",
+			"select 1 as z from v where v.k in (select max(z) from t having count(no1) > 0)",
+			"select 1 as z from v where v.k = (select max(z) from t where no1 = 1 having 1 = 1)",
+			"select k from v where v.k in (select max(max(v.b)) from t) and no1 = 1",
+			"select k from v where v.k in (select max(k + max(v.b)) from t) and no1 = 1",
+			"select k from v where v.k in (select max(v.b + max(k)) from t) and no1 = 1",
+			"select k from v where v.k in (select k from t group by k having max(k + max(v.b)) > 1) and no1 = 1",
+			"select k from v where v.k in (select min(max(v.b)) from t having 1 = 1)",
+			"select count(*) as z from v where k in (select count(*) from t group by z) and no1 = 1",
+			"select count(*) as z from v where k in (select count(*) from t where no2 = 1 group by z) and no1 = 1",
+			"select k + 1 as z from v where k in (select case when count(z) > 1 then k else 1 end as z from u group by z) and no1 = 1",
+			"select k from v where v.k in (select count(distinct v.b, v.k) from t having 1 = 1)",
+			"select 1 as z from v where v.k = (select max(z) from t having count(*) > 1)",
+			"select count(*) as z from v where v.k = (select max(z) from t having 1 = 1)",
+			"select count(*) as b from v where k in (select t.k from t group by t.k, b)",
+			"select count(*) as b from v where k in (select count(*) from t group by b)",
+			"select count(*) as b from v where k in (select count(*) from t group by b) and no1 = 1",
+			"select exists (select 1 from t where t.k = v.k) as z from v where v.k in (select max(z) from t having count(no1) > 0)",
+			"select exists (select 1 from u where u.k = v.b) as z from v where v.k = (select max(z) from t having count(no1) > 0)",
+			"select (select v.b from t limit 1) as z from v where v.k in (select max(z) from t having count(no1) > 0)",
+			"select 1 as z from v where k in (select max(z) as z from t having min(z) > 1) and no1 = 1",
+			"select count(*) over () as z from v where k in (select max(z) from t group by max(z))",
+			"select count(*) as z from v where k in (select max(z) from t)",
+		} {
+			d.run(src)
+		}
+		for _, src := range []string{
+			"select k from v where v.k in (select max(v.b) from t having count(no1) > 0)",
+			"select k from v where v.k in (select max(max(v.b)) from t) and no1 = 1",
+			"select 1 as z from v where v.k in (select max(z) from t having max(k) > 1)",
+		} {
+			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: aggregate of columns outside a subquery alone, "), src)
+		}
+		for _, src := range []string{
+			"select count(*) as z from v where k in (select max(z) from t)",
+			"select count(*) as z from v having count(*) in (select z from u)",
+			"select count(*) over () as z from v where k in (select z from t)",
+		} {
+			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: alias of an aggregate or a window function of the select list in a subquery; select it in a statement of its own, and compute the rest in the application"), src)
+		}
+		d.run("select count(*) from v").ok()
+		d.run("select count(*) over () from v").ok()
+		// The aggregate in a statement of its own, as the other message says.
+		d.run("select max(b) from v").ok()
+		d.run("select k from v where v.k in (select ? from t)", 3).ok()
+	})
+
+	t.Run("should give SQLite's error for such a name in the subquery after a name that is missing in a test for NULL", func(t *testing.T) {
+		checkNamed(t, nestedNames(t), true,
+			"select k from v where no1 is null and v.k in (select n from v join t as y on y.k = v.k)",
+			"select k from v where excluded.a is null and v.k in (select abs(n) from v join t as y on y.k = v.k)",
+			"select v.b from v join u as x on x.k = v.k where b is null and v.n in (select n from v join t as y on v.b >= 1 group by n having max(x.a) > 1)",
+			"select k from v where no1 is null and v.k in (select y.k from v join t as y on y.k = v.k where n = 1)",
+		)
+	})
+}
+
+func TestNames_columnOfStatementAfterMissing(t *testing.T) {
+	t.Run("should go on after a column of the statement in a subquery of IN, as after one of its own, and stop at a value, after a missing name in a test for NULL", func(t *testing.T) {
+		d := nestedNames(t)
+		checkNamed(t, d, true,
+			"select k from v where b not in (select case when no1 is null then v.b else no2 end from t)",
+			"select k from v where b not in (select case when no1 is null then 1 else no2 end from t)",
+			"select k from v where b in (select t.k from t where abs(no1) = v.b and no2 is null)",
+			"select k from v where b in (select t.k from t where abs(no1) = 1 and no2 is null)",
+			"select k from v where b in (select t.k from t where abs(no1) in (v.b, no2))",
+			"select k from v where b in (select t.k from t where abs(no1) in (1, no2))",
+		)
+		checkWriteFails(t, d, "delete from v where b not in (select case when no1 is null then v.b else no2 end from t)")
+	})
+
+	t.Run("should go on after a column of the statement in LIKE, as the sole element of IN, and in the terms of GROUP BY and ORDER BY, and stop at a value there", func(t *testing.T) {
+		checkNamed(t, nestedNames(t), true,
+			"select k from v where b in (select t.k from t where no1 is null and no2 like v.b)",
+			"select k from v where b in (select t.k from t where no1 is null and no2 like 'a')",
+			"select k from v where b in (select t.k from t where no1 is null and v.b like no2)",
+			"select k from v where b in (select t.k from t where abs(no1) in (abs(v.b)) and no2 is null)",
+			"select k from v where b in (select t.k from t where abs(no1) in (abs(1)) and no2 is null)",
+			"select k from v where b in (select t.k from t where abs(no1) in (v.b) and no2 is null)",
+			"select k from v where b in (select case when abs(no1) in (v.b) then no2 else 1 end from t)",
+			"select k from v where b in (select case when abs(no1) in (1) then no2 else 1 end from t)",
+			"select k from v where b in (select max(t.k) from t group by coalesce(abs(no1), v.b, no2))",
+			"select k from v where b in (select max(t.k) from t group by coalesce(abs(no1), 1, no2))",
+			"select k from v where b in (select max(t.k) from t group by t.k order by max(coalesce(abs(no1), v.b, no2)), t.k limit 1)",
+			"select k from v where b in (select max(t.k) from t group by t.k order by max(coalesce(abs(no1), 1, no2)), t.k limit 1)",
+			"select (select max(t.k) from t group by coalesce(abs(no1), v.b, no2) limit 1) from v",
+		)
+	})
+
+	t.Run("should stop at an OR in parentheses beside a column of the statement, after a missing name in a test for NULL", func(t *testing.T) {
+		checkNamed(t, nestedNames(t), true,
+			"select k from v where b in (select t.k from t where (no1 is null or (no2 is null or v.b = t.k)))",
+			"select k from v where b in (select t.k from t where (no1 is null or (v.b is null or no2 is null)))",
+			"select k from v where b in (select t.k from t where (no1 is null or no2 is null or v.b = t.k))",
+		)
+	})
+}
+
+func TestNames_refusedSubquery(t *testing.T) {
+	t.Run("should give SQLite's error of a name in a subquery of IN before the refusal of a term outside it, and before a name after it", func(t *testing.T) {
+		d := nestedNames(t)
+		checkNamed(t, d, true,
+			"select k from v where v.k in (select t.k from t join u on u.k = t.k where no2 = 1 order by v.k limit 1)",
+			"select k from v where v.k in (select t.k from t join u on u.k = t.k order by v.k, a limit 1)",
+			"select k from v where v.k in (select t.k from t join u on u.k = t.k order by a, v.k limit 1)",
+			"select k from v where v.k in (select t.k from t join u on u.k = t.k where 2 > a order by v.k, a limit 1) and no1 = 1",
+			"select k from v where v.k in (select count(*) from t join u on u.k = t.k where 2 > a group by v.b)",
+			"select k from v where v.k in (select count(*) from t join u on u.k = t.k where v.b = 1 group by a)",
+			"select k from v where v.k in (select count(*) from t join u on u.k = t.k group by v.b, no2)",
+			"select k from v where v.k in (select t.k from t where v.b = 1 order by no2)",
+			"select k from v where v.k in (select t.k from t where v.b = 1 group by t.k having max(no2) > 1)",
+			"select k from v where v.k in (select count(no2) from t where v.b = 1)",
+		)
+		checkWriteFails(t, d, "delete from v where k in (select t.k from t join u on u.k = t.k where 2 > a order by v.k limit 1)")
+		for src, what := range map[string]string{
+			"select k from v where v.k in (select t.k from t join u on u.k = t.k order by v.k, t.k limit 1)": "column outside a subquery in its ORDER BY; leave it out, as it orders nothing",
+			"select k from v where v.k in (select count(*) from t join u on u.k = t.k group by v.b)":         "column outside a subquery in its GROUP BY; ",
+		} {
+			is.True(t, strings.Contains(d.i.query(src).message, "s4ql: not supported: "+what), src)
+		}
+	})
+}
+
+func TestNames_notExistsAfterMissing(t *testing.T) {
+	t.Run("should stop at NOT before EXISTS after a missing name in a test for NULL, and go on into EXISTS", func(t *testing.T) {
+		d := nestedNames(t)
+		checkNamed(t, d, true,
+			"select k from t where no1 is null and not exists (select no2 from u)",
+			"select k from t where no1 is null and exists (select no2 from u)",
+			"select k from t where no1 is null and not exists (select 1 from u where no2 = 1)",
+			"select k from t where (no1 is null or not exists (select no2 from u))",
+			"select t.k from t join u on no1 is null and not exists (select no2 from v) and u.k = t.k",
+		)
+		checkWriteFails(t, d, "delete from t where no1 is null and not exists (select no2 from u)", "update t set a = 1 where no1 is null and not exists (select no2 from u)")
+	})
+}
+
+func TestNames_termsOfTwoTables(t *testing.T) {
+	t.Run("should not take a term of a subquery for another that names a column of the statement in the place of one of its own", func(t *testing.T) {
+		d := nestedNames(t)
+		for _, src := range []string{
+			"select k from t where k in (select distinct 2 * t.k - k from u order by 2 * k - k limit 1)",
+			"select k from t where k in (select distinct 2 * k - k from u order by 2 * t.k - k limit 1)",
+			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1)",
+			"select k from t where k in (select 2 * k - k from u group by 2 * t.k - k limit 1)",
+			"select k from t where k in (select 2 * t.k - k from u group by 2 * k - k order by 2 * k - k limit 1)",
+			"select k from t where k in (select max(k) from u group by b having 2 * t.k - k > 1)",
+			"select (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1) from t",
+			"select k from v as x where b in (select 2 * b - b from t as x join u as y on y.k = x.k group by 2 * x.b - b order by 2 * b - b limit 1)",
+		} {
+			d.run(src)
+		}
+	})
+
+	t.Run("should refuse a table in the subquery with the name of one outside it where only the latter has the column, and run it with another alias", func(t *testing.T) {
+		d := nestedNames(t)
+		const src = "select k from v as x where b in (select distinct 2 * x.b - b from t as x join u as y on y.k = x.k order by 2 * x.b - b limit 1)"
+		is.Equal(t, "s4ql: not supported: column of a table outside a subquery that has the name of a table in it, beside a column in the subquery of the same name; give the table in the subquery another alias (at offset 53)", d.run(src).got.message)
+		d.run(strings.NewReplacer("t as x", "t as z", "= x.k", "= z.k").Replace(src)).ok()
+		d.run(strings.Replace(src, "order by 2 * x.b", "order by 2 * b", 1))
+		// Without DISTINCT, an ORDER BY, and an aggregate, no term is compared with another.
+		d.run("select k from v as x where b in (select x.b + b - b from t as x join u as y on y.k = x.k)").ok()
+	})
+
+	t.Run("should say what to order by where two terms differ, without a LIMIT and with one", func(t *testing.T) {
+		d := nestedNames(t)
+		for src, tc := range map[string]struct{ message, rewrite string }{
+			"select (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1) from t":              {"; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms", "select (select max(k) from u group by 2 * t.k - k order by min(2 * k - k), 2 * t.k - k limit 1) from t"},
+			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1)": {"; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms", "select k from t where k in (select max(k) from u group by 2 * t.k - k order by min(2 * k - k), 2 * t.k - k limit 1)"},
+			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k)":         {"GROUP BY column; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "select k from t where k in (select max(k) from u group by 2 * t.k - k)"},
+			"select k from v where k in (select max(k) from u group by v.k = k order by k = k limit 1)":         {"as in t.c; if not, read the rows in a statement of its own without GROUP BY, and choose the group in the application", ""},
+			"select k from t where k in (select max(k) from u group by k order by t.a)":                         {"GROUP BY column; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "select k from t where k in (select max(k) from u group by k)"},
+			"select k from t where k in (select count(*) from u group by k order by t.k limit 1)":               {"; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have", "select k from t where k in (select count(*) from u group by k order by k limit 1)"},
+			"select k from t where k in (select max(k) from u group by k order by t.k, max(k) desc limit 1)":    {"; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have", "select k from t where k in (select max(k) from u group by k order by max(k) desc, k limit 1)"},
+			"select k from t where k in (select max(k) from u group by k order by t.a, max(k) desc limit 1)":    {"; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have", "select k from t where k in (select max(k) from u group by k order by max(k) desc, k limit 1)"},
+		} {
+			is.True(t, strings.Contains(d.run(src).got.message, tc.message), src)
+			if tc.rewrite == "" {
+				continue
+			}
+			d.run(tc.rewrite).ok()
+			// The rewrite gives the rows that SQLite gives for the refused statement.
+			original := d.o.run(t, src)
+			is.Equal(t, "", original.err, src)
+			is.EqualSlice(t, original.rows, d.o.run(t, tc.rewrite).rows, src)
+		}
+		d.run("select k, k = k from u").ok()
+		// A term that is new for each group has no such advice.
+		for _, src := range []string{
+			"select k from t group by k order by hex(randomblob(4)) limit 1",
+			"select k from t where k in (select max(k) from u group by k order by coalesce(cast(t.a as text), hex(randomblob(4))) limit 1)",
+		} {
+			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: ORDER BY other than a GROUP BY column (at offset "), src)
+		}
+	})
+
+	t.Run("should refuse a min or max that differs from another in the table of a column alone, as one of them decides the row of the group", func(t *testing.T) {
+		d := newDuo(t, 0, "create table o(k int primary key, b int) strict, without rowid", "create table t(k int primary key, v int) strict, without rowid", "insert into o values (1, 10)", "insert into t values (1, -1), (2, 1)")
+		const src = "select (select (v * 0.0) * 2 from t group by v * 0.0 having max(o.b + k) > 0 and min(k) > 0 and max(b + k) > 0) from o"
+		is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: min or max of a column written with its table and of one without, in a subquery with GROUP BY; write each column with its table before it, as in t.c"))
+		d.run(strings.Replace(src, "max(b + k)", "max(o.b + k)", 1)).ok()
+		// The names of the GROUP BY decide the refusal on the columns of the tables.
+		d = nestedNames(t)
+		const aliased = "select k from v where k in (select k + 1 as a from t group by a, k + 1 having max(v.b + k) > 0 and max(b + k) > 0)"
+		is.True(t, strings.HasPrefix(d.run(aliased).got.message, "s4ql: not supported: min or max of a column written with its table and of one without, "))
+		d.run(strings.Replace(aliased, "max(b + k)", "max(v.b + k)", 1)).ok()
+	})
+
+	t.Run("should say to write the table in both terms where one column outside the subquery is written in two ways", func(t *testing.T) {
+		d := nestedNames(t)
+		for src, message := range map[string]string{
+			"select k from v where b in (select count(*) from t group by v.b + k order by b + k limit 1)":         "ORDER BY other than a GROUP BY column; if the two terms name the same columns, write each in both with its table before it, as in t.c; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms",
+			"select k from v where k in (select distinct 2 * v.b - k from t order by 2 * b - k limit 1)":          "ORDER BY outside the list of SELECT DISTINCT; if the two terms name the same columns, write each in both with its table before it, as in t.c",
+			"select k from v where k in (select distinct 2 * b - t.k from t order by 2 * v.b - t.k desc limit 1)": "ORDER BY outside the list of SELECT DISTINCT; if the two terms name the same columns, write each in both with its table before it, as in t.c",
+		} {
+			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: "+message), src)
+			d.run(strings.NewReplacer("+ k ", "+ t.k ", "- k ", "- t.k ", " b + ", " v.b + ", "* b ", "* v.b ").Replace(src)).ok()
+		}
+	})
+
+	t.Run("should take a term that names every column as another does, or its own columns without their table", func(t *testing.T) {
+		d := nestedNames(t)
+		for _, src := range []string{
+			"select k from t where k in (select distinct 2 * t.k - k from u order by 2 * t.k - k limit 1)",
+			"select k from t where k in (select distinct 2 * t.k - k from u order by 2 * t.k - u.k limit 1)",
+			"select k from t where k in (select distinct 2 * t.k - x.k from u as x order by 2 * t.k - k limit 1)",
+			"select k from t where k in (select max(k) from u group by 2 * t.k - u.k order by 2 * t.k - k limit 1)",
+		} {
+			is.Equal(t, "", d.run(src).got.err, src)
+		}
+	})
+}

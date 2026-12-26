@@ -3,8 +3,8 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-default	17108	5702	NULL values in the log
-default	64672	21557	SQLite's error
+default	17610	5870	NULL values in the log
+default	66614	22204	SQLite's error
 default	15	5	addcolumn: advice followed: add the column without UNIQUE
 default	11	3	addcolumn: advice followed: give the column a constant default
 default	7	2	addcolumn: advice followed: put the comment after a semicolon
@@ -484,17 +484,17 @@ default	3	1	case: refused: a condition beside the operand of CASE
 default	16	5	case: refused: a condition without a comparison
 default	12	4	case: refused: a literal before IS in CASE
 default	8	2	case: refused: a subquery in a function
-default	2075	691	close and open
+default	2118	706	close and open
 default	184	61	columns dropped in a read-only transaction, judged by the rules
 default	566	188	columns dropped in a write transaction, judged by the rules
 default	75	25	columns dropped of its own that changes nothing, judged by the rules
 default	28	9	columns dropped of its own that fails, judged by the rules
 default	60	20	columns dropped of the log, judged by the rules
-default	20750	6916	commits
+default	21362	7120	commits
 default	1330	443	commits of an insert that computed a default expression
-default	4297	1432	commits of more than one statement
-default	6437	2145	commits with a parameter
-default	50745	16915	committed writes
+default	4384	1461	commits of more than one statement
+default	6494	2164	commits with a parameter
+default	52280	17426	committed writes
 default	357	119	compound selects in a read-only transaction compared with SQLite
 default	971	323	compound selects in a write transaction compared with SQLite
 default	908	302	compound selects of their own compared with SQLite
@@ -637,15 +637,15 @@ default	16	5	countdistinct: rows before the error of a count(distinct x)
 default	203	67	countdistinct: several count(distinct x)
 default	48	16	countdistinct: value of another count(distinct x)
 default	252	84	countdistinct: value of the group before
-default	803	267	crash, then a copy of the cache
-default	763	254	crash, then an empty cache
-default	366	122	crash, then an empty cache, of a log with an index
+default	833	277	crash, then a copy of the cache
+default	773	257	crash, then an empty cache
+default	374	124	crash, then an empty cache, of a log with an index
 default	349	116	create index: 1/1: index … already exists
 default	189	63	create index: 1/1: no such column: …
-default	2117	705	create index: 1/1: no such table: …
+default	2190	730	create index: 1/1: no such table: …
 default	271	90	create index: 1/1: there is already a table named …
-default	449	149	create index: 8/8: attempt to write a readonly database
-default	8872	2957	create index: ok
+default	469	156	create index: 8/8: attempt to write a readonly database
+default	9253	3084	create index: ok
 default	501	167	create tables with a default expression in the log
 default	1066	355	create tables with a default in the log
 default	94	31	cte: CTE that shadows a table for a later one
@@ -729,21 +729,21 @@ default	383	127	cte: streamed body with ORDER BY and LIMIT
 default	112	37	cte: streamed body with an aggregate
 default	72	24	cte: streamed body with no clause
 default	114	38	cte: streamed body with no table
-default	491	163	deletes read by an index
+default	497	165	deletes read by an index
 default	82	27	deletes with arithmetic that changed rows in a transaction
-default	61	20	deletes with arithmetic that changed rows of their own
-default	258	86	deletes with arithmetic that succeeded in a transaction
-default	214	71	deletes with arithmetic that succeeded of their own
-default	15	5	deletes with subqueries and RETURNING that gave rows
-default	39	13	deletes with subqueries that changed rows in a transaction
-default	25	8	deletes with subqueries that changed rows of their own
+default	66	22	deletes with arithmetic that changed rows of their own
+default	267	89	deletes with arithmetic that succeeded in a transaction
+default	226	75	deletes with arithmetic that succeeded of their own
+default	16	5	deletes with subqueries and RETURNING that gave rows
+default	40	13	deletes with subqueries that changed rows in a transaction
+default	30	10	deletes with subqueries that changed rows of their own
 default	8	2	deletes with subqueries that failed with ErrSubqueryRows
-default	282	94	deletes with subqueries that succeeded
-default	164	54	deletes with subqueries that succeeded in a transaction
-default	118	39	deletes with subqueries that succeeded of their own
+default	317	105	deletes with subqueries that succeeded
+default	182	60	deletes with subqueries that succeeded in a transaction
+default	135	45	deletes with subqueries that succeeded of their own
 default	62	20	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	50	16	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-default	219	73	deletes with subqueries with SQLite's error
+default	355	118	deletes with subqueries with SQLite's error
 default	43	14	distinct: DISTINCT in EXISTS
 default	187	62	distinct: DISTINCT in a scalar subquery
 default	121	40	distinct: DISTINCT over a left join
@@ -801,22 +801,22 @@ default	7	2	distinct: ties backward
 default	5	1	distinct: ties forward
 default	761	253	drop index: 1/1: no such index: …
 default	77	25	drop index: 8/8: attempt to write a readonly database
-default	1636	545	drop index: ok
+default	1645	548	drop index: ok
 default	176	58	evaluation errors that SQLite's result of their operator justifies
-default	5243	1747	failed: no lease
-default	277	92	failed: stopped
-default	2065	688	failed: timeout
-default	1587	529	fault: broken read
-default	490	163	fault: conflict
-default	743	247	fault: cut-off
-default	2902	967	fault: lost request
-default	2715	905	fault: lost response
-default	2495	831	fault: no answer
-default	296	98	fault: outage
-default	5892	1964	fault: slow way
-default	205	68	fault: write applied after a crash
-default	634	211	fault: write applied after its caller gave up
-default	1826	608	fault: write stuck in the network
+default	5388	1796	failed: no lease
+default	286	95	failed: stopped
+default	2135	711	failed: timeout
+default	1619	539	fault: broken read
+default	504	168	fault: conflict
+default	759	253	fault: cut-off
+default	2976	992	fault: lost request
+default	2786	928	fault: lost response
+default	2561	853	fault: no answer
+default	305	101	fault: outage
+default	6044	2014	fault: slow way
+default	215	71	fault: write applied after a crash
+default	651	217	fault: write applied after its caller gave up
+default	1881	627	fault: write stuck in the network
 default	95	31	foreign keys: delete from a child that changes no row
 default	94	31	foreign keys: delete from a child that changes rows
 default	30	10	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -1301,7 +1301,7 @@ default	67	22	in: write of its own that changes nothing
 default	20	6	in: write of its own that fails
 default	141	47	in: write of the log
 default	644	214	in: write of the log before a transaction
-default	713	237	indexes dropped while the rows of a query that read by them were open
+default	722	240	indexes dropped while the rows of a query that read by them were open
 default	12	4	inlookup: groups that a key gives
 default	3	1	inlookup: inner join in delivered order
 default	3	1	inlookup: inner join in sorted order
@@ -1524,10 +1524,10 @@ default	40	13	insertselect: select: a window function: ok
 default	3	1	insertselect: select: no table: fails
 default	51	17	insertselect: select: no table: ok
 default	5	1	insertselect: the select fails after a row
-default	1566	=	integrity checks after a crash
+default	1606	=	integrity checks after a crash
 default	38	=	integrity checks after a load of a snapshot
-default	1566	=	integrity checks after the replay
-default	3132	=	integrity checks at the end
+default	1606	=	integrity checks after the replay
+default	3212	=	integrity checks at the end
 default	1382	460	joins in a read-only transaction compared with SQLite
 default	4227	1409	joins in a write transaction compared with SQLite
 default	3687	1229	joins of their own compared with SQLite
@@ -2077,7 +2077,135 @@ default	3	1	names: error: a position out of range in GROUP BY
 default	22	7	names: error: a position out of range in ORDER BY
 default	4	1	names: error: an aggregate in GROUP BY
 default	54	18	names: the select list a grouping term in another writing for one table
-default	18908	6302	not run
+default	16	5	nested: DISTINCT of an expression with a column outside the subquery: no rows
+default	31	10	nested: DISTINCT of an expression with a column outside the subquery: no such table
+default	10	3	nested: DISTINCT of an expression with a column outside the subquery: rows
+default	3	1	nested: DISTINCT of one expression in two spellings: no rows
+default	27	9	nested: DISTINCT of one expression in two spellings: no such table
+default	64	21	nested: DISTINCT of one expression in two spellings: rows
+default	4	1	nested: DISTINCT over two tables with one alias: no rows
+default	51	17	nested: DISTINCT over two tables with one alias: no such table
+default	34	11	nested: DISTINCT over two tables with one alias: rows
+default	9	3	nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
+default	11	3	nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
+default	10	3	nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
+default	14	4	nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
+default	10	3	nested: IN of a list with a branch that is not taken in RETURNING of an insert: attempt to write a readonly database
+default	9	3	nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
+default	17	5	nested: IN of a list with a branch that is not taken in RETURNING of an insert: no such table
+default	24	8	nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
+default	14	4	nested: IN of a list with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+default	20	6	nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
+default	26	8	nested: IN of a list with a branch that is not taken in RETURNING of an update: no such table
+default	36	12	nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
+default	7	2	nested: a group as a value in SET: attempt to write a readonly database
+default	8	2	nested: a group as a value in SET: no rows
+default	26	8	nested: a group as a value in SET: no such table
+default	17	5	nested: a group as a value in SET: rows
+default	13	4	nested: a group as a value in WHERE: no rows
+default	8	2	nested: a group as a value in WHERE: no such table
+default	15	5	nested: a group as a value in a compound: no such table
+default	22	7	nested: a group as a value in a compound: rows
+default	13	4	nested: a group as a value in the list: no such table
+default	16	5	nested: a group as a value in the list: rows
+default	25	8	nested: a group as a value without FROM: no such table
+default	58	19	nested: a group as a value without FROM: rows
+default	49	16	nested: a missing name in a test for NULL before EXISTS: no such column
+default	29	9	nested: a missing name in a test for NULL before EXISTS: no such table
+default	45	15	nested: a missing name in a test for NULL before IN: no such column
+default	26	8	nested: a missing name in a test for NULL before IN: no such table
+default	41	13	nested: a missing name in a test for NULL before NOT EXISTS: no such column
+default	30	10	nested: a missing name in a test for NULL before NOT EXISTS: no such table
+default	58	19	nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
+default	31	10	nested: a missing name in a test for NULL before a subquery that names a column outside it: no such table
+default	61	20	nested: a missing name in a test for NULL before a value: no such column
+default	31	10	nested: a missing name in a test for NULL before a value: no such table
+default	6	2	nested: a name in one table in GROUP BY of a subquery: no rows
+default	8	2	nested: a name in one table in GROUP BY of a subquery: no such table
+default	11	3	nested: a name in one table in GROUP BY of a subquery: rows
+default	10	3	nested: a name in one table in HAVING of a subquery: no such table
+default	3	1	nested: a name in one table in HAVING of a subquery: rows
+default	11	3	nested: a name in one table in ON of a subquery: no rows
+default	11	3	nested: a name in one table in ON of a subquery: no such table
+default	5	1	nested: a name in one table in ON of a subquery: rows
+default	6	2	nested: a name in one table in ORDER BY of a subquery: no rows
+default	12	4	nested: a name in one table in ORDER BY of a subquery: no such table
+default	7	2	nested: a name in one table in ORDER BY of a subquery: rows
+default	13	4	nested: a name in one table in WHERE of a subquery: no rows
+default	24	8	nested: a name in one table in WHERE of a subquery: no such table
+default	10	3	nested: a name in one table in WHERE of a subquery: rows
+default	4	1	nested: a name in one table in an expression of the list of a subquery: no rows
+default	11	3	nested: a name in one table in an expression of the list of a subquery: no such table
+default	8	2	nested: a name in one table in an expression of the list of a subquery: rows
+default	3	1	nested: a name in one table in the list of a subquery: no rows
+default	9	3	nested: a name in one table in the list of a subquery: no such table
+default	8	2	nested: a name in one table in the list of a subquery: rows
+default	23	7	nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
+default	11	3	nested: a name in two tables in GROUP BY of a subquery: no such table
+default	23	7	nested: a name in two tables in HAVING of a subquery: ambiguous column name
+default	13	4	nested: a name in two tables in HAVING of a subquery: no such table
+default	23	7	nested: a name in two tables in ON of a subquery: ambiguous column name
+default	11	3	nested: a name in two tables in ON of a subquery: no such table
+default	29	9	nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
+default	13	4	nested: a name in two tables in ORDER BY of a subquery: no such table
+default	48	16	nested: a name in two tables in WHERE of a subquery: ambiguous column name
+default	29	9	nested: a name in two tables in WHERE of a subquery: no such table
+default	17	5	nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
+default	15	5	nested: a name in two tables in an expression of the list of a subquery: no such table
+default	24	8	nested: a name in two tables in the list of a subquery: ambiguous column name
+default	20	6	nested: a name in two tables in the list of a subquery: no such table
+default	13	4	nested: a name missing in GROUP BY of a subquery: no such column
+default	5	1	nested: a name missing in GROUP BY of a subquery: no such table
+default	7	2	nested: a name missing in HAVING of a subquery: no such column
+default	8	2	nested: a name missing in ON of a subquery: no such column
+default	6	2	nested: a name missing in ON of a subquery: no such table
+default	4	1	nested: a name missing in ORDER BY of a subquery: no such column
+default	6	2	nested: a name missing in ORDER BY of a subquery: no such table
+default	14	4	nested: a name missing in WHERE of a subquery: no such column
+default	10	3	nested: a name missing in WHERE of a subquery: no such table
+default	7	2	nested: a name missing in an expression of the list of a subquery: no such column
+default	6	2	nested: a name missing in an expression of the list of a subquery: no such table
+default	6	2	nested: a name missing in the list of a subquery: no such column
+default	11	3	nested: a name missing in the list of a subquery: no such table
+default	5	1	nested: a name outside in ON of a subquery: no such table
+default	4	1	nested: a name outside in ON of a subquery: rows
+default	3	1	nested: a name outside in WHERE of a subquery: no such table
+default	8	2	nested: a name outside in an expression of the list of a subquery: no such table
+default	3	1	nested: a name outside in an expression of the list of a subquery: rows
+default	5	1	nested: a name outside in the list of a subquery: no rows
+default	5	1	nested: a name outside in the list of a subquery: no such table
+default	4	1	nested: a name outside in the list of a subquery: rows
+default	5	1	nested: a value with a branch that is not taken in RETURNING of a delete: rows
+default	3	1	nested: a value with a branch that is not taken in RETURNING of an insert: rows
+default	9	3	nested: a value with a branch that is not taken in RETURNING of an update: no such table
+default	8	2	nested: a value with a branch that is not taken in RETURNING of an update: rows
+default	12	4	nested: advice followed: group by a condition for a column of the statement
+default	14	4	nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
+default	10	3	nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+default	12	4	nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
+default	35	11	nested: advice followed: no rows
+default	46	15	nested: advice followed: no such table
+default	48	16	nested: advice followed: rows
+default	11	3	nested: advice followed: select an aggregate of the statement in a statement of its own
+default	10	3	nested: advice followed: write 1 = 0 for a test for NULL of a literal
+default	7	2	nested: advice followed: write 1 = 1 for a test for NULL of a literal
+default	7	2	nested: advice followed: write the table of a column outside the subquery in both terms
+default	14	4	nested: refused: group by a condition for a column of the statement
+default	14	4	nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+default	12	4	nested: refused: leave out the ORDER BY of DISTINCT in IN
+default	13	4	nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+default	9	3	nested: refused: select an aggregate of the statement in a statement of its own
+default	14	4	nested: refused: two terms that differ in the table of a column
+default	19	6	nested: refused: write 1 = 0 for a test for NULL of a literal
+default	13	4	nested: refused: write 1 = 1 for a test for NULL of a literal
+default	22	7	nested: refused: write the table of a column outside the subquery in both terms
+default	4672	1557	nested: statements compared with SQLite
+default	62	20	nested: statements refused, checked against their advice
+default	128	42	nested: write: attempt to write a readonly database
+default	1332	444	nested: write: no rows
+default	537	179	nested: write: no such table
+default	797	265	nested: write: rows
+default	19956	6652	not run
 default	7	2	or: advice followed: write OR as a condition of its own
 default	13	4	or: advice followed: write the opposite operator
 default	643	214	or: and in an or
@@ -2208,10 +2336,10 @@ default	18	6	params: wrong arguments: named arguments for numbers
 default	13	4	params: wrong arguments: no argument of a name
 default	26	8	params: wrong arguments: one argument too many
 default	74	24	params: wrong arguments: too few arguments
-default	2056	685	pending
-default	10066	3355	query not read to its end
-default	6854	2284	read-only transactions
-default	4479	1493	refused for the type
+default	2137	712	pending
+default	10244	3414	query not read to its end
+default	7021	2340	read-only transactions
+default	4541	1513	refused for the type
 default	225	75	renames in a read-only transaction, judged by the rules
 default	811	270	renames in a write transaction, judged by the rules
 default	137	45	renames of its own that changes nothing, judged by the rules
@@ -2298,7 +2426,7 @@ default	6	2	renames: update that names what a rename named: no such column
 default	30	10	renames: update that names what a rename named: no such table
 default	6	2	renames: update that names what a rename named: ok
 default	12	4	renames: upsert of no column of a key of several rows that changes rows
-default	1084	361	replays of a log with an index
+default	1122	374	replays of a log with an index
 default	571	190	returning: * beside other result columns
 default	33	11	returning: SQLite's error: ESCAPE expression must be a single character
 default	61	20	returning: SQLite's error: NOT NULL constraint failed
@@ -2384,7 +2512,7 @@ default	847	282	returning: write of its own that changes nothing
 default	61	20	returning: write of its own that fails
 default	775	258	returning: write of the log
 default	4388	1462	returning: write of the log before a transaction
-default	29792	9930	rows of several columns
+default	30571	10190	rows of several columns
 default	50	16	rows: RETURNING in the order of the text
 default	46	15	rows: RETURNING in the reverse of the order of the text
 default	51	17	rows: a default with randomblob for each row
@@ -2658,12 +2786,12 @@ default	435	145	selects over a body in a read-only transaction compared with SQL
 default	1294	431	selects over a body in a write transaction compared with SQLite
 default	1071	357	selects over a body of their own compared with SQLite
 default	85	28	selects over a body of their own refused or failed, checked by the rules
-default	3790	1263	selects read by an index
+default	3829	1276	selects read by an index
 default	184	61	selects refused for a LIMIT whose ORDER BY can tie
 default	49	16	selects with LIMIT and without ORDER BY with SQLite's error
-default	5978	1992	selects with LIMIT that succeeded
-default	5118	1706	selects with ORDER BY that gave rows
-default	8383	2794	selects with ORDER BY with SQLite's error
+default	6083	2027	selects with LIMIT that succeeded
+default	5194	1731	selects with ORDER BY that gave rows
+default	8567	2855	selects with ORDER BY with SQLite's error
 default	4462	1487	selects with WHERE in a transaction compared with SQLite
 default	583	194	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default	1179	393	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
@@ -2674,17 +2802,17 @@ default	227	75	selects with WHERE of their own compared with SQLite, on an engin
 default	516	172	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 default	72	24	selects with WHERE of their own compared with SQLite, read by an index
 default	456	152	selects with WHERE of their own that give rows, compared with SQLite
-default	3231	1077	selects with arithmetic that succeeded in a transaction
-default	2073	691	selects with arithmetic that succeeded of their own
+default	3274	1091	selects with arithmetic that succeeded in a transaction
+default	2089	696	selects with arithmetic that succeeded of their own
 default	82	27	selects with subqueries that failed with ErrSubqueryRows
-default	729	243	selects with subqueries that gave rows
-default	1933	644	selects with subqueries that succeeded
+default	805	268	selects with subqueries that gave rows
+default	2082	694	selects with subqueries that succeeded
 default	1162	387	selects with subqueries that succeeded in a transaction
-default	771	257	selects with subqueries that succeeded of their own
+default	831	277	selects with subqueries that succeeded of their own
 default	265	88	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	136	45	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-default	1281	427	selects with subqueries with SQLite's error
-default	13487	4495	skipped
+default	1701	567	selects with subqueries with SQLite's error
+default	13617	4539	skipped
 default	410	136	snapshots: UNIQUE after the key
 default	194	64	snapshots: UNIQUE before the key
 default	52	17	snapshots: a commit whose snapshot two caches gave
@@ -2708,10 +2836,10 @@ default	377	125	snapshots: an index that is not unique
 default	350	116	snapshots: an index with DESC
 default	11	3	snapshots: crash, then a cache that a snapshot is loaded into
 default	263	87	snapshots: indexes in another order than their names
-default	132602	44200	statements in a transaction
-default	12429	4143	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	8754	2918	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	2741	913	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	136208	45402	statements in a transaction
+default	12806	4268	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	9050	3016	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	2852	950	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default	225	75	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	16	5	statements of the select list judged by the rules, listed: EXISTS failed before any row
 default	146	48	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -2730,25 +2858,25 @@ default	1121	373	statements of the select list judged by the rules, select read 
 default	63	21	statements of the select list of their own in the log, checked by the rules
 default	274	91	statements of the select list of their own refused or failed, checked by the rules
 default	593	197	statements of the select list refused or failed in a transaction, checked by the rules
-default	27573	9191	statements on an engine that forces an index path
-default	1187	395	statements read by the index that their engine forces
+default	28551	9517	statements on an engine that forces an index path
+default	1234	411	statements read by the index that their engine forces
 default	7988	2662	statements that do nothing in a transaction, compared with SQLite
 default	4441	1480	statements that do nothing, compared with SQLite
-default	13476	4492	statements with RETURNING
+default	13936	4645	statements with RETURNING
 default	1014	338	statements with RETURNING in a transaction whose rows are compared with SQLite
-default	764	254	statements with RETURNING of their own that gave rows
-default	83	27	statements with RETURNING of their own through Query that failed in their write transaction
-default	67	22	statements with RETURNING of their own through Query whose outcome is unknown
+default	810	270	statements with RETURNING of their own that gave rows
+default	89	29	statements with RETURNING of their own through Query that failed in their write transaction
+default	70	23	statements with RETURNING of their own through Query whose outcome is unknown
 default	325	108	statements with RETURNING of their own whose rows are compared with the log
-default	824	274	statements with RETURNING that gave rows in a transaction
-default	279	93	statements with RETURNING that gave rows in a transaction that was rolled back
-default	7040	2346	statements with RETURNING with SQLite's error
+default	861	287	statements with RETURNING that gave rows in a transaction
+default	290	96	statements with RETURNING that gave rows in a transaction that was rolled back
+default	7270	2423	statements with RETURNING with SQLite's error
 default	28	9	statements with a subquery of another type than its column, refused
 default	3476	1158	statements with a value on the left
 default	520	173	statements with a value on the left read by a key or an index
 default	411	137	statements with a value on the left that found rows
 default	1446	482	statements with a value on the left with SQLite's error
-default	18884	6294	statements with arithmetic
+default	19662	6554	statements with arithmetic
 default	362	120	statements with arithmetic refused by the rules of its types
 default	487	162	statements with arithmetic refused for its types in a transaction
 default	304	101	statements with arithmetic refused for its types of their own
@@ -2759,7 +2887,7 @@ default	67	22	statements with arithmetic that failed: s4ql: integer overflow in 
 default	56	18	statements with arithmetic that failed: s4ql: integer overflow of their own
 default	30	10	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 default	9	3	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	6679	2226	statements with arithmetic with SQLite's error
+default	7146	2382	statements with arithmetic with SQLite's error
 default	23	7	statements with randomblob in SET refused for the type
 default	3	1	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 default	44	14	statements with randomblob in SET that found no row
@@ -2768,14 +2896,14 @@ default	33	11	statements with randomblob in WHERE refused for the type
 default	5	1	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 default	50	16	statements with randomblob in WHERE that found no row
 default	27	9	statements with randomblob in WHERE that found rows
-default	5283	1761	statements with subqueries
+default	6223	2074	statements with subqueries
 default	27	9	statements with subqueries and an argument of LIMIT that s4ql refuses
 default	239	79	statements with subqueries in a transaction whose values are checked against SQLite's
 default	96	32	statements with subqueries of the log whose values are checked against SQLite's
 default	111	37	statements with subqueries of their own whose values are checked against SQLite's
-default	119	39	statements with subqueries that failed: no lease
-default	39	13	statements with subqueries that failed: timeout
-default	1913	637	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default	137	45	statements with subqueries that failed: no lease
+default	42	14	statements with subqueries that failed: timeout
+default	2112	704	statements with subqueries that succeeded, whose subqueries the engine did not compute
 default	483	161	statements with two subqueries or more that succeeded
 default	14	4	subqueries in a transaction: subquery that gave ErrSubqueryRows
 default	131	43	subqueries in a transaction: subquery whose value was NULL
@@ -2785,23 +2913,23 @@ default	63	21	subqueries of the log: subquery whose value was that of its one ro
 default	8	2	subqueries of their own: subquery that gave ErrSubqueryRows
 default	74	24	subqueries of their own: subquery whose value was NULL
 default	49	16	subqueries of their own: subquery whose value was that of its one row
-default	111353	37117	succeeded
-default	4154	1384	texts of several statements in a transaction
-default	2348	782	texts of several statements of their own
+default	114261	38087	succeeded
+default	4213	1404	texts of several statements in a transaction
+default	2389	796	texts of several statements of their own
 default	141	47	texts of several statements refused before any statement ran
-default	762	254	texts of several statements that failed after a statement succeeded in a transaction
-default	806	268	texts of several statements that failed after a statement succeeded of their own
-default	763	254	texts of several statements that failed after a statement succeeded, as SQLite's error
-default	421	140	texts of several statements that failed after a statement succeeded, as failed
+default	780	260	texts of several statements that failed after a statement succeeded in a transaction
+default	836	278	texts of several statements that failed after a statement succeeded of their own
+default	781	260	texts of several statements that failed after a statement succeeded, as SQLite's error
+default	443	147	texts of several statements that failed after a statement succeeded, as failed
 default	141	47	texts of several statements that failed after a statement succeeded, as skipped
-default	243	81	texts of several statements that failed after a statement succeeded, as unknown
-default	1185	395	texts of several statements that failed at their first statement in a transaction
-default	671	223	texts of several statements that failed at their first statement of their own
-default	2121	707	texts of several statements that ran to their end in a transaction
-default	736	245	texts of several statements that ran to their end of their own
-default	27	9	texts of several statements whose call did not return after a statement succeeded
-default	801	267	texts of several statements with a commit of each of two statements or more
-default	317	105	texts of several statements with one commit
+default	251	83	texts of several statements that failed after a statement succeeded, as unknown
+default	1188	396	texts of several statements that failed at their first statement in a transaction
+default	675	225	texts of several statements that failed at their first statement of their own
+default	2159	719	texts of several statements that ran to their end in a transaction
+default	741	247	texts of several statements that ran to their end of their own
+default	28	9	texts of several statements whose call did not return after a statement succeeded
+default	830	276	texts of several statements with a commit of each of two statements or more
+default	324	108	texts of several statements with one commit
 default	335	111	texts with aggregate that s4ql does not support
 default	8	2	time: advice followed: leave the column out of an insert
 default	16	5	time: advice followed: leave the modifier out
@@ -2869,10 +2997,10 @@ default	39	13	time: unixepoch in a subquery
 default	42	14	time: unixepoch in the WHERE of DO UPDATE
 default	96	32	time: unixepoch in the argument of an aggregate
 default	110	36	time: unixepoch in the select list
-default	17380	5793	transactions committed
-default	541	180	transactions not committed
-default	6074	2024	transactions rolled back
-default	406	135	transactions unknown
+default	17762	5920	transactions committed
+default	552	184	transactions not committed
+default	6195	2065	transactions rolled back
+default	416	138	transactions unknown
 default	130	43	union: LIMIT that cuts a compound
 default	34	11	union: ORDER BY of a name of a later arm
 default	54	18	union: ORDER BY of a name with its table
@@ -3210,29 +3338,29 @@ default	15	5	uniqueorder: write in a write transaction
 default	5	1	uniqueorder: write of its own that changes nothing
 default	4	1	uniqueorder: write of the log
 default	13	4	uniqueorder: write of the log before a transaction
-default	1017	339	unknown
-default	27776	9258	updates and deletes
+default	1042	347	unknown
+default	28881	9627	updates and deletes
 default	6385	2128	updates and deletes in a transaction whose count of changes is compared with SQLite
 default	1640	546	updates and deletes of their own whose count of changes is compared with SQLite
 default	2348	782	updates and deletes that change no row, compared with SQLite
-default	5640	1880	updates and deletes that succeeded and changed rows
-default	11099	3699	updates and deletes with SQLite's error
-default	721	240	updates read by an index
-default	1263	421	updates with arithmetic that changed rows in a transaction
-default	647	215	updates with arithmetic that changed rows of their own
-default	2090	696	updates with arithmetic that succeeded in a transaction
-default	1248	416	updates with arithmetic that succeeded of their own
-default	25	8	updates with subqueries and RETURNING that gave rows
-default	65	21	updates with subqueries that changed rows in a transaction
-default	56	18	updates with subqueries that changed rows of their own
+default	5880	1960	updates and deletes that succeeded and changed rows
+default	11680	3893	updates and deletes with SQLite's error
+default	743	247	updates read by an index
+default	1335	445	updates with arithmetic that changed rows in a transaction
+default	680	226	updates with arithmetic that changed rows of their own
+default	2174	724	updates with arithmetic that succeeded in a transaction
+default	1292	430	updates with arithmetic that succeeded of their own
+default	27	9	updates with subqueries and RETURNING that gave rows
+default	70	23	updates with subqueries that changed rows in a transaction
+default	58	19	updates with subqueries that changed rows of their own
 default	8	2	updates with subqueries that failed with ErrSubqueryRows
-default	377	125	updates with subqueries that succeeded
-default	223	74	updates with subqueries that succeeded in a transaction
-default	154	51	updates with subqueries that succeeded of their own
+default	392	130	updates with subqueries that succeeded
+default	229	76	updates with subqueries that succeeded in a transaction
+default	163	54	updates with subqueries that succeeded of their own
 default	102	34	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	64	21	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-default	357	119	updates with subqueries with SQLite's error
-default	64899	21633	upserts
+default	477	159	updates with subqueries with SQLite's error
+default	67661	22553	upserts
 default	21060	7020	upserts in a transaction whose count of changes is compared with SQLite
 default	115	38	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	23	7	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
@@ -3240,11 +3368,11 @@ default	4770	1590	upserts of their own in the log, checked by the rules
 default	4598	1532	upserts of their own whose count of changes is compared with SQLite
 default	232	77	upserts refused by s4ql's rules
 default	6577	2192	upserts that change no row, compared with SQLite
-default	15317	5105	upserts with DO NOTHING that succeeded and changed a row
-default	16589	5529	upserts with DO NOTHING that succeeded and changed no row
-default	1626	542	upserts with DO UPDATE that succeeded and changed a row
+default	16023	5341	upserts with DO NOTHING that succeeded and changed a row
+default	17202	5734	upserts with DO NOTHING that succeeded and changed no row
+default	1643	547	upserts with DO UPDATE that succeeded and changed a row
 default	189	63	upserts with DO UPDATE that succeeded and changed no row
-default	15351	5117	upserts with SQLite's error
+default	15821	5273	upserts with SQLite's error
 default	177	59	upserts with an evaluation error
 default	4253	1417	values of a default in the log
 default	171	57	values: NULL of an expression for a column with a default
@@ -10725,6 +10853,250 @@ default/json	8	2	upserts with DO UPDATE that succeeded and changed no row
 default/json	173	57	upserts with SQLite's error
 default/json	6	2	upserts with an evaluation error
 default/json	65	21	writes with arithmetic in the log
+default/nested	502	167	NULL values in the log
+default/nested	1942	647	SQLite's error
+default/nested	43	14	close and open
+default/nested	612	204	commits
+default/nested	87	29	commits of more than one statement
+default/nested	57	19	commits with a parameter
+default/nested	1535	511	committed writes
+default/nested	30	10	crash, then a copy of the cache
+default/nested	10	3	crash, then an empty cache
+default/nested	8	2	crash, then an empty cache, of a log with an index
+default/nested	73	24	create index: 1/1: no such table: …
+default/nested	20	6	create index: 8/8: attempt to write a readonly database
+default/nested	381	127	create index: ok
+default/nested	6	2	deletes read by an index
+default/nested	5	1	deletes with arithmetic that changed rows of their own
+default/nested	9	3	deletes with arithmetic that succeeded in a transaction
+default/nested	12	4	deletes with arithmetic that succeeded of their own
+default/nested	5	1	deletes with subqueries that changed rows of their own
+default/nested	35	11	deletes with subqueries that succeeded
+default/nested	18	6	deletes with subqueries that succeeded in a transaction
+default/nested	17	5	deletes with subqueries that succeeded of their own
+default/nested	136	45	deletes with subqueries with SQLite's error
+default/nested	9	3	drop index: ok
+default/nested	145	48	failed: no lease
+default/nested	9	3	failed: stopped
+default/nested	70	23	failed: timeout
+default/nested	32	10	fault: broken read
+default/nested	14	4	fault: conflict
+default/nested	16	5	fault: cut-off
+default/nested	74	24	fault: lost request
+default/nested	71	23	fault: lost response
+default/nested	66	22	fault: no answer
+default/nested	9	3	fault: outage
+default/nested	152	50	fault: slow way
+default/nested	10	3	fault: write applied after a crash
+default/nested	17	5	fault: write applied after its caller gave up
+default/nested	55	18	fault: write stuck in the network
+default/nested	9	3	indexes dropped while the rows of a query that read by them were open
+default/nested	40	=	integrity checks after a crash
+default/nested	40	=	integrity checks after the replay
+default/nested	80	=	integrity checks at the end
+default/nested	16	5	nested: DISTINCT of an expression with a column outside the subquery: no rows
+default/nested	31	10	nested: DISTINCT of an expression with a column outside the subquery: no such table
+default/nested	10	3	nested: DISTINCT of an expression with a column outside the subquery: rows
+default/nested	3	1	nested: DISTINCT of one expression in two spellings: no rows
+default/nested	27	9	nested: DISTINCT of one expression in two spellings: no such table
+default/nested	64	21	nested: DISTINCT of one expression in two spellings: rows
+default/nested	4	1	nested: DISTINCT over two tables with one alias: no rows
+default/nested	51	17	nested: DISTINCT over two tables with one alias: no such table
+default/nested	34	11	nested: DISTINCT over two tables with one alias: rows
+default/nested	9	3	nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
+default/nested	11	3	nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
+default/nested	10	3	nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
+default/nested	14	4	nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
+default/nested	10	3	nested: IN of a list with a branch that is not taken in RETURNING of an insert: attempt to write a readonly database
+default/nested	9	3	nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
+default/nested	17	5	nested: IN of a list with a branch that is not taken in RETURNING of an insert: no such table
+default/nested	24	8	nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
+default/nested	14	4	nested: IN of a list with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+default/nested	20	6	nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
+default/nested	26	8	nested: IN of a list with a branch that is not taken in RETURNING of an update: no such table
+default/nested	36	12	nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
+default/nested	7	2	nested: a group as a value in SET: attempt to write a readonly database
+default/nested	8	2	nested: a group as a value in SET: no rows
+default/nested	26	8	nested: a group as a value in SET: no such table
+default/nested	17	5	nested: a group as a value in SET: rows
+default/nested	13	4	nested: a group as a value in WHERE: no rows
+default/nested	8	2	nested: a group as a value in WHERE: no such table
+default/nested	15	5	nested: a group as a value in a compound: no such table
+default/nested	22	7	nested: a group as a value in a compound: rows
+default/nested	13	4	nested: a group as a value in the list: no such table
+default/nested	16	5	nested: a group as a value in the list: rows
+default/nested	25	8	nested: a group as a value without FROM: no such table
+default/nested	58	19	nested: a group as a value without FROM: rows
+default/nested	49	16	nested: a missing name in a test for NULL before EXISTS: no such column
+default/nested	29	9	nested: a missing name in a test for NULL before EXISTS: no such table
+default/nested	45	15	nested: a missing name in a test for NULL before IN: no such column
+default/nested	26	8	nested: a missing name in a test for NULL before IN: no such table
+default/nested	41	13	nested: a missing name in a test for NULL before NOT EXISTS: no such column
+default/nested	30	10	nested: a missing name in a test for NULL before NOT EXISTS: no such table
+default/nested	58	19	nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
+default/nested	31	10	nested: a missing name in a test for NULL before a subquery that names a column outside it: no such table
+default/nested	61	20	nested: a missing name in a test for NULL before a value: no such column
+default/nested	31	10	nested: a missing name in a test for NULL before a value: no such table
+default/nested	6	2	nested: a name in one table in GROUP BY of a subquery: no rows
+default/nested	8	2	nested: a name in one table in GROUP BY of a subquery: no such table
+default/nested	11	3	nested: a name in one table in GROUP BY of a subquery: rows
+default/nested	10	3	nested: a name in one table in HAVING of a subquery: no such table
+default/nested	3	1	nested: a name in one table in HAVING of a subquery: rows
+default/nested	11	3	nested: a name in one table in ON of a subquery: no rows
+default/nested	11	3	nested: a name in one table in ON of a subquery: no such table
+default/nested	5	1	nested: a name in one table in ON of a subquery: rows
+default/nested	6	2	nested: a name in one table in ORDER BY of a subquery: no rows
+default/nested	12	4	nested: a name in one table in ORDER BY of a subquery: no such table
+default/nested	7	2	nested: a name in one table in ORDER BY of a subquery: rows
+default/nested	13	4	nested: a name in one table in WHERE of a subquery: no rows
+default/nested	24	8	nested: a name in one table in WHERE of a subquery: no such table
+default/nested	10	3	nested: a name in one table in WHERE of a subquery: rows
+default/nested	4	1	nested: a name in one table in an expression of the list of a subquery: no rows
+default/nested	11	3	nested: a name in one table in an expression of the list of a subquery: no such table
+default/nested	8	2	nested: a name in one table in an expression of the list of a subquery: rows
+default/nested	3	1	nested: a name in one table in the list of a subquery: no rows
+default/nested	9	3	nested: a name in one table in the list of a subquery: no such table
+default/nested	8	2	nested: a name in one table in the list of a subquery: rows
+default/nested	23	7	nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
+default/nested	11	3	nested: a name in two tables in GROUP BY of a subquery: no such table
+default/nested	23	7	nested: a name in two tables in HAVING of a subquery: ambiguous column name
+default/nested	13	4	nested: a name in two tables in HAVING of a subquery: no such table
+default/nested	23	7	nested: a name in two tables in ON of a subquery: ambiguous column name
+default/nested	11	3	nested: a name in two tables in ON of a subquery: no such table
+default/nested	29	9	nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
+default/nested	13	4	nested: a name in two tables in ORDER BY of a subquery: no such table
+default/nested	48	16	nested: a name in two tables in WHERE of a subquery: ambiguous column name
+default/nested	29	9	nested: a name in two tables in WHERE of a subquery: no such table
+default/nested	17	5	nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
+default/nested	15	5	nested: a name in two tables in an expression of the list of a subquery: no such table
+default/nested	24	8	nested: a name in two tables in the list of a subquery: ambiguous column name
+default/nested	20	6	nested: a name in two tables in the list of a subquery: no such table
+default/nested	13	4	nested: a name missing in GROUP BY of a subquery: no such column
+default/nested	5	1	nested: a name missing in GROUP BY of a subquery: no such table
+default/nested	7	2	nested: a name missing in HAVING of a subquery: no such column
+default/nested	8	2	nested: a name missing in ON of a subquery: no such column
+default/nested	6	2	nested: a name missing in ON of a subquery: no such table
+default/nested	4	1	nested: a name missing in ORDER BY of a subquery: no such column
+default/nested	6	2	nested: a name missing in ORDER BY of a subquery: no such table
+default/nested	14	4	nested: a name missing in WHERE of a subquery: no such column
+default/nested	10	3	nested: a name missing in WHERE of a subquery: no such table
+default/nested	7	2	nested: a name missing in an expression of the list of a subquery: no such column
+default/nested	6	2	nested: a name missing in an expression of the list of a subquery: no such table
+default/nested	6	2	nested: a name missing in the list of a subquery: no such column
+default/nested	11	3	nested: a name missing in the list of a subquery: no such table
+default/nested	5	1	nested: a name outside in ON of a subquery: no such table
+default/nested	4	1	nested: a name outside in ON of a subquery: rows
+default/nested	3	1	nested: a name outside in WHERE of a subquery: no such table
+default/nested	8	2	nested: a name outside in an expression of the list of a subquery: no such table
+default/nested	3	1	nested: a name outside in an expression of the list of a subquery: rows
+default/nested	5	1	nested: a name outside in the list of a subquery: no rows
+default/nested	5	1	nested: a name outside in the list of a subquery: no such table
+default/nested	4	1	nested: a name outside in the list of a subquery: rows
+default/nested	5	1	nested: a value with a branch that is not taken in RETURNING of a delete: rows
+default/nested	3	1	nested: a value with a branch that is not taken in RETURNING of an insert: rows
+default/nested	9	3	nested: a value with a branch that is not taken in RETURNING of an update: no such table
+default/nested	8	2	nested: a value with a branch that is not taken in RETURNING of an update: rows
+default/nested	12	4	nested: advice followed: group by a condition for a column of the statement
+default/nested	14	4	nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
+default/nested	10	3	nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+default/nested	12	4	nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
+default/nested	35	11	nested: advice followed: no rows
+default/nested	46	15	nested: advice followed: no such table
+default/nested	48	16	nested: advice followed: rows
+default/nested	11	3	nested: advice followed: select an aggregate of the statement in a statement of its own
+default/nested	10	3	nested: advice followed: write 1 = 0 for a test for NULL of a literal
+default/nested	7	2	nested: advice followed: write 1 = 1 for a test for NULL of a literal
+default/nested	7	2	nested: advice followed: write the table of a column outside the subquery in both terms
+default/nested	14	4	nested: refused: group by a condition for a column of the statement
+default/nested	14	4	nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+default/nested	12	4	nested: refused: leave out the ORDER BY of DISTINCT in IN
+default/nested	13	4	nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+default/nested	9	3	nested: refused: select an aggregate of the statement in a statement of its own
+default/nested	14	4	nested: refused: two terms that differ in the table of a column
+default/nested	19	6	nested: refused: write 1 = 0 for a test for NULL of a literal
+default/nested	13	4	nested: refused: write 1 = 1 for a test for NULL of a literal
+default/nested	22	7	nested: refused: write the table of a column outside the subquery in both terms
+default/nested	4672	1557	nested: statements compared with SQLite
+default/nested	62	20	nested: statements refused, checked against their advice
+default/nested	128	42	nested: write: attempt to write a readonly database
+default/nested	1332	444	nested: write: no rows
+default/nested	537	179	nested: write: no such table
+default/nested	797	265	nested: write: rows
+default/nested	1048	349	not run
+default/nested	81	27	pending
+default/nested	178	59	query not read to its end
+default/nested	167	55	read-only transactions
+default/nested	62	20	refused for the type
+default/nested	38	12	replays of a log with an index
+default/nested	779	259	rows of several columns
+default/nested	39	13	selects read by an index
+default/nested	105	35	selects with LIMIT that succeeded
+default/nested	76	25	selects with ORDER BY that gave rows
+default/nested	184	61	selects with ORDER BY with SQLite's error
+default/nested	43	14	selects with arithmetic that succeeded in a transaction
+default/nested	16	5	selects with arithmetic that succeeded of their own
+default/nested	76	25	selects with subqueries that gave rows
+default/nested	149	49	selects with subqueries that succeeded
+default/nested	89	29	selects with subqueries that succeeded in a transaction
+default/nested	60	20	selects with subqueries that succeeded of their own
+default/nested	420	140	selects with subqueries with SQLite's error
+default/nested	130	43	skipped
+default/nested	3606	1202	statements in a transaction
+default/nested	377	125	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/nested	296	98	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/nested	111	37	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/nested	978	326	statements on an engine that forces an index path
+default/nested	47	15	statements read by the index that their engine forces
+default/nested	460	153	statements with RETURNING
+default/nested	46	15	statements with RETURNING of their own that gave rows
+default/nested	6	2	statements with RETURNING of their own through Query that failed in their write transaction
+default/nested	3	1	statements with RETURNING of their own through Query whose outcome is unknown
+default/nested	37	12	statements with RETURNING that gave rows in a transaction
+default/nested	11	3	statements with RETURNING that gave rows in a transaction that was rolled back
+default/nested	230	76	statements with RETURNING with SQLite's error
+default/nested	778	259	statements with arithmetic
+default/nested	467	155	statements with arithmetic with SQLite's error
+default/nested	940	313	statements with subqueries
+default/nested	18	6	statements with subqueries that failed: no lease
+default/nested	3	1	statements with subqueries that failed: timeout
+default/nested	199	66	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default/nested	2908	969	succeeded
+default/nested	59	19	texts of several statements in a transaction
+default/nested	41	13	texts of several statements of their own
+default/nested	18	6	texts of several statements that failed after a statement succeeded in a transaction
+default/nested	30	10	texts of several statements that failed after a statement succeeded of their own
+default/nested	18	6	texts of several statements that failed after a statement succeeded, as SQLite's error
+default/nested	22	7	texts of several statements that failed after a statement succeeded, as failed
+default/nested	8	2	texts of several statements that failed after a statement succeeded, as unknown
+default/nested	3	1	texts of several statements that failed at their first statement in a transaction
+default/nested	4	1	texts of several statements that failed at their first statement of their own
+default/nested	38	12	texts of several statements that ran to their end in a transaction
+default/nested	5	1	texts of several statements that ran to their end of their own
+default/nested	29	9	texts of several statements with a commit of each of two statements or more
+default/nested	7	2	texts of several statements with one commit
+default/nested	382	127	transactions committed
+default/nested	11	3	transactions not committed
+default/nested	121	40	transactions rolled back
+default/nested	10	3	transactions unknown
+default/nested	25	8	unknown
+default/nested	1105	368	updates and deletes
+default/nested	240	80	updates and deletes that succeeded and changed rows
+default/nested	581	193	updates and deletes with SQLite's error
+default/nested	22	7	updates read by an index
+default/nested	72	24	updates with arithmetic that changed rows in a transaction
+default/nested	33	11	updates with arithmetic that changed rows of their own
+default/nested	84	28	updates with arithmetic that succeeded in a transaction
+default/nested	44	14	updates with arithmetic that succeeded of their own
+default/nested	5	1	updates with subqueries that changed rows in a transaction
+default/nested	15	5	updates with subqueries that succeeded
+default/nested	6	2	updates with subqueries that succeeded in a transaction
+default/nested	9	3	updates with subqueries that succeeded of their own
+default/nested	120	40	updates with subqueries with SQLite's error
+default/nested	2762	920	upserts
+default/nested	706	235	upserts with DO NOTHING that succeeded and changed a row
+default/nested	613	204	upserts with DO NOTHING that succeeded and changed no row
+default/nested	17	5	upserts with DO UPDATE that succeeded and changed a row
+default/nested	470	156	upserts with SQLite's error
 default/forward	174	58	NULL values in the log
 default/forward	1189	396	SQLite's error
 default/forward	52	17	close and open
@@ -13125,8 +13497,8 @@ idle/transactions	46	15	updates and deletes in a transaction whose count of chan
 idle/transactions	21	7	updates and deletes that succeeded and changed rows
 idle/transactions	118	39	updates and deletes with SQLite's error
 idle/transactions	7	2	updates read by an index
-hammer	26362	8787	NULL values in the log
-hammer	145756	48585	SQLite's error
+hammer	27215	9071	NULL values in the log
+hammer	149573	49857	SQLite's error
 hammer	9	3	addcolumn: advice followed: add the column without UNIQUE
 hammer	13	4	addcolumn: advice followed: give the column a constant default
 hammer	10	3	addcolumn: advice followed: put the comment after a semicolon
@@ -13619,11 +13991,11 @@ hammer	958	319	columns dropped in a write transaction, judged by the rules
 hammer	113	37	columns dropped of its own that changes nothing, judged by the rules
 hammer	53	17	columns dropped of its own that fails, judged by the rules
 hammer	102	34	columns dropped of the log, judged by the rules
-hammer	30028	10009	commits
+hammer	30749	10249	commits
 hammer	2105	701	commits of an insert that computed a default expression
-hammer	6638	2212	commits of more than one statement
-hammer	12077	4025	commits with a parameter
-hammer	81459	27153	committed writes
+hammer	6771	2257	commits of more than one statement
+hammer	12196	4065	commits with a parameter
+hammer	84311	28103	committed writes
 hammer	719	239	compound selects in a read-only transaction compared with SQLite
 hammer	1701	567	compound selects in a write transaction compared with SQLite
 hammer	2063	687	compound selects of their own compared with SQLite
@@ -13772,10 +14144,10 @@ hammer	99	33	countdistinct: value of another count(distinct x)
 hammer	418	139	countdistinct: value of the group before
 hammer	1109	369	create index: 1/1: index … already exists
 hammer	372	124	create index: 1/1: no such column: …
-hammer	4420	1473	create index: 1/1: no such table: …
+hammer	4516	1505	create index: 1/1: no such table: …
 hammer	627	209	create index: 1/1: there is already a table named …
-hammer	958	319	create index: 8/8: attempt to write a readonly database
-hammer	15380	5126	create index: ok
+hammer	969	323	create index: 8/8: attempt to write a readonly database
+hammer	16109	5369	create index: ok
 hammer	651	217	create tables with a default expression in the log
 hammer	1350	450	create tables with a default in the log
 hammer	271	90	cte: CTE that shadows a table for a later one
@@ -13863,20 +14235,20 @@ hammer	215	71	cte: streamed body with an aggregate
 hammer	173	57	cte: streamed body with no clause
 hammer	250	83	cte: streamed body with no table
 hammer	799	266	deletes read by an index
-hammer	154	51	deletes with arithmetic that changed rows in a transaction
-hammer	108	36	deletes with arithmetic that changed rows of their own
-hammer	482	160	deletes with arithmetic that succeeded in a transaction
-hammer	363	121	deletes with arithmetic that succeeded of their own
-hammer	31	10	deletes with subqueries and RETURNING that gave rows
-hammer	79	26	deletes with subqueries that changed rows in a transaction
-hammer	45	15	deletes with subqueries that changed rows of their own
+hammer	161	53	deletes with arithmetic that changed rows in a transaction
+hammer	118	39	deletes with arithmetic that changed rows of their own
+hammer	504	168	deletes with arithmetic that succeeded in a transaction
+hammer	388	129	deletes with arithmetic that succeeded of their own
+hammer	36	12	deletes with subqueries and RETURNING that gave rows
+hammer	91	30	deletes with subqueries that changed rows in a transaction
+hammer	59	19	deletes with subqueries that changed rows of their own
 hammer	20	6	deletes with subqueries that failed with ErrSubqueryRows
-hammer	668	222	deletes with subqueries that succeeded
-hammer	394	131	deletes with subqueries that succeeded in a transaction
-hammer	274	91	deletes with subqueries that succeeded of their own
+hammer	760	253	deletes with subqueries that succeeded
+hammer	441	147	deletes with subqueries that succeeded in a transaction
+hammer	319	106	deletes with subqueries that succeeded of their own
 hammer	223	74	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	146	48	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	805	268	deletes with subqueries with SQLite's error
+hammer	1058	352	deletes with subqueries with SQLite's error
 hammer	132	44	distinct: DISTINCT in EXISTS
 hammer	425	141	distinct: DISTINCT in a scalar subquery
 hammer	261	87	distinct: DISTINCT over a left join
@@ -13932,22 +14304,22 @@ hammer	556	185	distinct: sorted order
 hammer	184	61	distinct: sorted order with LIMIT
 hammer	17	5	distinct: ties backward
 hammer	11	3	distinct: ties forward
-hammer	2024	674	drop index: 1/1: no such index: …
+hammer	2025	675	drop index: 1/1: no such index: …
 hammer	177	59	drop index: 8/8: attempt to write a readonly database
-hammer	3112	1037	drop index: ok
+hammer	3125	1041	drop index: ok
 hammer	347	115	evaluation errors that SQLite's result of their operator justifies
-hammer	7699	2566	failed: no lease
-hammer	20421	6807	failed: timeout
-hammer	123	41	fault: broken read
-hammer	1061	353	fault: conflict
-hammer	434	144	fault: cut-off
-hammer	1583	527	fault: lost request
-hammer	1471	490	fault: lost response
-hammer	1854	618	fault: no answer
-hammer	172	57	fault: outage
-hammer	3303	1101	fault: slow way
-hammer	674	224	fault: write applied after its caller gave up
-hammer	3000	1000	fault: write stuck in the network
+hammer	7874	2624	failed: no lease
+hammer	20903	6967	failed: timeout
+hammer	126	42	fault: broken read
+hammer	1087	362	fault: conflict
+hammer	442	147	fault: cut-off
+hammer	1620	540	fault: lost request
+hammer	1501	500	fault: lost response
+hammer	1880	626	fault: no answer
+hammer	174	58	fault: outage
+hammer	3395	1131	fault: slow way
+hammer	688	229	fault: write applied after its caller gave up
+hammer	3052	1017	fault: write stuck in the network
 hammer	129	43	foreign keys: delete from a child that changes no row
 hammer	162	54	foreign keys: delete from a child that changes rows
 hammer	50	16	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -14451,7 +14823,7 @@ hammer	165	55	in: write of its own that changes nothing
 hammer	38	12	in: write of its own that fails
 hammer	240	80	in: write of the log
 hammer	2053	684	in: write of the log before a transaction
-hammer	1242	414	indexes dropped while the rows of a query that read by them were open
+hammer	1254	418	indexes dropped while the rows of a query that read by them were open
 hammer	23	7	inlookup: groups that a key gives
 hammer	12	4	inlookup: groups that are sorted
 hammer	9	3	inlookup: inner join in delivered order
@@ -14703,8 +15075,8 @@ hammer	11	3	insertselect: select: no table: fails
 hammer	90	30	insertselect: select: no table: ok
 hammer	13	4	insertselect: the select fails after a row
 hammer	40	=	integrity checks after a load of a snapshot
-hammer	1733	=	integrity checks after the replay
-hammer	1733	=	integrity checks at the end
+hammer	1773	=	integrity checks after the replay
+hammer	1773	=	integrity checks at the end
 hammer	3751	1250	joins in a read-only transaction compared with SQLite
 hammer	8395	2798	joins in a write transaction compared with SQLite
 hammer	9339	3113	joins of their own compared with SQLite
@@ -15291,7 +15663,144 @@ hammer	16	5	names: error: a position out of range in GROUP BY
 hammer	36	12	names: error: a position out of range in ORDER BY
 hammer	7	2	names: error: an aggregate in GROUP BY
 hammer	152	50	names: the select list a grouping term in another writing for one table
-hammer	56897	18965	not run
+hammer	42	14	nested: DISTINCT of an expression with a column outside the subquery: no rows
+hammer	39	13	nested: DISTINCT of an expression with a column outside the subquery: no such table
+hammer	52	17	nested: DISTINCT of an expression with a column outside the subquery: rows
+hammer	23	7	nested: DISTINCT of one expression in two spellings: no rows
+hammer	62	20	nested: DISTINCT of one expression in two spellings: no such table
+hammer	137	45	nested: DISTINCT of one expression in two spellings: rows
+hammer	109	36	nested: DISTINCT over two tables with one alias: no such table
+hammer	121	40	nested: DISTINCT over two tables with one alias: rows
+hammer	16	5	nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
+hammer	25	8	nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
+hammer	28	9	nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
+hammer	35	11	nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
+hammer	23	7	nested: IN of a list with a branch that is not taken in RETURNING of an insert: attempt to write a readonly database
+hammer	8	2	nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
+hammer	37	12	nested: IN of a list with a branch that is not taken in RETURNING of an insert: no such table
+hammer	38	12	nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
+hammer	48	16	nested: IN of a list with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+hammer	33	11	nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
+hammer	63	21	nested: IN of a list with a branch that is not taken in RETURNING of an update: no such table
+hammer	101	33	nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
+hammer	29	9	nested: a group as a value in SET: attempt to write a readonly database
+hammer	30	10	nested: a group as a value in SET: no rows
+hammer	27	9	nested: a group as a value in SET: no such table
+hammer	52	17	nested: a group as a value in SET: rows
+hammer	28	9	nested: a group as a value in WHERE: no rows
+hammer	18	6	nested: a group as a value in WHERE: no such table
+hammer	25	8	nested: a group as a value in a compound: no such table
+hammer	39	13	nested: a group as a value in a compound: rows
+hammer	16	5	nested: a group as a value in the list: no such table
+hammer	37	12	nested: a group as a value in the list: rows
+hammer	52	17	nested: a group as a value without FROM: no such table
+hammer	148	49	nested: a group as a value without FROM: rows
+hammer	128	42	nested: a missing name in a test for NULL before EXISTS: no such column
+hammer	55	18	nested: a missing name in a test for NULL before EXISTS: no such table
+hammer	18	6	nested: a missing name in a test for NULL before IN: ambiguous column name
+hammer	142	47	nested: a missing name in a test for NULL before IN: no such column
+hammer	68	22	nested: a missing name in a test for NULL before IN: no such table
+hammer	141	47	nested: a missing name in a test for NULL before NOT EXISTS: no such column
+hammer	48	16	nested: a missing name in a test for NULL before NOT EXISTS: no such table
+hammer	149	49	nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
+hammer	57	19	nested: a missing name in a test for NULL before a subquery that names a column outside it: no such table
+hammer	159	53	nested: a missing name in a test for NULL before a value: no such column
+hammer	56	18	nested: a missing name in a test for NULL before a value: no such table
+hammer	14	4	nested: a name in one table in GROUP BY of a subquery: no rows
+hammer	27	9	nested: a name in one table in GROUP BY of a subquery: no such table
+hammer	30	10	nested: a name in one table in GROUP BY of a subquery: rows
+hammer	14	4	nested: a name in one table in HAVING of a subquery: no rows
+hammer	12	4	nested: a name in one table in HAVING of a subquery: no such table
+hammer	28	9	nested: a name in one table in HAVING of a subquery: rows
+hammer	27	9	nested: a name in one table in ON of a subquery: no rows
+hammer	31	10	nested: a name in one table in ON of a subquery: no such table
+hammer	32	10	nested: a name in one table in ON of a subquery: rows
+hammer	15	5	nested: a name in one table in ORDER BY of a subquery: no rows
+hammer	25	8	nested: a name in one table in ORDER BY of a subquery: no such table
+hammer	18	6	nested: a name in one table in ORDER BY of a subquery: rows
+hammer	32	10	nested: a name in one table in WHERE of a subquery: no rows
+hammer	51	17	nested: a name in one table in WHERE of a subquery: no such table
+hammer	41	13	nested: a name in one table in WHERE of a subquery: rows
+hammer	11	3	nested: a name in one table in an expression of the list of a subquery: no rows
+hammer	20	6	nested: a name in one table in an expression of the list of a subquery: no such table
+hammer	24	8	nested: a name in one table in an expression of the list of a subquery: rows
+hammer	22	7	nested: a name in one table in the list of a subquery: no rows
+hammer	28	9	nested: a name in one table in the list of a subquery: no such table
+hammer	21	7	nested: a name in one table in the list of a subquery: rows
+hammer	64	21	nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
+hammer	23	7	nested: a name in two tables in GROUP BY of a subquery: no such table
+hammer	50	16	nested: a name in two tables in HAVING of a subquery: ambiguous column name
+hammer	17	5	nested: a name in two tables in HAVING of a subquery: no such table
+hammer	50	16	nested: a name in two tables in ON of a subquery: ambiguous column name
+hammer	27	9	nested: a name in two tables in ON of a subquery: no such table
+hammer	67	22	nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
+hammer	23	7	nested: a name in two tables in ORDER BY of a subquery: no such table
+hammer	113	37	nested: a name in two tables in WHERE of a subquery: ambiguous column name
+hammer	41	13	nested: a name in two tables in WHERE of a subquery: no such table
+hammer	56	18	nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
+hammer	23	7	nested: a name in two tables in an expression of the list of a subquery: no such table
+hammer	64	21	nested: a name in two tables in the list of a subquery: ambiguous column name
+hammer	24	8	nested: a name in two tables in the list of a subquery: no such table
+hammer	26	8	nested: a name missing in GROUP BY of a subquery: no such column
+hammer	9	3	nested: a name missing in GROUP BY of a subquery: no such table
+hammer	26	8	nested: a name missing in HAVING of a subquery: no such column
+hammer	14	4	nested: a name missing in HAVING of a subquery: no such table
+hammer	34	11	nested: a name missing in ON of a subquery: no such column
+hammer	13	4	nested: a name missing in ON of a subquery: no such table
+hammer	14	4	nested: a name missing in ORDER BY of a subquery: no such column
+hammer	10	3	nested: a name missing in ORDER BY of a subquery: no such table
+hammer	39	13	nested: a name missing in WHERE of a subquery: no such column
+hammer	17	5	nested: a name missing in WHERE of a subquery: no such table
+hammer	20	6	nested: a name missing in an expression of the list of a subquery: no such column
+hammer	4	1	nested: a name missing in an expression of the list of a subquery: no such table
+hammer	26	8	nested: a name missing in the list of a subquery: no such column
+hammer	16	5	nested: a name missing in the list of a subquery: no such table
+hammer	7	2	nested: a name outside in ON of a subquery: no rows
+hammer	12	4	nested: a name outside in ON of a subquery: no such table
+hammer	9	3	nested: a name outside in ON of a subquery: rows
+hammer	13	4	nested: a name outside in WHERE of a subquery: no rows
+hammer	13	4	nested: a name outside in WHERE of a subquery: no such table
+hammer	6	2	nested: a name outside in WHERE of a subquery: rows
+hammer	11	3	nested: a name outside in an expression of the list of a subquery: no rows
+hammer	9	3	nested: a name outside in an expression of the list of a subquery: no such table
+hammer	9	3	nested: a name outside in an expression of the list of a subquery: rows
+hammer	9	3	nested: a name outside in the list of a subquery: no rows
+hammer	8	2	nested: a name outside in the list of a subquery: no such table
+hammer	11	3	nested: a name outside in the list of a subquery: rows
+hammer	9	3	nested: a value with a branch that is not taken in RETURNING of a delete: no such table
+hammer	7	2	nested: a value with a branch that is not taken in RETURNING of a delete: rows
+hammer	14	4	nested: a value with a branch that is not taken in RETURNING of an insert: rows
+hammer	5	1	nested: a value with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+hammer	9	3	nested: a value with a branch that is not taken in RETURNING of an update: no rows
+hammer	18	6	nested: a value with a branch that is not taken in RETURNING of an update: no such table
+hammer	24	8	nested: a value with a branch that is not taken in RETURNING of an update: rows
+hammer	21	7	nested: advice followed: group by a condition for a column of the statement
+hammer	27	9	nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
+hammer	21	7	nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+hammer	24	8	nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
+hammer	63	21	nested: advice followed: no rows
+hammer	85	28	nested: advice followed: no such table
+hammer	100	33	nested: advice followed: rows
+hammer	21	7	nested: advice followed: select an aggregate of the statement in a statement of its own
+hammer	14	4	nested: advice followed: write 1 = 0 for a test for NULL of a literal
+hammer	19	6	nested: advice followed: write 1 = 1 for a test for NULL of a literal
+hammer	16	5	nested: advice followed: write the table of a column outside the subquery in both terms
+hammer	32	10	nested: refused: group by a condition for a column of the statement
+hammer	35	11	nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+hammer	25	8	nested: refused: leave out the ORDER BY of DISTINCT in IN
+hammer	30	10	nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+hammer	21	7	nested: refused: select an aggregate of the statement in a statement of its own
+hammer	39	13	nested: refused: two terms that differ in the table of a column
+hammer	32	10	nested: refused: write 1 = 0 for a test for NULL of a literal
+hammer	41	13	nested: refused: write 1 = 1 for a test for NULL of a literal
+hammer	34	11	nested: refused: write the table of a column outside the subquery in both terms
+hammer	9592	3197	nested: statements compared with SQLite
+hammer	143	47	nested: statements refused, checked against their advice
+hammer	105	35	nested: write: attempt to write a readonly database
+hammer	2895	965	nested: write: no rows
+hammer	803	267	nested: write: no such table
+hammer	1293	431	nested: write: rows
+hammer	60171	20057	not run
 hammer	19	6	or: advice followed: write OR as a condition of its own
 hammer	20	6	or: advice followed: write the opposite operator
 hammer	1340	446	or: and in an or
@@ -15422,9 +15931,9 @@ hammer	51	17	params: wrong arguments: named arguments for numbers
 hammer	31	10	params: wrong arguments: no argument of a name
 hammer	87	29	params: wrong arguments: one argument too many
 hammer	136	45	params: wrong arguments: too few arguments
-hammer	21993	7331	query not read to its end
-hammer	16429	5476	read-only transactions
-hammer	10661	3553	refused for the type
+hammer	22444	7481	query not read to its end
+hammer	16725	5575	read-only transactions
+hammer	10804	3601	refused for the type
 hammer	466	155	renames in a read-only transaction, judged by the rules
 hammer	1105	368	renames in a write transaction, judged by the rules
 hammer	249	83	renames of its own that changes nothing, judged by the rules
@@ -15515,7 +16024,7 @@ hammer	67	22	renames: update that names what a rename named: no such table
 hammer	15	5	renames: update that names what a rename named: ok
 hammer	5	1	renames: upsert of no column of a key of several rows that changes rows
 hammer	11	3	renames: upsert of no column of a key that changes rows
-hammer	1243	414	replays of a log with an index
+hammer	1282	427	replays of a log with an index
 hammer	1744	581	returning: * beside other result columns
 hammer	48	16	returning: SQLite's error: ESCAPE expression must be a single character
 hammer	130	43	returning: SQLite's error: NOT NULL constraint failed
@@ -15603,7 +16112,7 @@ hammer	1309	436	returning: write of its own that changes nothing
 hammer	113	37	returning: write of its own that fails
 hammer	1463	487	returning: write of the log
 hammer	13342	4447	returning: write of the log before a transaction
-hammer	47236	15745	rows of several columns
+hammer	48516	16172	rows of several columns
 hammer	100	33	rows: RETURNING in the order of the text
 hammer	64	21	rows: RETURNING in the reverse of the order of the text
 hammer	58	19	rows: a default with randomblob for each row
@@ -15885,31 +16394,31 @@ hammer	1139	379	selects over a body in a read-only transaction compared with SQL
 hammer	2590	863	selects over a body in a write transaction compared with SQLite
 hammer	3081	1027	selects over a body of their own compared with SQLite
 hammer	234	78	selects over a body of their own refused or failed, checked by the rules
-hammer	8771	2923	selects read by an index
+hammer	8815	2938	selects read by an index
 hammer	466	155	selects refused for a LIMIT whose ORDER BY can tie
 hammer	182	60	selects with LIMIT and without ORDER BY with SQLite's error
-hammer	13563	4521	selects with LIMIT that succeeded
-hammer	10241	3413	selects with ORDER BY that gave rows
-hammer	21899	7299	selects with ORDER BY with SQLite's error
+hammer	13858	4619	selects with LIMIT that succeeded
+hammer	10455	3485	selects with ORDER BY that gave rows
+hammer	22348	7449	selects with ORDER BY with SQLite's error
 hammer	12109	4036	selects with WHERE in a transaction compared with SQLite
 hammer	495	165	selects with WHERE in a transaction compared with SQLite, read by an index
 hammer	2432	810	selects with WHERE in a transaction that give rows, compared with SQLite
 hammer	6339	2113	selects with WHERE of their own compared with SQLite
 hammer	186	62	selects with WHERE of their own compared with SQLite, read by an index
 hammer	1241	413	selects with WHERE of their own that give rows, compared with SQLite
-hammer	6952	2317	selects with arithmetic that succeeded in a transaction
-hammer	5325	1775	selects with arithmetic that succeeded of their own
+hammer	7051	2350	selects with arithmetic that succeeded in a transaction
+hammer	5420	1806	selects with arithmetic that succeeded of their own
 hammer	169	56	selects with subqueries that failed with ErrSubqueryRows
-hammer	1509	503	selects with subqueries that gave rows
+hammer	1740	580	selects with subqueries that gave rows
 hammer	20	6	selects with subqueries that gave rows in a read-only transaction after a write was committed
-hammer	4649	1549	selects with subqueries that succeeded
-hammer	2557	852	selects with subqueries that succeeded in a transaction
-hammer	2092	697	selects with subqueries that succeeded of their own
+hammer	5129	1709	selects with subqueries that succeeded
+hammer	2799	933	selects with subqueries that succeeded in a transaction
+hammer	2330	776	selects with subqueries that succeeded of their own
 hammer	736	245	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	461	153	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	79	26	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-hammer	3599	1199	selects with subqueries with SQLite's error
-hammer	32349	10783	skipped
+hammer	4571	1523	selects with subqueries with SQLite's error
+hammer	32638	10879	skipped
 hammer	159	53	snapshots: UNIQUE after the key
 hammer	61	20	snapshots: UNIQUE before the key
 hammer	40	13	snapshots: a commit whose snapshot two caches gave
@@ -15932,10 +16441,10 @@ hammer	109	36	snapshots: an added column of a table with rows
 hammer	139	46	snapshots: an index that is not unique
 hammer	130	43	snapshots: an index with DESC
 hammer	88	29	snapshots: indexes in another order than their names
-hammer	271338	90446	statements in a transaction
-hammer	26366	8788	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer	11288	3762	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer	4577	1525	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer	278703	92901	statements in a transaction
+hammer	27373	9124	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer	11634	3878	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer	4702	1567	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 hammer	899	299	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer	68	22	statements of the select list judged by the rules, listed: EXISTS failed before any row
 hammer	517	172	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -15956,21 +16465,21 @@ hammer	825	275	statements of the select list of their own refused or failed, che
 hammer	1881	627	statements of the select list refused or failed in a transaction, checked by the rules
 hammer	15491	5163	statements that do nothing in a transaction, compared with SQLite
 hammer	10875	3625	statements that do nothing, compared with SQLite
-hammer	27957	9319	statements with RETURNING
+hammer	29053	9684	statements with RETURNING
 hammer	1933	644	statements with RETURNING in a transaction whose rows are compared with SQLite
-hammer	1394	464	statements with RETURNING of their own that gave rows
+hammer	1500	500	statements with RETURNING of their own that gave rows
 hammer	214	71	statements with RETURNING of their own through Query that failed in their write transaction
-hammer	129	43	statements with RETURNING of their own through Query whose outcome is unknown
+hammer	141	47	statements with RETURNING of their own through Query whose outcome is unknown
 hammer	630	210	statements with RETURNING of their own whose rows are compared with the log
-hammer	1573	524	statements with RETURNING that gave rows in a transaction
-hammer	482	160	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer	14252	4750	statements with RETURNING with SQLite's error
+hammer	1670	556	statements with RETURNING that gave rows in a transaction
+hammer	512	170	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer	14771	4923	statements with RETURNING with SQLite's error
 hammer	87	29	statements with a subquery of another type than its column, refused
 hammer	12252	4084	statements with a value on the left
 hammer	2018	672	statements with a value on the left read by a key or an index
 hammer	1123	374	statements with a value on the left that found rows
 hammer	5840	1946	statements with a value on the left with SQLite's error
-hammer	44933	14977	statements with arithmetic
+hammer	46910	15636	statements with arithmetic
 hammer	771	257	statements with arithmetic refused by the rules of its types
 hammer	1316	438	statements with arithmetic refused for its types in a transaction
 hammer	738	246	statements with arithmetic refused for its types of their own
@@ -15981,7 +16490,7 @@ hammer	277	92	statements with arithmetic that failed: s4ql: integer overflow in 
 hammer	152	50	statements with arithmetic that failed: s4ql: integer overflow of their own
 hammer	77	25	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 hammer	47	15	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer	17233	5744	statements with arithmetic with SQLite's error
+hammer	18306	6102	statements with arithmetic with SQLite's error
 hammer	46	15	statements with randomblob in SET refused for the type
 hammer	10	3	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	109	36	statements with randomblob in SET that found no row
@@ -15990,14 +16499,14 @@ hammer	126	42	statements with randomblob in WHERE refused for the type
 hammer	11	3	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	171	57	statements with randomblob in WHERE that found no row
 hammer	66	22	statements with randomblob in WHERE that found rows
-hammer	14368	4789	statements with subqueries
+hammer	16705	5568	statements with subqueries
 hammer	102	34	statements with subqueries and an argument of LIMIT that s4ql refuses
 hammer	869	289	statements with subqueries in a transaction whose values are checked against SQLite's
 hammer	288	96	statements with subqueries of the log whose values are checked against SQLite's
 hammer	408	136	statements with subqueries of their own whose values are checked against SQLite's
-hammer	172	57	statements with subqueries that failed: no lease
-hammer	533	177	statements with subqueries that failed: timeout
-hammer	4138	1379	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer	196	65	statements with subqueries that failed: no lease
+hammer	615	205	statements with subqueries that failed: timeout
+hammer	4770	1590	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer	1085	361	statements with two subqueries or more that succeeded
 hammer	42	14	subqueries in a transaction: subquery that gave ErrSubqueryRows
 hammer	552	184	subqueries in a transaction: subquery whose value was NULL
@@ -16007,22 +16516,22 @@ hammer	175	58	subqueries of the log: subquery whose value was that of its one ro
 hammer	33	11	subqueries of their own: subquery that gave ErrSubqueryRows
 hammer	306	102	subqueries of their own: subquery whose value was NULL
 hammer	143	47	subqueries of their own: subquery whose value was that of its one row
-hammer	208734	69578	succeeded
-hammer	6719	2239	texts of several statements in a transaction
-hammer	4635	1545	texts of several statements of their own
+hammer	214960	71653	succeeded
+hammer	6855	2285	texts of several statements in a transaction
+hammer	4759	1586	texts of several statements of their own
 hammer	129	43	texts of several statements refused before any statement ran
-hammer	1313	437	texts of several statements that failed after a statement succeeded in a transaction
-hammer	2498	832	texts of several statements that failed after a statement succeeded of their own
-hammer	1386	462	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer	2069	689	texts of several statements that failed after a statement succeeded, as failed
+hammer	1342	447	texts of several statements that failed after a statement succeeded in a transaction
+hammer	2605	868	texts of several statements that failed after a statement succeeded of their own
+hammer	1415	471	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer	2170	723	texts of several statements that failed after a statement succeeded, as failed
 hammer	101	33	texts of several statements that failed after a statement succeeded, as skipped
-hammer	255	85	texts of several statements that failed after a statement succeeded, as unknown
-hammer	1780	593	texts of several statements that failed at their first statement in a transaction
-hammer	1338	446	texts of several statements that failed at their first statement of their own
-hammer	3554	1184	texts of several statements that ran to their end in a transaction
-hammer	742	247	texts of several statements that ran to their end of their own
-hammer	846	282	texts of several statements with a commit of each of two statements or more
-hammer	858	286	texts of several statements with one commit
+hammer	261	87	texts of several statements that failed after a statement succeeded, as unknown
+hammer	1791	597	texts of several statements that failed at their first statement in a transaction
+hammer	1348	449	texts of several statements that failed at their first statement of their own
+hammer	3650	1216	texts of several statements that ran to their end in a transaction
+hammer	749	249	texts of several statements that ran to their end of their own
+hammer	879	293	texts of several statements with a commit of each of two statements or more
+hammer	886	295	texts of several statements with one commit
 hammer	1466	488	texts with aggregate that s4ql does not support
 hammer	6	2	time: advice followed: leave the column out of an insert
 hammer	26	8	time: advice followed: leave the modifier out
@@ -16090,10 +16599,10 @@ hammer	60	20	time: unixepoch in a subquery
 hammer	76	25	time: unixepoch in the WHERE of DO UPDATE
 hammer	254	84	time: unixepoch in the argument of an aggregate
 hammer	231	77	time: unixepoch in the select list
-hammer	36006	12002	transactions committed
-hammer	1201	400	transactions not committed
-hammer	12892	4297	transactions rolled back
-hammer	777	259	transactions unknown
+hammer	36677	12225	transactions committed
+hammer	1219	406	transactions not committed
+hammer	13149	4383	transactions rolled back
+hammer	792	264	transactions unknown
 hammer	259	86	union: LIMIT that cuts a compound
 hammer	62	20	union: ORDER BY of a name of a later arm
 hammer	108	36	union: ORDER BY of a name with its table
@@ -16462,29 +16971,29 @@ hammer	24	8	uniqueorder: write in a write transaction
 hammer	9	3	uniqueorder: write of its own that changes nothing
 hammer	18	6	uniqueorder: write of the log
 hammer	109	36	uniqueorder: write of the log before a transaction
-hammer	1534	511	unknown
-hammer	61865	20621	updates and deletes
+hammer	1571	523	unknown
+hammer	64588	21529	updates and deletes
 hammer	11885	3961	updates and deletes in a transaction whose count of changes is compared with SQLite
 hammer	2888	962	updates and deletes of their own whose count of changes is compared with SQLite
 hammer	4694	1564	updates and deletes that change no row, compared with SQLite
-hammer	9842	3280	updates and deletes that succeeded and changed rows
-hammer	25038	8346	updates and deletes with SQLite's error
+hammer	10420	3473	updates and deletes that succeeded and changed rows
+hammer	26250	8750	updates and deletes with SQLite's error
 hammer	1394	464	updates read by an index
-hammer	2209	736	updates with arithmetic that changed rows in a transaction
-hammer	1107	369	updates with arithmetic that changed rows of their own
-hammer	3826	1275	updates with arithmetic that succeeded in a transaction
-hammer	2238	746	updates with arithmetic that succeeded of their own
-hammer	78	26	updates with subqueries and RETURNING that gave rows
-hammer	141	47	updates with subqueries that changed rows in a transaction
-hammer	99	33	updates with subqueries that changed rows of their own
+hammer	2400	800	updates with arithmetic that changed rows in a transaction
+hammer	1159	386	updates with arithmetic that changed rows of their own
+hammer	4049	1349	updates with arithmetic that succeeded in a transaction
+hammer	2312	770	updates with arithmetic that succeeded of their own
+hammer	83	27	updates with subqueries and RETURNING that gave rows
+hammer	155	51	updates with subqueries that changed rows in a transaction
+hammer	108	36	updates with subqueries that changed rows of their own
 hammer	25	8	updates with subqueries that failed with ErrSubqueryRows
-hammer	914	304	updates with subqueries that succeeded
-hammer	530	176	updates with subqueries that succeeded in a transaction
-hammer	384	128	updates with subqueries that succeeded of their own
+hammer	974	324	updates with subqueries that succeeded
+hammer	562	187	updates with subqueries that succeeded in a transaction
+hammer	412	137	updates with subqueries that succeeded of their own
 hammer	326	108	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	201	67	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	1323	441	updates with subqueries with SQLite's error
-hammer	129457	43152	upserts
+hammer	1605	535	updates with subqueries with SQLite's error
+hammer	135458	45152	upserts
 hammer	36779	12259	upserts in a transaction whose count of changes is compared with SQLite
 hammer	278	92	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 hammer	36	12	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
@@ -16492,11 +17001,11 @@ hammer	4180	1393	upserts of their own in the log, checked by the rules
 hammer	4031	1343	upserts of their own whose count of changes is compared with SQLite
 hammer	502	167	upserts refused by s4ql's rules
 hammer	9467	3155	upserts that change no row, compared with SQLite
-hammer	20927	6975	upserts with DO NOTHING that succeeded and changed a row
-hammer	28709	9569	upserts with DO NOTHING that succeeded and changed no row
-hammer	2940	980	upserts with DO UPDATE that succeeded and changed a row
+hammer	21995	7331	upserts with DO NOTHING that succeeded and changed a row
+hammer	30144	10048	upserts with DO NOTHING that succeeded and changed no row
+hammer	2990	996	upserts with DO UPDATE that succeeded and changed a row
 hammer	441	147	upserts with DO UPDATE that succeeded and changed no row
-hammer	25256	8418	upserts with SQLite's error
+hammer	25932	8644	upserts with SQLite's error
 hammer	396	132	upserts with an evaluation error
 hammer	7865	2621	values of a default in the log
 hammer	581	193	values: NULL of an expression for a column with a default
@@ -24030,6 +24539,251 @@ hammer/json	6	2	upserts with DO UPDATE that succeeded and changed no row
 hammer/json	318	106	upserts with SQLite's error
 hammer/json	6	2	upserts with an evaluation error
 hammer/json	122	40	writes with arithmetic in the log
+hammer/nested	853	284	NULL values in the log
+hammer/nested	3817	1272	SQLite's error
+hammer/nested	721	240	commits
+hammer/nested	133	44	commits of more than one statement
+hammer/nested	119	39	commits with a parameter
+hammer/nested	2852	950	committed writes
+hammer/nested	96	32	create index: 1/1: no such table: …
+hammer/nested	11	3	create index: 8/8: attempt to write a readonly database
+hammer/nested	729	243	create index: ok
+hammer/nested	7	2	deletes with arithmetic that changed rows in a transaction
+hammer/nested	10	3	deletes with arithmetic that changed rows of their own
+hammer/nested	22	7	deletes with arithmetic that succeeded in a transaction
+hammer/nested	25	8	deletes with arithmetic that succeeded of their own
+hammer/nested	5	1	deletes with subqueries and RETURNING that gave rows
+hammer/nested	12	4	deletes with subqueries that changed rows in a transaction
+hammer/nested	14	4	deletes with subqueries that changed rows of their own
+hammer/nested	92	30	deletes with subqueries that succeeded
+hammer/nested	47	15	deletes with subqueries that succeeded in a transaction
+hammer/nested	45	15	deletes with subqueries that succeeded of their own
+hammer/nested	253	84	deletes with subqueries with SQLite's error
+hammer/nested	13	4	drop index: ok
+hammer/nested	175	58	failed: no lease
+hammer/nested	482	160	failed: timeout
+hammer/nested	3	1	fault: broken read
+hammer/nested	26	8	fault: conflict
+hammer/nested	8	2	fault: cut-off
+hammer/nested	37	12	fault: lost request
+hammer/nested	30	10	fault: lost response
+hammer/nested	26	8	fault: no answer
+hammer/nested	92	30	fault: slow way
+hammer/nested	14	4	fault: write applied after its caller gave up
+hammer/nested	52	17	fault: write stuck in the network
+hammer/nested	12	4	indexes dropped while the rows of a query that read by them were open
+hammer/nested	40	=	integrity checks after the replay
+hammer/nested	40	=	integrity checks at the end
+hammer/nested	42	14	nested: DISTINCT of an expression with a column outside the subquery: no rows
+hammer/nested	39	13	nested: DISTINCT of an expression with a column outside the subquery: no such table
+hammer/nested	52	17	nested: DISTINCT of an expression with a column outside the subquery: rows
+hammer/nested	23	7	nested: DISTINCT of one expression in two spellings: no rows
+hammer/nested	62	20	nested: DISTINCT of one expression in two spellings: no such table
+hammer/nested	137	45	nested: DISTINCT of one expression in two spellings: rows
+hammer/nested	109	36	nested: DISTINCT over two tables with one alias: no such table
+hammer/nested	121	40	nested: DISTINCT over two tables with one alias: rows
+hammer/nested	16	5	nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
+hammer/nested	25	8	nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
+hammer/nested	28	9	nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
+hammer/nested	35	11	nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
+hammer/nested	23	7	nested: IN of a list with a branch that is not taken in RETURNING of an insert: attempt to write a readonly database
+hammer/nested	8	2	nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
+hammer/nested	37	12	nested: IN of a list with a branch that is not taken in RETURNING of an insert: no such table
+hammer/nested	38	12	nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
+hammer/nested	48	16	nested: IN of a list with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+hammer/nested	33	11	nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
+hammer/nested	63	21	nested: IN of a list with a branch that is not taken in RETURNING of an update: no such table
+hammer/nested	101	33	nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
+hammer/nested	29	9	nested: a group as a value in SET: attempt to write a readonly database
+hammer/nested	30	10	nested: a group as a value in SET: no rows
+hammer/nested	27	9	nested: a group as a value in SET: no such table
+hammer/nested	52	17	nested: a group as a value in SET: rows
+hammer/nested	28	9	nested: a group as a value in WHERE: no rows
+hammer/nested	18	6	nested: a group as a value in WHERE: no such table
+hammer/nested	25	8	nested: a group as a value in a compound: no such table
+hammer/nested	39	13	nested: a group as a value in a compound: rows
+hammer/nested	16	5	nested: a group as a value in the list: no such table
+hammer/nested	37	12	nested: a group as a value in the list: rows
+hammer/nested	52	17	nested: a group as a value without FROM: no such table
+hammer/nested	148	49	nested: a group as a value without FROM: rows
+hammer/nested	128	42	nested: a missing name in a test for NULL before EXISTS: no such column
+hammer/nested	55	18	nested: a missing name in a test for NULL before EXISTS: no such table
+hammer/nested	18	6	nested: a missing name in a test for NULL before IN: ambiguous column name
+hammer/nested	142	47	nested: a missing name in a test for NULL before IN: no such column
+hammer/nested	68	22	nested: a missing name in a test for NULL before IN: no such table
+hammer/nested	141	47	nested: a missing name in a test for NULL before NOT EXISTS: no such column
+hammer/nested	48	16	nested: a missing name in a test for NULL before NOT EXISTS: no such table
+hammer/nested	149	49	nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
+hammer/nested	57	19	nested: a missing name in a test for NULL before a subquery that names a column outside it: no such table
+hammer/nested	159	53	nested: a missing name in a test for NULL before a value: no such column
+hammer/nested	56	18	nested: a missing name in a test for NULL before a value: no such table
+hammer/nested	14	4	nested: a name in one table in GROUP BY of a subquery: no rows
+hammer/nested	27	9	nested: a name in one table in GROUP BY of a subquery: no such table
+hammer/nested	30	10	nested: a name in one table in GROUP BY of a subquery: rows
+hammer/nested	14	4	nested: a name in one table in HAVING of a subquery: no rows
+hammer/nested	12	4	nested: a name in one table in HAVING of a subquery: no such table
+hammer/nested	28	9	nested: a name in one table in HAVING of a subquery: rows
+hammer/nested	27	9	nested: a name in one table in ON of a subquery: no rows
+hammer/nested	31	10	nested: a name in one table in ON of a subquery: no such table
+hammer/nested	32	10	nested: a name in one table in ON of a subquery: rows
+hammer/nested	15	5	nested: a name in one table in ORDER BY of a subquery: no rows
+hammer/nested	25	8	nested: a name in one table in ORDER BY of a subquery: no such table
+hammer/nested	18	6	nested: a name in one table in ORDER BY of a subquery: rows
+hammer/nested	32	10	nested: a name in one table in WHERE of a subquery: no rows
+hammer/nested	51	17	nested: a name in one table in WHERE of a subquery: no such table
+hammer/nested	41	13	nested: a name in one table in WHERE of a subquery: rows
+hammer/nested	11	3	nested: a name in one table in an expression of the list of a subquery: no rows
+hammer/nested	20	6	nested: a name in one table in an expression of the list of a subquery: no such table
+hammer/nested	24	8	nested: a name in one table in an expression of the list of a subquery: rows
+hammer/nested	22	7	nested: a name in one table in the list of a subquery: no rows
+hammer/nested	28	9	nested: a name in one table in the list of a subquery: no such table
+hammer/nested	21	7	nested: a name in one table in the list of a subquery: rows
+hammer/nested	64	21	nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
+hammer/nested	23	7	nested: a name in two tables in GROUP BY of a subquery: no such table
+hammer/nested	50	16	nested: a name in two tables in HAVING of a subquery: ambiguous column name
+hammer/nested	17	5	nested: a name in two tables in HAVING of a subquery: no such table
+hammer/nested	50	16	nested: a name in two tables in ON of a subquery: ambiguous column name
+hammer/nested	27	9	nested: a name in two tables in ON of a subquery: no such table
+hammer/nested	67	22	nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
+hammer/nested	23	7	nested: a name in two tables in ORDER BY of a subquery: no such table
+hammer/nested	113	37	nested: a name in two tables in WHERE of a subquery: ambiguous column name
+hammer/nested	41	13	nested: a name in two tables in WHERE of a subquery: no such table
+hammer/nested	56	18	nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
+hammer/nested	23	7	nested: a name in two tables in an expression of the list of a subquery: no such table
+hammer/nested	64	21	nested: a name in two tables in the list of a subquery: ambiguous column name
+hammer/nested	24	8	nested: a name in two tables in the list of a subquery: no such table
+hammer/nested	26	8	nested: a name missing in GROUP BY of a subquery: no such column
+hammer/nested	9	3	nested: a name missing in GROUP BY of a subquery: no such table
+hammer/nested	26	8	nested: a name missing in HAVING of a subquery: no such column
+hammer/nested	14	4	nested: a name missing in HAVING of a subquery: no such table
+hammer/nested	34	11	nested: a name missing in ON of a subquery: no such column
+hammer/nested	13	4	nested: a name missing in ON of a subquery: no such table
+hammer/nested	14	4	nested: a name missing in ORDER BY of a subquery: no such column
+hammer/nested	10	3	nested: a name missing in ORDER BY of a subquery: no such table
+hammer/nested	39	13	nested: a name missing in WHERE of a subquery: no such column
+hammer/nested	17	5	nested: a name missing in WHERE of a subquery: no such table
+hammer/nested	20	6	nested: a name missing in an expression of the list of a subquery: no such column
+hammer/nested	4	1	nested: a name missing in an expression of the list of a subquery: no such table
+hammer/nested	26	8	nested: a name missing in the list of a subquery: no such column
+hammer/nested	16	5	nested: a name missing in the list of a subquery: no such table
+hammer/nested	7	2	nested: a name outside in ON of a subquery: no rows
+hammer/nested	12	4	nested: a name outside in ON of a subquery: no such table
+hammer/nested	9	3	nested: a name outside in ON of a subquery: rows
+hammer/nested	13	4	nested: a name outside in WHERE of a subquery: no rows
+hammer/nested	13	4	nested: a name outside in WHERE of a subquery: no such table
+hammer/nested	6	2	nested: a name outside in WHERE of a subquery: rows
+hammer/nested	11	3	nested: a name outside in an expression of the list of a subquery: no rows
+hammer/nested	9	3	nested: a name outside in an expression of the list of a subquery: no such table
+hammer/nested	9	3	nested: a name outside in an expression of the list of a subquery: rows
+hammer/nested	9	3	nested: a name outside in the list of a subquery: no rows
+hammer/nested	8	2	nested: a name outside in the list of a subquery: no such table
+hammer/nested	11	3	nested: a name outside in the list of a subquery: rows
+hammer/nested	9	3	nested: a value with a branch that is not taken in RETURNING of a delete: no such table
+hammer/nested	7	2	nested: a value with a branch that is not taken in RETURNING of a delete: rows
+hammer/nested	14	4	nested: a value with a branch that is not taken in RETURNING of an insert: rows
+hammer/nested	5	1	nested: a value with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+hammer/nested	9	3	nested: a value with a branch that is not taken in RETURNING of an update: no rows
+hammer/nested	18	6	nested: a value with a branch that is not taken in RETURNING of an update: no such table
+hammer/nested	24	8	nested: a value with a branch that is not taken in RETURNING of an update: rows
+hammer/nested	21	7	nested: advice followed: group by a condition for a column of the statement
+hammer/nested	27	9	nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
+hammer/nested	21	7	nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+hammer/nested	24	8	nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
+hammer/nested	63	21	nested: advice followed: no rows
+hammer/nested	85	28	nested: advice followed: no such table
+hammer/nested	100	33	nested: advice followed: rows
+hammer/nested	21	7	nested: advice followed: select an aggregate of the statement in a statement of its own
+hammer/nested	14	4	nested: advice followed: write 1 = 0 for a test for NULL of a literal
+hammer/nested	19	6	nested: advice followed: write 1 = 1 for a test for NULL of a literal
+hammer/nested	16	5	nested: advice followed: write the table of a column outside the subquery in both terms
+hammer/nested	32	10	nested: refused: group by a condition for a column of the statement
+hammer/nested	35	11	nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+hammer/nested	25	8	nested: refused: leave out the ORDER BY of DISTINCT in IN
+hammer/nested	30	10	nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+hammer/nested	21	7	nested: refused: select an aggregate of the statement in a statement of its own
+hammer/nested	39	13	nested: refused: two terms that differ in the table of a column
+hammer/nested	32	10	nested: refused: write 1 = 0 for a test for NULL of a literal
+hammer/nested	41	13	nested: refused: write 1 = 1 for a test for NULL of a literal
+hammer/nested	34	11	nested: refused: write the table of a column outside the subquery in both terms
+hammer/nested	9592	3197	nested: statements compared with SQLite
+hammer/nested	143	47	nested: statements refused, checked against their advice
+hammer/nested	105	35	nested: write: attempt to write a readonly database
+hammer/nested	2895	965	nested: write: no rows
+hammer/nested	803	267	nested: write: no such table
+hammer/nested	1293	431	nested: write: rows
+hammer/nested	3274	1091	not run
+hammer/nested	451	150	query not read to its end
+hammer/nested	296	98	read-only transactions
+hammer/nested	143	47	refused for the type
+hammer/nested	39	13	replays of a log with an index
+hammer/nested	1280	426	rows of several columns
+hammer/nested	44	14	selects read by an index
+hammer/nested	295	98	selects with LIMIT that succeeded
+hammer/nested	214	71	selects with ORDER BY that gave rows
+hammer/nested	449	149	selects with ORDER BY with SQLite's error
+hammer/nested	99	33	selects with arithmetic that succeeded in a transaction
+hammer/nested	95	31	selects with arithmetic that succeeded of their own
+hammer/nested	231	77	selects with subqueries that gave rows
+hammer/nested	480	160	selects with subqueries that succeeded
+hammer/nested	242	80	selects with subqueries that succeeded in a transaction
+hammer/nested	238	79	selects with subqueries that succeeded of their own
+hammer/nested	972	324	selects with subqueries with SQLite's error
+hammer/nested	289	96	skipped
+hammer/nested	7365	2455	statements in a transaction
+hammer/nested	1007	335	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/nested	346	115	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/nested	125	41	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/nested	1096	365	statements with RETURNING
+hammer/nested	106	35	statements with RETURNING of their own that gave rows
+hammer/nested	17	5	statements with RETURNING of their own through Query that failed in their write transaction
+hammer/nested	12	4	statements with RETURNING of their own through Query whose outcome is unknown
+hammer/nested	97	32	statements with RETURNING that gave rows in a transaction
+hammer/nested	30	10	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer/nested	519	173	statements with RETURNING with SQLite's error
+hammer/nested	1977	659	statements with arithmetic
+hammer/nested	1073	357	statements with arithmetic with SQLite's error
+hammer/nested	2337	779	statements with subqueries
+hammer/nested	24	8	statements with subqueries that failed: no lease
+hammer/nested	82	27	statements with subqueries that failed: timeout
+hammer/nested	632	210	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer/nested	6226	2075	succeeded
+hammer/nested	136	45	texts of several statements in a transaction
+hammer/nested	124	41	texts of several statements of their own
+hammer/nested	29	9	texts of several statements that failed after a statement succeeded in a transaction
+hammer/nested	107	35	texts of several statements that failed after a statement succeeded of their own
+hammer/nested	29	9	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer/nested	101	33	texts of several statements that failed after a statement succeeded, as failed
+hammer/nested	6	2	texts of several statements that failed after a statement succeeded, as unknown
+hammer/nested	11	3	texts of several statements that failed at their first statement in a transaction
+hammer/nested	10	3	texts of several statements that failed at their first statement of their own
+hammer/nested	96	32	texts of several statements that ran to their end in a transaction
+hammer/nested	7	2	texts of several statements that ran to their end of their own
+hammer/nested	33	11	texts of several statements with a commit of each of two statements or more
+hammer/nested	28	9	texts of several statements with one commit
+hammer/nested	671	223	transactions committed
+hammer/nested	18	6	transactions not committed
+hammer/nested	257	85	transactions rolled back
+hammer/nested	15	5	transactions unknown
+hammer/nested	37	12	unknown
+hammer/nested	2723	907	updates and deletes
+hammer/nested	578	192	updates and deletes that succeeded and changed rows
+hammer/nested	1212	404	updates and deletes with SQLite's error
+hammer/nested	191	63	updates with arithmetic that changed rows in a transaction
+hammer/nested	52	17	updates with arithmetic that changed rows of their own
+hammer/nested	223	74	updates with arithmetic that succeeded in a transaction
+hammer/nested	74	24	updates with arithmetic that succeeded of their own
+hammer/nested	5	1	updates with subqueries and RETURNING that gave rows
+hammer/nested	14	4	updates with subqueries that changed rows in a transaction
+hammer/nested	9	3	updates with subqueries that changed rows of their own
+hammer/nested	60	20	updates with subqueries that succeeded
+hammer/nested	32	10	updates with subqueries that succeeded in a transaction
+hammer/nested	28	9	updates with subqueries that succeeded of their own
+hammer/nested	282	94	updates with subqueries with SQLite's error
+hammer/nested	6001	2000	upserts
+hammer/nested	1068	356	upserts with DO NOTHING that succeeded and changed a row
+hammer/nested	1435	478	upserts with DO NOTHING that succeeded and changed no row
+hammer/nested	50	16	upserts with DO UPDATE that succeeded and changed a row
+hammer/nested	676	225	upserts with SQLite's error
 hammer/forward	224	74	NULL values in the log
 hammer/forward	2297	765	SQLite's error
 hammer/forward	420	140	commits

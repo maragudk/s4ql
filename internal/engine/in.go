@@ -185,7 +185,7 @@ func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 		return missing(s.correlate(ctx, b, in, of, names))
 	}
 	first := &firstColumn{}
-	inside := build{r: b.r, args: b.args, limit: b.limit, env: b.env, how: b.how.inner(), first: first}
+	inside := build{r: b.r, args: b.args, limit: b.limit, env: b.env, how: b.how.inner(), first: first, columns: b.columns}
 	inside.env.Set = nil
 	rows, err := inside.node(ctx, in.query.Root)
 	if err != nil {

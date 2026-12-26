@@ -268,6 +268,29 @@ func TestEngine_distinctZeros(t *testing.T) {
 	})
 }
 
+func TestEngine_distinctKeys(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table a (ak int primary key, v int) strict, without rowid", "create table b (bk int primary key, w int) strict, without rowid",
+		"create index bw on b (w)", "insert into a values (1, 2), (2, 3), (3, 2)", "insert into b values (1, 2), (2, 3), (4, 2)")
+	for _, src := range []string{
+		// The key of the first table says which v there is, also where the second has its alias.
+		"select distinct x.ak, x.v from a x left join b x on x.bk = x.ak order by x.ak limit 1",
+		"select distinct x.v, x.ak from a x join b x on x.bk = x.ak order by x.ak desc limit 1",
+		"select distinct x.bk, x.w, x.ak, x.v from a x join b x on x.w = x.v order by x.bk, x.ak limit 3",
+		// One expression in two spellings is one key.
+		"select distinct a.v + 1, v + 1 from a order by a.v + 1 limit 1",
+		"select distinct v + 1, a.v + 1 from a order by v + 1 desc limit 1",
+		"select distinct coalesce(a.v, 0) from a order by coalesce(v, 0) limit 2",
+		"select distinct coalesce(x.v, 0), x.v + w from a x join b on b.bk = x.ak order by coalesce(v, 0), v + b.w limit 2",
+	} {
+		t.Run("should give SQLite's rows in its order for "+src, func(t *testing.T) { d.draws(true, src) })
+	}
+	t.Run("should ask for the key of the second table where the ORDER BY has that of the first alone", func(t *testing.T) {
+		got := d.i.query("select distinct x.ak, x.w from a x join b x on x.w = x.v order by x.ak limit 1")
+		is.True(t, strings.Contains(got.message, "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add x.w to the ORDER BY"), got.message)
+	})
+}
+
 // TestEngine_distinctAdvice follows the message of each refusal of a DISTINCT: the statement that it
 // tells to write runs, and gives the rows that SQLite gives for the refused one, or for the one that
 // the reader means.
@@ -316,6 +339,8 @@ func TestEngine_distinctAdvice(t *testing.T) {
 		{"select distinct a from p order by p.k limit 9", "ORDER BY p.k outside the list of SELECT DISTINCT; add p.k to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(p.k), a", "p.k limit", "select a from p group by a order by min(p.k), a limit 9", nil},
 		{"select distinct a from p order by s limit 9", "ORDER BY s outside the list of SELECT DISTINCT; add s to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(s), a", "s limit", "select a from p group by a order by min(s), a limit 9", nil},
 		{"select k from p where a = (select distinct a from p where k < 3 order by s)", "ORDER BY s outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "s)", "select k from p where a = (select distinct a from p where k < 3)", nil},
+		{"select k from p where k in (select distinct a from p order by k)", "ORDER BY k outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "k)", "select k from p where k in (select distinct a from p)", nil},
+		{"select k from p where k not in (select distinct p.a from p join c on c.p = p.k order by p.a, c.v)", "ORDER BY c.v outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "c.v)", "select k from p where k not in (select distinct p.a from p join c on c.p = p.k)", nil},
 		{"select distinct a + 1, p.a + 1 from p order by k", "ORDER BY p.k outside the list of SELECT DISTINCT; add p.k to the list, and drop the duplicates in the application", "k", "select distinct a + 1, p.a + 1, p.k from p order by p.k", withoutLast},
 		{"select k from p where a = (select distinct p from c order by v, s limit 1) order by k", "ORDER BY v outside the list of SELECT DISTINCT; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "v, s", "", nil},
 		{"select k from p where a = (select distinct a from p group by a, s order by count(*) desc, a, s limit 1) order by k", "DISTINCT with GROUP BY that the select list does not repeat; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "distinct", "", nil},

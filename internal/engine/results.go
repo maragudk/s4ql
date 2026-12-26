@@ -272,6 +272,8 @@ type resultList struct {
 	// aggregateAliasMisused reports whether an alias of an aggregate stands in WHERE, in ON, or inside a
 	// term of GROUP BY.
 	aggregateAliasMisused bool
+	// replaced is the first parameter that stands for a column, as [resolver.columns] says, or 0.
+	replaced int
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
@@ -374,7 +376,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	of := columnPositions(t)
 	columns := tableColumns(t)
 	values := b.subs.values(outer)
-	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, bugs: b.how.bugs}
+	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, replaced: b.columns, bugs: b.how.bugs}
 	lookupColumn := func(name stmt.Name, _ bool) error {
 		_, ok := b.subs.lookup(of, outer, name)
 		if !ok {
@@ -435,7 +437,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				if b.agg == nil && !b.returning && v.Expression.HasAggregate() {
 					return nil, internalError("an aggregate result column without an aggregate node")
 				}
-				n := &resolver{lookup: lookupColumn, allowAgg: b.agg != nil || b.returning}
+				n := &resolver{lookup: lookupColumn, allowAgg: b.agg != nil || b.returning, columns: b.columns}
 				if err := n.all(v.Expression); err != nil {
 					return nil, err
 				}
@@ -518,7 +520,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			}
 			return lookupColumn(name, allowAgg)
 		}
-		names := &resolver{lookup: lookup, allowAgg: true, set: func(e stmt.Expression, pending error) error {
+		names := &resolver{lookup: lookup, allowAgg: true, columns: b.columns, set: func(e stmt.Expression, pending error) error {
 			in, err := b.subs.setAt(e.Subquery, e.Operator)
 			if err != nil {
 				return err

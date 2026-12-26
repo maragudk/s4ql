@@ -818,6 +818,10 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		}
 		return
 	}
+	if p.nested && src == p.join.Src && (p.join.Nested != "" || p.join.Refusal != "") {
+		// [pair.nestedOutcome] counts it.
+		return
+	}
 	if s, _ := stmt.Check(src); p.y != nil && p.uniques && s != nil {
 		p.reachUnique(s, got, o)
 	}
@@ -1799,6 +1803,8 @@ type pair struct {
 	correlated, inserting bool
 	// insertErrors is set for a sequence of [stmttest.InsertErrors].
 	insertErrors bool
+	// nested is set for a sequence of [stmttest.Nested], whose statements [pair.nestedOutcome] judges.
+	nested bool
 	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys], and renames for one of
 	// [stmttest.AlterRename].
 	foreigns, renames bool
@@ -2187,7 +2193,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	}
 	var want string
 	var wanted bool
-	if sel, ok := st.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || modelled(sel) || p.lateral(sel, inTx{Tx: t.o, outer: p.o})) {
+	if sel, ok := st.(*stmt.Select); ok && !p.nested && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || modelled(sel) || p.lateral(sel, inTx{Tx: t.o, outer: p.o})) {
 		// The ordered comparison already established whether there is a row.
 		// Stepping SQLite's original text can change or overflow a sum.
 		// [pair.closeRows] checks the reopened result with [pair.listedRun].
@@ -2287,6 +2293,8 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 			var raw []any
 			firstSQL, raw, failure = p.selectedOpen(src, st.(*stmt.Insert), runs[0], got.event, o)
 			replay = [][]any{raw}
+		} else if p.nested && p.join.Nested != "" {
+			p.y.reached("nested: " + p.join.NestedKind("", true))
 		} else if p.beyondRules(st) {
 			// SQLite's rows alone judge it.
 		} else if returnsMore(st) {
@@ -2416,7 +2424,7 @@ func (p *pair) closeRows() string {
 	}
 	is.NotError(tb, t.sRows.Close())
 	t.sRows, t.oRows, t.oAll = nil, nil, nil
-	if s, err := stmt.Check(t.opened); err == nil && (listedStatement(s) || p.valued(s) || p.lateral(s, inTx{Tx: t.o, outer: p.o})) && !write {
+	if s, err := stmt.Check(t.opened); err == nil && (listedStatement(s) || p.valued(s) || p.lateral(s, inTx{Tx: t.o, outer: p.o})) && !write && !p.nested {
 		// The rows of a select that s4ql's rules judge, read again on the state of the call that left
 		// them open, in a direction that s4ql draws again.
 		if sErr != nil {
@@ -2444,7 +2452,13 @@ func (p *pair) closeRows() string {
 		}
 		return p.compareChanged(t.opened, outcome{}, inTx{Tx: t.s, outer: p.s}, inTx{Tx: t.o, outer: p.o})
 	}
-	if sel := orderedSelect(t.opened); sel != nil {
+	if sel := orderedSelect(t.opened); sel != nil && p.nested {
+		// The terms of the ORDER BY leave no order of the rows open.
+		if !slices.Equal(got, want) {
+			return fmt.Sprintf("%q: s4ql's rows that were left open, the first and then the rest, are\n%v\nand SQLite's\n%v", t.opened, strings.Join(got, " "), strings.Join(want, " "))
+		}
+		return ""
+	} else if sel != nil {
 		if failure := p.orderedDiffers(sel, t.openedArgs, got, want, true, inTx{Tx: t.o, outer: p.o}); failure != "" {
 			return fmt.Sprintf("%q: s4ql's rows that were left open, the first and then the rest: %v", t.opened, failure)
 		}
@@ -2683,6 +2697,11 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	if s, err := stmt.Check(src); err == nil && s != nil {
 		if failure, decided := p.keyRefused(src, c, s, runs, got, o); decided {
 			return failure
+		}
+	}
+	if p.nested && src == p.join.Src && (p.join.Nested != "" || p.join.Refusal != "") {
+		if s, err := stmt.Check(src); err == nil && s != nil {
+			return p.nestedOutcome(src, c, s, runs, got, o)
 		}
 	}
 	if s, err := stmt.Check(src); err == nil && p.beyondRules(s) {
@@ -8293,7 +8312,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.retypes = true
 	p.foreigns, p.drops = q.Profile().HasForeignKeys(), q.Profile() == stmttest.DropColumns
 	p.keyPrefix, p.refusedPrefix = q.Profile().KeyExcuseKind(), q.Profile().KeyRefusalKind()
-	p.renames = q.Profile() == stmttest.AlterRename
+	p.renames, p.nested = q.Profile() == stmttest.AlterRename, q.Profile() == stmttest.Nested
 	p.schemas = q.Profile() == stmttest.Schema
 	p.insertErrors = q.Profile() == stmttest.InsertErrors
 	p.inserting = q.Profile() == stmttest.InsertSelect
@@ -8626,7 +8645,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.DropColumns, stmttest.CorrelatedSubqueries, stmttest.InsertErrors, stmttest.InsertSelect:
+	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.DropColumns, stmttest.CorrelatedSubqueries, stmttest.InsertErrors, stmttest.InsertSelect, stmttest.Nested:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns, stmttest.JSON:

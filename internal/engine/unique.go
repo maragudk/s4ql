@@ -103,6 +103,9 @@ type updateCollision struct {
 	holder []*s4qlpb.Value
 	// integers reports whether the update sets an integer among the columns of the values.
 	integers bool
+	// keyed is what to write instead where a foreign key has or references one of the columns that the update
+	// sets, or "": the values that no row has, of the other advice, would break it.
+	keyed string
 }
 
 func (c *updateCollision) Error() string { return c.failed.Error() }
@@ -111,7 +114,10 @@ func (c *updateCollision) Error() string { return c.failed.Error() }
 func (c *updateCollision) later() error {
 	e := *c.failed
 	e.Advice = "the UPDATE changes the row that has these values after this one; write one in a transaction that gives each row values that no row has, and then one for each row, by its key, with its new values"
-	if c.integers {
+	switch {
+	case c.keyed != "":
+		e.Advice = "the UPDATE changes the row that has these values after this one, and a foreign key holds for them at the end of each statement; " + c.keyed
+	case c.integers:
 		e.Advice = "the UPDATE changes the row that has these values after this one; write two in one transaction: where no value is negative before or after, SET n = -1 - (n + 1) in place of SET n = n + 1, and then SET n = -1 - n WHERE n < 0; otherwise give each row values that no row has, and then each row its new values, by its key"
 	}
 	return &e
@@ -145,12 +151,50 @@ func (u *update) collision(ctx context.Context, row []*s4qlpb.Value, err error) 
 		if after := valuesAt(moved, s.columns); !slices.ContainsFunc(after, (*s4qlpb.Value).HasNull) && slices.EqualFunc(after, valuesAt(row, s.columns), equalValues) {
 			return err
 		}
-		integers := slices.ContainsFunc(s.columns, func(position int) bool {
-			return slices.Contains(u.positions, position) && row[position].HasInteger()
+		set := slices.DeleteFunc(slices.Clone(s.columns), func(position int) bool { return !slices.Contains(u.positions, position) })
+		integers := slices.ContainsFunc(set, func(position int) bool { return row[position].HasInteger() })
+		c := &updateCollision{failed: failed, holder: valuesAt(holder, u.key), integers: integers}
+		// Another unique column that the update sets can collide too, once this one does not.
+		unique := slices.DeleteFunc(slices.Clone(u.positions), func(position int) bool {
+			return !slices.ContainsFunc(u.unique, func(s uniqueSet) bool { return slices.Contains(s.columns, position) })
 		})
-		return &updateCollision{failed: failed, holder: valuesAt(holder, u.key), integers: integers}
+		keyed, keyErr := setsForeignKey(ctx, u.w, u.table, unique)
+		if keyErr != nil {
+			return keyErr
+		}
+		if keyed {
+			c.keyed = u.keyedAdvice()
+		}
+		return c
 	}
 	return err
+}
+
+// keyedAdvice says what to write in place of an update whose own order of rows made it fail, where a foreign
+// key has the columns: an upsert, whose rows come in the order of its text, and which gives them all their
+// values in one statement. It finds a row by a key that the update does not set and that is never NULL.
+func (u *update) keyedAdvice() string {
+	target := slices.IndexFunc(u.unique, func(s uniqueSet) bool {
+		return !slices.ContainsFunc(s.columns, func(position int) bool {
+			return slices.Contains(u.positions, position) || !slices.Contains(u.key, position) && u.table.GetColumns()[position].GetNullable()
+		})
+	})
+	if target < 0 {
+		return "no rewrite as one statement is known, as the table has no other primary key or unique NOT NULL column by which an INSERT with ON CONFLICT finds the row"
+	}
+	names := func(positions []int) string {
+		var list []string
+		for _, position := range positions {
+			list = append(list, identifier(u.table.GetColumns()[position].GetName()))
+		}
+		return strings.Join(list, ", ")
+	}
+	var set []string
+	for _, position := range u.positions {
+		name := identifier(u.table.GetColumns()[position].GetName())
+		set = append(set, name+" = excluded."+name)
+	}
+	return fmt.Sprintf("write INSERT with every column of each row and its new values, ON CONFLICT (%v) DO UPDATE SET %v, and put a row that gives values up before the one that takes them; where rows exchange values, put each of them first once more, with values that no row has", names(u.unique[target].columns), strings.Join(set, ", "))
 }
 
 // setsUnique reports whether the update sets a column of a set of unique columns, so that whether it

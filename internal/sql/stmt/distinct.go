@@ -142,7 +142,15 @@ func (r *recognizer) distinctOrder(o *ast.OrderBy, s *Select, limited bool) ([]O
 		c.Result = r.resultOf(results, e)
 		switch {
 		case c.Result == 0:
-			panic(stop{&NotSupportedError{What: "ORDER BY outside the list of SELECT DISTINCT; " + r.distinctAdvice(s, e, len(o.Terms) == 1, limited), Offset: at}})
+			var listed []Expression
+			for _, c := range results {
+				listed = append(listed, c.Value.Expression)
+			}
+			advice := r.distinctAdvice(s, e, len(o.Terms) == 1, limited)
+			if apart := r.spelledApart(listed, e); apart != "" && limited {
+				advice = apart + "; if not, " + advice
+			}
+			panic(stop{&NotSupportedError{What: "ORDER BY outside the list of SELECT DISTINCT; " + advice, Offset: at}})
 		case starBefore(results, c.Result):
 			panic(stop{&NotSupportedError{What: "ORDER BY an expression after * in the list of SELECT DISTINCT; write the expression before the *", Offset: at}})
 		}

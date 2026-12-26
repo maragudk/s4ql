@@ -2620,6 +2620,9 @@ type build struct {
 	// returning reports whether the list is that of a RETURNING, in which SQLite finds an aggregate
 	// only after every name, as [buildReturning] says.
 	returning bool
+	// columns is the number of the first parameter that stands for a column of the statement around the subquery
+	// that is built, as [resolver.columns] says, or 0.
+	columns int
 }
 
 // node: the source of the rows of the node n of a query.
@@ -2758,7 +2761,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			}
 			b.list = list
 			if n.Distinct {
-				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan).table, list)
+				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan), list, b.how.bugs)
 				b.order.distinct.limited = l != nil
 				b.order.distinct.unkeyed = b.level != nil && b.level.unkeyed != nil
 				b.order.distinct.union = b.level.compound()
@@ -2860,6 +2863,15 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		l = nil
 	}
 	if b.first != nil && l == nil {
+		if d := b.order.distinct; d != nil && !b.how.bugs.nestedOrderDropped {
+			if err := d.outsideList(o, b.order.columns, keys); err != nil {
+				refused, ok := err.(*stmt.NotSupportedError)
+				if !ok {
+					return nil, err
+				}
+				b.list.outside = refused
+			}
+		}
 		b.order.columns, total, keys = nil, nil, nil
 		if b.list != nil {
 			b.list.keys = nil
@@ -3265,6 +3277,7 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		},
 		allowAgg:   b.agg != nil,
 		aggRefusal: b.aggRefusal,
+		columns:    b.columns,
 	}
 	where, back := b.how.bugs.onFirst(where)
 	conditions, err := b.walkSide(ctx, n, where, outer, lookup)
@@ -3326,6 +3339,10 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 			e, ok := c.Value.(*Exists)
 			if !ok || c.Expression.Present() || c.Column != (stmt.Name{}) {
 				return nil, internalError("EXISTS of a value of type %T", c.Value)
+			}
+			if c.Not && n.pending != nil && !b.how.bugs.nestedNotGoesOn {
+				// NOT is a node of its own, which ends the walk.
+				return nil, n.pending
 			}
 			in, err := b.subs.existsAt(e, outer)
 			if err != nil {
@@ -3424,7 +3441,7 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 					return nil, err
 				}
 			}
-			if plain := !subquery && arithmetic == nil; plain && !c.ValueFirst && n.pending != nil {
+			if plain := !subquery && arithmetic == nil && !n.column(c.Value); plain && !c.ValueFirst && n.pending != nil {
 				// A literal or a parameter after a pending error ends the walk.
 				return nil, n.pending
 			}
@@ -3497,13 +3514,13 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 					// randomblob, no aggregate; parameters and lower/hex/strftime of constants
 					// count as constant) is treated by SQLite as a comparison with a unary +,
 					// which ends the walk on a pending error before visiting the element.
-					if len(c.List) == 1 && !arithmetic.Expression.PerRow() && !arithmetic.Expression.HasAggregate() && n.pending != nil {
+					if len(c.List) == 1 && n.constant(arithmetic.Expression) && n.pending != nil {
 						return nil, n.pending
 					}
 					if err := n.resolve(arithmetic.Expression); err != nil {
 						return nil, err
 					}
-				} else if n.pending != nil {
+				} else if n.pending != nil && !n.column(e) {
 					// A literal or a parameter after a pending error ends the walk.
 					return nil, n.pending
 				}

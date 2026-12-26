@@ -455,7 +455,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 				}
 			}
 		}
-		names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
+		names := resolver{allowAgg: true, columns: b.columns, lookup: func(n stmt.Name, allowAgg bool) error {
 			if _, ok := of[n.Fold()]; ok {
 				return nil
 			}
@@ -498,7 +498,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	// a scalar subquery, where it adds LIMIT 1. Without an explicit
 	// LIMIT the engine still visits groups in GROUP BY order.
 	keys := list.keys
-	if outer != nil && !o.limited {
+	if o.scalar && !o.limited {
 		list.keys = nil
 	}
 	separate := len(keys) > 0 && len(keys) != len(a.GroupBy)
@@ -536,7 +536,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	// when an index keeps groups together in a different order.
 	if len(list.keys) == 0 && (separate || list.inputs == nil && len(keys) > 1) {
 		list.record = &groupResultRecord{
-			keys: keys, limited: o.limited || outer != nil, limit: b.limit,
+			keys: keys, limited: o.limited || o.scalar, limit: b.limit,
 			optional: !separate, offset: a.GroupOffsets[0],
 		}
 	}

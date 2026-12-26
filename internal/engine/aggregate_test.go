@@ -2886,6 +2886,28 @@ func TestEngine_spoolScalar(t *testing.T) {
 	}
 }
 
+func TestEngine_spoolScalarWithoutFrom(t *testing.T) {
+	t.Run("should give the first group of a scalar subquery with GROUP BY and ORDER BY where the statement around it has no table", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, a int) strict, without rowid", "create table w (k int primary key, v int) strict, without rowid", "insert into t values (1, null), (2, 3), (3, 3)")
+		for _, src := range []string{
+			"select (select a from t where a = 3 group by a order by a)",
+			"select (select max(k) from t where a = 3 group by a order by a)",
+			"select (select a from t where a = 3 group by a order by max(k), a limit 1)",
+			"select (select count(*) from t where a = 3 group by a having count(*) > 1 order by a desc)",
+			"select (select a from t where a = 9 group by a order by a)",
+			"select (select a from t where a = 3 group by a order by a limit 1), (select max(k) from t where a = 3 group by a order by a)",
+			"select k, (select a from t where a = 3 group by a order by a) from t",
+			"select k from t where 3 in (select a from t group by a order by a)",
+			"select 1 union all select (select a from t where a = 3 group by a order by a)",
+		} {
+			d.draws(false, src)
+		}
+		d.run("insert into w values (1, 0)").ok()
+		d.run("update w set v = (select max(k) from t where a = 3 group by a order by a)").ok()
+		d.same()
+	})
+}
+
 func TestEngine_spoolRecord(t *testing.T) {
 	d := newDuo(t, 1000, "create table t(k int primary key,g int,v text) strict, without rowid")
 	d.run("insert into t values(1,1,?)", strings.Repeat("x", 600)).ok()

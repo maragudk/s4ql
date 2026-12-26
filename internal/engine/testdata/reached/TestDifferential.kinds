@@ -4487,3 +4487,87 @@
 # more, as a required kind must be.
 #   reached: forward: bodies of both kinds under GROUP BY and LIMIT
 #   reached: forward: condition over a merged body: primary key
+
+11	reached: nested: DISTINCT of an expression with a column outside the subquery: no rows
+19	reached: nested: DISTINCT of an expression with a column outside the subquery: rows
+36	reached: nested: DISTINCT of one expression in two spellings: rows
+36	reached: nested: DISTINCT over two tables with one alias: rows
+3	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
+18	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
+6	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
+16	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
+2	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
+43	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
+2	reached: nested: a group as a value in SET: no rows
+22	reached: nested: a group as a value in SET: rows
+6	reached: nested: a group as a value in WHERE: no rows
+3	reached: nested: a group as a value in WHERE: rows
+10	reached: nested: a group as a value in a compound: rows
+8	reached: nested: a group as a value in the list: rows
+26	reached: nested: a group as a value without FROM: rows
+25	reached: nested: a missing name in a test for NULL before EXISTS: no such column
+2	reached: nested: a missing name in a test for NULL before IN: ambiguous column name
+24	reached: nested: a missing name in a test for NULL before IN: no such column
+25	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such column
+28	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
+29	reached: nested: a missing name in a test for NULL before a value: no such column
+3	reached: nested: a name in one table in GROUP BY of a subquery: no rows
+4	reached: nested: a name in one table in GROUP BY of a subquery: rows
+4	reached: nested: a name in one table in HAVING of a subquery: no rows
+9	reached: nested: a name in one table in HAVING of a subquery: rows
+2	reached: nested: a name in one table in ON of a subquery: no rows
+7	reached: nested: a name in one table in ON of a subquery: rows
+2	reached: nested: a name in one table in ORDER BY of a subquery: no rows
+4	reached: nested: a name in one table in ORDER BY of a subquery: rows
+7	reached: nested: a name in one table in WHERE of a subquery: no rows
+8	reached: nested: a name in one table in WHERE of a subquery: rows
+3	reached: nested: a name in one table in an expression of the list of a subquery: no rows
+7	reached: nested: a name in one table in an expression of the list of a subquery: rows
+4	reached: nested: a name in one table in the list of a subquery: no rows
+7	reached: nested: a name in one table in the list of a subquery: rows
+10	reached: nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
+12	reached: nested: a name in two tables in HAVING of a subquery: ambiguous column name
+10	reached: nested: a name in two tables in ON of a subquery: ambiguous column name
+13	reached: nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
+25	reached: nested: a name in two tables in WHERE of a subquery: ambiguous column name
+13	reached: nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
+12	reached: nested: a name in two tables in the list of a subquery: ambiguous column name
+3	reached: nested: a name missing in GROUP BY of a subquery: no such column
+4	reached: nested: a name missing in HAVING of a subquery: no such column
+3	reached: nested: a name missing in ON of a subquery: no such column
+4	reached: nested: a name missing in ORDER BY of a subquery: no such column
+9	reached: nested: a name missing in WHERE of a subquery: no such column
+5	reached: nested: a name missing in an expression of the list of a subquery: no such column
+4	reached: nested: a name missing in the list of a subquery: no such column
+2	reached: nested: a name outside in ON of a subquery: no rows
+4	reached: nested: a name outside in ON of a subquery: rows
+2	reached: nested: a name outside in WHERE of a subquery: rows
+1	reached: nested: a name outside in an expression of the list of a subquery: no rows
+3	reached: nested: a name outside in an expression of the list of a subquery: rows
+2	reached: nested: a name outside in the list of a subquery: no rows
+2	reached: nested: a name outside in the list of a subquery: rows
+6	reached: nested: a value with a branch that is not taken in RETURNING of a delete: rows
+1	reached: nested: a value with a branch that is not taken in RETURNING of an insert: no rows
+1	reached: nested: a value with a branch that is not taken in RETURNING of an insert: rows
+7	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
+4	reached: nested: advice followed: group by a condition for a column of the statement
+4	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
+4	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+6	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
+15	reached: nested: advice followed: no rows
+23	reached: nested: advice followed: rows
+5	reached: nested: advice followed: select an aggregate of the statement in a statement of its own
+5	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
+4	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
+4	reached: nested: advice followed: write the table of a column outside the subquery in both terms
+4	reached: nested: refused: group by a condition for a column of the statement
+4	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+4	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
+6	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+5	reached: nested: refused: select an aggregate of the statement in a statement of its own
+7	reached: nested: refused: two terms that differ in the table of a column
+5	reached: nested: refused: write 1 = 0 for a test for NULL of a literal
+5	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
+5	reached: nested: refused: write the table of a column outside the subquery in both terms
+1159	reached: nested: write: no rows
+901	reached: nested: write: rows

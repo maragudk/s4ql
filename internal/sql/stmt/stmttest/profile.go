@@ -233,6 +233,9 @@ type Profile struct {
 	// Uniques makes every call one of [uniqueSequence]: a statement on a table with constraints of
 	// uniqueness and unique indexes beside its primary key.
 	Uniques bool
+	// Nested makes every call one of [nestedSequence]: a statement whose subquery, RETURNING, or DISTINCT has names
+	// that SQLite finds in several tables, in the statement around, or nowhere, or a write.
+	Nested bool
 	// ForeignKeys makes every call one of [foreignSequence]: a statement on tables whose foreign keys
 	// reference each other.
 	ForeignKeys bool
@@ -691,6 +694,15 @@ var (
 	// Its reals add up to another sum in another order, by the last bits or by an infinity, and its integers
 	// overflow in one order alone.
 	Forward = &Profile{Name: "forward", slot: 51, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Forward: true}
+	// Nested writes the statements whose names SQLite looks up in several places: IN and NOT IN of a subquery over
+	// a join, of a select, an update, and a delete, with a name in each clause of the subquery that both its
+	// tables have, one, only the statement around, or none; names after a missing one in a test for NULL; GROUP BY
+	// with ORDER BY in a subquery used as a value, also without a table around it; values that no row computes in
+	// RETURNING; DISTINCT over two tables with one alias, and of one expression in two spellings; and the forms of
+	// these that s4ql refuses with advice, each followed by the statement that the advice leads to where that is
+	// one statement. SQLite judges each of its statements itself, and no model does. Its tables are those of Joins
+	// and one more.
+	Nested = &Profile{Name: "nested", slot: 60, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Nested: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -788,10 +800,10 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
 // that it names, which leaves the slots before it to profiles to come:
-// slots 38, 44, 45, 50, 52, 54, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// slots 38, 44, 45, 50, 52, 54, 58, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Snapshots}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Nested, Snapshots}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -934,6 +946,8 @@ const (
 	areaSnapshots = "snapshots"
 	// areaKeyUpdates draws them for [KeyUpdates].
 	areaKeyUpdates = "keyupdates"
+	// areaNested draws the tables and the calls of [nestedSequence].
+	areaNested = "nested"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
 	// areaParams draws the tables and the calls of [paramSequence].
@@ -1050,6 +1064,8 @@ func (p *Profile) on(area string) bool {
 		return p.Snapshots
 	case areaKeyUpdates:
 		return p.KeyUpdates
+	case areaNested:
+		return p.Nested
 	case areaReturningExprs:
 		return p.ReturningExprs
 	case areaParams:

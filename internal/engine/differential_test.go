@@ -1788,6 +1788,8 @@ type pair struct {
 	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys], whose statements other than selects
 	// [pair.checkKeyed] judges.
 	foreigns bool
+	// nested is set for a sequence of [stmttest.Nested], whose statements [pair.checkNested] judges.
+	nested bool
 	// fuzzed is set for the texts of [FuzzSQL], which meet tables with foreign keys in no profile.
 	fuzzed bool
 	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel], and unions with it
@@ -2018,7 +2020,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile.OfForeignKeys() || p.renames || p.uniqueOrders
 	p.unions, p.bodyJoins = profile == stmttest.Union, profile == stmttest.BodyJoins
 	p.schemas = profile == stmttest.Schema
-	p.params = profile == stmttest.Params
+	p.params, p.nested = profile == stmttest.Params, profile == stmttest.Nested
 	p.inserting = profile == stmttest.InsertSelect
 	p.json = profile == stmttest.JSON
 	p.insertErrors = profile == stmttest.InsertErrors
@@ -2075,6 +2077,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return p.advice
 	case p.lookups:
 		return "inlookup: "
+	case p.nested:
+		return "nested: "
 	case p.keys:
 		return "keys: "
 	}
@@ -2114,6 +2118,9 @@ func (p *pair) step(c stmttest.Call) string {
 		if s, _ := stmt.Check(c.Src); keyedSchema(s) {
 			return compared(p.checkKeyed(c))
 		}
+	}
+	if p.nested && (c.Query || c.Statements == 0) {
+		return p.checkNested(c)
 	}
 	if p.fuzzed {
 		if failure, held := p.fuzzKeyed(c); held {
@@ -5684,7 +5691,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.AddColumns, stmttest.DropColumns:
 		// Include each form of a column on each table, by each outcome, and each refusal.
 		n *= 3
-	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries, stmttest.InsertErrors:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries, stmttest.InsertErrors, stmttest.Nested:
 		// Include each error of a join, or each pair of errors of an insert, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
@@ -6700,7 +6707,7 @@ func FuzzSQL_core(f *testing.F) {
 // common table expressions, alone and in joins, of functions and CAST, of compounds, of inserts of the rows of a select, of expressions in VALUES, of strftime, of the
 // current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, of
 // foreign keys, of
-// sqlite_master, of JSON, of correlated subqueries, of parameters that are numbers or names, and of rows whose
+// sqlite_master, of JSON, of correlated subqueries, of names in subqueries, of parameters that are numbers or names, and of rows whose
 // order decides the answer. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
@@ -6900,6 +6907,19 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"pragma table_info(ts)",
 		"pragma table_list",
 		"select name from pragma_index_list('u2')",
+		// Names in a subquery that several tables have or none, and values where they do not stand alone.
+		"delete from ts where k in (select k from ts as x join t1 as y on y.v1 = x.k and x.k = ts.k)",
+		"select k from ts where nope is null and k in (select k from ts as x join m2 as y on y.a = x.k join m2 as z on z.a = x.k where v = 1)",
+		"select k from ts where k in (select x.k from ts as x join ts as y on y.k = x.k where nope = 1 order by ts.s, x.k, y.k limit 2)",
+		"select k from ts where nope is null and not exists (select nada from t1)",
+		"select k from ts where k in (select case when nope is null then ts.k else nada end from t1)",
+		"select (select max(k) from ts where s = 'a' group by s order by s)",
+		"delete from ts where k > 1 returning k, k in (7, case when 1 = 1 then 1 else 1 / (1 - 1) end, 3)",
+		"select distinct x.k, x.s from ts as x left join m2 as x on x.a = x.k order by x.k limit 1",
+		"select distinct x.k, x.s from ts as x join m2 as x on x.v = 1 order by x.k limit 1",
+		"select distinct ts.k + 1, k + 1 from ts order by k + 1 limit 1",
+		"select k from ts where k in (select distinct a from m2 order by v)",
+		"select s, count(*) from ts group by s having 1 is null and count(nope) = 1",
 		// LIKE, which the pair judges by the same rules.
 		"select * from ts where s like 'A%' and k > 0",
 		`select k from ts where k like ? or s not like '%\_a' escape '\' order by k desc limit 2`,
