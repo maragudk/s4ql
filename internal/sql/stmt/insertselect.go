@@ -29,6 +29,12 @@ func (r *recognizer) failedInsert(c *ast.Insert) *Insert {
 	if c.Select == nil {
 		return nil
 	}
+	// Both errors need one of these words, and many rows of VALUES are not walked for them.
+	if !slices.ContainsFunc(r.tokens, func(t ast.Token) bool {
+		return t.Kind == token.Union || t.Kind == token.Except || t.Kind == token.Intersect || t.Kind == token.With
+	}) {
+		return nil
+	}
 	err, at := compoundError(c)
 	if d, end := duplicateNameAt(c); d != nil && (err == nil || end < at) {
 		err, at = d, end
