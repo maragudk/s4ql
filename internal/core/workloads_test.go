@@ -1505,11 +1505,12 @@ var plantedBugs = []plantedBug{
 	},
 	{
 		// Only a replay applies the changes of a commit object, after a crash or on another instance. In seed 203 the
-		// commit drops the table too, so the late drop of its column does not find it.
+		// commit drops the table too, so the late drop of its column does not find it. In seed 244 it adds a
+		// column of the same name, which is still there.
 		bug:      "dropAfterRows",
 		name:     "a replay that applies the rows of a commit object before it drops a column",
 		workload: plant(competing(func(w *workload) { w.crashes = 1 }), "dropAfterRows"),
-		symptoms: []string{"columns of rows of the table", ", which the index ", "a read saw at commit", "the cache of", "the replay of the whole log", "the log is broken: it drops a column of the table "},
+		symptoms: []string{"columns of rows of the table", ", which the index ", "a read saw at commit", "the cache of", "the replay of the whole log", "the log is broken: it drops a column of the table ", "the log is broken: it adds the column "},
 	},
 	{
 		// Only bytes that are damaged on their way give a commit object that cannot be read.
@@ -1810,8 +1811,9 @@ var plantedBugs = []plantedBug{
 		// transaction's read of a row (seed 82), and its scan (seed 7) differ from the log's; a later commit object
 		// changes a row or a table that the cache does not have, which stops the instance (seed 1); and a writer
 		// on such a cache deletes a row that the log does not have, so the harness's log refuses that commit and
-		// holds none of the positions after it (seed 2). A new index takes a name that the log has already (seed 33).
-		symptoms: []string{"whose name is taken: <nil>, and the model: the index exists", "the cache of", "which the log does not hold", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
+		// holds none of the positions after it (seed 2). A new index takes a name that the log has already (seed 33),
+		// and a delete of a transaction misses a row (seed 396).
+		symptoms: []string{"in a transaction found a row: ", "whose name is taken: <nil>, and the model: the index exists", "the cache of", "which the log does not hold", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
 	},
 	{
 		// A catch-up fails for a lost lease, a stop, or a close of its instance, one of which every
