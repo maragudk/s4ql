@@ -1017,7 +1017,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	if err != nil {
 		return fail("the model of bodies does not hold the statement: %v", err)
 	}
-	failure, err := m.Judge(joinOutcome(got, event), count)
+	failure, err := m.Judge(o.outcome(t, s, got, event), count)
 	switch {
 	case err != nil:
 		return fail("the model of bodies fails: %v", err)
@@ -1032,6 +1032,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	case got.err == "" && c.Query && (text.err != "" || unsigned(text) != unsigned(got)):
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
 	}
+	countNeeds("a select over a body", got, event, count)
 	if got.err != "not supported" && c.Follows != "" && count != nil {
 		count("advice followed: " + c.Follows)
 	}

@@ -275,7 +275,7 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 		}
 	}
 	if tooBigName || aggMisuse {
-		if best := named(slices.Concat(stmttest.ArithmeticRefusals(name, columns, s, bound, p.tx != nil && p.tx.readOnly, lookup), listed())); best != "" {
+		if best := named(slices.Concat(stmttest.ArithmeticRefusals(name, columns, s, bound, p.tx != nil && p.tx.readOnly, lookup, p.uniqueOn(o)), listed())); best != "" {
 			if aggMisuse {
 				if rule := stmttest.CompetingWriteRefusal(s, lookup); rule != "" {
 					return want, []string{rule}
@@ -778,17 +778,18 @@ func (p *pair) tableOf(name string, o runner) ([]stmttest.TableColumn, []stmttes
 	if table == stmttest.SchemaTable {
 		return columns, stmttest.SchemaIndexes()
 	}
-	rows, err := o.QueryContext(tb.Context(), `select m.name, x.cid, x."desc" from sqlite_schema m, pragma_index_xinfo(m.name) x
+	rows, err := o.QueryContext(tb.Context(), `select m.name, x.cid, x."desc", (select l."unique" from pragma_index_list(?1) l where l.name = m.name) from sqlite_schema m, pragma_index_xinfo(m.name) x
 		where m.type = 'index' and m.tbl_name = ?1 and x.key and m.name in (select name from pragma_index_list(?1) where origin <> 'pk') order by m.rowid, x.seqno`, table)
 	is.NotError(tb, err)
 	defer func() { is.NotError(tb, rows.Close()) }()
 	var indexes []stmttest.TableIndex
 	for rows.Next() {
 		var index string
+		var unique bool
 		var c stmttest.IndexKeyColumn
-		is.NotError(tb, rows.Scan(&index, &c.Position, &c.Descending))
+		is.NotError(tb, rows.Scan(&index, &c.Position, &c.Descending, &unique))
 		if len(indexes) == 0 || indexes[len(indexes)-1].Name != index {
-			indexes = append(indexes, stmttest.TableIndex{Name: index})
+			indexes = append(indexes, stmttest.TableIndex{Name: index, Unique: unique})
 		}
 		indexes[len(indexes)-1].Columns = append(indexes[len(indexes)-1].Columns, c)
 	}

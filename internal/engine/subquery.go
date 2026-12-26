@@ -1184,7 +1184,7 @@ func (p subqueryPlace) set(v *s4qlpb.Value) {
 // a row before that one fails the statement, and one of a row after it does not come. Its select
 // list is not computed, and its ORDER BY is looked up and checked, and not built: SQLite drops the
 // ORDER BY of EXISTS, and so does s4ql, since a LIMIT of 1 or more keeps the first row that passes
-// whatever the order. Such a LIMIT is still under an order that cannot tie, as [totalOrder] asks of
+// whatever the order. Such a LIMIT is still under an order that cannot tie, as [build.totalOrder] asks of
 // every LIMIT.
 func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRead, error) {
 	if in.limit != nil && in.n == 0 {

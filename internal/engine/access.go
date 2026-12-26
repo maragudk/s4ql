@@ -561,7 +561,10 @@ type reading struct {
 	innerBackward []bool
 	usage         *core.SpoolUsage
 	// sets are the open sets of the statement, which its report closes, or nil where nothing does.
-	sets     *[]*valueSet
+	sets *[]*valueSet
+	// ordered are the names of the unique indexes that make an order of the statement total, for its event,
+	// or nil where nothing records them.
+	ordered  *[]string
 	path     path
 	backward bool
 	// drawn is whether the engine drew backward, which it does for a query whose path forces no
@@ -594,7 +597,7 @@ func (r reading) inner() reading {
 		return reading{}
 	}
 	in := r.e.reading(false)
-	in.usage, in.sets = r.usage, r.sets
+	in.usage, in.sets, in.ordered = r.usage, r.sets, r.ordered
 	in.backward = false
 	return in
 }

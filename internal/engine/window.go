@@ -30,8 +30,8 @@ import (
 // With GROUP BY, count(*) over () counts the groups that pass HAVING, and a spool holds them all.
 //
 // A row_number whose window can tie would give numbers that depend on the plan. So its PARTITION BY
-// and ORDER BY must hold the primary key of each table as plain columns, by the rule of a LIMIT, which
-// [totalOrder] has. The numbers are then the same on every run, and the draw of the direction decides
+// and ORDER BY must hold a key of each table as plain columns, by the rule of a LIMIT, which
+// [build.totalOrder] has. The numbers are then the same on every run, and the draw of the direction decides
 // only the order in which the rows come.
 
 // window is one of the window functions of a [resultList].
@@ -116,8 +116,9 @@ func (r *resultList) windowTerms() error {
 }
 
 // orderWindows refuses the first row_number whose window can leave two rows of the scan s tied, which are
-// those of a body where the level l streams them.
-func (r *resultList) orderWindows(s *scan, l *level) error {
+// those of a body where the level streams them.
+func (b build) orderWindows(ctx context.Context, s *scan) error {
+	r := b.list
 	if r == nil {
 		return nil
 	}
@@ -127,26 +128,34 @@ func (r *resultList) orderWindows(s *scan, l *level) error {
 		if w.expression.Window.Function != stmt.WindowRowNumber {
 			continue
 		}
+		terms := w.expression.Operands
+		if b.how.bugs.orderPartitionLeft {
+			terms = terms[w.expression.Window.Partitions:]
+		}
+		holds := func(position int) bool {
+			return slices.ContainsFunc(terms, func(e stmt.Expression) bool { return e.Kind == stmt.ExprColumn && of[e.Column.Fold()] == position })
+		}
 		if s.streams {
-			if err := l.orderWindow(w.expression.Span.Start, func(k int) bool {
-				return slices.ContainsFunc(w.expression.Operands, func(e stmt.Expression) bool { return e.Kind == stmt.ExprColumn && of[e.Column.Fold()] == k })
-			}); err != nil {
+			if err := b.level.orderWindow(b.how, w.expression.Span.Start, holds); err != nil {
 				return err
 			}
 			continue
 		}
-		var missing []string
-		for _, position := range t.GetPrimaryKey() {
-			if !slices.ContainsFunc(w.expression.Operands, func(e stmt.Expression) bool {
-				return e.Kind == stmt.ExprColumn && of[e.Column.Fold()] == int(position)
-			}) {
-				missing = append(missing, qualifiedColumn(t, int(position)))
-			}
+		indexes, ok, err := b.tells(ctx, s, holds)
+		if err != nil {
+			return err
 		}
-		if missing != nil {
-			return &stmt.NotSupportedError{Offset: w.expression.Span.Start,
-				What: fmt.Sprintf("row_number under an ORDER BY that can tie; add %v to the ORDER BY of its window", strings.Join(missing, ", "))}
+		if ok {
+			b.how.needs(indexes)
+			continue
 		}
+		keys, err := b.keysOf(ctx, s)
+		if err != nil {
+			return err
+		}
+		_, missing, beside := keys.lacking(holds, func(position int) string { return qualifiedColumn(t, position) }, false)
+		return &stmt.NotSupportedError{Offset: w.expression.Span.Start,
+			What: fmt.Sprintf("row_number under an ORDER BY that can tie; add %v to the ORDER BY of its window", strings.Join(missing, ", ")) + beside}
 	}
 	return nil
 }

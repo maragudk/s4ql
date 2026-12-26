@@ -26,6 +26,9 @@ type CompoundModel struct {
 	sel      *stmt.Select
 	arms     []*stmt.Select
 	refusals []string
+	// needs and unasked are those of the arms and of the selects around them, as [BodyModel] has them.
+	needs   string
+	unasked bool
 	// made holds the answers of the selects that are run already: several arms can read one.
 	made map[*stmt.Select]compoundAnswer
 }
@@ -150,6 +153,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows)
 		return compoundAnswer{}, err
 	}
 	a := compoundAnswer{names: b.columns}
+	m.needs, m.unasked = addNeeds(m.needs, b.needs), m.unasked || b.unasked
 	if b.refusal != "" {
 		m.refusals = append(m.refusals, b.refusal)
 		return a, nil
@@ -587,7 +591,10 @@ func (m *CompoundModel) judgeEvent(got JoinOutcome, o compoundRows) string {
 	if m.sel.Compound && m.sel.Distinct && got.Err == "" && !o.none && !got.First {
 		want["statement.distinct.rows"] = fmt.Sprint(o.compared)
 	}
-	for _, k := range []string{"statement.arms", "statement.arms.rows", "statement.distinct.rows"} {
+	if !m.unasked {
+		want["statement.order.unique"] = addNeeds(m.needs, got.Needs)
+	}
+	for _, k := range []string{"statement.arms", "statement.arms.rows", "statement.distinct.rows", "statement.order.unique"} {
 		if v, ok := want[k]; ok && got.Event[k] != v {
 			return fmt.Sprintf("the event of the compound select has %v %q, and the model %q", k, got.Event[k], v)
 		}

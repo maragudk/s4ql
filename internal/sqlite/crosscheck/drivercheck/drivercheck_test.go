@@ -1788,6 +1788,8 @@ type pair struct {
 	sets    bool
 	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], and uniques for one of the second.
 	keys, uniques bool
+	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder], for which keys and windows are set too.
+	uniqueOrders bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
 	correlated bool
 	// insertErrors is set for a sequence of [stmttest.InsertErrors].
@@ -3678,7 +3680,7 @@ func (p *pair) arithmeticRefusals(src string, s stmt.Statement, args []any, o ru
 	is.NotError(tb, ps.Close())
 	table, _ := tableWhere(s)
 	name, columns := p.columnsIn(o, table.Value)
-	return stmttest.ArithmeticRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })
+	return stmttest.ArithmeticRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }, p.uniqueOn(o))
 }
 
 // excusedDefault is an insert that leaves out a column whose default is an expression, which fails
@@ -4710,7 +4712,7 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 	if stmttest.HasExpression(s) {
 		// The refusals of a statement with arithmetic come in the engine's own order: one of them, as
 		// [pair.arithmeticRefusals] gives them.
-		refusals := stmttest.ArithmeticRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })
+		refusals := stmttest.ArithmeticRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }, p.uniqueOn(o))
 		if len(refusals) == 0 {
 			return ""
 		}
@@ -4765,7 +4767,7 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 // of its first LIMIT whose ORDER BY does not hold the primary key of its table, as
 // [stmttest.OrderRule] gives it, or "".
 func (p *pair) orderRefusal(s stmt.Statement, o runner) string {
-	return stmttest.OrderRule(s, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })
+	return stmttest.OrderRule(s, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }, p.uniqueOn(o))
 }
 
 // checkOrderAccepted the statement s of src, with the arguments of each run, which s4ql ran to the
@@ -8237,9 +8239,9 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// One call in begins outside a transaction is a begin: one in ten for the odds of most profiles,
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
-	p.countDistinct, p.windows = q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.Windows
-	p.uniques = q.Profile() == stmttest.Unique
-	p.keys = q.Profile() == stmttest.Keys || p.uniques
+	p.countDistinct, p.windows = q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.Windows || q.Profile() == stmttest.UniqueOrder
+	p.uniques, p.uniqueOrders = q.Profile() == stmttest.Unique, q.Profile() == stmttest.UniqueOrder
+	p.keys = q.Profile() == stmttest.Keys || p.uniques || q.Profile() == stmttest.UniqueOrder
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
 	p.foreigns, p.drops = q.Profile().HasForeignKeys(), q.Profile() == stmttest.DropColumns
 	p.schemas = q.Profile() == stmttest.Schema
@@ -8541,7 +8543,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Joins, stmttest.Joins3:
 		// Include each error of a join, and each advice that is followed.
 		return 200
-	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
+	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
 		// Include each error, and each advice that is followed.
 		return 100
 	case stmttest.Time:

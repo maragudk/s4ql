@@ -4867,7 +4867,7 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 // that [ordersStar] knows, a select with an OR or a LIKE of the profiles of OR and LIKE, a SELECT DISTINCT of the profile of
 // DISTINCT, a count(distinct x) of its own or a SELECT DISTINCT beside those, a select over a body or a join
 // of that of common table expressions, a select with a window function of its own or a SELECT DISTINCT beside
-// those, a join or a select with a condition between values of that of the time, or a select of a table of
+// those, any select of that of the orders by unique sets, a join or a select with a condition between values of that of the time, or a select of a table of
 // those of keys of several columns, of uniqueness, and of correlated subqueries, or any select of that of the
 // schema, which [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
@@ -4886,6 +4886,8 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return countsDistinct(s) || distincts(s)
 	case stmttest.Windows:
 		return hasWindow(s) || bodies(s)
+	case stmttest.UniqueOrder:
+		return ok
 	case stmttest.Time:
 		return ok && (joins(s) || testsValue(s))
 	case stmttest.JSON:
@@ -4905,12 +4907,12 @@ func (r *run) modelled(s stmt.Statement) bool {
 }
 
 // filterChange reports whether s is an update or a delete with an OR, a LIKE, or IN of a subquery, of the profiles of
-// those, or one with a subquery of that of correlated ones or of the schema, which [run.filterWrite] judges.
+// those or of that of the orders by unique sets, or one with a subquery of that of correlated ones or of the schema, which [run.filterWrite] judges.
 func (r *run) filterChange(s stmt.Statement) bool {
 	if p := r.q.Profile(); p == stmttest.CorrelatedSubqueries || p == stmttest.Schema {
 		return isChange(s) && s != nil && len(subqueriesIn(s)) > 0
 	}
-	return isChange(s) && filtersOf(r.q.Profile()) != "" && stmttest.FormOf(s) != ""
+	return isChange(s) && (filtersOf(r.q.Profile()) != "" && stmttest.FormOf(s) != "" || r.q.Profile() == stmttest.UniqueOrder && stmttest.HasSet(s))
 }
 
 // judged reports whether [run.judgedWrite] judges the write s: an update or a delete with an OR or a LIKE of the
@@ -5269,6 +5271,17 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 			return modelNames{"select over a body", "selects over a body", "windows: "}
 		}
 		return modelNames{"window function", "window functions", "windows: "}
+	case stmttest.UniqueOrder:
+		prefix := r.q.Profile().AdviceKind()
+		switch {
+		case bodies(s):
+			return modelNames{"select over a body", "selects over a body", prefix}
+		case hasWindow(s):
+			return modelNames{"window function", "window functions", prefix}
+		case distincts(s):
+			return modelNames{"DISTINCT", "DISTINCTs", prefix}
+		}
+		return modelNames{"select", "selects", prefix}
 	case stmttest.Time:
 		return modelNames{"join", "joins", "time: "}
 	case stmttest.Or, stmttest.Like:
@@ -5362,7 +5375,7 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 		}
 	case r.q.Profile() == stmttest.Joins, r.q.Profile() == stmttest.Joins3:
 		// The model of joins holds a count(distinct x) too, as in the differential test.
-	case r.q.Profile() == stmttest.Windows:
+	case r.q.Profile() == stmttest.Windows, r.q.Profile() == stmttest.UniqueOrder && hasWindow(s):
 		judge = judgeWindow
 	case r.q.Profile() == stmttest.CountDistinct, countsDistinct(s):
 		judge = judgeCountDistinct
@@ -6353,11 +6366,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}, {stmttest.Schema, 20}}, 0.25},
 }
 
@@ -6660,6 +6673,73 @@ func TestCleanRuns_distinctFailures(t *testing.T) {
 	}
 }
 
+func TestNamesOther(t *testing.T) {
+	const (
+		limit  = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by "
+		window = "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by "
+	)
+	const (
+		number = "the engine refuses the window function with "
+		rules  = `, and the rules with "row_number under an ORDER BY that can tie; " for the columns ["r.k" "p.k"]`
+	)
+	refused := func(engine string, at int, rules string, rulesAt int) string {
+		return fmt.Sprintf("the select over a body 1: the engine refuses the select with %q, and the rules with %q at offset %v", fmt.Sprintf("%v (at offset %v)", engine, at), rules, rulesAt)
+	}
+	for _, c := range []struct {
+		name, violation string
+		other           bool
+	}{
+		{"should take a refusal of a LIMIT that names fewer columns", refused(limit+"a too", 9, limit+"a, b too", 9), true},
+		{"should take a refusal of a window that names fewer columns", refused(window+"a too", 9, window+"a, b too", 9), true},
+		{"should take a refusal that names columns where the body hides the key", refused(limit+"a too", 9, strings.TrimSuffix(limit, "order by "), 9), true},
+		{"should take the refusal of a table where the body hides the key", refused("LIMIT under an ORDER BY that can tie; add k", 9, strings.TrimSuffix(limit, "order by "), 9), true},
+		{"should take a quoted name", refused(limit+"\"a b\" too", 9, limit+"\"a b\", b too", 9), true},
+		{"should not take a refusal with the same columns at another offset", refused(limit+"a too", 9, limit+"a too", 8), false},
+		{"should not take other columns at another offset", refused(limit+"a too", 9, limit+"a, b too", 8), false},
+		{"should not take a refusal for something else", refused("DISTINCT over a join", 9, limit+"a, b too", 9), false},
+		{"should not take the refusal of a window for that of a LIMIT", refused(window+"a too", 9, limit+"a, b too", 9), false},
+		{"should take the refusal of a window over a table for other columns", number + `"row_number under an ORDER BY that can tie; add r.k to the ORDER BY of its window (at offset 12)"` + rules, true},
+		{"should not take another refusal for that of a window over a table", number + `"DISTINCT over a join (at offset 12)"` + rules, false},
+		{"should take a violation of another kind as it is", `the engine refuses the select with "", and the rules with "LIMIT"`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			is.Equal(t, c.other, namesOther(c.violation))
+		})
+	}
+}
+
+// bodyRefusals are the two refusals in the violation of a statement over a body that the engine refuses with a
+// text and an offset, and the rules with others.
+var bodyRefusals = regexp.MustCompile(`the engine refuses the select with ("(?:[^"\\]|\\.)+"), and the rules with ("(?:[^"\\]|\\.)+") at offset (-?\d+)`)
+
+// windowRefusals are those of a window over a table or a join, where the rules name the columns apart from the text.
+var windowRefusals = regexp.MustCompile(`the engine refuses the window function with "((?:[^"\\]|\\.)+)", and the rules with "((?:[^"\\]|\\.)+)" for the columns `)
+
+// namesOther reports whether the two refusals in the violation v, if it has two, are of the same kind and at the
+// same offset, and name other columns to order by. Where a body hides the key, the rules name none, and the
+// engine can refuse the statement in another way. It is true of a violation without two of them.
+func namesOther(v string) bool {
+	if m := windowRefusals.FindStringSubmatch(v); m != nil {
+		// [stmttest.WindowModel] gives a violation only where the kind or the columns differ.
+		return strings.HasPrefix(m[1], m[2])
+	}
+	m := bodyRefusals.FindStringSubmatch(v)
+	if m == nil {
+		return true
+	}
+	engine, err := strconv.Unquote(m[1])
+	if err != nil {
+		return false
+	}
+	rules, err := strconv.Unquote(m[2])
+	if err != nil {
+		return false
+	}
+	kind, columns, _ := strings.Cut(rules, "; ")
+	engine, ok := strings.CutSuffix(engine, " (at offset "+m[3]+")")
+	return ok && engine != rules && (columns == "" || strings.HasPrefix(engine, kind+"; "))
+}
+
 // shiftOf names what is wrong with the time in the violation v of a run of [stmttest.Time] or of
 // [stmttest.ValuesExprs]: the kind of the statement that gave it, or "row" for a row of a commit, and
 // how the engine's values differ from those of SQLite, such as "update: a moment later". It reads each date, time, number, and hex of a
@@ -6854,6 +6934,19 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		}
 		return finds
 	}
+	// ties are the violations of a bug that takes an order for total that is not.
+	ties := []string{` with "", and the rules with "`, ` with "", and the rules with [`, ` with "", and the advice is "`, `has statement.order.unique "`,
+		// The refusal of an order that lacks more names a set that is none.
+		" do in place of ", " does in place of ", " not count, since NULL is allowed there (at offset ", " unique too, but several rows can have NULL there (at offset ",
+		// The write of a subquery of IN.
+		`, and the rules refuse it with "LIMIT under an ORDER BY that can tie; `}
+	// tiesBySet are those of a bug that takes a set for unique that is not, which also leaves columns out of the
+	// refusal of an order that lacks more. [namesOther] says that the two refusals name other columns.
+	tiesBySet := slices.Concat(ties, []string{
+		`, and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by `,
+		`, and the rules with "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by `,
+		`, and the rules with "row_number under an ORDER BY that can tie; " for the columns `,
+	})
 	// turned are the differences that a wrong direction of the inner table causes: the same rows in
 	// another order, and so other ones before an error, or another first error. Only the LIMIT of a join in
 	// delivered order gives other rows, since a sort reads every row first. joinOuterDirection changes no
@@ -8204,6 +8297,20 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A group of a GROUP BY that is taken for sorted breaks in two where rows with NULL come between.
 		{"uniqueOrderTotal", defaultWorkload, "default", stmttest.Unique, append([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.direction "`,
 			"select of one table in sorted order with its rows in another order", "select of one table in delivered order with its rows in another order"}, keyReads("with other rows", "without some rows", "with rows too many")...)},
+		// The bugs of the rule of total orders by a unique set in place of the key. The first run a statement whose rows can
+		// tie, or name its wrong set in the event.
+		{"orderNullable", defaultWorkload, "default", stmttest.UniqueOrder, tiesBySet},
+		{"orderFirstColumn", defaultWorkload, "default", stmttest.UniqueOrder, tiesBySet},
+		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, tiesBySet},
+		{"orderDropped", defaultWorkload, "default", stmttest.UniqueOrder, tiesBySet},
+		{"orderAnyTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
+		{"orderFirstTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
+		{"orderPartShown", defaultWorkload, "default", stmttest.UniqueOrder, slices.Concat([]string{`, and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; " at offset `,
+			`, and the rules with "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; " at offset `}, tiesBySet)},
+		{"orderDistinctAny", defaultWorkload, "default", stmttest.UniqueOrder, ties},
+		// The next one refuses a window whose rows cannot tie, and the last one forgets an index in the event.
+		{"orderPartitionLeft", defaultWorkload, "default", stmttest.UniqueOrder, []string{"row_number under an ORDER BY that can tie; add ", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", `has statement.order.unique "`}},
+		{"orderFirstNamed", defaultWorkload, "default", stmttest.UniqueOrder, []string{`has statement.order.unique "`}},
 		// The bugs of the commit object and of its replay.
 		{"deletesLast", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: it deletes a row of the table ", "no instance runs a write ten minutes after the end of the workload"}},
 		{"swapRefused", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: UNIQUE constraint failed: ", "after the end of the workload: UNIQUE constraint failed: "}},
@@ -8449,6 +8556,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				// A statement that reads sqlite_master, or the table whose rows a write chooses by it.
 				form = regexp.MustCompile(`(?i)sqlite_master|\bnames\b`)
 			}
+			if b.profile == stmttest.UniqueOrder {
+				form = regexp.MustCompile(`\b(people|rooms)\b`)
+			}
 			if b.profile == stmttest.Unique {
 				// The tables of the profile. An instance that a broken log stops names none.
 				form = regexp.MustCompile(`\b(users|seats|others)\b|^no instance runs a write `)
@@ -8520,6 +8630,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					if strings.Contains(v, " with another error: ") && (only || one) {
 						return false
 					}
+				}
+				if b.profile == stmttest.UniqueOrder && !namesOther(v) {
+					return false
 				}
 				if strings.HasPrefix(bug, "like") && strings.Contains(v, otherRow) {
 					// The violation of a commit names no statement.

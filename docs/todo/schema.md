@@ -36,13 +36,45 @@ With `t (k int primary key, n int unique, v int)`, an index on `(v desc)`, and t
 
 - `update t set n = n + 1 where v > 0` succeeds in s4ql, which reads the rows by the index on `v` and so changes the row of 2 first. SQLite's planner may read by the key, and then fails with `UNIQUE constraint failed: t.n`. With `n = n - 1` it is the reverse.
 - `insert into t values (3, 1, 1) on conflict (n) do update set n = 5` is refused as `assignment to a column of the conflict target`, where SQLite moves the row.
-- `select * from t order by n limit 1` is refused, as before: `n` takes `null`, so two rows can tie.
+- `select * from t order by n limit 1` is refused: `n` takes `null`, so two rows can tie. With `n int not null unique` it runs.
 
 ### Open
 
-- **`limit` with an `order by` of unique columns that do not take `null`.** The roadmap says that such columns count as a total order, and s4ql still asks for the primary key. If they count, `drop index` can turn a query that runs into one that is refused.
 - **`distinct` over unique columns** still compares the rows, and a lookup that pins a unique index is a scan that ends after one row.
 - Lookups by the elements of an `in` on a unique column, which is the [open question of `in`](in-list.md).
+
+## Orders by a unique set
+
+Built on 2026-12-25. An order that must tie no two rows, that of a `limit` or of the window of a `row_number()`, may hold the columns of a unique set in place of the primary key: those of one `unique` constraint or unique index of which no column takes `null`. The rule is in [the roadmap](../roadmap.md#slice-13-order-by-and-limit-on-select), and how the engine does it in [its README](../../internal/engine/README.md#the-order-under-a-limit).
+
+### Decisions of the builder
+
+- **One set must be whole.** Columns of two sets do not add up, and the first column of `unique (a, b)` is not enough. Each table of a join needs a key or a set of its own, and one table can bring its key where the other brings a set.
+- **A body passes on what it shows.** `select e from (select e, v from t) order by e limit 2` runs if `e` is unique and `not null`, though the body hides the key. A set of which the body shows one column does not count.
+- **The columns of `partition by` count,** as those of the key do.
+- **An expression counts for no column,** also where it has the name of one: `select lower(e) as e, k from t order by e limit 2` orders by the expression, and is refused.
+- **A `distinct` is asked for each column that its `order by` leaves out:** the order must hold the key or a unique set of the table that has the column.
+- **The rule of groups and of a compound is unchanged:** every grouping term, and every column.
+- **A refusal names the primary key first, then the first unique set that would do,** `add u.k, v.k to the ORDER BY of its window; u.email, which is unique and NOT NULL, does in place of u.k`, and says why a set that the order has is not enough: `; u.n is unique too, but several rows can have NULL there`. Of a set that the order has in part it names the rest, `; b, which with a is unique and NOT NULL, does in place of k`, since a column named twice is refused. Over a body it says `; e does in place of k` alone: a join in the body can repeat a unique value or fill it with `null`, and the order with `e` still ties nothing. Each names an order that runs. The refusal of a `distinct` says which columns to add, and that of a body that hides its key says to list the key; neither names another set.
+- **The indexes are those of the transaction.** A `drop index` in a transaction makes the statement refused there, and `rollback` lets it run again. The index of a constraint cannot be dropped.
+- **The event says which unique indexes the statement cannot lose,** in `statement.order.unique`, sorted, also where it reads by another index. So a query over the events finds what a `drop index` would break. An order that holds the primary key, two unique sets, or a `row_number()` needs no index, and neither does one of every column of a `distinct` body, also under a second `distinct`. A statement that is refused for something else names none.
+- **No access path changed.** An index that delivers the order was read before, too.
+
+### Known differences from SQLite
+
+SQLite runs every one of these, and gives rows by its plan where they tie. With `t (k int primary key, e text not null unique, n int unique, a int not null, b int not null, unique (a, b))`:
+
+- `select k from t order by n limit 2` is refused. Write `order by n, k`.
+- `select k from t order by a limit 2` is refused. Write `order by a, b` or `order by a, k`.
+- `select k from t where a = 1 order by b limit 2` is refused, though `a` is pinned and no two rows tie. Write `order by a, b`.
+- `select k from t where n is not null order by n limit 2` is refused, though no `null` is left. Write `order by n, k`.
+- `select y from (select e as x, e as y from t) order by y limit 2` is refused, as it is for the primary key: a body that shows a column twice passes on the first. Write `order by y, x`.
+- `select distinct e, n from (select t.e, t.n, s.k as s from t join s on s.t = t.k) order by e limit 2` is refused, as it is for the primary key, though `e` decides `n`: for a body that is a join, each column counts as one of every table. Write `order by e, n`.
+
+### Open
+
+- **A `where` that pins or excludes.** `a = 1` beside `order by b`, and `n is not null` beside `order by n`, would make both orders total from the text alone.
+- **A shorter sort.** `order by e, a` with a unique `e` that takes no `null` sorts, though the index on `e` gives the order, since the engine does not cut an order after a set that decides it.
 
 ## Primary keys of several columns
 

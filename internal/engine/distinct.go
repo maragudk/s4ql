@@ -59,6 +59,8 @@ type distinct struct {
 	limited, scalar, set bool
 	// union is whether the rows are those of the arms of a compound, which name no column in a message.
 	union bool
+	// tables are the keys of the tables of the rows, for the order under a LIMIT, or nil.
+	tables rowKeys
 	// unkeyed is whether the rows come from a body that does not show what tells them apart.
 	unkeyed bool
 	// terms of the ORDER BY as written, also those that order nothing, for the length of a record.
@@ -423,12 +425,37 @@ func (d *distinct) tooMany() error {
 	return nil
 }
 
-// total refuses the LIMIT l unless the ORDER BY leaves no two distinct rows tied. It does not if it
-// holds every key, or if it holds the primary key of each table that the keys it leaves out read.
-func (d *distinct) total(l *Limit) error {
+// totalDistinct refuses the LIMIT l of the DISTINCT d of the rows of s unless the ORDER BY leaves no two distinct
+// rows tied. It does not if it holds every key, or if it holds the primary key, or the columns of a unique index
+// without NULL, of each table that the keys it leaves out read.
+func (b build) totalDistinct(ctx context.Context, s *scan, d *distinct, l *Limit) error {
 	if l == nil {
 		return nil
 	}
+	if !d.union && d.explicit < len(d.keys) {
+		if s.streams {
+			// What tells the rows of a body apart does so for each of its columns.
+			if indexes, ok := b.level.apart(d.orders); ok {
+				b.how.needs(indexes)
+				return nil
+			}
+		}
+		var err error
+		if d.tables, err = b.keysOf(ctx, s); err != nil {
+			return err
+		}
+	}
+	return d.total(b.how, l)
+}
+
+// orders reports whether the ORDER BY of the DISTINCT has the column at position.
+func (d *distinct) orders(position int) bool {
+	at := d.find(position)
+	return at >= 0 && at < d.explicit
+}
+
+// total is the rule of [build.totalDistinct], once the keys of the tables are known.
+func (d *distinct) total(how reading, l *Limit) error {
 	if d.union {
 		var by []int
 		for _, k := range d.keys[:d.explicit] {
@@ -437,26 +464,32 @@ func (d *distinct) total(l *Limit) error {
 		return totalCompound(len(d.items), by, l)
 	}
 	of := columnPositions(d.table)
-	ordered := func(position int) bool {
-		at := d.find(position)
-		return at >= 0 && at < d.explicit
-	}
 	var missing, moved []string
 	add := func(name string) {
 		if !slices.Contains(missing, name) {
 			missing = append(missing, name)
 		}
 	}
+	var indexes []string
 	for _, k := range d.keys[d.explicit:] {
 		read := []int{k.position}
 		if k.position < 0 {
 			read = expressionPositions(d.items[k.item].arithmetic.Expression, of)
 		}
+		read = slices.DeleteFunc(read, func(position int) bool {
+			by, held := d.tables.at(position).apart(d.orders)
+			for i := 0; how.bugs.orderDistinctAny && !held && i < len(d.tables); i++ {
+				// The planted bug.
+				by, held = d.tables[i : i+1].apart(d.orders)
+			}
+			indexes = append(indexes, by...)
+			return held
+		})
 		var primary []int
 		listed := !d.unkeyed
 		for _, position := range read {
 			for _, key := range d.primaryOf(position) {
-				if !ordered(key) {
+				if !d.orders(key) {
 					primary, listed = append(primary, key), listed && d.find(key) >= 0
 				}
 			}
@@ -474,6 +507,7 @@ func (d *distinct) total(l *Limit) error {
 		}
 	}
 	if missing == nil {
+		how.needs(indexes)
 		return nil
 	}
 	what, first, rest := "LIMIT on SELECT DISTINCT without ORDER BY; ", "", "add ORDER BY "+strings.Join(missing, ", ")
@@ -489,8 +523,20 @@ func (d *distinct) total(l *Limit) error {
 	return &stmt.NotSupportedError{What: what + first + rest, Offset: l.Offset}
 }
 
-// primaryOf gives the positions of the primary key of the table that has the column at position.
+// primaryOf gives the positions of the primary key of the table that has the column at position, or those of the
+// first unique index without NULL that the select list holds, if it does not hold the key.
 func (d *distinct) primaryOf(position int) []int {
+	if tables := d.tables.at(position); len(tables) > 0 {
+		var key []int
+		for _, t := range tables {
+			set, listed := t.held(func(position int) bool { return d.find(position) >= 0 })
+			if !listed {
+				set = t.sets[0]
+			}
+			key = append(key, set.columns...)
+		}
+		return key
+	}
 	table := func(i int) string {
 		name, _, _ := strings.Cut(d.table.GetColumns()[i].GetName(), "\x00")
 		return name

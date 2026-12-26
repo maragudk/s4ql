@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"sync"
 	"time"
 
 	"maragu.dev/s4ql/internal/core"
@@ -568,6 +569,16 @@ var plantable = map[string]func(b *bugs){
 	"insertCountFirst":      func(b *bugs) { b.insertCountFirst = true },
 	"insertTargetFirst":     func(b *bugs) { b.insertTargetFirst = true },
 	"insertReturningFirst":  func(b *bugs) { b.insertReturningFirst = true },
+	"orderNullable":         func(b *bugs) { b.orderNullable = true },
+	"orderFirstColumn":      func(b *bugs) { b.orderFirstColumn = true },
+	"orderPlainIndex":       func(b *bugs) { b.orderPlainIndex = true },
+	"orderAnyTable":         func(b *bugs) { b.orderAnyTable = true },
+	"orderFirstTable":       func(b *bugs) { b.orderFirstTable = true },
+	"orderPartShown":        func(b *bugs) { b.orderPartShown = true },
+	"orderDistinctAny":      func(b *bugs) { b.orderDistinctAny = true },
+	"orderPartitionLeft":    func(b *bugs) { b.orderPartitionLeft = true },
+	"orderFirstNamed":       func(b *bugs) { b.orderFirstNamed = true },
+	"orderDropped":          func(b *bugs) { b.orderDropped = new(sync.Map) },
 	"uniqueFirst":           func(b *bugs) { b.uniqueFirst = true },
 	"accessKept":            func(b *bugs) { b.accessKept = true },
 	"addedEarly":            func(b *bugs) { b.addedEarly = true },
@@ -901,6 +912,7 @@ const (
 	AttrAccess       = attrAccess
 	AttrIndex        = attrIndex
 	AttrDirection    = attrDirection
+	AttrOrderUnique  = attrOrderUnique
 	AttrOrder        = attrOrder
 	AttrRowsRead     = attrRowsRead
 	AttrPosition     = attrPosition

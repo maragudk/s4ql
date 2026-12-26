@@ -11410,6 +11410,277 @@ foreignkeys	54	18	write transaction: rows left open
 foreignkeys	34	11	write transaction: rows of RETURNING left open
 foreignkeys	45	15	write transaction: select ok with rows after a write of the transaction
 foreignkeys	8	2	write transaction: select while rows are open
+uniqueorder	284	94	begin ok
+uniqueorder	4	1	beside a write transaction: select ok with rows
+uniqueorder	202	67	call begin
+uniqueorder	8	2	call begin in a transaction
+uniqueorder	4	1	call begin read-only in a transaction
+uniqueorder	1682	560	call exec
+uniqueorder	16	5	call exec with arguments
+uniqueorder	705	235	call prepare, exec
+uniqueorder	336	112	call prepare, exec several times
+uniqueorder	12	4	call prepare, exec with arguments
+uniqueorder	271	90	call prepare, query
+uniqueorder	79	26	call prepare, query with arguments
+uniqueorder	530	176	call query
+uniqueorder	280	93	call query row
+uniqueorder	89	29	call query row with arguments
+uniqueorder	139	46	call query with arguments
+uniqueorder	11	3	createindex attempt to write a readonly database
+uniqueorder	31	10	createindex no such table
+uniqueorder	399	133	createindex ok
+uniqueorder	218	72	createtable ok
+uniqueorder	6	2	dropindex attempt to write a readonly database
+uniqueorder	56	18	dropindex ok
+uniqueorder	101	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+uniqueorder	60	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+uniqueorder	10	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+uniqueorder	8	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+uniqueorder	79	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+uniqueorder	221	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+uniqueorder	30	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+uniqueorder	12	4	insert UNIQUE constraint failed
+uniqueorder	248	82	insert no such table
+uniqueorder	1916	638	insert ok
+uniqueorder	3	1	reached: LIMIT under an ORDER BY that can tie not supported
+uniqueorder	15	5	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+uniqueorder	471	157	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+uniqueorder	2670	890	reached: NULL literal into a column that takes NULL ok
+uniqueorder	31	10	reached: SET with literal null ok, rows changed
+uniqueorder	9	3	reached: create index if not exists attempt to write a readonly database
+uniqueorder	308	102	reached: create index if not exists did its work
+uniqueorder	11	3	reached: create index if not exists did nothing: an index of the name exists
+uniqueorder	26	8	reached: create index if not exists no such table
+uniqueorder	180	60	reached: create table if not exists did its work
+uniqueorder	15	5	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+uniqueorder	33	11	reached: delete with WHERE ok, no row found
+uniqueorder	21	7	reached: delete with WHERE ok, rows changed
+uniqueorder	5	1	reached: delete with a subquery through exec ok
+uniqueorder	3	1	reached: delete with a subquery through prepare, exec several times ok
+uniqueorder	5	1	reached: delete with a subquery: subquery of several rows
+uniqueorder	38	12	reached: drop index if exists did its work
+uniqueorder	8	2	reached: drop index if exists did nothing: no index of the name exists
+uniqueorder	12	4	reached: insert into INT UNIQUE constraint failed
+uniqueorder	349	116	reached: insert into INT attempt to write a readonly database
+uniqueorder	1916	638	reached: insert into INT ok
+uniqueorder	12	4	reached: insert without a list UNIQUE constraint failed
+uniqueorder	349	116	reached: insert without a list attempt to write a readonly database
+uniqueorder	1916	638	reached: insert without a list ok
+uniqueorder	134	44	reached: listed: SQLite's error when it prepares the text
+uniqueorder	8	2	reached: listed: a prepared statement run again
+uniqueorder	129	43	reached: listed: in a read-only transaction
+uniqueorder	203	67	reached: listed: in a write transaction
+uniqueorder	140	46	reached: literal empty text
+uniqueorder	7758	2586	reached: literal integer
+uniqueorder	2759	919	reached: literal null
+uniqueorder	1738	579	reached: literal text
+uniqueorder	16	5	reached: several statements: 5 statements failed
+uniqueorder	21	7	reached: several statements: 5 statements ok
+uniqueorder	96	32	reached: several statements: createindex that ran
+uniqueorder	68	22	reached: several statements: createtable that ran
+uniqueorder	16	5	reached: several statements: failed
+uniqueorder	3	1	reached: several statements: failed after a statement ran: UNIQUE constraint failed
+uniqueorder	12	4	reached: several statements: failed after a statement ran: attempt to write a readonly database
+uniqueorder	3	1	reached: several statements: failed before the last statement: UNIQUE constraint failed
+uniqueorder	456	152	reached: several statements: insert that ran
+uniqueorder	21	7	reached: several statements: ok
+uniqueorder	37	12	reached: several statements: statements that depend on each other first
+uniqueorder	34	11	reached: statement whose subqueries each found one row or none, judged
+uniqueorder	16	5	reached: subquery compared by = on either side ok
+uniqueorder	16	5	reached: subquery of another table ok
+uniqueorder	3	1	reached: subquery that finds no row
+uniqueorder	13	4	reached: subquery whose first row has a value
+uniqueorder	144	48	reached: table read back after an update or a delete
+uniqueorder	7	2	reached: uniqueorder: DISTINCT over a left join
+uniqueorder	56	18	reached: uniqueorder: DISTINCT over a table
+uniqueorder	14	4	reached: uniqueorder: DISTINCT over a table: duplicates dropped
+uniqueorder	7	2	reached: uniqueorder: DISTINCT over an inner join
+uniqueorder	21	7	reached: uniqueorder: IN in WHERE
+uniqueorder	18	6	reached: uniqueorder: LIMIT 0
+uniqueorder	43	14	reached: uniqueorder: NULL in the ORDER BY of a window
+uniqueorder	21	7	reached: uniqueorder: UNION ALL as a statement
+uniqueorder	25	8	reached: uniqueorder: UNION as a statement
+uniqueorder	67	22	reached: uniqueorder: a merged body under ORDER BY and LIMIT
+uniqueorder	8	2	reached: uniqueorder: a merged body under a window function
+uniqueorder	21	7	reached: uniqueorder: a streamed body under DISTINCT and LIMIT
+uniqueorder	81	27	reached: uniqueorder: a streamed body under ORDER BY and LIMIT
+uniqueorder	22	7	reached: uniqueorder: a streamed body under a window function
+uniqueorder	8	2	reached: uniqueorder: a subquery of a left join
+uniqueorder	6	2	reached: uniqueorder: a subquery of an inner join
+uniqueorder	52	17	reached: uniqueorder: a subquery with ORDER BY and LIMIT
+uniqueorder	6	2	reached: uniqueorder: advice followed: body: add the columns of a unique set without NULL to the order
+uniqueorder	4	1	reached: uniqueorder: advice followed: body: add the other columns of a SELECT DISTINCT to the order
+uniqueorder	9	3	reached: uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
+uniqueorder	25	8	reached: uniqueorder: advice followed: body: add the primary key to the order
+uniqueorder	3	1	reached: uniqueorder: advice followed: distinct: add the columns of a unique set without NULL to the order
+uniqueorder	21	7	reached: uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
+uniqueorder	3	1	reached: uniqueorder: advice followed: distinct: add the primary key after a unique column that takes NULL
+uniqueorder	8	2	reached: uniqueorder: advice followed: distinct: add the primary key to the order
+uniqueorder	8	2	reached: uniqueorder: advice followed: join: add the columns of a unique set without NULL to the order
+uniqueorder	25	8	reached: uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
+uniqueorder	14	4	reached: uniqueorder: advice followed: join: add the primary key to the order
+uniqueorder	9	3	reached: uniqueorder: advice followed: name the primary key once a unique index is dropped
+uniqueorder	8	2	reached: uniqueorder: advice followed: subquery: add the primary key after a unique column that takes NULL
+uniqueorder	5	1	reached: uniqueorder: advice followed: subquery: add the primary key to the order
+uniqueorder	10	3	reached: uniqueorder: advice followed: window: add the columns of a unique set without NULL to the order
+uniqueorder	21	7	reached: uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
+uniqueorder	11	3	reached: uniqueorder: advice followed: window: add the primary key to the order
+uniqueorder	92	30	reached: uniqueorder: arm with a body
+uniqueorder	79	26	reached: uniqueorder: body merged
+uniqueorder	124	41	reached: uniqueorder: body streamed
+uniqueorder	46	15	reached: uniqueorder: compound of 2 arms
+uniqueorder	6	2	reached: uniqueorder: compound whose rows can come in several orders
+uniqueorder	15	5	reached: uniqueorder: compound with ORDER BY
+uniqueorder	15	5	reached: uniqueorder: compound with ORDER BY and LIMIT
+uniqueorder	16	5	reached: uniqueorder: compound with no ORDER BY
+uniqueorder	8	2	reached: uniqueorder: delete with in
+uniqueorder	9	3	reached: uniqueorder: delete with in that changes no row
+uniqueorder	7	2	reached: uniqueorder: delete with in that the rules refuse
+uniqueorder	12	4	reached: uniqueorder: duplicate apart from its first row
+uniqueorder	10	3	reached: uniqueorder: duplicate in sorted order after as many rows as the LIMIT
+uniqueorder	8	2	reached: uniqueorder: duplicate next to its first row
+uniqueorder	13	4	reached: uniqueorder: duplicate with a NULL
+uniqueorder	11	3	reached: uniqueorder: duplicate with a NULL beside a value
+uniqueorder	10	3	reached: uniqueorder: duplicates that a UNION drops: none
+uniqueorder	9	3	reached: uniqueorder: duplicates that a UNION drops: within an arm, with NULL
+uniqueorder	19	6	reached: uniqueorder: first row of a DISTINCT
+uniqueorder	34	11	reached: uniqueorder: first row of a join
+uniqueorder	29	9	reached: uniqueorder: first row of a window function
+uniqueorder	42	14	reached: uniqueorder: first row over a body
+uniqueorder	10	3	reached: uniqueorder: first row over a compound
+uniqueorder	34	11	reached: uniqueorder: in in a select of one table
+uniqueorder	7	2	reached: uniqueorder: in in delivered order
+uniqueorder	61	20	reached: uniqueorder: inner join
+uniqueorder	8	2	reached: uniqueorder: inner join in sorted order with LIMIT
+uniqueorder	16	5	reached: uniqueorder: inner join of a table with itself
+uniqueorder	7	2	reached: uniqueorder: inner join that looks up by 1 of 2 columns of the key
+uniqueorder	9	3	reached: uniqueorder: inner join that looks up by an index
+uniqueorder	6	2	reached: uniqueorder: inner join without a row
+uniqueorder	14	4	reached: uniqueorder: inner join: a NULL that supplies the lookup
+uniqueorder	32	10	reached: uniqueorder: inner join: lookup by an index
+uniqueorder	29	9	reached: uniqueorder: inner join: lookup by the primary key
+uniqueorder	9	3	reached: uniqueorder: inner join: several matches of one row
+uniqueorder	43	14	reached: uniqueorder: left join
+uniqueorder	9	3	reached: uniqueorder: left join in sorted order with LIMIT
+uniqueorder	14	4	reached: uniqueorder: left join of a table with itself
+uniqueorder	7	2	reached: uniqueorder: left join that looks up by 1 of 2 columns of the key
+uniqueorder	11	3	reached: uniqueorder: left join that looks up by an index
+uniqueorder	8	2	reached: uniqueorder: left join with rows
+uniqueorder	10	3	reached: uniqueorder: left join: a NULL that supplies the lookup
+uniqueorder	16	5	reached: uniqueorder: left join: lookup by an index
+uniqueorder	27	9	reached: uniqueorder: left join: lookup by the primary key
+uniqueorder	7	2	reached: uniqueorder: left join: several matches of one row
+uniqueorder	28	9	reached: uniqueorder: left row with a match
+uniqueorder	37	12	reached: uniqueorder: left row without a match
+uniqueorder	21	7	reached: uniqueorder: partition of NULL with several rows
+uniqueorder	39	13	reached: uniqueorder: partitions of several rows
+uniqueorder	61	20	reached: uniqueorder: refused by the rules: LIMIT
+uniqueorder	24	8	reached: uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+uniqueorder	52	17	reached: uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
+uniqueorder	7	2	reached: uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
+uniqueorder	8	2	reached: uniqueorder: refused by the rules: row_number over a body whose rows can tie
+uniqueorder	46	15	reached: uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
+uniqueorder	4	1	reached: uniqueorder: refused: body: add the columns of a unique set without NULL to the order
+uniqueorder	4	1	reached: uniqueorder: refused: body: add the other columns of a SELECT DISTINCT to the order
+uniqueorder	13	4	reached: uniqueorder: refused: body: add the primary key after a unique column that takes NULL
+uniqueorder	25	8	reached: uniqueorder: refused: body: add the primary key to the order
+uniqueorder	18	6	reached: uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
+uniqueorder	6	2	reached: uniqueorder: refused: distinct: add the primary key to the order
+uniqueorder	10	3	reached: uniqueorder: refused: join: add the columns of a unique set without NULL to the order
+uniqueorder	22	7	reached: uniqueorder: refused: join: add the primary key after a unique column that takes NULL
+uniqueorder	14	4	reached: uniqueorder: refused: join: add the primary key to the order
+uniqueorder	25	8	reached: uniqueorder: refused: name the primary key once a unique index is dropped
+uniqueorder	5	1	reached: uniqueorder: refused: select: add the columns of a unique set without NULL to the order
+uniqueorder	13	4	reached: uniqueorder: refused: select: add the primary key after a unique column that takes NULL
+uniqueorder	16	5	reached: uniqueorder: refused: select: add the primary key to the order
+uniqueorder	10	3	reached: uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
+uniqueorder	17	5	reached: uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
+uniqueorder	15	5	reached: uniqueorder: refused: subquery: add the primary key to the order
+uniqueorder	11	3	reached: uniqueorder: refused: window: add the columns of a unique set without NULL to the order
+uniqueorder	16	5	reached: uniqueorder: refused: window: add the primary key after a unique column that takes NULL
+uniqueorder	8	2	reached: uniqueorder: refused: window: add the primary key to the order
+uniqueorder	6	2	reached: uniqueorder: row that IN beside no value leaves out
+uniqueorder	12	4	reached: uniqueorder: row that IN beside values leaves out
+uniqueorder	7	2	reached: uniqueorder: row that IN beside values lets through
+uniqueorder	14	4	reached: uniqueorder: row_number over a left join
+uniqueorder	115	38	reached: uniqueorder: row_number over a table
+uniqueorder	22	7	reached: uniqueorder: rows that differ in the last column alone
+uniqueorder	109	36	reached: uniqueorder: rows without an ORDER BY
+uniqueorder	13	4	reached: uniqueorder: select by a key of one column
+uniqueorder	7	2	reached: uniqueorder: select by every row
+uniqueorder	18	6	reached: uniqueorder: select in sorted order with LIMIT
+uniqueorder	6	2	reached: uniqueorder: select with rows
+uniqueorder	203	67	reached: uniqueorder: selects in a chain: 2
+uniqueorder	69	23	reached: uniqueorder: sorted order with LIMIT
+uniqueorder	62	20	reached: uniqueorder: streamed body in a drawn direction
+uniqueorder	15	5	reached: uniqueorder: streamed body that is not run
+uniqueorder	47	15	reached: uniqueorder: streamed body with DISTINCT
+uniqueorder	45	15	reached: uniqueorder: streamed body with ORDER BY and LIMIT
+uniqueorder	28	9	reached: uniqueorder: streamed body with a window function
+uniqueorder	16	5	reached: uniqueorder: subquery without a row
+uniqueorder	10	3	reached: uniqueorder: total of a body whose rows a LIMIT leaves out
+uniqueorder	6	2	reached: uniqueorder: update with in
+uniqueorder	9	3	reached: uniqueorder: update with in that changes no row
+uniqueorder	8	2	reached: uniqueorder: update with in that the rules refuse
+uniqueorder	6	2	reached: uniqueorder: window function over no row
+uniqueorder	25	8	reached: uniqueorder: window function with LIMIT
+uniqueorder	112	37	reached: uniqueorder: window in another order than that of the scan
+uniqueorder	75	25	reached: uniqueorder: window whose first term ties
+uniqueorder	56	18	reached: uniqueorder: window with a descending term
+uniqueorder	6	2	reached: uniqueorder: write in a read-only transaction
+uniqueorder	4	1	reached: update with WHERE attempt to write a readonly database
+uniqueorder	6	2	reached: update with WHERE ok, no row found
+uniqueorder	31	10	reached: update with WHERE ok, rows changed
+uniqueorder	3	1	reached: update with a subquery through exec ok
+uniqueorder	5	1	reached: update with a subquery: subquery of several rows
+uniqueorder	380	126	reached: upsert do nothing on a conflict ok
+uniqueorder	1141	380	reached: upsert do nothing without a conflict ok
+uniqueorder	271	90	reached: upsert in a read-only transaction attempt to write a readonly database
+uniqueorder	379	126	reached: upsert prepared and run again ok
+uniqueorder	100	33	read-only transaction begin ok
+uniqueorder	32	10	read-only transaction commit ok on a pinned connection
+uniqueorder	38	12	read-only transaction commit ok through the pool
+uniqueorder	16	5	read-only transaction rollback ok on a pinned connection
+uniqueorder	14	4	read-only transaction rollback ok through the pool
+uniqueorder	43	14	read-only transaction: call prepare outside, exec in the transaction
+uniqueorder	20	6	read-only transaction: call prepare outside, query in the transaction
+uniqueorder	349	116	read-only transaction: insert attempt to write a readonly database
+uniqueorder	8	2	read-only transaction: insert no such table
+uniqueorder	13	4	read-only transaction: reached: several statements: failed
+uniqueorder	36	12	read-only transaction: rows left open
+uniqueorder	50	16	read-only transaction: select ok with rows
+uniqueorder	28	9	select no rows
+uniqueorder	109	36	select no such table
+uniqueorder	651	217	select ok
+uniqueorder	446	148	select ok with rows
+uniqueorder	184	61	write transaction begin ok
+uniqueorder	6	2	write transaction commit ok after a create table
+uniqueorder	34	11	write transaction commit ok after a failed call
+uniqueorder	52	17	write transaction commit ok after an insert
+uniqueorder	52	17	write transaction commit ok on a pinned connection
+uniqueorder	71	23	write transaction commit ok through the pool
+uniqueorder	9	3	write transaction commit ok while rows are open
+uniqueorder	4	1	write transaction rollback ok after a create table
+uniqueorder	20	6	write transaction rollback ok after a failed call
+uniqueorder	27	9	write transaction rollback ok after an insert
+uniqueorder	32	10	write transaction rollback ok on a pinned connection
+uniqueorder	29	9	write transaction rollback ok through the pool
+uniqueorder	10	3	write transaction rollback ok while rows are open
+uniqueorder	8	2	write transaction: call prepare outside, query in the transaction with arguments
+uniqueorder	9	3	write transaction: call prepare, query with arguments
+uniqueorder	19	6	write transaction: call query beside the transaction
+uniqueorder	9	3	write transaction: call query row with arguments
+uniqueorder	13	4	write transaction: call query with arguments
+uniqueorder	149	49	write transaction: call query, rows left open
+uniqueorder	7	2	write transaction: createtable ok
+uniqueorder	69	23	write transaction: insert no such table
+uniqueorder	403	134	write transaction: insert ok
+uniqueorder	5	1	write transaction: insert while rows are open
+uniqueorder	3	1	write transaction: reached: several statements: failed
+uniqueorder	3	1	write transaction: reached: several statements: failed after a statement ran: UNIQUE constraint failed
+uniqueorder	78	26	write transaction: rows left open
+uniqueorder	27	9	write transaction: select ok with rows after a write of the transaction
+uniqueorder	29	9	write transaction: select while rows are open
 schema	28	9	addcolumn attempt to write a readonly database
 schema	17	5	addcolumn duplicate column name
 schema	34	11	addcolumn no such table

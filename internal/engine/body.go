@@ -296,6 +296,12 @@ type level struct {
 	unkeyed []keyName
 	shown   []uint32
 	deep    bool
+	// keys are what tells the rows apart that the level reads, those of its tables or of its body, or nil where
+	// the primary key of from alone does, as for the groups of a body.
+	keys rowKeys
+	// distinct are the columns that the DISTINCT of a body lists, which together tell the rows apart too, or nil
+	// where there is none or the rows lack one of them.
+	distinct []int
 	// body gives the rows of from, or nil while the level is checked.
 	body *lazy
 	// in are the levels whose rows the level reads: none for one with a table, that of its body, or, for
@@ -550,7 +556,7 @@ func mergeLevels(l *level, bugs bugs) *level {
 	q := queryOf(s)
 	q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
 	// The merged level has the table of the level that it holds, by whose names it is written.
-	return &level{query: q, from: inner.from, within: inner.within, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden}
+	return &level{query: q, from: inner.from, within: inner.within, keys: inner.keys, distinct: inner.distinct, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden}
 }
 
 // stream the rows of the segment l, which reads those of the segments in it as they come.
@@ -598,7 +604,7 @@ func (r reading) ofBody(i int) reading {
 	case i > 0 && i <= len(r.arms):
 		in = r.arms[i-1]
 	}
-	in.usage, in.sets, in.outside, in.aggSubOutside = r.usage, r.sets, r.outside, r.aggSubOutside
+	in.usage, in.sets, in.ordered, in.outside, in.aggSubOutside = r.usage, r.sets, r.ordered, r.outside, r.aggSubOutside
 	if r.bugs.bodyUncharged || r.bugs.unionUncharged && r.arms != nil {
 		in.usage = &core.SpoolUsage{}
 	}
@@ -828,8 +834,8 @@ func (q *Query) order() *Order {
 //
 //   - none for one row, of an aggregate without GROUP BY or a select without FROM,
 //   - each grouping term,
-//   - the primary key of each table of l, and
-//   - every column of a DISTINCT that does not show the primary key.
+//   - the primary key of each table of l, or the first set of its other unique columns that l shows, and
+//   - every column of a DISTINCT that does not show such a key of each table.
 func (l *level) describe(around *level) {
 	t := around.from
 	r := l.list
@@ -881,12 +887,41 @@ func (l *level) describe(around *level) {
 			})
 		}
 	default:
-		primary := l.table.GetPrimaryKey()
-		if l.unkeyed != nil {
-			hidden, around.deep, primary = slices.Clone(l.unkeyed), true, l.shown
+		at := func(k int) int {
+			return slices.IndexFunc(r.items, func(it resultItem) bool { return it.position == k })
 		}
-		for _, k := range primary {
-			show(keyNameOf(l.table.GetColumns()[k].GetName()), func(i int) bool { return r.items[i].position == int(k) })
+		var keys rowKeys
+		for _, of := range l.keys {
+			keys = append(keys, of.shownBy(at, len(r.items), around.bugs))
+			if sets := keys[len(keys)-1].sets; len(sets) > 0 {
+				for _, k := range sets[0].columns {
+					key = append(key, uint32(k))
+				}
+				continue
+			}
+			for _, k := range of.sets[0].columns {
+				show(keyNameOf(l.table.GetColumns()[k].GetName()), func(i int) bool { return r.items[i].position == k })
+			}
+		}
+		if l.keys == nil {
+			primary := l.table.GetPrimaryKey()
+			if l.unkeyed != nil {
+				hidden, around.deep, primary = slices.Clone(l.unkeyed), true, l.shown
+			}
+			for _, k := range primary {
+				show(keyNameOf(l.table.GetColumns()[k].GetName()), func(i int) bool { return r.items[i].position == int(k) })
+			}
+		}
+		if hidden == nil {
+			around.keys = keys
+		}
+		if shown := (tableKeys{sets: []uniqueSet{{columns: l.distinct}}}).shownBy(at, len(r.items), around.bugs).sets; l.distinct != nil && shown != nil {
+			// The columns of a DISTINCT inside tell the rows apart, without what this level computes of them.
+			around.distinct = shown[0].columns
+		} else if l.query.Root.(*Project).Distinct {
+			for i := range r.items {
+				around.distinct = append(around.distinct, i)
+			}
 		}
 		if hidden != nil && l.query.Root.(*Project).Distinct {
 			key, hidden = nil, nil
@@ -1002,7 +1037,7 @@ func oneType(t *s4qlpb.CreateTable, list *resultList, d *distinct, o *Order) err
 // total refuses the limit l of the level over the rows of a body whose ORDER BY by does not tell
 // them apart. It names the columns to order by as the body shows them, or else what the body has to
 // show.
-func (l *level) total(by []core.KeyColumn, limit *Limit) error {
+func (l *level) total(how reading, by []core.KeyColumn, limit *Limit) error {
 	if l.compound() {
 		var positions []int
 		for _, c := range by {
@@ -1016,32 +1051,42 @@ func (l *level) total(by []core.KeyColumn, limit *Limit) error {
 	if limit == nil || l.bugs.bodyTiesTaken {
 		return nil
 	}
-	return l.tie("LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ", "order by", limit.Offset, l.hides,
-		func(k int) bool {
-			return slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == k })
-		})
+	return l.tie(how, "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ", "order by", limit.Offset, l.hides, positionsIn(by))
 }
 
 // orderWindow refuses a row_number of the level over the rows of a body, at the offset, whose window does not
 // tell them apart. ordered reports whether it has the column k as a term.
-func (l *level) orderWindow(offset int, ordered func(k int) bool) error {
-	return l.tie("row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", "order its window by", offset,
+func (l *level) orderWindow(how reading, offset int, ordered func(k int) bool) error {
+	return l.tie(how, "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", "order its window by", offset,
 		// A column comes before an alias in a window.
 		func(string, int) bool { return false }, ordered)
+}
+
+// apart is [rowKeys.apart] for the rows of the body that the level reads.
+func (l *level) apart(holds func(position int) bool) (indexes []string, ok bool) {
+	if l.keys == nil {
+		return nil, l.unkeyed == nil && (uniqueSet{columns: primaryKey(l.from)}).held(holds)
+	}
+	if l.distinct != nil && (uniqueSet{columns: l.distinct}).held(holds) {
+		return nil, true
+	}
+	return l.keys.apart(holds)
 }
 
 // tie refuses, as what at the offset, an order that does not tell the rows of a body apart, and names the
 // columns to order by, after the words order. hides is [level.hides] for that order, and ordered reports
 // whether it has the column k of the body.
-func (l *level) tie(what, order string, offset int, hides func(name string, k int) bool, ordered func(k int) bool) error {
+func (l *level) tie(how reading, what, order string, offset int, hides func(name string, k int) bool, ordered func(k int) bool) error {
+	if indexes, ok := l.apart(ordered); ok {
+		how.needs(indexes)
+		return nil
+	}
 	var rest []string
-	named := ""
-	for _, k := range slices.Concat(l.shown, l.from.GetPrimaryKey()) {
-		if ordered(int(k)) {
-			continue
-		}
+	// aliased are the names with the alias x, which the statement does not have yet.
+	var aliased []string
+	nameOf := func(k int) string {
 		name := identifier(l.from.GetColumns()[k].GetName())
-		if hides(l.from.GetColumns()[k].GetName(), int(k)) {
+		if hides(l.from.GetColumns()[k].GetName(), k) {
 			// The ORDER BY would take the name for that of the result column.
 			scan := l.query.scan()
 			switch {
@@ -1050,10 +1095,25 @@ func (l *level) tie(what, order string, offset int, hides func(name string, k in
 			case scan.Table.Raw != "":
 				name = identifier(scan.Table.Value) + "." + name
 			default:
-				name, named = "x."+name, ", with x as the alias of the subquery"
+				name = "x." + name
+				aliased = append(aliased, name)
 			}
 		}
-		rest = append(rest, name)
+		return name
+	}
+	beside := ""
+	if l.keys != nil {
+		_, rest, beside = l.keys.lacking(ordered, nameOf, true)
+	} else {
+		for _, k := range slices.Concat(l.shown, l.from.GetPrimaryKey()) {
+			if !ordered(int(k)) {
+				rest = append(rest, nameOf(int(k)))
+			}
+		}
+	}
+	named := ""
+	if slices.ContainsFunc(aliased, func(name string) bool { return slices.Contains(rest, name) || strings.Contains(beside, " "+name) }) {
+		named = ", with x as the alias of the subquery"
 	}
 	switch {
 	case l.unkeyed != nil:
@@ -1081,7 +1141,7 @@ func (l *level) tie(what, order string, offset int, hides func(name string, k in
 		}
 		return &stmt.NotSupportedError{Offset: offset, What: what + " too" + named}
 	case rest != nil:
-		return &stmt.NotSupportedError{Offset: offset, What: what + order + " " + strings.Join(rest, ", ") + " too" + named}
+		return &stmt.NotSupportedError{Offset: offset, What: what + order + " " + strings.Join(rest, ", ") + " too" + named + beside}
 	}
 	return nil
 }

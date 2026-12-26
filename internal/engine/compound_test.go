@@ -680,7 +680,7 @@ func judgeCompound(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	if err != nil {
 		return fail("the model of compounds does not hold the statement: %v", err)
 	}
-	failure, err := m.Judge(joinOutcome(got, event), count)
+	failure, err := m.Judge(o.outcome(t, s, got, event), count)
 	switch {
 	case err != nil:
 		return fail("the model of compounds fails: %v", err)

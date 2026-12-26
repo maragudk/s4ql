@@ -2991,3 +2991,170 @@
 # environment before, and is still reached, but by none three times. TestDifferential requires the second.
 #   addcolumn: column without a default and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 #   alterdrop: dropped: the first column, with its foreign key, on a table with rows
+# Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
+# Left out, since the same catch-up moved it from three times to two, and the profile distinct reaches it 54 times:
+#   uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
+7	uniqueorder: DISTINCT over a left join
+41	uniqueorder: DISTINCT over a table
+4	uniqueorder: DISTINCT over a table: duplicates dropped
+6	uniqueorder: DISTINCT over an inner join
+20	uniqueorder: IN in WHERE
+16	uniqueorder: LIMIT 0
+5	uniqueorder: LIMIT that cuts a compound
+26	uniqueorder: NULL in the ORDER BY of a window
+51	uniqueorder: SQLite's error of a compound: no such
+16	uniqueorder: UNION ALL as a statement
+18	uniqueorder: UNION as a statement
+44	uniqueorder: a merged body under ORDER BY and LIMIT
+6	uniqueorder: a merged body under a window function
+11	uniqueorder: a streamed body under DISTINCT and LIMIT
+75	uniqueorder: a streamed body under ORDER BY and LIMIT
+8	uniqueorder: a streamed body under a window function
+6	uniqueorder: a subquery of a left join
+5	uniqueorder: a subquery of an inner join
+92	uniqueorder: a subquery with ORDER BY and LIMIT
+7	uniqueorder: advice followed: body: add the columns of a unique set without NULL to the order
+3	uniqueorder: advice followed: body: add the other columns of a SELECT DISTINCT to the order
+13	uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
+23	uniqueorder: advice followed: body: add the primary key to the order
+2	uniqueorder: advice followed: distinct: add the columns of a unique set without NULL to the order
+17	uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
+5	uniqueorder: advice followed: distinct: add the primary key to the order
+6	uniqueorder: advice followed: join: add the columns of a unique set without NULL to the order
+15	uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
+12	uniqueorder: advice followed: join: add the primary key to the order
+14	uniqueorder: advice followed: name the primary key once a unique index is dropped
+6	uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
+14	uniqueorder: advice followed: select: add the primary key after a unique column that takes NULL
+9	uniqueorder: advice followed: select: add the primary key to the order
+2	uniqueorder: advice followed: subquery: add the columns of a unique set without NULL to the order
+7	uniqueorder: advice followed: subquery: add the primary key after a unique column that takes NULL
+2	uniqueorder: advice followed: subquery: add the primary key to the order
+4	uniqueorder: advice followed: window: add the columns of a unique set without NULL to the order
+12	uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
+7	uniqueorder: advice followed: window: add the primary key to the order
+7	uniqueorder: an order of a DISTINCT that needs a unique index
+46	uniqueorder: an order of a join that needs a unique index
+13	uniqueorder: an order of a join that needs several unique indexes
+47	uniqueorder: an order of a select over a body that needs a unique index
+2	uniqueorder: an order of a select over a body that needs several unique indexes
+86	uniqueorder: an order of a select that needs a unique index
+1	uniqueorder: an order of a select that needs several unique indexes
+43	uniqueorder: an order of a window function that needs a unique index
+2	uniqueorder: an order of a window function that needs several unique indexes
+70	uniqueorder: arm with a body
+51	uniqueorder: body merged
+95	uniqueorder: body streamed
+35	uniqueorder: compound of 2 arms
+6	uniqueorder: compound whose rows can come in several orders
+10	uniqueorder: compound with ORDER BY
+10	uniqueorder: compound with ORDER BY and LIMIT
+14	uniqueorder: compound with no ORDER BY
+31	uniqueorder: delete with in
+13	uniqueorder: delete with in that changes no row
+4	uniqueorder: delete with in that the rules refuse
+5	uniqueorder: duplicate apart from its first row
+4	uniqueorder: duplicate in sorted order after as many rows as the LIMIT
+5	uniqueorder: duplicate with a NULL
+5	uniqueorder: duplicate with a NULL beside a value
+2	uniqueorder: duplicates that a UNION drops: across arms
+8	uniqueorder: duplicates that a UNION drops: none
+4	uniqueorder: duplicates that a UNION drops: within an arm, with NULL
+27	uniqueorder: in in a select of one table
+5	uniqueorder: in in delivered order
+3	uniqueorder: in with a LIMIT that ends it
+29	uniqueorder: inner join
+8	uniqueorder: inner join in sorted order with LIMIT
+6	uniqueorder: inner join of a table with itself
+3	uniqueorder: inner join that is empty before it reads
+7	uniqueorder: inner join that looks up by 1 of 2 columns of the key
+9	uniqueorder: inner join that looks up by an index
+5	uniqueorder: inner join without a row
+5	uniqueorder: inner join: a NULL that supplies the lookup
+18	uniqueorder: inner join: lookup by an index
+11	uniqueorder: inner join: lookup by the primary key
+6	uniqueorder: inner join: several matches of one row
+36	uniqueorder: left join
+8	uniqueorder: left join in sorted order with LIMIT
+9	uniqueorder: left join of a table with itself
+5	uniqueorder: left join that looks up by 1 of 2 columns of the key
+7	uniqueorder: left join that looks up by an index
+3	uniqueorder: left join with rows
+6	uniqueorder: left join: a NULL that supplies the lookup
+21	uniqueorder: left join: lookup by an index
+15	uniqueorder: left join: lookup by the primary key
+8	uniqueorder: left join: several matches of one row
+20	uniqueorder: left row with a match
+27	uniqueorder: left row without a match
+12	uniqueorder: partition of NULL with several rows
+20	uniqueorder: partitions of several rows
+56	uniqueorder: refused by the rules: LIMIT
+29	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+71	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
+73	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
+3	uniqueorder: refused by the rules: LIMIT without ORDER BY
+8	uniqueorder: refused by the rules: row_number over a body whose rows can tie
+45	uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
+10	uniqueorder: refused: body: add the columns of a unique set without NULL to the order
+5	uniqueorder: refused: body: add the other columns of a SELECT DISTINCT to the order
+16	uniqueorder: refused: body: add the primary key after a unique column that takes NULL
+27	uniqueorder: refused: body: add the primary key to the order
+2	uniqueorder: refused: distinct: add the columns of a unique set without NULL to the order
+23	uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
+1	uniqueorder: refused: distinct: add the primary key after a unique column that takes NULL
+7	uniqueorder: refused: distinct: add the primary key to the order
+10	uniqueorder: refused: join: add the columns of a unique set without NULL to the order
+19	uniqueorder: refused: join: add the primary key after a unique column that takes NULL
+17	uniqueorder: refused: join: add the primary key to the order
+14	uniqueorder: refused: name the primary key once a unique index is dropped
+7	uniqueorder: refused: select: add the columns of a unique set without NULL to the order
+20	uniqueorder: refused: select: add the primary key after a unique column that takes NULL
+13	uniqueorder: refused: select: add the primary key to the order
+2	uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
+9	uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
+3	uniqueorder: refused: subquery: add the primary key to the order
+4	uniqueorder: refused: window: add the columns of a unique set without NULL to the order
+16	uniqueorder: refused: window: add the primary key after a unique column that takes NULL
+11	uniqueorder: refused: window: add the primary key to the order
+5	uniqueorder: row that IN beside no value leaves out
+11	uniqueorder: row that IN beside values leaves out
+8	uniqueorder: row that IN beside values lets through
+10	uniqueorder: row_number over a left join
+72	uniqueorder: row_number over a table
+9	uniqueorder: row_number over an inner join
+10	uniqueorder: rows that differ in the last column alone
+78	uniqueorder: rows without an ORDER BY
+72	uniqueorder: select by a key of one column
+56	uniqueorder: select by an index
+5	uniqueorder: select by an index and a range
+21	uniqueorder: select by every row
+2	uniqueorder: select by no row
+13	uniqueorder: select in delivered order backward with LIMIT
+22	uniqueorder: select in delivered order with LIMIT
+65	uniqueorder: select in sorted order with LIMIT
+19	uniqueorder: select that is empty before it reads
+23	uniqueorder: select with rows
+33	uniqueorder: select without a row
+146	uniqueorder: selects in a chain: 2
+37	uniqueorder: sorted order with LIMIT
+44	uniqueorder: streamed body in a drawn direction
+10	uniqueorder: streamed body that is not run
+30	uniqueorder: streamed body with DISTINCT
+30	uniqueorder: streamed body with ORDER BY and LIMIT
+33	uniqueorder: streamed body with a window function
+2	uniqueorder: streamed body with no clause
+3	uniqueorder: subquery of the table of the statement
+19	uniqueorder: subquery without a row
+14	uniqueorder: total of a body whose rows a LIMIT leaves out
+19	uniqueorder: update with in
+13	uniqueorder: update with in that changes no row
+2	uniqueorder: update with in that the rules refuse
+16	uniqueorder: window function over no row
+13	uniqueorder: window function with LIMIT
+58	uniqueorder: window in another order than that of the scan
+40	uniqueorder: window whose first term ties
+30	uniqueorder: window with a descending term
+15	uniqueorder: write in a write transaction
+6	uniqueorder: write of its own that changes nothing
+8	uniqueorder: write of the log
+52	uniqueorder: write of the log before a transaction

@@ -28,8 +28,12 @@ type DistinctModel struct {
 	// by holds the terms of the ORDER BY that order something, each a column of the result, once.
 	by    []distinctTerm
 	limit int64 // -1 for none
+	// apart is whether the order under the LIMIT is known to leave no two rows tied.
+	apart bool
 
 	refusal string
+	// needs are the names of the unique indexes that tell the rows apart under the LIMIT, as [JoinModel.Needs].
+	needs string
 	// refusedAt is the offset of the refusal, or 0 for that of a join, which has none here.
 	refusedAt int
 	// delivered is whether equal rows come side by side, and turns whether they do in either direction.
@@ -61,10 +65,16 @@ func (c distinctColumn) varies() bool { return c.side >= 0 || c.expression.PerRo
 // PlanDistinct models the SELECT DISTINCT q of the tables, in the order of the text, as [PlanJoin] models
 // a join. An error is a statement that it does not model, or one of query.
 func PlanDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*DistinctModel, error) {
+	return planDistinct(q, args, tables, forced, query, false)
+}
+
+// planDistinct is [PlanDistinct], with apart for a LIMIT whose order is known to leave no two rows tied, as that of
+// the rows of a body.
+func planDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery, apart bool) (*DistinctModel, error) {
 	q = Named(q, ColumnsOf(tables)...)
 	plain := *q
 	plain.Distinct, plain.OrderBy, plain.Limit = false, nil, stmt.Term{}
-	d := &DistinctModel{q: q, args: args, joined: len(tables) > 1, limit: -1}
+	d := &DistinctModel{q: q, args: args, joined: len(tables) > 1, limit: -1, apart: apart}
 	m := newJoinModel(&plain, tables)
 	d.visits, m.args, m.query, m.forced = m, args, query, forced != nil && forced.Full
 	m.reals = true
@@ -127,6 +137,20 @@ func PlanDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access
 		return d, m.access(forced)
 	}
 	return d, d.choose(forced)
+}
+
+// distinctNeeds gives the unique indexes that the LIMIT of the SELECT DISTINCT q of the tables needs, as
+// [JoinModel.Needs], or false where the model does not say.
+func distinctNeeds(q *stmt.Select, tables []JoinTable) (needs string, ok bool) {
+	q = Named(q, ColumnsOf(tables)...)
+	plain := *q
+	plain.Distinct, plain.OrderBy, plain.Limit = false, nil, stmt.Term{}
+	d := &DistinctModel{q: q, visits: newJoinModel(&plain, tables)}
+	if q.HasAggregate() || q.GroupBy != nil || d.result() != nil {
+		return "", false
+	}
+	d.refuse()
+	return d.needs, d.refusal == ""
 }
 
 // result gives the result columns, and the terms of the ORDER BY as columns of the result.
@@ -254,10 +278,10 @@ func (d *DistinctModel) rest() []int {
 }
 
 // refuse decides whether s4ql refuses the LIMIT: rows can tie under the ORDER BY, unless it names
-// every result column or the primary keys of the tables that the other ones are of. What a message
+// every result column, or what tells the rows of the tables apart that the other ones are of, as [TellsApart] says. What a message
 // says to write instead is left out, as in [DistinctModel.result].
 func (d *DistinctModel) refuse() {
-	if d.refusal != "" || d.limit < 0 {
+	if d.refusal != "" || d.limit < 0 || d.apart {
 		return
 	}
 	m := d.visits
@@ -280,10 +304,12 @@ func (d *DistinctModel) refuse() {
 			if !sides[side] {
 				continue
 			}
-			for _, position := range KeyOf(m.tables[side].Columns) {
+			index, ok := m.tables[side].tellsApart(func(position int) bool {
 				key := slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
-				tied = tied || key < 0 || !d.orders(key)
-			}
+				return key >= 0 && d.orders(key)
+			})
+			tied = tied || !ok
+			d.needs = addNeed(d.needs, index)
 		}
 	}
 	if !tied {
@@ -715,6 +741,7 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 		}
 		want["statement.spool_rows"] = map[bool]string{false: fmt.Sprint(kept)}[d.delivered]
 	}
+	want["statement.order.unique"] = addNeeds(d.needs, got.Needs)
 	if d.delivered && got.First {
 		delete(want, "statement.distinct.rows")
 	}

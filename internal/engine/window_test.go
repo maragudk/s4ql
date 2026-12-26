@@ -500,13 +500,14 @@ func TestEngine_windowBody(t *testing.T) {
 			"select k, g from (select t.*, row_number() over (partition by g order by k desc) as rn from t) where rn = 1 order by g, k")
 	})
 
-	t.Run("should ask for the primary key beside a unique column, which changes no number", func(t *testing.T) {
-		d := newDuo(t, 0, "create table t (k int primary key, code int not null unique, g int) strict, without rowid",
+	t.Run("should ask for the primary key beside a unique column that takes NULL, which changes no number", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, code int unique, g int) strict, without rowid",
 			"insert into t values (1, 30, 1), (2, 10, 1), (3, 20, 2), (4, 5, null)")
+		const nullable = "; code is unique too, but several rows can have NULL there"
 		for _, tc := range [][3]string{
-			{"select k, row_number() over (order by code) as rn from t order by k", "row_number under an ORDER BY that can tie; add k to the ORDER BY of its window",
+			{"select k, row_number() over (order by code) as rn from t order by k", "row_number under an ORDER BY that can tie; add k to the ORDER BY of its window" + nullable,
 				"select k, row_number() over (order by code, k) as rn from t order by k"},
-			{"select code, row_number() over (partition by g order by code desc) as rn from (select k, code, g from t) order by code", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by k too",
+			{"select code, row_number() over (partition by g order by code desc) as rn from (select k, code, g from t) order by code", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by k too; code does not count, since NULL is allowed there",
 				"select code, row_number() over (partition by g order by code desc, k) as rn from (select k, code, g from t) order by code"},
 			{"select code, row_number() over (order by code) as rn from (select distinct code, g from t) order by code",
 				"row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by g too",
@@ -1322,7 +1323,7 @@ func judgeWindow(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 	if err != nil {
 		return fail("the model of window functions does not hold the statement: %v", err)
 	}
-	outcome := joinOutcome(got, event)
+	outcome := o.outcome(t, s, got, event)
 	if outcome.Refused != "" && m.Refusal() == "" {
 		return fail("the engine refuses it with %v, and the rules do not", got.message)
 	}
@@ -1344,6 +1345,7 @@ func judgeWindow(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 	if failure := judgeAdvice(c, got, count); failure != "" {
 		return fail("%v", failure)
 	}
+	countNeeds("a window function", got, event, count)
 	if got.err != "not supported" && c.Follows != "" && count != nil {
 		count("advice followed: " + c.Follows)
 	}
@@ -1354,7 +1356,11 @@ func judgeWindow(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 // compares each with SQLite, as [judgeWindow] says: the other instance reads every row of the table.
 func (p *pair) checkWindowModel(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
-	return p.checkModel(c, "windows: ", "window function", func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+	kinds := "windows: "
+	if p.uniqueOrders {
+		kinds = p.adviceOf(c)
+	}
+	return p.checkModel(c, kinds, "window function", func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 		return judgeWindow(p.t, p.o, c, s, got, event, forced, count)
 	})
 }

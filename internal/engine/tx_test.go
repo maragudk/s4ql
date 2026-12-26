@@ -520,7 +520,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.CorrelatedSubqueries:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
-		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
+		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
 			// Include each error.
 			times = 4
 		case stmttest.AddColumns, stmttest.DropColumns:
@@ -586,7 +586,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.of(q.Profile())
 	p.returnings = q.Profile() == stmttest.ReturningExprs
-	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows
+	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows || p.uniqueOrders
 	p.dropsColumns(q.Profile())
 	p.addsColumns(q.Profile())
 	defer p.other.close()

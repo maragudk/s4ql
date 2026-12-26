@@ -99,6 +99,13 @@ func (p *pair) uniqueSets(table string, columns []stmttest.TableColumn, o runner
 	return sets
 }
 
+// uniqueOn gives the unique sets of a table on o beside its primary key, as [stmttest.OrderRule] asks for them.
+func (p *pair) uniqueOn(o runner) func(table string, columns []stmttest.TableColumn) []stmttest.UniqueSet {
+	return func(table string, columns []stmttest.TableColumn) []stmttest.UniqueSet {
+		return p.uniqueSets(table, columns, o)[1:]
+	}
+}
+
 // reachUnique counts what the write s, whose outcome is got, did with the unique sets of its table on o, as
 // [stmttest.UniqueWrite] names it.
 func (p *pair) reachUnique(s stmt.Statement, got outcome, o runner) {

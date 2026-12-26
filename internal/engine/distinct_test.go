@@ -737,7 +737,7 @@ func judgeDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	if err != nil {
 		return fail("the model of DISTINCT does not hold the statement: %v", err)
 	}
-	outcome := joinOutcome(got, event)
+	outcome := o.outcome(t, s, got, event)
 	if outcome.Refused != "" && m.Refusal() == "" {
 		return fail("the engine refuses it with %v, and the rules do not", got.message)
 	}
@@ -753,6 +753,7 @@ func judgeDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	if failure := judgeAdvice(c, got, count); failure != "" {
 		return fail("%v", failure)
 	}
+	countNeeds("a DISTINCT", got, event, count)
 	if got.err != "not supported" && c.Follows != "" && count != nil {
 		count("advice followed: " + c.Follows)
 	}
