@@ -701,7 +701,7 @@ func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOn
 		name, columns := o.columns(t, insert.Table.Value)
 		rules = append(rules, stmttest.UpsertRefusals(name, columns, insert, args, readOnly)...)
 	}
-	return append(rules, stmttest.MergedRefusals(s, args, readOnly, columnsOf)...)
+	return slices.Concat(rules, stmttest.CascadeRefusals(s, keyed{t, o}), stmttest.MergedRefusals(s, args, readOnly, columnsOf))
 }
 
 // modelRefuses judges the refusal got of the statement of c by the model of its form, and gives what is wrong
@@ -734,6 +734,8 @@ func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, got answer) string {
 		return w.Judge("", strings.TrimPrefix(got.message, "s4ql: not supported: "), nil)
 	}
 	switch {
+	case joinsBodies(s):
+		return judgeBodyJoin(t, o, c, sel, got, nil, nil, nil)
 	case bodies(s):
 		return judgeBody(t, o, c, sel, got, nil, nil, nil)
 	case hasWindow(s):
@@ -753,7 +755,8 @@ func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, got answer) string {
 func zeroColumns(t testing.TB, o *oracle, s *stmt.Select, args []any) []int {
 	t.Helper()
 	var zeros stmttest.ZerosError
-	if !s.HasWindow() {
+	if !s.HasWindow() || s.Body != nil {
+		// No model says it of a window over a body.
 		return nil
 	}
 	if _, err := stmttest.PlanWindow(s, args, o.joinTables(t, s), nil, o.joinRows(t)); !errors.As(err, &zeros) {

@@ -172,7 +172,8 @@ func aliasesOf(q *stmt.Select) map[string]bool {
 // CorrelatedRefusals of the select, the update, or the delete s, of a table of the columns: what s4ql can refuse
 // a subquery for that names what only the statement around it has, which SQLite reads as that. They are an
 // alias of the select list of s, and a column of its table in the ORDER BY or alone in the GROUP BY of the
-// subquery, in its SELECT DISTINCT, or under the name of an alias of the subquery that another clause of it names.
+// subquery, in its SELECT DISTINCT, or under the name of an alias of the subquery that another clause of it names. So is
+// a column of its table outside the GROUP BY of s, in a subquery of its select list or its HAVING.
 // columnsOf is as for [ArithmeticRefusals].
 func CorrelatedRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(name string) (string, []TableColumn)) []string {
 	outer := outerAliases(s)
@@ -183,6 +184,56 @@ func CorrelatedRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(
 		for _, r := range slices.Concat(aliases, others) {
 			refusals = append(refusals, r.String())
 		}
+	}
+	return append(refusals, ungroupedRefusals(s, columns, columnsOf)...)
+}
+
+// ungroupedRefusals of the statement s, of a table of the columns: those of a correlated subquery of the select list or
+// the HAVING of a select with groups or an aggregate, at the first column of that table in it that is in no term of
+// GROUP BY.
+func ungroupedRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(name string) (string, []TableColumn)) []string {
+	sel, ok := s.(*stmt.Select)
+	if !ok || sel.Body != nil || sel.Joins != nil || sel.GroupBy == nil && !sel.HasAggregate() {
+		return nil
+	}
+	var refusals []string
+	each := func(number int) {
+		if number == 0 {
+			return
+		}
+		at := -1
+		for _, n := range outsideNames(sel.Subqueries[number-1], columnsOf) {
+			position := ColumnOf(columns, n)
+			if position < 0 || slices.ContainsFunc(sel.GroupBy, func(g stmt.Expression) bool {
+				return slices.ContainsFunc(expressionNames(g), func(of stmt.Name) bool { return ColumnOf(columns, of) == position })
+			}) {
+				continue
+			}
+			if at < 0 || n.Offset < at {
+				at = n.Offset
+			}
+		}
+		if at >= 0 {
+			what := "column outside GROUP BY in a correlated subquery"
+			if sel.GroupBy == nil {
+				what = "column beside an aggregate in a correlated subquery"
+			}
+			refusals = append(refusals, nameRefusal{what, at}.String())
+		}
+	}
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		each(e.Subquery)
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range sel.Results {
+		each(r.Value.Subquery)
+		walk(r.Value.Expression)
+	}
+	for _, h := range sel.Having {
+		walk(h)
 	}
 	return refusals
 }

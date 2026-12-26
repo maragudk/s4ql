@@ -165,6 +165,9 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 			own = append(own, columns)
 		}
 		q := merge(*Named(s, own...), nil)
+		if at := SharesDraw(s); at >= 0 {
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names (at offset %v)", at))
+		}
 		if s.Body != nil {
 			refusals = append(refusals, mergedRefusals(s.Body.Select, args, readOnly, columnsOf)...)
 		}

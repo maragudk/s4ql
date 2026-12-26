@@ -30,6 +30,18 @@ A new difference is a new entry, and an excuse in a check is a kind that an entr
 - **A statement that fails keeps no change in its transaction.** SQLite rolls back the whole transaction with a `string or blob too big` of a statement for which it holds no statement journal, such as a `delete`, and s4ql takes back the statement alone. Markus decided on 2026-12-25 that this stays: "Yes, keep s4ql behaviour". `TestConn_differential` and the simulation draw a lowered length limit, and `oracle.restore` runs the transaction again in SQLite after such an error, so the states compare exactly.
 - **The last bit of a sum of reals** can differ on data made to cancel. Decided on 2026-12-25: nothing is refused, and the bits are compared, so the difference stays recorded.
 
+## With the other work of 2026-12-26
+
+SQLite 3.55.0, stable answers, joins of bodies, and answers beside windows were merged under these checks. No fault of the engine came out of it. What the checks needed:
+
+- **A refusal is compared as a whole** by a form in `refusals.go` or a line in `advice.txt`, also for the refusals that came in with that work. `stmttest.SameRefusal` compares the ones of a foreign key.
+- **The raised text numbers its parameters as SQLite does** (`Raised.parameter`): a parameter that stands in several places keeps its number, or the text runs with the wrong arguments.
+- **The driver's check compares the sign of a zero too** (`pair.textRows`), but not where the select shows one of several equal rows. It leaves the profile `forward` to its models, since a sum there depends on the order of the rows.
+- **The order of the rows of an `insert ... select ... returning` that stay open** is compared only where the select has one possible order.
+- **The seeds of `FuzzSQL` are judged by their text too, where they write to tables with foreign keys.** Three excuses there named no known difference. In their place, `CascadeRefusals` says where an `update` must refuse a correlated subquery of a table that its own cascade changes, and the text judges the rest.
+- **More refusals have a rule of their own:** a correlated subquery that names a column outside `group by` or beside an aggregate (`CorrelatedRefusals`), an `in` of a `select distinct` ordered by what its list leaves out, and an aggregate of `randomblob` over a body that gives one value two names. A window function over a body is left to the text, and a join of bodies in `FuzzSQL` to the model of those joins.
+- **The other sign of a zero can move a row** in the rows that `otherZero` compares, since they come sorted by their texts. So they are sorted again without the signs.
+
 ## The profile `crossed`
 
 It has slot 50, and draws two features in one statement: a body, a join, a left join, `distinct`, a window, groups, aggregates, or a write, with a computed, a correlated, or a `like` condition, an `or`, a subquery, a REAL or a BLOB column, and text around the length limit. The other profiles have a model for one feature, and draw what that holds. This one draws what none holds.

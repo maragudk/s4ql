@@ -1336,6 +1336,8 @@ func signless(a answer) string {
 	for _, row := range a.rows {
 		b.rows = append(b.rows, strings.ReplaceAll(row+",", "real -0,", "real 0,"))
 	}
+	// The rows of a select are in the order of their texts, which the sign moves.
+	slices.Sort(b.rows)
 	return b.String()
 }
 
@@ -1449,6 +1451,7 @@ func TestEngine_groupOfBody(t *testing.T) {
 		{"select r * 0.0 as z, max(a) from t group by z union select 5.0, 1", "select r * 0.0 + 0.0 as z, max(a) from t group by z union select 5.0, 1"},
 		{"select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 as z, k as m from t group by r * 0.0, k)) group by z", "select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 + 0.0 as z, k as m from t group by r * 0.0 + 0.0, k)) group by z"},
 		{"select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) as z, k from t group by k)) group by z", "select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) + 0.0 as z, k from t group by k)) group by z"},
+		{"select q.z, max(q.k), count(*) over () from (select k, r * 0.0 as z from t) as q join t on t.k = q.k group by q.z", "select q.z, max(q.k), count(*) over () from (select k, r * 0.0 + 0.0 as z from t) as q join t on t.k = q.k group by q.z"},
 		{"select z, z2, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z, z2", "select z + 0.0, z2 + 0.0, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z + 0.0, z2 + 0.0"},
 		{"select coalesce(r, 0.0), max(k) from t group by coalesce(r, 0.0) union select 5.0, 1", "select coalesce(r, 0.0) + 0.0, max(k) from t group by coalesce(r, 0.0) + 0.0 union select 5.0, 1"},
 		{"select z, max(b), min(a) from (select r as z, k as a, (select t2.a from t as t2 where t2.k = t.k) as b from t) group by z union select 5.0, 1, 1", "select z + 0.0, max(b), min(a) from (select r as z, k as a, (select t2.a from t as t2 where t2.k = t.k) as b from t) group by z + 0.0 union select 5.0, 1, 1"},
@@ -1476,6 +1479,8 @@ func TestEngine_groupOfBody(t *testing.T) {
 			"with q (a, z, one) as (select a, r * 0.0, 1 from t) select z, max(a) from q group by z",
 			"select z, max(a) from (select a, z, 1 as one from (select distinct a, k, r * 0.0 as z from t)) where one = 1 group by z",
 			"select z, max(k) from (select k, r * 0.0 as z, 1 as one from t) group by 1",
+			"select z, max(k), count(*) over () from (select k, r * 0.0 as z from t) group by z",
+			"select z, z, max(k) from (select k, r * 0.0 as z from t order by k limit 9) as y group by z",
 			"select z, max(a) from (select a, r * 0.0 as z, 1 as one from t) group by z having z > -1.0 order by z",
 			"select z, max(k) from (select k, z, 1 as one from (select k, r as z from t union all select k, r * 0.0 from t)) group by z",
 			"select z, max(k) from (select k, cast(cast(r * 0.0 as text) as real) as z, 1 as one from t) group by z",

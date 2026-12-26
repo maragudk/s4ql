@@ -6343,8 +6343,8 @@ func TestDifferential_plantedBugs(t *testing.T) {
 		// A comparison with randomblob that serves the access, as a constant, which the simulation finds
 		// only by the error of a length where no row reaches the call: here the model of the access finds
 		// it too, by pair.checkAccess, in 7 of the 12 of 30 sequences that found it on 2026-12-08, and the
-		// others by that error.
-		{"randomServes", stmttest.Computed, 2, []string{"and the model chooses", "which SQLite's result of its operator justifies it for no row", "by the rules of order the statement fails nowhere"}, 0},
+		// others by that error, which comes before the access, as in seed 82.
+		{"randomServes", stmttest.Computed, 2, []string{"and the model chooses", "the engine reports no access of a query that failed on no subquery", "which SQLite's result of its operator justifies it for no row", "by the rules of order the statement fails nowhere"}, 0},
 		// A default computed once for the statement gives every row what it should have, since the bytes
 		// of randomblob are the same in every draw and the clock stands. Only the count of the draws
 		// tells it, which the statements of an engine of the simulation share.
@@ -7453,6 +7453,10 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select h * -0.0 as z from fw where g = 1 union select h * 0.0 from fw order by z",
 		"select distinct z from (select distinct k, h * -0.0 as z from fw)",
 		"select z, row_number() over (order by z) as n from (select h * -0.0 as z from fw union all select h * 0.0 from fw)",
+		// The number of equal rows of a body tells them apart, and an order without it can tie.
+		"select k, n, row_number() over (order by k, g) as m from (select x.k, y.k as g, row_number() over (order by x.k, y.k) as n from fw as x join (select k from fw union all select k from fw) as y on y.k = x.k) as j",
+		"select k, n, row_number() over (order by k, g, n) as m from (select x.k, y.k as g, row_number() over (order by x.k, y.k) as n from fw as x join (select k from fw union all select k from fw) as y on y.k = x.k) as j",
+		"select n from (select x.k, y.k as g, row_number() over (order by x.k, y.k) as n from fw as x join (select k from fw union all select k from fw) as y on y.k = x.k) as j order by k, g limit 1",
 		"select k, 6 / (h - 1) as n from (select distinct k, h from fw) order by h desc, k limit 1",
 		"select k, (select sum(y.r) from fw y where y.g = x.g) as n from fw x order by k",
 		"select sum(b.r), min(b.h * -0.0) from fw a left join fw b on b.g = a.g",

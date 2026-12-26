@@ -228,6 +228,11 @@ func TestCorrelatedRefusals(t *testing.T) {
 		{name: "should not report a column of the statement", src: "select * from t where k = (select k from u where x = 1)", want: ""},
 		{name: "should report an alias of the statement", src: "select x as z from t where k = (select k from u where z = 1)", want: "s4ql: not supported: alias of the select list in a subquery; write the column or the expression that it names in its place (at offset 54)"},
 		{name: "should report a column of the statement in ORDER BY", src: "select * from t where k = (select k from u order by x limit 1)", want: "s4ql: not supported: column outside a subquery in its ORDER BY; leave it out, as it orders nothing (at offset 52)"},
+		{name: "should report a column outside GROUP BY in a subquery of the list, also in an aggregate", src: "select i, (select count(*) from u where i = max(t.k)) from t group by i", want: "s4ql: not supported: column outside GROUP BY in a correlated subquery (at offset 48)"},
+		{name: "should report a column outside GROUP BY in a subquery of HAVING", src: "select i from t group by i having i in (select k from u where i = t.k)", want: "s4ql: not supported: column outside GROUP BY in a correlated subquery (at offset 66)"},
+		{name: "should report a column beside an aggregate", src: "select max(k), (select count(*) from u where i = t.k) from t", want: "s4ql: not supported: column beside an aggregate in a correlated subquery (at offset 49)"},
+		{name: "should not report a column of an expression of GROUP BY", src: "select k + 1, (select count(*) from u where i = t.k) from t group by k + 1", want: ""},
+		{name: "should not report a column in a subquery of WHERE", src: "select i from t where exists (select k from u where i = t.k) group by i", want: ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

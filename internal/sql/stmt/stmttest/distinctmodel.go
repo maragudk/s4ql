@@ -239,7 +239,7 @@ func (d *DistinctModel) result() error {
 					return nil
 				}
 				if d.refusal == "" {
-					d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %v outside the list of SELECT DISTINCT; ", name(side, position)), o.Name.Offset
+					d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %v%v; ", name(side, position), outsideDistinct), o.Name.Offset
 				}
 				continue
 			}
@@ -467,6 +467,10 @@ func (d *DistinctModel) delivers(key []IndexKeyColumn, pinned func(position int)
 	return true, backward, turns
 }
 
+// outsideDistinct is what stands behind the name of the column in the refusal of an ORDER BY of another column than
+// those of a SELECT DISTINCT.
+const outsideDistinct = " outside the list of SELECT DISTINCT"
+
 // Early reports whether the statement fails before it reads a row that it compares: as soon as it is
 // called, where another error comes with the rows.
 func (d *DistinctModel) Early() bool { return d.visits.Failed != "" }
@@ -478,7 +482,7 @@ func (d *DistinctModel) Refusal() string { return d.refusal }
 // gives.
 func DistinctRefusal(message string) bool {
 	message = strings.TrimPrefix(message, "s4ql: not supported: ")
-	return strings.HasPrefix(message, "LIMIT on SELECT DISTINCT ") || strings.HasPrefix(message, "ORDER BY ") && strings.Contains(message, " outside the list of SELECT DISTINCT; ")
+	return strings.HasPrefix(message, "LIMIT on SELECT DISTINCT ") || strings.HasPrefix(message, "ORDER BY ") && strings.Contains(message, outsideDistinct+"; ")
 }
 
 // visited gives the rows that the statement visits, for the scan backward, and the error that ends them.

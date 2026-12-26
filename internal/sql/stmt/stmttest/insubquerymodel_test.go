@@ -80,6 +80,8 @@ func TestJoinModel_Refusal_sets(t *testing.T) {
 	for _, test := range []struct{ name, src, want string }{
 		{"should not refuse a correlated subquery", "select k from a where k in (select k from b where b.h = a.h)", ""},
 		{"should refuse a LIMIT of the subquery without an order", "select k from a where k in (select k from b limit 1)", unordered},
+		{"should refuse an order outside the list of a DISTINCT without a LIMIT", "select k from a where k in (select distinct g from b order by k)", "ORDER BY k outside the list of SELECT DISTINCT; "},
+		{"should take an order in the list of a DISTINCT without a LIMIT", "select k from a where k in (select distinct g from b order by g)", ""},
 		{"should refuse a join of the subquery without a lookup", "select k from a where k in (select x.k from a x join b y on y.h = x.k)", "join without a lookup on b; create an index on b(h)"},
 		{"should give the refusal of a subquery before that of the select", "select k from a where k in (select k from b limit 1) order by g limit 1", unordered},
 	} {

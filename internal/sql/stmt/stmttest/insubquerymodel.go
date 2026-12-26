@@ -93,7 +93,12 @@ func (m *JoinModel) plans() error {
 		}
 		q = Named(q, ColumnsOf(tables)...)
 		if q.Limit.Span == (stmt.Span{}) {
-			// The order decides nothing.
+			// The order decides nothing, but one outside the list of a DISTINCT is refused.
+			if q.Distinct && q.OrderBy != nil {
+				if d, err := PlanDistinct(q, m.args, tables, nil, m.query); err == nil && strings.Contains(d.Refusal(), outsideDistinct) {
+					m.refusals = append(m.refusals, d.Refusal())
+				}
+			}
 			ordered := *q
 			ordered.OrderBy = nil
 			q = &ordered

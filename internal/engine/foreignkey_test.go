@@ -657,6 +657,19 @@ func TestEngine_foreignKeyTables(t *testing.T) {
 		})
 	}
 
+	t.Run("should name the first table by its name that references the columns of the index, whichever was created first", func(t *testing.T) {
+		for _, names := range [][]string{{"c", "b"}, {"b", "c"}} {
+			d := newDuo(t, 0, setup...)
+			for _, name := range names {
+				d.run("create table " + name + " (k int primary key, a int references p (u))" + tail).ok()
+			}
+			_, err := d.i.c.Exec(t.Context(), "drop index pu")
+			e, ok := errors.AsType[*stmt.NotSupportedError](err)
+			is.True(t, ok)
+			is.True(t, strings.HasPrefix(e.What, "DROP INDEX of the unique index of the columns that a FOREIGN KEY of b references; "), e.What)
+		}
+	})
+
 	t.Run("should refuse to drop the last unique index of the columns that a key references, and drop it once another holds them", func(t *testing.T) {
 		d := newDuo(t, 0, setup...)
 		d.run("create table c (k int primary key, a int references p (u))" + tail).ok()
@@ -1585,8 +1598,8 @@ func TestPair_fuzzKeyed(t *testing.T) {
 // fuzzKeyed is [pair.checkKeyed] for a call c of [FuzzSQL], and reports whether it held it: a statement that
 // declares a foreign key, that changes the rows or the schema of a table with one, or that drops an index. It
 // leaves to the other checks a statement that the engine refuses for its types or that fails with an error of
-// evaluation, which the keys do not decide, and does not run one that inserts the rows of a select that can give
-// more than one, whose order can decide.
+// evaluation, which the keys do not decide, and one that inserts the rows of a select that can give more than one,
+// whose order can decide.
 func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 	t := p.t
 	t.Helper()
@@ -1621,26 +1634,17 @@ func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 		is.NotError(t, p.i.c.Begin(t.Context()))
 		got := p.i.queryValues(c.Src, values(c.Args))
 		is.NotError(t, p.i.c.Rollback(t.Context()))
-		if strings.Contains(got.message, "correlated subquery in SET that reads a table whose rows ON UPDATE CASCADE") {
-			p.y.excused("foreign keys: a correlated subquery of a table that a cascade changes")
-			return "", true
-		}
 		if got.err == "not supported" && !strings.Contains(got.message, movesFound) || got.err == evaluationError {
 			return "", false
 		}
 	}
 	if insertsSelect(s) && p.o.prepare(t, c.Src) == nil && !p.readOnly {
 		plan, err := selectedPlan(t, p.o, c.Src, s.(*stmt.Insert), oracleArgs(c.Args), 0, nil, nil)
-		if errors.Is(err, stmttest.ErrSelectNotHeld) || errors.Is(err, stmttest.ErrNotHeld) {
-			p.y.excused("foreign keys: an insert of the fuzzer of a select that the model does not hold")
-			return "", true
+		if errors.Is(err, stmttest.ErrSelectNotHeld) || errors.Is(err, stmttest.ErrNotHeld) || slices.ContainsFunc(plan.Outcomes, func(o stmttest.SelectedOutcome) bool { return len(o.Rows) > 1 }) {
+			return "", false
 		}
 		if err != nil {
 			return fmt.Sprintf("%q: the model of the insert: %v", c.Src, err), true
-		}
-		if slices.ContainsFunc(plan.Outcomes, func(o stmttest.SelectedOutcome) bool { return len(o.Rows) > 1 }) {
-			p.y.excused("foreign keys: an insert of the fuzzer of a select that can give more than one row, whose order can decide")
-			return "", true
 		}
 	}
 	return p.checkKeyed(c), true

@@ -1011,47 +1011,76 @@ func CascadesUpdate(set []stmt.Assignment, table string, columns []TableColumn, 
 // assignments set can do, over the keys of all tables, and moves reports whether one can give a row of the table
 // itself another primary key, where key gives the positions of the primary key of a table.
 func CascadeKinds(set []stmt.Assignment, table string, columns []TableColumn, keys []TableKey, key func(table string) []int) (kinds []string, moves bool) {
-	type change struct {
-		table string
-		sets  []int
-	}
-	first := change{table: table}
-	for _, a := range set {
-		first.sets = append(first.sets, ColumnOf(columns, a.Column))
-	}
-	meet := func(a, b []int) bool {
-		return slices.ContainsFunc(a, func(position int) bool { return slices.Contains(b, position) })
-	}
 	add := func(kind string) {
 		if !slices.Contains(kinds, kind) {
 			kinds = append(kinds, kind)
 		}
 	}
-	seen := map[int]bool{}
-	for next := []change{first}; len(next) > 0; next = next[1:] {
-		for i, k := range keys {
-			if seen[i] || !sameName(k.Parent, next[0].table) || k.OnUpdate != stmt.UpdateCascade || !meet(k.ParentColumns, next[0].sets) {
-				continue
-			}
-			seen[i] = true
-			next = append(next, change{k.Child, k.Columns})
-			if len(k.Columns) > 1 {
-				add("of a key of several columns")
-			}
-			if meet(k.Columns, key(k.Child)) {
-				add("into a primary key")
-				moves = moves || sameName(k.Child, table)
-			}
-			if sameName(k.Child, k.Parent) {
-				add("into the table itself")
-			}
-			if !sameName(next[0].table, table) {
-				add("onward from a child")
-			}
+	for _, k := range cascadesOf(set, table, columns, keys) {
+		if len(k.Columns) > 1 {
+			add("of a key of several columns")
+		}
+		if meet(k.Columns, key(k.Child)) {
+			add("into a primary key")
+			moves = moves || sameName(k.Child, table)
+		}
+		if sameName(k.Child, k.Parent) {
+			add("into the table itself")
+		}
+		if !sameName(k.Parent, table) {
+			add("onward from a child")
 		}
 	}
 	slices.Sort(kinds)
 	return kinds, moves
+}
+
+// cascadesOf are the keys that cascade in an update of the table of the name and the columns with the assignments
+// set, each once, those of a child behind the one that leads there.
+func cascadesOf(set []stmt.Assignment, table string, columns []TableColumn, keys []TableKey) []TableKey {
+	first := TableKey{Child: table}
+	for _, a := range set {
+		first.Columns = append(first.Columns, ColumnOf(columns, a.Column))
+	}
+	var found []TableKey
+	seen := map[int]bool{}
+	for next := []TableKey{first}; len(next) > 0; next = next[1:] {
+		for i, k := range keys {
+			if !seen[i] && sameName(k.Parent, next[0].Child) && k.OnUpdate == stmt.UpdateCascade && meet(k.ParentColumns, next[0].Columns) {
+				seen[i], next, found = true, append(next, k), append(found, k)
+			}
+		}
+	}
+	return found
+}
+
+// meet reports whether a and b have a position in common.
+func meet(a, b []int) bool {
+	return slices.ContainsFunc(a, func(position int) bool { return slices.Contains(b, position) })
+}
+
+// CascadeRefusals of the statement s on db: what s4ql refuses an update for whose SET has a correlated subquery of
+// another table whose rows its cascades change.
+func CascadeRefusals(s stmt.Statement, db ForeignSchema) []string {
+	u, ok := s.(*stmt.Update)
+	if !ok {
+		return nil
+	}
+	table, columns := db.Columns(u.Table.Value)
+	var refusals []string
+	for _, a := range u.Set {
+		if a.Value.Subquery == 0 {
+			continue
+		}
+		sub := u.Subqueries[a.Value.Subquery-1]
+		if len(outsideNames(sub, db.Columns)) == 0 || !slices.ContainsFunc(cascadesOf(u.Set, table, columns, db.Keys()), func(k TableKey) bool {
+			return !sameName(k.Child, table) && reads(sub, stmt.Name{Value: k.Child})
+		}) {
+			continue
+		}
+		refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery in SET that reads a table whose rows ON UPDATE CASCADE of the update changes, where SQLite sees the rows that it has changed so far, which no rewrite gives; to compute from the rows as they were before it, select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...) (at offset %v)", a.Value.Span.Start))
+	}
+	return refusals
 }
 
 // ForeignSchema is a database of SQLite as the rules of foreign keys read it.
