@@ -1383,12 +1383,16 @@ func TestEngine_windowCarried(t *testing.T) {
 		for _, src := range []string{
 			"select count(*) over () from (select k, substr(s, 1, 260) as a, substr(s, 1, 260) as b, substr(s, 1, 260) as c, substr(s, 1, 260) as d from u) group by k order by hex(max(a)), hex(max(b)), hex(max(c)), hex(max(d))",
 			"select length(max(a)), count(*) over () from (select k, s || substr(s, 1, 180) as a, s || substr(s, 1, 180) as b, s || substr(s, 1, 180) as c, s || substr(s, 1, 180) as d from u) group by k order by length(max(b)), length(max(c)), length(max(d))",
-			// The groups come in the order of the sort.
-			"select hex(hex(hex(hex(a)))), count(*) over () from (select substr(s, 1, 88) as a, substr(s, 1, 88) as b from u) group by hex(hex(a)), hex(hex(b)) order by hex(hex(a)), hex(hex(b))",
 		} {
 			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src).err)
 			is.Equal(t, "not supported", d.i.query(src).err, src)
 		}
+		// The groups come in the order of the sort.
+		short := newDuo(t, 2000, "create table u (k int primary key, s text) strict, without rowid", "insert into u values (1, '"+strings.Repeat("z", 88)+"')")
+		const grouped = "select hex(hex(hex(hex(a)))), count(*) over () from (select s as a, s as b from u) group by hex(hex(a)), hex(hex(b)) order by hex(hex(a))"
+		bothAnswer(t, short, "", grouped)
+		is.Equal(t, "18/18: string or blob too big", short.o.runAsWritten(t, grouped+", hex(hex(b))").err)
+		is.Equal(t, "not supported", short.i.query(grouped+", hex(hex(b))").err)
 		const three = "select s || s || s, count(*) over () from (select s, substr(s, 1, 330) as a, substr(s, 1, 330) as b, substr(s, 1, 330) as c from u) order by a, b, c"
 		is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, three).err)
 		is.Equal(t, "not supported", d.i.query(three).err)
