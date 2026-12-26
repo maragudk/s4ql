@@ -314,7 +314,7 @@ func selectOutcomes(s *stmt.Select, args []any, table func(n stmt.Name) JoinTabl
 	if err != nil {
 		return nil, nil, held(err)
 	}
-	a, err := m.of(s)
+	a, err := m.of(s, false)
 	if err != nil {
 		return nil, nil, held(err)
 	}

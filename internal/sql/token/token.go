@@ -6,7 +6,7 @@
 // is called over the text one token after the other. The tests check this against SQLite's own
 // sqlite3GetToken, token by token.
 //
-// The code follows sqlite3GetToken in tokenize.c (lines 187252-187574 of the vendored sqlite3.c)
+// The code follows sqlite3GetToken in tokenize.c (lines 191510-191832 of the vendored sqlite3.c)
 // case by case, with SQLite's character classes and its table of keywords, so that the two can be
 // read side by side. SQLite reads a NUL-terminated string, and this package reads a byte past the
 // end of the text as NUL, so a NUL byte in the text ends it, as it does for SQLite's parser.
@@ -15,29 +15,29 @@
 // found as SQLite finds it, so that a later layer can reject it where SQLite would have read it.
 // A token is either legal or [Illegal]; the package has no error of its own.
 //
-// What SQLite's parser driver sqlite3RunParser (tokenize.c, sqlite3.c 187579-187742) does on top of
+// What SQLite's parser driver sqlite3RunParser (tokenize.c, sqlite3.c 191837-192000) does on top of
 // the tokenizer is left to the parser:
 //
-//   - It skips [Space] tokens (187649-187652) and [Comment] tokens (187675-187681). Comments are
+//   - It skips [Space] tokens (191907-191910) and [Comment] tokens (191933-191939). Comments are
 //     skipped only while SQLITE_DBCONFIG_ENABLE_COMMENTS is on, which is the default; with it off,
 //     a comment is an unrecognized token.
 //   - It reports an [Illegal] token as `unrecognized token: "X"`, with the token's text, and stops
-//     (187682-187688).
+//     (191940-191946).
 //   - It passes a [QNumber] on to the parser, whose action for `term ::= QNUMBER` calls
-//     sqlite3DequoteNumber (sqlite3.c 37174), which checks the digit separators and reports a
+//     sqlite3DequoteNumber (sqlite3.c 38370), which checks the digit separators and reports a
 //     misplaced one as an unrecognized token, without an offset.
 //   - It decides from the tokens around them whether [Window], [Over], and [Filter] are keywords or
-//     names: analyzeWindowKeyword, analyzeOverKeyword, and analyzeFilterKeyword (187225-187245),
-//     called at 187665-187674. They look past spaces and comments, and use the parser's fallback
+//     names: analyzeWindowKeyword, analyzeOverKeyword, and analyzeFilterKeyword (191483-191503),
+//     called at 191923-191932. They look past spaces and comments, and use the parser's fallback
 //     table sqlite3ParserFallback.
 //   - At the end of the input, where the next token is [Illegal] with length 0, it feeds the parser
-//     a [Semi] of length 0 unless the last token was one, and then the end (187653-187663). A
+//     a [Semi] of length 0 unless the last token was one, and then the end (191911-191921). A
 //     syntax error on that empty token is reported as `incomplete input`.
 //   - It stops with SQLITE_TOOBIG when the tokens read add up to more than SQLITE_LIMIT_SQL_LENGTH
-//     (187626-187631), and with SQLITE_INTERRUPT on an interrupt (187644-187648).
+//     (191884-191889), and with SQLITE_INTERRUPT on an interrupt (191902-191906).
 //
 // Also left out: the value of a token. Unquoting strings and names (sqlite3Dequote, sqlite3.c
-// 37140), converting numbers and their range (for example "hex literal too big"), reading a blob's
+// 38336), converting numbers and their range (for example "hex literal too big"), reading a blob's
 // bytes, the number of a variable, and whether a keyword is read as a name (the parser's %fallback).
 // The text of every token is kept, so that a later layer can do these from it.
 package token
@@ -127,7 +127,7 @@ var aiClass = [256]uint8{
 	/* Fx */ 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27,
 }
 
-// ctypeMap of every byte, as sqlite3CtypeMap in util.c (sqlite3.c 24242): 0x01 is space, 0x02 is an
+// ctypeMap of every byte, as sqlite3CtypeMap in util.c (sqlite3.c 24404): 0x01 is space, 0x02 is an
 // alphabetic, 0x04 a digit, 0x08 a hex digit, 0x20 a lower-case letter, 0x40 '$', '_', or a byte
 // from 0x80 up, and 0x80 a quote.
 var ctypeMap = [256]uint8{

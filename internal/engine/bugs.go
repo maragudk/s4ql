@@ -334,8 +334,8 @@ type bugs struct {
 	timeWholeSeconds bool
 	// timeWithDate makes time and current_time give the date too, as datetime does.
 	timeWithDate bool
-	// timeYearUnsigned makes date and current_date write a year before 0 as %Y of strftime does, with
-	// three digits after its sign.
+	// timeYearUnsigned makes date and current_date write a year before 0 with three digits after its
+	// sign, as a format that counts the sign as one of the four does.
 	timeYearUnsigned bool
 	// timeDefaultFrozen makes a create table store the time of its own statement in place of each call
 	// in a DEFAULT that reads the time.
@@ -463,6 +463,10 @@ type bugs struct {
 	groupSignedZero bool
 	// groupLastKey shows the last input key instead of the first.
 	groupLastKey bool
+	// groupColumnFirst shows a grouping column as the first row has it, beside a min or max too.
+	groupColumnFirst bool
+	// groupZerosTaken takes a GROUP BY of a real that can be both 0.0 and -0.0 where s4ql refuses it.
+	groupZerosTaken bool
 	// groupNoWinner keeps the first representative even after a new extremum.
 	groupNoWinner bool
 	// groupUnstable breaks ties in the input spool in reverse arrival order.
@@ -683,6 +687,8 @@ type bugs struct {
 	bodyBugs
 	compoundBugs
 	parameterBugs
+	forwardBugs
+	joinedBugs
 	setBugs
 	lateralBugs
 	schemaBugs
@@ -693,6 +699,7 @@ type bugs struct {
 	insertBugs
 	selectedBugs
 	jsonBugs
+	nestedBugs
 }
 
 // selectedBugs are the planted bugs of an insert of the rows of a select, which change nothing for another statement.
@@ -932,6 +939,36 @@ func (b orderBugs) apartAny(k rowKeys, holds func(position int) bool) (indexes [
 		}
 	}
 	return k.apart(holds)
+}
+
+// nestedBugs are the planted bugs of the names of a subquery, and of a value, a condition, or a DISTINCT in a
+// place where it does not stand alone.
+type nestedBugs struct {
+	// nestedNameOutward looks outside a subquery for a name that two of its tables have.
+	nestedNameOutward bool
+	// nestedNameArgument takes a name that two tables of a correlated subquery have for the column of the
+	// statement.
+	nestedNameArgument bool
+	// nestedNamesLost looks up no other name of a refused subquery of IN.
+	nestedNamesLost bool
+	// nestedColumnEnds ends the walk over the names after one that is missing at a column of the statement, as at
+	// a parameter.
+	nestedColumnEnds bool
+	// nestedScalarOrder keeps the ORDER BY of a scalar subquery with GROUP BY in a statement without a table.
+	nestedScalarOrder bool
+	// nestedBranchEarly computes every branch of a value in the list of IN in a RETURNING before the change.
+	nestedBranchEarly bool
+	// nestedNotGoesOn goes on past a NOT EXISTS after a name that is missing.
+	nestedNotGoesOn bool
+	// nestedKeysMerged takes two tables of one alias for one table, so that a DISTINCT needs the keys of both.
+	nestedKeysMerged bool
+	// nestedSpellings takes one expression of a DISTINCT in two spellings of its columns for two.
+	nestedSpellings bool
+	// nestedOrderDropped drops the ORDER BY of a DISTINCT in a subquery of IN also where it names a column
+	// outside its list.
+	nestedOrderDropped bool
+	// nestedAscending takes the DESC of an ORDER BY of a DISTINCT without LIMIT for ASC.
+	nestedAscending bool
 }
 
 // uniqueBugs are the planted bugs of constraints of uniqueness and of unique indexes, which change nothing
@@ -2392,15 +2429,12 @@ type bodyBugs struct {
 	bodyListByName bool
 	// bodyShadowIgnored reads the table whose name a common table expression has in place of that.
 	bodyShadowIgnored bool
-	// bodyTurned reads the rows of a body with ORDER BY backward where the draw of the body is.
+	// bodyTurned gives the rows of a body with ORDER BY from the last to the first.
 	bodyTurned bool
 	// bodyUncharged charges the spools of a body to no budget of the statement.
 	bodyUncharged bool
 	// bodyStarts starts a streamed body before anything asks for its first row.
 	bodyStarts bool
-	// adviceComputes makes the refusal of a body beside another table name a rewrite as one statement for a
-	// body that computes a value of its list too, as [stmt.PlantBodyAdvice] says.
-	adviceComputes bool
 	// bodyTiesTaken takes a LIMIT over a body whose rows can tie.
 	bodyTiesTaken bool
 	// bodyWindowMerged tests the conditions around a body with a window function on its columns before the
@@ -2560,6 +2594,216 @@ func (b *parameterBugs) place(src string, s stmt.Statement, names []string, args
 	return values, true
 }
 
+// forwardBugs are the planted bugs of what reads its rows forward, whatever is drawn: see [Engine.queryReading].
+type forwardBugs struct {
+	// forwardAggregate reads the body under an aggregate in the direction that the body draws.
+	forwardAggregate bool
+	// forwardGroup is forwardAggregate for an aggregate with GROUP BY alone.
+	forwardGroup bool
+	// forwardDistinct reads the body under a DISTINCT, and the arms of a UNION, in the directions that they draw.
+	forwardDistinct bool
+	// forwardNumber reads the rows of a UNION ALL under a row_number() in the directions that the arms draw.
+	forwardNumber bool
+	// forwardLimit reads the rows of a select with a LIMIT in the direction that it draws.
+	forwardLimit bool
+	// forwardOneLevel reads the body that an aggregate reads forward, and the bodies in that body as they draw.
+	forwardOneLevel bool
+	// forwardFirstArm reads the first arm of a compound forward, and the others as they draw.
+	forwardFirstArm bool
+	// forwardInner reads the later tables of a join in a body as they draw.
+	forwardInner bool
+	// forwardBackward reads backward in place of forward, on every run.
+	forwardBackward bool
+	// forwardSubquery reads the rows of a subquery in the direction of the statement around it.
+	forwardSubquery bool
+	// unionArmDrawn reads each arm of a UNION in the direction that it draws.
+	unionArmDrawn bool
+	// unionFirstArm shows the first of the rows that a UNION takes for equal, whichever arm holds it.
+	unionFirstArm bool
+	// zeroSignLost gives 0.0 for each -0.0 of a result.
+	zeroSignLost bool
+}
+
+// unsigned gives the row with 0.0 for -0.0, for the planted bug zeroSignLost.
+func unsigned(row []*s4qlpb.Value) []*s4qlpb.Value {
+	row = slices.Clone(row)
+	for i, v := range row {
+		if v.HasReal() && v.GetReal() == 0 {
+			row[i] = s4qlpb.Value_builder{Real: new(0.0)}.Build()
+		}
+	}
+	return row
+}
+
+// joinedBugs are the planted bugs of a common table expression and a subquery in FROM as an item of a join.
+type joinedBugs struct {
+	// joinedPerRow computes a held body again for each outer row, and counts and charges the rows of the first time only.
+	joinedPerRow bool
+	// joinedTwice computes a common table expression that several places read once for each of them.
+	joinedTwice bool
+	// joinedTwoStates computes it as joinedTwice does, and each time after the first as if a write in between had
+	// deleted the last row that it gives.
+	joinedTwoStates bool
+	// joinedLimitLate applies the LIMIT of a body to the rows of the join.
+	joinedLimitLate bool
+	// joinedUnmatchedLost gives no row for an outer row of a left join that no row of a held body matches.
+	joinedUnmatchedLost bool
+	// joinedUnmatchedTwice gives such a row twice.
+	joinedUnmatchedTwice bool
+	// joinedAcross tests the conditions of a body that is merged on the right of a left join after the join, as those of
+	// WHERE.
+	joinedAcross bool
+	// joinedWindowLate numbers the rows of a held body with row_number after the join has looked them up by its other columns.
+	joinedWindowLate bool
+	// joinedGroupsSplit groups the rows of a body by the primary key of its table too, as a join before the grouping does.
+	joinedGroupsSplit bool
+	// joinedNullsMatch finds the rows of a held body whose column is NULL for an outer row with a NULL.
+	joinedNullsMatch bool
+	// joinedLazy computes a held body when the join looks up the first row in it.
+	joinedLazy bool
+	// joinedTurned gives the rows that a lookup finds in a held body from the last to the first.
+	joinedTurned bool
+	// joinedUncharged charges the rows of a held body to no budget of the statement.
+	joinedUncharged bool
+}
+
+// plantJoinedBodies of the segment l, a join of bodies, drops the LIMIT of one, for the planted bug joinedLimitLate, or
+// adds terms to the GROUP BY of each, for joinedGroupsSplit.
+func plantJoinedBodies(l *level, bugs bugs) {
+	for i, in := range l.in {
+		body := *in.query.Select
+		if n, ok := body.Limit.Value.(stmt.Integer); ok && bugs.joinedLimitLate && l.taken == nil && body.Limited() && body.Limit.Parameter == 0 {
+			body.Limit = stmt.Term{}
+			l.in[i] = in.replanned(&body)
+			l.taken = new(int64(n))
+		}
+		if bugs.joinedGroupsSplit && body.GroupBy != nil && body.Joins == nil && in.in == nil {
+			body.GroupBy, body.GroupOffsets = slices.Clone(body.GroupBy), slices.Clone(body.GroupOffsets)
+			for _, k := range in.table.GetPrimaryKey() {
+				name := in.table.GetColumns()[k].GetName()
+				body.GroupBy = append(body.GroupBy, stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Value: name, Raw: identifier(name)}})
+				body.GroupOffsets = append(body.GroupOffsets, 1)
+			}
+			l.in[i] = in.replanned(&body)
+		}
+	}
+}
+
+// taking gives the rows of src that the planted bug joinedLimitLate leaves of a join, or all without it.
+func (l *level) taking(src source) source {
+	if l == nil || l.taken == nil {
+		return src
+	}
+	return &limit{src: src, n: *l.taken}
+}
+
+// across moves the first n conditions of the ON of the item to the WHERE of s.
+func across(s *stmt.Select, item, n int) *stmt.Select {
+	out := *s
+	out.Joins = slices.Clone(s.Joins)
+	on := out.Joins[item-1].On
+	out.Joins[item-1].On, out.Where = on[n:], slices.Concat(on[:n], s.Where)
+	return &out
+}
+
+// numbered is the position of the row_number of the segment in, a body, or -1.
+func (l *level) numbered() int {
+	if l.compound() {
+		return -1
+	}
+	return slices.IndexFunc(l.expanded(l.bugs.nameBugs).Results, func(r stmt.ResultColumn) bool {
+		e := r.Value.Expression
+		return e.Kind == stmt.ExprWindow && e.Window.Function == stmt.WindowRowNumber
+	})
+}
+
+// again computes the body once more and drops its rows, for the planted bug joinedPerRow.
+func (h *heldBody) again(ctx context.Context) error {
+	given := h.given
+	defer func() { h.given = given }()
+	for _, err := range h.rows(ctx) {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// planted reports whether [heldBody.misfound] gives the rows of the body.
+func (h *heldBody) planted() bool {
+	return h.how.bugs.joinedNullsMatch || h.how.bugs.joinedTurned || h.how.bugs.joinedWindowLate && h.number >= 0
+}
+
+// equalNulls puts one value of their type for the two NULLs of each equality of the lookup in row, whose first width columns are those before
+// the inner table, so that the conditions take them for equal.
+func (j *nestedLoop) equalNulls(row []*s4qlpb.Value, width int) {
+	for i, p := range j.probes {
+		if at := width + j.inner.by[i]; p.outer >= 0 && row[p.outer].HasNull() && row[at].HasNull() {
+			row[p.outer] = s4qlpb.Value_builder{Integer: new(int64(0))}.Build()
+			if j.inner.table.GetColumns()[j.inner.by[i]].GetType() == s4qlpb.Type_TYPE_TEXT {
+				row[p.outer] = s4qlpb.Value_builder{Text: new("")}.Build()
+			}
+			row[at] = row[p.outer]
+		}
+	}
+}
+
+// misfound gives the rows that find gives for the scan s under the planted bugs of a lookup: every row, tested one by one.
+func (h *heldBody) misfound(ctx context.Context, s *scan) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		all, err := h.table.Reader(ctx, nil)
+		if err != nil {
+			yield(nil, fromCore(err))
+			return
+		}
+		bugs := h.how.bugs
+		var rows [][]*s4qlpb.Value
+		n := int64(0)
+		for row, err := range all.Rows(ctx, nil) {
+			if err != nil {
+				yield(nil, fromCore(err))
+				return
+			}
+			matches, number := true, true
+			for i, position := range s.by {
+				x, y := row[position], s.access.equal[i]
+				is := x.HasNull() && y.HasNull() && bugs.joinedNullsMatch
+				if !x.HasNull() && !y.HasNull() {
+					c, _ := compare(x, y)
+					is = c == 0
+				}
+				if bugs.joinedWindowLate && position == h.number {
+					number = false
+					continue
+				}
+				matches = matches && is
+			}
+			if !matches {
+				continue
+			}
+			if bugs.joinedWindowLate {
+				n++
+				row = slices.Clone(row)
+				row[h.number] = s4qlpb.Value_builder{Integer: new(n)}.Build()
+				if at := slices.Index(s.by, h.number); !number {
+					if c, _ := compare(row[h.number], s.access.equal[at]); c != 0 {
+						continue
+					}
+				}
+			}
+			rows = append(rows, row)
+		}
+		if bugs.joinedTurned {
+			slices.Reverse(rows)
+		}
+		for _, row := range rows {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
 // plantCompounds moves the LIMIT or the ORDER BY of each compound in and around the level root into its arms, for the
 // planted bugs unionLimitPerArm and unionOrderFirst.
 func plantCompounds(root *level, bugs bugs) {
@@ -2706,6 +2950,10 @@ func (l *level) replanned(s *stmt.Select) *level {
 // bodyWindowMerged, bodyNumberOnce, and bodyTotalLimited.
 func plantBodies(root *level, bugs bugs) {
 	for _, l := range root.each() {
+		if l.items != nil {
+			plantJoinedBodies(l, bugs)
+			continue
+		}
 		if len(l.in) != 1 {
 			continue
 		}
@@ -2790,7 +3038,7 @@ func (b build) unshadow(ctx context.Context, l *level) error {
 	if !b.how.bugs.bodyShadowIgnored {
 		return nil
 	}
-	if l.in != nil && l.query.Body.Name.Raw != "" {
+	if l.in != nil && l.items == nil && l.query.Body.Name.Raw != "" {
 		if t, err := b.r.table(ctx, l.query.Body.Name.Value); err != nil {
 			return err
 		} else if t != nil {
@@ -3420,7 +3668,7 @@ func (j *nestedLoop) holds(f *filter, row []*s4qlpb.Value) (bool, error) {
 
 // nullsBefore reports whether the outer row of the loop has the row of NULLs of the join before it.
 func (j *nestedLoop) nullsBefore(outer []*s4qlpb.Value) bool {
-	return j.before != nil && outer[j.before.width()+primaryKey(j.before.inner.table)[0]].HasNull()
+	return j.before != nil && len(primaryKey(j.before.inner.table)) > 0 && outer[j.before.width()+primaryKey(j.before.inner.table)[0]].HasNull()
 }
 
 // shifted gives the position of the outer column that supplies a lookup of the loop j. With the planted
@@ -3492,9 +3740,17 @@ func (b bugs) timeForms(e stmt.Expression) stmt.Expression {
 		e.Function = stmt.FuncDatetime
 	}
 	if e.Kind == stmt.ExprCall && e.Function == stmt.FuncDate && b.timeYearUnsigned {
-		e.Function = stmt.FuncStrftime
-		e.Operands = []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Text("%Y-%m-%d"), Span: e.Span}}
-		return e
+		// iif(date() < '0', '-' || substr(date(), 3), date())
+		value := func(v stmt.Value) stmt.Expression {
+			return stmt.Expression{Kind: stmt.ExprValue, Value: v, Span: e.Span}
+		}
+		node := func(kind stmt.ExpressionKind, f stmt.Function, o ...stmt.Expression) stmt.Expression {
+			return stmt.Expression{Kind: kind, Function: f, Operands: o, Span: e.Span}
+		}
+		before := node(stmt.ExprCompare, 0, e, value(stmt.Text("0")))
+		before.Operator = stmt.OpLess
+		short := node(stmt.ExprConcat, 0, value(stmt.Text("-")), node(stmt.ExprCall, stmt.FuncSubstr, e, value(stmt.Integer(3))))
+		return node(stmt.ExprCall, stmt.FuncIif, before, short, e)
 	}
 	e.Operands = slices.Clone(e.Operands)
 	for i, o := range e.Operands {

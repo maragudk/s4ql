@@ -235,7 +235,7 @@ func WholeRealRule(columns []TableColumn, s stmt.Statement) string {
 	}
 	for _, r := range ReturningOf(s).Results {
 		if column := given(r.Value.Expression); column != nil {
-			return fmt.Sprintf("s4ql: not supported: REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r + 0.0 for a column r, which gives a real (at offset %v)", column.Span.Start)
+			return fmt.Sprintf("s4ql: not supported: REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r * 1.0 for a column r, which gives a real (at offset %v)", column.Span.Start)
 		}
 	}
 	return ""

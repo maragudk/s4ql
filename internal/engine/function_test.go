@@ -232,7 +232,7 @@ func TestEngine_function(t *testing.T) {
 			"insert into d (k, a, h) values (2, null, 'x')",
 			"insert into d (k, b) values (1, 'other') on conflict (k) do update set a = excluded.a + 1, b = upper(excluded.b)",
 		)
-		want := `1,6,"OTHER",real 2.6,12,x'0203',"abc","Hinullreal",77,"1.5a",real 2.5,x'6162',null,"llo",null,"a" 2,null,"ELLa+b",real 2.6,12,x'0203',"abc","x",77,"1.5a",real 2.5,x'6162',null,"llo",null,"a"`
+		want := `1,6,"OTHER",real 2.6,12,x'0203',"abc","Hinullreal",77,"1.5a",real 2.5,x'6162',null,"llo",x'',"a" 2,null,"ELLa+b",real 2.6,12,x'0203',"abc","x",77,"1.5a",real 2.5,x'6162',null,"llo",x'',"a"`
 		is.Equal(t, want, strings.Join(d.run("select * from d order by k").got.rows, " "))
 		d.i.restart(true, engine.Options{})
 		is.Equal(t, want, strings.Join(d.run("select * from d order by k").got.rows, " "))
@@ -518,7 +518,7 @@ func TestEngine_functionsBesideOthers(t *testing.T) {
 	})
 
 	t.Run("should refuse a REAL column that a function in RETURNING chooses, and give a real for the rewrite", func(t *testing.T) {
-		const refusal = "REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r + 0.0 for a column r, which gives a real"
+		const refusal = "REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r * 1.0 for a column r, which gives a real"
 		for call, whole := range map[string]string{
 			"min(r, 200.0)": "100", "max(r, 1.0)": "100", "max(1.0, r)": "100", "max(r, r)": "100", "coalesce(r, 1.0)": "100", "ifnull(r, 1.0)": "100",
 			"nullif(r, 1.0)": "100", "iif(k = 4, r, 1.0)": "100", "if(k = 4, r, 1.0)": "100", "max(coalesce(r, 1.0), 1.0)": "100", "coalesce(min(r, 200.0), 1.0)": "100",
@@ -527,7 +527,7 @@ func TestEngine_functionsBesideOthers(t *testing.T) {
 			src := "update t set i = 1 where k = 4 returning " + call
 			is.Equal(t, whole, d.o.run(t, src).rows[0], call)
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", refusal, 41+regexp.MustCompile(`\br\b`).FindStringIndex(call)[0]), d.i.queryValues(src, nil).message, call)
-			src = strings.Replace(src, src[41:], regexp.MustCompile(`\br\b`).ReplaceAllString(call, "r + 0.0"), 1)
+			src = strings.Replace(src, src[41:], regexp.MustCompile(`\br\b`).ReplaceAllString(call, "r * 1.0"), 1)
 			is.Equal(t, "real "+whole, d.o.run(t, src).rows[0], src)
 			is.Equal(t, "real "+whole, d.i.queryValues(src, nil).rows[0], src)
 		}

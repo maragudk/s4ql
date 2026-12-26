@@ -30,6 +30,15 @@ func (o *Options) Plant(name string) {
 	set(&o.bugs)
 }
 
+// PlantAny plants the bugs with the names in o that [Options.Plant] knows, and leaves out the others.
+func (o *Options) PlantAny(names []string) {
+	for _, name := range names {
+		if set, ok := plantable[name]; ok {
+			set(&o.bugs)
+		}
+	}
+}
+
 // Path that the tests force every statement of an engine to read its rows by, as [path] says. The
 // zero value forces nothing.
 type Path struct {
@@ -571,6 +580,17 @@ var plantable = map[string]func(b *bugs){
 	"uniqueTargetIsKey":     func(b *bugs) { b.uniqueTargetIsKey = true },
 	"uniqueAnyIsKey":        func(b *bugs) { b.uniqueAnyIsKey = true },
 	"uniqueOrderTotal":      func(b *bugs) { b.uniqueOrderTotal = true },
+	"nestedNameOutward":     func(b *bugs) { b.nestedNameOutward = true },
+	"nestedNameArgument":    func(b *bugs) { b.nestedNameArgument = true },
+	"nestedNamesLost":       func(b *bugs) { b.nestedNamesLost = true },
+	"nestedColumnEnds":      func(b *bugs) { b.nestedColumnEnds = true },
+	"nestedScalarOrder":     func(b *bugs) { b.nestedScalarOrder = true },
+	"nestedBranchEarly":     func(b *bugs) { b.nestedBranchEarly = true },
+	"nestedNotGoesOn":       func(b *bugs) { b.nestedNotGoesOn = true },
+	"nestedKeysMerged":      func(b *bugs) { b.nestedKeysMerged = true },
+	"nestedSpellings":       func(b *bugs) { b.nestedSpellings = true },
+	"nestedOrderDropped":    func(b *bugs) { b.nestedOrderDropped = true },
+	"nestedAscending":       func(b *bugs) { b.nestedAscending = true },
 	"foreignInsertBlind":    func(b *bugs) { b.foreignInsertBlind = true },
 	"foreignChildBlind":     func(b *bugs) { b.foreignChildBlind = true },
 	"foreignParentBlind":    func(b *bugs) { b.foreignParentBlind = true },
@@ -693,6 +713,8 @@ var plantable = map[string]func(b *bugs){
 	"groupRankExpr":         func(b *bugs) { b.groupRankExpr = true },
 	"groupSignedZero":       func(b *bugs) { b.groupSignedZero = true },
 	"groupLastKey":          func(b *bugs) { b.groupLastKey = true },
+	"groupColumnFirst":      func(b *bugs) { b.groupColumnFirst = true },
+	"groupZerosTaken":       func(b *bugs) { b.groupZerosTaken = true },
 	"groupNoWinner":         func(b *bugs) { b.groupNoWinner = true },
 	"groupUnstable":         func(b *bugs) { b.groupUnstable = true },
 	"groupHavingIgnored":    func(b *bugs) { b.groupHavingIgnored = true },
@@ -824,7 +846,6 @@ var plantable = map[string]func(b *bugs){
 	"bodyTurned":               func(b *bugs) { b.bodyTurned = true },
 	"bodyUncharged":            func(b *bugs) { b.bodyUncharged = true },
 	"bodyStarts":               func(b *bugs) { b.bodyStarts = true },
-	"adviceComputes":           func(b *bugs) { b.adviceComputes = true },
 	"bodyTiesTaken":            func(b *bugs) { b.bodyTiesTaken = true },
 	"unionKeeps":               func(b *bugs) { b.unionKeeps = true },
 	"unionWithinArms":          func(b *bugs) { b.unionWithinArms = true },
@@ -848,6 +869,32 @@ var plantable = map[string]func(b *bugs){
 	"paramMixed":               func(b *bugs) { b.paramMixed = true },
 	"paramPrefixes":            func(b *bugs) { b.paramPrefixes = true },
 	"paramOuterCollides":       func(b *bugs) { b.paramOuterCollides = true },
+	"forwardAggregate":         func(b *bugs) { b.forwardAggregate = true },
+	"forwardGroup":             func(b *bugs) { b.forwardGroup = true },
+	"forwardDistinct":          func(b *bugs) { b.forwardDistinct = true },
+	"forwardNumber":            func(b *bugs) { b.forwardNumber = true },
+	"forwardLimit":             func(b *bugs) { b.forwardLimit = true },
+	"forwardOneLevel":          func(b *bugs) { b.forwardOneLevel = true },
+	"forwardFirstArm":          func(b *bugs) { b.forwardFirstArm = true },
+	"forwardInner":             func(b *bugs) { b.forwardInner = true },
+	"forwardBackward":          func(b *bugs) { b.forwardBackward = true },
+	"forwardSubquery":          func(b *bugs) { b.forwardSubquery = true },
+	"unionArmDrawn":            func(b *bugs) { b.unionArmDrawn = true },
+	"unionFirstArm":            func(b *bugs) { b.unionFirstArm = true },
+	"zeroSignLost":             func(b *bugs) { b.zeroSignLost = true },
+	"joinedPerRow":             func(b *bugs) { b.joinedPerRow = true },
+	"joinedTwice":              func(b *bugs) { b.joinedTwice = true },
+	"joinedTwoStates":          func(b *bugs) { b.joinedTwoStates = true },
+	"joinedLimitLate":          func(b *bugs) { b.joinedLimitLate = true },
+	"joinedUnmatchedLost":      func(b *bugs) { b.joinedUnmatchedLost = true },
+	"joinedUnmatchedTwice":     func(b *bugs) { b.joinedUnmatchedTwice = true },
+	"joinedAcross":             func(b *bugs) { b.joinedAcross = true },
+	"joinedWindowLate":         func(b *bugs) { b.joinedWindowLate = true },
+	"joinedGroupsSplit":        func(b *bugs) { b.joinedGroupsSplit = true },
+	"joinedNullsMatch":         func(b *bugs) { b.joinedNullsMatch = true },
+	"joinedLazy":               func(b *bugs) { b.joinedLazy = true },
+	"joinedTurned":             func(b *bugs) { b.joinedTurned = true },
+	"joinedUncharged":          func(b *bugs) { b.joinedUncharged = true },
 	"bodyWindowMerged":         func(b *bugs) { b.bodyWindowMerged = true },
 	"bodyNumberOnce":           func(b *bugs) { b.bodyNumberOnce = true },
 	"bodyTotalLimited":         func(b *bugs) { b.bodyTotalLimited = true },

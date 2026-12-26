@@ -112,7 +112,7 @@ func TestEngine_defaults(t *testing.T) {
 		d := newDuo(t, 0, everyDefault)
 		want := d.same()
 		is.Equal(t, "t (k INT, i INT NULL DEFAULT -7, g INTEGER DEFAULT 9223372036854775807, r REAL NULL DEFAULT real 0.5, "+
-			`z REAL DEFAULT real 0, s TEXT NULL DEFAULT "it's", b BLOB NULL DEFAULT x'abcd', e TEXT DEFAULT "", x BLOB NULL DEFAULT x'', `+
+			`z REAL DEFAULT real -0, s TEXT NULL DEFAULT "it's", b BLOB NULL DEFAULT x'abcd', e TEXT DEFAULT "", x BLOB NULL DEFAULT x'', `+
 			"u TEXT NULL DEFAULT null, w INT NULL, m INT DEFAULT null): \n", want)
 		var defaults []string
 		for _, c := range readLog(d.i.store) {
@@ -124,7 +124,7 @@ func TestEngine_defaults(t *testing.T) {
 				}
 			}
 		}
-		is.Equal(t, `[i=-7 g=9223372036854775807 r=real 0.5 z=real 0 s="it's" b=x'abcd' e="" x=x'' u=null m=null]`, fmt.Sprint(defaults))
+		is.Equal(t, `[i=-7 g=9223372036854775807 r=real 0.5 z=real -0 s="it's" b=x'abcd' e="" x=x'' u=null m=null]`, fmt.Sprint(defaults))
 		insert := "insert into t (k, m) values (?, 0)"
 		d.run(insert, int64(1)).ok()
 		for _, empty := range []bool{true, false} {
@@ -147,13 +147,13 @@ func TestEngine_defaults(t *testing.T) {
 		d.run("select z, k from t where z = 0.0 and r = 0.5").ok()
 		d.run("select k from t where s = 'it''s' and b = x'abcd' and i = -7").ok()
 		is.Equal(t, `t (k INT, i INT NULL DEFAULT -7, g INTEGER DEFAULT 9223372036854775807, r REAL NULL DEFAULT real 0.5, `+
-			`z REAL DEFAULT real 0, s TEXT NULL DEFAULT "it's", b BLOB NULL DEFAULT x'abcd', e TEXT DEFAULT "", x BLOB NULL DEFAULT x'', `+
+			`z REAL DEFAULT real -0, s TEXT NULL DEFAULT "it's", b BLOB NULL DEFAULT x'abcd', e TEXT DEFAULT "", x BLOB NULL DEFAULT x'', `+
 			"u TEXT NULL DEFAULT null, w INT NULL, m INT DEFAULT null): "+
-			`1,-7,9223372036854775807,real 0.5,real 0,"it's",x'abcd',"",x'',null,null,0 `+
-			`2,null,9223372036854775807,real 0.5,real 0,null,x'abcd',"",x'',"u",null,0 `+
-			`3,-7,9223372036854775807,real 1.5,real 0,"it's",x'abcd',"",x'',null,4,5 `+
+			`1,-7,9223372036854775807,real 0.5,real -0,"it's",x'abcd',"",x'',null,null,0 `+
+			`2,null,9223372036854775807,real 0.5,real -0,null,x'abcd',"",x'',"u",null,0 `+
+			`3,-7,9223372036854775807,real 1.5,real -0,"it's",x'abcd',"",x'',null,4,5 `+
 			`4,1,2,real 3.5,real 4.5,"a",x'01',"b",x'02',"c",5,6 `+
-			`5,-7,9223372036854775807,real 0.5,real 0,"it's",null,"v",x'',null,null,1`+"\n", d.same())
+			`5,-7,9223372036854775807,real 0.5,real -0,"it's",null,"v",x'',null,null,1`+"\n", d.same())
 	})
 
 	t.Run("should give NOT NULL constraint failed for a default NULL or an explicit NULL in a column that does not take it, naming the first such column in the order of the table, also the key", func(t *testing.T) {
@@ -193,7 +193,7 @@ func TestEngine_defaults(t *testing.T) {
 		d.run("insert into u (k, v) values (0.0, 2)").is("19/1555: UNIQUE constraint failed: u.k")
 		d.run("insert into u (v) values (3)").is("19/1555: UNIQUE constraint failed: u.k")
 		d.run("select k from u where k = -0.0").ok()
-		is.Equal(t, `t (v TEXT NULL, k INT DEFAULT 7): "a",7 "b",8`+"\nu (k REAL DEFAULT real 0, v INT NULL): real 0,1\n", d.same())
+		is.Equal(t, `t (v TEXT NULL, k INT DEFAULT 7): "a",7 "b",8`+"\nu (k REAL DEFAULT real -0, v INT NULL): real -0,1\n", d.same())
 	})
 
 	t.Run("should give string or blob too big for a record that a default makes too long, after NOT NULL and the type, and before UNIQUE", func(t *testing.T) {
@@ -559,13 +559,14 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		d.same()
 	})
 
-	t.Run("should store a default that computes -0.0 as the table stores a -0.0 that an insert gives, and give it to RETURNING so", func(t *testing.T) {
+	t.Run("should store the zero that a default computes with its sign, and give it to RETURNING so", func(t *testing.T) {
 		d := newDuo(t, 0, "create table z (k int primary key, r real default (0.0 * -1.0), q real not null default (-(0.0 * 1))) strict, without rowid")
 		computed := both(t, d, "insert into z (k) values (1) returning r, q")
+		is.Equal(t, "real -0,real 0", strings.Join(computed.rows, " "))
 		given := both(t, d, "insert into z (k, r, q) values (2, -0.0, ?) returning r, q", math.Copysign(0, -1))
-		is.Equal(t, strings.Join(given.rows, " "), strings.Join(computed.rows, " "))
+		is.Equal(t, "real -0,real -0", strings.Join(given.rows, " "))
 		d.run("select k from z where r = 0.0 and q = -0.0").ok()
-		is.Equal(t, "z (k INT, r REAL NULL DEFAULT (real 0 * real -1), q REAL DEFAULT -((real 0 * 1))): 1,real 0,real 0 2,real 0,real 0\n", d.same())
+		is.Equal(t, "z (k INT, r REAL NULL DEFAULT (real 0 * real -1), q REAL DEFAULT -((real 0 * 1))): 1,real -0,real 0 2,real -0,real -0\n", d.same())
 	})
 
 	t.Run("should compute the defaults of the row that an upsert proposes, for its insert, for excluded, and for its RETURNING", func(t *testing.T) {
@@ -1560,16 +1561,21 @@ func vectorsTooLarge(content string) string {
 
 var writeVectors = flag.Bool("vectors", false, "write "+vectorsFile+" again from the sections of TestDefault_vectorsOfSQLite, which only adds lines to it")
 
+// redefineVectors lets -vectors change lines too, after a move of the pinned SQLite that changes the
+// answer of an operator or a function.
+var redefineVectors = flag.Bool("vectors-redefine", false, "let -vectors change the value of a line, and log each that changes")
+
 // vectorsHeader is the header of [vectorsFile].
 const vectorsHeader = `# The meanings of the stored operators and functions of a default, as vectors: trees of the commit
-# format, each with the value or the error that it gives. A stored operator or function never
-# changes its meaning, so a line of this file never changes. A new value of the enumeration Operator
-# or Function adds lines, in a section of its own at the end.
+# format, each with the value or the error that it gives. A stored operator or function changes
+# its meaning only where a move of the pinned SQLite changes SQLite's answer, so a line of this file
+# changes only then, and docs/todo/sqlite-pin.md records the cases. A new value of the enumeration
+# Operator or Function adds lines, in a section of its own at the end.
 #
 # TestDefault_vectorsOfSQLite in internal/engine draws the sections from generators with fixed
-# seeds, checks each vector against SQLite 3.54.1, and writes the file with the flag -vectors,
-# which it refuses to do where a line before would change. The file is never edited by hand: the
-# test fails where it differs from what the sections draw. TestDefault_vectors computes each tree
+# seeds, checks each vector against SQLite 3.55.0, and writes the file with the flag -vectors,
+# which it refuses to do where a line before would change, unless -vectors-redefine is given too, for
+# a move of the pin. The file is never edited by hand: the test fails where it differs from what the sections draw. TestDefault_vectors computes each tree
 # and compares.
 #
 # A line holds, separated by tabs: the length limit of the computation, the type of the tree, the
@@ -1910,7 +1916,7 @@ func vectorsOfStrftimeAndRandomblob() []vector {
 	strftime := func(format *s4qlpb.Expression) *s4qlpb.Expression { return vCall(vStrftime, format) }
 	randomblob := func(n *s4qlpb.Expression) *s4qlpb.Expression { return vCall(vRandomblob, n) }
 
-	// The specifiers of SQLite 3.54.1, alone, each between two bytes that are no specifier, and all
+	// The specifiers of SQLite 3.55.0, alone, each between two bytes that are no specifier, and all
 	// of them in one format, at the edges of the calendar: the epoch, leap days, the turns of years,
 	// centuries, and the first weeks of a year, hours that %I, %l, and %p turn, milliseconds whose
 	// seconds have no exact double, and the first and last instants that SQLite takes.
@@ -2926,6 +2932,7 @@ func TestDefault_vectors(t *testing.T) {
 // engine computes for each against SQLite, as [vectorOfSQLite] says, and compares them with
 // [vectorsFile], which must be exactly what they draw. With -vectors it writes the file again, which
 // it refuses where a line that the file holds would change or go: a section is only added at the end.
+// With -vectors-redefine a line may change its value, never its tree.
 func TestDefault_vectorsOfSQLite(t *testing.T) {
 	oracles := map[int]*oracle{}
 	unlimited := newOracle(t)
@@ -2946,8 +2953,8 @@ func TestDefault_vectorsOfSQLite(t *testing.T) {
 				o = newOracleLimited(t, v.limit)
 				oracles[v.limit] = o
 			}
-			o.vfs.Set(vInstant(v.now))
-			unlimited.vfs.Set(vInstant(v.now))
+			o.setClock(vInstant(v.now))
+			unlimited.setClock(vInstant(v.now))
 			line := vectorLine(t, v)
 			result := line[strings.LastIndex(line, "\t")+1:]
 			if why := vectorOfSQLite(t, v, result, o, walk); why != "" {
@@ -2979,6 +2986,10 @@ func TestDefault_vectorsOfSQLite(t *testing.T) {
 	after := strings.Split(strings.TrimSuffix(want, "\n"), "\n")
 	after = slices.DeleteFunc(after, func(line string) bool { return strings.HasPrefix(line, "#") })
 	for i, line := range before {
+		if *redefineVectors && i < len(after) && after[i] != line && after[i][:strings.LastIndex(after[i], "\t")] == line[:strings.LastIndex(line, "\t")] {
+			t.Logf("vector %v gives %v, and gave %v", i+1, after[i][strings.LastIndex(after[i], "\t")+1:], line[strings.LastIndex(line, "\t")+1:])
+			continue
+		}
 		if i >= len(after) || after[i] != line {
 			t.Fatalf("vector %v of %v would change or go, %q: a stored meaning never changes", i+1, vectorsFile, line)
 		}

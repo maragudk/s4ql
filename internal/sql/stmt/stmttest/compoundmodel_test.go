@@ -36,6 +36,7 @@ func TestCompoundModel_Judge(t *testing.T) {
 	}
 	// h is 1 and 0 in the first two rows of a.
 	const all, union = "select k from a where k < 3 union all select h from a where k < 3", "select k from a where k < 3 union select h from a where k < 3"
+	const zeros = "select 1.0, 1 union select (h - 1) * 0.0, max(k) from a where k < 3 group by (h - 1) * 0.0"
 	allEvent := func(more ...string) map[string]string {
 		return event(append([]string{"statement.arms", "2", "statement.arms.table", "a,a", "statement.arms.rows", "2,2"}, more...)...)
 	}
@@ -59,6 +60,12 @@ func TestCompoundModel_Judge(t *testing.T) {
 		{"should find another number of rows of an arm", all, stmttest.JoinOutcome{Rows: []string{"1", "2", "1", "0"}, Event: allEvent("statement.arms.rows", "2,1")}, `the event of the compound select has statement.arms.rows "2,1", and the model "2,2"`},
 		{"should find another number of rows that a UNION compares", union, stmttest.JoinOutcome{Rows: []string{"0", "1", "2"}, Event: unionEvent("statement.distinct.rows", "3")}, `the event of the compound select has statement.distinct.rows "3", and the model "4"`},
 		{"should find a refusal", all, stmttest.JoinOutcome{Refused: "UNION", Event: event()}, `the engine refuses the compound select with "UNION", and the rules with []`},
+		{"should take the refusal of an arm that groups by a term beside a max", zeros, stmttest.JoinOutcome{Refused: stmttest.MixedZeros + ", of which SQLite shows one"}, ""},
+		{"should find a row before that refusal", zeros, stmttest.JoinOutcome{Rows: []string{"1,1"}, Refused: stmttest.MixedZeros + ", of which SQLite shows one"}, "the engine refuses the compound select with "},
+		{"should ask for that refusal", zeros, stmttest.JoinOutcome{First: true, Rows: []string{"real 0,2"}}, "a compound that is not refused, a select of which has groups with zeros of both signs: "},
+		{"should find that refusal of the arm of a UNION ALL, whose rows no one sorts", strings.Replace(zeros, "union", "union all", 1), stmttest.JoinOutcome{Refused: stmttest.MixedZeros + ", of which SQLite shows one"}, "the engine refuses the compound select with "},
+		{"should find that refusal beside another", union + " limit 1", stmttest.JoinOutcome{Refused: stmttest.MixedZeros + ", of which SQLite shows one"}, "the engine refuses the compound select with "},
+		{"should find that refusal where no arm has groups", all, stmttest.JoinOutcome{Refused: stmttest.MixedZeros + ", of which SQLite shows one"}, "the engine refuses the compound select with "},
 		{"should ask for the refusal of a LIMIT that does not decide", union + " limit 1", stmttest.JoinOutcome{Rows: []string{"0"}, Event: unionEvent()}, `the engine refuses the compound select with "", and the rules with ["LIMIT on a compound SELECT"]`},
 		{"should take the refusal", union + " limit 1", stmttest.JoinOutcome{Refused: "LIMIT on a compound SELECT without ORDER BY; add ORDER BY 1", Event: event()}, ""},
 		{"should sort by a name of a later arm, and cut the rows", "select k + 0 from a where k < 3 union all select h as n from a where k < 3 order by n desc limit 2", stmttest.JoinOutcome{Rows: []string{"2", "1"}, Event: allEvent()}, ""},
@@ -67,6 +74,8 @@ func TestCompoundModel_Judge(t *testing.T) {
 		{"should sort by the alias before the column that it hides", "select k as n, h as k from a where k < 3 union all select 7, 8 order by k", stmttest.JoinOutcome{Rows: []string{"2,0", "1,1", "7,8"}, Event: event("statement.arms", "2", "statement.arms.table", "a,", "statement.arms.rows", "2,1")}, ""},
 		{"should give the first rows of one direction", all, stmttest.JoinOutcome{Rows: []string{"2"}, First: true, Event: event("statement.arms", "2", "statement.arms.table", "a,a")}, ""},
 		{"should run no arm under LIMIT 0", "select k from a union select 6 / h from a order by 1 limit 0", stmttest.JoinOutcome{Event: event("statement.arms", "2", "statement.arms.table", "a,a", "statement.arms.rows", "0,0")}, ""},
+		{"should give the zero of the last arm of a UNION", "select 0.0 union select 0.0 * -1", stmttest.JoinOutcome{Rows: []string{"-0"}, Event: event("statement.arms", "2", "statement.arms.table", ",", "statement.arms.rows", "1,1", "statement.distinct.rows", "2")}, ""},
+		{"should find a zero that has lost its sign", "select -0.0 union select 2.5", stmttest.JoinOutcome{Rows: []string{"0", "2.5"}, Event: event("statement.arms", "2", "statement.arms.table", ",", "statement.arms.rows", "1,1", "statement.distinct.rows", "2")}, "a compound select with other rows: "},
 		{"should read a compound in a body", "select n, count(*) from (select k as n from a where k < 3 union all select h from a where k < 3) as x group by n order by n", stmttest.JoinOutcome{Rows: []string{"0,1", "1,2", "2,1"}, Event: allEvent()}, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {

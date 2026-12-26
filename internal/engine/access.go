@@ -189,6 +189,9 @@ type orderBy struct {
 	explicit int
 	// limited is whether the query has a LIMIT.
 	limited bool
+	// scalar is whether the query is a subquery used as a value, which gives one row, also where the statement
+	// around it has no table.
+	scalar bool
 	// distinct is the DISTINCT of the query, which holds its ORDER BY in place of columns, or nil.
 	distinct *distinct
 	// turnMixed, ascendLast, and skipGap are the planted bugs of the names, as [bugs] says.
@@ -701,12 +704,14 @@ type reading struct {
 	// arms are those of the arms after the first of a compound, whose first arm body reads.
 	body *reading
 	arms []reading
+	// items are those of the bodies that a query joins, but for the merged ones, in the order of the text.
+	items []reading
 	// innerBackward is the draw of each table that a query joins to the first, in the order of the
 	// text. Without one, a table is read forward.
 	innerBackward []bool
 	usage         *core.SpoolUsage
 	// sets are the open sets of the statement, which its report closes, or nil where nothing does.
-	sets *[]*valueSet
+	sets *[]closer
 	// ordered are the names of the unique indexes that make an order of the statement total, for its event,
 	// or nil where nothing records them.
 	ordered  *[]string
@@ -735,14 +740,14 @@ type reading struct {
 
 // inner is the reading of a subquery of the statement: by the path that the tests force, and
 // forward, whatever direction the path says. The engine draws nothing for it, since the order of its
-// rows decides no value of it: a scalar subquery gives its one row, or fails at its second, as
-// [build.value] says, and that of EXISTS gives whether a row passes, as [build.exists] says.
+// rows orders nothing, and decides the value of an aggregate in it: a scalar subquery gives its one row, or
+// fails at its second, as [build.value] says, and that of EXISTS gives whether a row passes, as [build.exists] says.
 func (r reading) inner() reading {
 	if r.e == nil {
 		return reading{}
 	}
 	in := r.e.reading(false)
 	in.usage, in.sets, in.ordered = r.usage, r.sets, r.ordered
-	in.backward = false
+	in.backward = r.bugs.forwardSubquery && r.backward
 	return in
 }

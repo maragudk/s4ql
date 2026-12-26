@@ -38,7 +38,10 @@ static int s4ql_file_note(sqlite3_file *f, int rc) {
 }
 
 // A private extension of TOOBIG. FULL and IOERR can roll back the
-// transaction even on a read. Check the VFS marker as well as the code.
+// transaction even on a read. TOOBIG rolls it back only for a write without
+// a statement journal, so a write that can sort must have one, as CREATE INDEX
+// and an insert of several rows from a SELECT do.
+// Check the VFS marker as well as the code.
 #define S4QL_TEMP_LIMIT (SQLITE_TOOBIG | (0x534 << 8))
 
 static int s4ql_file_close(sqlite3_file *f) {

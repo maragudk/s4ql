@@ -855,3 +855,164 @@ func diagnoseFirstTerm(arrival, ranked, ranks []string, n int, match func(string
 	}
 	match("ranked by the first term alone", rows)
 }
+
+// TestEngine_groupZeros compares the sign of the zero that a group by a REAL column shows with SQLite's: that
+// of the row of the last min or max, and without one that of the first row of the group.
+func TestEngine_groupZeros(t *testing.T) {
+	for _, indexes := range [][]string{nil, {"create index tr on t (r)"}, {"create index trw on t (r, w desc)"}} {
+		d := newDuo(t, 0, append([]string{"create table t (k int primary key, r real, w int) strict, without rowid", "create table u (k int primary key, w int) strict, without rowid",
+			"insert into t values (1, 0.0, null), (2, -0.0, 2), (3, 0.0, 5), (4, -0.0, 5), (5, -1.5, 1), (6, null, 3), (7, null, 1)", "insert into u values (1, 3), (2, 2), (3, 7), (4, 7), (5, 1)"}, indexes...)...)
+		for _, src := range []string{
+			"select r, min(w) from t group by r order by r",
+			"select r, max(w) from t group by r order by r",
+			"select r, r, min(w) from t group by 1 order by 1",
+			"select r as x, r, min(w) from t group by x order by x desc",
+			"select r, max(w) + min(w) from t group by r order by r",
+			"select r, min(w) + max(w) from t group by r order by r",
+			"select r * 1.0, min(w), count(*) from t group by r order by r",
+			"select r, count(*) from t group by r having min(w) = 2",
+			"select r, count(*) from t group by r order by min(w), r",
+			"select r, count(distinct w) from t group by r order by max(w) desc, r limit 1",
+			"select r, w is null, min(k) from t group by r, w is null order by r, w is null",
+			"select r, max(k) from t group by r, k * 0 order by r",
+			"select r, min(w) from t where w is null group by r order by r",
+			"select r, min(r) from t group by r order by r",
+			"select r, sum(w) from t group by r order by r",
+			"select r, min(a), min(b), max(k) from (select r, k, k + 1 as a, k + 1 as b from t) as x group by r order by r",
+			"select r, max(k), min(a), min(b) from (select r, k, k + 1.0 as a, k + 1.00 as b, 1 as c from t) as x group by r order by r",
+			"select r, min(a), max(k), min(b) from (select distinct r, k, k + 1 as a, k + 1 as b from t) as x group by r order by r",
+			"select r, min(a), max(k), min(a) from (select r, k, k + 1 as a, k + 1 as b from t) as x group by r order by r",
+			"select r, max(v) from (select r, nullif(k, k) as v from t) as x group by r order by r",
+			"select t.r, min(u.w) from t join u on u.k = t.k group by t.r order by t.r",
+			"select t.r, max(u.w) from t left join u on u.k = t.k group by t.r order by t.r",
+			"select k, (select r from t group by r order by max(w) desc, r limit 1) from u where k = 1",
+		} {
+			got := d.i.query(src)
+			is.Equal(t, "", got.err, src+got.message)
+			is.EqualSlice(t, d.o.run(t, src).rows, got.rows, fmt.Sprint(src, indexes))
+		}
+	}
+	// The key of the first row and that of the row of the min take one place, which a window function counts
+	// towards the length limit.
+	d := newDuo(t, 1000, "create table t (k int primary key, r real, s text, w int) strict, without rowid")
+	for k, r := range []string{"0.0", "-0.0", "1.5"} {
+		src := fmt.Sprintf("insert into t values (%v, %v, '%v', %v)", k, r, strings.Repeat("s", 200), -k)
+		is.Equal(t, "", d.o.run(t, src).err)
+		is.Equal(t, "", d.i.exec(src).err, src)
+	}
+	const src = "select r, s, min(w), count(*) over () from t group by r, s order by r, s"
+	got := d.i.query(src)
+	is.Equal(t, "", got.err, got.message)
+	is.EqualSlice(t, d.o.run(t, src).rows, got.rows)
+
+	// SQLite writes a body into the query, and then compares the calls by the texts of the values of the body.
+	// It takes two names for one value for one call, and two copies of a subquery for two.
+	d = newDuo(t, 0, "create table t (k int primary key, r real, s text, w int) strict, without rowid",
+		"insert into t values (1, 0.0, 'a', 5), (2, -0.0, 'a', 4), (3, 0.0, 'a', 9)")
+	rewrite := strings.NewReplacer("select r,", "select r + 0.0,", "by r", "by r + 0.0", "and r >", "and r + 0.0 >")
+	for _, test := range []struct {
+		body, query string
+		refused     bool
+	}{
+		{"select r, k, k + 1 as a, k + 1 as b from t", "select r, min(a), max(k), min(b) from x group by r", true},
+		{"select r, k, k + 1 as a, k + 1 as b, 1 as c from t", "select r, min(a), max(k), min(b) from x group by r", true},
+		{"select r, k, k as a, t.k as b, 1 as c from t", "select r, min(a), max(k), min(x.b) from x group by r", true},
+		{"select r, k, k + 1.0 as a, k + 1.00 as b from t", "select r, max(k) like min(a), min(b) from x group by r", true},
+		{"select * from (select r, k, k + 1 as a, k + 1 as b, 1 as c from t)", "select r, min(a), max(k), min(b) from x group by r", true},
+		{"select r, k, k as a, k as b from t", "select r, min(a + 1.0), min(b + 1.00), max(k), min(b + 1.0) from x group by r", true},
+		{"select r, w, 0 - w as a, 0 - w as b from t", "select r, min(b + 1.00), min(a + 1.0), min(w), min(a + 1.00) from x group by r", true},
+		{"select r, k, 1 as a, -1 as b, 1 as c from t", "select r, min(k * a), min(k * b), min(k * c) from x group by r", true},
+		{"select r, k, w, (select t2.w from t as t2 where t2.k = t.k) as a from t", "select r, min(a), max(w) from x group by r order by min(a)", true},
+		{"select r, k, w, (select t2.w from t as t2 where t2.k = t.k) as a from t", "select r, min(a) as m, max(w) from x group by r order by m", true},
+		{"select r, k, w, (select t2.w from t as t2 where t2.k = t.k) as a from t", "select r, min(a), max(w) from x group by r having min(a) > 0", true},
+		{"select r, k, k + 1 as a, k + 1 as b from t", "select r, min(a), max(k), min(b) from x group by r having min(a) > 0 and r > -1.0 order by r", true},
+		{"select r, k, w, (select t2.w from t as t2 where t2.k = t.k) as a from t", "select r, max(w), min(a), min(a) from x group by r", false},
+		{"select r, w, 0 - w as a, 0 - w as b from t", "select r, min(a), min(w), min(x.a) from x group by r order by min(a)", false},
+		{"select r, w, 0 - w as a, 0 - w as b from t", "select r, max(w), min(a), min(b) from x group by r", false},
+		{"select r, k, w, 0 - w as a, 1 - w as b from t", "select r, min(a), max(k), min(b) from x group by r", false},
+		{"select distinct r, k, k + 1 as a, k + 1 as b from t", "select r, min(a), max(k), min(b) from x group by r", false},
+		{"select r, a, a as b, k from (select distinct r, k, k + 1 as a from t)", "select r, min(a), max(k), min(b) from x group by r", true},
+		// SQLite shows a computed key of the first row in its last place.
+		{"select r * 1.0 as g, w, 1 as c from t", "select g, min(w) from x group by 1", false},
+		{"select r * 1.0 as g, w, 1 as c from t", "select g, min(w), g from x group by g having min(w) > 0 order by g", false},
+		{"select r * 1.0 as g, w from t", "select g, min(w), g from x group by g", false},
+		{"select r as g, w, 1 as c from t", "select g, min(w) from x group by 1", false},
+		{"select g, w, 1 as c from (select r * 1.0 as g, w from t)", "select g, min(w) from x group by g", false},
+		// SQLite writes no compound into a query that aggregates.
+		{"select r * 1.0 as g, w from t union all select r * 1.0, w from t where k < 0", "select g, min(w) from x group by g", false},
+		{"select g, w, 1 as c from (select r * 1.0 as g, w from t union all select r, w from t where k < 0)", "select g, min(w) from x group by g", false},
+		{"select r * 1.0 as a, r * 1.0 as b, w from t union all select r, r, w from t where k < 0", "select a, b, min(w) from x group by a, b", false},
+		{"select distinct r, k, w as a from t", "select r, min(a + 1.0), max(k), min(a + 1.00) from x group by r", false},
+		{"select r + 0.0 as a, r + 0.0 as b, w from t", "select a, b, min(w) from x group by a, b", false},
+		{"select 0.5 as a, 0.5 as b, w from t", "select a, b, min(w) from x group by a, b", false},
+		{"select case k when 10 then 0.0" + strings.Repeat(" when 11 then 1.0", 600) + " else r end as g, w from t", "select g, min(w) from x group by g", false},
+		{"select r, k = 1 as f, case when k = 1 then 0 else 1 end as a, case when k = 1 then 0 else 1 end as b from t where k < 3", "select r, min(a), min(case f when 0 then 1 end), min(b) from x group by r", true},
+		{"select case k when 10 then 0.0" + strings.Repeat(" when 11 then 1.0", 600) + " else q end as r, w from (select k, w, (select t2.r from t as t2 where t2.k = t.k) as q from t)", "select r, min(w) from x group by r order by r", true},
+		{"select r, w from t", "select r * 1.0, min(w), count(*) over () from x group by r * 1.0", false},
+		{"select r * 1.0 as a, w from t", "select a * 1.0, min(w), count(*) over () from x group by a * 1.0", false},
+		{"select r, r * 1.0 as a, w from t", "select r * 1.0, a * 1.0, min(w), count(*) over () from x group by r * 1.0, a * 1.0", false},
+		{"select distinct r, w from t", "select r * 1.0, min(w), count(*) over () from x group by r * 1.0", false},
+		// The keys show nothing of the row.
+		{"select r, s, k, k as a, k as b from t", "select s || s, min(a), max(k), min(b) from x group by s || s", false},
+		{"select s, w, k + 1 as a, k + 1 as b from t", "select s, min(a), max(w), min(b), (select max(u.w) from t as u group by u.r order by u.r limit 1) as z from x group by s", false},
+		{"select k + c as g, k, a, b from (select k, k as a, k as b, 1 as c from t)", "select g, min(a), max(k), min(b) from x group by g", false},
+		{"select r * c as g, k, a, b from (select r, k, k as a, k as b, 1 as c from t)", "select g + 0.0, min(a), max(k), min(b) from x group by g + 0.0", false},
+	} {
+		src := "with x as (" + test.body + ") " + test.query
+		got := d.i.query(src)
+		if test.refused {
+			is.True(t, strings.Contains(got.message, "not supported: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the expression that computes it, as in x * y + 0.0, everywhere the statement has it, and keep its name with AS"), src, got.message)
+			src = "with x as (" + test.body + ") " + rewrite.Replace(test.query)
+			got = d.i.query(src)
+		}
+		is.Equal(t, "", got.err, src, got.message)
+		is.EqualSlice(t, slices.Sorted(slices.Values(d.o.run(t, src).rows)), slices.Sorted(slices.Values(got.rows)), src)
+	}
+	for _, test := range [][2]string{
+		{"select a, b, min(w) from x group by 1, 2", "select a + 0.0, b + 0.0, min(w) from x group by 1, 2"},
+		{"select r, a, min(w), count(*) over () from x group by r, a", "select r, a + 0.0, min(w), count(*) over () from x group by r, a + 0.0"},
+		{"select a, min(w), count(*) over () from x group by a", "select a + 0.0, min(w), count(*) over () from x group by a + 0.0"},
+		{"select a, min(w) from x group by a, s, z order by a, s", "select a + 0.0, min(w) from x group by a + 0.0, s, z order by a + 0.0, s"},
+		{"select a, p, min(w) from x group by 1, 2 order by 1, 2", "select a + 0.0, p, min(w) from x group by 1, 2 order by 1, 2"},
+		{"select q, min(w) from x group by q order by q", "select q + 0.0, min(w) from x group by q + 0.0 order by q + 0.0"},
+	} {
+		for _, c := range []string{"", ", 1 as c"} {
+			body := "with x as (select r, r * 1.0 as a, r * 1.0 as b, w, s, s as z, (select t2.r from t as t2 where t2.k = t.k) as q, (select t2.s from t as t2 where t2.k = t.k) as p" + c + " from t) "
+			got := d.i.query(body + test[0])
+			is.True(t, strings.Contains(got.message, "not supported: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the expression that computes it, as in x * y + 0.0, everywhere the statement has it, and keep its name with AS"), test[0], got.message)
+			got = d.i.query(body + test[1])
+			is.Equal(t, "", got.err, test[1], got.message)
+			is.EqualSlice(t, d.o.run(t, body+test[1]).rows, got.rows, test[1])
+		}
+	}
+	const windowed = "with x as (select r, w from t) select r, min(w), count(*) over () from x group by r"
+	got = d.i.query(windowed)
+	is.Equal(t, "", got.err, got.message)
+	is.EqualSlice(t, d.o.run(t, windowed).rows, got.rows)
+	// The refusal names the key that has to change.
+	for _, keys := range []string{"r, a", "r * 1.0, a", "a * 1.0, a"} {
+		src := "with x as (select r, r * 1.0 as a, w, 1 as c from t) select " + keys + ", min(w), count(*) over () from x group by " + keys
+		got := d.i.query(src)
+		is.True(t, strings.HasSuffix(got.message, fmt.Sprintf("(at offset %v)", len(src)-1)), src, got.message)
+	}
+	// The text of a value is bounded too.
+	wide := "select r, k, '" + strings.Repeat("a", 10_000) + "' || s as a from t"
+	for range 7 {
+		wide = "select r, k, a || a as a from (" + wide + ")"
+	}
+	got = d.i.query("select r, min(a), max(k), min(a || 'b') from (" + wide + ") where k < 0 group by r")
+	is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
+	got = d.i.query("select r, min(a), max(k), min(k + 1) from (select r, k, s || '" + strings.Repeat(`\`, 33_000) + "' as a from t) where k < 0 group by r")
+	is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
+	// The values are longer than any statement when they are written out.
+	long := "select r, k, k as a from t"
+	for range 60 {
+		long = "select r, k, a + a as a from (" + long + ")"
+	}
+	got = d.i.query("select a, min(k) from (" + strings.Replace(long, "k as a", "r as a", 1) + ") where k < 0 group by a")
+	is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
+	got = d.i.query("select r, min(a), max(k) from (" + long + ") where k < 0 group by r")
+	is.Equal(t, "", got.err, got.message)
+	got = d.i.query("select r, min(a), max(k), min(a + 0) from (" + long + ") where k < 0 group by r")
+	is.Equal(t, "not supported", got.err, got.message)
+}

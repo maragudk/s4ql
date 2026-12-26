@@ -28,7 +28,7 @@ func row(a, b, c, d *s4qlpb.Value) []*s4qlpb.Value {
 // zeros is a row of zeros.
 var zeros = row(integer(0), integer(0), float(0), float(0))
 
-// The facts of SQLite 3.54.1 that the evaluator rests on, measured through the binding, and what s4ql
+// The facts of SQLite 3.55.0 that the evaluator rests on, measured through the binding, and what s4ql
 // gives for each. A fact is SQLite's answer for the expression with the row and the arguments; s4ql
 // gives the same value, or the error of the kind named at the operator whose text is named.
 func TestBound_Eval(t *testing.T) {
@@ -187,7 +187,7 @@ func textRow(s, x, t, y *s4qlpb.Value) []*s4qlpb.Value {
 	return []*s4qlpb.Value{integer(0), integer(0), float(0), float(0), s, x, t, y}
 }
 
-// The facts of SQLite 3.54.1 for ||, lower, and hex that the evaluator rests on, measured through the
+// The facts of SQLite 3.55.0 for ||, lower, and hex that the evaluator rests on, measured through the
 // binding, and what s4ql gives for each, as for [TestBound_Eval]. With a limit, SQLite runs under
 // that length limit, and a case whose kind is [expr.ErrTooLong] is one where SQLite fails with
 // `string or blob too big`.
@@ -338,7 +338,7 @@ func parseValue(src string) (stmt.Expression, string, error) {
 	return sel.Results[0].Value.Expression, full, nil
 }
 
-// The facts of SQLite 3.54.1 for a comparison and a test for NULL as a value, measured through the
+// The facts of SQLite 3.55.0 for a comparison and a test for NULL as a value, measured through the
 // binding, and what s4ql gives for each, as for [TestBound_Eval]: the integer 1 or 0, or NULL.
 func TestBound_Eval_comparison(t *testing.T) {
 	const maxInt = math.MaxInt64
@@ -521,7 +521,7 @@ func TestCheck_comparison(t *testing.T) {
 	})
 }
 
-// The facts of SQLite 3.54.1 for IN and NOT IN of a list as a value, measured through the binding,
+// The facts of SQLite 3.55.0 for IN and NOT IN of a list as a value, measured through the binding,
 // and what s4ql gives for each, as for [TestBound_Eval_comparison]: the integer 1 or 0, or NULL.
 // s4ql computes every element, also after one that is equal, so that it fails for an element where
 // SQLite, which stops at the first that is equal, gives a value.
@@ -705,7 +705,7 @@ func parseHaving(src string) (stmt.Expression, string, error) {
 	return having[0], full, nil
 }
 
-// OR and AND inside it decide whether a condition is true, as SQLite 3.54.1 decides it for the rows of a
+// OR and AND inside it decide whether a condition is true, as SQLite 3.55.0 decides it for the rows of a
 // filter: from the left, no further than it must. The oracle computes the same text as a value, where
 // SQLite computes both sides, so only what is true is compared, and the errors are s4ql's own.
 func TestBound_Eval_or(t *testing.T) {
@@ -1004,7 +1004,7 @@ func offsetAt(t testing.TB, src, at string, occurrence int) int {
 	return len(prefix) + pos
 }
 
-// The facts of SQLite 3.54.1 for the refusals of text and blobs, which SQLite computes as numbers,
+// The facts of SQLite 3.55.0 for the refusals of text and blobs, which SQLite computes as numbers,
 // measured through the binding, and s4ql's refusal of each.
 func TestCheck(t *testing.T) {
 	tests := []struct {

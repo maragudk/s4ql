@@ -1899,13 +1899,12 @@
 8	reached: cte: refused: run the parts of a compound alone
 11	reached: cte: refused: run the subquery alone
 6	reached: cte: refused: show the key of the body
-9	reached: cte: refused: write the table of a body beside another
-8	reached: cte: refused: run a body beside another table apart
 7	reached: cte: rows that tie in the order of a streamed body
 395	reached: cte: selects in a chain: 2
 261	reached: cte: selects in a chain: 3
 81	reached: cte: selects in a chain: 4
-113	reached: cte: streamed body in a drawn direction
+# Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 47.
+15	reached: cte: streamed body in a drawn direction
 111	reached: cte: streamed body that is not run
 62	reached: cte: streamed body with DISTINCT
 75	reached: cte: streamed body with DISTINCT and LIMIT
@@ -2142,8 +2141,8 @@
 30	reached: returning: result of LIKE
 15	reached: returning: result of NOT LIKE
 12	reached: returning: SQLite's error: ESCAPE expression must be a single character
-14	reached: returning: refused: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
-13	reached: returning: advice followed: write r + 0.0 for a REAL column in a CASE or a function of RETURNING
+14	reached: returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
+13	reached: returning: advice followed: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 
 # The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
 152	reached: functions: a function in an aggregate
@@ -2403,6 +2402,69 @@
 56	reached: union: select over a compound with an aggregate
 178	reached: union: select over a compound with no clause
 
+# Common table expressions and subqueries in FROM as tables of a join, of the profile bodyjoins: a third of what it reaches.
+39	reached: bodyjoins: LIMIT on a join of a body
+13	reached: bodyjoins: advice followed: join a body by a constant
+10	reached: bodyjoins: advice followed: name the subquery and join it by a constant
+11	reached: bodyjoins: advice followed: order by the groups of the body too
+10	reached: bodyjoins: advice followed: show the key of the body and order by it
+8	reached: bodyjoins: advice followed: swap the tables of a RIGHT join
+13	reached: bodyjoins: advice followed: write a body of one row last, with ON
+36	reached: bodyjoins: body held with DISTINCT
+26	reached: bodyjoins: body held with DISTINCT on the right of a left join
+108	reached: bodyjoins: body held with GROUP BY
+61	reached: bodyjoins: body held with GROUP BY on the right of a left join
+31	reached: bodyjoins: body held with LIMIT
+25	reached: bodyjoins: body held with LIMIT on the right of a left join
+8	reached: bodyjoins: body held with a body in it
+6	reached: bodyjoins: body held with a body in it on the right of a left join
+18	reached: bodyjoins: body held with a compound
+15	reached: bodyjoins: body held with a compound on the right of a left join
+16	reached: bodyjoins: body held with a value
+13	reached: bodyjoins: body held with a value on the right of a left join
+47	reached: bodyjoins: body held with a window function
+34	reached: bodyjoins: body held with a window function on the right of a left join
+34	reached: bodyjoins: body held with an aggregate
+16	reached: bodyjoins: body held with an aggregate on the right of a left join
+8	reached: bodyjoins: body held with no table
+4	reached: bodyjoins: body held with no table on the right of a left join
+49	reached: bodyjoins: body merged
+12	reached: bodyjoins: body merged on the right of a left join
+106	reached: bodyjoins: body merged with a condition
+38	reached: bodyjoins: body merged with a condition on the right of a left join
+42	reached: bodyjoins: body read more than once
+9	reached: bodyjoins: body read more than once with rows
+14	reached: bodyjoins: body streamed with DISTINCT
+45	reached: bodyjoins: body streamed with GROUP BY
+15	reached: bodyjoins: body streamed with LIMIT
+8	reached: bodyjoins: body streamed with a body in it
+19	reached: bodyjoins: body streamed with a compound
+8	reached: bodyjoins: body streamed with a value
+20	reached: bodyjoins: body streamed with a window function
+20	reached: bodyjoins: body streamed with an aggregate
+2	reached: bodyjoins: body streamed with no table
+176	reached: bodyjoins: compared with SQLite's rows alone
+7	reached: bodyjoins: error of a body that the join does not compute
+6	reached: bodyjoins: error of a held body
+2	reached: bodyjoins: error of the join of a body
+160	reached: bodyjoins: first row of a join of a body
+105	reached: bodyjoins: groups of a join of a body
+21	reached: bodyjoins: held body of one row without a condition that finds it
+45	reached: bodyjoins: held rows that several columns find
+87	reached: bodyjoins: join of a body in delivered order
+192	reached: bodyjoins: join of a body in sorted order
+60	reached: bodyjoins: join of a body that reads nothing
+168	reached: bodyjoins: join of three items or more
+43	reached: bodyjoins: numbered rows joined to a table
+25	reached: bodyjoins: refused by the rules: LIMIT
+38	reached: bodyjoins: refused by the rules: join without a lookup
+27	reached: bodyjoins: refused by the rules: left join without a lookup
+242	reached: bodyjoins: rows of a join with a body that is held
+100	reached: bodyjoins: rows of a join with a body that is merged
+68	reached: bodyjoins: rows of a join with a body that is streamed
+107	reached: bodyjoins: unmatched rows of a left join of a body that is held
+22	reached: bodyjoins: unmatched rows of a left join of a body that is merged
+25	reached: bodyjoins: unmatched rows of a left join of a table after a body
 # Window functions, of the profile windows: a third of what it reaches.
 7	reached: windows: LIMIT 0
 93	reached: windows: NULL in the ORDER BY of a window
@@ -2670,7 +2732,6 @@
 7	reached: foreign keys: update of columns that reference that fails: FOREIGN KEY constraint failed
 26	reached: foreign keys: update of no column of a key
 9	reached: foreign keys: update of no column of a key that fails
-50	reached: foreign keys: update that SQLite runs with a column of the key set to itself
 7	reached: foreign keys: upsert of columns that reference
 5	reached: foreign keys: upsert of columns that reference of several rows
 2	reached: foreign keys: upsert of columns that reference of several rows that fails
@@ -3108,7 +3169,8 @@
 2	reached: uniqueorder: select with rows
 67	reached: uniqueorder: selects in a chain: 2
 23	reached: uniqueorder: sorted order with LIMIT
-20	reached: uniqueorder: streamed body in a drawn direction
+# Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 11.
+3	reached: uniqueorder: streamed body in a drawn direction
 5	reached: uniqueorder: streamed body that is not run
 15	reached: uniqueorder: streamed body with DISTINCT
 15	reached: uniqueorder: streamed body with ORDER BY and LIMIT
@@ -3363,6 +3425,8 @@
 7	reached: renames: update that names what a rename named: no such table
 5	reached: renames: update that names what a rename named: ok
 # Foreign keys with ON UPDATE CASCADE, of the profile fkupdate: a third of what it reaches.
+# Left out on 2026-12-26, with SQLite 3.55.0: it was the excuse for the miscount of broken keys of 3.54.1, which is gone:
+#   reached: key updates: update that SQLite runs with a column of the key set to itself
 22	reached: key updates: delete from a child
 8	reached: key updates: delete from a child that fails
 25	reached: key updates: delete from a parent, with cascade
@@ -3417,8 +3481,268 @@
 6	reached: key updates: update of columns that reference that fails: FOREIGN KEY constraint failed
 21	reached: key updates: update of no column of a key
 5	reached: key updates: update of no column of a key that fails
-207	reached: key updates: update that SQLite runs with a column of the key set to itself
 3	reached: key updates: upsert of columns that reference of several rows
 2	reached: key updates: upsert of columns that reference that fails: FOREIGN KEY constraint failed
 4	reached: key updates: upsert of no column of a key
 3	reached: key updates: upsert of no column of a key of several rows
+
+
+# Answers that depend on the order of the rows, of the profile forward, and zeros of both signs in all profiles: a
+# third of what they reach.
+48	reached: forward: LIMIT that cuts a compound
+26	reached: forward: UNION ALL and UNION as a body
+86	reached: forward: UNION ALL as a body
+49	reached: forward: UNION ALL as a statement
+93	reached: forward: UNION as a body
+42	reached: forward: UNION as a statement
+9	reached: forward: a merged body under DISTINCT
+41	reached: forward: a merged body under GROUP BY
+1	reached: forward: a merged body under GROUP BY and LIMIT
+42	reached: forward: a merged body under ORDER BY and LIMIT
+92	reached: forward: a merged body under an aggregate
+24	reached: forward: a streamed body under DISTINCT
+47	reached: forward: a streamed body under GROUP BY
+11	reached: forward: a streamed body under GROUP BY and LIMIT
+19	reached: forward: a streamed body under ORDER BY and LIMIT
+155	reached: forward: a streamed body under an aggregate
+2	reached: forward: answer that another order changes: DISTINCT over a UNION
+1	reached: forward: answer that another order changes: DISTINCT over a UNION ALL
+1	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
+1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
+5	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
+6	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
+3	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
+17	reached: forward: answer that another order changes: a window function over a UNION ALL
+4	reached: forward: answer that another order changes: an aggregate over a UNION
+1	reached: forward: answer that another order changes: an aggregate over a UNION ALL
+3	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
+2	reached: forward: answer that another order changes: an aggregate over a body with GROUP BY
+9	reached: forward: answer that another order changes: no clause over a UNION
+14	reached: forward: answer that another order changes: no clause over a UNION ALL
+46	reached: forward: arm with DISTINCT
+54	reached: forward: arm with GROUP BY
+34	reached: forward: arm with a body
+32	reached: forward: arm with a join
+12	reached: forward: arm with a join of three tables
+464	reached: forward: arm with no clause
+5	reached: forward: beside an error: 1/1: integer overflow
+1	reached: forward: beside an error: s4ql: real result that is not finite
+1	reached: forward: bodies of both kinds under DISTINCT
+6	reached: forward: bodies of both kinds under GROUP BY
+1	reached: forward: bodies of both kinds under GROUP BY and LIMIT
+24	reached: forward: bodies of both kinds under an aggregate
+70	reached: forward: body merged
+308	reached: forward: body streamed
+249	reached: forward: compound of 2 arms
+48	reached: forward: compound of 3 arms
+40	reached: forward: compound whose rows can come in several orders
+19	reached: forward: compound with ORDER BY
+49	reached: forward: compound with ORDER BY and LIMIT
+228	reached: forward: compound with no ORDER BY
+3	reached: forward: condition on the number of a row in its partition
+77	reached: forward: condition over a compound
+18	reached: forward: duplicates that a UNION drops: across arms
+41	reached: forward: duplicates that a UNION drops: across arms, with NULL
+57	reached: forward: duplicates that a UNION drops: none
+4	reached: forward: duplicates that a UNION drops: within an arm
+38	reached: forward: duplicates that a UNION drops: within an arm and across arms
+1	reached: forward: duplicates that a UNION drops: within an arm, with NULL
+10	reached: forward: error in a compound: 1/1: integer overflow
+8	reached: forward: error in a compound: s4ql: division by zero
+11	reached: forward: error in a compound: s4ql: real result that is not finite
+1	reached: forward: error of a streamed body: s4ql: real result that is not finite
+2	reached: forward: error of the last arm of a UNION
+1	reached: forward: error over a merged body: 1/1: integer overflow
+2	reached: forward: error over a merged body: s4ql: real result that is not finite
+11	reached: forward: error over a streamed body: 1/1: integer overflow
+6	reached: forward: error over a streamed body: s4ql: division by zero
+9	reached: forward: error over a streamed body: s4ql: real result that is not finite
+6	reached: forward: error without a body: 1/1: integer overflow
+14	reached: forward: error without a body: s4ql: division by zero
+6	reached: forward: error without a body: s4ql: real result that is not finite
+21	reached: forward: first row of a join
+122	reached: forward: first row over a body
+63	reached: forward: first row over a compound
+34	reached: forward: join of three tables or more in a merged body
+11	reached: forward: join of three tables or more in a streamed body
+2	reached: forward: join of three tables or more in bodies of both kinds
+6	reached: forward: refused by the rules: join without a lookup in a body
+23	reached: forward: row that a correlated subquery leaves out
+1	reached: forward: rows before an error
+2	reached: forward: rows before the error of a compound
+32	reached: forward: scalar subquery in WHERE
+54	reached: forward: scalar subquery in the select list
+92	reached: forward: select of one table
+21	reached: forward: select over a compound with DISTINCT
+28	reached: forward: select over a compound with GROUP BY
+23	reached: forward: select over a compound with ORDER BY and LIMIT
+78	reached: forward: select over a compound with an aggregate
+55	reached: forward: select over a compound with no clause
+166	reached: forward: selects in a chain: 1
+262	reached: forward: selects in a chain: 2
+45	reached: forward: selects in a chain: 3
+8	reached: forward: selects in a chain: 4
+177	reached: forward: streamed body with DISTINCT
+68	reached: forward: streamed body with GROUP BY
+30	reached: forward: streamed body with ORDER BY and LIMIT
+32	reached: forward: streamed body with a window function
+24	reached: forward: subquery for a NULL of the statement
+48	reached: forward: subquery of the table of the statement
+71	reached: forward: subquery that differs from row to row
+32	reached: forward: subquery that gives a NULL
+86	reached: forward: subquery with an aggregate
+17	reached: forward: zeros of both signs that a UNION merges: across arms
+22	reached: forward: zeros of both signs that a UNION merges: within an arm
+1	reached: union: zeros of both signs that a UNION merges: across arms
+2	reached: union: zeros of both signs that a UNION merges: within an arm
+1	reached: forward: arm with no table
+1	reached: forward: compound in an arm of another
+1	reached: forward: condition over a merged body: index
+2	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
+8	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
+1	reached: forward: refused by the rules: left join without a lookup on rates
+10	reached: forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
+2	reached: union: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
+# Left out on 2026-12-25, with the merge of the profile json: no run reaches these three times any
+# more, as a required kind must be. The least number of "a merged body under GROUP BY and LIMIT" went from 6
+# to 1 with it, a third of the 4 that are left.
+#   reached: forward: answer that another order changes: GROUP BY over a UNION
+#   reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
+#   reached: forward: answer that another order changes: GROUP BY over a body with GROUP BY
+#   reached: forward: condition over a merged body: primary key
+
+15	reached: nested: DISTINCT of an expression with a column outside the subquery: no rows
+5	reached: nested: DISTINCT of an expression with a column outside the subquery: no such table
+24	reached: nested: DISTINCT of an expression with a column outside the subquery: rows
+1	reached: nested: DISTINCT of one expression in two spellings: no rows
+5	reached: nested: DISTINCT of one expression in two spellings: no such table
+45	reached: nested: DISTINCT of one expression in two spellings: rows
+4	reached: nested: DISTINCT over two tables with one alias: no rows
+17	reached: nested: DISTINCT over two tables with one alias: no such table
+31	reached: nested: DISTINCT over two tables with one alias: rows
+2	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
+8	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
+2	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
+17	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
+4	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: attempt to write a readonly database
+5	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
+3	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no such table
+19	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
+8	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+9	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
+4	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no such table
+39	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
+9	reached: nested: a group as a value in SET: attempt to write a readonly database
+22	reached: nested: a group as a value in SET: no rows
+4	reached: nested: a group as a value in SET: no such table
+6	reached: nested: a group as a value in WHERE: no rows
+2	reached: nested: a group as a value in WHERE: no such table
+4	reached: nested: a group as a value in WHERE: rows
+1	reached: nested: a group as a value in a compound: no such table
+10	reached: nested: a group as a value in a compound: rows
+9	reached: nested: a group as a value in the list: rows
+5	reached: nested: a group as a value without FROM: no such table
+35	reached: nested: a group as a value without FROM: rows
+31	reached: nested: a missing name in a test for NULL before EXISTS: no such column
+7	reached: nested: a missing name in a test for NULL before EXISTS: no such table
+3	reached: nested: a missing name in a test for NULL before IN: ambiguous column name
+30	reached: nested: a missing name in a test for NULL before IN: no such column
+6	reached: nested: a missing name in a test for NULL before IN: no such table
+32	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such column
+7	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such table
+36	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
+7	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such table
+32	reached: nested: a missing name in a test for NULL before a value: no such column
+6	reached: nested: a missing name in a test for NULL before a value: no such table
+5	reached: nested: a name in one table in GROUP BY of a subquery: no rows
+3	reached: nested: a name in one table in GROUP BY of a subquery: no such table
+4	reached: nested: a name in one table in GROUP BY of a subquery: rows
+9	reached: nested: a name in one table in HAVING of a subquery: no rows
+3	reached: nested: a name in one table in HAVING of a subquery: no such table
+5	reached: nested: a name in one table in HAVING of a subquery: rows
+6	reached: nested: a name in one table in ON of a subquery: no rows
+3	reached: nested: a name in one table in ON of a subquery: no such table
+6	reached: nested: a name in one table in ON of a subquery: rows
+5	reached: nested: a name in one table in ORDER BY of a subquery: no rows
+2	reached: nested: a name in one table in ORDER BY of a subquery: no such table
+5	reached: nested: a name in one table in ORDER BY of a subquery: rows
+1	reached: nested: a name in one table in WHERE of a subquery: attempt to write a readonly database
+13	reached: nested: a name in one table in WHERE of a subquery: no rows
+8	reached: nested: a name in one table in WHERE of a subquery: no such table
+5	reached: nested: a name in one table in WHERE of a subquery: rows
+6	reached: nested: a name in one table in an expression of the list of a subquery: no rows
+3	reached: nested: a name in one table in an expression of the list of a subquery: no such table
+5	reached: nested: a name in one table in an expression of the list of a subquery: rows
+1	reached: nested: a name in one table in the list of a subquery: attempt to write a readonly database
+7	reached: nested: a name in one table in the list of a subquery: no rows
+4	reached: nested: a name in one table in the list of a subquery: no such table
+5	reached: nested: a name in one table in the list of a subquery: rows
+13	reached: nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
+3	reached: nested: a name in two tables in GROUP BY of a subquery: no such table
+14	reached: nested: a name in two tables in HAVING of a subquery: ambiguous column name
+2	reached: nested: a name in two tables in HAVING of a subquery: no such table
+13	reached: nested: a name in two tables in ON of a subquery: ambiguous column name
+1	reached: nested: a name in two tables in ON of a subquery: no such table
+13	reached: nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
+3	reached: nested: a name in two tables in ORDER BY of a subquery: no such table
+30	reached: nested: a name in two tables in WHERE of a subquery: ambiguous column name
+7	reached: nested: a name in two tables in WHERE of a subquery: no such table
+20	reached: nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
+1	reached: nested: a name in two tables in an expression of the list of a subquery: no such table
+13	reached: nested: a name in two tables in the list of a subquery: ambiguous column name
+4	reached: nested: a name in two tables in the list of a subquery: no such table
+6	reached: nested: a name missing in GROUP BY of a subquery: no such column
+5	reached: nested: a name missing in HAVING of a subquery: no such column
+5	reached: nested: a name missing in ON of a subquery: no such column
+4	reached: nested: a name missing in ORDER BY of a subquery: no such column
+1	reached: nested: a name missing in ORDER BY of a subquery: no such table
+9	reached: nested: a name missing in WHERE of a subquery: no such column
+2	reached: nested: a name missing in WHERE of a subquery: no such table
+6	reached: nested: a name missing in an expression of the list of a subquery: no such column
+1	reached: nested: a name missing in an expression of the list of a subquery: no such table
+5	reached: nested: a name missing in the list of a subquery: no such column
+3	reached: nested: a name outside in ON of a subquery: no rows
+1	reached: nested: a name outside in ON of a subquery: no such table
+2	reached: nested: a name outside in ON of a subquery: rows
+2	reached: nested: a name outside in WHERE of a subquery: no rows
+1	reached: nested: a name outside in WHERE of a subquery: no such table
+3	reached: nested: a name outside in WHERE of a subquery: rows
+2	reached: nested: a name outside in an expression of the list of a subquery: no rows
+1	reached: nested: a name outside in an expression of the list of a subquery: no such table
+2	reached: nested: a name outside in an expression of the list of a subquery: rows
+2	reached: nested: a name outside in the list of a subquery: no rows
+1	reached: nested: a name outside in the list of a subquery: no such table
+1	reached: nested: a name outside in the list of a subquery: rows
+1	reached: nested: a value with a branch that is not taken in RETURNING of a delete: no rows
+6	reached: nested: a value with a branch that is not taken in RETURNING of a delete: rows
+1	reached: nested: a value with a branch that is not taken in RETURNING of an insert: no rows
+2	reached: nested: a value with a branch that is not taken in RETURNING of an insert: rows
+2	reached: nested: a value with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+2	reached: nested: a value with a branch that is not taken in RETURNING of an update: no rows
+5	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
+1	reached: nested: advice followed: attempt to write a readonly database
+6	reached: nested: advice followed: group by a condition for a column of the statement
+6	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
+6	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+9	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
+24	reached: nested: advice followed: no rows
+7	reached: nested: advice followed: no such table
+29	reached: nested: advice followed: rows
+8	reached: nested: advice followed: select an aggregate of the statement in a statement of its own
+7	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
+4	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
+6	reached: nested: advice followed: write the table of a column outside the subquery in both terms
+4	reached: nested: refused: group by a condition for a column of the statement
+5	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+5	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
+8	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+6	reached: nested: refused: select an aggregate of the statement in a statement of its own
+10	reached: nested: refused: two terms that differ in the table of a column
+7	reached: nested: refused: write 1 = 0 for a test for NULL of a literal
+7	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
+9	reached: nested: refused: write the table of a column outside the subquery in both terms
+293	reached: nested: select compared with SQLite
+7	reached: nested: write: no such table
+# Left out on 2026-12-26, when four branches were merged together, which moves the draws of the profile: it is
+# reached twice. The checks of the engine keep it.
+#   reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table

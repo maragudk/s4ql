@@ -785,7 +785,7 @@ func MemoryUsed(reset bool) (used, highwater int64) {
 	return at(out), at(out + 8)
 }
 
-// Version of SQLite, such as 3.54.1.
+// Version of SQLite, such as 3.55.0.
 func Version() string {
 	l := lib()
 	return l.goString(call(l.libversion))

@@ -3689,7 +3689,7 @@ func TestEngine_text(t *testing.T) {
 		d.same()
 	})
 
-	t.Run("should take back a statement that fails with string or blob too big in a transaction, where SQLite keeps the rows that it changed before, and go on", func(t *testing.T) {
+	t.Run("should take back a statement that fails with string or blob too big in a transaction, as SQLite does, and go on", func(t *testing.T) {
 		d := newDuo(t, 1000, "create table t (k int primary key, s text) strict, without rowid", "insert into t values (1, 'a')", "insert into t values (2, 'b')")
 		d.run("update t set s = ? where k = 2", strings.Repeat("b", 600)).ok()
 		is.NotError(t, d.i.c.Begin(t.Context()))
@@ -3708,9 +3708,9 @@ func TestEngine_text(t *testing.T) {
 		before := d.i.queryValues("select k, s from t", nil).String()
 		d.run("update t set s = s || s").is("18/18: string or blob too big")
 		is.Equal(t, before, d.i.queryValues("select k, s from t", nil).String())
-		// SQLite changed the row of k = 1 before the row of k = 2 failed, and holds no statement journal
-		// for an update that sets no column that does not take NULL, so the change stays.
-		is.Equal(t, `columns "k INT, n ", rows ["1,6" "2,602"]`, d.o.run(t, lengths).String())
+		// SQLite changed the row of k = 1 before the row of k = 2 failed, and holds a statement journal
+		// for an update of several rows.
+		is.Equal(t, `columns "k INT, n ", rows ["1,3" "2,602"]`, d.o.run(t, lengths).String())
 		d.run("update t set s = lower(s) || 'Y' where k = 2").ok()
 		is.NotError(t, d.i.c.Rollback(t.Context()))
 		is.Equal(t, "", d.o.run(t, "rollback").err)

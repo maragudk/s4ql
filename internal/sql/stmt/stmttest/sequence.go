@@ -177,6 +177,8 @@ type Sequence struct {
 	cte *cteSequence
 	// union draws every call of a profile of compounds, or is nil.
 	union *unionSequence
+	// bodyJoins draws the calls of [Profile.BodyJoins], or is nil.
+	bodyJoins *bodyJoinSequence
 	// times draws every call of a sequence of [Profile.Time], or is nil.
 	times *timeSequence
 	// ors draws every call of a profile of conditions with OR, on the tables of joins, or is nil.
@@ -187,6 +189,8 @@ type Sequence struct {
 	keys *keySequence
 	// sets draws every call of [InSubquery], on the tables of joins, or is nil.
 	sets *setSequence
+	// nesteds draws every call of [Nested], on the tables of joins, or is nil.
+	nesteds *nestedSequence
 	// correlated draws every call of [CorrelatedSubqueries], on the tables of joins, or is nil.
 	correlated *correlatedSequence
 	// inserting draws every call of [InsertSelect], or is nil.
@@ -223,6 +227,8 @@ type Sequence struct {
 	windows *windowSequence
 	// uniqueOrders draws every call of a sequence of [Profile.UniqueOrders], or is nil.
 	uniqueOrders *uniqueOrderSequence
+	// forward draws the calls of [Profile.Forward], or is nil.
+	forward *forwardSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -314,6 +320,12 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.inserting != nil {
 		names = append(names, q.inserting.indexes...)
+	}
+	if q.forward != nil {
+		names = append(names, q.forward.indexes...)
+	}
+	if q.bodyJoins != nil {
+		names = append(names, q.bodyJoins.indexes...)
 	}
 	return names
 }
@@ -549,6 +561,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaUnion) {
 		q.union = newUnionSequence(q.entity(areaUnion, "tables"))
 	}
+	if p.on(areaBodyJoins) {
+		q.bodyJoins = newBodyJoinSequence(q.entity(areaBodyJoins, "tables"))
+	}
 	if p.on(areaTime) {
 		q.times = newTimeSequence(q.entity(areaTime, "tables"))
 	}
@@ -597,6 +612,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaSnapshots) {
 		q.snapshots = newSnapshotSequence(q.entity(areaSnapshots, "tables"))
 	}
+	if p.on(areaNested) {
+		q.nesteds = newNestedSequence(q.entity(areaNested, "tables"))
+		q.joins = q.nesteds.tables
+	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
 	}
@@ -630,6 +649,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaUniqueOrders) {
 		q.uniqueOrders = newUniqueOrderSequence(q.entity(areaUniqueOrders, "tables"))
+	}
+	if p.on(areaForward) {
+		q.forward = newForwardSequence(q.entity(areaForward, "tables"))
 	}
 	return q, nil
 }
@@ -2679,8 +2701,8 @@ type Call struct {
 	Names bool
 	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string
-	// Besides is the statement of the call as [DrawBesides] drew it, whose refusal says what to do instead, or nil.
-	Besides *Besides
+	// Nested names the form of a statement of [nestedSequence], or is "".
+	Nested string
 	// Errors names the errors that the text of an insert of [Profile.InsertErrors] has, of which SQLite gives one.
 	Errors []string
 	// Typed is Src with its parameters as numbers or names, or nil for a call that [Retype] can write anew.
@@ -2785,6 +2807,12 @@ func (q *Sequence) OpeningLen() int {
 	}
 	if q.schemas != nil {
 		return len(q.schemas.queue)
+	}
+	if q.forward != nil {
+		return len(q.forward.queue)
+	}
+	if q.bodyJoins != nil {
+		return len(q.bodyJoins.queue)
 	}
 	return len(q.aggregateCalls)
 }
@@ -2994,6 +3022,9 @@ func (q *Sequence) next() Call {
 	if q.correlated != nil {
 		return q.correlated.next(q.stream(areaCorrelated))
 	}
+	if q.nesteds != nil {
+		return q.nesteds.next(q.stream(areaNested))
+	}
 	if q.likes != nil {
 		return q.likes.next(q.stream(areaLikes))
 	}
@@ -3040,6 +3071,12 @@ func (q *Sequence) next() Call {
 	}
 	if q.union != nil {
 		return q.union.next(q.stream(areaUnion))
+	}
+	if q.forward != nil {
+		return q.forward.next(q.stream(areaForward))
+	}
+	if q.bodyJoins != nil {
+		return q.bodyJoins.next(q.stream(areaBodyJoins))
 	}
 	if q.times != nil {
 		return q.times.next(q.stream(areaTime))

@@ -78,6 +78,8 @@ func TestDistinctModel_Refusal(t *testing.T) {
 		{"should call an order of values alone one that can tie", "select distinct 7 as n, g from a order by n limit 1", ties},
 		{"should ask for an order of an expression", "select distinct h + 1 as n from a limit 1", unordered},
 		{"should ask a join for the columns of the table whose key is missing", "select distinct a.k, b.h from a join b on b.g = a.g order by a.k limit 1", ties},
+		{"should take an order of one expression in two spellings", "select distinct a.g + 1, g + 1 from a order by a.g + 1 limit 1", ""},
+		{"should take an order in another spelling than that of the list", "select distinct g + 1 from a order by a.g + 1 limit 1", ""},
 		{"should take values without an order", "select distinct 7 from a limit 1", ""},
 	}
 	for _, test := range tests {

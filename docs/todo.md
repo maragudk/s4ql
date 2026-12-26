@@ -20,6 +20,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [performance.md](todo/performance.md): performance measurement.
 - [wal-index.md](todo/wal-index.md): the memory-mapped wal-index.
 - [storage-formats.md](todo/storage-formats.md): the manifest and the commit object.
+- [sqlite-pin.md](todo/sqlite-pin.md): the version of SQLite that is pinned, what changed with the last move, and the checklist for the next one.
 - [s3-client.md](todo/s3-client.md): the S3 client and S3's checksums.
 - [vendoring.md](todo/vendoring.md): a module that vendors s4ql.
 - [slice-02.md](todo/slice-02.md): slice 2 of the roadmap, parameters.
@@ -66,10 +67,11 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [agent-skill.md](todo/agent-skill.md): an agent skill for s4ql's dialect, the forms it supports and the rewrites of those it refuses, agreed and not built.
 - [or.md](todo/or.md): the piece of work `or`, `or` and parentheses around conditions in `where`, `on`, and `having`, a filter that serves no access.
 - [distinct.md](todo/distinct.md): the piece of work `select distinct`, its refusals with their rewrites, its known differences from SQLite, and `count(distinct x)`.
-- [cte.md](todo/cte.md): common table expressions and subqueries in `from`, alone there built, in joins agreed and not built, and `with recursive` refused.
+- [cte.md](todo/cte.md): common table expressions and subqueries in `from`, alone there and as tables of a join, both built, and `with recursive` refused.
 - [union.md](todo/union.md): the piece of work `union all` and `union`, its decisions, its known differences from SQLite, and `intersect` and `except`, refused with a rewrite.
 - [params.md](todo/params.md): the piece of work parameters, `?1`, `:name`, `@name`, and `$name` beside `?`, one kind in each statement, and arguments by position or by name.
 - [insert-select.md](todo/insert-select.md): the piece of work `insert ... select`, its decisions, its refusals with their rewrites, and its known differences from SQLite.
+- [review-codex-engine.md](todo/review-codex-engine.md): the engine findings of the second review by codex, of 2026-12-25: names in subqueries, and what each fix decided.
 - [schema.md](todo/schema.md): the decisions on foreign keys, primary keys of several columns, `unique` constraints, `alter table ... add column`, `drop column`, `rename column`, and `rename to`, and on reading the schema from `sqlite_master`, all built, and what is open for each.
 - [review-fixes.md](todo/review-fixes.md): what was done about the findings of the deep reviews, their known differences from SQLite, and what is open.
 - [review-codex-core.md](todo/review-codex-core.md): what was done about the findings of the second review by codex on the lease, the commit, and the cache, the decisions, and what is open.

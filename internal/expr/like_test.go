@@ -66,7 +66,7 @@ func (o *likeOracle) like(x, pattern, escape *s4qlpb.Value) (expr.Value, error) 
 	return expr.IntegerValue(s.ColumnInt64(0)), nil
 }
 
-// The facts of SQLite 3.54.1 for LIKE, each asked of SQLite and of [expr.Like].
+// The facts of SQLite 3.55.0 for LIKE, each asked of SQLite and of [expr.Like].
 func TestLike(t *testing.T) {
 	one, zero, none := expr.IntegerValue(1), expr.IntegerValue(0), expr.Value{}
 	long := func(n int) *s4qlpb.Value { return text(strings.Repeat("a", n)) }
@@ -253,7 +253,7 @@ func drawLike(r *rand.Rand) (x, pattern, escape *s4qlpb.Value) {
 	return x, pattern, escape
 }
 
-// LIKE of a row and of arguments, as SQLite 3.54.1 gives it.
+// LIKE of a row and of arguments, as SQLite 3.55.0 gives it.
 func TestBound_Eval_like(t *testing.T) {
 	texts := func(s, u string) []*s4qlpb.Value { return textRow(text(s), blob([]byte("Ab")), text(u), null()) }
 	numbers := row(integer(10), integer(1), float(1.5), float(math.Copysign(0, -1)))

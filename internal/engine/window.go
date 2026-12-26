@@ -141,6 +141,9 @@ func (b build) orderWindows(ctx context.Context, s *scan) error {
 			}
 			continue
 		}
+		if s.join != nil && b.level != nil && b.level.unkeyed != nil {
+			return b.level.tieJoin("row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", "order its window by", w.expression.Span.Start, holds)
+		}
 		indexes, ok, err := b.tells(ctx, s, holds)
 		if err != nil {
 			return err
@@ -153,7 +156,7 @@ func (b build) orderWindows(ctx context.Context, s *scan) error {
 		if err != nil {
 			return err
 		}
-		_, missing, beside := keys.lacking(holds, func(position int) string { return qualifiedColumn(t, position) }, false)
+		_, missing, beside := keys.lacking(holds, func(position int) string { return qualifiedColumn(t, position) }, b.joinsBodies(s))
 		return &stmt.NotSupportedError{Offset: w.expression.Span.Start,
 			What: fmt.Sprintf("row_number under an ORDER BY that can tie; add %v to the ORDER BY of its window", strings.Join(missing, ", ")) + beside}
 	}
@@ -173,7 +176,7 @@ func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.K
 			return false
 		}
 		w := r.items[r.starts[c.Result-1]].window
-		return w != nil && !slices.ContainsFunc(w.expression.PartitionBy(), func(e stmt.Expression) bool {
+		return w != nil && w.expression.Window.Function == stmt.WindowRowNumber && !slices.ContainsFunc(w.expression.PartitionBy(), func(e stmt.Expression) bool {
 			if e.Kind == stmt.ExprColumn {
 				return !slices.ContainsFunc(total, func(k core.KeyColumn) bool { return k.Position == of[e.Column.Fold()] })
 			}
@@ -202,7 +205,8 @@ func qualifiedColumn(t *s4qlpb.CreateTable, position int) string {
 // windowRows gives the rows of src, those of the scan s that pass the conditions, with the value of
 // each window function: in the order of keys, those of the ORDER BY of the statement, and, limited, at
 // most the first n. Without a total order, the rows that tie turn with backward, and so do all of them
-// without keys, but for the rows of a body, which stay in its order.
+// without keys. Those of a body turn from its order, or from that of its arms, where the select draws for them:
+// see [Engine.queryReading].
 func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bool, n int64, backward bool) source {
 	r := b.list
 	width := len(s.table.GetColumns())
@@ -274,11 +278,11 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		at.access.order = sorted
 	}
 	last := slices.Clip(keys)
-	// The rows of a body keep its order where they tie.
-	at.windows.drawn = !total && !s.streams
+	at.windows.drawn = !total
 	switch {
 	case s.streams:
-		last = append(last, sortKey{position: width + len(r.windows)})
+		// The rows of a body keep its order where they tie, or turn where [Engine.queryReading] says so.
+		last = append(last, sortKey{position: width + len(r.windows), descending: backward && !total})
 	case !at.windows.drawn:
 	case len(keys) == 0:
 		last = []sortKey{{position: width + len(r.windows), descending: backward}}

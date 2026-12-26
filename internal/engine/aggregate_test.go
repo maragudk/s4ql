@@ -918,7 +918,7 @@ func TestEngine_countMinMax(t *testing.T) {
 			is.Equal(t, "", i.exec(src).err, src)
 			is.Equal(t, "", o.run(t, src).err, src)
 		}
-		// Insert -0.0 via parameter too: a stored real always reads back as +0.0.
+		// Insert -0.0 via parameter too.
 		negZero := math.Copysign(0, -1)
 		is.Equal(t, "", i.execValues("insert into z values (5, ?, ?, 1, 1)", values([]any{negZero, negZero})).err)
 		is.Equal(t, "", o.run(t, "insert into z values (5, ?, ?, 1, 1)", negZero, negZero).err)
@@ -932,6 +932,8 @@ func TestEngine_countMinMax(t *testing.T) {
 			{"select k from z where r = (select max(r * v) from z)", nil},
 			{"select min(v * w), max(v * w) from z", nil},
 			{"select min(r * ?) from z", []any{nil}},
+			{"select min(r), max(r), min(d), max(d) from z where k in (1, 4)", nil},
+			{"select min(r), max(r), min(d), max(d) from z where k in (2, 5)", nil},
 		} {
 			is.Equal(t, o.run(t, c.src, c.args...).String(), i.queryValues(c.src, values(c.args)).String(), c.src)
 		}
@@ -1673,6 +1675,10 @@ func TestEngine_countMinMax(t *testing.T) {
 		// forward and reverse_unordered_selects=on across len(selects)*len(wheres) = 420 queries.
 		// Only `i + j` on row 6 (MaxInt64 + 1 -> ErrOverflow) and `r * v` on row 7 (-1e308 * 2 ->
 		// ErrNotFinite) may fail with an evaluation error in s4ql.
+		// The rows 1 and 2 hold 0.0 and -0.0, which are equal, and min and max give the one that the scan
+		// reads first. An aggregate reads forward, as SQLite does without reverse_unordered_selects, so only the
+		// connection that has it differs, which signs counts.
+		signs := map[string]bool{}
 		compareExact := func(o *oracle, label, src string) (evalRefused bool) {
 			t.Helper()
 			st, err := o.c.Prepare(src)
@@ -1713,6 +1719,10 @@ func TestEngine_countMinMax(t *testing.T) {
 					is.Equal(t, st.ColumnInt64(col), v.GetInteger(), fmt.Sprintf("%s %s col %d", label, src, col))
 				case sqlite.TypeFloat:
 					is.Equal(t, s4qlpb.Value_Real_case, v.WhichKind(), fmt.Sprintf("%s %s col %d", label, src, col))
+					if v.GetReal() == 0 && st.ColumnDouble(col) == 0 && math.Signbit(v.GetReal()) != math.Signbit(st.ColumnDouble(col)) {
+						signs[label+" "+src] = true
+						continue
+					}
 					is.Equal(t, math.Float64bits(st.ColumnDouble(col)), math.Float64bits(v.GetReal()),
 						fmt.Sprintf("%s %s col %d: sqlite=%#016x s4ql=%#016x", label, src, col, math.Float64bits(st.ColumnDouble(col)), math.Float64bits(v.GetReal())))
 				case sqlite.TypeText:
@@ -1745,6 +1755,10 @@ func TestEngine_countMinMax(t *testing.T) {
 		}
 		is.Equal(t, 407, compared)
 		is.Equal(t, 13, evalRefused)
+		is.Equal(t, 4, len(signs))
+		for src := range signs {
+			is.True(t, strings.HasPrefix(src, "rev") && strings.HasSuffix(src, " where s in ('a', 'A', 'b')"), src)
+		}
 	})
 }
 
@@ -2870,6 +2884,28 @@ func TestEngine_spoolScalar(t *testing.T) {
 		is.Equal(t, "", got.err, q+got.message)
 		is.EqualSlice(t, want.rows, got.rows)
 	}
+}
+
+func TestEngine_spoolScalarWithoutFrom(t *testing.T) {
+	t.Run("should give the first group of a scalar subquery with GROUP BY and ORDER BY where the statement around it has no table", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, a int) strict, without rowid", "create table w (k int primary key, v int) strict, without rowid", "insert into t values (1, null), (2, 3), (3, 3)")
+		for _, src := range []string{
+			"select (select a from t where a = 3 group by a order by a)",
+			"select (select max(k) from t where a = 3 group by a order by a)",
+			"select (select a from t where a = 3 group by a order by max(k), a limit 1)",
+			"select (select count(*) from t where a = 3 group by a having count(*) > 1 order by a desc)",
+			"select (select a from t where a = 9 group by a order by a)",
+			"select (select a from t where a = 3 group by a order by a limit 1), (select max(k) from t where a = 3 group by a order by a)",
+			"select k, (select a from t where a = 3 group by a order by a) from t",
+			"select k from t where 3 in (select a from t group by a order by a)",
+			"select 1 union all select (select a from t where a = 3 group by a order by a)",
+		} {
+			d.draws(false, src)
+		}
+		d.run("insert into w values (1, 0)").ok()
+		d.run("update w set v = (select max(k) from t where a = 3 group by a order by a)").ok()
+		d.same()
+	})
 }
 
 func TestEngine_spoolRecord(t *testing.T) {

@@ -1,6 +1,7 @@
 package drivercheck_test
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -19,13 +20,6 @@ import (
 func (p *pair) inOrder(s stmt.Statement, first string, runs [][]any, o runner) string {
 	tb := p.tb
 	tb.Helper()
-	if p.foreigns {
-		// SQLite's count of broken keys is wrong for some updates of a table that references itself.
-		if counted := stmttest.CountedRight(s, first, keyed{p, o}); counted != "" {
-			p.y.reached(p.keyPrefix + "update that SQLite runs with a column of the key set to itself")
-			return counted
-		}
-	}
 	u, ok := s.(*stmt.Update)
 	if !ok || !p.uniques || u.Subqueries != nil {
 		return first
@@ -162,9 +156,19 @@ func advised(err error, e *s4ql.Error) bool {
 	if err.Error() == e.Message+"; write WHERE TRUE before the ON CONFLICT of an INSERT with SELECT, since an ON after the FROM is read as that of a join" {
 		return e.ExtendedCode == 1 && strings.EqualFold(e.Message, `near "do": syntax error`)
 	}
+	if !slices.Contains([]int{1555, 2067}, e.ExtendedCode) {
+		return false
+	}
+	if advice, ok := strings.CutPrefix(err.Error(), e.Message+"; the UPDATE changes the row that has these values after this one, and a foreign key holds for them at the end of each statement; "); ok {
+		return advice == "no rewrite as one statement is known, as the table has no other primary key or unique NOT NULL column by which an INSERT with ON CONFLICT finds the row" || advisedUpsert.MatchString(advice)
+	}
 	advice, ok := strings.CutPrefix(err.Error(), e.Message+"; the UPDATE changes the row that has these values after this one; ")
-	return ok && slices.Contains([]int{1555, 2067}, e.ExtendedCode) && slices.Contains([]string{
+	return ok && slices.Contains([]string{
 		"write two in one transaction: where no value is negative before or after, SET n = -1 - (n + 1) in place of SET n = n + 1, and then SET n = -1 - n WHERE n < 0; otherwise give each row values that no row has, and then each row its new values, by its key",
 		"write one in a transaction that gives each row values that no row has, and then one for each row, by its key, with its new values",
 	}, advice)
 }
+
+// advisedUpsert is the advice for an update of a column of a foreign key whose own order of rows made it fail,
+// where an upsert finds the row by another key.
+var advisedUpsert = regexp.MustCompile(`(?s)^write INSERT with every column of each row and its new values, ON CONFLICT \(.+\) DO UPDATE SET .+ = excluded\..+, and put a row that gives values up before the one that takes them; where rows exchange values, put each of them first once more, with values that no row has$`)

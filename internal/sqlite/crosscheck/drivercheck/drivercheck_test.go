@@ -818,6 +818,10 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		}
 		return
 	}
+	if p.nested && src == p.join.Src && (p.join.Nested != "" || p.join.Refusal != "") {
+		// [pair.nestedOutcome] counts it.
+		return
+	}
 	if s, _ := stmt.Check(src); p.y != nil && p.uniques && s != nil {
 		p.reachUnique(s, got, o)
 	}
@@ -1730,11 +1734,6 @@ const (
 	// the second when the statement runs, by its rule, which [pair.several] checks, and SQLite runs the
 	// statements before.
 	excusedSeveralArguments = "the wrong number of arguments of a text of several statements, checked against s4ql's rule"
-	// excusedSeveralEnd is a text of several statements whose last statement ends in a semicolon
-	// after which an empty statement or a comment follows, for which mattn's result is 0 rows affected,
-	// its fix of its issue 963, where s4ql gives SQLite's count of changes after the text, which
-	// [pair.several] requires of it.
-	excusedSeveralEnd = "mattn's result of 0 rows affected after a text of several statements that ends in an empty statement, where s4ql gives SQLite's count"
 	// excusedSeveralReturning is a text of several statements whose last statement has RETURNING, for
 	// which mattn's result is SQLite's count of changes before that statement, as
 	// [severalBeforeLast] measures it, since it steps the statement once, where s4ql gives SQLite's
@@ -1804,6 +1803,8 @@ type pair struct {
 	correlated, inserting bool
 	// insertErrors is set for a sequence of [stmttest.InsertErrors].
 	insertErrors bool
+	// nested is set for a sequence of [stmttest.Nested], whose statements [pair.nestedOutcome] judges.
+	nested bool
 	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys], and renames for one of
 	// [stmttest.AlterRename].
 	foreigns, renames bool
@@ -1814,6 +1815,8 @@ type pair struct {
 	schemas bool
 	// drops is set for a sequence of [stmttest.DropColumns].
 	drops bool
+	// forward is set for a sequence of [stmttest.Forward].
+	forward bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
 	// retypes is set for a generated sequence, whose texts s4ql's side runs with numbers and names, as
@@ -2163,30 +2166,17 @@ func (p *pair) changedRows(st stmt.Statement, runOut outcome, o runner) bool {
 // two first rows need not be the same row, since each side reads in an order of its own: both sides
 // must have a first row or neither, and s4ql's, with its scan, must be one of the rows of compared.
 // [pair.closeRows] reads the rest. If s4ql's query fails, before its first row or with it, no rows are
-// left open, and that is a failure, as [pair.reopened] says, but for a DISTINCT or a join, whose error
-// [pair.listedRun] judges.
+// left open, and that is a failure, as [pair.reopened] says.
 func (p *pair) openRows(src string, args []any, compared outcome) string {
 	tb := p.tb
 	tb.Helper()
 	t := p.tx
 	st, _ := stmt.Check(src)
-	fails := func(err error, failed, where string) string {
-		if !p.modelled(st) && !p.lateral(st, inTx{Tx: t.o, outer: p.o}) {
-			return p.reopened(src, args, err, where)
-		}
-		// The directions that s4ql draws again decide which rows a join computes under a LIMIT, and which of
-		// those of a DISTINCT come before an error.
-		run := outcome{call: callQuery, event: t.openedEvent, failed: failed, err: s4qlText(tb, err)}
-		if why := p.listedRun(src, callQuery, st, args, run, inTx{Tx: t.o, outer: p.o}); why != "" {
-			return fmt.Sprintf("%q with the arguments %#v: s4ql's query run again in the transaction gives %v, and %v", src, args, run.full(), why)
-		}
-		return ""
-	}
 	var err error
 	t.sRows, err = t.s.QueryContext(eventContext(tb.Context(), src, &t.openedEvent), src, args...)
 	if err != nil {
 		t.sRows = nil
-		return fails(err, "query", "before their first row")
+		return p.reopened(src, args, err, "before their first row")
 	}
 	var got, row, scan string
 	found := t.sRows.Next()
@@ -2199,11 +2189,11 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 		// database/sql closes rows whose Next found no row.
 		is.NotError(tb, t.sRows.Close())
 		t.sRows = nil
-		return fails(err, "rows", "with their first row")
+		return p.reopened(src, args, err, "with their first row")
 	}
 	var want string
 	var wanted bool
-	if sel, ok := st.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || modelled(sel) || p.lateral(sel, inTx{Tx: t.o, outer: p.o})) {
+	if sel, ok := st.(*stmt.Select); ok && !p.nested && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || modelled(sel) || p.lateral(sel, inTx{Tx: t.o, outer: p.o})) {
 		// The ordered comparison already established whether there is a row.
 		// Stepping SQLite's original text can change or overflow a sum.
 		// [pair.closeRows] checks the reopened result with [pair.listedRun].
@@ -2303,6 +2293,8 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 			var raw []any
 			firstSQL, raw, failure = p.selectedOpen(src, st.(*stmt.Insert), runs[0], got.event, o)
 			replay = [][]any{raw}
+		} else if p.nested && p.join.Nested != "" {
+			p.y.reached("nested: " + p.join.NestedKind("", true))
 		} else if p.beyondRules(st) {
 			// SQLite's rows alone judge it.
 		} else if returnsMore(st) {
@@ -2432,7 +2424,7 @@ func (p *pair) closeRows() string {
 	}
 	is.NotError(tb, t.sRows.Close())
 	t.sRows, t.oRows, t.oAll = nil, nil, nil
-	if s, err := stmt.Check(t.opened); err == nil && (listedStatement(s) || p.valued(s) || p.lateral(s, inTx{Tx: t.o, outer: p.o})) && !write {
+	if s, err := stmt.Check(t.opened); err == nil && (listedStatement(s) || p.valued(s) || p.lateral(s, inTx{Tx: t.o, outer: p.o})) && !write && !p.nested {
 		// The rows of a select that s4ql's rules judge, read again on the state of the call that left
 		// them open, in a direction that s4ql draws again.
 		if sErr != nil {
@@ -2460,7 +2452,13 @@ func (p *pair) closeRows() string {
 		}
 		return p.compareChanged(t.opened, outcome{}, inTx{Tx: t.s, outer: p.s}, inTx{Tx: t.o, outer: p.o})
 	}
-	if sel := orderedSelect(t.opened); sel != nil {
+	if sel := orderedSelect(t.opened); sel != nil && p.nested {
+		// The terms of the ORDER BY leave no order of the rows open.
+		if !slices.Equal(got, want) {
+			return fmt.Sprintf("%q: s4ql's rows that were left open, the first and then the rest, are\n%v\nand SQLite's\n%v", t.opened, strings.Join(got, " "), strings.Join(want, " "))
+		}
+		return ""
+	} else if sel != nil {
 		if failure := p.orderedDiffers(sel, t.openedArgs, got, want, true, inTx{Tx: t.o, outer: p.o}); failure != "" {
 			return fmt.Sprintf("%q: s4ql's rows that were left open, the first and then the rest: %v", t.opened, failure)
 		}
@@ -2699,6 +2697,11 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	if s, err := stmt.Check(src); err == nil && s != nil {
 		if failure, decided := p.keyRefused(src, c, s, runs, got, o); decided {
 			return failure
+		}
+	}
+	if p.nested && src == p.join.Src && (p.join.Nested != "" || p.join.Refusal != "") {
+		if s, err := stmt.Check(src); err == nil && s != nil {
+			return p.nestedOutcome(src, c, s, runs, got, o)
 		}
 	}
 	if s, err := stmt.Check(src); err == nil && p.beyondRules(s) {
@@ -6071,10 +6074,10 @@ var sequences = map[string][]step{
 	"returning on an insert, an update, and a delete, through each call": {
 		{callExec, t5, ""},
 		{callExec, "create index i5 on t5 (v2)", ""},
-		// An insert gives the row as the table stores it, with the default and NULL, and 0.0 for -0.0.
+		// An insert gives the row as the table stores it, with the default and NULL, and -0.0 with its sign.
 		{callQuery, "insert into t5 (v1, v2) values (1, 'a') returning *", `query: columns "v1,v2,v3,v4,v5" of types "INT,TEXT,REAL,BLOB,INTEGER", rows ["int64:1" "string:a" "float64:0.5" "<nil>:<nil>" "<nil>:<nil>"]`},
 		{callExec, "insert into t5 (v1, v2, v4) values (2, 'b', x'00') returning v1", "exec: 1 affected, last insert id 0"},
-		{callPrepareQuery, "insert into t5 (v1, v2, v3) values (3, 'a', -0.0) returning v3, V1, v3", `prepare, query: columns "v3,v1,v3" of types "REAL,INT,REAL", rows ["float64:0" "int64:3" "float64:0"]`},
+		{callPrepareQuery, "insert into t5 (v1, v2, v3) values (3, 'a', -0.0) returning v3, V1, v3", `prepare, query: columns "v3,v1,v3" of types "REAL,INT,REAL", rows ["float64:-0" "int64:3" "float64:-0"]`},
 		{callQueryRow, "insert into t5 (v1, v5) values (4, -9223372036854775808) returning v5", `query row: row ["int64:-9223372036854775808"]`},
 		{callPrepareExec, "insert into t5 (v1, v4) values (5, x'') returning *", "prepare, exec: 1 affected, last insert id 0"},
 		{callQueryArgument, "insert into t5 (v1, v2) values (6, 'c') returning v1", ""},
@@ -6090,7 +6093,7 @@ var sequences = map[string][]step{
 		{callQuery, "update t5 set v2 = 'z' where v2 = 'z' returning v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"]`},
 		{callExec, "update t5 set v2 = 'y' where v1 = 3 returning *", "exec: 1 affected, last insert id 0"},
 		{callQuery, "update t5 set v1 = 30 where v1 = 3 returning v1, v2", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:30" "string:y"]`},
-		{callQueryArgument, "update t5 set v3 = -0.0 where v1 = ? returning v3, v1", `query with an argument: columns "v3,v1" of types "REAL,INT", rows ["float64:0" "int64:1"]`},
+		{callQueryArgument, "update t5 set v3 = -0.0 where v1 = ? returning v3, v1", `query with an argument: columns "v3,v1" of types "REAL,INT", rows ["float64:-0" "int64:1"]`},
 		{callQuery, "update t5 set v3 = 1.5 where v1 > 100 returning *", `query: columns "v1,v2,v3,v4,v5" of types "INT,TEXT,REAL,BLOB,INTEGER", rows `},
 		{callPrepareQuery, "update t5 set v5 = 7 where v2 is null returning v1, v5", ""},
 		{callQuery, "update t5 set v1 = 1 where v1 = 2 returning v1", "query: query failed with 19/1555: UNIQUE constraint failed: t5.v1"},
@@ -8309,10 +8312,11 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.retypes = true
 	p.foreigns, p.drops = q.Profile().HasForeignKeys(), q.Profile() == stmttest.DropColumns
 	p.keyPrefix, p.refusedPrefix = q.Profile().KeyExcuseKind(), q.Profile().KeyRefusalKind()
-	p.renames = q.Profile() == stmttest.AlterRename
+	p.renames, p.nested = q.Profile() == stmttest.AlterRename, q.Profile() == stmttest.Nested
 	p.schemas = q.Profile() == stmttest.Schema
 	p.insertErrors = q.Profile() == stmttest.InsertErrors
 	p.inserting = q.Profile() == stmttest.InsertSelect
+	p.forward = q.Profile() == stmttest.Forward
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8361,7 +8365,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
+			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union || q.Profile() == stmttest.BodyJoins, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
 		}
 		p.join.Sound = p.join.Sound && !p.unsound
 		p.unsound = p.unsound || len(runs) > 1 && len(next.Args) > 0 && !next.Query
@@ -8641,7 +8645,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.DropColumns, stmttest.CorrelatedSubqueries, stmttest.InsertErrors, stmttest.InsertSelect:
+	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.DropColumns, stmttest.CorrelatedSubqueries, stmttest.InsertErrors, stmttest.InsertSelect, stmttest.Nested:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns, stmttest.JSON:
@@ -8653,7 +8657,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Snapshots:
 		// Include a default that is computed, and each kind of drop.
 		return 60
-	case stmttest.CTE, stmttest.Union:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins:
 		// Include each error, and each advice that is followed.
 		return 150
 	}
@@ -8845,7 +8849,7 @@ func (p *pair) several(src string, c call, supported bool, runs [][]any) (outcom
 			if p.tx != nil && scope == p.tx.kind() {
 				is.NotError(tb, o.QueryRowContext(tb.Context(), "select total_changes()").Scan(&beforeChanges))
 			}
-			failure = p.severalMattn(ordered.src, ordered.parts, stopped, at, args, got, severalExcuse(src, parts), o)
+			failure = p.severalMattn(ordered.src, ordered.parts, stopped, at, args, got, severalExcuse(parts), o)
 			if failure == "" && p.tx != nil && scope == p.tx.kind() {
 				is.NotError(tb, o.QueryRowContext(tb.Context(), "select total_changes()").Scan(&afterChanges))
 				if afterChanges > beforeChanges {
@@ -9017,7 +9021,7 @@ func (p *pair) severalRan(src string, parts []stmt.Part, args []any, got outcome
 		return fmt.Sprintf("s4ql gives %v, and SQLite's count of changes after the text in mattn is %v", got, changes)
 	}
 	if want.affected != fmt.Sprint(changes) {
-		if excuse == excusedSeveralEnd && want.affected != "0" || excuse == excusedSeveralReturning && want.affected != before {
+		if excuse == excusedSeveralReturning && want.affected != before {
 			excuse = ""
 		}
 		if excuse == "" {
@@ -9054,18 +9058,11 @@ func severalBeforeLast(tb testing.TB, src string, parts []stmt.Part, args []any,
 	return fmt.Sprint(changes)
 }
 
-// severalExcuse of mattn's result of the text src of several statements, whose count of rows
-// affected is not SQLite's count of changes after the text: [excusedSeveralEnd] for a text whose last
-// statement ends in a semicolon after which a comment or an empty statement follows, for which mattn
-// gives 0, and [excusedSeveralReturning] for a text whose last statement has RETURNING, for which
-// mattn gives SQLite's count before that statement, as it steps the statement once; or "". The
-// caller requires mattn's number of each.
-func severalExcuse(src string, parts []stmt.Part) string {
-	last := parts[len(parts)-1].Statement
-	if end := last.Bounds().End; src[end-1] == ';' && strings.TrimSpace(src[end:]) != "" {
-		return excusedSeveralEnd
-	}
-	if returns(last) {
+// severalExcuse of mattn's count of rows affected by a text of the parts, where that is not SQLite's
+// count of changes after the text: [excusedSeveralReturning] if the last statement has RETURNING, for
+// which mattn gives SQLite's count before that statement, and otherwise "".
+func severalExcuse(parts []stmt.Part) string {
+	if returns(parts[len(parts)-1].Statement) {
 		return excusedSeveralReturning
 	}
 	return ""
@@ -9727,10 +9724,8 @@ func TestSeveral(t *testing.T) {
 			src: "insert into t1 (v1) values (?); insert into t1 (v1) values (?)", args: []any{1},
 			s4ql:  "failed with s4ql: wrong number of arguments: 1 for a text whose statements up to the one at offset 32 have 2 parameters",
 			mattn: "failed with not enough args to execute query: want 1 got 0, changes() 1"},
-		// The empty statement at the end makes mattn give a result of 0 rows affected, which its
-		// issue 963 put there in place of no result; SQLite's count of changes is 1, which s4ql gives.
-		{name: "a comment at the end", setup: []string{t1}, src: ins(1) + "; -- c", s4ql: "affected 1", mattn: "affected 0, changes() 1", oracle: ins(1)},
-		{name: "a semicolon at the end", setup: []string{t1}, src: ins(1) + ";;", s4ql: "affected 1", mattn: "affected 0, changes() 1", oracle: ins(1)},
+		{name: "a comment at the end", setup: []string{t1}, src: ins(1) + "; -- c", s4ql: "affected 1", mattn: "affected 1, changes() 1"},
+		{name: "a semicolon at the end", setup: []string{t1}, src: ins(1) + ";;", s4ql: "affected 1", mattn: "affected 1, changes() 1"},
 		{name: "a semicolon and a space at the end", setup: []string{t1}, src: ins(1) + "; \n", s4ql: "affected 1", mattn: "affected 1, changes() 1"},
 		// mattn steps a statement with RETURNING once, and its result has the count of the statement
 		// before; SQLite's count after it is that of the RETURNING, which s4ql gives.

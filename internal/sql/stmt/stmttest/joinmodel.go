@@ -17,12 +17,13 @@ import (
 // The errors of a join that SQLite does not give for the text of the statement. [JoinOutcome.Err] has
 // them with the operator, if any, and the offset, such as "s4ql: integer overflow in + (at offset 17)".
 const (
-	JoinDivision = "s4ql: division by zero"
-	JoinOverflow = "s4ql: integer overflow"
-	JoinTwoRows  = "s4ql: subquery used as a value gave more than one row"
+	JoinDivision  = "s4ql: division by zero"
+	JoinOverflow  = "s4ql: integer overflow"
+	JoinNotFinite = "s4ql: real result that is not finite"
+	JoinTwoRows   = "s4ql: subquery used as a value gave more than one row"
 )
 
-var joinErrorPattern = regexp.MustCompile("(" + JoinDivision + "|" + JoinOverflow + `) in \S+ \(at offset \d+\)`)
+var joinErrorPattern = regexp.MustCompile("(" + JoinDivision + "|" + JoinOverflow + "|" + JoinNotFinite + `) in \S+ \(at offset \d+\)`)
 
 // JoinTable is one table of a join: its columns, of which one or more are the primary key, and its indexes, in
 // the order in which they were created.
@@ -32,11 +33,41 @@ type JoinTable struct {
 	// Others gives the table of a name that the subquery of an IN reads, in the database of this one. It
 	// can be nil for a select without such a subquery.
 	Others func(name stmt.Name) JoinTable
+	// Reals makes the models hold its columns of type REAL, and the sums of them, as those of [Forward] do.
+	Reals bool
+	// Body are the rows of a common table expression or a subquery in FROM that the join reads as they are, or nil for a
+	// table.
+	Body *JoinBody
+}
+
+// JoinBody are the rows of a body as a table of a join: the first of the columns of the table is the number of the row,
+// which no statement names, and is its primary key.
+type JoinBody struct {
+	// Source gives the rows to SQLite, as a query in parentheses.
+	Source string
+	// Key are the positions of the columns that tell the rows apart, unless Hidden: the body does not show one of them. A
+	// body with no such column that is not hidden has one row at the most.
+	Key    []int
+	Hidden bool
+	// Alike is whether two of its rows can have the same key, where it hides none of it.
+	Alike bool
+	// One is whether it has one row at the most, whatever its Key.
+	One bool
+}
+
+func (b *JoinBody) one() bool { return b != nil && (b.One || len(b.Key) == 0 && !b.Hidden) }
+
+// source gives the table n as SQLite reads it.
+func (t JoinTable) source(n stmt.Name) string {
+	if t.Body != nil {
+		return t.Body.Source
+	}
+	return Quote(n.Value)
 }
 
 // JoinQuery runs a query on SQLite with the arguments of its parameters. It gives each row as its
-// values joined by commas, an integer in digits, a text as [strconv.Quote] writes it, NULL as null, and
-// a value of another type in any other way.
+// values joined by commas, an integer in digits, a text as [strconv.Quote] writes it, NULL as null, a
+// real as [fmt.Sprint] does, after any other text, and a value of another type in any other way.
 // With an error it gives the rows before it.
 type JoinQuery func(src string, args []any) ([]string, error)
 
@@ -96,6 +127,8 @@ type JoinModel struct {
 	ranks bool
 	// reals is set where a value may be a real.
 	reals bool
+	// sums is whether it fails for a sum or an average of reals that is not finite.
+	sums bool
 	// values are the texts of the scalar subqueries, by their number from 0.
 	values []*string
 	// soft is set to write the error of a correlated subquery in the select list as a value.
@@ -252,6 +285,8 @@ func (c *joinCondition) constant() bool { return !slices.Contains(c.named, true)
 // newJoinModel of the select q of the tables, which only names them.
 func newJoinModel(q *stmt.Select, tables []JoinTable) *JoinModel {
 	m := &JoinModel{q: q, tables: tables, limit: -1, Keyed: true, one: len(q.Joins) == 0}
+	m.sums = slices.ContainsFunc(tables, func(t JoinTable) bool { return t.Reals })
+	m.reals = m.sums
 	name := func(table, alias stmt.Name) {
 		if alias.Raw != "" {
 			table = alias
@@ -271,7 +306,13 @@ func newJoinModel(q *stmt.Select, tables []JoinTable) *JoinModel {
 // rules choose. It computes the constants and the subqueries of q with query. An error is a statement
 // that it does not model, or one of query.
 func PlanJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery) (*JoinModel, error) {
-	return planJoin(q, args, tables, forced, query, HasLike(q))
+	path := forced
+	if forced != nil && forced.Index != "" && !slices.ContainsFunc(tables[0].Indexes, func(ix TableIndex) bool { return ix.Name == forced.Index }) {
+		// A path by the name of an index that the table does not have leaves the rules in place, and a
+		// correlated subquery can be of a table that has it.
+		forced = nil
+	}
+	return planJoinBy(q, args, tables, forced, path, query, HasLike(q))
 }
 
 // planJoin is [PlanJoin] for a statement whose tables can have columns of every type if likes, as one with
@@ -335,7 +376,7 @@ func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Ac
 func (m *JoinModel) holds() error {
 	for _, t := range m.tables {
 		for _, c := range t.Columns {
-			if !plainType(c.Type) && !m.likes {
+			if !plainType(c.Type) && !m.likes && (!t.Reals || c.Type != "REAL") {
 				return fmt.Errorf("a column of the type %v", c.Type)
 			}
 		}
@@ -667,6 +708,8 @@ func (m *JoinModel) lookupOf(inner int) error {
 	var probes []probe
 	var terms []stmt.Condition
 	columns, indexes := m.tables[inner].Columns, m.tables[inner].Indexes
+	// equal are the columns of the rows of a body that find them, all together.
+	var equal []IndexKeyColumn
 	for c := range m.each() {
 		if c.match != loop.Left || c.match && c.join != inner || c.last != inner {
 			continue
@@ -695,7 +738,7 @@ func (m *JoinModel) lookupOf(inner int) error {
 			continue
 		}
 		column := columns[p.position]
-		if p.op == stmt.OpIsNull && !takesNull(column) {
+		if p.op == stmt.OpIsNull && !takesNull(column) || p.op != stmt.OpEqual && m.tables[inner].Body != nil {
 			continue
 		}
 		term := stmt.Condition{Column: stmt.Name{Raw: Quote(column.Name), Value: column.Name}, Operator: p.op}
@@ -703,13 +746,21 @@ func (m *JoinModel) lookupOf(inner int) error {
 			term.Value = LiteralTerm(placeholder(column))
 		}
 		terms, probes = append(terms, term), append(probes, p)
+		if m.tables[inner].Body != nil && !slices.ContainsFunc(equal, func(k IndexKeyColumn) bool { return k.Position == p.position }) {
+			equal = append(equal, IndexKeyColumn{Position: p.position})
+		}
+	}
+	if equal != nil {
+		indexes = []TableIndex{{Name: "rows", Columns: equal}}
+		m.tables = slices.Clone(m.tables)
+		m.tables[inner].Indexes = indexes
 	}
 	var ok bool
 	if loop.access, ok = ChosenAccess(columns, indexes, &stmt.Select{Where: terms}, nil); !ok {
 		return errors.New("no access to the inner table")
 	}
 	pinned := len(loop.access.Pins)
-	m.Lookup = m.Lookup && pinned > 0
+	m.Lookup = m.Lookup && (pinned > 0 || m.tables[inner].Body.one())
 	key, _ := AccessKey(columns, indexes, loop.access)
 	for i, k := range key {
 		for _, p := range probes {
@@ -772,6 +823,14 @@ func (m *JoinModel) order() error {
 			break
 		}
 		has := func(position int) bool { return named[joinColumn{side, position}] }
+		if t.Body != nil {
+			m.Keyed = m.Keyed && !t.Body.Hidden
+			for _, position := range t.Body.Key {
+				m.Keyed = m.Keyed && has(position)
+				keys = append(keys, nameInAdvice(m.names[side])+"."+nameInAdvice(t.Columns[position].Name))
+			}
+			continue
+		}
 		index, ok := t.tellsApart(has)
 		m.Keyed = m.Keyed && ok
 		m.Needs = addNeed(m.Needs, index)
@@ -1131,6 +1190,38 @@ func joinError(err error) string {
 	return err.Error()
 }
 
+// formed gives the conditions of HAVING of the select q behind one that is true and computes every sum and average of q, in the
+// order of the text, if one that is not finite fails: s4ql forms the aggregates of a group before it tests the group.
+func (m *JoinModel) formed(q *stmt.Select, having []string) []string {
+	if !m.sums {
+		return having
+	}
+	var calls []string
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg {
+			calls = append(calls, "typeof("+m.expression(e)+")")
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range q.Results {
+		walk(r.Value.Expression)
+	}
+	for _, h := range q.Having {
+		walk(h)
+	}
+	for _, o := range q.OrderBy {
+		walk(o.Expression)
+	}
+	if calls == nil {
+		return having
+	}
+	return append([]string{"max('', " + strings.Join(calls, ", ") + ") >= ''"}, having...)
+}
+
 // raise is an expression of SQLite that fails with the error own of the operator of e.
 func raise(own string, e stmt.Expression) string {
 	return fmt.Sprintf("json_extract('{}', '%v in %v (at offset %v)')", own, e.Kind, e.Span.Start)
@@ -1171,7 +1262,14 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 		if e.Aggregate == stmt.AggCountStar {
 			return "count(*)"
 		}
-		return e.Aggregate.Call(m.expression(e.Operands[0]))
+		arg := m.expression(e.Operands[0])
+		call := e.Aggregate.Call(arg)
+		if m.sums && (e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg) {
+			// SQLite gives an infinity, or NULL for the difference of two.
+			return fmt.Sprintf("(case when count(%[1]v) > 0 and (%[2]v is null or %[2]v in (9e999, -9e999)) then %[3]v else %[2]v end)", arg, call,
+				fmt.Sprintf("json_extract('{}', '%v in %v (at offset %v)')", JoinNotFinite, e.Aggregate, e.Span.Start))
+		}
+		return call
 	case stmt.ExprCall:
 		return choiceText(e, m.expression)
 	case stmt.ExprIsNull:
@@ -1206,7 +1304,7 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 		return chain(texts)
 	case stmt.ExprNegate:
 		x := m.expression(e.Operands[0])
-		return fmt.Sprintf("(case when typeof(%[1]v) = 'integer' and typeof(-(%[1]v)) = 'real' then %[2]v else -(%[1]v) end)", x, raise(JoinOverflow, e))
+		return fmt.Sprintf("(case when typeof(%[1]v) = 'integer' and typeof(-(%[1]v)) = 'real' then %[2]v else 0 - (%[1]v) end)", x, raise(JoinOverflow, e))
 	}
 	l, r := m.expression(e.Operands[0]), m.expression(e.Operands[1])
 	op := e.Kind.String()
@@ -1363,12 +1461,15 @@ func (m *JoinModel) access(forced *Access) error {
 		forced = nil
 	}
 	var ok bool
-	if m.Outer, ok = ChosenAccess(columns, m.tables[0].Indexes, m.outerSelect(terms), nil); !ok {
+	if m.Outer, ok = ChosenAccess(columns, m.tables[0].Indexes, m.outerSelect(terms), nil); !ok && m.tables[0].Body == nil {
 		return errors.New("no access to the outer table")
 	}
 	switch {
 	case m.none:
 		m.Outer = Access{None: true, Delivered: true}
+	case m.tables[0].Body != nil:
+		// Its rows come as they are, whatever the conditions.
+		m.Outer = Access{Full: true}
 	case forced != nil && (forced.Full || !m.Outer.None):
 		// A condition with NULL leaves a forced index nothing to read either, and only a full scan
 		// reads every row.
@@ -1406,7 +1507,8 @@ func parseLiteral(text string) (any, error) {
 }
 
 // orderedKeys gives the direction of each table whose primary key ORDER BY names, or false where it is not the
-// keys of the first tables, in the order of the text, each with its columns in their order and one way.
+// keys of the first tables, in the order of the text, each with its columns in their order and one way. The columns of a
+// body with one row at the most for each row before it order nothing.
 func (m *JoinModel) orderedKeys() ([]bool, bool) {
 	var backward []bool
 	by := m.q.OrderBy
@@ -1415,6 +1517,25 @@ func (m *JoinModel) orderedKeys() ([]bool, bool) {
 			break
 		}
 		key := KeyOf(t.Columns)
+		if t.Body != nil {
+			found := func(position int) bool {
+				return t.Indexes != nil && slices.ContainsFunc(t.Indexes[0].Columns, func(k IndexKeyColumn) bool { return k.Position == position })
+			}
+			if at == 0 || !t.Body.one() && (t.Body.Hidden || slices.ContainsFunc(t.Body.Key, func(k int) bool { return !found(k) })) {
+				return nil, false
+			}
+			for len(by) > 0 {
+				if side, _, ok, err := m.orderColumn(by[0]); err != nil || !ok || side != at {
+					break
+				}
+				by = by[1:]
+			}
+			if t.Body.Alike && !t.Body.one() && len(by) > 0 {
+				return nil, false
+			}
+			backward = append(backward, false)
+			continue
+		}
 		if len(by) < len(key) {
 			return nil, false
 		}
@@ -1441,7 +1562,7 @@ func (m *JoinModel) delivers() bool {
 	}
 	for i := 1; i < len(backward); i++ {
 		a := m.loops[i-1].access
-		if a.Get || a.Index == "" {
+		if a.Get || a.Index == "" || m.tables[i].Body != nil {
 			continue
 		}
 		// An index holds the columns of the key last, and can hold them the other way.
@@ -1474,6 +1595,10 @@ func (m *JoinModel) directions(drawn []bool) []bool {
 // GROUP BY that is the direction of the terms that ORDER BY omits.
 func (m *JoinModel) draws() []bool {
 	drawn := make([]bool, len(m.tables))
+	if m.limit >= 0 {
+		// A LIMIT reads forward: a draw would decide which rows it leaves out before their values are computed.
+		return drawn
+	}
 	if m.aggregated() {
 		drawn[0] = m.omits()
 		return drawn
@@ -1483,7 +1608,7 @@ func (m *JoinModel) draws() []bool {
 		named, _ = m.orderedKeys()
 	}
 	for i := range drawn {
-		drawn[i] = m.Order != "delivered" || i >= len(named)
+		drawn[i] = (m.Order != "delivered" || i >= len(named)) && m.tables[i].Body == nil
 	}
 	return drawn
 }
@@ -1565,12 +1690,12 @@ func (m *JoinModel) nest(n int, backward []bool, on [][]string, where []string, 
 			return " from (select r.* from (" + sorted + ") as o cross join " + table + " as r" + clause("on", same) + " limit -1) as a" + clause("where", shield(where)), args
 		}
 	}
-	reads := []string{"select * from " + Quote(m.q.Table.Value) + read + outer}
+	reads := []string{"select * from " + m.tables[0].source(m.q.Table) + read + outer}
 	var pairs [][]string
 	var matched, filters []string
 	for i, l := range m.loops[:n-1] {
 		_, _, inner, _ := AccessText(m.tables[i+1].Columns, m.tables[i+1].Indexes, l.access, backward[i+1])
-		reads = append(reads, "select * from "+Quote(l.Table.Value)+inner)
+		reads = append(reads, "select * from "+m.tables[i+1].source(l.Table)+inner)
 		var guard []string
 		for _, g := range l.guard {
 			guard = append(guard, g.text)
@@ -1711,6 +1836,7 @@ func (m *JoinModel) Query(drawn []bool) (string, []any, error) {
 		}
 		having = append(having, m.expression(h))
 	}
+	having = m.formed(m.q, having)
 	from, args := m.nest(len(m.tables), backward, on, where, after...)
 	src := "select " + list + from
 	down := map[bool]string{true: " desc"}
@@ -1873,8 +1999,8 @@ func (m *JoinModel) Refusal() string {
 	case !m.Keyed:
 		return map[bool]string{true: refusedLimits, false: refusedLimit}[len(m.tables) > 2] + m.lacks
 	}
-	for _, l := range m.loops {
-		if len(l.access.Pins) == 0 {
+	for i, l := range m.loops {
+		if len(l.access.Pins) == 0 && !m.tables[i+1].Body.one() {
 			return map[bool]string{true: "left "}[l.Left] + refusedLookup + l.Table.Value + "; "
 		}
 	}
@@ -1921,7 +2047,7 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	drawn := make([]bool, len(m.tables))
 	for i, d := range append([]string{got.Event["statement.direction"]}, strings.Split(got.Event["statement.join.direction"], ",")...) {
 		if i < len(drawn) {
-			drawn[i] = d == "backward"
+			drawn[i] = d == "backward" && m.limit < 0
 		}
 	}
 	want, err := m.Outcome(drawn)
@@ -2190,13 +2316,16 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 	}
 	var kinds, accesses, indexes []string
 	left := false
-	for _, l := range m.loops {
+	for i, l := range m.loops {
 		left = left || l.Left
-		index := ""
+		index, access := "", l.access.kind()
 		if !l.access.Get {
 			index = l.access.Index
 		}
-		kinds, accesses, indexes = append(kinds, map[bool]string{true: "left", false: "inner"}[l.Left]), append(accesses, l.access.kind()), append(indexes, index)
+		if m.tables[i+1].Body != nil {
+			index, access = "", "materialized"
+		}
+		kinds, accesses, indexes = append(kinds, map[bool]string{true: "left", false: "inner"}[l.Left]), append(accesses, access), append(indexes, index)
 	}
 	want := map[string]string{"statement.join.kind": strings.Join(kinds, ","), "statement.join.access": strings.Join(accesses, ","), "statement.join.index": words(indexes), "statement.order": m.Order}
 	if !left {
@@ -2288,6 +2417,15 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		m.setEvent(want)
 		if err := m.lateralEvent(want); err != nil {
 			return "", err
+		}
+	}
+	if slices.ContainsFunc(m.tables, func(t JoinTable) bool { return t.Body != nil }) {
+		// The rows of the bodies are among those of the spools too, and the access and the direction of the first item are those of its body.
+		delete(want, "statement.spool_rows")
+		if m.tables[0].Body != nil {
+			delete(want, "statement.access")
+			delete(want, "statement.index")
+			delete(want, "statement.direction")
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {

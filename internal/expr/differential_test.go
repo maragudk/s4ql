@@ -318,6 +318,8 @@ func bind(s *sqlite.Stmt, i int, v *s4qlpb.Value) error {
 type refError struct {
 	kind error
 	node stmt.Expression
+	// wraps is whether SQLite gives a finite value for a CAST, since [wrapsExponent].
+	wraps bool
 }
 
 // reference computes the value of an expression apart from the evaluator, by the rules that s4ql
@@ -1066,7 +1068,7 @@ func (k *checker) compare(c exprCase, e stmt.Expression, full string, limit int,
 		case expr.ErrDivisionByZero:
 			shown = quirk.Null()
 		case expr.ErrNotFinite:
-			shown = isReal && math.IsInf(f, 0)
+			shown = isReal && (math.IsInf(f, 0) || wantErr.wraps)
 		case expr.ErrTooLong, expr.ErrAbsolute:
 			shown = true
 		case expr.ErrInvalidText:
@@ -1264,6 +1266,8 @@ func FuzzExpr(f *testing.F) {
 		c := g.currentCase()
 		f.Add(c.src, encode(c.row), encode(c.args), uint16(max(0, 1+c.limit-30)), c.at)
 	}
+	f.Add("cast('1e0000000001' as real)", encode([]*s4qlpb.Value{null(), null(), null(), null(), null(), null()}), []byte(nil), uint16(0), int64(0))
+	f.Add("cast('1e-228951821647873' as real)", encode([]*s4qlpb.Value{null(), null(), null(), null(), null(), null()}), []byte(nil), uint16(0), int64(0))
 	f.Add("'m_' || lower(hex(x))", encode([]*s4qlpb.Value{null(), null(), null(), null(), null(), blob([]byte("\x00\x01\xfeZ"))}), []byte(nil), uint16(0), int64(0))
 	f.Add("hex(? || s)", []byte(nil), encode([]*s4qlpb.Value{text("aÀ")}), uint16(0), int64(0))
 	f.Add("lower(strftime(s || ?, 'now'))", []byte(nil), encode([]*s4qlpb.Value{text("%Y")}), uint16(0), int64(212663059284375))

@@ -112,6 +112,8 @@ var realEdges = func() []string {
 		"184467440737.0955160629e-184", "." + stop + "197e32", ".167697673397359560184e-260",
 		small + "10000", small + "9999", small + "10001", small + "99990", small + "100000", small + "123456",
 		"1e" + strings.Repeat("9", 25), "1e-" + strings.Repeat("9", 25),
+		// Exponents whose product with a constant of pwr10to2 is beyond 64 bits.
+		"1e100000000000000", "1e-100000000000000", "1e169456000000000", "1e-169456000000000",
 		// Products with 10^p whose bits below the 53rd are nearly zero, where sqlite3Fp10Convert2
 		// decides by the 32 bits after them; the last is 10^-1, which has its own entry.
 		"115787124.915219669e12", "5808351833673036289e0", "2303716194659627680000000000000000000e-19",
@@ -135,6 +137,14 @@ func TestCheck_reals(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(*seed, 0x5ea1))
 	d := open(t)
+	// The arithmetic of SQLite wraps these exponents to a small one, and the pass refuses them.
+	for lit, sqlite := range map[string]float64{"1e228951821647872": 1, "1e228951821647873": 10, "1e-228951821647873": 0.1} {
+		is.Equal(t, show(stmt.Real(sqlite)), show(d.value("select "+lit)), lit)
+		_, err := stmt.Check("insert into t (v) values (" + lit + ")")
+		is.True(t, err != nil && strings.Contains(err.Error(), "infinite real number"), lit)
+		is.True(t, math.IsInf(stmt.RealOf(lit), 1), lit)
+	}
+	is.Equal(t, 0.0, stmt.RealOf("0e228951821647873"))
 	for _, lit := range realEdges {
 		realOfLiteral(t, d, lit)
 		realOfLiteral(t, d, "-"+lit)

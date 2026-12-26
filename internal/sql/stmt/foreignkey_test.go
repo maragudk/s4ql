@@ -139,7 +139,9 @@ func TestCheck_foreignKeys(t *testing.T) {
 	// SQLite's errors of an added column on a table with a row.
 	for _, test := range []struct{ src, message string }{
 		{"alter table c add a int references p (x) default 1", "Cannot add a REFERENCES column with non-NULL default value"},
-		{"alter table c add a int not null default (1 + 1) references p (x)", "Cannot add a REFERENCES column with non-NULL default value"},
+		{"alter table c add a int not null default (1 + 1) references p (x)", "Cannot add a column with non-constant default"},
+		{"alter table c add a int default (cast(1 as int)) references p (x)", "Cannot add a REFERENCES column with non-NULL default value"},
+		{"alter table c add a int not null default (cast(null as int)) references p (x)", "Cannot add a NOT NULL column with default value NULL"},
 		{"alter table c add a int not null references p (x)", "Cannot add a NOT NULL column with default value NULL"},
 		{"alter table c add a int not null default null references p (x)", "Cannot add a NOT NULL column with default value NULL"},
 		{"alter table c add a int references p (x) default null", ""},

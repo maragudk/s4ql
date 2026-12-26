@@ -692,8 +692,7 @@ func TestTx_Upsert_referenced(t *testing.T) {
 }
 
 // TestTx_Upsert_selfReference has rows whose primary key references a unique column of their own table. For an
-// update that sets the column alone, SQLite counts the row that then references itself twice, so that its
-// count of broken keys hides another row without its parent.
+// update that sets the column alone, a row that comes to reference itself does not hide another without its parent.
 func TestTx_Upsert_selfReference(t *testing.T) {
 	t.Run("should tell a row without its parent beside one that comes to reference itself", func(t *testing.T) {
 		w := newWorld(t)

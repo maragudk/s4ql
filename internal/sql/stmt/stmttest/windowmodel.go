@@ -721,7 +721,7 @@ func (w *WindowModel) Judge(got JoinOutcome, count func(kind string)) (string, e
 		count("refused by the rules: " + kind)
 		return "", nil
 	}
-	o, err := w.outcome(got.Event["statement.direction"] == "backward")
+	o, err := w.outcome(got.Event["statement.direction"] == "backward" && w.limit < 0)
 	if err != nil {
 		return "", err
 	}
@@ -862,7 +862,7 @@ func (w *WindowModel) Event() map[string]string {
 	if len(w.by) > 0 {
 		want["statement.order"] = "sorted"
 	}
-	if !w.total {
+	if !w.total && w.limit < 0 {
 		want["statement.direction"] = "forward or backward"
 	}
 	return want

@@ -78,7 +78,7 @@ func TestWholeRealRule(t *testing.T) {
 			at := strings.Index(src, "@")
 			s, err := stmt.Check(strings.Replace(src, "@", "", 1))
 			is.NotError(t, err, src)
-			is.True(t, strings.HasSuffix(stmttest.WholeRealRule(columns, s), fmt.Sprintf("; write r + 0.0 for a column r, which gives a real (at offset %v)", at)), src)
+			is.True(t, strings.HasSuffix(stmttest.WholeRealRule(columns, s), fmt.Sprintf("; write r * 1.0 for a column r, which gives a real (at offset %v)", at)), src)
 		}
 	})
 

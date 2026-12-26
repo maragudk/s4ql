@@ -368,10 +368,8 @@ func (p *printer) typeName(t *ast.TypeName) {
 	if t == nil {
 		return
 	}
-	// SQLite keeps the text of a type as written, from its first token to its last, and its length
-	// matters: a type of 16 bytes or more that ends in ALWAYS loses that word, and GENERATED before
-	// it. So the tokens of a type are written with as many spaces between them as the source has
-	// bytes there, which keeps the length of the type.
+	// SQLite keeps the text of a type as written, from its first token to its last. So the tokens of a type
+	// are written with as many spaces between them as the source has bytes there.
 	var ts []ast.Token
 	ts = append(ts, t.Names...)
 	ts = append(ts, t.LParen)

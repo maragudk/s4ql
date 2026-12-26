@@ -1,7 +1,7 @@
 // Package oracle gives SQLite's verdict on SQL text, so that s4ql's own SQL front end can be checked
 // against SQLite, the judge for everything SQL.
 //
-// [Judge] says whether the first statement of a text parses in the vendored SQLite 3.54.1, and if
+// [Judge] says whether the first statement of a text parses in the vendored SQLite 3.55.0, and if
 // not, SQLite's syntax error with its byte offset, and where the statement ends. It prepares the text
 // with sqlite3_prepare_v2 through [sqlite.Conn.PrepareFirst] and never steps it. SQLite's parser runs
 // the actions of its grammar while it parses, and some of those actions raise errors that are not
@@ -299,7 +299,7 @@ func (s *schema) prepare(src string) result {
 // loadSchema of every database of the connection, main, temp, and attached, by preparing a SELECT,
 // so that SQLite gives the error offset that sqlite3_error_offset documents.
 //
-// SQLite 3.54.1 loads the schema of a connection the first time a statement needs it, and that runs
+// SQLite 3.55.0 loads the schema of a connection the first time a statement needs it, and that runs
 // nested SQL, `SELECT*FROM"main".sqlite_master ORDER BY rowid` in sqlite3InitOne, whose successful
 // prepare clears the error offset of the connection with sqlite3ErrorClear. The actions of SELECT,
 // CREATE VIEW, ATTACH, and DETACH load the schema when the statement's end arrives, even after an

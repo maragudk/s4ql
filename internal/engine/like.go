@@ -123,11 +123,14 @@ func (n *resolver) like(c Condition, missing error) error {
 	return n.likeOperands(c.Operator, list[0], tested, list[1:])
 }
 
-// leafOf the side e of a condition that is no subquery: its expression, or a value without a name in the
-// place of a literal and a parameter.
+// leafOf the side e of a condition that is no subquery: its expression, a parameter, or a value without a name in
+// the place of a literal.
 func leafOf(e Expr) stmt.Expression {
 	if a, ok := e.(*Arithmetic); ok {
 		return a.Expression
+	}
+	if p, ok := e.(*Parameter); ok {
+		return stmt.Expression{Kind: stmt.ExprParameter, Parameter: p.Number}
 	}
 	return stmt.Expression{Kind: stmt.ExprValue}
 }

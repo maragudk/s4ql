@@ -778,7 +778,8 @@ func TestEngine_aliasSpool(t *testing.T) {
 					got := d.i.query(q)
 					is.Equal(t, "", got.err, q+got.message)
 					is.Equal(t, path.Index, got.access.Index, q)
-					is.Equal(t, back, got.access.Backward, q)
+					// A LIMIT reads forward, whatever is forced.
+					is.Equal(t, back && suffix != "", got.access.Backward, q)
 					is.EqualSlice(t, want.rows, got.rows, fmt.Sprint(q, " via ", path, " with ", buffer))
 				}
 			}
@@ -811,10 +812,11 @@ func TestEngine_aliasSpoolErrors(t *testing.T) {
 				is.Equal(t, "18/18: string or blob too big", want.err)
 				is.Equal(t, want.err, got.err, q)
 				is.Equal(t, 0, len(got.before), q)
-				// Row 2 divides by zero, row 3 overflows. Both are visited after a good row on the primary scan.
+				// Row 2 divides by zero, row 3 overflows. Both are visited after a good row on the primary scan, which
+				// a LIMIT reads forward.
 				got = d.i.query("select k,1/(k-2) as a,v+1 as n from t where k>=1 order by a,n" + tail)
 				first := expr.ErrDivisionByZero
-				if back != (path.Index == "ti") {
+				if (back && tail == "") != (path.Index == "ti") {
 					first = expr.ErrOverflow
 				}
 				is.NotNil(t, got.eval, got.message)

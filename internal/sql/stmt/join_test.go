@@ -72,6 +72,7 @@ func chain(n int) string {
 }
 
 func TestJoinRefusals(t *testing.T) {
+	const oneRow = "join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1"
 	const alone = "; run the subquery first as a SELECT of its own in the same transaction, and write a parameter for the value of its only row, NULL without a row, or ? = 1 for EXISTS"
 	const nestedJoin = "join in parentheses; write the tables one after another without them, and the ON that follows them after their first table"
 	const nestedFirst = "join in parentheses; write the tables one after another without them"
@@ -155,7 +156,16 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from a,b", "comma join"},
 		{"select * from a join b", "join without ON"},
 		{"select * from a cross join b", "join without ON"},
-		{"select * from a join (select * from b) as c on c.k=a.k", "CTE or subquery in FROM beside another table; write this statement, which gives the same rows, with each column named as its table spells it; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table:\nselect * from a join b as c on c.k=a.k\n"},
+		{"select * from a join (select max(k) as m from b) as c", oneRow},
+		{"select * from a cross join (select max(k) as m from b)", oneRow},
+		{"with c as (select max(k) as m from b) select * from a join c", oneRow},
+		{"select * from (select max(k) as m from b) as c join a", oneRow + ", and write the columns in the order that they have now, each under its name, such as x.k AS k, in place of *"},
+		{"select * from a, (select max(k) as m from b) as c", "comma join"},
+		{"select * from a right join (select * from b) as c on c.k=a.k", "RIGHT join; swap the tables and write LEFT JOIN"},
+		{"select * from a join (select * from b) as c using (k)", "USING clause"},
+		{"select * from a natural join (select * from b) as c", "NATURAL join"},
+		{"select * from a join (select * from b order by k) as c on c.k=a.k", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"},
+		{"select * from a where k in (select a.k from a join (select * from b) as c on c.k=a.k)", "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"},
 		{"select * from a where k=(select k from b join c on b.k=c.k)", "join in a subquery" + alone},
 		{"update a set v=1 from b join c on b.k=c.k", "join in UPDATE"},
 		{"delete from a where exists (select * from b join c on b.k=c.k)", "join in DELETE" + alone},

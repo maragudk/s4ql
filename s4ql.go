@@ -119,7 +119,7 @@
 // an insert leaves it out and it has no default. NULL in any other column fails with SQLite's error. A
 // query gives an int64, a float64, a string, or a []byte, which is the application's own, or nil for
 // NULL, which scans into a value of [database/sql.Null], a pointer, or an any. A real that is -0.0 is
-// stored, and given back, as 0.0, as SQLite stores it.
+// stored, and given back, with its sign, as SQLite stores it.
 //
 // [database/sql.Result.RowsAffected] is SQLite's count of changes on the connection: an insert, an
 // update, and a delete set it, an update and a delete to every row that they find, also one whose

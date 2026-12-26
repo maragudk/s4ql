@@ -65,9 +65,7 @@ type typedParameter struct {
 // become one that the text repeats, if one query compares both with the same column, or they are the values of
 // one column of an insert, so that a refusal of the argument for its type says the same of both; and not if
 // both are in terms that SQLite compares as expressions, as those of GROUP BY and of the select list are, since
-// no plain ? is the same expression as another, and not in a text with a common table expression or a subquery in FROM,
-// whose refusal can say in which order another statement takes the arguments. A number below the
-// largest can have no parameter. With strict, as for arguments that s4ql refuses, or too many or too few of
+// no plain ? is the same expression as another. A number below the largest can have no parameter. With strict, as for arguments that s4ql refuses, or too many or too few of
 // them, each parameter is one of its own, in the order of the text, and by position.
 func Retype(r Rand, src string, n int, same func(i, j int) bool, strict bool) (Typed, bool) {
 	return retype(r, src, n, same, strict, false)
@@ -80,7 +78,6 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 	statement := 0
 	// clauses is the clause of the statement and of each open parenthesis.
 	clauses := []typedClause{{}}
-	bodies := false
 	// compared are the clauses whose terms SQLite compares as expressions.
 	compared := []token.Kind{token.Select, token.Group, token.Having, token.Order, token.Over, token.Returning}
 	tokens := slices.DeleteFunc(token.Tokens(src), func(t token.Token) bool { return t.Kind == token.Space || t.Kind == token.Comment })
@@ -124,10 +121,7 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 			ends = append(ends, t.Offset)
 			statement++
 			clauses = []typedClause{{}}
-		case token.With:
-			bodies = true
 		case token.Select, token.From, token.Join, token.Where, token.On, token.Group, token.Having, token.Order, token.Limit, token.Offset, token.Over, token.Set, token.Values, token.Returning:
-			bodies = bodies || t.Kind == token.Select && (c.kind == token.From || c.kind == token.Join)
 			*c = typedClause{kind: t.Kind, query: c.query}
 			if t.Kind == token.Select {
 				c.query = t.Offset
@@ -139,10 +133,6 @@ func retype(r Rand, src string, n int, same func(i, j int) bool, strict, anywher
 		return Typed{}, false
 	}
 	strict = strict || n != len(plain)
-	if bodies && !anywhere {
-		// The refusal of a body beside another table names the arguments of the statement that it writes.
-		same = func(int, int) bool { return false }
-	}
 	kind := TypedKinds[r.IntN(len(TypedKinds))]
 	byName := kind == "named by name" && !strict
 	if kind == "named by name" && strict {
@@ -468,10 +458,7 @@ var (
 	// typedArgument names an argument by its number or by its parameter.
 	typedArgument = regexp.MustCompile(`\bargument ([0-9]+|[:@$][0-9A-Za-z_]+)\b( of type )?`)
 	// typedNote is what the refusal of a statement whose parameters are not plain says besides.
-	typedNote  = regexp.MustCompile(`; a statement has parameters of one kind, so where this one keeps its own, write for a \? of this advice (.*?)( \(at offset |$)`)
-	typedOrder = regexp.MustCompile(`, with the arguments by name, or by position in the order ([^;\n]*?)(:\n|; )`)
-	// typedBody is the statement that the refusal of a body beside another table writes, and what says how.
-	typedBody   = regexp.MustCompile(`(?s)(, with each column named as its table spells it)(.*?:\n)(.*)\n`)
+	typedNote   = regexp.MustCompile(`; a statement has parameters of one kind, so where this one keeps its own, write for a \? of this advice (.*?)( \(at offset |$)`)
 	typedOffset = regexp.MustCompile(`\bat offset ([0-9]+)`)
 	typedNone   = regexp.MustCompile(`(s4ql: wrong number of arguments: ([0-9]+) for a (?:statement with|text whose statements up to the one at offset [0-9]+ have) ([0-9]+) parameters?)(, none for [?:@$][0-9A-Za-z_]+(; SQLite counts every number up to the largest, also [0-9]+, which no parameter has)?)?`)
 	// typedAdvice is what follows the name of a refusal, with a plain ? to write.
@@ -517,10 +504,9 @@ func (y Typed) Message(m string) string {
 		}
 	}
 	s, names := y.statements[failed], y.Parameters[failed]
-	body := typedBody.FindStringSubmatchIndex(m)
 	// A statement without a parameter of its own can take a plain ?.
-	// The advice for GLOB has the ? of its patterns, and that for a body beside another table no ? to add.
-	adds := body == nil && !plain && !strings.Contains(m, "GLOB") && !strings.Contains(m, "beside another table") && typedAdvice.MatchString(typedNote.ReplaceAllString(m, "$2"))
+	// The advice for GLOB has the ? of its patterns.
+	adds := !plain && !strings.Contains(m, "GLOB") && typedAdvice.MatchString(typedNote.ReplaceAllString(m, "$2"))
 	if adds != strings.Contains(m, "write for a ? of this advice") {
 		return "a ? of the advice without what to write for it, or the other way around: " + m
 	}
@@ -541,41 +527,6 @@ func (y Typed) Message(m string) string {
 		}
 		return parts[1]
 	})
-	if body != nil {
-		order := ""
-		m = typedOrder.ReplaceAllStringFunc(m, func(text string) string {
-			parts := typedOrder.FindStringSubmatch(text)
-			order = parts[1]
-			return parts[2]
-		})
-		body = typedBody.FindStringSubmatchIndex(m)
-		if s, err := stmt.Check(m[body[6]:body[7]]); err != nil || s == nil {
-			return fmt.Sprintf("the statement to write fails with %v: %v", err, m)
-		}
-		if want := orderIn(m[body[6]:body[7]], names); order != want {
-			return fmt.Sprintf("the order %q of the arguments, where the statement to write has %q: %v", order, want, m)
-		}
-	}
-	if body != nil {
-		var order []string
-		same := true
-		for _, t := range token.Tokens(m[body[6]:body[7]]) {
-			if t.Kind != token.Variable {
-				continue
-			}
-			text := m[body[6]+t.Offset : body[6]+t.Offset+t.Len]
-			at := slices.IndexFunc(s.parameters, func(p typedParameter) bool {
-				// The statement to write can have ?1 for $1.
-				return p.text == text || text[0] == '?' && p.text == p.text[:1]+text[1:]
-			}) + 1
-			order = append(order, fmt.Sprint(at))
-			same = same && at == len(order)
-		}
-		m = m[:body[6]] + PlainParameters(m[body[6]:body[7]]) + m[body[7]:]
-		if !same || len(order) != len(s.parameters) {
-			m = m[:body[3]] + ", with the arguments in the order " + strings.Join(order, ", ") + m[body[3]:]
-		}
-	}
 	m = typedArgument.ReplaceAllStringFunc(m, func(text string) string {
 		if strings.HasSuffix(text, " of type ") {
 			// The Go type of an argument by position, which is said by its place.
@@ -620,21 +571,6 @@ func instead(names []string) string {
 		name = fmt.Sprint(first[:1], "value", i)
 	}
 	return "a name that it does not have, such as " + name
-}
-
-// orderIn gives the order of the arguments of the statement sql, which stands in place of one whose parameters
-// have the names by their number less one, as a refusal says it: "" where each has the number that it had.
-func orderIn(sql string, names []string) string {
-	var order []string
-	for _, t := range token.Tokens(sql) {
-		if text := sql[t.Offset : t.Offset+t.Len]; t.Kind == token.Variable && !slices.Contains(order, text) {
-			order = append(order, text)
-		}
-	}
-	if len(order) == 0 || order[0][0] == '?' || slices.Equal(order, names) {
-		return ""
-	}
-	return strings.Join(order, ", ")
 }
 
 // PlainParameters gives the text src with a plain ? for each of its parameters.

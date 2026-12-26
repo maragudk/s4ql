@@ -272,6 +272,8 @@ type resultList struct {
 	// aggregateAliasMisused reports whether an alias of an aggregate stands in WHERE, in ON, or inside a
 	// term of GROUP BY.
 	aggregateAliasMisused bool
+	// replaced is the first parameter that stands for a column, as [resolver.columns] says, or 0.
+	replaced int
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
@@ -281,7 +283,9 @@ type resultList struct {
 	// holds their values after the aggregate slots.
 	group  []int
 	inputs *groupInputs
-	record *groupResultRecord
+	// extremum is the [aggregate.extremum] of the groups.
+	extremum int
+	record   *groupResultRecord
 	// having holds the bound conditions of predicates, in text order within each stage.
 	having     havingConditions
 	predicates []stmt.Expression
@@ -372,7 +376,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	of := columnPositions(t)
 	columns := tableColumns(t)
 	values := b.subs.values(outer)
-	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, bugs: b.how.bugs}
+	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, replaced: b.columns, bugs: b.how.bugs}
 	lookupColumn := func(name stmt.Name, _ bool) error {
 		_, ok := b.subs.lookup(of, outer, name)
 		if !ok {
@@ -399,8 +403,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 		case c.Value == nil:
 			position, ok := b.subs.lookup(of, outer, c.Column)
 			if !ok && c.FromStar {
-				// SQLite writes the columns of a star of a join with the name of the schema.
-				return nil, ambiguity("main."+c.Column.Qualifier+"."+c.Column.Value, c.Column.Offset)
+				return nil, b.level.ambiguousStar(c.Column)
 			}
 			if !ok {
 				return nil, missingScopedColumn(of, outer, c.Column)
@@ -434,7 +437,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				if b.agg == nil && !b.returning && v.Expression.HasAggregate() {
 					return nil, internalError("an aggregate result column without an aggregate node")
 				}
-				n := &resolver{lookup: lookupColumn, allowAgg: b.agg != nil || b.returning}
+				n := &resolver{lookup: lookupColumn, allowAgg: b.agg != nil || b.returning, columns: b.columns}
 				if err := n.all(v.Expression); err != nil {
 					return nil, err
 				}
@@ -517,7 +520,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			}
 			return lookupColumn(name, allowAgg)
 		}
-		names := &resolver{lookup: lookup, allowAgg: true, set: func(e stmt.Expression, pending error) error {
+		names := &resolver{lookup: lookup, allowAgg: true, columns: b.columns, set: func(e stmt.Expression, pending error) error {
 			in, err := b.subs.setAt(e.Subquery, e.Operator)
 			if err != nil {
 				return err
@@ -838,19 +841,25 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregate) error {
 	of := columnPositions(t)
 	var columns map[string]expr.Column
+	// The grouping terms that are columns, by the position of the column in the table.
+	terms := make(map[int]int, len(r.group))
 	if len(r.group) > 0 {
-		// The grouping terms that are columns, by the position of the column in the table.
-		terms := make(map[int]int, len(r.group))
 		for i, e := range agg.GroupBy {
 			if e.Kind == stmt.ExprColumn {
 				terms[of[e.Column.Fold()]] = i
 			}
 		}
+		// A min or max selects the row whose keys a result, a sort term, and a HAVING read: see
+		// [aggregate.keyed].
+		first := len(agg.Aggregates)
+		if r.extremum != 0 && r.inputs != nil && !r.bugs.groupColumnFirst {
+			first += len(r.group)
+		}
 		// A column has a name with its table and one without, and the statement can write either in each place.
 		columns = make(map[string]expr.Column, len(of))
 		for name, pos := range of {
 			if i, ok := terms[pos]; ok && (!r.bugs.nameOneSpelling || name == agg.GroupBy[i].Column.Fold()) {
-				columns[name] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
+				columns[name] = expr.Column{Position: first + i, Type: t.GetColumns()[pos].GetType()}
 			}
 		}
 	}
@@ -862,6 +871,11 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			if it.arithmetic != nil {
 				last[it.arithmetic.Expression.Group] = i
 			}
+			if it.position >= 0 {
+				if key, ok := terms[of[r.results[i].Column.Fold()]]; ok && r.inputs.written[key] {
+					last[key+1] = i
+				}
+			}
 		}
 		for i, n := range agg.GroupResults {
 			if n > 0 {
@@ -872,7 +886,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			return err
 		}
 	}
-	terms := make([]aggInput, len(agg.Aggregates))
+	inputs := make([]aggInput, len(agg.Aggregates))
 	slots := make([]expr.Slot, len(agg.Aggregates))
 	done := make([]bool, len(agg.Aggregates))
 	ensure := func(idx int) (expr.Slot, error) {
@@ -881,16 +895,23 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			if err != nil {
 				return expr.Slot{}, err
 			}
-			terms[idx] = in
+			inputs[idx] = in
 			slots[idx] = s
 			done[idx] = true
 		}
 		return slots[idx], nil
 	}
+	// listed is whether lookup binds the select list, which a select with a window function computes over the
+	// groups. SQLite computes a term there from the columns that it reads: one of a body that is a term has the value
+	// of the first row, and every other that of the row of the last min or max.
+	listed := true
 	lookup := func(e stmt.Expression) (expr.Slot, error) {
 		if e.Group != 0 {
 			pos := len(agg.Aggregates) + e.Group - 1
-			if r.inputs.extremum != 0 {
+			if r.extremum == 0 {
+				return r.inputs.bound[e.Group-1].Slot(pos), nil
+			}
+			if !listed || !r.windowed() || agg.GroupReads == nil || agg.GroupReads[e.Group-1] != stmt.GroupReadsTerms {
 				pos += len(r.group)
 			}
 			return r.inputs.bound[e.Group-1].Slot(pos), nil
@@ -922,6 +943,9 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 				return internalError("a result column outside the group")
 			}
 			it.position = col.Position
+			if key, ok := terms[of[r.results[i].Column.Fold()]]; ok && r.inputs != nil && r.inputs.written[key] && last[key+1] == i && !r.inputs.sortedResults[i+1] && !r.windowed() {
+				it.position = len(agg.Aggregates) + key
+			}
 			it.resultClass = columnClass(col.Type)
 			continue
 		}
@@ -960,6 +984,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		it.bound = bound
 		it.resultClass = expressionClass(e, bound)
 	}
+	listed = false
 	for _, e := range agg.Having {
 		// SQLite moves each deterministic condition on grouping columns
 		// and constants into WHERE, but none with a subquery. Bind it
@@ -1006,7 +1031,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			return err
 		}
 	}
-	r.aggTerms = terms
+	r.aggTerms = inputs
 	return nil
 }
 

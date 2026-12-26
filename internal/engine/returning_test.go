@@ -692,6 +692,42 @@ func TestEngine_returningExpressions(t *testing.T) {
 	})
 }
 
+func TestEngine_returningNotTaken(t *testing.T) {
+	t.Run("should not compute a value of a list of IN that its CASE or its function does not reach", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, a int) strict, without rowid", "insert into t values (1, 2), (2, null)")
+		for _, list := range []string{
+			"k in (7, 8, case when 1 = 1 then 1 else 1 / (1 - 1) end)",
+			"k in (7, coalesce(1, 1 / (1 - 1)))",
+			"k in (7, iif(1 = 0, 1 / (1 - 1), 2))",
+			"a not in (7, ifnull(2, 1 / (1 - 1)))",
+			"a in (7, case 1 when 1 then 2 when 1 / (1 - 1) then 3 end)",
+			"k in (1, case when 1 = 0 then 1 when 1 = 1 then 2 else 1 / (1 - 1) end), a",
+		} {
+			for _, src := range []string{
+				"insert into t values (7, 7) returning k, " + list,
+				"insert into t values (7, 9) on conflict (k) do update set a = excluded.a returning k, " + list,
+				"update t set a = 2 where k = 1 returning k, " + list,
+				"delete from t where k = 7 returning k, " + list,
+			} {
+				want := d.o.run(t, src)
+				is.Equal(t, "", want.err, src)
+				got := d.i.queryValues(src, nil)
+				is.Equal(t, want.String(), got.String(), src)
+				d.same()
+			}
+		}
+	})
+
+	t.Run("should fail for a value that is always computed, before the first row changes", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, a int) strict, without rowid", "insert into t values (1, 2), (2, null)")
+		before := d.same()
+		for _, list := range []string{"k in (7, 1 / (1 - 1))", "k in (7, coalesce(1 / (1 - 1), 1))", "k in (7, case when 1 / (1 - 1) = 1 then 1 end)"} {
+			is.Equal(t, "evaluation error", d.i.queryValues("update t set a = 2 returning k, "+list, nil).err, list)
+			is.Equal(t, before, d.i.state())
+		}
+	})
+}
+
 func TestEngine_returning(t *testing.T) {
 	t.Run("should give the rows of RETURNING that SQLite gives, with its columns and its errors, in the order of the key or in its reverse, on the core and in memory", func(t *testing.T) {
 		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
@@ -1514,7 +1550,7 @@ func TestPair_returning(t *testing.T) {
 		// An update of two rows builds the row of RETURNING of the first before it checks the key of the
 		// second, so SQLite refuses it for the length, and without RETURNING, and without the limit,
 		// with UNIQUE, which s4ql gives, as in sequence 8782 of TestDifferential.
-		for _, src := range []string{"update d set k = -0.0, p = ? returning p, p", "update d set k = -0.0, p = ? returning p, k, p"} {
+		for _, src := range []string{"update d set k = 0.0, p = ? returning p, p", "update d set k = 0.0, p = ? returning p, k, p"} {
 			y := tally{}
 			p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, stmttest.LengthLimit), y)
 			for _, c := range []stmttest.Call{{Src: "create table d (p blob not null, k real primary key not null) strict, without rowid", Supported: true},

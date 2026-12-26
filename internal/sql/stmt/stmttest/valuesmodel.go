@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -211,16 +212,22 @@ func parametersIn(e stmt.Expression) []int {
 // valueOfExpression e without a column, with the arguments args, as SQLite computes it.
 func valueOfExpression(e stmt.Expression, args []any, query JoinQuery) (any, error) {
 	text, bound := ExpressionText(e, args)
-	rows, err := query("with v as materialized (select "+text+" as v) select typeof(v) || ' ' || case typeof(v) when 'text' then hex(v) when 'blob' then hex(v) else quote(v) end from v", bound)
+	rows, err := query("with v as materialized (select "+text+" as v) select typeof(v) || ' ' || case typeof(v) when 'text' then hex(v) when 'blob' then hex(v) else quote(v) end, case when typeof(v) = 'real' and v = 0 then v end from v", bound)
 	if err != nil {
 		return nil, fmt.Errorf("the value of %v: %w", text, err)
 	}
 	if len(rows) != 1 {
 		return nil, fmt.Errorf("the value of %v has the rows %q", text, rows)
 	}
-	row, err := strconv.Unquote(rows[0])
-	if err != nil {
-		row = rows[0]
+	// The text of a zero has no sign in SQLite, so the value comes after it.
+	row, zero := rows[0], rows[0]
+	if quoted, err := strconv.QuotedPrefix(row); err == nil {
+		row, err = strconv.Unquote(quoted)
+		if err != nil {
+			return nil, err
+		}
+	} else if at := strings.LastIndexByte(row, ','); at >= 0 {
+		row = row[:at]
 	}
 	typ, value, _ := strings.Cut(row, " ")
 	switch typ {
@@ -229,7 +236,11 @@ func valueOfExpression(e stmt.Expression, args []any, query JoinQuery) (any, err
 	case "integer":
 		return strconv.ParseInt(value, 10, 64)
 	case "real":
-		return strconv.ParseFloat(value, 64)
+		f, err := strconv.ParseFloat(value, 64)
+		if f == 0 && strings.HasSuffix(zero, "-0") {
+			f = math.Copysign(0, -1)
+		}
+		return f, err
 	case "text", "blob":
 		data, err := hex.DecodeString(value)
 		if err != nil {

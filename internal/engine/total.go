@@ -50,7 +50,13 @@ type tableKeys struct {
 	nullable []uniqueSet
 }
 
-// keysOf the scan s: those of its tables, or, for the rows of a body, those that the body shows.
+// joinsBodies reports whether the scan s is a join with a body among its items.
+func (b build) joinsBodies(s *scan) bool {
+	return s.join != nil && b.level != nil && b.level.items != nil
+}
+
+// keysOf the scan s: those of its tables, or, for the rows of a body, those that the body shows. It is nil for a join of
+// a body that does not show what tells its rows apart.
 func (b build) keysOf(ctx context.Context, s *scan) (rowKeys, error) {
 	if s.streams {
 		return b.level.keys, nil
@@ -58,11 +64,58 @@ func (b build) keysOf(ctx context.Context, s *scan) (rowKeys, error) {
 	if s.join == nil {
 		return keysOfTables(ctx, b.r, b.how.bugs, s.table)
 	}
+	if b.joinsBodies(s) {
+		return b.level.keysOfItems(ctx, b.r, b.how.bugs)
+	}
 	tables := []*s4qlpb.CreateTable{s.join.first().outer.table}
 	for _, l := range s.join.loops() {
 		tables = append(tables, l.inner.table)
 	}
 	return keysOfTables(ctx, b.r, b.how.bugs, tables...)
+}
+
+// keysOfItems of a join, whose columns follow each other in its rows: those of each table and of each body, or nil if a
+// body does not show what tells its rows apart.
+func (l *level) keysOfItems(ctx context.Context, r reader, bugs bugs) (rowKeys, error) {
+	if l.unkeyed != nil {
+		return nil, nil
+	}
+	var all rowKeys
+	first := 0
+	for i := range l.items {
+		it := &l.items[i]
+		keys := it.keys
+		if it.from == nil {
+			var err error
+			if keys, err = keysOfTables(ctx, r, bugs, it.table); err != nil {
+				return nil, err
+			}
+		} else if keys == nil {
+			keys = rowKeys{{to: it.width(), sets: []uniqueSet{{columns: primaryKey(it.from)}}}}
+		}
+		all, first = append(all, keys.moved(first)...), first+it.width()
+	}
+	return all, nil
+}
+
+// moved gives the keys in rows that have so many columns before those of the scan.
+func (k rowKeys) moved(columns int) rowKeys {
+	sets := func(sets []uniqueSet) []uniqueSet {
+		var all []uniqueSet
+		for _, s := range sets {
+			to := uniqueSet{index: s.index}
+			for _, position := range s.columns {
+				to.columns = append(to.columns, position+columns)
+			}
+			all = append(all, to)
+		}
+		return all
+	}
+	var all rowKeys
+	for _, t := range k {
+		all = append(all, tableKeys{from: t.from + columns, to: t.to + columns, sets: sets(t.sets), nullable: sets(t.nullable)})
+	}
+	return all
 }
 
 // keysOfTables whose columns follow each other in the rows of a scan.
@@ -298,7 +351,7 @@ func (b build) totalOrder(ctx context.Context, s *scan, by []core.KeyColumn, l *
 		}
 		return strings.Join(words, ".")
 	}
-	key, missing, beside := keys.lacking(holds, name, false)
+	key, missing, beside := keys.lacking(holds, name, b.joinsBodies(s))
 	named := strings.Join(key, ", ")
 	if joins > 0 {
 		which := "both"
@@ -402,7 +455,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 				}
 			}
 		}
-		names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
+		names := resolver{allowAgg: true, columns: b.columns, lookup: func(n stmt.Name, allowAgg bool) error {
 			if _, ok := of[n.Fold()]; ok {
 				return nil
 			}
@@ -445,7 +498,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	// a scalar subquery, where it adds LIMIT 1. Without an explicit
 	// LIMIT the engine still visits groups in GROUP BY order.
 	keys := list.keys
-	if outer != nil && !o.limited {
+	if o.scalar && !o.limited {
 		list.keys = nil
 	}
 	separate := len(keys) > 0 && len(keys) != len(a.GroupBy)
@@ -456,7 +509,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		if len(a.GroupBy) > core.MaxSpoolKeys {
 			return &stmt.NotSupportedError{What: "more than 999 grouping keys", Offset: a.GroupOffsets[core.MaxSpoolKeys]}
 		}
-		list.inputs = &groupInputs{keys: a.GroupBy, width: len(t.GetColumns()), sortKeys: keys, extremum: a.Extremum}
+		list.inputs = &groupInputs{keys: a.GroupBy, width: len(t.GetColumns()), sortKeys: keys}
 		// Computed keys occupy slots after the table columns. Only the
 		// spool sees this order. The access reads in its own forward order.
 		o.columns = nil
@@ -483,13 +536,17 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	// when an index keeps groups together in a different order.
 	if len(list.keys) == 0 && (separate || list.inputs == nil && len(keys) > 1) {
 		list.record = &groupResultRecord{
-			keys: keys, limited: o.limited || outer != nil, limit: b.limit,
+			keys: keys, limited: o.limited || o.scalar, limit: b.limit,
 			optional: !separate, offset: a.GroupOffsets[0],
 		}
 	}
 	o.explicit = len(o.columns)
 	for i, e := range a.GroupBy {
 		pos := of[e.Column.Fold()]
+		if list.inputs != nil || t.GetColumns()[pos].GetType() == s4qlpb.Type_TYPE_REAL {
+			// Equal values of a column of another type are the same value.
+			list.extremum = a.Extremum
+		}
 		if list.inputs != nil {
 			pos = list.inputs.width + i
 		}

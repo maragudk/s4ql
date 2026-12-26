@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ import (
 // The functions of [stmt.Function.Computes], CAST among them, and min and max of several arguments. A
 // case is an [exprCase], checked by [checker.checkChoice] against SQLite and [reference.function].
 
-// The facts of SQLite 3.54.1 for the functions, measured through the binding, and what s4ql gives for
+// The facts of SQLite 3.55.0 for the functions, measured through the binding, and what s4ql gives for
 // each, as for [TestBound_Eval].
 func TestBound_Eval_function(t *testing.T) {
 	i, r, s, none := expr.IntegerValue, expr.RealValue, expr.TextValue, expr.Value{}
@@ -50,7 +51,7 @@ func TestBound_Eval_function(t *testing.T) {
 		{src: "substr('abc', 4)", sqlite: s("")},
 		{src: "substr(x'c3a9c3', 2, 1)", sqlite: b("\xa9")},
 		{src: "substring('abc', 2, 1)", sqlite: s("b")},
-		{src: "substr(x'', 1)", sqlite: none},
+		{src: "substr(x'', 1)", sqlite: b("")},
 		{src: "replace('aaaa', 'aa', 'b')", sqlite: s("bb")},
 		{src: "replace('abc', '', 'x')", sqlite: s("abc")},
 		{src: "replace('abc', '', s)", sqlite: s("abc")},
@@ -102,6 +103,33 @@ func TestBound_Eval_function(t *testing.T) {
 		{src: "min(3, 1, 2)", sqlite: i(1)},
 		{src: "max('a', 'b')", sqlite: s("b")},
 		{src: "max(1, null)", sqlite: none},
+		{src: "round(0.49999999999999994)", sqlite: r(0)},
+		{src: "round(-0.4)", sqlite: r(0)},
+		{src: "round(-0.004, 2)", sqlite: r(0)},
+		{src: "round(-0.0)", sqlite: r(0)},
+		{src: "round(-2.5)", sqlite: r(-3)},
+		{src: "round(4503599627370495.5)", sqlite: r(4503599627370496)},
+		{src: "round(0.285, 2)", sqlite: r(0.28)},
+		{src: "abs(-0.0)", sqlite: r(0)},
+		{src: "substr(x'', 1, 1)", sqlite: b("")},
+		{src: "substring(x'', 0)", sqlite: b("")},
+		{src: "substr('abc', -9223372036854775807 - 1)", sqlite: s("abc")},
+		{src: "substr('abc', -9223372036854775807 - 1, 9223372036854775807)", sqlite: s("ab")},
+		{src: "substr(x'616263', -9223372036854775807 - 1)", sqlite: b("abc")},
+		{src: "cast('inf' as real)", sqlite: r(math.Inf(1)), err: expr.ErrNotFinite},
+		{src: "cast(' -INF' as real)", sqlite: r(math.Inf(-1)), err: expr.ErrNotFinite},
+		{src: "cast(x'2b496e6600ff' as real)", sqlite: r(math.Inf(1)), err: expr.ErrNotFinite},
+		{src: "cast('inf ' as real)", sqlite: r(0)},
+		{src: "cast('1e228951821647873' as real)", sqlite: r(10), err: expr.ErrNotFinite},
+		{src: "cast(' -1.0e-228951821647873x' as real)", sqlite: r(-0.1), err: expr.ErrNotFinite},
+		{src: "cast('0e228951821647873' as real)", sqlite: r(0)},
+		{src: "cast('1e-9999999999999' as real)", sqlite: r(0)},
+		{src: "cast('1e0000000001' as real)", sqlite: r(10)},
+		{src: "cast('infinity' as real)", sqlite: r(0)},
+		{src: "cast('- inf' as real)", sqlite: r(0)},
+		{src: "cast('nan' as real)", sqlite: r(0)},
+		{src: "cast('inf' as integer)", sqlite: i(0)},
+		{src: "cast('1e-99999999999' as real)", sqlite: r(0)},
 		{src: "min(0.0, -0.0)", sqlite: r(math.Copysign(0, -1))},
 		{src: "max(-0.0, 0.0)", sqlite: r(math.Copysign(0, -1))},
 	}
@@ -268,6 +296,11 @@ func (r *reference) function(e stmt.Expression) (expr.Value, *refError) {
 	}
 	if f, ok := v.Real(); ok && math.IsInf(f, 0) {
 		return fail(expr.ErrNotFinite)
+	}
+	if e.Function.Cast() == stmt.TypeReal && wrapsExponent(args[0]) {
+		v, err := fail(expr.ErrNotFinite)
+		err.wraps = true
+		return v, err
 	}
 	if s, ok := v.Text(); ok && !storable(s) {
 		return fail(expr.ErrInvalidText)
@@ -510,4 +543,22 @@ func TestDifferential_function(t *testing.T) {
 	for _, failure := range failures {
 		t.Error(failure)
 	}
+}
+
+// wrapsExponent reports whether the text or blob v begins with a number whose exponent SQLite reads as a small
+// one, since its arithmetic has 48 bits. s4ql takes the number for an infinity.
+func wrapsExponent(v expr.Value) bool {
+	text, ok := v.Text()
+	if b, blob := v.Blob(); blob {
+		text, ok = string(b), true
+	}
+	number := regexp.MustCompile(`^[ \t\n\v\f\r]*[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)[eE][+-]?0*([1-9][0-9]{9,})`).FindStringSubmatch(text)
+	if !ok || number == nil || strings.Trim(number[1], "0.") == "" {
+		return false
+	}
+	var exponent uint64
+	for _, c := range number[2] {
+		exponent = exponent*10 + uint64(c-'0') + exponent&(0xff<<32)
+	}
+	return exponent&(1<<48-1) < 1e9
 }

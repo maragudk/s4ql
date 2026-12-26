@@ -199,6 +199,9 @@ type Profile struct {
 	// Union makes every call one of [unionSequence]: a compound of selects with UNION ALL and UNION, alone and in
 	// a common table expression or a subquery in FROM, and what stands around it.
 	Union bool
+	// BodyJoins makes every call one of [bodyJoinSequence]: a join of common table expressions and subqueries in FROM, or a
+	// write to its tables.
+	BodyJoins bool
 	// CTE makes every call one of [cteSequence]: a select over a common table expression or a subquery in
 	// FROM, or a write to its tables. The area of the two is off without it.
 	CTE bool
@@ -230,6 +233,9 @@ type Profile struct {
 	// Uniques makes every call one of [uniqueSequence]: a statement on a table with constraints of
 	// uniqueness and unique indexes beside its primary key.
 	Uniques bool
+	// Nested makes every call one of [nestedSequence]: a statement whose subquery, RETURNING, or DISTINCT has names
+	// that SQLite finds in several tables, in the statement around, or nowhere, or a write.
+	Nested bool
 	// ForeignKeys makes every call one of [foreignSequence]: a statement on tables whose foreign keys
 	// reference each other.
 	ForeignKeys bool
@@ -281,6 +287,9 @@ type Profile struct {
 	// InsertSelects makes every call one of [selectedSequence]: an insert of the rows of a select, or a write to
 	// its tables. The area of these inserts is off without it.
 	InsertSelects bool
+	// Forward makes every call one of [forwardSequence]: a select whose answer depends on the order of the
+	// rows that it reads, or a write to its tables. The area is off without it.
+	Forward bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one
@@ -614,6 +623,12 @@ var (
 	// and with errors of the select and of a constraint; and the forms that s4ql refuses with advice, each followed
 	// by the statement that the advice leads to.
 	InsertSelect = &Profile{Name: "insertselect", slot: 47, Weights: weights(1, 16, 0, 0, 1, 3, 0, 0), Transactions: 4, Parameters: 1, InsertSelects: true}
+	// BodyJoins writes joins of two to four common table expressions, subqueries in FROM, and tables, of two tables of its
+	// own: inner, left, and cross joins, with a body on either side and one that is read twice; bodies that are plain and
+	// those with values, GROUP BY, an aggregate, DISTINCT, LIMIT, UNION and UNION ALL, a window function, no table, and a body
+	// of their own, with names that are those of a table and lists of names; under rows and groups, with conditions, errors, orders
+	// and a LIMIT; and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	BodyJoins = &Profile{Name: "bodyjoins", slot: 42, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, BodyJoins: true}
 	// JSON writes -> and ->> with a CAST or a test for NULL on two tables of documents: in the select list, WHERE,
 	// ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates and functions, SET, VALUES, an upsert, RETURNING,
 	// subqueries, CTEs, compounds, and windows, over documents of a column, a literal, a parameter, and a string
@@ -671,6 +686,23 @@ var (
 	// unique sets, along chains of rows and of tables, into the table itself, and in a circle; and the forms of
 	// ON UPDATE that s4ql refuses with advice, each followed by the statement that the advice leads to.
 	KeyUpdates = &Profile{Name: "fkupdate", slot: 55, Weights: weights(2, 6, 8, 1, 18, 3, 1, 1), Indexes: 1, Transactions: 3, Parameters: 1, KeyUpdates: true}
+	// Forward writes selects whose answer depends on the order of the rows that they read, of two tables of its
+	// own: aggregates, alone, by group, with HAVING, and with ORDER BY of an aggregate, over bodies that are
+	// streamed, which are a DISTINCT, a UNION, a UNION ALL, groups, a window function, a LIMIT, a join, and
+	// one of these in another; a DISTINCT, a UNION, and a row_number() of values that are 0.0 and -0.0; a
+	// LIMIT that leaves out rows whose values fail; and aggregates over joins and in correlated subqueries.
+	// Its reals add up to another sum in another order, by the last bits or by an infinity, and its integers
+	// overflow in one order alone.
+	Forward = &Profile{Name: "forward", slot: 51, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Forward: true}
+	// Nested writes the statements whose names SQLite looks up in several places: IN and NOT IN of a subquery over
+	// a join, of a select, an update, and a delete, with a name in each clause of the subquery that both its
+	// tables have, one, only the statement around, or none; names after a missing one in a test for NULL; GROUP BY
+	// with ORDER BY in a subquery used as a value, also without a table around it; values that no row computes in
+	// RETURNING; DISTINCT over two tables with one alias, and of one expression in two spellings; and the forms of
+	// these that s4ql refuses with advice, each followed by the statement that the advice leads to where that is
+	// one statement. SQLite judges each of its statements itself, and no model does. Its tables are those of Joins
+	// and one more.
+	Nested = &Profile{Name: "nested", slot: 60, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Nested: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -768,10 +800,10 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
 // that it names, which leaves the slots before it to profiles to come:
-// slots 38, 42, 44, 45, 50 to 52, 54, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// slots 38, 44, 45, 50, 52, 54, 58, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Params, InsertSelect, Schema, JSON, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Snapshots}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Nested, Snapshots}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -896,6 +928,8 @@ const (
 	areaCTE = "cte"
 	// areaUnion draws the tables and the calls of [unionSequence].
 	areaUnion = "union"
+	// areaBodyJoins draws the tables and the calls of [bodyJoinSequence].
+	areaBodyJoins = "bodyjoins"
 	// areaSets draws the tables and the calls of [setSequence].
 	areaSets = "sets"
 	// areaCorrelated draws the tables and the calls of [correlatedSequence].
@@ -912,6 +946,8 @@ const (
 	areaSnapshots = "snapshots"
 	// areaKeyUpdates draws them for [KeyUpdates].
 	areaKeyUpdates = "keyupdates"
+	// areaNested draws the tables and the calls of [nestedSequence].
+	areaNested = "nested"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
 	// areaParams draws the tables and the calls of [paramSequence].
@@ -938,6 +974,8 @@ const (
 	areaWindows = "windows"
 	// areaUniqueOrders draws the tables and the calls of [uniqueOrderSequence].
 	areaUniqueOrders = "uniqueorders"
+	// areaForward draws the tables and the calls of [forwardSequence].
+	areaForward = "forward"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -996,6 +1034,8 @@ func (p *Profile) on(area string) bool {
 		return p.CTE
 	case areaUnion:
 		return p.Union
+	case areaBodyJoins:
+		return p.BodyJoins
 	case areaTime:
 		return p.Time
 	case areaRows:
@@ -1024,6 +1064,8 @@ func (p *Profile) on(area string) bool {
 		return p.Snapshots
 	case areaKeyUpdates:
 		return p.KeyUpdates
+	case areaNested:
+		return p.Nested
 	case areaReturningExprs:
 		return p.ReturningExprs
 	case areaParams:
@@ -1050,6 +1092,8 @@ func (p *Profile) on(area string) bool {
 		return p.Schema
 	case areaUniqueOrders:
 		return p.UniqueOrders
+	case areaForward:
+		return p.Forward
 	}
 	return true
 }

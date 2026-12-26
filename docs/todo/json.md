@@ -56,7 +56,7 @@ s4ql gives an error where SQLite gives a value. `doc` stands for the document in
 `TestBound_Eval_json` pins each. Two more differences are of the rows that a statement computes:
 
 - **A document in `set` that is no JSON and has no column** fails before any row. `update t set s = '{' -> '$.a' where k = 99`, where no row has that key, gives `malformed JSON`, and SQLite changes nothing without an error.
-- **A join, a subquery, or a body can fail for a document that SQLite's plan leaves out.** s4ql tests the conditions in the order of the text, and SQLite in that of its plan. So `malformed JSON` can come in s4ql alone. The driver's check excuses it where a table holds such a text.
+- **A join, a subquery, or a body can fail for a document that SQLite's plan leaves out.** s4ql tests the conditions in the order of the text, and SQLite in that of its plan. So `malformed JSON` can come in s4ql alone. A held body of a join is computed whole, so one such text fails the statement also in a row that the join does not match or a column that nothing names: see [the known differences of bodies](cte.md). The driver's check excuses it where a table holds such a text.
 
 Two errors can also differ. `update bad set k = k + 10 where d -> '$.a' = '1'` stops in s4ql at the first document of JSON5, and SQLite reads that one and stops at a later one with `malformed JSON`.
 

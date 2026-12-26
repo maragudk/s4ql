@@ -2,10 +2,10 @@ package jsondoc
 
 import "strings"
 
-// sqliteReads reports whether SQLite 3.54.1 reads the text s, which has no NUL, as JSON: RFC 8259, JSON5,
+// sqliteReads reports whether SQLite 3.55.0 reads the text s, which has no NUL, as JSON: RFC 8259, JSON5,
 // and what it takes besides, no deeper than 1,000. It is jsonTranslateTextToBlob of
 // internal/sqlite/c/sqlite3.c without its result, token for token, also where that takes less than JSON5,
-// as for a name such as Infinity without quotes.
+// as for +NaN.
 //
 // It only tells which error a text gets that is no strict document, so a fault in it gives a wrong error
 // and never a wrong value.
@@ -109,13 +109,11 @@ func (s json5) object(i int, depth *int) (int, ending) {
 		case end == endOfObject:
 			*depth--
 			return next + 1, endOfElement
-		case end != endOfElement:
+		case end != endOfElement || s.at(start) != '"' && s.at(start) != '\'':
+			// No string, but maybe a name without quotes, also a word such as true or NaN.
 			if next = s.name(start); next == start {
 				return start, failed
 			}
-		case s.at(start) != '"' && s.at(start) != '\'':
-			// An element that is no string, also a word such as true or NaN.
-			return start, failed
 		}
 		if next, end = s.element(next, depth); end != colon {
 			return next, failed

@@ -6,21 +6,21 @@
 
 | File | Statements from | Statements | Bytes |
 | --- | --- | --- | --- |
-| `tcl.txt` | SQLite's TCL test scripts | 54,599 | 5,232,470 |
-| `doc.txt` | SQLite's documentation | 1,176 | 127,752 |
-| `fuzz.txt` | SQLite's fuzz corpora | 83,247 | 6,048,569 |
+| `tcl.txt` | SQLite's TCL test scripts | 56,700 | 5,356,565 |
+| `doc.txt` | SQLite's documentation | 1,182 | 127,981 |
+| `fuzz.txt` | SQLite's fuzz corpora | 83,244 | 6,048,583 |
 | `own.txt` | s4ql, written by hand | 219 | 6,100 |
 
-The tool in `update/` generates the first three from the archives that `source.json` pins. Together the files take 11.4 MB on disk, and about 1.4 MB compressed with `gzip -9`. `.gitattributes` marks the three generated files as generated and turns off their diffs.
+The tool in `update/` generates the first three from the archives that `source.json` pins. Together the files take 11.5 MB on disk, and about 1.5 MB compressed with `gzip -9`. `.gitattributes` marks the three generated files as generated and turns off their diffs.
 
-`corpus.All()` gives all 139,234 distinct statements, each as a `corpus.Entry` with its `Source` and its `SQL`, in the order tcl, doc, fuzz, own. A statement that is in more than one file comes once, with its first source. `corpus.Read(source)` gives the statements of one file.
+`corpus.All()` gives all 141,338 distinct statements, each as a `corpus.Entry` with its `Source` and its `SQL`, in the order tcl, doc, fuzz, own. A statement that is in more than one file comes once, with its first source. `corpus.Read(source)` gives the statements of one file.
 
 ## Where the statements come from
 
-The generated files come from two archives of SQLite 3.54.1:
+The generated files come from two archives of SQLite 3.55.0:
 
-- the source archive, https://sqlite.org/2026/sqlite-src-3540100.zip
-- the documentation archive, https://sqlite.org/2026/sqlite-doc-3540100.zip
+- the source archive, https://sqlite.org/2026/sqlite-src-3550000.zip
+- the documentation archive, https://sqlite.org/2026/sqlite-doc-3550000.zip
 
 `source.json` records the URL, the size, the SHA3-256 as published on https://sqlite.org/download.html, and the SHA-256 of each, as `internal/sqlite/update` does for the amalgamation. The tool checks all of them before it reads an archive.
 

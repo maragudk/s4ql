@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -15,8 +16,9 @@ import (
 
 // valuesPlan of the insert s of the text src, which has expressions in VALUES, with the arguments args as
 // SQLite binds them, on o, as [stmttest.PlanValues] gives it, through the pool in a transaction that is
-// rolled back. SQLite's count of changes stays as it was.
-func (p *pair) valuesPlan(src string, s *stmt.Insert, args []any, o runner) (*stmttest.ValuesPlan, error) {
+// rolled back. SQLite's count of changes stays as it was. tooBig is whether s4ql gave `string or blob too
+// big`, for which the inserts run [journaled].
+func (p *pair) valuesPlan(src string, s *stmt.Insert, args []any, o runner, tooBig bool) (*stmttest.ValuesPlan, error) {
 	tb := p.tb
 	tb.Helper()
 	if db, ok := o.(*sql.DB); ok {
@@ -26,6 +28,9 @@ func (p *pair) valuesPlan(src string, s *stmt.Insert, args []any, o runner) (*st
 		o = tx
 	}
 	defer keepChanges(tb, o)()
+	if tooBig {
+		defer journaled(tb, o, s.Table)()
+	}
 	table, columns := p.columnsIn(o, s.Table.Value)
 	query := p.joinQuery(o)
 	return stmttest.PlanValues(firstStatement(src), s, args, table, columns, 1_000_000_000, query, func(src string, args []any) ([]string, int64, string) {
@@ -39,6 +44,19 @@ func (p *pair) valuesPlan(src string, s *stmt.Insert, args []any, o runner) (*st
 		is.NotError(tb, o.QueryRowContext(tb.Context(), "select changes()").Scan(&n))
 		return rows, n, ""
 	})
+}
+
+// journaled gives an insert into the table on o a statement journal, by a trigger that does nothing, until
+// the function that it gives runs. Without one, SQLite rolls the whole transaction back when an insert of one
+// row fails with `string or blob too big`, where s4ql takes back the statement alone.
+func journaled(tb testing.TB, o runner, table stmt.Name) func() {
+	tb.Helper()
+	exec := func(src string) {
+		_, err := o.ExecContext(tb.Context(), src)
+		is.NotError(tb, err)
+	}
+	exec(`create temp trigger s4ql_journal after insert on main."` + strings.ReplaceAll(table.Value, `"`, `""`) + `" when 0 begin select raise(abort, ''); end`)
+	return func() { exec("drop trigger temp.s4ql_journal") }
 }
 
 // valuesOutcome judges the run r of the call c of src, the insert s with expressions in VALUES, with the
@@ -59,7 +77,8 @@ func (p *pair) valuesOutcome(src string, c call, s *stmt.Insert, args, raw []any
 		reached("a read-only transaction")
 		return ""
 	}
-	plan, err := p.valuesPlan(src, s, args, o)
+	tooBig := strings.HasSuffix(r.err, "string or blob too big")
+	plan, err := p.valuesPlan(src, s, args, o, tooBig)
 	if err != nil {
 		return fmt.Sprintf("the model of the values: %v", err)
 	}
@@ -85,6 +104,9 @@ func (p *pair) valuesOutcome(src string, c call, s *stmt.Insert, args, raw []any
 	case callStmtQuery:
 		single = callPrepareQuery
 	}
+	if _, pool := o.(*sql.DB); tooBig && !pool {
+		defer journaled(tb, o, s.Table)()
+	}
 	var want outcome
 	if returns(s) {
 		want = execByQuery(tb, o, single, first, [][]any{raw})
@@ -108,7 +130,7 @@ func (p *pair) valuesOpen(src string, s *stmt.Insert, args []any, o runner) stri
 	err := errors.New("the transaction is read-only")
 	var plan *stmttest.ValuesPlan
 	if p.tx == nil || !p.tx.readOnly {
-		plan, err = p.valuesPlan(src, s, boundArgs(args), o)
+		plan, err = p.valuesPlan(src, s, boundArgs(args), o, false)
 	}
 	if err == nil {
 		if failure := plan.Judge(stmttest.ValuesAnswer{}); failure != "" {

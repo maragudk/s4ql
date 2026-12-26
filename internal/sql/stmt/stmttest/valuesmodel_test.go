@@ -23,8 +23,24 @@ func planValues(t *testing.T, limit int, src string, args ...any) *stmttest.Valu
 		{Name: "n", Type: "INT", Default: "2 * 3"},
 		{Name: "s", Type: "TEXT", Nullable: true},
 	}
+	// The savepoints that are open, for a value that is too big: SQLite then rolls the transaction back for a
+	// statement of one row, which is as the first savepoint found it.
+	var open []string
 	plan, err := stmttest.PlanValues(src, s.(*stmt.Insert), args, "t", columns, limit, query, func(src string, args []any) ([]string, int64, string) {
+		if strings.HasPrefix(src, "savepoint ") {
+			open = append(open, src)
+		} else if strings.HasPrefix(src, "release ") {
+			open = open[:len(open)-1]
+		}
 		rows, err := query(src, args)
+		if err != nil && strings.Contains(err.Error(), "string or blob too big") {
+			if _, err := query("begin", nil); err == nil {
+				for _, sql := range append([]string{"commit"}, open...) {
+					_, err := query(sql, nil)
+					is.NotError(t, err)
+				}
+			}
+		}
 		if err != nil {
 			return nil, 0, err.Error()
 		}

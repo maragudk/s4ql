@@ -23,7 +23,7 @@ import (
 // supported then in [Aggregate.Refused]. A query of a table that does not exist stays as it is, since SQLite's `no such table`
 // comes before every name.
 func (q *Query) resolved(ctx context.Context, r reader, b nameBugs) (*Query, error) {
-	if q.Body != nil {
+	if q.bodies() != nil {
 		return q.resolvedBodies(ctx, r, b)
 	}
 	subqueries, err := resolvedSubqueries(ctx, r, q.Subqueries, b)
@@ -60,19 +60,38 @@ func (q *Query) resolvedBodies(ctx context.Context, r reader, b nameBugs) (*Quer
 	if slices.ContainsFunc(levels, func(l *level) bool { return l.query.aliased != nil }) {
 		// selects holds that of each level, resolved.
 		selects := map[*level]*stmt.Select{}
+		// bodies are those of the levels, resolved, so that two reads of one stay two reads of one.
+		bodies := map[*stmt.Body]*stmt.Body{}
 		for _, l := range levels {
 			if err := (build{r: r}).check(ctx, l, stageTables); err != nil {
 				// The build of the query gives the error.
 				return q, nil
 			}
 			s := *l.query.Select
-			if l.in != nil {
-				body := *s.Body
-				body.Select, body.Arms = selects[l.in[0]], slices.Clone(body.Arms)
-				for i := range body.Arms {
-					body.Arms[i].Select = selects[l.in[i+1]]
+			if l.items != nil {
+				s.Joins = slices.Clone(s.Joins)
+				for _, in := range l.in {
+					of := &s.Body
+					if in.item > 0 {
+						of = &s.Joins[in.item-1].Body
+					}
+					if bodies[*of] == nil {
+						body := **of
+						body.Select = selects[in]
+						bodies[*of] = &body
+					}
+					*of = bodies[*of]
 				}
-				s.Body = &body
+			} else if l.in != nil {
+				if bodies[s.Body] == nil {
+					body := *s.Body
+					body.Select, body.Arms = selects[l.in[0]], slices.Clone(body.Arms)
+					for i := range body.Arms {
+						body.Arms[i].Select = selects[l.in[i+1]]
+					}
+					bodies[s.Body] = &body
+				}
+				s.Body = bodies[s.Body]
 			}
 			of := columnPositions(l.table)
 			resolved, err := s.ResolveGroups(func(name stmt.Name) int {
@@ -94,7 +113,7 @@ func (q *Query) resolvedBodies(ctx context.Context, r reader, b nameBugs) (*Quer
 				selects[l] = &s
 			}
 			if l.first {
-				if err := l.show(l.around); err != nil {
+				if err := l.show(); err != nil {
 					return q, nil
 				}
 			}
@@ -114,12 +133,13 @@ func (q *Query) resolvedBodies(ctx context.Context, r reader, b nameBugs) (*Quer
 }
 
 // streamed reports for each level of the query q, in the order of [level.each], whether a subquery of it names a
-// column of its body. No such name survives in a merged select, so the level streams its body. It gives nil where
-// the build of the query gives an error.
+// column of what the level reads. No such name of a body survives in a select that the body is merged into, and none
+// of a table in a join that the select is merged into, which gives the table another name. So the level does not merge
+// its bodies, and no join merges the level. It gives nil where the build of the query gives an error.
 func (q *Query) streamed(ctx context.Context, r reader) ([]bool, error) {
 	levels := levelsOf(q).each()
 	streams := make([]bool, len(levels))
-	if !slices.ContainsFunc(levels, func(l *level) bool { return l.query.Body != nil && l.query.Subqueries != nil }) {
+	if !slices.ContainsFunc(levels, func(l *level) bool { return (l.query.bodies() != nil || l.around != nil) && l.query.Subqueries != nil }) {
 		return streams, nil
 	}
 	for i, l := range levels {
@@ -131,7 +151,7 @@ func (q *Query) streamed(ctx context.Context, r reader) ([]bool, error) {
 			return nil, err
 		}
 		if l.first {
-			if err := l.show(l.around); err != nil {
+			if err := l.show(); err != nil {
 				return nil, nil
 			}
 		}
@@ -151,6 +171,18 @@ func (q *Query) resolvedLevel(ctx context.Context, r reader, l *level, b nameBug
 		a, _ := resolved.aggregate()
 		a.Refused = l.refused
 	}
+	if q.Items != nil {
+		resolved.Items = slices.Clone(q.Items)
+		for _, in := range l.in {
+			body := *q.Items[in.item]
+			if body.Query, err = body.Query.resolvedLevel(ctx, r, in, b); err != nil {
+				return nil, err
+			}
+			// The join gives the tables of its bodies other names, which a subquery of one would not find.
+			body.Merged = body.Merged && !l.streams && !slices.ContainsFunc(in.each(), func(l *level) bool { return l.streams })
+			resolved.Items[in.item] = &body
+		}
+	}
 	if q.Body == nil {
 		return &resolved, nil
 	}
@@ -169,13 +201,15 @@ func (q *Query) resolvedLevel(ctx context.Context, r reader, l *level, b nameBug
 	return &resolved, nil
 }
 
-// correlated reports whether a subquery of the level, whose table is found, names a column of that table.
+// correlated reports whether a subquery of the level, whose table is found, names a column of that table, or of
+// one of the items of a join.
 func (l *level) correlated(ctx context.Context, r reader) (bool, error) {
-	s := newSubqueries(l.query.Subqueries)
-	if s == nil || l.query.Body == nil {
+	s, from := newSubqueries(l.query.Subqueries), l.query.scan()
+	if s == nil || from == nil {
+		// A select without FROM has no column.
 		return false, nil
 	}
-	s.called(l.query.scan())
+	s.called(from)
 	s.outer = scopedTable(s.outerName, l.table)
 	for _, in := range s.list {
 		if err := in.find(ctx, r); err != nil {

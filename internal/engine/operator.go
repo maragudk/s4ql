@@ -98,8 +98,13 @@ type scan struct {
 	// are only checked. The scan has no access then but one of no row.
 	streams bool
 	body    *lazy
-	r       reader
-	table   *s4qlpb.CreateTable
+	// held are the rows of a body that is computed once, in place of body, by the positions of the columns by which the
+	// scan finds rows of it, and found the reader that does.
+	held  *heldBody
+	by    []int
+	found *core.RowReader
+	r     reader
+	table *s4qlpb.CreateTable
 	// name of the table in the statement: its alias, or the name that it was created with.
 	name string
 	// access is how the scan reads the rows of the table.
@@ -138,6 +143,12 @@ func (s *scan) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 		name, a := s.table.GetTable(), s.access
 		switch {
 		case a.none:
+			if err := s.begin(ctx); err != nil {
+				yield(nil, err)
+			}
+			return
+		case s.held != nil:
+			s.held.find(ctx, s)(yield)
 			return
 		case s.streams:
 			s.body.rows(ctx)(yield)
@@ -310,10 +321,14 @@ type aggregate struct {
 	terms    []aggInput
 	group    []int
 	extremum int // one-based min/max selecting the representative row, or zero
-	having   havingConditions
-	where    *filter
+	// keyed reports whether the rows hold the grouping terms beside the columns, in their order. The keys
+	// of the representative row then follow those of the first row, and otherwise they take their place.
+	keyed  bool
+	having havingConditions
+	where  *filter
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
-	firstRow bool
+	// shownLast makes that the last row of each group.
+	firstRow, shownLast bool
 	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
 	seen *seenValues
 	// bugs planted in the engine, for the tests of this package.
@@ -323,7 +338,7 @@ type aggregate struct {
 // aggregate detects boundaries before evaluating WHERE so that a LIMIT
 // can stop at the next key without computing anything from the next group.
 func (r *resultList) aggregate(src source, bugs bugs) *aggregate {
-	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, having: r.having, bugs: bugs}
+	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, extremum: r.extremum, keyed: r.inputs != nil, having: r.having, bugs: bugs}
 	if f, ok := src.(*filter); ok && len(r.group) > 0 {
 		a.src, a.where = f.src, f
 	}
@@ -397,6 +412,9 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			yield(nil, err)
 			return
 		} else if !ok {
+			if err := a.src.scanned().begin(ctx); err != nil {
+				yield(nil, err)
+			}
 			return
 		}
 		if err := a.seen.open(); err != nil {
@@ -689,7 +707,16 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 			// The planted bug keeps the first representative of each group.
 			if a.extremum != 0 && (oldBest == nil || oldBest != bests[a.extremum-1]) && (!a.bugs.groupNoWinner || seenRows == 1) {
-				representative = keyRow[a.group[0]:]
+				if a.keyed {
+					representative = keyRow[a.group[0]:]
+				} else {
+					// Equal values of the columns differ in the sign of a zero alone.
+					for i, pos := range a.group {
+						if keyRow[pos].HasReal() && !a.bugs.groupColumnFirst {
+							key[i] = cloneValue(keyRow[pos])
+						}
+					}
+				}
 			}
 			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
 				// The planted bug: snapshot the first row's aggregate values for outer expressions.
@@ -1337,6 +1364,9 @@ func (l *limit) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 			return
 		}
 		if l.n <= 0 {
+			if err := l.src.scanned().begin(ctx); err != nil {
+				yield(nil, err)
+			}
 			return
 		}
 		var given int64
@@ -2539,7 +2569,7 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	}
 	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries).plant(how.bugs), unread: q.Unread}
 	b.env.Set = b.boundSet
-	if q.Body != nil {
+	if q.bodies() != nil {
 		return b.buildBodies(ctx, q)
 	}
 	return b.node(ctx, q.Root)
@@ -2553,9 +2583,15 @@ type build struct {
 	// [Query.Unread].
 	level  *level
 	unread []int
-	r      reader
-	args   []*s4qlpb.Value
-	limit  int
+	// item is the number of the item of FROM that is built, from 0, of a level that joins bodies, and held are the bodies
+	// of the statement that it reads in more than one place.
+	item int
+	held map[*stmt.Body]*heldBody
+	// written are the levels of the statement as the text has them, before any is merged.
+	written []*level
+	r       reader
+	args    []*s4qlpb.Value
+	limit   int
 	// env of the statement: its time, which every call of strftime of it reads, and the host's
 	// random bytes, which every call of randomblob reads.
 	env expr.Env
@@ -2584,6 +2620,9 @@ type build struct {
 	// returning reports whether the list is that of a RETURNING, in which SQLite finds an aggregate
 	// only after every name, as [buildReturning] says.
 	returning bool
+	// columns is the number of the first parameter that stands for a column of the statement around the subquery
+	// that is built, as [resolver.columns] says, or 0.
+	columns int
 }
 
 // node: the source of the rows of the node n of a query.
@@ -2591,8 +2630,8 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 	switch n := n.(type) {
 	case *Scan:
 		s := &scan{r: b.r}
-		if b.level != nil && b.level.from != nil {
-			s.table, s.body, s.streams = b.level.from, b.level.body, true
+		if from := b.level.reading(b.item); from != nil && from.from != nil {
+			s.table, s.body, s.held, s.streams = from.from, from.body, from.held, true
 		} else {
 			t, err := b.r.table(ctx, n.Table.Value)
 			if err != nil {
@@ -2602,6 +2641,9 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 				return nil, noSuchTable(n.Table.Value)
 			}
 			s.table, s.access = t, access{backward: b.how.backward}
+			if from != nil && b.level.items != nil {
+				from.table = t
+			}
 		}
 		s.name = s.table.GetTable()
 		if n.Alias.Raw != "" {
@@ -2719,10 +2761,11 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			}
 			b.list = list
 			if n.Distinct {
-				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan).table, list)
+				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan), list, b.how.bugs)
 				b.order.distinct.limited = l != nil
 				b.order.distinct.unkeyed = b.level != nil && b.level.unkeyed != nil
 				b.order.distinct.union = b.level.compound()
+				b.order.distinct.extended = src.(*scan).join.extended()
 				b.order.distinct.scalar, b.order.distinct.set = b.first != nil, b.first != nil
 			}
 			b.subs.outerAliases(list.aliases)
@@ -2820,6 +2863,15 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		l = nil
 	}
 	if b.first != nil && l == nil {
+		if d := b.order.distinct; d != nil && !b.how.bugs.nestedOrderDropped {
+			if err := d.outsideList(o, b.order.columns, keys); err != nil {
+				refused, ok := err.(*stmt.NotSupportedError)
+				if !ok {
+					return nil, err
+				}
+				b.list.outside = refused
+			}
+		}
 		b.order.columns, total, keys = nil, nil, nil
 		if b.list != nil {
 			b.list.keys = nil
@@ -2915,7 +2967,13 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 	if b.list != nil {
 		if b.agg != nil {
+			if b.list.inputs != nil {
+				b.list.inputs.written = b.level.computedKeys(b.agg)
+			}
 			if err := b.list.bindAggregate(b, s.table, b.agg); err != nil {
+				return nil, err
+			}
+			if err := b.level.oneExtremum(s.table, b.agg, b.list); err != nil {
 				return nil, err
 			}
 		} else if err := b.list.bind(b, s.table); err != nil {
@@ -2952,6 +3010,10 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if max(len(keys), len(b.order.columns)) > core.MaxSpoolKeys {
 			return nil, &stmt.NotSupportedError{What: "more than 999 sort keys over a CTE or a subquery in FROM", Offset: 0}
 		}
+	} else if s.join != nil && !b.order.grouped && b.level != nil && b.level.unkeyed != nil {
+		if err := b.level.totalJoin(total, l); err != nil && !b.list.numbersRows(s.table, o, total) {
+			return nil, err
+		}
 	} else {
 		var results []ResultColumn
 		if b.list != nil {
@@ -2967,7 +3029,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err := b.level.oneTypeOfArms(d, o); err != nil {
 			return nil, err
 		}
-	} else if s.streams && !b.order.grouped {
+	} else if (s.streams || s.join != nil && b.level != nil && b.level.items != nil) && !b.order.grouped {
 		if err := oneType(s.table, b.list, d, o); err != nil {
 			return nil, err
 		}
@@ -3015,10 +3077,10 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err != nil {
 			return nil, err
 		}
-		keys = nil
+		src, keys = b.level.taking(src), nil
 	} else if s.streams {
 		var err error
-		if src, err = b.bodyRows(s, conditions, keys, n); err != nil {
+		if src, err = b.passing(s, conditions, keys, n); err != nil {
 			return nil, err
 		}
 		keys = nil
@@ -3215,6 +3277,7 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		},
 		allowAgg:   b.agg != nil,
 		aggRefusal: b.aggRefusal,
+		columns:    b.columns,
 	}
 	where, back := b.how.bugs.onFirst(where)
 	conditions, err := b.walkSide(ctx, n, where, outer, lookup)
@@ -3276,6 +3339,10 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 			e, ok := c.Value.(*Exists)
 			if !ok || c.Expression.Present() || c.Column != (stmt.Name{}) {
 				return nil, internalError("EXISTS of a value of type %T", c.Value)
+			}
+			if c.Not && n.pending != nil && !b.how.bugs.nestedNotGoesOn {
+				// NOT is a node of its own, which ends the walk.
+				return nil, n.pending
 			}
 			in, err := b.subs.existsAt(e, outer)
 			if err != nil {
@@ -3374,7 +3441,7 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 					return nil, err
 				}
 			}
-			if plain := !subquery && arithmetic == nil; plain && !c.ValueFirst && n.pending != nil {
+			if plain := !subquery && arithmetic == nil && !n.column(c.Value); plain && !c.ValueFirst && n.pending != nil {
 				// A literal or a parameter after a pending error ends the walk.
 				return nil, n.pending
 			}
@@ -3447,13 +3514,13 @@ func (b build) walkSide(ctx context.Context, n *resolver, where []Condition, out
 					// randomblob, no aggregate; parameters and lower/hex/strftime of constants
 					// count as constant) is treated by SQLite as a comparison with a unary +,
 					// which ends the walk on a pending error before visiting the element.
-					if len(c.List) == 1 && !arithmetic.Expression.PerRow() && !arithmetic.Expression.HasAggregate() && n.pending != nil {
+					if len(c.List) == 1 && n.constant(arithmetic.Expression) && n.pending != nil {
 						return nil, n.pending
 					}
 					if err := n.resolve(arithmetic.Expression); err != nil {
 						return nil, err
 					}
-				} else if n.pending != nil {
+				} else if n.pending != nil && !n.column(e) {
 					// A literal or a parameter after a pending error ends the walk.
 					return nil, n.pending
 				}
@@ -5057,7 +5124,7 @@ func storedColumn(c ColumnDef, b bugs, limit int, env expr.Env) (*s4qlpb.Column,
 		column.Default = tree
 	default:
 		// The literal of the DEFAULT, which the pass gives only of the type of its column, or
-		// NULL. The storage keeps a -0.0 as 0.0, which is what SQLite stores for it.
+		// NULL.
 		v, err := eval(c.Default, nil)
 		if err != nil {
 			return nil, err

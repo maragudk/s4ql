@@ -427,8 +427,7 @@ func TestHunt(t *testing.T) {
 			huntStep{src: "delete from u where id in (select max(id) from u group by team) and id not in (select boss from u where boss is not null) returning id"},
 		)},
 		{name: "a value that is not NULL without its row, of a body after a left join", steps: hunted(
-			huntStep{src: "with x as (select id, coalesce(title, '-') as title from p) select u.id, x.title from u left join x on x.id = u.id",
-				refused: "CTE or subquery in FROM beside another table; no rewrite as one statement is known"},
+			huntStep{src: "with x as (select id, coalesce(title, '-') as title from p) select u.id, x.title from u left join x on x.id = u.id"},
 		)},
 		{name: "columns added between the statements of a transaction, read by rows older and newer than each, and rolled back", steps: hunted(
 			huntStep{src: "begin"},
@@ -586,9 +585,9 @@ func TestHunt(t *testing.T) {
 				rewrite: "select id from u where exists (select 1 from p where p.owner = u.id)"},
 			huntStep{src: "select id from u where exists (select max(views) from p where p.owner = u.id group by title having count(*) > 1)", refused: "aggregate in a subquery; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS",
 				rewrite: "select id from u where (select count(*) from p where p.owner = u.id group by title having count(*) > 1 order by title limit 1) is not null"},
-			huntStep{src: "select id from u where id > 4 or exists (select max(views) from p having max(views) > 6)", refused: "aggregate in a subquery; read the rows of the subquery, without DISTINCT, in a statement of its own first",
+			huntStep{src: "select id from u where id > 4 or exists (select max(views) from p having max(views) > 6)", refused: "aggregate in a subquery; read the rows of the subquery in a statement of its own first",
 				rewrite: "select id from u where id > 4 or ? = 1", rewriteArgs: []any{1}},
-			huntStep{src: "select id from u where id > 4 or exists (select count(*) from p limit 0)", refused: "aggregate in a subquery; read the rows of the subquery, without DISTINCT, in a statement of its own first",
+			huntStep{src: "select id from u where id > 4 or exists (select count(*) from p limit 0)", refused: "aggregate in a subquery; read the rows of the subquery in a statement of its own first",
 				rewrite: "select id from u where id > 4 or ? = 1", rewriteArgs: []any{0}},
 			huntStep{src: "select id from u where exists (select p.* from p where p.owner = u.id order by p.views limit 2)", refused: "* of a table; write SELECT 1 with the same FROM and WHERE and no other clause",
 				rewrite: "select id from u where exists (select 1 from p where p.owner = u.id)"},

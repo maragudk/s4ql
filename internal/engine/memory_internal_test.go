@@ -22,8 +22,8 @@ import (
 
 // memory is a [database] in memory, for the fuzz test, which runs many more statements with it than it
 // could on the storage core. It scans by an index as [memTx.scan] says. A write
-// transaction changes a copy of the tables, which its commit puts in place. A real that is -0.0 is
-// stored as 0.0, as the core stores it, and the keys are compared as SQLite compares them.
+// transaction changes a copy of the tables, which its commit puts in place. The keys
+// are compared as SQLite compares them.
 type memory struct {
 	tables map[string]*memTable
 }
@@ -427,10 +427,6 @@ func (x *memTx) dropColumn(_ context.Context, name string, position int) error {
 func (x *memTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, keys []*s4qlpb.ForeignKey, withRows error) error {
 	t := x.tables[fold(name)]
 	c = proto.CloneOf(c)
-	d := c.GetDefault().GetLiteral()
-	if d.HasReal() && d.GetReal() == 0 {
-		c.SetDefault(s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Real: new(0.0)}.Build()}.Build())
-	}
 	if len(t.rows) > 0 && withRows != nil {
 		return withRows
 	}
@@ -502,14 +498,8 @@ func (x *memTx) renameTable(_ context.Context, name, to string) error {
 	return nil
 }
 
-// createTable keeps a default of -0.0 as 0.0, as the core does, which is what SQLite stores for it.
 func (x *memTx) createTable(_ context.Context, ct *s4qlpb.CreateTable) error {
 	ct = proto.CloneOf(ct)
-	for _, c := range ct.GetColumns() {
-		if d := c.GetDefault().GetLiteral(); d.HasReal() && d.GetReal() == 0 {
-			c.SetDefault(s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Real: new(0.0)}.Build()}.Build())
-		}
-	}
 	t := &memTable{ct: ct, rows: map[string][]*s4qlpb.Value{}, made: 1}
 	for _, other := range x.tables {
 		t.made = max(t.made, other.made+1)
@@ -540,14 +530,7 @@ func (x *memTx) upsert(_ context.Context, name string, row []*s4qlpb.Value) erro
 	if s, ok := t.collides(row, false); ok {
 		return t.failed(s)
 	}
-	stored := make([]*s4qlpb.Value, len(row))
-	for i, v := range row {
-		if v.HasReal() && v.GetReal() == 0 {
-			v = s4qlpb.Value_builder{Real: new(0.0)}.Build()
-		}
-		stored[i] = v
-	}
-	t.rows[memKeyOf(valuesAt(stored, primaryKey(t.ct)))] = stored
+	t.rows[memKeyOf(valuesAt(row, primaryKey(t.ct)))] = slices.Clone(row)
 	return nil
 }
 
@@ -908,6 +891,9 @@ func NewMemory(h host.Host, options Options, spoolDB func() *core.DB) (*Engine, 
 	}
 	e.newValueSet = func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error) {
 		return spoolDB().NewValueSet(usage, limit)
+	}
+	e.newRowTable = func(usage *core.SpoolUsage, limit int64) (*core.RowTable, error) {
+		return spoolDB().NewRowTable(usage, limit)
 	}
 	return e, m.state
 }

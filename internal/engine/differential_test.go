@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/binary"
@@ -265,9 +266,23 @@ type oracle struct {
 	// filled holds the tables, folded, that held a row when the write transaction that is open began,
 	// and that it has not dropped since, for [oracle.addState].
 	filled map[string]bool
+	// ran holds the statements of the transaction that is open, each with the time of its run, for
+	// [oracle.restore].
+	ran []ranStatement
+	// now is the time of the clock of vfs.
+	now time.Time
 	// twin, if not nil, runs every statement too, on tables that were created with every column that c
 	// added: see [oracle.follow].
 	twin *oracle
+	// reals makes the models hold the columns of type REAL, as [stmttest.JoinTable.Reals] says.
+	reals bool
+}
+
+// ranStatement is a statement that an [oracle] ran, with its arguments and the time of its clock.
+type ranStatement struct {
+	src  string
+	args []any
+	at   time.Time
 }
 
 // lengthLimit of SQLite, n bytes, 0 for SQLite's default.
@@ -306,7 +321,7 @@ func newOracle(t testing.TB) *oracle {
 	is.NotError(t, c.AddTestRandomblob())
 	counts, err := c.Prepare("select changes(), last_insert_rowid()")
 	is.NotError(t, err)
-	o := &oracle{c: c, vfs: vfs, counts: counts}
+	o := &oracle{c: c, vfs: vfs, counts: counts, now: standing}
 	t.Cleanup(o.close)
 	return o
 }
@@ -326,6 +341,7 @@ func (o *oracle) close() {
 // setClock of SQLite to at, which its 'now' gives from the next step of a statement.
 func (o *oracle) setClock(at time.Time) {
 	o.vfs.Set(at)
+	o.now = at
 	if o.twin != nil {
 		o.twin.setClock(at)
 	}
@@ -411,8 +427,46 @@ func (o *oracle) run(t testing.TB, src string, args ...any) answer {
 }
 
 // runAsWritten runs the statement of src, as sqlite3_prepare_v2 and sqlite3_step run it, with args
-// bound to its parameters by position: each an int64, a float64, a string, a []byte, or nil.
+// bound to its parameters by position: each an int64, a float64, a string, a []byte, or nil. SQLite can
+// roll a transaction back with a write of a row that is too big, where s4ql takes back the statement
+// alone, and [oracle.restore] then brings the transaction back.
 func (o *oracle) runAsWritten(t testing.TB, src string, args ...any) answer {
+	t.Helper()
+	open := !o.c.Autocommit()
+	a := o.step(t, src, args)
+	switch {
+	case open && a.err == tooBig && o.c.Autocommit():
+		o.restore(t)
+	case o.c.Autocommit():
+		o.ran = nil
+	case a.err == "":
+		o.ran = append(o.ran, ranStatement{src: src, args: args, at: o.now})
+	}
+	return a
+}
+
+// restore the transaction that SQLite rolled back with a statement that failed: run its statements again,
+// each at its time and without a length limit, under which they all ran, and set the count of changes to what it was after the failure. The bytes of randomblob
+// are the same for every call.
+func (o *oracle) restore(t testing.TB) {
+	t.Helper()
+	changes, _ := o.changes(t)
+	now, limit := o.now, cmp.Or(o.limit, math.MaxInt32)
+	is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
+	for _, r := range o.ran {
+		o.vfs.Set(r.at)
+		if a := o.step(t, r.src, r.args); a.err != "" {
+			t.Fatalf("%q: SQLite gives %v when it runs the transaction again", r.src, a)
+		}
+	}
+	o.vfs.Set(now)
+	is.NotError(t, o.c.SetLengthLimit(limit))
+	is.True(t, !o.c.Autocommit(), "the transaction is open again")
+	o.setChanges(t, changes)
+}
+
+// step is [oracle.runAsWritten] without the restoring of a transaction.
+func (o *oracle) step(t testing.TB, src string, args []any) answer {
 	t.Helper()
 	s, _, err := o.c.PrepareFirst(src)
 	if err != nil {
@@ -587,8 +641,7 @@ func columnText(name, typ string, nullable bool, dflt string) string {
 
 // defaultText of a column of the declared type typ whose default SQLite keeps as the text dflt, or ""
 // for none: the value that SQLite gives the literal, as [oracle.run] writes it, which is what an
-// insert that leaves the column out stores, but for -0.0, which a REAL column of a STRICT table
-// stores as 0.0. A default that is an expression, which SQLite keeps as the text between its
+// insert that leaves the column out stores. A default that is an expression, which SQLite keeps as the text between its
 // parentheses, is the tree that the statement pass reads from that text, as [stmttest.DefaultExpression] gives it and [expressionTree] writes
 // it, and not its value: the values that it gives are those of the rows of a state.
 func (o *oracle) defaultText(t testing.TB, typ, dflt string) string {
@@ -602,9 +655,6 @@ func (o *oracle) defaultText(t testing.TB, typ, dflt string) string {
 	a := o.run(t, "select "+dflt)
 	if a.err != "" || len(a.rows) != 1 {
 		t.Fatalf("SQLite gives %v for the default %q", a, dflt)
-	}
-	if a.rows[0] == "real -0" {
-		return "real 0"
 	}
 	return a.rows[0]
 }
@@ -1474,6 +1524,9 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 		if failure := p.stepAt(c); failure != "" {
 			return fail("%v", failure)
 		}
+		if failure := p.determined(c); failure != "" {
+			return fail("%v", failure)
+		}
 		if failure := p.reachForms(c); failure != "" {
 			return fail("%v", failure)
 		}
@@ -1491,6 +1544,107 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 		}
 	}
 	return ""
+}
+
+// determined runs the query of the call c, whose answer of the engine is that of the last step, again on the
+// instance, with every direction forward and then with every one backward, as the engine can draw them, and gives
+// what [differentAnswers] says of the three answers, or "". The runs are in the state in which the step left
+// the tables, draw nothing, and count nothing but themselves, for a sequence of [stmttest.Forward].
+func (p *pair) determined(c stmttest.Call) string {
+	p.t.Helper()
+	s, promises := determinedSelect(c)
+	if s == nil || p.last.err == "not supported" || p.i.e.Directed() {
+		return ""
+	}
+	path, computed := p.i.e.ForcedPath(), p.computed
+	p.i.force = c.Typed
+	defer func() {
+		p.i.force = nil
+		p.i.e.SetPath(path)
+		p.computed = computed
+	}()
+	answers := []answer{p.last}
+	for _, backward := range []bool{false, true} {
+		if !c.At.IsZero() {
+			p.i.clock.set(c.At)
+			p.i.clock.moveWithin()
+		}
+		again := path
+		again.Forward, again.Backward = !backward, backward
+		p.i.e.SetPath(again)
+		answers = append(answers, p.i.queryValues(c.Src, values(c.Args)))
+	}
+	if failure := differentAnswers(answers, promises); failure != "" {
+		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, failure)
+	}
+	if p.forward {
+		p.count("forward: select run again in each direction")
+	}
+	return ""
+}
+
+// determinedSelect gives the select of the call c if two runs of it in one state must give one answer, up to the
+// order of rows that it leaves open, and nil for any other text: one that calls randomblob, one that does not run
+// through Query, and one whose arguments are not one for each parameter. promises is whether the order of its rows and which error comes first are not open either: under a
+// LIMIT, whose ORDER BY is total, and for the one row of an aggregate.
+func determinedSelect(c stmttest.Call) (s *stmt.Select, promises bool) {
+	parsed, err := stmt.Check(c.Src)
+	s, ok := parsed.(*stmt.Select)
+	if err != nil || !ok || !c.Query || c.Wrong != "" || c.Statements > 0 || strings.Contains(strings.ToLower(c.Src), "randomblob") {
+		return nil, false
+	}
+	return s, s.Limited() || s.HasAggregate() && s.GroupBy == nil
+}
+
+// differentAnswers says how the answers of runs of one select in one state differ in more than their draws may
+// decide, or gives "". A draw decides the order of the rows, unless the select promises one, and with it which of
+// several errors comes first and the rows before it. It decides neither whether an error comes nor a row.
+func differentAnswers(answers []answer, promises bool) string {
+	first := answers[0]
+	for _, a := range answers[1:] {
+		same := (a.err == "") == (first.err == "")
+		switch {
+		case same && promises:
+			same = a.err == first.err && a.message == first.message && slices.Equal(a.rows, first.rows) && slices.Equal(a.before, first.before)
+		case same && a.err == "":
+			same = slices.Equal(slices.Sorted(slices.Values(a.rows)), slices.Sorted(slices.Values(first.rows)))
+		}
+		if !same {
+			return fmt.Sprintf("the answer depends on the draw of a direction: one run gives %v (%v), and another %v (%v)", first, first.message, a, a.message)
+		}
+	}
+	return ""
+}
+
+func TestDifferentAnswers(t *testing.T) {
+	value, overflow := answer{rows: []string{"9223372036854775807"}}, answer{err: "1/1: integer overflow", message: "integer overflow"}
+	for _, test := range []struct {
+		name     string
+		answers  []answer
+		promises bool
+		differ   bool
+	}{
+		{"should refuse a value in one direction and an overflow in the other", []answer{value, value, overflow}, true, true},
+		{"should refuse an overflow in one direction and a value in the other", []answer{overflow, value}, true, true},
+		{"should refuse them where the order of the rows is open too", []answer{value, overflow}, false, true},
+		{"should refuse a zero of the other sign", []answer{{rows: []string{"real 0"}}, {rows: []string{"real -0"}}}, false, true},
+		{"should refuse another order of the rows of a LIMIT", []answer{{rows: []string{"1", "2"}}, {rows: []string{"2", "1"}}}, true, true},
+		{"should refuse other rows before the error under a LIMIT", []answer{{err: "e", before: []string{"1"}}, {err: "e"}}, true, true},
+		{"should take one overflow", []answer{overflow, overflow}, true, false},
+		{"should take another order of the rows that is open", []answer{{rows: []string{"1", "2"}}, {rows: []string{"2", "1"}}}, false, false},
+		{"should take other rows before an error where the order is open", []answer{{err: "e", before: []string{"1"}}, {err: "e"}}, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			is.Equal(t, test.differ, differentAnswers(test.answers, test.promises) != "")
+		})
+	}
+}
+
+// isForward reports whether s is a select of [stmttest.Forward] that [pair.checkBodyModel] judges without a body.
+func isForward(t testing.TB, o *oracle, s stmt.Statement) bool {
+	t.Helper()
+	sel, ok := s.(*stmt.Select)
+	return ok && sel.HasTable() && !lateral(t, o, s)
 }
 
 // reachForms counts what the call c, whose answer of the engine is that of the last step, reaches of CASE
@@ -1634,11 +1788,15 @@ type pair struct {
 	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys], whose statements other than selects
 	// [pair.checkKeyed] judges.
 	foreigns bool
+	// nested is set for a sequence of [stmttest.Nested], whose statements [pair.checkNested] judges.
+	nested bool
 	// fuzzed is set for the texts of [FuzzSQL], which meet tables with foreign keys in no profile.
 	fuzzed bool
 	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel], and unions with it
 	// for one of [stmttest.Union].
 	bodies, unions bool
+	// bodyJoins is set for a sequence of [stmttest.BodyJoins].
+	bodyJoins bool
 	// json is set for a sequence of [stmttest.JSON], for [pair.stepJSON].
 	json bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
@@ -1663,6 +1821,9 @@ type pair struct {
 	schemas bool
 	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder], with keys and windows.
 	uniqueOrders bool
+	// forward is set for a sequence of [stmttest.Forward], every select of which [pair.checkBodyModel] judges, but for
+	// those with a correlated subquery.
+	forward bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1857,12 +2018,14 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.lookups, p.uniqueOrders = profile == stmttest.InLookups, profile == stmttest.UniqueOrder
 	p.foreigns, p.renames = profile.HasForeignKeys(), profile == stmttest.AlterRename
 	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile.OfForeignKeys() || p.renames || p.uniqueOrders
-	p.unions = profile == stmttest.Union
+	p.unions, p.bodyJoins = profile == stmttest.Union, profile == stmttest.BodyJoins
 	p.schemas = profile == stmttest.Schema
-	p.params = profile == stmttest.Params
+	p.params, p.nested = profile == stmttest.Params, profile == stmttest.Nested
 	p.inserting = profile == stmttest.InsertSelect
 	p.json = profile == stmttest.JSON
 	p.insertErrors = profile == stmttest.InsertErrors
+	p.forward = profile == stmttest.Forward
+	p.o.reals = p.forward
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -1872,6 +2035,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return p.advice
 	case p.inserting:
 		return "insertselect: "
+	case p.forward:
+		return "forward: "
 	case p.correlated:
 		return "correlated: "
 	case p.distinct:
@@ -1880,6 +2045,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "countdistinct: "
 	case p.unions:
 		return "union: "
+	case p.bodyJoins:
+		return "bodyjoins: "
 	case p.bodies:
 		return "cte: "
 	case p.returnings:
@@ -1910,6 +2077,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return p.advice
 	case p.lookups:
 		return "inlookup: "
+	case p.nested:
+		return "nested: "
 	case p.keys:
 		return "keys: "
 	}
@@ -1924,7 +2093,6 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // SQLite either, and must be refused as s4ql's rule says, which [checkArguments] checks. A text of
 // several statements through Exec runs as [pair.several] says. step gives what differs, or "".
 //
-// What the refusal of a body beside another table says to do must give SQLite's rows, as [pair.besides] says.
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says. After a
 // statement that can change the schema, sqlite_master must hold what it does in SQLite, as [pair.sameSchema] says.
 func (p *pair) step(c stmttest.Call) string {
@@ -1950,6 +2118,9 @@ func (p *pair) step(c stmttest.Call) string {
 		if s, _ := stmt.Check(c.Src); keyedSchema(s) {
 			return compared(p.checkKeyed(c))
 		}
+	}
+	if p.nested && (c.Query || c.Statements == 0) {
+		return p.checkNested(c)
 	}
 	if p.fuzzed {
 		if failure, held := p.fuzzKeyed(c); held {
@@ -1977,27 +2148,6 @@ func (p *pair) step(c stmttest.Call) string {
 	return compared(failure)
 }
 
-// besides does what the answer got, of the engine to a body beside another table in the call c, says to do, on
-// the engine and on SQLite, and gives what differs from SQLite's rows for the call, or "".
-func (p *pair) besides(c stmttest.Call, got answer) string {
-	p.t.Helper()
-	if c.Besides == nil || got.err != "not supported" {
-		return ""
-	}
-	// The statements of the advice compute subqueries of their own.
-	computed := p.computed
-	defer func() { p.computed = computed }()
-	query := func(src string, args []any) answer { return p.i.queryValues(src, values(args)) }
-	named, failure := followRewrite(p.t, p.o, query, got.message, c.Src, c.Args, c.Besides.Ordered)
-	if !named {
-		failure = followApart(p.t, p.o, query, *c.Besides)
-	}
-	if failure == "" {
-		p.count("cte: advice followed: " + c.Refusal)
-	}
-	return failure
-}
-
 // stepAlone is [pair.step] but for the walk of an insert of several rows.
 func (p *pair) stepAlone(c stmttest.Call) string {
 	t, i, o := p.t, p.i, p.o
@@ -2020,8 +2170,14 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return p.checkDropColumn(c, drop)
 		}
 	}
-	if s, err := stmt.Check(src); err == nil && bodies(s) {
-		if p.bodies || p.windows {
+	if s, err := stmt.Check(src); err == nil && joinsBodies(s) {
+		if p.bodyJoins || p.bodies {
+			return p.checkBodyJoin(c, s.(*stmt.Select))
+		}
+		return p.checkBody(c, s.(*stmt.Select))
+	}
+	if s, err := stmt.Check(src); err == nil && (bodies(s) || p.forward && isForward(t, o, s)) {
+		if p.bodies || p.windows || p.forward {
 			return p.checkBodyModel(c, s.(*stmt.Select))
 		}
 		return p.checkBody(c, s.(*stmt.Select))
@@ -2094,9 +2250,6 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
-	if failure := p.besides(c, got); failure != "" {
-		return failure
-	}
 	// [pair.reachForms] judges the advice of the profiles of forms.
 	// A roll back can take a table back, whose error comes before a refusal.
 	if missing := p.uniqueOrders && strings.Contains(got.err, "no such table: "); stmttest.FormsOf(p.advice) == nil && !missing {
@@ -2503,8 +2656,7 @@ func (p *pair) checkOrder(s *stmt.Select, args []any, got answer) string {
 // engine changes them, which is the order of the primary key of the rows that its WHERE finds. They
 // are the rows of a select of the columns of RETURNING with the WHERE of s, before the change, in
 // the order of the key, where a column that an update sets is its value, which the update gives
-// every row that it finds. A real of the SET is 0.0 for -0.0, as the table stores it. It gives nil
-// for another statement, and where SQLite fails the select.
+// every row that it finds. It gives nil for another statement, and where SQLite fails the select.
 func (p *pair) returnedInOrder(s stmt.Statement, args []any) []string {
 	t, o := p.t, p.o
 	t.Helper()
@@ -2551,21 +2703,14 @@ func (p *pair) returnedInOrder(s stmt.Statement, args []any) []string {
 			}
 			if a.Value.Expression.Present() {
 				// SQLite computes the arithmetic on the row as it is, before the update, as the update
-				// does, and a REAL column stores -0.0 as 0.0.
+				// does.
 				text, valueArgs := stmttest.TermText(a.Value, nil, args)
 				term = text
-				if c := stmttest.ColumnOf(columns, stmt.Name{Value: name}); c >= 0 && columns[c].Type == "REAL" {
-					term = "(" + text + " + 0.0)"
-				}
 				bound = append(bound, valueArgs...)
 				continue
 			}
-			v := termArg(a.Value, args)
 			term = "?"
-			if _, ok := v.(float64); ok {
-				term = "(? + 0.0)"
-			}
-			bound = append(bound, v)
+			bound = append(bound, termArg(a.Value, args))
 		}
 		list = append(list, term)
 	}
@@ -2708,7 +2853,7 @@ func createDefaults(s *stmt.CreateTable) []string {
 // the limit: every name in double quotes with each double quote doubled, the declared type in lower
 // case, PRIMARY KEY after the key, or the names of a key of several columns last, NOT NULL after every
 // other column that does not take NULL, and each default in the core's canonical form, an integer in
-// decimal, a real in the shortest exponent form and -0.0 as 0.0, text in single quotes with each
+// decimal, a real in the shortest exponent form, text in single quotes with each
 // doubled, a blob as x and its lower-case hex digits in single quotes, and null. A default that is an
 // expression is, in parentheses, the call `abs(-9223372036854775808)` concatenated with a blob literal
 // of the bytes of its tree as a commit object holds them, which [treeOf] and
@@ -2734,11 +2879,7 @@ func cacheStatementLength(s *stmt.CreateTable) int {
 		case stmt.Integer:
 			b.WriteString(" default " + fmt.Sprint(int64(v)))
 		case stmt.Real:
-			f := float64(v)
-			if f == 0 {
-				f = 0
-			}
-			b.WriteString(" default " + strconv.FormatFloat(f, 'e', -1, 64))
+			b.WriteString(" default " + strconv.FormatFloat(float64(v), 'e', -1, 64))
 		case stmt.Text:
 			b.WriteString(" default '" + strings.ReplaceAll(string(v), "'", "''") + "'")
 		case stmt.Blob:
@@ -5550,7 +5691,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.AddColumns, stmttest.DropColumns:
 		// Include each form of a column on each table, by each outcome, and each refusal.
 		n *= 3
-	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries, stmttest.InsertErrors:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries, stmttest.InsertErrors, stmttest.Nested:
 		// Include each error of a join, or each pair of errors of an insert, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
@@ -5559,7 +5700,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.InsertSelect:
 		// Include each form of a select under each ON CONFLICT, and each advice that is followed.
 		n *= 3
-	case stmttest.CTE, stmttest.Union:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins:
 		// Include each form of a body, and of an arm, under each form of select.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:
@@ -6526,6 +6667,9 @@ var fuzzSetUp = []string{
 	`insert into j1 values (1, '{"a":"x\u0031","n":3,"b":true,"l":[1,[2]],"o":{"p":null}}'), (2, ' {"a":null, "n" : 1.5 } '), (3, null), (4, '{a:1}'), (5, '{"a":1,"a":2}'), (6, '{"a"')`,
 	"create table u3 (k int primary key, e text not null unique, a int not null, b int not null, n int unique, unique (a, b)) strict, without rowid",
 	"insert into u3 values (1, 'x', 1, 1, null), (2, 'w', 1, 2, null), (3, 'v', 2, 1, 7), (4, 'u', 2, 2, null)",
+	"create table fw (k int primary key, g int, r real, i int, h int not null) strict, without rowid",
+	"create index fw_g on fw (g, h desc)",
+	"insert into fw values (1, 1, -1e100, 9223372036854775807, 0), (2, 1, -2e10, 1, 1), (3, 2, 1.0, -1, 2), (4, 2, 0.3, 0, -1), (5, null, 0.1, 0, 1), (6, 1, 1e100, 0, 2)",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -6560,11 +6704,11 @@ func FuzzSQL_core(f *testing.F) {
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
-// common table expressions, of functions and CAST, of compounds, of inserts of the rows of a select, of expressions in VALUES, of strftime, of the
+// common table expressions, alone and in joins, of functions and CAST, of compounds, of inserts of the rows of a select, of expressions in VALUES, of strftime, of the
 // current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, of
 // foreign keys, of
-// sqlite_master, and of JSON, and with correlated subqueries and parameters that are numbers or names. The
-// clock of the instance moves
+// sqlite_master, of JSON, of correlated subqueries, of names in subqueries, of parameters that are numbers or names, and of rows whose
+// order decides the answer. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6763,6 +6907,19 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"pragma table_info(ts)",
 		"pragma table_list",
 		"select name from pragma_index_list('u2')",
+		// Names in a subquery that several tables have or none, and values where they do not stand alone.
+		"delete from ts where k in (select k from ts as x join t1 as y on y.v1 = x.k and x.k = ts.k)",
+		"select k from ts where nope is null and k in (select k from ts as x join m2 as y on y.a = x.k join m2 as z on z.a = x.k where v = 1)",
+		"select k from ts where k in (select x.k from ts as x join ts as y on y.k = x.k where nope = 1 order by ts.s, x.k, y.k limit 2)",
+		"select k from ts where nope is null and not exists (select nada from t1)",
+		"select k from ts where k in (select case when nope is null then ts.k else nada end from t1)",
+		"select (select max(k) from ts where s = 'a' group by s order by s)",
+		"delete from ts where k > 1 returning k, k in (7, case when 1 = 1 then 1 else 1 / (1 - 1) end, 3)",
+		"select distinct x.k, x.s from ts as x left join m2 as x on x.a = x.k order by x.k limit 1",
+		"select distinct x.k, x.s from ts as x join m2 as x on x.v = 1 order by x.k limit 1",
+		"select distinct ts.k + 1, k + 1 from ts order by k + 1 limit 1",
+		"select k from ts where k in (select distinct a from m2 order by v)",
+		"select s, count(*) from ts group by s having 1 is null and count(nope) = 1",
 		// LIKE, which the pair judges by the same rules.
 		"select * from ts where s like 'A%' and k > 0",
 		`select k from ts where k like ? or s not like '%\_a' escape '\' order by k desc limit 2`,
@@ -7027,6 +7184,18 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k from ts where exists (select k from ts union all select v1 from t1)",
 		"with recursive x(n) as (select 1 union select n + 1 from x where n < 3) select n from x limit 2",
 		"select 0.0 union select -0.0",
+		// Rows whose order decides a sum, an overflow, a zero, a number, or an error, which the pair runs in each
+		// direction by [pair.determined].
+		"select sum(r), avg(r) from (select k, r from fw where g = 1 union select k, r from fw)",
+		"select sum(i) from (select distinct k, i from fw) where k > ?",
+		"select g, sum(i), max(h * -0.0) from (select k, g, i, h from fw union all select k, g, i, h from fw where g = 2) group by g having sum(i) > 0 order by g",
+		"select g, sum(r) from (select distinct k, g, r from fw) group by g order by sum(r) desc, g limit 1",
+		"select h * -0.0 as z from fw where g = 1 union select h * 0.0 from fw order by z",
+		"select distinct z from (select distinct k, h * -0.0 as z from fw)",
+		"select z, row_number() over (order by z) as n from (select h * -0.0 as z from fw union all select h * 0.0 from fw)",
+		"select k, 6 / (h - 1) as n from (select distinct k, h from fw) order by h desc, k limit 1",
+		"select k, (select sum(y.r) from fw y where y.g = x.g) as n from fw x order by k",
+		"select sum(b.r), min(b.h * -0.0) from fw a left join fw b on b.g = a.g",
 		"select ?1 union all select ?1",
 		"select a.k from ts a join (select k from ts) b on b.k = a.k",
 		// Names with the table or the alias of a select of one table.
@@ -7071,6 +7240,28 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"update d1 set r = 2.0 returning case when k > 0 then r + 0.0 end, r",
 		"delete from d1 returning iif(k > 0, r, 0.5)",
 		"delete from ts where k = 9 returning 'a' like 'a' escape 'ab'",
+		// Common table expressions and subqueries in FROM as tables of a join, which the pair compares with
+		// SQLite by [pair.checkBody].
+		"with x as (select s, count(*) as n from ts group by s) select ts.k, x.n from ts join x on x.s = ts.s order by ts.k, x.s",
+		"with x as (select k, s, row_number() over (partition by s order by k desc) as rn from ts) select t1.v1, x.k from t1 left join x on x.k = t1.v1 and x.rn = 1 order by t1.v1, x.k desc",
+		"with x as (select k, s from ts where k > 1) select x.s, y.k from x left join x as y on y.k = x.k where x.k < ? order by x.k, y.k limit 2",
+		"with x as (select max(k) as m from ts) select x.m, ts.k from ts join x on 1 = 1 where ts.k = x.m",
+		"with x as (select k, 6 / (k - 2) as n from ts) select t1.v1, x.k from t1 left join x on x.k = t1.v1 and x.n > 0",
+		"with x as (select k from ts order by k desc limit 2) select x.k, y.k from x join x as y on y.k = x.k + 1",
+		"select a.k, b.v1 from (select k from ts union select v1 from t1) as a join t1 as b on b.v1 = a.k order by a.k",
+		"select a.s, b.n from ts as a join (select s, count(*) as n from ts group by s having count(*) > 0) as b on b.s = a.s and b.n in (1, 2)",
+		"select count(*), max(b.k) from t1 cross join (select distinct k, s from ts) as b on b.k = t1.v1",
+		"select a.k from ts as a left join (select k from ts where s is null) as b on b.k = a.k where b.k is null order by a.k",
+		"with x as (select v1 as k from t1), ts as (select k from x union all select k + 1 from x) select x.k, ts.k from x join ts on ts.k = x.k",
+		"select a.k from ts as a join (select 1 as n, ? as m) as b on b.n = a.k and b.m > 0",
+		"select a.k, b.n from ts as a join (select k, count(*) over () as n from ts) as b on b.n > a.k",
+		"with x as (select s, count(*) as n from ts group by s) select ts.k, x.n from ts join x on x.s = ts.s order by ts.k limit 1",
+		"with x as (select k from ts) select x.k from x join t1 using (k)",
+		"with x as (select k from ts) select k from x join x as y on y.k = x.k",
+		"select * from ts as a join (select * from ts where 6 / (k - 2) > 0) as b on b.k = a.k",
+		"with x as (select k from ts where s = 'a') delete from t1 where v1 in (select x.k from x join ts on ts.k = x.k)",
+		"select a.k from ts as a join (select ts.k from ts where ts.k = a.k) as b on b.k = a.k",
+		"select distinct b.s from t1 join (select s, max(k) as m from ts group by s) as b on b.m = t1.v1 order by b.s",
 	} {
 		// The models of joins, of DISTINCT, and of compounds judge rows, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct") && !strings.Contains(src, " union "))
@@ -7410,7 +7601,11 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 			}
 		}
 		p.fuzzed = true
-		if failure := p.step(stmttest.Call{Src: src, Query: !exec}); failure != "" {
+		c := stmttest.Call{Src: src, Query: !exec}
+		if failure := p.step(c); failure != "" {
+			t.Fatal(failure)
+		}
+		if failure := p.determined(c); failure != "" {
 			t.Fatal(failure)
 		}
 		if got, want := i.state(), p.o.state(t); got != want {

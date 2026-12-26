@@ -406,13 +406,14 @@ func TestEngine_likeErrors(t *testing.T) {
 		for _, src := range []string{
 			"select k from t where s like 'a' escape p and n = 2 and k <> 3",
 			"select t.k, u.k from t join u on u.k = t.n where t.s like 'a' escape t.p and u.s = 'kiwi'",
-			"select n, count(*) from t where s not like '%z' escape p group by n having n not like '%'",
 		} {
 			want := d.o.run(t, src)
 			is.Equal(t, "", want.err, src)
 			is.EqualSlice(t, nil, want.rows)
 			is.Equal(t, likeEscape, d.i.query(src).err, src)
 		}
+		// With a HAVING that is no aggregate, SQLite reads the rows of t in the same order.
+		d.run("select n, count(*) from t where s not like '%z' escape p group by n having n not like '%'").is(likeEscape)
 		// The error comes in SQLite alone where an equality puts a value in the place of every column of LIKE, or
 		// of an OR with one.
 		for _, src := range []string{

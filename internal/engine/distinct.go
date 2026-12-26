@@ -17,7 +17,7 @@ import (
 // where a key in the list makes the rows differ already.
 //
 // Two rows are equal if their columns are, as a GROUP BY compares them: NULL equals NULL, and the two
-// zeros are equal, so the first row that the scan visits decides which zero shows. The select list is
+// zeros are equal, so [distinct.signed] says which zero shows. The select list is
 // computed for every row before the rows are compared, so an expression that fails on a duplicate
 // fails the statement.
 //
@@ -35,12 +35,20 @@ type distinct struct {
 	offset int
 	// table that the positions of the keys are in, with both tables of a join.
 	table *s4qlpb.CreateTable
+	// firsts are the positions of the first column of each table of a join after the first, in their order.
+	// Two tables can have one alias, so the names do not tell them apart.
+	firsts []int
 	// keys are the columns to compare: the first explicit ones are the terms of the ORDER BY, and the
 	// rest the other columns of the select list, each once.
 	keys     []distinctKey
 	explicit int
 	// items of the select list, whose values make up a row, or nil for the one column of a subquery.
 	items []resultItem
+	// resolved holds the expression of each item that has one, with the positions of its columns in place of
+	// their names, so that `a + 1` and `p.a + 1` are one key.
+	resolved map[int]stmt.Expression
+	// spelled is the planted bug nestedSpellings, and ascending nestedAscending.
+	spelled, ascending bool
 	// starts are the indexes in items of the first item of each result column.
 	starts []int
 	// labels name the items of the select list that are expressions in an ORDER BY, and texts are what
@@ -63,6 +71,9 @@ type distinct struct {
 	tables rowKeys
 	// unkeyed is whether the rows come from a body that does not show what tells them apart.
 	unkeyed bool
+	// extended are the columns of each body that is read as the right of a left join, with the number of the columns before those of
+	// the body.
+	extended map[int]int
 	// terms of the ORDER BY as written, also those that order nothing, for the length of a record.
 	terms []distinctKey
 	// sources are the columns that the expressions of the list read, or none where the ORDER BY is not the
@@ -79,12 +90,23 @@ type distinctKey struct {
 	descending     bool
 }
 
-// newDistinct of the select list for the DISTINCT at offset, of the scan of from, before its ORDER BY is
+// newDistinct of the select list for the DISTINCT at offset, of the scan s of from, before its ORDER BY is
 // known. A value without a column is the same in every row, so it is no key.
-func newDistinct(offset int, from *Scan, t *s4qlpb.CreateTable, list *resultList) *distinct {
-	d := &distinct{offset: offset, table: t, items: list.items, starts: list.starts, labels: map[int]string{}, texts: map[int]string{}, aliases: map[string]int{}, starred: len(list.items), from: from.Table.Value}
+func newDistinct(offset int, from *Scan, s *scan, list *resultList, planted bugs) *distinct {
+	t := s.table
+	d := &distinct{offset: offset, table: t, items: list.items, starts: list.starts, resolved: map[int]stmt.Expression{}, labels: map[int]string{}, texts: map[int]string{}, aliases: map[string]int{}, starred: len(list.items), from: from.Table.Value, spelled: planted.nestedSpellings, ascending: planted.nestedAscending}
 	if from.Alias != (stmt.Name{}) {
 		d.from = from.Alias.Value
+	}
+	for _, j := range s.join.loops() {
+		d.firsts = append(d.firsts, j.width())
+	}
+	if planted.nestedKeysMerged {
+		name := func(position int) string {
+			name, _, _ := strings.Cut(t.GetColumns()[position].GetName(), "\x00")
+			return name
+		}
+		d.firsts = slices.DeleteFunc(d.firsts, func(first int) bool { return name(first) == name(first-1) })
 	}
 	of := columnPositions(t)
 	for i, it := range list.items {
@@ -92,7 +114,8 @@ func newDistinct(offset int, from *Scan, t *s4qlpb.CreateTable, list *resultList
 		case it.position >= 0:
 			d.add(distinctKey{position: it.position, item: i})
 		case it.arithmetic != nil && it.arithmetic.Expression.PerRow():
-			if d.computed(it.arithmetic.Expression) < 0 {
+			d.resolved[i] = d.expression(it.arithmetic.Expression, of)
+			if d.computed(d.resolved[i]) < 0 {
 				d.keys = append(d.keys, distinctKey{position: -1, item: i})
 			}
 			for _, position := range expressionPositions(it.arithmetic.Expression, of) {
@@ -192,11 +215,33 @@ func (d *distinct) find(position int) int {
 	return slices.IndexFunc(d.keys, func(k distinctKey) bool { return k.position == position })
 }
 
-// computed finds the key of the expression e, which the select list may hold several times, or -1.
+// expression is e with the positions of its columns, which of gives, in place of their names.
+func (d *distinct) expression(e stmt.Expression, of map[string]int) stmt.Expression {
+	if d.spelled {
+		return e
+	}
+	return resolvedExpression(e, of)
+}
+
+// computed finds the key of the expression e, a resolved one, which the select list may hold several times,
+// or -1.
 func (d *distinct) computed(e stmt.Expression) int {
-	return slices.IndexFunc(d.keys, func(k distinctKey) bool {
-		return k.position < 0 && d.items[k.item].arithmetic.Expression.Equal(e)
-	})
+	return slices.IndexFunc(d.keys, func(k distinctKey) bool { return k.position < 0 && d.resolved[k.item].Equal(e) })
+}
+
+// outsideList refuses the first term on a column of the ORDER BY o that the select list does not hold, where the
+// terms are those of [distinct.order]. The rows of a subquery of IN without a LIMIT have no order, so that
+// drops them.
+func (d *distinct) outsideList(o *Order, columns []core.KeyColumn, keys []sortKey) error {
+	for _, c := range columns {
+		keys = append(keys, sortKey{position: c.Position})
+	}
+	for _, k := range keys {
+		if k.item == nil && d.find(k.position) < 0 {
+			return d.outside(o, k.position)
+		}
+	}
+	return nil
 }
 
 // order the keys by the ORDER BY o, whose terms, but for those of one value in every row, are the
@@ -206,6 +251,7 @@ func (d *distinct) order(o *Order, columns []core.KeyColumn, keys []sortKey) err
 	for _, c := range columns {
 		keys = append(keys, sortKey{position: c.Position, descending: c.Descending})
 	}
+	of := columnPositions(d.table)
 	for _, k := range keys {
 		if k.item != nil && k.item.arithmetic == nil {
 			// A correlated subquery, which the statement is refused for.
@@ -213,7 +259,7 @@ func (d *distinct) order(o *Order, columns []core.KeyColumn, keys []sortKey) err
 		}
 		var at int
 		if k.item != nil {
-			at = d.computed(k.item.arithmetic.Expression)
+			at = d.computed(d.expression(k.item.arithmetic.Expression, of))
 		} else {
 			at = d.find(k.position)
 		}
@@ -227,7 +273,7 @@ func (d *distinct) order(o *Order, columns []core.KeyColumn, keys []sortKey) err
 			continue
 		}
 		key := d.keys[at]
-		key.descending = k.descending
+		key.descending = k.descending && (!d.ascending || d.limited)
 		d.keys = slices.Insert(slices.Delete(d.keys, at, at+1), d.explicit, key)
 		d.explicit++
 	}
@@ -352,7 +398,7 @@ func (d *distinct) names(c OrderColumn, k distinctKey, of map[string]int) bool {
 	if k.position >= 0 {
 		return position == k.position
 	}
-	return e.Present() && d.items[k.item].arithmetic.Expression.Equal(e)
+	return e.Present() && d.resolved[k.item].Equal(d.expression(e, of))
 }
 
 // name of the column at the position of the table as an ORDER BY can write it: with its table in a join,
@@ -409,7 +455,7 @@ func (d *distinct) place() {
 		case it.position >= 0:
 			it.key = d.find(it.position)
 		case it.arithmetic != nil:
-			it.key = d.computed(it.arithmetic.Expression)
+			it.key = d.computed(d.resolved[i])
 		}
 	}
 }
@@ -427,7 +473,8 @@ func (d *distinct) tooMany() error {
 
 // totalDistinct refuses the LIMIT l of the DISTINCT d of the rows of s unless the ORDER BY leaves no two distinct
 // rows tied. It does not if it holds every key, or if it holds the primary key, or the columns of a unique index
-// without NULL, of each table that the keys it leaves out read.
+// without NULL, of each table that the keys it leaves out read, and for a body on the right of a left join also those of the
+// tables before it.
 func (b build) totalDistinct(ctx context.Context, s *scan, d *distinct, l *Limit) error {
 	if l == nil {
 		return nil
@@ -443,6 +490,10 @@ func (b build) totalDistinct(ctx context.Context, s *scan, d *distinct, l *Limit
 		var err error
 		if d.tables, err = b.keysOf(ctx, s); err != nil {
 			return err
+		}
+		if b.how.bugs.nestedKeysMerged && len(d.firsts) < len(s.join.loops()) {
+			// The planted bug: the keys are those of one table, whose columns are those of both.
+			d.tables = nil
 		}
 	}
 	return d.total(b.how, l)
@@ -476,7 +527,16 @@ func (d *distinct) total(how reading, l *Limit) error {
 		if k.position < 0 {
 			read = expressionPositions(d.items[k.item].arithmetic.Expression, of)
 		}
+		// A row without a match has the NULLs that the key of a body can have, or the body has no key. The rows before it
+		// tell the two apart.
+		apart := func(position int) bool {
+			before, ok := d.extended[position]
+			return !ok || !slices.ContainsFunc(primaryKey(d.table), func(k int) bool { return k < before && !d.orders(k) })
+		}
 		read = slices.DeleteFunc(read, func(position int) bool {
+			if !apart(position) {
+				return false
+			}
 			by, held := d.tables.at(position).apart(d.orders)
 			for i := 0; how.bugs.orderDistinctAny && !held && i < len(d.tables); i++ {
 				// The planted bug.
@@ -488,6 +548,7 @@ func (d *distinct) total(how reading, l *Limit) error {
 		var primary []int
 		listed := !d.unkeyed
 		for _, position := range read {
+			listed = listed && apart(position)
 			for _, key := range d.primaryOf(position) {
 				if !d.orders(key) {
 					primary, listed = append(primary, key), listed && d.find(key) >= 0
@@ -517,11 +578,14 @@ func (d *distinct) total(how reading, l *Limit) error {
 	if moved != nil {
 		first = "write " + strings.Join(moved, ", ") + " before the *, and "
 	}
-	if d.from == "" && slices.ContainsFunc(missing, func(name string) bool { return strings.HasPrefix(name, "x.") }) {
+	if d.from == "" && !d.joined() && slices.ContainsFunc(missing, func(name string) bool { return strings.HasPrefix(name, "x.") }) {
 		rest += ", with x as the alias of the subquery"
 	}
 	return &stmt.NotSupportedError{What: what + first + rest, Offset: l.Offset}
 }
+
+// joined reports whether the rows are those of a join, whose columns have the names of their tables before them.
+func (d *distinct) joined() bool { return strings.ContainsRune(d.table.GetColumns()[0].GetName(), 0) }
 
 // primaryOf gives the positions of the primary key of the table that has the column at position, or those of the
 // first unique index without NULL that the select list holds, if it does not hold the key.
@@ -537,14 +601,13 @@ func (d *distinct) primaryOf(position int) []int {
 		}
 		return key
 	}
-	table := func(i int) string {
-		name, _, _ := strings.Cut(d.table.GetColumns()[i].GetName(), "\x00")
-		return name
+	table := func(i int) int {
+		n, _ := slices.BinarySearch(d.firsts, i+1)
+		return n
 	}
-	joined := strings.ContainsRune(d.table.GetColumns()[0].GetName(), 0)
 	var key []int
 	for _, k := range primaryKey(d.table) {
-		if !joined || table(k) == table(position) {
+		if table(k) == table(position) {
 			key = append(key, k)
 		}
 	}
@@ -561,11 +624,11 @@ func (d *distinct) term(k distinctKey) string {
 
 // delivers reports whether a scan in the order of the key, for a filter of the conditions, gives
 // equal rows side by side and in the order of the ORDER BY, and whether it reads backward for that
-// order. matched is whether the ORDER BY decides the direction. The columns that the conditions pin
-// order nothing. After the terms of the ORDER BY, the key must hold the other columns of the select
-// list, in any order, or the select list must hold the whole primary key, which leaves no two rows
-// equal.
-func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition) (ok, backward, matched bool) {
+// order. turns is whether it can read in either direction: the ORDER BY decides none, and no LIMIT stops
+// it before the last row of a group that [distinct.signed] needs. The columns that the conditions pin order
+// nothing. After the terms of the ORDER BY, the key must hold the other columns of the select list, in any
+// order, or the select list must hold the whole primary key, which leaves no two rows equal.
+func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition) (ok, backward, turns bool) {
 	var by []core.KeyColumn
 	left := map[int]bool{}
 	computed := false
@@ -599,17 +662,26 @@ func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditi
 		delete(left, c.Position)
 		delete(unique, c.Position)
 	}
-	return len(unique) == 0 || len(left) == 0 && !computed, backward, len(by) > 0
+	return len(unique) == 0 || len(left) == 0 && !computed, backward, len(by) == 0 && (!d.limited || !d.signed(t))
+}
+
+// signed reports whether equal rows can differ in a column of the table t, which they do in the sign of a
+// zero of a REAL column. Where the engine draws the direction, the row that shows is then the first in the
+// order of the key all the same, and where the ORDER BY decides it, the first that the scan visits.
+func (d *distinct) signed(t *s4qlpb.CreateTable) bool {
+	return slices.ContainsFunc(d.keys, func(k distinctKey) bool {
+		return k.position >= 0 && t.GetColumns()[k.position].GetType() == s4qlpb.Type_TYPE_REAL
+	})
 }
 
 // placeDistinct places the rows of the access a, a scan by the key for a filter of the conditions, as
 // [orderBy.place] does for an ORDER BY.
 func (o orderBy) placeDistinct(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition, a access) access {
-	ok, backward, matched := o.distinct.delivers(t, key, conditions)
+	ok, backward, turns := o.distinct.delivers(t, key, conditions)
 	if !ok {
 		return o.sortDistinct(t, a)
 	}
-	a.order, a.backward, a.turns = delivered, backward, !matched
+	a.order, a.backward, a.turns = delivered, backward, turns
 	return a
 }
 
@@ -636,6 +708,10 @@ type distinctRows struct {
 	n       int64
 	engine  *Engine
 	usage   *core.SpoolUsage
+	// arms of a UNION, and which of them come after a UNION and not a UNION ALL. at is the one that gives the rows.
+	arms   []*lazy
+	unions []bool
+	at     int
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 }
@@ -646,6 +722,12 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 	s := src.scanned()
 	s.distinct = d
 	r := &distinctRows{source: src, d: d, limit: b.limit, sort: s.access.order == sorted, limited: limited, n: n, engine: b.how.e, usage: b.how.usage, bugs: b.how.bugs}
+	if d.union {
+		r.arms, r.unions = b.level.body.arms, []bool{false}
+		for _, a := range b.level.query.Select.Body.Arms {
+			r.unions = append(r.unions, a.Union)
+		}
+	}
 	group := make([]int, len(d.keys))
 	for i, k := range d.keys {
 		group[i] = i
@@ -668,6 +750,7 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 		return r, nil
 	}
 	a := &aggregate{src: r, group: group, firstRow: true, bugs: b.how.bugs}
+	a.shownLast = s.access.turns && s.access.backward && d.signed(s.table)
 	if d.union && b.how.bugs.unionNulls {
 		r.bugs.distinctNulls, a.bugs.distinctNulls = true, true
 	}
@@ -710,7 +793,21 @@ func (r *distinctRows) columns() []Column {
 
 func (r *distinctRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	if r.sort {
-		return readSpool(ctx, r.source, r.engine, r.usage, r.dirs, r.put)
+		rows := readSpool(ctx, r.source, r.engine, r.usage, r.dirs, r.put)
+		if r.arms == nil {
+			return rows
+		}
+		return func(yield func([]*s4qlpb.Value, error) bool) {
+			for row, err := range rows {
+				if err == nil {
+					// Without the number of its arm.
+					row = row[:len(r.d.keys):len(r.d.keys)]
+				}
+				if !yield(row, err) {
+					return
+				}
+			}
+		}
 	}
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		var sequence int64
@@ -781,7 +878,9 @@ func (r *distinctRows) key(row []*s4qlpb.Value, sequence int64) ([]*s4qlpb.Value
 	return key, nil
 }
 
-// put the row in the spool, unless it holds a row with the same key.
+// put the row in the spool, unless it holds a row with the same key. Of the rows of a UNION that are equal, the one
+// that shows is that of the last arm that holds one after a UNION, as in SQLite, and in an arm the first. Equal values are
+// the same but for 0.0 and -0.0, so only a row with a zero of a real carries the number of its arm.
 func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, sequence int64) error {
 	key, err := r.key(row, sequence)
 	if err != nil {
@@ -796,8 +895,27 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 	}
 	if !r.bugs.distinctEveryRow && (!r.bugs.distinctEvicts || !r.limited) && (!r.bugs.distinctNulls || !slices.ContainsFunc(key, (*s4qlpb.Value).HasNull)) {
 		// The planted bugs of the condition put a duplicate in the spool.
-		if held, err := s.Held(ctx, by); err != nil || held {
+		held, err := s.Held(ctx, by)
+		if err != nil {
 			return err
+		}
+		if r.arms != nil && slices.ContainsFunc(key, func(v *s4qlpb.Value) bool { return v.HasReal() && v.GetReal() == 0 }) {
+			for i := r.at + 1; i < len(r.arms); i++ {
+				if r.arms[i].given > 0 {
+					r.at = i
+				}
+			}
+			if key = append(slices.Clip(key), numbered(r.at)); held && r.unions[r.at] && !r.bugs.unionFirstArm {
+				return s.Replace(ctx, by, func(row []*s4qlpb.Value) []*s4qlpb.Value {
+					if int(row[len(row)-1].GetReal()) == r.at {
+						return nil
+					}
+					return key
+				})
+			}
+		}
+		if held {
+			return nil
 		}
 	}
 	if r.limited {
@@ -808,17 +926,30 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 	return s.Put(ctx, by, key)
 }
 
+// numbered gives the number of an arm, as a real, which takes the same bytes for every arm.
+func numbered(arm int) *s4qlpb.Value { return s4qlpb.Value_builder{Real: new(float64(arm))}.Build() }
+
 // firstRows gives the first row of each group as soon as it arrives, so that a LIMIT stops the source
-// there.
+// there, or, with shownLast, the last row of each once the group has ended.
 func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		first, found := []*s4qlpb.Value{}, false
 		for row, err := range a.src.rows(ctx) {
+			same := false
 			if err == nil && found {
-				var same bool
-				if same, err = a.sameGroup(first, row); err == nil && same {
-					continue
+				same, err = a.sameGroup(first, row)
+			}
+			if a.shownLast && found && !same && !yield(first, nil) {
+				return
+			}
+			if same {
+				// Equal rows differ in the sign of a zero alone, so the reals make the last row.
+				for i, v := range row {
+					if a.shownLast && v.HasReal() {
+						first[i] = cloneValue(v)
+					}
 				}
+				continue
 			}
 			if err != nil {
 				yield(nil, err)
@@ -828,9 +959,12 @@ func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, er
 			for _, v := range row {
 				first = append(first, cloneValue(v))
 			}
-			if !yield(row, nil) {
+			if !a.shownLast && !yield(row, nil) {
 				return
 			}
+		}
+		if a.shownLast && found {
+			yield(first, nil)
 		}
 	}
 }

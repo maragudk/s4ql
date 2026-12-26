@@ -86,12 +86,6 @@ func TestCheckCreateTable(t *testing.T) {
 			why:   "malformed: change.create_table.primary_key[0] is column 1, which takes NULL",
 		},
 		{
-			name:  "should refuse a default that is -0.0",
-			ct:    withDefault(everyType(), 2, realValue(math.Copysign(0, -1))).GetCreateTable(),
-			cause: format.ErrMalformed,
-			why:   "malformed: change.create_table.columns[2].default.literal is a real that is -0.0",
-		},
-		{
 			name: "should refuse a column of an unknown type as needing a newer version",
 			ct: func() *s4qlpb.CreateTable {
 				ct := createTable("t", []string{"a"}, []uint32{0}).GetCreateTable()
@@ -338,8 +332,6 @@ func TestUnmarshalDefault(t *testing.T) {
 			why: "malformed: default is an expression of type text, which a column of type TYPE_BLOB does not hold"},
 		{name: "should refuse a literal of another type than the column", typ: s4qlpb.Type_TYPE_REAL, b: marshal(literal(integer(1))), cause: format.ErrMalformed,
 			why: "malformed: default.literal is a value of kind integer, which a column of type TYPE_REAL does not hold"},
-		{name: "should refuse a literal alone that is -0.0", typ: s4qlpb.Type_TYPE_REAL, b: marshal(literal(realValue(math.Copysign(0, -1)))), cause: format.ErrMalformed,
-			why: "malformed: default.literal is a real that is -0.0"},
 		{name: "should refuse a function it does not know as newer", typ: s4qlpb.Type_TYPE_TEXT, b: marshal(call(unknownFunction, literal(text("a")))), cause: format.ErrNewerVersion,
 			why: "default.call.function is 36, which this version of s4ql does not know"},
 		{name: "should refuse an operator it does not know as newer", typ: s4qlpb.Type_TYPE_INT, b: marshal(operation(unknownOperator, literal(integer(1)))), cause: format.ErrNewerVersion,

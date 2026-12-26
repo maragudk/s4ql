@@ -195,13 +195,13 @@ sim-hang:
 sim-speed:
 	go test -tags s4ql_speed -count 1 -run '^TestSimulationSpeed$$' -v ./internal/sim/
 
-# sqlite-update vendors the SQLite amalgamation of VERSION, such as make sqlite-update VERSION=3.54.1.
+# sqlite-update vendors the SQLite amalgamation of VERSION, such as make sqlite-update VERSION=3.55.0.
 .PHONY: sqlite-update
 sqlite-update:
 	go run ./internal/sqlite/update -version $(VERSION)
 
 # sqlite-browser-update vendors the official SQLite WebAssembly build of VERSION into
-# internal/sqlite/browser, such as make sqlite-browser-update VERSION=3.54.1. It is the version of the
+# internal/sqlite/browser, such as make sqlite-browser-update VERSION=3.55.0. It is the version of the
 # amalgamation, which the browser's tests require.
 .PHONY: sqlite-browser-update
 sqlite-browser-update:
@@ -254,7 +254,7 @@ RACEGROUPS ?= \
 	TestEngine_delete|TestEngine_foreignKeyReplay \
 	FuzzTypes|TestEngine_foreignKeyWrites|TestEngine_correlated|TestPair_orderBy \
 	FuzzSQL|TestSimulation|TestEngine_where|TestConn_ExecAll|TestEngine_paths|TestEngine_orderBy_paths|TestReturningMemory \
-	TestLeftJoinValues|TestEngine_besides|TestEngine_addColumn|TestEngine_wideSortLimit \
+	TestLeftJoinValues|TestEngine_addColumn|TestEngine_wideSortLimit \
 	FuzzSQL_core|TestEngine_update|TestHegel_series|TestEngine_aggregateSubquery \
 	TestDifferential|FuzzTypes_core|TestEngine_valueSearch|TestConn_differential|TestEngine_namesOfTheCore|TestEngine_selectList|TestEngine_indexes \
 	TestDifferential_plantedBugs|TestPair_arithmetic|TestEngine_subquery|TestEngine_inSubqueryErrors|FuzzChanges_core
@@ -577,7 +577,7 @@ ASANSKIPPKGS ?=
 ASANSHARD ?=
 ASANSHARDED ?= TestSimulation_plantedBugs|FuzzTypes|FuzzTypes_core|FuzzSQL_core
 ASANENGINEGROUPS := \
-	TestPair_arithmetic|TestEngine_besides|TestEngine_correlated \
+	TestPair_arithmetic|TestEngine_correlated \
 	TestEngine_rowsRead \
 	TestDifferential|TestLeftJoinValues|TestEngine_subquery|TestEngine_compoundAdvice \
 	FuzzSQL|TestEngine_where|TestEngine_paths|TestEngine_selectList|TestEngine_inSubqueryErrors|TestEngine_wideSortLimit|TestEngine_insertRows \

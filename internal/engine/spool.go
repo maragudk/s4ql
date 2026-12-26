@@ -259,12 +259,12 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 			if c.Result > 0 {
 				n = r.results[c.Result-1].Column
 			}
-			pos, ok := of[n.Fold()]
+			pos, ok := subs.lookup(of, outer, n)
 			if !ok {
-				if _, found := subs.lookupOuter(outer, n); found {
-					continue
-				}
 				return nil, missingScopedColumn(of, outer, n)
+			}
+			if pos < 0 {
+				continue
 			}
 			columns = append(columns, core.KeyColumn{Position: pos, Descending: c.Descending})
 			k.position = pos
@@ -289,7 +289,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 // orderNames gives SQLite's error for the first name of the expression e of ORDER BY that is neither a
 // column of the table whose columns are of, nor an alias, nor a column of outer.
 func (r *resultList) orderNames(of map[string]int, outer *s4qlpb.CreateTable, subs *subqueries, e stmt.Expression) error {
-	names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
+	names := resolver{allowAgg: true, columns: r.replaced, lookup: func(n stmt.Name, allowAgg bool) error {
 		if _, ok := of[n.Fold()]; ok {
 			return nil
 		}
@@ -607,7 +607,6 @@ type groupInputs struct {
 	keys          []stmt.Expression
 	bound         []*expr.Bound
 	width         int
-	extremum      int
 	sortedResults map[int]bool
 	sortKeys      []groupKey
 	recordOnly    []int
@@ -615,14 +614,17 @@ type groupInputs struct {
 	// bytes of their values in a row, which a window function can have beside each group.
 	computed []int
 	longest  int64
-	extra    []int
-	restore  map[int]int
-	order    []core.KeyColumn
-	dirs     []bool
-	engine   *Engine
-	usage    *core.SpoolUsage
-	limit    int
-	having   []*expr.Bound
+	// written are the grouping terms that are a column here and a computed value where SQLite writes a body
+	// into the query, as [level.computedKeys] gives them.
+	written map[int]bool
+	extra   []int
+	restore map[int]int
+	order   []core.KeyColumn
+	dirs    []bool
+	engine  *Engine
+	usage   *core.SpoolUsage
+	limit   int
+	having  []*expr.Bound
 }
 
 func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[string]int, r *resultList) error {
@@ -733,7 +735,6 @@ func (b build) groupedRows(src source) *aggregate {
 		// The planted bug loses the predicate on the completed group.
 		a.having.group = nil
 	}
-	a.extremum = g.extremum
 	g.having, a.having.row = a.having.row, nil
 	return a
 }

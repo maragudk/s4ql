@@ -8,7 +8,8 @@
 
 ### Decisions
 
-- **Each arm runs as the statement that it is.** It chooses its own access and draws its own direction, and every form that runs alone runs as an arm, but for one that calls `randomblob`. So the rules of a `select` hold in an arm without a second set of them.
+- **Each arm runs as the statement that it is.** It chooses its own access and draws its own direction, unless [what reads its rows](aggregates.md#read-forward-at-every-level-2026-12-25) needs them forward, and every form that runs alone runs as an arm, but for one that calls `randomblob`. So the rules of a `select` hold in an arm without a second set of them.
+- **Of equal rows, a `union` shows that of the last arm (Markus, 2026-12-25),** as SQLite does. The rule is in the [roadmap](../roadmap.md#order-of-rows-and-expressions). Only a zero of a real can tell two equal rows apart, so a row with one carries the number of its arm in the spool, and a later arm replaces it there. That takes no more memory than one row for each key.
 - **The arms run one after the other, in the order of the text,** and each starts when its first row is asked for. `union all` without an `order by` stores no row of its own. The rows of an earlier arm come before the error of a later one.
 - **A `union` is a `distinct` of the rows of its arms, and an `order by` is that of a `select` over a body.** Both use the code that was there, and their spools share the statement's `Options.SpoolLimit`. Both read every arm before the first row. A `union` of more than 999 columns is refused, as a `distinct` is.
 - **The operators group from the left, as in SQLite.** In `a union b union all c` the rows of `a` and `b` are compared, and those of `c` come after them, equal or not. In `a union all b union c` the rows of all three are compared.
@@ -33,14 +34,12 @@
 
 ### Known differences from SQLite
 
-In all but the first and the last, s4ql gives an error where SQLite gives rows. `t` has the columns `k`, its primary key, `h`, and `s`.
+In each of these, s4ql gives an error where SQLite gives rows. `t` has the columns `k`, its primary key, `h`, and `s`.
 
-- **The sign of a zero that a `union` shows.** `select 0.0 union select -0.0` gives 0.0, and SQLite gives -0.0. The two are equal, and s4ql shows the first that the arms give, as a [`distinct`](distinct.md) does.
 - **A `limit` behind which an arm fails.** `select k from t union all select k from t where s || s || s <> 'q' order by k limit 1`, where a later `s` is too long to repeat three times: SQLite reads each arm in the order of `k` and stops after one row. s4ql reads both arms whole and gives `string or blob too big`. The same holds with `union`.
 - **A condition around a compound.** `select w from (select k, s || s || s as w from t union all select k, s from t) as x where k = 1`, where the `s` of another row is too long: SQLite moves the condition into each arm. s4ql fails when it reaches the other row. The same holds with `union`.
 - **A column of a body that nothing names.** `select k from (select k, s || s || s as w from t union all select k, s from t) as x`, where an `s` is too long: SQLite leaves out the column. s4ql computes it and gives `string or blob too big`.
 - **The differences of every `select`** hold in an arm too. `select k from t union all select 6 / h from t` fails on an `h` of 0, where SQLite gives NULL.
-- **The last bits of a real `sum` or `avg` over a `union` in a body.** The aggregate takes the rows in the direction drawn for the `union`, as over [every streamed body](cte.md). SQLite gives them in ascending order.
 
 ### Limits found, not of this step
 
@@ -52,7 +51,6 @@ In all but the first and the last, s4ql gives an error where SQLite gives rows. 
 
 - **Conditions around a compound do not reach the arms.** With `x` as `select * from t union all select * from archive`, `select * from x where k = ?` reads both tables whole. Until then, write the condition in each arm.
 - A compound inside `in (...)`, `exists`, or a scalar subquery. Each is refused, with a rewrite or with the advice to run the compound first, and, for a compound that names a column of the statement around it, to run it for each row.
-- A compound in a body beside another table. This waits for the steps of [cte.md](cte.md) on joins.
 - `with recursive`, whose body is a compound; see [cte.md](cte.md).
 - `values` as an arm. Its refusal says to write a `select` without `from` for each row.
 - Mutation testing of the new code, in the workflow in CI.

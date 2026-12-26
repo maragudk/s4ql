@@ -220,8 +220,8 @@ func (m strftimeModel) answer(failed bool, message string) string {
 // modelStrftime of the format under the limit, as strftimeFunc of SQLite writes it into its buffer:
 // the bytes between two specifiers, or after the last, in one append, and each specifier as
 // sqlite3_str_appendf writes it, from its text alone, which spec gives. A number of "%02d" is one
-// append; one of "%2d", for %e, %k, and %l, a space and a digit, or two digits; %F, %R, and %T a
-// number and a separator in turn; %f a real of "%06.3f", for which printf asks for room for 19 bytes
+// append; one of "%2d", for %e, %k, and %l, a space and a digit, or two digits; a year
+// before 0, for %Y, %G, and %F, a - and its digits; %F, %R, and %T a number and a separator in turn; %f a real of "%06.3f", for which printf asks for room for 19 bytes
 // below 10 seconds and 20 from 10; and %J a real of "%.16g", for which it asks for 25, and for a
 // number from 10^-4 to 1, which it writes as %f with zeros after the point, 26 to 29.
 func modelStrftime(format string, limit int, spec func(byte) string) strftimeModel {
@@ -234,6 +234,13 @@ func modelStrftime(format string, limit int, spec func(byte) string) strftimeMod
 		for _, n := range ns {
 			pieces(func(b *sqliteBuffer) { b.append(n) })
 		}
+	}
+	appendYear := func(year string) {
+		if digits, ok := strings.CutPrefix(year, "-"); ok {
+			appendAll(1, len(digits))
+			return
+		}
+		appendAll(len(year))
 	}
 	var text strings.Builder
 	j := 0
@@ -264,7 +271,10 @@ func modelStrftime(format string, limit int, spec func(byte) string) strftimeMod
 				appendAll(2)
 			}
 		case 'F':
-			appendAll(len(s)-6, 1, 2, 1, 2)
+			appendYear(s[:len(s)-6])
+			appendAll(1, 2, 1, 2)
+		case 'Y', 'G':
+			appendYear(s)
 		case 'R':
 			appendAll(2, 1, 2)
 		case 'T':
@@ -334,7 +344,7 @@ func instant(jd int64) time.Time {
 }
 
 func TestBound_Eval_strftime(t *testing.T) {
-	// The specifiers of strftime in SQLite 3.54.1, as strftimeFunc in internal/sqlite/c/sqlite3.c has
+	// The specifiers of strftime in SQLite 3.55.0, as strftimeFunc in internal/sqlite/c/sqlite3.c has
 	// them, and a format with every one, each between two bytes that are no specifier.
 	const specifiers = "dfFGgHkIljJmMpPRsSTuwUVWYe%"
 	var b strings.Builder

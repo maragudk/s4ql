@@ -185,7 +185,7 @@ func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 		return missing(s.correlate(ctx, b, in, of, names))
 	}
 	first := &firstColumn{}
-	inside := build{r: b.r, args: b.args, limit: b.limit, env: b.env, how: b.how.inner(), first: first}
+	inside := build{r: b.r, args: b.args, limit: b.limit, env: b.env, how: b.how.inner(), first: first, columns: b.columns}
 	inside.env.Set = nil
 	rows, err := inside.node(ctx, in.query.Root)
 	if err != nil {
@@ -578,6 +578,11 @@ func (s *valueSet) find(x scalar) (found, null, empty bool, err error) {
 		null = false
 	}
 	return found, null, empty, err
+}
+
+// closer is what a statement holds open until it ends.
+type closer interface {
+	close(ctx context.Context) error
 }
 
 // close the values, which nothing looks up after that.

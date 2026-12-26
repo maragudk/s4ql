@@ -10,7 +10,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// The functions of [stmt.Function.Computes], among them CAST, as the C functions of SQLite 3.54.1 in
+// The functions of [stmt.Function.Computes], among them CAST, as the C functions of SQLite 3.55.0 in
 // internal/sqlite/c/sqlite3.c compute them, byte for byte, also for text that is not valid UTF-8, where
 // SQLite's loops do not all agree on what a character is.
 
@@ -94,11 +94,11 @@ func (b Bound) function(n *node, args []Value) (Value, error) {
 		}
 		return textValue(upper(x.text)), nil
 	case stmt.FuncSubstr, stmt.FuncSubstring:
-		length := int64(math.MaxInt64)
-		if len(args) > 2 {
+		length, bounded := int64(math.MaxInt64), len(args) > 2
+		if bounded {
 			length = int64(args[2].bits)
 		}
-		return substr(x, int64(args[1].bits), length), nil
+		return substr(x, int64(args[1].bits), length, bounded), nil
 	case stmt.FuncReplace:
 		return b.replace(x.text, args[1].text, args[2])
 	case stmt.FuncTrim, stmt.FuncLtrim, stmt.FuncRtrim:
@@ -121,11 +121,7 @@ func (b Bound) function(n *node, args []Value) (Value, error) {
 			}
 			return integerValue(max(i, -i)), nil
 		}
-		f := x.float()
-		if f < 0 {
-			f = -f
-		}
-		return realValue(f), nil
+		return realValue(math.Abs(x.float())), nil
 	case stmt.FuncRound:
 		digits := int64(0)
 		if len(args) > 1 {
@@ -280,14 +276,12 @@ func upper(s string) string {
 
 // substr of the text or the blob x: length characters or bytes from the start, which counts from 1, or
 // from the end below 0, and where 0 is a place before the first. A length below 0 takes those before the
-// start. It is NULL for an empty blob, which SQLite's C interface gives no address for.
-func substr(x Value, start, length int64) Value {
+// start. Without bounded the call has no length, and length is the largest: then a start before the first
+// character takes nothing off it.
+func substr(x Value, start, length int64, bounded bool) Value {
 	s := x.text
 	size := int64(len(s))
-	switch {
-	case x.kind == kindBlob && s == "":
-		return Value{}
-	case x.kind == kindText && start < 0:
+	if x.kind == kindText && start < 0 {
 		size = int64(skips(s))
 	}
 	switch {
@@ -296,7 +290,7 @@ func substr(x Value, start, length int64) Value {
 		if start < 0 {
 			if length < 0 {
 				length = 0
-			} else {
+			} else if bounded {
 				length += start
 			}
 			start = 0
@@ -406,19 +400,13 @@ func instr(x, y string, text bool) int64 {
 	return 0
 }
 
-// round f to digits after the point, from 0 to 30, as SQLite does: away from zero for a half, by an
-// addition of 0.5 without digits, and by the text of the real with them. A real from 2^52 on has no
-// fraction.
+// round f to digits after the point, from 0 to 30, as SQLite does: by the text of the real with so many
+// digits, away from zero for a half. A real from 2^52 on has no fraction.
 func round(f float64, digits int64) float64 {
-	switch digits = min(max(digits, 0), 30); {
-	case f < -4503599627370496.0 || f > 4503599627370496.0:
+	if f < -4503599627370496.0 || f > 4503599627370496.0 {
 		return f
-	case digits > 0:
-		return stmt.RoundReal(f, int(digits))
-	case f < 0:
-		return float64(int64(f - 0.5))
 	}
-	return float64(int64(f + 0.5))
+	return stmt.RoundReal(f, int(min(max(digits, 0), 30)))
 }
 
 // firstCharacter of s, which is not empty, as SQLite's unicode decodes it: also an overlong one, and

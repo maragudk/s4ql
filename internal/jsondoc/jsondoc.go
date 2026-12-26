@@ -4,7 +4,7 @@
 // A document is strict where it is JSON by RFC 8259 and gives one answer in every engine: no object in it
 // has a name twice, no string in it an unpaired surrogate, no name in it the character NUL, and it is no
 // deeper than 1,000. For every such document and every [Path], the package gives the value that SQLite
-// 3.54.1 gives. For every other text it gives an error: [ErrMalformed] where SQLite fails too, and an
+// 3.55.0 gives. For every other text it gives an error: [ErrMalformed] where SQLite fails too, and an
 // error of its own where SQLite gives an answer.
 package jsondoc
 

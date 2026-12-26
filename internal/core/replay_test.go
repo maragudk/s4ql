@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -228,6 +229,24 @@ func TestReplay(t *testing.T) {
 		d = w.serve(t, "b", core.Options{})
 		transact(t, d, upsert("t1", 7, 70))
 		is.Equal(t, "T2(x*0): \nt1(k*0,v): 1,11 | 5,50 | 6,60 | 7,70\nt3(k*0,x,y?): 1,1,5 | 2,2,null", read(t, d))
+	})
+
+	t.Run("should take the sign of a zero in the key of a row that replaces another", func(t *testing.T) {
+		w := newWorld(t)
+		l := newHandLog(t, w)
+		l.commit(func(cw *format.CommitWriter) {
+			is.NotError(t, cw.CreateTable(typedTable("r", s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_INT)))
+			is.NotError(t, cw.UpsertRow("r", []uint32{0, 1}, row(0.0, 1)))
+			is.NotError(t, cw.UpsertRow("r", []uint32{0, 1}, row(math.Copysign(0, -1), 1)))
+		})
+		l.publish()
+		d := w.serve(t, "a", core.Options{})
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		got, err := r.Get(t.Context(), "r", row(0.0))
+		is.NotError(t, err)
+		is.True(t, math.Signbit(got[0].GetReal()))
+		is.NotError(t, r.Close(t.Context()))
 	})
 
 	t.Run("should give the test that plants a change of the rows each change of a commit object with its annotations, and apply what the test leaves", func(t *testing.T) {

@@ -28,7 +28,7 @@ func TestEngine_addColumn(t *testing.T) {
 	t.Run("should add a column of every type and default after the last one, which the older rows hold the default in, as a table that was created with it does", func(t *testing.T) {
 		columns := []struct{ add, value string }{
 			{"n int", "null"}, {"i int default -7", "-7"}, {"g integer not null default 9223372036854775807", "9223372036854775807"},
-			{"m integer default -9223372036854775808", "-9223372036854775808"}, {"r real default .5", "0.5"}, {"z real not null default -0.0", "0.0"},
+			{"m integer default -9223372036854775808", "-9223372036854775808"}, {"r real default .5", "0.5"}, {"z real not null default -0.0", "-0.0"},
 			{"s text default 'it''s'", "'it''s'"}, {"u text not null default ''", "''"}, {"x blob default x'aBcD'", "x'abcd'"}, {"y blob not null default x''", "x''"},
 			{"w text default null", "null"}, {`"a ""b"" ☃" int not null default 0`, "0"}, {"rowid int default 5", "5"}, {"A1 int default (3)", "3"},
 		}
@@ -717,8 +717,7 @@ func judgeAdd(t testing.TB, o *oracle, src string, s *stmt.AddColumn, known bool
 	case stmt.Integer:
 		value = fmt.Sprint(int64(v))
 	case stmt.Real:
-		// The table stores -0.0 as 0.0.
-		value = realText(float64(v) + 0)
+		value = realText(float64(v))
 	case stmt.Text:
 		value = strconv.Quote(string(v))
 	case stmt.Blob:
@@ -842,6 +841,7 @@ func (p *pair) afterSchema(c stmttest.Call, table string, got answer, rows []str
 func (r *run) newOracle() *oracle {
 	r.t.Helper()
 	o := newOracle(r.t)
+	o.reals = r.q.Profile() == stmttest.Forward
 	if r.q.Profile() == stmttest.AddColumns {
 		o.twin = newOracle(r.t)
 	}

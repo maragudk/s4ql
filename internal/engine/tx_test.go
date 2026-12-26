@@ -293,10 +293,10 @@ func TestConn_Begin(t *testing.T) {
 				{src: "insert into bt (v) values (?)", args: []any{[]byte{0}}},
 				{src: "insert into bt (v) values ('')", want: "not supported"},
 				{src: "select * from tt", want: `rows "a" "b"`},
-				{src: "select * from rt", want: `rows real -1.5e-310 real 0`},
+				{src: "select * from rt", want: `rows real -1.5e-310 real -0`},
 				{src: "select * from bt", want: `rows x'' x'00'`},
 			},
-			want: "bt (v BLOB): x'' x'00'\nrt (v REAL): real -1.5e-310 real 0\ntt (v TEXT): \"a\" \"b\"\n"},
+			want: "bt (v BLOB): x'' x'00'\nrt (v REAL): real -1.5e-310 real -0\ntt (v TEXT): \"a\" \"b\"\n"},
 		{name: "should undo values of every type at a roll back", setup: []string{textT, realT, blobT, "insert into tt (v) values ('a')"},
 			steps: []txStep{
 				{src: "insert into tt (v) values (?)", args: []any{"b"}}, {src: "insert into rt (v) values (1.5)"}, {src: "insert into bt (v) values (?)", args: []any{[]byte("b")}},
@@ -517,7 +517,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Aggregates:
 			// Include ungrouped maxima which ignore NULL inputs.
 			times = 23
-		case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.CorrelatedSubqueries:
+		case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.CorrelatedSubqueries, stmttest.Nested:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
 		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
@@ -526,7 +526,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.AddColumns, stmttest.DropColumns:
 			// Include each refusal of a column for a table that the transaction emptied.
 			times = 6
-		case stmttest.CTE, stmttest.Union, stmttest.InsertSelect:
+		case stmttest.CTE, stmttest.Union, stmttest.InsertSelect, stmttest.Forward, stmttest.BodyJoins:
 			// Include each form of a body or of the select of an insert, and each error over one.
 			times = 8
 		case stmttest.ValuesExprs, stmttest.InsertErrors:

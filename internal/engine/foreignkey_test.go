@@ -612,6 +612,9 @@ func TestEngine_foreignKeyTables(t *testing.T) {
 		d.run("insert into p values (1, 1, 'a', 1, 1, 1.0)").ok()
 		d.run("alter table p add column a int default 1 references p (id)").is("1/1: Cannot add a REFERENCES column with non-NULL default value")
 		d.run("alter table p add column a int not null references p (id)").is("1/1: Cannot add a NOT NULL column with default value NULL")
+		// The first of the three errors that a column has, in this order.
+		d.run("alter table p add column a int not null default (unixepoch()) references p (id)").is("1/1: Cannot add a column with non-constant default")
+		d.run("alter table p add column a int not null default (null) references p (id)").is("1/1: Cannot add a NOT NULL column with default value NULL")
 		d.run("alter table p add column a int default null references p (id)").ok()
 		d.run("update p set a = 2").is(keyFailed)
 		d.run("update p set a = 1").ok()
@@ -759,7 +762,8 @@ func TestEngine_foreignKeyUpdateTables(t *testing.T) {
 	})
 }
 
-func TestEngine_foreignKeyMiscounted(t *testing.T) {
+// An update of a referenced column of a table that references itself, which sets no column that references.
+func TestEngine_foreignKeySelfReference(t *testing.T) {
 	const tail = ") strict, without rowid"
 	for _, test := range []struct {
 		name  string
@@ -773,16 +777,11 @@ func TestEngine_foreignKeyMiscounted(t *testing.T) {
 			[]string{"create table t (k int primary key references t (u), u int unique, v int" + tail, "insert into t values (1, 2, 9), (2, 1, 2)"},
 			"update t set u = v"},
 	} {
-		t.Run("should fail for a row without its parent that SQLite's count misses, beside "+test.name, func(t *testing.T) {
+		t.Run("should fail as SQLite does for a row without its parent beside "+test.name, func(t *testing.T) {
 			d := newDuo(t, 0, test.setup...)
 			before := d.same()
-			is.Equal(t, keyFailed, d.i.exec(test.src).err)
-			want, miscount := d.o.runKeyed(t, stmtOf(test.src), test.src)
-			is.Equal(t, keyFailed, want.err)
-			is.Equal(t, missedKey, miscount)
+			d.run(test.src).is(keyFailed)
 			is.Equal(t, before, d.same())
-			is.Equal(t, "", d.o.run(t, test.src).err)
-			is.Equal(t, 1, len(d.o.run(t, "pragma foreign_key_check").rows))
 		})
 	}
 
@@ -791,18 +790,34 @@ func TestEngine_foreignKeyMiscounted(t *testing.T) {
 		{"an update of a row that no other references", "(1, 4, 1, 2), (2, 2, 2, 2)", "update t set u = v"},
 		{"an upsert", "(1, 1, 1, 1), (2, 2, 2, 1)", "insert into t values (1, 1, 1, 1), (2, 2, 2, 1) on conflict (k) do update set u = v"},
 	} {
-		t.Run("should run what leaves every row its parent and SQLite's count refuses: "+test.name, func(t *testing.T) {
+		t.Run("should run as SQLite does what leaves every row its parent: "+test.name, func(t *testing.T) {
 			d := newDuo(t, 0, "create table t (k int primary key, u int unique, v int, d int references t (u)"+tail, "insert into t values "+test.rows)
-			is.Equal(t, keyFailed, d.o.run(t, test.src).err)
-			is.Equal(t, "", d.i.exec(test.src).err)
-			want, miscount := d.o.runKeyed(t, stmtOf(test.src), test.src)
-			is.Equal(t, "", want.err)
-			is.Equal(t, mendedKey, miscount)
+			d.run(test.src).ok()
 			changes, _ := d.o.changes(t)
 			is.Equal(t, changes, d.i.changes)
 			d.same()
 		})
 	}
+
+	t.Run("should fail as SQLite does for a row without its parent that a cascade leaves in a table that references itself", func(t *testing.T) {
+		d := newDuo(t, 0,
+			"create table h (q int primary key"+tail,
+			"create table g (x int, y int, z int references h (q), primary key (x, y)"+tail,
+			"create table f (a int, b int, k int, d int, primary key (a, b), foreign key (k, d) references f (a, b), foreign key (b, a) references g (x, y) on update cascade, foreign key (k, d) references g (x, y) on update cascade"+tail,
+			"insert into h values (1)", "insert into g values (1, 1, 1)", "insert into f values (1, 1, 1, 1)")
+		before := d.same()
+		d.run("update g set x = 11, y = 11, z = 9").is(keyFailed)
+		is.Equal(t, before, d.same())
+	})
+
+	t.Run("should run as SQLite does a cascade into a table that references itself, after which every row has its parent", func(t *testing.T) {
+		d := newDuo(t, 0,
+			"create table p (id int primary key"+tail,
+			"create table t (k int primary key, id int unique references p (id) on update cascade, q int references t (id)"+tail,
+			"insert into p values (1), (2), (3), (5)", "insert into t values (0, 1, 1), (1, 2, 1)")
+		d.run("update p set id = id - 1").ok()
+		d.same()
+	})
 }
 
 // foreignReplay runs the writes of the sequence of the profile of foreign keys with the seed on an instance and,
@@ -1321,43 +1336,19 @@ func TestEngine_updateRestrict(t *testing.T) {
 	}
 }
 
-// The kinds of the statements whose broken keys SQLite miscounts, as [oracle.runKeyed] says.
-const (
-	missedKey  = "foreign keys: SQLite's count of broken keys misses a row without its parent, which its own check finds"
-	mendedKey  = "foreign keys: SQLite's count of broken keys refuses an update after which every row has its parent"
-	recounting = "foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows"
-)
-
-// runKeyed is [oracle.run] of the write s with the text src, whose answer is `FOREIGN KEY constraint failed` where
-// the statement leaves a row without its parent, and only there. SQLite counts such rows as it goes, and counts
-// wrong for an update of a referenced column of a table that references itself which sets no column that
-// references: it then writes the new row over the old, and counts a row that references itself, before or after,
-// twice. Its count can hide another row, which `pragma foreign_key_check` finds, and can be more than there are,
-// as it is not for the same statement that also sets a referencing column to itself. For those, runKeyed gives
-// the kind of the miscount, and SQLite's database is as after a right count.
-func (o *oracle) runKeyed(t testing.TB, s stmt.Statement, src string, args ...any) (want answer, miscount string) {
+// runKeyed is [oracle.run] of a write of the profile of foreign keys. It fails if SQLite takes a write that
+// leaves a row without its parent, which `pragma foreign_key_check` finds.
+func (o *oracle) runKeyed(t testing.TB, src string, args ...any) answer {
 	t.Helper()
-	before, _ := o.changes(t)
-	is.Equal(t, "", o.run(t, "savepoint s4ql_keys").err)
-	orphans := func() bool { return len(o.runAsWritten(t, "pragma foreign_key_check").rows) > 0 }
-	want = o.run(t, src, args...)
-	after, _ := o.changes(t)
-	if want.err == "" && orphans() {
-		is.Equal(t, "", o.run(t, "rollback to s4ql_keys").err)
-		want, after, miscount = answer{err: keyFailed, offset: -1}, 0, missedKey
-	} else if counted := stmttest.CountedRight(s, src, keyed{t, o}); want.err == keyFailed && counted != "" {
-		if right := o.run(t, counted, args...); right.err == "" {
-			is.True(t, !orphans(), "a row lacks its parent after "+counted)
-			want, miscount = right, mendedKey
-			after, _ = o.changes(t)
-		}
+	want := o.run(t, src, args...)
+	if want.err == "" {
+		changes, _ := o.changes(t)
+		broken := o.runAsWritten(t, "pragma foreign_key_check")
+		is.Equal(t, "", broken.err)
+		is.Equal(t, 0, len(broken.rows), "SQLite takes a write that leaves a row without its parent: "+src)
+		o.setChanges(t, changes)
 	}
-	is.Equal(t, "", o.run(t, "release s4ql_keys").err)
-	if want.err != "" && !strings.HasPrefix(want.err, "19/") {
-		after = before
-	}
-	o.setChanges(t, after)
-	return want, miscount
+	return want
 }
 
 // keyed is SQLite's database as [stmttest.ForeignSchema] reads it.
@@ -1429,9 +1420,7 @@ type keyedRun struct {
 	mayMove bool
 	// before is SQLite's count of changes before the statement.
 	before int64
-	// miscount is what [oracle.runKeyed] says of SQLite's count of broken keys, and recounted is set where
-	// SQLite counts the rows of a table that it drops.
-	miscount  string
+	// recounted is set where SQLite counts the rows of a table that it drops.
 	recounted bool
 }
 
@@ -1502,7 +1491,7 @@ func (o *oracle) keyed(t testing.TB, s stmt.Statement, src string, args []any, r
 		}
 	}
 	is.Equal(t, "", o.run(t, "savepoint s4ql_moves").err)
-	k.want, k.miscount = o.runKeyed(t, s, src, args...)
+	k.want = o.runKeyed(t, src, args...)
 	changes, _ := o.changes(t)
 	if found >= 0 && k.want.err == "" && changes < found {
 		// SQLite left out a row whose key a cascade had changed.
@@ -1783,10 +1772,8 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 	case c.Refusal != "" || k.rule != "":
 		p.y.excused("a statement that s4ql refuses for a foreign key, checked against its rule")
 		return ""
-	case k.miscount != "":
-		p.y.excused(strings.Replace(k.miscount, "foreign keys: ", p.excusePrefix(), 1))
 	case k.recounted:
-		p.y.excused(strings.Replace(recounting, "foreign keys: ", p.excusePrefix(), 1))
+		p.y.excused(p.excusePrefix() + "DROP TABLE of a table that references itself, after which SQLite counts its rows")
 	}
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)

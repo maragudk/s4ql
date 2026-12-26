@@ -52,8 +52,7 @@ var ErrNotSupported = errors.New("s4ql: not supported")
 // It carries no result code of SQLite.
 type NotSupportedError struct {
 	// What is not supported: a short description from the vocabulary in the README, such as
-	// "WHERE clause". For a CTE or a subquery in FROM beside another table, it can go on with the text of a
-	// statement to write instead, on lines of its own and with the literals of the refused one.
+	// "WHERE clause".
 	What string
 
 	// Offset in bytes from the start of the text: of the first token that is not part of a supported
@@ -249,8 +248,20 @@ func (d Default) Present() bool {
 // minus sign or not, which is the only expression that SQLite computes for the rows of a table when it
 // adds the column.
 func (d Default) CastOfLiteral() bool {
+	return d.literal().Present()
+}
+
+// null reports whether d gives NULL to the rows of a table to which its column is added: there is no
+// default, or it is NULL, also under CAST or a sign.
+func (d Default) null() bool {
+	return !d.Present() || d.Value == Null{} || d.literal().Value == Null{}
+}
+
+// literal under the CASTs and the signs of the expression of d, or the zero Expression if there is
+// anything else.
+func (d Default) literal() Expression {
 	if !d.Expression.Present() {
-		return false
+		return Expression{}
 	}
 	e := d.Expression
 	for e.Kind != ExprValue {
@@ -258,11 +269,11 @@ func (d Default) CastOfLiteral() bool {
 		case e.Kind == ExprNegate:
 		case e.Kind == ExprCall && e.Function >= FuncCastInteger && e.Function <= FuncCastBlob:
 		default:
-			return false
+			return Expression{}
 		}
 		e = e.Operands[0]
 	}
-	return true
+	return e
 }
 
 // MaxDefaultNodes is the most nodes, literals, operators, and calls together, that the expression of
@@ -1460,7 +1471,7 @@ type Select struct {
 	Table Name
 	// Body that the select reads in place of a table, or nil. Table is then the name of the common
 	// table expression, or the zero Name for a subquery in FROM, and Alias the name after either. A
-	// select with a body has no Join, and is no subquery of a condition or of EXISTS.
+	// select with a body is no subquery of a condition or of EXISTS.
 	Body *Body
 	// Compound reports whether the select stands for a compound, UNION or UNION ALL, whose selects are the
 	// arms of its Body. The text has no select list and no FROM for it: it gives every column of the body,
@@ -1503,6 +1514,9 @@ type Select struct {
 	// GroupResults are the numbers, from 1, of the result columns whose positions the terms of GroupBy
 	// are, each 0 for a term that is no position.
 	GroupResults []int
+	// GroupReads are what each term of GroupBy read of the body that [Select.Merge] merged, and nil in every other
+	// select.
+	GroupReads []GroupRead
 	// aliased says how to finish a select whose GROUP BY names an alias of its select list, or is nil.
 	aliased *aliasedGroups
 	// GroupExtremum selects the representative input for expressions
@@ -1990,19 +2004,18 @@ func (c Column) textError(keys []ForeignKey, s *CreateTable) *sqlerr.Error {
 }
 
 // RowsError of the statement: the error that SQLite gives for its column when it runs the statement
-// on a table that has a row, or nil. A column with a REFERENCES has no default other than NULL there, one
-// that is NOT NULL needs a default other than NULL there,
-// and the default is a literal, since SQLite does not compute one for the rows that are there. Each has
-// the offset -1. There is none for a default of [Default.CastOfLiteral].
+// on a table that has a row, or nil. The default is a literal there, or one of [Default.CastOfLiteral],
+// since SQLite computes no other for the rows that are there, a column with a REFERENCES has no default
+// other than NULL, and one that is NOT NULL needs a default other than NULL. Each has the offset -1.
 func (s *AddColumn) RowsError() *sqlerr.Error {
 	c := s.Column
 	switch {
-	case len(s.ForeignKeys) > 0 && c.Default.Present() && c.Default.Value != Null{}:
-		return addError("Cannot add a REFERENCES column with non-NULL default value")
-	case c.NotNull && (!c.Default.Present() || c.Default.Value == Null{}):
-		return addError("Cannot add a NOT NULL column with default value NULL")
 	case c.Default.Expression.Present() && !c.Default.CastOfLiteral():
 		return addError("Cannot add a column with non-constant default")
+	case len(s.ForeignKeys) > 0 && !c.Default.null():
+		return addError("Cannot add a REFERENCES column with non-NULL default value")
+	case c.NotNull && c.Default.null():
+		return addError("Cannot add a NOT NULL column with default value NULL")
 	}
 	return nil
 }
@@ -2300,7 +2313,7 @@ func (s *Insert) Parameters() int {
 // Parameters of the statement: the number of the parameters of its select list, with those of the
 // subqueries of its EXISTS, then of the values of its conditions that are a parameter, with those of
 // its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter; and
-// those of its [Select.Body], once for one that several arms read, and of the common table expressions that
+// those of its [Select.Bodies], once for one that is read more than once, and of the common table expressions that
 // nothing reads.
 func (s *Select) Parameters() int {
 	if s.names != nil {
@@ -2334,10 +2347,13 @@ func (s *Select) parameters(counted map[*Body]bool) int {
 		n++
 	}
 	n += len(s.Unread)
-	if s.Body != nil && !counted[s.Body] {
-		counted[s.Body] = true
-		n += s.Body.Select.parameters(counted)
-		for _, a := range s.Body.Arms {
+	for _, b := range s.Bodies() {
+		if b == nil || counted[b] {
+			continue
+		}
+		counted[b] = true
+		n += b.Select.parameters(counted)
+		for _, a := range b.Arms {
 			n += a.Select.parameters(counted)
 		}
 	}

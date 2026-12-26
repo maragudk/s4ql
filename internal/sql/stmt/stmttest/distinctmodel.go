@@ -50,6 +50,9 @@ type DistinctModel struct {
 type distinctColumn struct {
 	side, position int
 	expression     stmt.Expression
+	// resolved is the expression with the place of each of its columns for the name, so that `g + 1` and
+	// `a.g + 1` are one value.
+	resolved stmt.Expression
 	// same is the index of the first result column of the same value in every row, or its own.
 	same int
 }
@@ -197,13 +200,13 @@ func (d *DistinctModel) result() error {
 				return err
 			}
 		default:
-			d.columns = append(d.columns, distinctColumn{side: -1, expression: r.Value.Expression})
+			d.columns = append(d.columns, distinctColumn{side: -1, expression: r.Value.Expression, resolved: d.resolved(r.Value.Expression)})
 		}
 	}
 	for i := range d.columns {
 		d.columns[i].same = slices.IndexFunc(d.columns, func(c distinctColumn) bool {
 			o := d.columns[i]
-			return c.side == o.side && c.position == o.position && (c.side >= 0 || c.expression.Present() && c.expression.Equal(o.expression))
+			return c.side == o.side && c.position == o.position && (c.side >= 0 || c.resolved.Present() && c.resolved.Equal(o.resolved))
 		})
 		if d.columns[i].same < 0 {
 			d.columns[i].same = i
@@ -242,6 +245,10 @@ func (d *DistinctModel) result() error {
 			}
 		}
 		if at < 0 {
+			term := d.resolved(o.Expression)
+			at = slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side < 0 && c.resolved.Equal(term) })
+		}
+		if at < 0 {
 			return errors.New("an ORDER BY of an expression outside the list")
 		}
 		// One value in two result columns makes two terms, and one column of a table one. s4ql takes a
@@ -259,6 +266,20 @@ func (d *DistinctModel) result() error {
 		}
 	}
 	return nil
+}
+
+// resolved is the expression e with the place of each of its columns in the tables for the name.
+func (d *DistinctModel) resolved(e stmt.Expression) stmt.Expression {
+	if e.Kind == stmt.ExprColumn {
+		if side, position, err := d.visits.resolve(e.Column); err == nil {
+			e.Column = stmt.Name{Value: fmt.Sprint(side, ".", position)}
+		}
+	}
+	e.Operands = slices.Clone(e.Operands)
+	for i, o := range e.Operands {
+		e.Operands[i] = d.resolved(o)
+	}
+	return e
 }
 
 // orders reports whether the ORDER BY names the result column at.
@@ -573,7 +594,7 @@ func splitRow(row string) ([]any, error) {
 		} else {
 			field, _, _ = strings.Cut(rest, ",")
 			number := strings.TrimPrefix(strings.TrimPrefix(field, "real "), "float64:")
-			if n, err := strconv.ParseInt(field, 10, 64); err == nil {
+			if n, err := strconv.ParseInt(field, 10, 64); err == nil && field != "-0" {
 				value = n
 			} else if f, err := strconv.ParseFloat(number, 64); err == nil {
 				value = f
@@ -650,7 +671,7 @@ func (d *DistinctModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		count("refused by the rules: " + kind)
 		return "", nil
 	}
-	drawn := got.Event["statement.direction"] == "backward"
+	drawn := got.Event["statement.direction"] == "backward" && d.limit < 0
 	want, compared, kept, err := d.Outcome(drawn)
 	if err != nil {
 		return "", err
@@ -730,7 +751,7 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 	}
 	unsure := d.visits.Unsure
 	scan := d.joined || !d.access.None && !d.access.Get
-	drawn := scan && !d.joined && d.delivered && d.turns || !d.delivered && len(d.rest()) > 0
+	drawn := d.limit < 0 && (scan && !d.joined && d.delivered && d.turns || !d.delivered && len(d.rest()) > 0)
 	want := map[string]string{"statement.order": d.order(), "statement.direction": map[bool]string{true: "forward or backward"}[drawn], "statement.distinct.rows": fmt.Sprint(compared)}
 	if !d.joined {
 		want["statement.access"], want["statement.index"] = d.access.kind(), ""

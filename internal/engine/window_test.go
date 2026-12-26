@@ -711,7 +711,6 @@ func TestEngine_windowAdvice(t *testing.T) {
 		aggregate   = "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY"
 		filter      = "FILTER beside OVER; write the condition in the WHERE of a statement of its own"
 		inFrom      = "in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and "
-		besides     = "CTE or subquery in FROM beside another table; no rewrite as one statement is known to give these rows; in one transaction, run its SELECT and a SELECT for each other table as statements of their own, and do the joins and the rest of this statement, such as WHERE, GROUP BY, ORDER BY, and LIMIT, on their rows in the application; the rows of a table after JOIN or LEFT JOIN whose ON is k = v, or k = v and further conditions joined to it by AND, with a column k of that table and a value v of an earlier one, can be read with k IN (?, ?) for those values"
 		apart       = "put the SELECT, without DISTINCT, ORDER BY, and LIMIT, " + inFrom
 		around      = ", with those clauses, in a SELECT around it, whose ORDER BY ends with that key if it has a LIMIT"
 		sorted      = "put the SELECT, without ORDER BY and LIMIT, " + inFrom + "in a SELECT around it select the expression with an alias, order by the alias and then by that key, and write any LIMIT"
@@ -732,7 +731,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 		beside      = "window function and a column beside an aggregate without GROUP BY; leave out the window function, since there is one row, select the aggregate, and for min or max the columns of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL in the list under an alias that is no column, ORDER BY the alias, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and apply a LIMIT in the application"
 		byNumber    = "window function in the ORDER BY of SELECT DISTINCT; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with an alias for each value of the list and each value that the ORDER BY reads, and row_number() OVER (PARTITION BY the list ORDER BY t) AS first, where t is the terms of the first window that has some, those of its PARTITION BY before the others, and then the primary key, and in a SELECT around it write WHERE first = 1, and the ORDER BY with an alias for each expression, then t, and any LIMIT; with GROUP BY, read all this from the groups in a subquery in FROM, where its terms stand for the primary key"
 		grouping    = "window function in the list of EXISTS; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN"
-		decide      = "read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; "
+		decide      = "read the rows of the subquery in a statement of its own first, in the same transaction, and decide in the application whether it gives one; "
 		gives       = ", with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN"
 	)
 	d := windowDuo(t, 0)
@@ -1035,17 +1034,6 @@ func TestEngine_windowAdvice(t *testing.T) {
 			rewrite: "select max(k), 1 + 1 from p"},
 		{refused: "select k, row_number() over (order by n, k) * 10 from p order by n, k limit 4", what: operand, at: "row",
 			rewrite: "select k, rn * 10 from (select k, n, row_number() over (order by n, k) as rn from p) order by n, k limit 4"},
-		{refused: "select r.k, r.total from (select k, count(*) over () as total from p) as r join c on c.p = r.k order by r.k, c.k",
-			what: besides, at: "(select",
-			rewrite: "select p.k from p join c on c.p = p.k order by p.k, c.k", apply: func(rows []string) []string {
-				total := follow("select count(*) over () from p order by k limit 1").rows[0]
-				return each(func(_ int, row []string) []string { return append(row, total) })(rows)
-			}},
-		{refused: "with ranked as (select k, g, row_number() over (partition by g order by n desc, k) as rn from p), latest as (select k, g from ranked where rn = 1) select latest.k, c.v from latest join c on c.p = latest.k order by c.k",
-			what: besides, at: "latest join",
-			rewrite: "with ranked as (select k, g, row_number() over (partition by g order by n desc, k) as rn from p) select k from ranked where rn = 1", apply: func(rows []string) []string {
-				return follow("select p, v from c where p in (" + strings.Join(rows, ", ") + ") order by k").rows
-			}},
 		{refused: "select distinct row_number() over (partition by g order by k) * 2 as x from p order by x limit 2", what: "window function in an expression; " + apart + "compute the expression, with those clauses, in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT", at: "row",
 			rewrite: "select distinct rn * 2 as x from (select k, row_number() over (partition by g order by k) as rn from p) order by x limit 2"},
 		{refused: "select distinct g from p order by 0 - row_number() over (order by k)", what: byNumber, at: "0 - row",
@@ -1182,7 +1170,7 @@ func TestEngine_windowAdvice(t *testing.T) {
 		{refused: "select distinct n from p order by row_number() over (partition by g order by n desc, k) limit 2", what: byNumber, at: "row",
 			rewrite: "select n from (select n, g, k, row_number() over (partition by g order by n desc, k) as rn, row_number() over (partition by n order by g, n desc, k) as first from p) where first = 1 order by rn, g, n desc, k limit 2"},
 		{refused: "select k from p where not exists (select distinct v from c limit 1 offset 4) order by k", what: "NOT operator; " + decide + "write ? = 0" + gives, at: "not",
-			rewrite: "select v from c", apply: func(rows []string) []string {
+			rewrite: "select distinct v from c", apply: func(rows []string) []string {
 				return follow("select k from p where ? = 0 order by k", int64(min(max(len(rows)-4, 0), 1))).rows
 			}},
 		{refused: "select k from p where exists (select count(*) over (), max(k) from c except select 1, 6) order by k", what: "window function in the list of EXISTS; " + decide + "write ? = 1" + gives + ", unless the argument of an aggregate has only columns of the statement around the subquery", at: "count",
@@ -1436,7 +1424,7 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 		return fmt.Sprintf("%q with %#v: the engine gives %v (%v), and SQLite %v", c.Src, c.Args, got, got.message, want)
 	case want.err != "":
 		p.y.excused("SQLite's error in a select with a window function and several conditions")
-	case zeros.Results != nil && want.String() != got.String() && unsigned(got).String() == unsigned(want).String() && slices.Equal(rows(unsigned(got)), rows(unsigned(want))):
+	case zeros.Results != nil && want.String() != got.String() && unsigned(got).String() == unsigned(want).String() && slices.Equal(rows(unsigned(got)), rows(unsigned(want))) && otherZero(t, p.o, c.Src, args, s, got, want):
 		p.y.excused("the sign of a zero in GROUP BY, which follows the access")
 	case c.Query && (got.String() != want.String() || !slices.Equal(rows(got), rows(want))):
 		return fmt.Sprintf("%q with %#v: the engine gives %v %q, and SQLite %v %q", c.Src, c.Args, got, got.rows, want, want.rows)

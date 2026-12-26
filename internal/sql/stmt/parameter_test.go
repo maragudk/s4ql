@@ -305,49 +305,6 @@ func TestCheck_parameters(t *testing.T) {
 	})
 }
 
-// TestBody_besideNames checks what the statement that replaces one with a body beside another table says of
-// arguments, whose order can change with the text only for names.
-func TestBody_besideNames(t *testing.T) {
-	const around = "select x.k from u join (select k from t where v > %v) as x on x.k = u.k and u.k2 < %v where u.v = %v"
-	for _, tc := range []struct {
-		parameters []any
-		says       string
-	}{
-		{[]any{"?", "?", "?"}, ", with the arguments in the order 2, 1, 3"},
-		{[]any{"?1", "?2", "?3"}, ""},
-		{[]any{":a", ":b", ":c"}, ", with the arguments by name, or by position in the order :b, :a, :c"},
-		{[]any{":a", ":a", ":c"}, ""},
-		// SQLite numbers these by their place, so the statement to write has them as numbers.
-		{[]any{"$1", "$2", "$3"}, ""},
-	} {
-		src := fmt.Sprintf(around, tc.parameters...)
-		_, err := stmt.Check(src)
-		is.True(t, err != nil, src)
-		_, after, found := strings.Cut(err.Error(), "with each column named as its table spells it")
-		is.True(t, found, err.Error())
-		says, rest, _ := strings.Cut(after, "; each JOIN")
-		is.Equal(t, tc.says, says, src)
-		_, rest, _ = strings.Cut(rest, ":\n")
-		sql, _, _ := strings.Cut(rest, "\n")
-		s, err := stmt.Check(sql)
-		is.NotError(t, err, sql)
-		if s.ParameterNames() != nil {
-			checkParameters(t, sql, s)
-		}
-	}
-}
-
-// TestBody_besideMisnumbered checks that a statement with names of digits that SQLite gives other numbers, some
-// of them after the body, gets no statement to write, which would take its arguments in another order.
-func TestBody_besideMisnumbered(t *testing.T) {
-	const around = "select x.k from u join (select k from t where v > %v) as x on x.k = u.k and u.k2 < %v where u.v > %v"
-	for _, parameters := range [][]any{{"$1", "$3", "$2"}, {"$1", "$3", "$1"}, {"$1", ":1", "$2"}, {"$1", "$02", "$3"}, {"$a", "$3", "$b"}} {
-		src := fmt.Sprintf(around, parameters...)
-		_, err := stmt.Check(src)
-		is.True(t, err != nil && strings.Contains(err.Error(), "; no rewrite as one statement is known"), fmt.Sprint(src, ": ", err))
-	}
-}
-
 func TestPlantMix(t *testing.T) {
 	names := func(src string, prefixes bool) string {
 		_, err := stmt.Check(src)

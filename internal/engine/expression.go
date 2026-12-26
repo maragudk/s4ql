@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/expr"
@@ -65,6 +66,27 @@ type resolver struct {
 	set func(e stmt.Expression, pending error) error
 	// on reports whether the names are those of a condition of ON.
 	on bool
+	// columns is the number of the first parameter that stands for a column of the statement around the subquery
+	// whose names are looked up, or 0. The walk goes on after a column that is found, and ends at a parameter
+	// where an error is pending.
+	columns int
+}
+
+// column reports whether the value e of a condition is a parameter that stands for a column.
+func (n *resolver) column(e Expr) bool {
+	p, ok := e.(*Parameter)
+	return ok && n.columns > 0 && p.Number >= n.columns
+}
+
+// constant reports whether SQLite takes the sole element e of IN for a constant: it has no column, no aggregate, and
+// no parameter that stands for a column.
+func (n *resolver) constant(e stmt.Expression) bool {
+	return !e.PerRow() && !e.HasAggregate() && !n.holdsColumn(e)
+}
+
+// holdsColumn reports whether e has a parameter that stands for a column.
+func (n *resolver) holdsColumn(e stmt.Expression) bool {
+	return n.columns > 0 && (e.Kind == stmt.ExprParameter && e.Parameter >= n.columns || slices.ContainsFunc(e.Operands, n.holdsColumn))
 }
 
 // placed gives the error err of a name or a call as SQLite places it, which keeps no offset for those
@@ -99,6 +121,10 @@ func (n *resolver) resolve(e stmt.Expression) error {
 	switch e.Kind {
 	case stmt.ExprColumn:
 		return n.placed(n.lookup(e.Column, n.allowAgg))
+	case stmt.ExprParameter:
+		if n.columns > 0 && e.Parameter >= n.columns {
+			return nil
+		}
 	case stmt.ExprExcluded:
 		if err := n.lookup(e.Column, n.allowAgg); err != nil {
 			return noSuchResultColumn(missingExcluded(e))
@@ -173,7 +199,7 @@ func (n *resolver) resolve(e stmt.Expression) error {
 	for i, o := range e.Operands {
 		// SQLite inserts a unary + before the sole constant element of
 		// IN or NOT IN. That node stops the walk on a pending error.
-		if n.pending != nil && e.Kind == stmt.ExprIn && i == 1 && len(e.Operands) == 2 && !o.PerRow() && !o.HasAggregate() {
+		if n.pending != nil && e.Kind == stmt.ExprIn && i == 1 && len(e.Operands) == 2 && n.constant(o) {
 			return n.pending
 		}
 		if err := n.resolve(o); err != nil {
@@ -526,6 +552,9 @@ func columnName(t *s4qlpb.CreateTable, position int) string {
 		return fmt.Sprintf("the column excluded.%v of type %v", name, typeName(c.GetType()))
 	}
 	if name, col, ok := strings.Cut(c.GetName(), "\x00"); ok {
+		if strings.HasPrefix(name, unnamed) {
+			return fmt.Sprintf("the column %v of type %v", col, typeName(c.GetType()))
+		}
 		return fmt.Sprintf("the column %v.%v of type %v", name, col, typeName(c.GetType()))
 	}
 	if t.GetTable() == unnamed {

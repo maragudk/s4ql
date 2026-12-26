@@ -8,8 +8,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"google.golang.org/protobuf/proto"
-
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
@@ -47,8 +45,8 @@ const storedDefault = "abs(-9223372036854775808) || x'"
 // default is declared in parentheses, as [declaredDefault] writes it, and SQLite reports it without
 // them.
 //
-// The default is a valid one, as [format.CommitWriter] checks it: a literal alone is never -0.0,
-// NaN, or infinite, and text is valid UTF-8 without the character NUL.
+// The default is a valid one, as [format.CommitWriter] checks it: a literal alone is never
+// NaN or infinite, and text is valid UTF-8 without the character NUL.
 func defaultSQL(e *s4qlpb.Expression) (string, error) {
 	if e.WhichKind() != s4qlpb.Expression_Literal_case {
 		b, err := format.MarshalExpression(e)
@@ -116,7 +114,7 @@ func parseDefault(sql string, typ s4qlpb.Type) (*s4qlpb.Expression, bool) {
 		v = s4qlpb.Value_builder{Integer: new(i)}.Build()
 	case typ == s4qlpb.Type_TYPE_REAL:
 		r, err := strconv.ParseFloat(sql, 64)
-		if err != nil || math.IsNaN(r) || math.IsInf(r, 0) || r == 0 && math.Signbit(r) {
+		if err != nil || math.IsNaN(r) || math.IsInf(r, 0) {
 			return nil, false
 		}
 		v = s4qlpb.Value_builder{Real: new(r)}.Build()
@@ -150,26 +148,4 @@ func parseDefault(sql string, typ s4qlpb.Type) (*s4qlpb.Expression, bool) {
 	e := s4qlpb.Expression_builder{Literal: v}.Build()
 	written, err := defaultSQL(e)
 	return e, err == nil && written == sql
-}
-
-// withoutNegativeZero is ct, or a copy of it in which each default that is the real -0.0 alone is
-// 0.0, which is what SQLite stores in a column for -0.0, and what the commit format holds: see
-// [format.CommitReader]. A -0.0 inside an operation or a call stays: it is an operand, and no value
-// that a column stores.
-func withoutNegativeZero(ct *s4qlpb.CreateTable) *s4qlpb.CreateTable {
-	var copied *s4qlpb.CreateTable
-	for i, c := range ct.GetColumns() {
-		d := c.GetDefault().GetLiteral()
-		if d.WhichKind() != s4qlpb.Value_Real_case || d.GetReal() != 0 || !math.Signbit(d.GetReal()) {
-			continue
-		}
-		if copied == nil {
-			copied = proto.CloneOf(ct)
-		}
-		copied.GetColumns()[i].SetDefault(s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Real: new(0.0)}.Build()}.Build())
-	}
-	if copied == nil {
-		return ct
-	}
-	return copied
 }

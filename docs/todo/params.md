@@ -92,5 +92,4 @@ Each is an error in s4ql and never another answer.
 ### Open
 
 - **Whether `NumInput` stays -1.** The lead decides; see the first decision.
-- **No rewrite for some names of digits.** The refusal of a [body beside another table](cte.md) gives a rewritten statement. Where every name is one of digits and the rewrite puts `$2` before `$1`, it has `?2` and `?1`. Where `:2` stands beside `:a`, or a name of digits is not its number, as in `$1`, `$3`, and `$2` in the order of the text, the refusal gives its general advice alone.
 - **`$1` has no name in `database/sql`,** which refuses a name that does not begin with a letter. Its arguments go by position.

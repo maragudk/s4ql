@@ -243,7 +243,10 @@ type Query struct {
 
 	// Body is what the scan of the query reads in place of a table, or nil. The query of a body, a
 	// query with one, and a subquery have the Select that they are planned from.
-	Body   *Body
+	Body *Body
+	// Items are what a query that joins a body reads for each item of its FROM, in the order of the text: a body, or
+	// nil for a table. It is nil for any other query, and Body is nil for one with it.
+	Items  []*Body
 	Select *stmt.Select
 	// Unread holds the numbers of the parameters of the common table expressions that nothing reads and those
 	// below the largest that no parameter has, whose arguments SQLite binds as any other,
@@ -324,8 +327,10 @@ type Aggregate struct {
 	GroupOffsets []int
 	// GroupResults are the result columns of the terms of GroupBy, as [stmt.Select.GroupResults] says.
 	GroupResults []int
-	Extremum     int // one-based aggregate selecting the representative row
-	Having       []stmt.Expression
+	// GroupReads are what the terms of GroupBy read of a body, as [stmt.Select.GroupReads] says.
+	GroupReads []stmt.GroupRead
+	Extremum   int // one-based aggregate selecting the representative row
+	Having     []stmt.Expression
 	// InvalidHaving records HAVING on a non-aggregate query for name resolution.
 	InvalidHaving bool
 	// Refused is what is not supported in the grouping terms, of which one is an alias, or nil. It comes
@@ -647,10 +652,21 @@ func selectOf(s *stmt.Select) *Query {
 	q := queryOf(s)
 	q.Joins = len(s.Joins)
 	q.Subqueries = subqueriesOf(s.Subqueries)
-	if s.Body != nil {
+	switch {
+	case s.JoinsBody():
+		q.Items, q.Select = itemsOf(s), s
+	case s.Body != nil:
 		q.Body, q.Select = bodyOf(s), s
 	}
 	return q
+}
+
+// bodies of the query, in the order of the text: that which its scan reads, or those that it joins.
+func (q *Query) bodies() []*Body {
+	if q.Body != nil {
+		return []*Body{q.Body}
+	}
+	return slices.DeleteFunc(slices.Clone(q.Items), func(b *Body) bool { return b == nil })
 }
 
 // queryOf the select s, without its subqueries. A select without FROM projects one row of no values,
@@ -700,7 +716,7 @@ func rootOf(s *stmt.Select) Node {
 		if i := slices.IndexFunc(s.Results, isWindow); i >= 0 {
 			terms = append(terms, AggregateTerm{Aggregate: stmt.AggCountStar, Span: s.Results[i].Value.Span, Windowed: true})
 		}
-		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
+		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, GroupReads: s.GroupReads, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -159,7 +158,6 @@ func TestSnapshotPartReader(t *testing.T) {
 		{"a batch with a column more", batch("t", []uint32{0, 1, 2}, append(two, null())), 1, format.ErrMalformed, "lists 3 of the 2 columns"},
 		{"a batch without rows", batch("t", []uint32{0, 1}), 1, format.ErrMalformed, "has no rows"},
 		{"a row without a value", batch("t", []uint32{0, 1}, two[:1]), 1, format.ErrMalformed, "has 1 values for 2 columns"},
-		{"a real that is -0.0", batch("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1), realValue(math.Copysign(0, -1))}), 1, format.ErrMalformed, "-0.0"},
 		{"fewer rows than the head says", batch("t", []uint32{0, 1}, two), 2, format.ErrMalformed, "has 1 rows in "},
 		{"more rows than the head says", batch("t", []uint32{0, 1}, two, []*s4qlpb.Value{integer(2), integer(2)}), 1, format.ErrMalformed, "has 2 rows in "},
 		{"a field that this version does not know", join(record(1, good), record(2, good)), 1, format.ErrNewerVersion, "record 2 is field 2 of the snapshot part"},

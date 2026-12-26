@@ -53,6 +53,7 @@ import (
 	"errors"
 	"iter"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -103,8 +104,10 @@ type Engine struct {
 	// newValueSet makes the set of the values that a count(distinct x) has counted, or of those of a
 	// subquery of IN, with up to limit bytes of them in Go.
 	newValueSet func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error)
+	// newRowTable makes the table of the rows of a body that a join finds, in Go up to a limit of bytes.
+	newRowTable func(usage *core.SpoolUsage, limit int64) (*core.RowTable, error)
 	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression, and of
-	// newValueSet.
+	// newValueSet and newRowTable.
 	sortBuffer int64
 	// newReturning makes the spool of the rows of a RETURNING, or of the values or the rows of a select that
 	// an insert computes before it writes its first row. The spool holds up to returningMemory bytes of them in memory, as
@@ -139,7 +142,7 @@ type Engine struct {
 func New(d *core.DB, h host.Host, options Options) *Engine {
 	e := newEngine(coreDB{d: d}, h, options)
 	e.newSpool, e.newBufferedSpool = d.NewReadSpool, d.NewBufferedReadSpool
-	e.newValueSet = d.NewValueSet
+	e.newValueSet, e.newRowTable = d.NewValueSet, d.NewRowTable
 	e.newReturning, e.returningMemory = d.NewReturningSpool, defaultReturningMemory
 	return e
 }
@@ -191,19 +194,132 @@ func (e *Engine) reading(query bool) reading {
 // rows as they come, and draws only for the order of the groups or of the distinct rows that it
 // leaves open; the body draws after it, as the same select does as a statement, and each arm of a compound
 // after the one before it.
+//
+// A draw decides the order of rows and nothing else. Where the order of what a query reads decides more
+// than the order of what it gives, as [Query.settles] says, the draws of what it reads are made and
+// not used, so that the sequence of draws is that of the text alone.
 func (e *Engine) queryReading(q *Query) reading {
 	base := q
 	for base.Body != nil && base.Body.Merged {
 		base = base.Body.Query
 	}
 	how := e.levelReading(q, base.Joins, base.Body != nil)
-	if base.Body != nil {
-		how.body = new(e.queryReading(base.Body.Query))
-		for _, a := range base.Body.Arms {
-			how.arms = append(how.arms, e.queryReading(a.Query))
+	settles, numbers, limited := q.settles(e.bugs)
+	if limited {
+		how.settle()
+	}
+	for _, b := range base.Items {
+		if b != nil && !b.Merged {
+			how.items = append(how.items, e.queryReading(b.Query))
 		}
 	}
+	if base.Body == nil {
+		if settles || numbers || limited {
+			how.settleBodies()
+		}
+		return how
+	}
+	how.body = new(e.queryReading(base.Body.Query))
+	for _, a := range base.Body.Arms {
+		how.arms = append(how.arms, e.queryReading(a.Query))
+	}
+	numbers = numbers && q.repeats()
+	if numbers {
+		// The rows that tie in the ORDER BY of the query, or all of them without one, turn in place of what the
+		// query reads.
+		if how.backward, how.drawn = how.below(); !how.backward && !how.drawn {
+			turn := e.reading(true)
+			how.backward, how.drawn = turn.backward, turn.drawn
+		}
+	}
+	if (settles || numbers || limited) && (!e.bugs.unionArmDrawn || how.arms == nil) {
+		how.settleBodies()
+	}
 	return how
+}
+
+// below gives the first direction by which something that the query reads turns, at any depth, or no draw.
+func (r *reading) below() (backward, drawn bool) {
+	bodies := slices.Concat(r.arms, r.items)
+	if r.body != nil {
+		bodies = slices.Insert(bodies, 0, *r.body)
+	}
+	for _, in := range bodies {
+		if in.backward || in.drawn {
+			return in.backward, in.drawn
+		}
+		if backward, drawn = in.below(); backward || drawn {
+			return backward, drawn
+		}
+	}
+	return false, false
+}
+
+// repeats reports whether the query reads rows that can be equal in every column, and so tie in the window of
+// a row_number(): those of a UNION ALL in a body at any depth, but not in one that a join reads.
+func (q *Query) repeats() bool {
+	for q.Body != nil {
+		if q.Body.Arms != nil {
+			return true
+		}
+		q = q.Body.Query
+		if p, ok := q.Root.(*Project); ok && p.Distinct {
+			return false
+		}
+	}
+	return false
+}
+
+// settles reports what of the query makes the order of the rows that it reads decide more than the order of
+// those that it gives:
+//
+//   - settles: an aggregate, whose sum can overflow or not, and differ in its last bits, by the order of the
+//     rows; and a DISTINCT, which a UNION is too, which gives one of the rows that are equal by their
+//     order, 0.0 or -0.0, as GROUP BY does;
+//   - numbers: a row_number(), which rows that are equal in every column get in the order in which they come;
+//   - limited: a LIMIT, which leaves out rows before their values are computed, or before they are read, and
+//     with them their errors. Its ORDER BY is total, so that no order is left to draw.
+func (q *Query) settles(bugs bugs) (settles, numbers, limited bool) {
+	p, ok := q.Root.(*Project)
+	if !ok {
+		return false, false, false
+	}
+	a, _ := q.aggregate()
+	aggregates := a != nil && !bugs.forwardAggregate && (!bugs.forwardGroup || a.GroupBy == nil)
+	_, limited = p.Source.(*Limit)
+	limited = limited && !bugs.forwardLimit
+	numbers = !bugs.forwardNumber && slices.ContainsFunc(p.Results, func(c ResultColumn) bool {
+		v, ok := c.Value.(*Arithmetic)
+		return ok && v.Expression.Kind == stmt.ExprWindow && v.Expression.Window.Function == stmt.WindowRowNumber
+	})
+	return aggregates || p.Distinct && !bugs.forwardDistinct, numbers, limited
+}
+
+// settle makes the query and all that it reads run forward, whatever was drawn.
+func (r *reading) settle() {
+	inner := r.innerBackward
+	r.backward, r.drawn, r.innerBackward = r.bugs.forwardBackward, false, nil
+	if r.bugs.forwardInner {
+		r.innerBackward = inner
+	}
+	if !r.bugs.forwardOneLevel {
+		r.settleBodies()
+	}
+}
+
+// settleBodies is [reading.settle] for what the query reads and not for the query.
+func (r *reading) settleBodies() {
+	if r.body != nil {
+		r.body.settle()
+	}
+	for i := range r.arms {
+		if !r.bugs.forwardFirstArm {
+			r.arms[i].settle()
+		}
+	}
+	for i := range r.items {
+		r.items[i].settle()
+	}
 }
 
 // levelReading is that of the query q alone, whose FROM joins that many tables to the first, and is a
@@ -350,8 +466,8 @@ func (c *Conn) begin(ctx context.Context) (writeTx, error) {
 // order of the table, the key among them, that does not take NULL and that it gives NULL or leaves
 // out, with "not supported" for a value other than NULL of another type than its column, with
 // `string or blob too big` for a row that is longer than the limit, also when its key exists, and
-// with SQLite's error of a key that exists. A real that is -0.0 is stored as 0.0, as SQLite stores
-// it, and its key is the key of 0.0.
+// with SQLite's error of a key that exists. A real that is -0.0 is stored with its
+// sign, as SQLite stores it, and its key is the key of 0.0.
 //
 // A select fails, in this order, with SQLite's `no such table`, with `no such column` for a column of
 // its select list, and then for one of its conditions, as SQLite looks them up, with `string or blob
@@ -602,9 +718,6 @@ func setsChanges(p Plan) bool {
 func prepare(r *report, src string, names []string, args []*s4qlpb.Value) (Plan, string, []*s4qlpb.Value, error) {
 	s, err := check(src)
 	if err != nil {
-		if r.e.bugs.adviceComputes {
-			err = stmt.PlantBodyAdvice(src, err)
-		}
 		if r.e.bugs.paramMixed || r.e.bugs.paramPrefixes {
 			s, err = stmt.PlantMix(src, err, r.e.bugs.paramPrefixes)
 		}
@@ -1050,7 +1163,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 	}
 	r.reads(tx, src)
 	r.drew(how)
-	rows := &Rows{ctx: ctx, tx: tx, src: src, columns: src.columns(), report: r}
+	rows := &Rows{ctx: ctx, tx: tx, src: src, columns: src.columns(), report: r, unsigned: c.e.bugs.zeroSignLost}
 	if c.e.bugs.columnsKept {
 		if p, ok := q.Root.(*Project); ok && p.Star && src.scanned() != nil {
 			// The planted bug returns the first SELECT * metadata.
@@ -1099,6 +1212,8 @@ type Rows struct {
 	// free is set for the rows of a RETURNING or of a statement that is no query outside a
 	// transaction, whose statement is committed.
 	free bool
+	// unsigned is set for the planted bug zeroSignLost.
+	unsigned bool
 }
 
 // Holds reports whether the rows hold a read transaction or the connection
@@ -1172,6 +1287,9 @@ func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 			return
 		}
 		r.report.rows++
+		if r.unsigned {
+			row = unsigned(row)
+		}
 		if !yield(row, nil) {
 			return
 		}

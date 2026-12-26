@@ -12,10 +12,27 @@ import (
 // the conditions in text order, with parameters numbered before WHERE.
 // Left is set for LEFT JOIN and LEFT OUTER JOIN, which keep a row of the
 // tables before it that no row of Table matches, with NULL for each column of Table.
+// Body is what the join reads in place of a table, or nil, as [Select.Body] is for the first one.
 type Join struct {
 	Left         bool
 	Table, Alias Name
+	Body         *Body
 	On           []Condition
+}
+
+// Bodies gives what each item of the FROM of the select reads in place of a table, in the order of the text, with
+// nil for a table.
+func (s *Select) Bodies() []*Body {
+	bodies := []*Body{s.Body}
+	for _, j := range s.Joins {
+		bodies = append(bodies, j.Body)
+	}
+	return bodies
+}
+
+// JoinsBody reports whether the select joins tables, of which one is a body.
+func (s *Select) JoinsBody() bool {
+	return s.Joins != nil && slices.ContainsFunc(s.Bodies(), func(b *Body) bool { return b != nil })
 }
 
 // On gives the conditions of every ON of the select, in the order of the text.
@@ -47,29 +64,11 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 			r.reject(inner + "give its value as an argument" + forEachRow)
 		}
 	}
-	// What s4ql does not support in the body itself comes first, since it stays when the body runs alone.
-	// That holds for the later subqueries too, which are read before the refusal.
-	beside := func() {
-		if start == item.Source.Bounds().Start && len(items) > 1 {
-			for _, later := range items[i+1:] {
-				if sub, ok := later.Source.(*ast.SubquerySource); ok {
-					r.accept(later)
-					r.accept(sub)
-					r.next = slices.Index(r.tokens, sub.LParen)
-					r.take(sub.LParen)
-					r.body(sub.Select, sub.RParen, "", &Body{})
-					r.take(sub.RParen)
-				}
-			}
-			panic(stop{&NotSupportedError{What: r.bodyInJoin(core), Offset: start}})
-		}
-	}
 	switch source := item.Source.(type) {
 	case *ast.TableSource:
 		c, _ := r.scope.find(source.Name)
 		if c != nil {
 			alone("CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and ")
-			beside()
 			body = r.bodies[c]
 		}
 		r.accept(source)
@@ -85,7 +84,6 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 		body = &Body{}
 		r.body(source.Select, source.RParen, "", body)
 		r.take(source.RParen)
-		beside()
 	default:
 		switch source := item.Source.(type) {
 		case *ast.NestedFrom:
@@ -172,7 +170,7 @@ func (r *recognizer) join(core *ast.SimpleSelect, i int) (Join, int) {
 	r.take(op.Join)
 	j := Join{Left: left}
 	var depth int
-	j.Table, j.Alias, _ = r.fromTable(core, i)
+	j.Table, j.Alias, j.Body = r.fromTable(core, i)
 	switch c := item.Constraint.(type) {
 	case *ast.JoinUsing:
 		r.reject("USING clause")
@@ -185,9 +183,35 @@ func (r *recognizer) join(core *ast.SimpleSelect, i int) (Join, int) {
 		r.inLeft = around
 		r.checkWhereDepth(j.On, depth)
 	default:
+		if left {
+			// Another order of the tables would be another question.
+			if r.readsBody(item) {
+				r.reject("join without ON; where a CTE or a subquery in FROM on the right of a LEFT JOIN gives at most one row, such as an aggregate without GROUP BY, write ON 1 = 1")
+			}
+			r.reject("join without ON")
+		}
+		if items := core.From.Items; j.Body != nil || slices.ContainsFunc(items[:i], r.readsBody) {
+			starred := ""
+			if slices.ContainsFunc(items[:len(items)-1], r.readsBody) && slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool { return c.Star.Present() && !c.Table.Present() }) {
+				starred = ", and write the columns in the order that they have now, each under its name, such as x.k AS k, in place of *"
+			}
+			r.reject("join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1" + starred)
+		}
 		r.reject("join without ON")
 	}
 	return j, depth
+}
+
+// readsBody reports whether the item of a FROM is a common table expression or a subquery.
+func (r *recognizer) readsBody(item *ast.FromItem) bool {
+	switch source := item.Source.(type) {
+	case *ast.SubquerySource:
+		return true
+	case *ast.TableSource:
+		c, _ := r.scope.find(source.Name)
+		return c != nil
+	}
+	return false
 }
 
 func hasWord(op *ast.JoinOp, text string) bool {

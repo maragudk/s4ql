@@ -1,79 +1,11 @@
 package stmttest
 
 import (
-	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 )
 
-// Besides is a join with a common table expression or a subquery in FROM beside another table, which s4ql
-// refuses, as [DrawBesides] draws it, with what its advice says to do.
-type Besides struct {
-	Src  string
-	Args []any
-	// Apart names the first form in the statement for which no rewrite as one statement is known, or is "" for
-	// a statement whose refusal must name one.
-	Apart string
-	// Bodies are the forms of its bodies and its joins, for counts.
-	Bodies []string
-	// Reads are the selects of the bodies and of the other tables, each a statement of its own.
-	Reads []Call
-	// Rest is the statement over tables that hold the rows of Reads, named read0, read1, and so on, with its
-	// arguments: what an application does with them.
-	Rest     string
-	RestArgs []any
-	// By says for some items of FROM after the first by which values of an earlier one their rows can be read.
-	By []BesidesBy
-	// Ordered reports whether the ORDER BY of the statement leaves no two rows tied.
-	Ordered bool
-}
-
-// BesidesBy is an ON that has Column = Value, alone or beside AND, with a Column of the table that the Item of
-// FROM is, and a column Value of the item Of before it.
-type BesidesBy struct {
-	Item, Of      int
-	Column, Value string
-}
-
-// besidesRewrite is the part of the message of a refusal of a body beside another table that writes a statement.
-const besidesRewrite = "beside another table; write this statement, which gives the same rows"
-
-// FollowRewrite reads the message of a refusal of a body beside another table as an application does: the
-// statement that it says to write in place of one with the arguments args, and its arguments. It gives false
-// for a message that names no statement.
-func FollowRewrite(message string, args []any) (string, []any, bool) {
-	says, rest, ok := strings.Cut(message, ":\n")
-	if !ok || !strings.Contains(says, besidesRewrite) {
-		return "", nil, false
-	}
-	src := rest[:strings.LastIndexByte(rest, '\n')]
-	_, order, ok := strings.Cut(says, ", with the arguments in the order ")
-	if !ok {
-		return src, args, true
-	}
-	order, _, _ = strings.Cut(order, ";")
-	var ordered []any
-	for n := range strings.SplitSeq(order, ", ") {
-		i, err := strconv.Atoi(n)
-		if err != nil || i < 1 || i > len(args) {
-			return "", nil, false
-		}
-		ordered = append(ordered, args[i-1])
-	}
-	return src, ordered, true
-}
-
-// call of the statement, with the part of the message that says which of the two its advice is.
-func (b Besides) call() Call {
-	c := Call{Src: b.Src, Args: b.Args, Query: true, Refusal: "write the table of a body beside another", Advice: besidesRewrite, Besides: &b}
-	if b.Apart != "" {
-		c.Refusal, c.Advice = "run a body beside another table apart", "beside another table; no rewrite as one statement is known to give these rows"
-	}
-	return c
-}
-
-// besidesTables are the tables that [DrawBesides] reads, each with its columns, the key first, of which the
+// besidesTables are the tables that [drawBesides] reads, each with its columns, the key first, of which the
 // first columns of a key or an index are integers.
 var besidesTables = []struct {
 	name    string
@@ -101,8 +33,8 @@ type besidesItem struct {
 	body, listed bool
 	// columns are those that the join can name.
 	columns []besidesColumn
-	// source stands in FROM, with its alias, and read is the select that gives the rows of the item alone.
-	source, read joinTerm
+	// source stands in FROM, with its alias.
+	source joinTerm
 }
 
 func (i besidesItem) column(name string) (besidesColumn, bool) {
@@ -114,8 +46,10 @@ func (i besidesItem) column(name string) (besidesColumn, bool) {
 }
 
 type besidesDraw struct {
-	r     Rand
-	b     Besides
+	r Rand
+	// src is the statement, with its arguments, and form names the first form in it that a listed draw does not have, or is "".
+	src   joinTerm
+	form  string
 	items []besidesItem
 	with  []joinTerm
 	// unlisted holds the names without a table of columns of an item without a list.
@@ -125,10 +59,10 @@ type besidesDraw struct {
 func (d *besidesDraw) pick(options ...string) string { return options[d.r.IntN(len(options))] }
 func (d *besidesDraw) one(n int) bool                { return d.r.IntN(n) == 0 }
 
-// apart notes that the statement has a form for which no rewrite is known.
+// apart notes that the statement has the form, which a listed draw does not have.
 func (d *besidesDraw) apart(form string) {
-	if d.b.Apart == "" {
-		d.b.Apart = form
+	if d.form == "" {
+		d.form = form
 	}
 }
 
@@ -147,16 +81,21 @@ func joinAll(sep string, terms ...joinTerm) joinTerm {
 	return all
 }
 
-// DrawBesides draws a statement over the tables of [CTE]: of any form, or, if listed, of one whose refusal must
-// name a rewrite as one statement. A join of such a rewrite needs at most an index on the column h of its table.
-func DrawBesides(r Rand, listed bool) Besides {
+// drawBesides draws a join of a common table expression or a subquery in FROM and other tables, over the tables of [CTE]: of any
+// form, whose name it gives, or, if listed, of plain bodies, and of clauses that name columns, literals, and arguments.
+func drawBesides(r Rand, listed bool) (joinTerm, string) {
 	for {
 		d := &besidesDraw{r: r}
 		d.draw(listed)
-		if !listed || d.b.Apart == "" {
-			return d.b
+		if !listed || d.form == "" {
+			return d.src, d.form
 		}
 	}
+}
+
+// besidesCall is a query of the join src. Whether s4ql runs it depends on the indexes of its tables.
+func besidesCall(src joinTerm, _ string) Call {
+	return Call{Src: src.text, Args: src.args, Query: true}
 }
 
 func (d *besidesDraw) draw(listed bool) {
@@ -169,36 +108,24 @@ func (d *besidesDraw) draw(listed bool) {
 		d.item(i, i == first || d.one(3), listed)
 	}
 	from := joinTerm{text: d.items[0].source.text, args: d.items[0].source.args}
-	rest := text("read0 as ", d.items[0].name)
 	for i := 1; i < count; i++ {
 		op := d.pick(" join ", " join ", " inner join ", " cross join ")
 		if d.items[i].left {
 			op = d.pick(" left join ", " left join ", " left outer join ")
 			if !listed && count == 2 && d.items[0].body && d.one(4) {
-				// After a table, the refusal of the join itself would come first.
 				op = " right join "
 				d.apart("a right join")
 			}
 		}
 		on := d.on(i, listed)
-		if op == " right join " {
-			// It keeps the rows of the table that match nothing, so all of them are read.
-			d.b.By = nil
-		}
 		from = joinAll("", from, text(op), d.items[i].source, text(" on "), on)
-		rest = joinAll("", rest, text(op, fmt.Sprintf("read%v as ", i), d.items[i].name, " on "), on)
 	}
 	list, after := d.around(listed)
 	src := joinAll("", list, text(" from "), from, after)
 	if d.with != nil {
 		src = joinAll("", text("with "), joinAll(", ", d.with...), text(" "), src)
 	}
-	d.b.Src, d.b.Args = src.text, src.args
-	alone := joinAll("", list, text(" from "), rest, after)
-	d.b.Rest, d.b.RestArgs = alone.text, alone.args
-	for _, i := range d.items {
-		d.b.Reads = append(d.b.Reads, Call{Src: i.read.text, Args: i.read.args, Query: true, Supported: true})
-	}
+	d.src = src
 }
 
 // item draws the i-th item of FROM, a body if body.
@@ -206,7 +133,6 @@ func (d *besidesDraw) item(i int, body, listed bool) {
 	at := d.r.IntN(len(besidesTables))
 	t := besidesTables[at]
 	it := besidesItem{table: at, name: []string{"x", "y", "z"}[i], left: i > 0 && d.r.IntN(5) < 2, columns: t.columns}
-	it.read = text("select * from ", t.name)
 	if !body {
 		it.source = text(t.name, " as ", it.name)
 		if d.one(3) && !slices.ContainsFunc(d.items, func(b besidesItem) bool { return b.name == t.name }) {
@@ -216,19 +142,14 @@ func (d *besidesDraw) item(i int, body, listed bool) {
 		return
 	}
 	it.body = true
-	form := "a plain body"
-	if it.left {
-		form += " after LEFT JOIN"
-	}
 	var sel joinTerm
 	if !listed && d.r.IntN(5) < 2 {
+		var form string
 		sel, form = d.other(&it)
 		d.apart(form)
 	} else {
 		sel = d.plain(&it)
 	}
-	d.b.Bodies = append(d.b.Bodies, form)
-	it.read = sel
 	switch d.r.IntN(5) {
 	case 0, 1:
 		it.source = joinAll("", text("("), sel, text(")", d.pick(" as ", " "), it.name))
@@ -244,7 +165,7 @@ func (d *besidesDraw) item(i int, body, listed bool) {
 	d.items = append(d.items, it)
 }
 
-// plain draws a body of the forms that s4ql names a rewrite for, and the columns that it shows.
+// plain draws a body that shows columns of its table, and the columns that it shows.
 func (d *besidesDraw) plain(it *besidesItem) joinTerm {
 	t := besidesTables[it.table]
 	own, from := "", t.name
@@ -333,7 +254,7 @@ func (d *besidesDraw) condition(columns []besidesColumn, own string, depth int) 
 	return joinAll(op, text(name), value())
 }
 
-// other draws a body of a form that s4ql names no rewrite for, and gives the name of the form.
+// other draws a body of any other form, and gives the name of the form.
 func (d *besidesDraw) other(it *besidesItem) (joinTerm, string) {
 	t := besidesTables[it.table]
 	key, by, word := t.columns[0], t.columns[1], t.columns[len(t.columns)-1]
@@ -463,7 +384,7 @@ func (d *besidesDraw) on(i int, listed bool) joinTerm {
 		outer = d.pick("1", "2")
 	}
 	var on joinTerm
-	// A column that no key or index begins with needs an index first, as the message says.
+	// A table finds no rows by a column that no key or index begins with.
 	inner, ok := column(i, !d.one(10), false)
 	if !ok {
 		inner, ok = column(i, false, false)
@@ -472,20 +393,15 @@ func (d *besidesDraw) on(i int, listed bool) joinTerm {
 	case !listed && ok && d.one(12):
 		d.apart("an ON without an equality")
 		on = text(inner, d.pick(" > ", " <= ", " <> "), outer)
-		inner = ""
 	case !ok:
-		on, inner = text("1 = 1"), ""
+		on = text("1 = 1")
 	case d.one(2):
 		on = text(outer, op, inner)
 	default:
 		on = text(inner, op, outer)
 	}
-	bareName := func(name string) string { return name[strings.IndexByte(name, '.')+1:] }
-	if outer != "1" && outer != "2" && inner != "" && !d.items[i].body {
-		d.b.By = append(d.b.By, BesidesBy{Item: i, Of: before, Column: bareName(inner), Value: bareName(outer)})
-	}
 	// The condition could be the equality that an ON without one lacks.
-	if d.b.Apart != "an ON without an equality" && d.one(3) {
+	if d.form != "an ON without an equality" && d.one(3) {
 		of := d.r.IntN(i + 1)
 		more := d.condition(d.items[of].columns, d.items[of].name+".", 1)
 		if strings.Contains(more.text, " or ") && !strings.HasPrefix(more.text, "(") {
@@ -604,13 +520,14 @@ func (d *besidesDraw) around(listed bool) (joinTerm, joinTerm) {
 		}
 		d.apart("an alias in WHERE")
 	}
-	if !listed && d.one(12) {
+	number := slices.IndexFunc(d.items[0].columns, func(c besidesColumn) bool { return !c.text })
+	if !listed && d.one(12) && number >= 0 {
 		if strings.Contains(after.text, " where ") {
 			after.text += " and "
 		} else {
 			after.text += " where "
 		}
-		after.text += d.items[0].name + "." + d.items[0].columns[0].name + d.pick(" in (select k from owners)", " <= (select max(k) from items)")
+		after.text += d.items[0].name + "." + d.items[0].columns[number].name + d.pick(" in (select k from owners)", " <= (select max(k) from items)")
 		d.apart("a subquery around the body")
 	}
 	if grouped {
@@ -621,11 +538,9 @@ func (d *besidesDraw) around(listed bool) (joinTerm, joinTerm) {
 		}
 		if d.one(2) {
 			after.text += " order by " + order[0]
-			d.b.Ordered = !strings.HasPrefix(order[0], "count")
 		}
 		if !listed && d.one(6) && strings.Contains(after.text, " order by ") {
 			after.text += ", " + group + " limit 2"
-			d.b.Ordered = true
 			d.apart("LIMIT over groups")
 		}
 		return head, after
@@ -683,7 +598,6 @@ func (d *besidesDraw) around(listed bool) (joinTerm, joinTerm) {
 		d.apart("a term of ORDER BY twice")
 	}
 	after.text += " order by " + strings.Join(order, ", ")
-	d.b.Ordered = true
 	if d.one(2) {
 		after = joinAll("", after, joinTerm{text: " limit ?", args: []any{int64(1 + d.r.IntN(4))}})
 	}

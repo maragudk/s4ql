@@ -99,10 +99,12 @@ const (
 	// each in this attribute and in the other texts beside it here, in the order of the text, joined by
 	// commas. The counts are those of all its joins together.
 	attrJoinKind = "statement.join.kind"
-	// attrJoinTable is the name of the inner table of a join, as it was created. Only a join has it
+	// attrJoinTable is the name of the inner table of a join, as it was created, or the alias or name of a body, which is
+	// empty for a subquery without an alias. Only a join has it
 	// and the attributes beside it here.
 	attrJoinTable = "statement.join.table"
-	// attrJoinAccess is the kind of the access of each lookup in the inner table, as [attrAccess].
+	// attrJoinAccess is the kind of the access of each lookup in the inner table, as [attrAccess], or
+	// materialized for one in the rows of a body, whose name is that of the table then.
 	attrJoinAccess = "statement.join.access"
 	// attrJoinIndex is the name of the index of the lookups, as [attrIndex], for one by an index.
 	attrJoinIndex = "statement.join.index"
@@ -131,7 +133,8 @@ const (
 	// compound sees too. Only a select with a window function has it.
 	attrWindowRows = "statement.windows.rows"
 	// attrBodies is how each common table expression and each subquery in FROM of a select ran, merged
-	// into the select around it or streamed, the innermost first, joined by commas. Only a select with
+	// into the select around it, streamed, or materialized: computed once and held, for a join or for several places
+	// that read it. The innermost comes first, and those of a join in the order of the text, joined by commas, each once. Only a select with
 	// one has it. [attrTable], [attrAccess], [attrIndex], and the attributes of a join are then those of
 	// the innermost select, which is the one that reads a table, and the others those of the select
 	// that gives the rows. The access is none also where no row of a body was asked for.
@@ -139,6 +142,11 @@ const (
 	// attrBodiesRows is the number of rows that the streamed bodies gave, together. The difference
 	// from [attrRows] tells how much the selects around them left out.
 	attrBodiesRows = "statement.bodies.rows"
+	// attrBodiesHeld is the number of rows of the materialized bodies, together, and attrBodiesSpilled whether those of one
+	// went to a temporary file. Only a statement that computed one has them. Their rows and bytes are among those of the spools
+	// of the statement too.
+	attrBodiesHeld    = "statement.bodies.held_rows"
+	attrBodiesSpilled = "statement.bodies.spilled"
 	// attrBodiesDirection is the direction that the engine drew for each streamed body, as
 	// [attrDirection], the innermost first, joined by commas, and empty for one whose order no draw
 	// decides. A statement without a draw for one has none, and so has one with [attrArms].
@@ -368,12 +376,14 @@ type report struct {
 	// select that gives the rows, once the access is chosen, which leads to those of the bodies.
 	bodies []string
 	source *scan
+	// joinsBody is whether a select of the statement joins a body to others.
+	joinsBody bool
 	// ofBodies are the attributes that [report.readsBodies] gives once the statement has ended.
 	ofBodies []slog.Attr
 
 	spool core.SpoolUsage
-	// sets of the subqueries of IN that the statement holds open.
-	sets []*valueSet
+	// sets of the subqueries of IN, and the rows of bodies, that the statement holds open.
+	sets []closer
 	// ordered are the unique indexes that make an order of the statement total, as [attrOrderUnique] says.
 	ordered []string
 	e       *Engine
@@ -501,13 +511,19 @@ func (r *report) ofSelect(s *stmt.Select, counted map[*stmt.Body]bool) string {
 			r.functions++
 		}
 	}
-	if s.Body == nil || counted[s.Body] {
-		return s.Table.Value
-	}
-	counted[s.Body] = true
-	table := r.ofSelect(s.Body.Select, counted)
-	for _, a := range s.Body.Arms {
-		r.ofSelect(a.Select, counted)
+	table := s.Table.Value
+	for i, body := range s.Bodies() {
+		if body == nil || counted[body] {
+			continue
+		}
+		counted[body] = true
+		first := r.ofSelect(body.Select, counted)
+		for _, a := range body.Arms {
+			r.ofSelect(a.Select, counted)
+		}
+		if i == 0 {
+			table = first
+		}
 	}
 	return table
 }
@@ -570,14 +586,14 @@ func (r *report) reads(rd reader, built any) {
 		return
 	}
 	if q, ok := built.(*named); ok {
-		r.bodies = q.bodies
+		r.bodies, r.joinsBody = q.bodies, q.joins
 	}
 	r.source = s
 	r.join, r.distinct, r.drawn = s.join, s.distinct, s.distinct.drawn(s.access)
 	if r.windows = s.windows; r.windows != nil {
 		r.drawn = r.windows.drawn
 	}
-	r.access, r.index, r.order = s.access.describe()
+	r.access, r.index, r.order = s.describe()
 	r.lookups = s.access.lookups()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
 	for _, sub := range s.subqueries {
@@ -593,6 +609,9 @@ func (r *report) readsBodies() []slog.Attr {
 		attrs = append(attrs, slog.String(attrBodies, strings.Join(r.bodies, ",")))
 	}
 	s := r.source
+	if r.joinsBody {
+		return append(attrs, r.readsJoined()...)
+	}
 	if s == nil || !s.streams {
 		return attrs
 	}
@@ -665,7 +684,7 @@ func (a *armsRead) see(s *scan) {
 // subqueries and the window functions of s itself are not among those that it adds.
 func (a *armsRead) of(s *scan) bool {
 	var around []subqueryRead
-	for s != nil && s.streams {
+	for s != nil && s.streams && s.join == nil {
 		if s.body.arms == nil {
 			s = s.body.scanned()
 			if a.see(s); s != nil {
@@ -690,7 +709,7 @@ func (a *armsRead) of(s *scan) bool {
 			// An arm without FROM reads nothing, and has no access.
 			access := ""
 			var within []subqueryRead
-			for in != nil && in.streams {
+			for in != nil && in.streams && in.join == nil {
 				within = slices.Concat(in.subqueries, within)
 				if access = "none"; in.body.src != nil && in.body.scanned() == nil {
 					access = ""
@@ -698,7 +717,7 @@ func (a *armsRead) of(s *scan) bool {
 				in = in.body.scanned()
 			}
 			if in != nil {
-				access, _, _ = in.access.describe()
+				access, _, _ = in.describe()
 			}
 			a.tables, a.accesses, a.rows = append(a.tables, arm.tables...), append(a.accesses, access), append(a.rows, fmt.Sprint(arm.given))
 			if in != nil {
@@ -716,6 +735,11 @@ func (a *armsRead) of(s *scan) bool {
 func (r *report) readsArms(read *armsRead) []slog.Attr {
 	r.read, r.access, r.index, r.join, r.lookups = slices.Concat(read.subqueries, r.read), "none", "", nil, nil
 	r.seen += read.windowed
+	return read.attrs(r)
+}
+
+// attrs of the arms, whose widest access is that of the report r.
+func (read *armsRead) attrs(r *report) []slog.Attr {
 	for _, access := range []string{"primary_key", "index", "full_scan"} {
 		if slices.Contains(read.accesses, access) {
 			r.access = access
@@ -723,6 +747,126 @@ func (r *report) readsArms(read *armsRead) []slog.Attr {
 	}
 	return []slog.Attr{slog.Int(attrArms, len(read.rows)), slog.String(attrArmsTable, strings.Join(read.tables, ",")),
 		slog.String(attrArmsAccess, strings.Join(read.accesses, ",")), slog.String(attrArmsRows, strings.Join(read.rows, ","))}
+}
+
+// joinedReads is what the bodies of a statement read that joins one.
+type joinedReads struct {
+	r *report
+	// rows are those that the streamed bodies gave, and held those of the materialized ones.
+	rows, held                        int64
+	streamed, computed, spilled, drew bool
+	directions                        []string
+	seen                              map[*heldBody]bool
+}
+
+// readsJoined records what the bodies of a statement that joins one read, as [report.readsBodies] does, and gives their
+// attributes.
+func (r *report) readsJoined() []slog.Attr {
+	b := &joinedReads{r: r, seen: map[*heldBody]bool{}}
+	own := r.read
+	r.read = nil
+	b.within(r.source)
+	r.read = append(r.read, own...)
+	var attrs []slog.Attr
+	if read := (&armsRead{}); read.of(r.source) {
+		r.access, r.index, r.join = "none", "", nil
+		attrs = read.attrs(r)
+	} else {
+		// The innermost select that reads more than one body, or a table.
+		s := r.source
+		for s != nil && s.streams && s.join == nil && s.held == nil {
+			if s = s.body.scanned(); s != nil {
+				r.access, r.index, _ = s.describe()
+				r.join = s.join
+			}
+		}
+	}
+	if b.streamed {
+		attrs = append(attrs, slog.Int64(attrBodiesRows, b.rows))
+	}
+	if b.computed {
+		attrs = append(attrs, slog.Int64(attrBodiesHeld, b.held), slog.Bool(attrBodiesSpilled, b.spilled))
+	}
+	if b.drew {
+		attrs = append(attrs, slog.String(attrBodiesDirection, strings.Join(b.directions, ",")))
+	}
+	return attrs
+}
+
+// within adds what the bodies under the scan s, or nil, read, but not what the select of s does itself.
+func (b *joinedReads) within(s *scan) {
+	switch {
+	case s == nil:
+	case s.join != nil:
+		b.body(s.body, s.held)
+		for _, l := range s.join.loops() {
+			b.body(l.inner.body, l.inner.held)
+		}
+	case s.streams && s.held == nil && s.body.arms != nil:
+		for _, arm := range s.body.arms {
+			b.query(arm)
+		}
+	case s.streams:
+		b.body(s.body, s.held)
+	}
+}
+
+// query adds what the select l reads.
+func (b *joinedReads) query(l *lazy) *scan {
+	s := l.scanned()
+	b.within(s)
+	if s != nil {
+		if s.windows != nil {
+			b.r.seen += s.windows.rows
+		}
+		b.r.read = append(b.r.read, s.subqueries...)
+	}
+	return s
+}
+
+// body adds the body l, or the one that held holds, unless it is nil or counted.
+func (b *joinedReads) body(l *lazy, held *heldBody) {
+	if held != nil {
+		if b.seen[held] {
+			return
+		}
+		b.seen[held] = true
+		if l = held.lazy; held.table != nil {
+			b.computed, b.held, b.spilled = true, b.held+held.table.Count(), b.spilled || held.table.Spilled()
+		}
+	}
+	switch {
+	case l == nil:
+		return
+	case l.src == nil:
+		// It did not run, and nor did those in it.
+		b.directions = append(b.directions, make([]string, l.inside+1)...)
+		return
+	case held == nil:
+		b.streamed, b.rows = true, b.rows+l.given
+	}
+	s := b.query(l)
+	direction := ""
+	if s != nil && l.how.drawn && (s.windows == nil || s.windows.drawn) && (l.grouped || s.access.order != delivered || s.distinct.drawn(s.access)) && (s.distinct == nil || s.distinct.drawn(s.access)) {
+		b.drew, direction = true, "forward"
+		if l.how.backward {
+			direction = "backward"
+		}
+	}
+	b.directions = append(b.directions, direction)
+}
+
+// describe the access of the scan as [access.describe] does, or by the word of [attrBodies] for one of a body that it joins to others.
+func (s *scan) describe() (kind, index, order string) {
+	kind, index, order = s.access.describe()
+	switch {
+	case s.join == nil || !s.streams || s.access.none:
+	case s.held != nil:
+		kind = "materialized"
+	default:
+		kind = "streamed"
+	}
+	return kind, index, order
 }
 
 // describe the access as the event of a statement names it: its kind as [attrAccess] says, the name
@@ -840,6 +984,9 @@ func (j *nestedLoop) attrs() []slog.Attr {
 	left := false
 	for _, l := range j.loops() {
 		access, index, _ := l.inner.access.describe()
+		if l.inner.streams {
+			access = "materialized"
+		}
 		kind, direction := "inner", ""
 		if l.leftJoin {
 			kind, left = "left", true
@@ -851,7 +998,11 @@ func (j *nestedLoop) attrs() []slog.Attr {
 		default:
 			direction = "forward"
 		}
-		kinds, tables, accesses = append(kinds, kind), append(tables, l.inner.table.GetTable()), append(accesses, access)
+		table := l.inner.table.GetTable()
+		if strings.HasPrefix(table, unnamed) {
+			table = ""
+		}
+		kinds, tables, accesses = append(kinds, kind), append(tables, table), append(accesses, access)
 		indexes, directions, each = append(indexes, index), append(directions, direction), append(each, fmt.Sprint(l.lookups))
 		lookups, unmatched = lookups+l.lookups, unmatched+l.unmatched
 	}

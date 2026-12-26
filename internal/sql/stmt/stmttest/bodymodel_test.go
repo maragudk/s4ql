@@ -38,7 +38,9 @@ func TestBodyModel_Outcome(t *testing.T) {
 		{name: "should turn the table of a merged body", src: "select k from (select k from a) as x", event: backward, rows: "4 3 2 1"},
 		{name: "should turn the table of a streamed body", src: "select k from (select distinct k from a) as x", event: backward, rows: "4 3 2 1"},
 		{name: "should give the row of a DISTINCT in the order of a condition before the error of a later row", src: "select distinct h from (select k, h from a where 6 / (k - 4) < 7) as x where h = 1 order by h limit 2", rows: "1", err: stmttest.JoinDivision},
-		{name: "should turn the table of a DISTINCT in the order of a condition, whose first row then fails", src: "select distinct h from (select k, h from a where 6 / (k - 4) < 7) as x where h = 1 order by h limit 2", event: backward, err: stmttest.JoinDivision},
+		{name: "should turn the table of a DISTINCT in the order of a condition, whose first row then fails", src: "select distinct h from (select k, h from a where 6 / (k - 4) < 7) as x where h = 1 order by h", event: backward, err: stmttest.JoinDivision},
+		{name: "should not turn the table of a DISTINCT under a LIMIT", src: "select distinct h from (select k, h from a where 6 / (k - 4) < 7) as x where h = 1 order by h limit 2", event: backward, rows: "1", err: stmttest.JoinDivision},
+		{name: "should not turn the table of a body under an aggregate", src: "select max(z) from (select distinct k, (k - 2) * -0.0 as z from a) as x", event: backward, rows: "0"},
 		{name: "should test the conditions around a body after its LIMIT", src: "select k from (select k, h from a order by k limit 2) as x where h <> 1", rows: "2"},
 		{name: "should test the conditions around a body after its groups", src: "select g, n from (select g, count(*) as n from a group by g) as x where n > 1", rows: "1,2"},
 		{name: "should name the columns by their place", src: "with x(h, k) as (select k, h from a) select h, k from x where k = 0", rows: "2,0"},
@@ -179,6 +181,42 @@ func TestBodyModel_Judge(t *testing.T) {
 			is.True(t, strings.HasPrefix(got, test.want) && (got == "") == (test.want == ""), got)
 		})
 	}
+
+	t.Run("should take the refusal of the groups of a body that SQLite merges beside a max, and of no other", func(t *testing.T) {
+		refused := stmttest.JoinOutcome{Refused: stmttest.MixedZeros + ", of which SQLite shows one"}
+		for src, want := range map[string]string{
+			"select z, max(k) from (select k, (h - 1) * 0.0 as z, 1 as one from a where k < 3) as x group by z":     "",
+			"select z, max(k) from (select k, (h - 1) * 0.0 as z from a order by k limit 9) as x group by z":        "the engine refuses the select with ",
+			"select z, max(k) from (select k, (h - 1) * 0.0 as z from a where k < 3) as x group by z":               "the engine refuses the select with ",
+			"select h, max(k) from (select k, h, 1 as one from a where k < 3) as x group by h":                      "the engine refuses the select with ",
+			"select g, max(k) from (select k, g, 1 as one from a) as x group by g":                                  "the engine refuses the select with ",
+			"select z, min(k), max(k), min(k2) from (select k, k as k2, (h - 1) * 0.0 as z from a) as x group by z": "",
+			"select z, count(k) from (select k, (h - 1) * 0.0 as z, 1 as one from a where k < 3) as x group by z":   "the engine refuses the select with ",
+		} {
+			got, err := planBody(t, src).Judge(refused, nil)
+			is.NotError(t, err)
+			is.True(t, strings.HasPrefix(got, want) && (got == "") == (want == ""), src, got)
+		}
+	})
+
+	t.Run("should ask for the refusal where a merge makes one of two terms, and nowhere else", func(t *testing.T) {
+		tests := []struct {
+			src, row string
+			args     []any
+			want     bool
+		}{
+			{"select max(k) from (select k, (k - 2) * 0.0 as z, (k - 2) * 0.0 as z2 from a) as x group by z, z2", "4", nil, true},
+			{"select max(k) from (select k from a order by k limit 9) as x group by (k - 2) * 0.0, (k - 2) * 0.00", "4", nil, false},
+			{"select max(k), max(k2) from (select k, k as k2 from a) as x group by (k - 2) * 0.0", "4,4", nil, false},
+			{"select max(k), max(x.k) from (select k from a) as x group by (k - 2) * 0.0", "4,4", nil, false},
+			{"select max(k) from (select k, k - k as x, k - k as y from a) as x group by x, y, case when k = 1 then -? else 0.0 end", "4", []any{0.0}, false},
+		}
+		for _, test := range tests {
+			got, err := planBody(t, test.src, test.args...).Judge(stmttest.JoinOutcome{Rows: []string{test.row}}, nil)
+			is.NotError(t, err)
+			is.Equal(t, test.want, strings.HasPrefix(got, "a select over a body that is not refused, whose groups have zeros of both signs: "), test.src, got)
+		}
+	})
 
 	t.Run("should not know the rows of a body under a DISTINCT of values alone whose first row alone is read", func(t *testing.T) {
 		const src = "select distinct 1 from (select k from a order by k limit 2) as x where k > 0"
