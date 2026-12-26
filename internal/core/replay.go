@@ -194,7 +194,12 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		}
 		return done, authentic(r, fmt.Errorf("commit object %v: %w", name, err))
 	}
-	if err := c.setPosition(name); err != nil {
+	set := c.setPosition
+	if bugs.commitsMiscounted {
+		// The planted bug.
+		set = func(name format.Name, _ int64) error { return c.movePosition("head = ?1", name.String()) }
+	}
+	if err := set(name, counted.n); err != nil {
 		return done, err
 	}
 	c.forget()

@@ -215,6 +215,19 @@ func TestReplay(t *testing.T) {
 		// The core goes on from there.
 		transact(t, d, upsert("t1", 6, 60), remove("T2", true, 9))
 		is.Equal(t, "T2(x*0): \nt1(k*0,v): 1,11 | 5,50 | 6,60\nt3(k*0,x,y?): 1,1,5 | 2,2,null", read(t, d))
+
+		// A snapshot holds the same, and its cache goes on from there too.
+		objects := coretest.SnapshotObjects{}
+		name, err := snapshotOf(t, d, objects, 1)
+		is.NotError(t, err)
+		_, state, err := decodedState(objects, name)
+		is.NotError(t, err)
+		is.Equal(t, read(t, d), state.text())
+		is.NotError(t, w.loadInto(t, "b", core.Options{}, name, objects.Get))
+		is.NotError(t, d.Close(t.Context()))
+		d = w.serve(t, "b", core.Options{})
+		transact(t, d, upsert("t1", 7, 70))
+		is.Equal(t, "T2(x*0): \nt1(k*0,v): 1,11 | 5,50 | 6,60 | 7,70\nt3(k*0,x,y?): 1,1,5 | 2,2,null", read(t, d))
 	})
 
 	t.Run("should give the test that plants a change of the rows each change of a commit object with its annotations, and apply what the test leaves", func(t *testing.T) {

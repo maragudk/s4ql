@@ -12526,3 +12526,244 @@ alterdrop	67	22	write transaction: rows left open
 alterdrop	26	8	write transaction: rows of RETURNING left open
 alterdrop	34	11	write transaction: select ok with rows after a write of the transaction
 alterdrop	9	3	write transaction: select while rows are open
+snapshots	28	9	addcolumn attempt to write a readonly database
+snapshots	39	13	addcolumn duplicate column name
+snapshots	49	16	addcolumn no such table
+snapshots	111	37	addcolumn ok
+snapshots	201	67	begin ok
+snapshots	3	1	beside a write transaction: select ok with rows
+snapshots	156	52	call begin
+snapshots	11	3	call begin in a transaction
+snapshots	5	1	call begin read-only in a transaction
+snapshots	1239	413	call exec
+snapshots	605	201	call exec with arguments
+snapshots	518	172	call prepare, exec
+snapshots	286	95	call prepare, exec several times
+snapshots	158	52	call prepare, exec several times with arguments
+snapshots	272	90	call prepare, exec with arguments
+snapshots	64	21	call prepare, query
+snapshots	14	4	call prepare, query with arguments
+snapshots	107	35	call query
+snapshots	53	17	call query row
+snapshots	9	3	call query row with arguments
+snapshots	14	4	call query with arguments
+snapshots	18	6	createindex already exists
+snapshots	20	6	createindex attempt to write a readonly database
+snapshots	20	6	createindex no such column
+snapshots	48	16	createindex no such table
+snapshots	106	35	createindex ok
+snapshots	4	1	dropindex attempt to write a readonly database
+snapshots	82	27	dropindex ok
+snapshots	76	25	droptable ok
+snapshots	201	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+snapshots	13	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+snapshots	10	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+snapshots	28	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+snapshots	27	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+snapshots	61	20	insert no such table
+snapshots	190	63	insert ok
+snapshots	26	8	insert with a parameter UNIQUE constraint failed
+snapshots	228	76	insert with a parameter no such table
+snapshots	691	230	insert with a parameter ok
+snapshots	11	3	reached: <= on another column ok
+snapshots	6	2	reached: <= on the key ok
+snapshots	45	15	reached: = on another column ok
+snapshots	4	1	reached: = on the key ok
+snapshots	11	3	reached: > on another column ok
+snapshots	3	1	reached: > on the key ok
+snapshots	12	4	reached: LIMIT that cuts
+snapshots	11	3	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+snapshots	168	56	reached: NULL argument into a column that takes NULL ok
+snapshots	64	21	reached: NULL given for a column with a default, which takes NULL ok
+snapshots	13	4	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+snapshots	46	15	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+snapshots	127	42	reached: NULL literal into a column that takes NULL ok
+snapshots	51	17	reached: ORDER BY that gives two rows or more
+snapshots	5	1	reached: SET of a column that the table does not have no such column
+snapshots	13	4	reached: WHERE that gives no row of a table with rows
+snapshots	26	8	reached: WHERE that gives some rows of a table
+snapshots	10	3	reached: WHERE that reads a scan of every row ok
+snapshots	10	3	reached: aggregates: ok in a write transaction after its own writes
+snapshots	32	10	reached: argument NULL as *[]uint8
+snapshots	41	13	reached: argument NULL as *float64
+snapshots	37	12	reached: argument NULL as *int64
+snapshots	35	11	reached: argument NULL as *sql.NullString
+snapshots	31	10	reached: argument NULL as *string
+snapshots	27	9	reached: argument NULL as sql.NullFloat64
+snapshots	30	10	reached: argument NULL as sql.NullInt64
+snapshots	41	13	reached: argument NULL as sql.NullString
+snapshots	32	10	reached: argument NULL as sql.Null[[]uint8]
+snapshots	149	49	reached: argument []uint8
+snapshots	19	6	reached: argument empty []byte
+snapshots	29	9	reached: argument empty string
+snapshots	74	24	reached: argument float64
+snapshots	780	260	reached: argument int64
+snapshots	34	11	reached: argument nil
+snapshots	270	90	reached: argument string
+snapshots	5	1	reached: comparison with argument float64 ok
+snapshots	26	8	reached: comparison with argument int64 ok
+snapshots	5	1	reached: comparison with argument string ok
+snapshots	3	1	reached: comparison with literal blob ok
+snapshots	28	9	reached: comparison with literal integer ok
+snapshots	8	2	reached: comparison with literal text ok
+snapshots	39	13	reached: count(*): by full table scan
+snapshots	10	3	reached: count(*): ok in a write transaction after its own writes
+snapshots	8	2	reached: count(*): ok in a write transaction before writes
+snapshots	35	11	reached: count(*): ok through Query
+snapshots	4	1	reached: count(*): ok through QueryRow
+snapshots	39	13	reached: count(*): ok without alias
+snapshots	18	6	reached: count(*): ok, 0 rows on an empty table
+snapshots	21	7	reached: count(*): ok, all rows without WHERE
+snapshots	4	1	reached: create index if not exists attempt to write a readonly database
+snapshots	44	14	reached: create index if not exists did its work
+snapshots	10	3	reached: create index if not exists did nothing: an index of the name exists
+snapshots	7	2	reached: create index if not exists no such column
+snapshots	18	6	reached: create index if not exists no such table
+snapshots	17	5	reached: delete WHERE that reads a get of one key ok, rows changed
+snapshots	17	5	reached: delete with WHERE attempt to write a readonly database
+snapshots	89	29	reached: delete with WHERE ok, no row found
+snapshots	40	13	reached: delete with WHERE ok, rows changed
+snapshots	7	2	reached: delete without WHERE ok, no row found
+snapshots	8	2	reached: delete without WHERE ok, rows changed
+snapshots	17	5	reached: drop index if exists did its work
+snapshots	45	15	reached: drop index if exists did nothing: no index of the name exists
+snapshots	6	2	reached: drop table if exists attempt to write a readonly database
+snapshots	48	16	reached: drop table if exists did its work
+snapshots	10	3	reached: drop table if exists did nothing: no table of the name exists
+snapshots	3	1	reached: foreign keys: delete from a child
+snapshots	14	4	reached: foreign keys: delete from a parent, with cascade
+snapshots	9	3	reached: foreign keys: delete from a parent, with cascade and set null
+snapshots	8	2	reached: foreign keys: delete from a parent, with no action
+snapshots	13	4	reached: foreign keys: delete from a parent, with set null
+snapshots	6	2	reached: foreign keys: delete from a parent, with set null that fails
+snapshots	22	7	reached: foreign keys: do nothing into a child
+snapshots	42	14	reached: foreign keys: do nothing into a child and parent
+snapshots	100	33	reached: foreign keys: do nothing into a parent of several rows
+snapshots	22	7	reached: foreign keys: update of no column of a key
+snapshots	5	1	reached: foreign keys: update of no column of a key that fails
+snapshots	21	7	reached: foreign keys: update that SQLite runs with a column of the key set to itself
+snapshots	9	3	reached: insert into BLOB UNIQUE constraint failed
+snapshots	13	4	reached: insert into BLOB attempt to write a readonly database
+snapshots	33	11	reached: insert into BLOB ok
+snapshots	8	2	reached: insert into INT UNIQUE constraint failed
+snapshots	47	15	reached: insert into INT attempt to write a readonly database
+snapshots	123	41	reached: insert into INT ok
+snapshots	5	1	reached: insert into INTEGER UNIQUE constraint failed
+snapshots	4	1	reached: insert into INTEGER attempt to write a readonly database
+snapshots	48	16	reached: insert into INTEGER ok
+snapshots	4	1	reached: insert into TEXT UNIQUE constraint failed
+snapshots	24	8	reached: insert into TEXT ok
+snapshots	6	2	reached: insert that computes a default expression: UNIQUE constraint failed
+snapshots	6	2	reached: insert that computes a default expression: ok
+snapshots	65	21	reached: insert that computes the default expression of the key: ok
+snapshots	16	5	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+snapshots	97	32	reached: insert that leaves out a column that takes NULL ok
+snapshots	19	6	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok
+snapshots	37	12	reached: insert that leaves out a column with a default of blob ok
+snapshots	8	2	reached: insert that leaves out a column with a default of integer attempt to write a readonly database
+snapshots	52	17	reached: insert that leaves out a column with a default of integer ok
+snapshots	26	8	reached: insert that leaves out a column with a default of real ok
+snapshots	50	16	reached: insert that leaves out a column with a default of text ok
+snapshots	6	2	reached: insert that leaves out a column with a default that an index holds ok
+snapshots	10	3	reached: insert that leaves out the key with a default UNIQUE constraint failed
+snapshots	31	10	reached: insert that leaves out the key with a default ok
+snapshots	26	8	reached: insert with a list UNIQUE constraint failed
+snapshots	64	21	reached: insert with a list attempt to write a readonly database
+snapshots	228	76	reached: insert with a list ok
+snapshots	11	3	reached: listed: SQLite's error when it prepares the text
+snapshots	3	1	reached: listed: in a read-only transaction
+snapshots	15	5	reached: listed: in a write transaction
+snapshots	39	13	reached: listed: rows
+snapshots	109	36	reached: literal blob
+snapshots	20	6	reached: literal empty blob
+snapshots	17	5	reached: literal empty text
+snapshots	585	195	reached: literal integer
+snapshots	256	85	reached: literal null
+snapshots	61	20	reached: literal real
+snapshots	229	76	reached: literal text
+snapshots	71	23	reached: rows: do nothing whose row meets an earlier one
+snapshots	270	90	reached: rows: do nothing: fails
+snapshots	653	217	reached: rows: do nothing: ok
+snapshots	96	32	reached: rows: insert: attempt to write a readonly database
+snapshots	174	58	reached: rows: insert: no such table
+snapshots	653	217	reached: rows: insert: ok
+snapshots	113	37	reached: rows: through exec: fails
+snapshots	277	92	reached: rows: through exec: ok
+snapshots	14	4	reached: rows: through prepare outside, exec in the transaction: fails
+snapshots	81	27	reached: rows: through prepare, exec several times: fails
+snapshots	224	74	reached: rows: through prepare, exec several times: ok
+snapshots	62	20	reached: rows: through prepare, exec: fails
+snapshots	135	45	reached: rows: through prepare, exec: ok
+snapshots	8	2	reached: select * of 2 columns ok
+snapshots	14	4	reached: select * of 3 columns ok
+snapshots	63	21	reached: select * with NULL ok
+snapshots	131	43	reached: select of names ok
+snapshots	27	9	reached: select of names with NULL ok
+snapshots	14	4	reached: several statements through prepare, exec not supported
+snapshots	3	1	reached: several statements: 5 statements failed
+snapshots	144	48	reached: several statements: 5 statements ok
+snapshots	290	96	reached: several statements: createindex that ran
+snapshots	724	241	reached: several statements: createtable that ran
+snapshots	3	1	reached: several statements: failed
+snapshots	144	48	reached: several statements: ok
+snapshots	364	121	reached: table read back after an update or a delete
+snapshots	11	3	reached: update WHERE that reads a get of one key ok, rows changed
+snapshots	19	6	reached: update with WHERE attempt to write a readonly database
+snapshots	46	15	reached: update with WHERE ok, no row found
+snapshots	97	32	reached: update with WHERE ok, rows changed
+snapshots	14	4	reached: upsert do nothing on a conflict ok
+snapshots	108	36	reached: upsert do nothing without a conflict ok
+snapshots	4	1	reached: upsert do update on a conflict ok
+snapshots	36	12	reached: upsert do update without a conflict ok
+snapshots	45	15	reached: upsert in a read-only transaction attempt to write a readonly database
+snapshots	40	13	reached: upsert prepared and run again ok
+snapshots	177	59	reached: upsert with DO NOTHING that computes a default expression: ok
+snapshots	16	5	reached: upsert with DO UPDATE that computes a default expression: ok
+snapshots	60	20	read-only transaction begin ok
+snapshots	21	7	read-only transaction commit ok on a pinned connection
+snapshots	19	6	read-only transaction commit ok through the pool
+snapshots	9	3	read-only transaction rollback ok on a pinned connection
+snapshots	11	3	read-only transaction rollback ok through the pool
+snapshots	33	11	read-only transaction: call prepare outside, exec in the transaction
+snapshots	4	1	read-only transaction: call prepare outside, query in the transaction
+snapshots	16	5	read-only transaction: call prepare, exec several times with arguments
+snapshots	10	3	read-only transaction: droptable attempt to write a readonly database
+snapshots	50	16	read-only transaction: insert attempt to write a readonly database
+snapshots	3	1	read-only transaction: insert no such table
+snapshots	110	36	read-only transaction: insert with a parameter attempt to write a readonly database
+snapshots	3	1	read-only transaction: insert with a parameter while rows are open
+snapshots	3	1	read-only transaction: reached: several statements: failed
+snapshots	5	1	read-only transaction: rows left open
+snapshots	7	2	read-only transaction: select ok with rows
+snapshots	54	18	select no such table
+snapshots	208	69	select ok
+snapshots	126	42	select ok with rows
+snapshots	141	47	write transaction begin ok
+snapshots	20	6	write transaction commit ok after a create table
+snapshots	8	2	write transaction commit ok after a drop table
+snapshots	38	12	write transaction commit ok after a failed call
+snapshots	48	16	write transaction commit ok after an insert
+snapshots	38	12	write transaction commit ok on a pinned connection
+snapshots	48	16	write transaction commit ok through the pool
+snapshots	11	3	write transaction rollback ok after a create table
+snapshots	6	2	write transaction rollback ok after a drop table
+snapshots	29	9	write transaction rollback ok after a failed call
+snapshots	28	9	write transaction rollback ok after an insert
+snapshots	26	8	write transaction rollback ok on a pinned connection
+snapshots	29	9	write transaction rollback ok through the pool
+snapshots	3	1	write transaction rollback ok while rows are open
+snapshots	154	51	write transaction: call exec with arguments
+snapshots	34	11	write transaction: call prepare outside, exec in the transaction with arguments
+snapshots	45	15	write transaction: call prepare, exec several times with arguments
+snapshots	87	29	write transaction: call prepare, exec with arguments
+snapshots	3	1	write transaction: call prepare, query with arguments
+snapshots	7	2	write transaction: call query beside the transaction
+snapshots	57	19	write transaction: call query, rows left open
+snapshots	26	8	write transaction: droptable ok
+snapshots	19	6	write transaction: insert no such table
+snapshots	88	29	write transaction: insert ok
+snapshots	206	68	write transaction: insert with a parameter ok
+snapshots	38	12	write transaction: reached: several statements: ok
+snapshots	29	9	write transaction: rows left open
+snapshots	34	11	write transaction: select ok with rows after a write of the transaction
+snapshots	3	1	write transaction: select while rows are open

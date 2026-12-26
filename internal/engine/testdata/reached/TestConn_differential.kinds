@@ -2882,3 +2882,25 @@
 9	reached: alterdrop: refused: column that a UNIQUE of the table holds
 34	reached: alterdrop: refused: column that one index holds
 6	reached: alterdrop: refused: column that several indexes hold
+# Snapshots, of the profile snapshots: a third of what it reaches.
+284	reached: snapshots: UNIQUE after the key
+148	reached: snapshots: UNIQUE before the key
+280	reached: snapshots: a default that is a constant
+238	reached: snapshots: a default that is computed
+207	reached: snapshots: a foreign key after the columns
+192	reached: snapshots: a foreign key on its column
+204	reached: snapshots: a foreign key to its own table
+158	reached: snapshots: a foreign key with cascade
+157	reached: snapshots: a foreign key with no_action
+157	reached: snapshots: a foreign key with set_null
+264	reached: snapshots: a key in another order than its columns
+266	reached: snapshots: a key of several columns
+252	reached: snapshots: a row with NULL
+284	reached: snapshots: a table
+110	reached: snapshots: a table in several parts
+271	reached: snapshots: a table without rows
+55	reached: snapshots: a unique index
+147	reached: snapshots: an added column of a table with rows
+276	reached: snapshots: an index that is not unique
+266	reached: snapshots: an index with DESC
+243	reached: snapshots: indexes in another order than their names

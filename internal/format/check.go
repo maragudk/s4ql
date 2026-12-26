@@ -15,7 +15,7 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
-// marshalOptions for sizing and writing records of a commit object, so that the same commit object
+// marshalOptions for sizing and writing records of a commit object or a snapshot, so that the same object
 // is always the same bytes with the same version of the Protocol Buffers library.
 var marshalOptions = proto.MarshalOptions{Deterministic: true}
 

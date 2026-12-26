@@ -5425,3 +5425,80 @@ alterdrop	51	17	reached: upsert on a conflict ok
 alterdrop	219	73	reached: upsert without a conflict ok
 alterdrop	9	3	update attempt to write a readonly database
 alterdrop	63	21	update with a parameter attempt to write a readonly database
+snapshots	129	43	addcolumn attempt to write a readonly database
+snapshots	22	7	addcolumn duplicate column name
+snapshots	83	27	addcolumn no such table
+snapshots	308	102	addcolumn ok
+snapshots	63	21	delete attempt to write a readonly database
+snapshots	19	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
+snapshots	64	21	reached: LIMIT that cuts
+snapshots	147	49	reached: ORDER BY that gives rows in a write transaction after a change of rows
+snapshots	232	77	reached: WHERE run by every path on a table with an index
+snapshots	46	15	reached: aggregates: ok in a write transaction after its own writes
+snapshots	3	1	reached: chosen every row, sorted
+snapshots	85	28	reached: commit of a transaction whose update or delete changed rows
+snapshots	115	38	reached: commit of a transaction with a create index or a drop index
+snapshots	143	47	reached: count(*): by full table scan
+snapshots	34	11	reached: count(*): ok in a read-only transaction
+snapshots	46	15	reached: count(*): ok in a write transaction after its own writes
+snapshots	21	7	reached: count(*): ok in a write transaction before writes
+snapshots	56	18	reached: count(*): ok, 0 rows on an empty table
+snapshots	87	29	reached: count(*): ok, all rows without WHERE
+snapshots	16	5	reached: foreign keys: delete from a child that changes no row
+snapshots	6	2	reached: foreign keys: delete from a parent, with cascade and set null that changes no row
+snapshots	3	1	reached: foreign keys: delete from a parent, with cascade and set null that changes rows
+snapshots	36	12	reached: foreign keys: delete from a parent, with cascade that changes no row
+snapshots	15	5	reached: foreign keys: delete from a parent, with cascade that changes rows
+snapshots	29	9	reached: foreign keys: delete from a parent, with no action that changes no row
+snapshots	8	2	reached: foreign keys: delete from a parent, with no action that changes rows
+snapshots	26	8	reached: foreign keys: delete from a parent, with set null that changes no row
+snapshots	10	3	reached: foreign keys: delete from a parent, with set null that changes rows
+snapshots	3	1	reached: foreign keys: do nothing into a child and parent that changes no row
+snapshots	120	40	reached: foreign keys: do nothing into a child and parent that changes rows
+snapshots	204	68	reached: foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+snapshots	51	17	reached: foreign keys: do nothing into a child that changes rows
+snapshots	23	7	reached: foreign keys: do nothing into a parent of several rows that changes no row
+snapshots	238	79	reached: foreign keys: do nothing into a parent of several rows that changes rows
+snapshots	43	14	reached: foreign keys: update of no column of a key that changes no row
+snapshots	20	6	reached: foreign keys: update of no column of a key that changes rows
+snapshots	469	156	reached: path that delivers the order
+snapshots	1500	500	reached: path that sorts
+snapshots	288	96	reached: read both ways
+snapshots	82	27	reached: read both ways in a read-only transaction
+snapshots	44	14	reached: roll back of a transaction whose update or delete changed rows
+snapshots	50	16	reached: roll back of a transaction with a create index or a drop index
+snapshots	937	312	reached: select read by the access that the model chooses
+snapshots	22	7	reached: select without ORDER BY whose rows came in the order of the key of its access
+snapshots	28	9	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+snapshots	98	32	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+snapshots	116	38	reached: several statements: a text in a read-only transaction
+snapshots	157	52	reached: several statements: a text in a write transaction
+snapshots	30	10	reached: several statements: commit of a read-only transaction in which a text failed
+snapshots	14	4	reached: several statements: one commit of a text outside a transaction
+snapshots	12	4	reached: several statements: roll back of a read-only transaction in which a text failed
+snapshots	12	4	reached: several statements: stopped after a statement ran, in a read-only transaction
+snapshots	10	3	reached: several statements: stopped at a middle statement: SQLite's error
+snapshots	45	15	reached: several statements: stopped at the first statement: SQLite's error
+snapshots	854	284	reached: snapshots: UNIQUE after the key
+snapshots	446	148	reached: snapshots: UNIQUE before the key
+snapshots	840	280	reached: snapshots: a default that is a constant
+snapshots	715	238	reached: snapshots: a default that is computed
+snapshots	622	207	reached: snapshots: a foreign key after the columns
+snapshots	576	192	reached: snapshots: a foreign key on its column
+snapshots	613	204	reached: snapshots: a foreign key to its own table
+snapshots	476	158	reached: snapshots: a foreign key with cascade
+snapshots	472	157	reached: snapshots: a foreign key with no_action
+snapshots	471	157	reached: snapshots: a foreign key with set_null
+snapshots	794	264	reached: snapshots: a key in another order than its columns
+snapshots	800	266	reached: snapshots: a key of several columns
+snapshots	757	252	reached: snapshots: a row with NULL
+snapshots	854	284	reached: snapshots: a table
+snapshots	332	110	reached: snapshots: a table in several parts
+snapshots	813	271	reached: snapshots: a table without rows
+snapshots	167	55	reached: snapshots: a unique index
+snapshots	443	147	reached: snapshots: an added column of a table with rows
+snapshots	830	276	reached: snapshots: an index that is not unique
+snapshots	798	266	reached: snapshots: an index with DESC
+snapshots	729	243	reached: snapshots: indexes in another order than their names
+snapshots	27	9	update attempt to write a readonly database
+snapshots	81	27	update with a parameter attempt to write a readonly database

@@ -193,6 +193,8 @@ type Sequence struct {
 	uniques *uniqueSequence
 	// foreigns draws the calls of [Profile.ForeignKeys], or is nil.
 	foreigns *foreignSequence
+	// snapshots draws the calls of [Profile.Snapshots], or is nil.
+	snapshots *snapshotSequence
 	// returnings draws every call of a sequence of [Profile.ReturningExprs], or is nil.
 	returnings *returningSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
@@ -562,6 +564,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaForeignKeys) {
 		q.foreigns = newForeignSequence(q.entity(areaForeignKeys, "tables"))
+	}
+	if p.on(areaSnapshots) {
+		q.snapshots = newSnapshotSequence(q.entity(areaSnapshots, "tables"))
 	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
@@ -2713,6 +2718,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.foreigns != nil {
 		return len(q.foreigns.queue)
 	}
+	if q.snapshots != nil {
+		return len(q.snapshots.queue)
+	}
 	if q.countDistinct != nil {
 		return len(q.countDistinct.queue)
 	}
@@ -2985,6 +2993,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.foreigns != nil {
 		return q.foreigns.next(q.stream(areaForeignKeys))
+	}
+	if q.snapshots != nil {
+		return q.snapshots.next(q.stream(areaSnapshots))
 	}
 	if q.returnings != nil {
 		return q.returnings.next(q.stream(areaReturningExprs))

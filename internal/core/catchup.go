@@ -157,7 +157,7 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 		}
 		if d.bugs.skipUnreadable && errors.Is(err, format.ErrNameMismatch) {
 			// The planted bug: the commit object counts as applied.
-			err = d.w.setPosition(name)
+			err = d.w.setPosition(name, 0)
 		}
 		if err != nil {
 			return err
@@ -243,7 +243,7 @@ func (d *DB) applyWalked(ctx context.Context, spool *walkSpool, w walked, damage
 	switch {
 	case !ok && err == nil && d.bugs.spoolSkipped:
 		// The planted bug.
-		return true, d.w.setPosition(w.name)
+		return true, d.w.setPosition(w.name, 0)
 	case !ok && err == nil:
 		return false, nil
 	case errors.Is(err, format.ErrNameMismatch):

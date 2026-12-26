@@ -1792,7 +1792,7 @@ type pair struct {
 	correlated bool
 	// insertErrors is set for a sequence of [stmttest.InsertErrors].
 	insertErrors bool
-	// foreigns is set for a sequence of [stmttest.ForeignKeys].
+	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys].
 	foreigns bool
 	// schemas is set for a sequence of [stmttest.Schema].
 	schemas bool
@@ -8241,7 +8241,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.uniques = q.Profile() == stmttest.Unique
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
-	p.foreigns, p.drops = q.Profile() == stmttest.ForeignKeys, q.Profile() == stmttest.DropColumns
+	p.foreigns, p.drops = q.Profile().HasForeignKeys(), q.Profile() == stmttest.DropColumns
 	p.schemas = q.Profile() == stmttest.Schema
 	p.insertErrors = q.Profile() == stmttest.InsertErrors
 	// Keep the later grouped scalars, including those after a write.
@@ -8556,6 +8556,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema:
 		// Include each advice that is followed.
 		return 150
+	case stmttest.Snapshots:
+		// Include a default that is computed, and each kind of drop.
+		return 60
 	case stmttest.CTE, stmttest.Union:
 		// Include each error, and each advice that is followed.
 		return 150
@@ -8889,8 +8892,8 @@ func (p *pair) severalRan(src string, parts []stmt.Part, args []any, got outcome
 		}
 		return false
 	})
-	if (!p.pinned || p.drops) && !sets {
-		// SQLite counts the rows of a table that references itself when it drops it, and s4ql does not.
+	if (!p.pinned || p.foreigns || p.drops) && !sets {
+		// The count is of another connection, or of a table that references itself: see [pair.poolAffected].
 		return ""
 	}
 	if got.affected != fmt.Sprint(changes) {

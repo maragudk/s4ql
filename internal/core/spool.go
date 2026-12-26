@@ -17,7 +17,8 @@ import (
 
 // spool is a local file that a transaction writes and then reads, so that what it holds is never in
 // memory at once: the commit object, whose key in the store is its checksum and so is known only
-// when it is complete, and the annotations, which a commit object holds after all its changes. A
+// when it is complete, the annotations, which a commit object holds after all its changes, and a part of
+// a snapshot, whose name is its checksum too. A
 // [walkSpool] is one too, for a catch-up. The file has no name once it is open, so it is gone when
 // it is closed, and when the process ends.
 type spool struct {
@@ -33,7 +34,8 @@ type spoolFile interface {
 	io.Closer
 }
 
-// newSpool file of the given kind, "commit", "annotations", or "walk", next to the cache.
+// newSpool file of the given kind, "commit", "annotations", "walk", or "snapshot", next
+// to the cache.
 func (d *DB) newSpool(kind string) (*spool, error) {
 	f, err := os.CreateTemp(d.spoolDir(), d.spoolPattern())
 	if err != nil {

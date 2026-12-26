@@ -220,7 +220,7 @@ var ErrRollbackOpen = errRollbackOpen
 type SpoolFile = spoolFile
 
 // WrapSpools makes the instance wrap each of its spool files, of the kind "commit", "annotations",
-// or "walk", with wrap when it creates the file.
+// "walk", or "snapshot", with wrap when it creates the file.
 func (o *Options) WrapSpools(wrap func(kind string, f *os.File) SpoolFile) {
 	o.local.spool = &wrap
 }

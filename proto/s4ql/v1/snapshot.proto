@@ -1,0 +1,83 @@
+// The format of an s4ql snapshot: the schema and every row of a database as
+// of one commit.
+//
+// The format is a draft while s4ql is in development, as that of the commit
+// object is, and a snapshot written in it carries version 0. The rules of
+// commit.proto for field numbers and versions hold here too.
+//
+// A snapshot is one head, a Snapshot, and any number of parts, each a
+// SnapshotPart. Each is an object of its own, named by the SHA-256 of its
+// bytes, and the head names its parts, so the name of the head covers every
+// byte of the snapshot. A snapshot says nothing of when it was written, or by
+// whom: two caches at one commit give the same bytes with one build of s4ql.
+edition = "2024";
+
+package s4ql.v1;
+
+import "s4ql/v1/commit.proto";
+
+option go_package = "maragu.dev/s4ql/internal/s4qlpb";
+
+// The head of a snapshot: which commit it stands for, the schema, and the
+// parts that hold the rows.
+//
+// A reader refuses a snapshot that holds a field or an enum value it does not
+// know, in the head or in a part: a newer version of s4ql wrote it.
+message Snapshot {
+  // What the snapshot is.
+  SnapshotHeader header = 1;
+  // The tables, in the order of their names as bytes. No two tables or
+  // indexes of the snapshot have one name, by the case of ASCII letters.
+  repeated SnapshotTable tables = 2;
+}
+
+// What a snapshot is: its format, and the commit that it stands for.
+message SnapshotHeader {
+  // The version of this format: 0 while the format is a draft. A reader
+  // refuses a version it does not know.
+  uint32 version = 1;
+  // The name of the commit object that the snapshot stands for: 32 bytes,
+  // never all zero. The snapshot holds what a replay of the log up to it
+  // holds.
+  bytes commit = 2;
+  // How many commit objects the log has up to that one, with it.
+  uint64 commits = 3;
+  // The size of all of these in bytes.
+  uint64 log_bytes = 4;
+}
+
+// One table of a snapshot, with its indexes and its rows.
+message SnapshotTable {
+  // The table as it is at the commit. A column that was added to it is a
+  // column as any other.
+  CreateTable table = 1;
+  // The indexes of the table that a statement created, in the order in which
+  // they were created. Those of the constraints of uniqueness are not here.
+  repeated CreateIndex indexes = 2;
+  // How many rows the table has.
+  uint64 rows = 3;
+  // The parts that hold the rows, in the order of the rows, which is that of
+  // the primary key. A table without rows has none.
+  repeated SnapshotPartRef parts = 4;
+}
+
+// A part of a snapshot, as its head names it.
+message SnapshotPartRef {
+  // The name of the part: the 32 bytes of the SHA-256 of its bytes.
+  bytes name = 1;
+  // How many rows the part holds, at least one.
+  uint64 rows = 2;
+  // The size of the part in bytes.
+  uint64 bytes = 3;
+}
+
+// A part of a snapshot: some rows of one table, one after another in the order
+// of its primary key.
+//
+// It is written and read as a stream, one batch at a time.
+message SnapshotPart {
+  // The rows, at least one batch. Each batch is of the table of the part and
+  // lists every column of it, in the order of the table. The rows from before
+  // a column was added hold its value too.
+  repeated UpsertRows batches = 1;
+}

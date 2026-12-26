@@ -19,12 +19,12 @@ import (
 )
 
 // cacheVersion is the version of the layout of the cache that this package makes and reads: the
-// table s4ql_cache, the table s4ql_foreign_keys, which holds the action of each foreign key, one table
+// table s4ql_cache, which holds the position and what the log counts up to it, the table s4ql_foreign_keys, which holds the action of each foreign key, one table
 // for each table of the database, in which every column that does not take NULL is declared "not null", a
 // column with a default declares it in the form of [defaultSQL], a literal or the bytes of a tree, each
 // constraint of uniqueness is one of SQLite, and each foreign key is one of SQLite that is deferred and has
 // no action, and one index of SQLite for each index of the database, unique where that is.
-const cacheVersion = 7
+const cacheVersion = 8
 
 // maxLength is SQLite's default limit for the length of a text, a blob, and a row, in bytes, which
 // is also the largest that SQLite takes: SQLITE_MAX_LENGTH.
@@ -566,7 +566,9 @@ const cacheTableSQL = `create table main.s4ql_cache (
 			id integer primary key check (id = 1),
 			version integer not null,
 			head text not null,
-			database text not null
+			database text not null,
+			commits integer not null,
+			log_bytes integer not null
 		) strict`
 
 // make the table s4ql_cache with its one row, which records the identity, and the table s4ql_foreign_keys,
@@ -590,7 +592,7 @@ func (c *conn) make(identity string) error {
 			return err
 		}
 	}
-	return c.exec("insert into main.s4ql_cache (id, version, head, database) values (1, ?, ?, ?)", int64(cacheVersion), format.EmptyLog.String(), identity)
+	return c.exec("insert into main.s4ql_cache (id, version, head, database, commits, log_bytes) values (1, ?, ?, ?, 0, 0)", int64(cacheVersion), format.EmptyLog.String(), identity)
 }
 
 // position that the cache records: the name of the last commit object that it has applied, or
@@ -688,9 +690,17 @@ func (r record) position() (format.Name, error) {
 	return name, nil
 }
 
-// setPosition that the cache records, inside the transaction that applies the commit object.
-func (c *conn) setPosition(name format.Name) error {
-	n, err := c.count("update main.s4ql_cache set head = ? where id = 1 returning 1", name.String())
+// setPosition that the cache records, inside the transaction that applies the commit object of that name
+// and size, and count the commit object: the cache holds how many commit objects the log has up to its
+// position, and the bytes of all of them. Both are facts of the log, so they are the same in every cache
+// at one position.
+func (c *conn) setPosition(name format.Name, size int64) error {
+	return c.movePosition("head = ?1, commits = commits + 1, log_bytes = log_bytes + ?2", name.String(), size)
+}
+
+// movePosition of the cache with the assignments of set.
+func (c *conn) movePosition(set string, args ...any) error {
+	n, err := c.count("update main.s4ql_cache set "+set+" where id = 1 returning 1", args...)
 	if err != nil {
 		return err
 	}

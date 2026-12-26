@@ -2964,3 +2964,27 @@
 72	columns dropped of its own that changes nothing, judged by the rules
 26	columns dropped of its own that fails, judged by the rules
 56	columns dropped of the log, judged by the rules
+# Snapshots, of the profile snapshots: a third of what it reaches.
+186	snapshots: UNIQUE after the key
+82	snapshots: UNIQUE before the key
+30	snapshots: a commit whose snapshot two caches gave
+193	snapshots: a default that is a constant
+150	snapshots: a default that is computed
+128	snapshots: a foreign key after the columns
+138	snapshots: a foreign key on its column
+119	snapshots: a foreign key to its own table
+84	snapshots: a foreign key with cascade
+112	snapshots: a foreign key with no_action
+116	snapshots: a foreign key with set_null
+169	snapshots: a key in another order than its columns
+176	snapshots: a key of several columns
+169	snapshots: a row with NULL
+195	snapshots: a table
+88	snapshots: a table in several parts
+177	snapshots: a table without rows
+61	snapshots: a unique index
+122	snapshots: an added column of a table with rows
+170	snapshots: an index that is not unique
+158	snapshots: an index with DESC
+3	snapshots: crash, then a cache that a snapshot is loaded into
+120	snapshots: indexes in another order than their names
