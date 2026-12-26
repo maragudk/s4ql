@@ -248,6 +248,8 @@ None beyond what `/docs/todo/schema.md` names.
 
 I merged `main` with the JSON reads and wrote the kinds of `fkupdate` into the four files of `testdata/reached`, each with a third of what the profile reaches as its least number. Then I wrote the counts again.
 
+After that the panel read `5a500cbd`, the answer to its fourth round. Both reviewers found an update where the advice named only a key that held, and codex found that every key of a tree to itself was named for nothing. I wrote the rule out: a key that cascades is named only where the cascades come back to its child and change the primary key there, or come back to its parent and change what it references.
+
 ### Why
 
 CI checks the counts and cannot write them.
@@ -255,6 +257,8 @@ CI checks the counts and cannot write them.
 ### What worked
 
 Runs of the two changed profiles alone gave the numbers for the kinds, so the whole suites ran once.
+
+My own search then checked the advice instead of a third reader: for each `FOREIGN KEY constraint failed` it ran the statement in SQLite with the keys deferred, and required every key that `pragma foreign_key_check` names. Over 1,500 seeds that was 18,032 statements with 24,581 broken keys, and the advice named each of them. I should have written that check when the first advice was wrong, three rounds earlier.
 
 ### What didn't work
 

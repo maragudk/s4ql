@@ -525,7 +525,7 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 		// The cascade of x moves the second row before it comes to it, over the other key, so the row keeps its x.
 		d = newDuo(t, 0, "create table t (k int primary key, p int unique, x int references t (p) on update cascade, v int, z int, unique (x, v), foreign key (k, z) references t (x, v) on update cascade) strict, without rowid",
 			"insert into t values (9, 1, null, null, null), (0, null, 1, 10, null), (1, null, 1, 20, 10)")
-		moved := "a row with the values must be in the table that is referenced when the statement ends: t (x) REFERENCES t (p), t (k, z) REFERENCES t (x, v)"
+		moved := "a row with the values must be in the table that is referenced when the statement ends: t (x) REFERENCES t (p)"
 		is.Equal(t, moved, advice("update t set p = 2 where k = 9"))
 		d.run("create table e (id int primary key, r int references t (p)) strict, without rowid").ok()
 		is.Equal(t, moved+"; and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: e (r) REFERENCES t (p)", advice("update t set p = 2 where k = 9"))
@@ -533,6 +533,20 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 		d = newDuo(t, 0, "create table t (k int primary key, a int, b int, c int, unique (a, b), foreign key (b, c) references t (a, b) on update cascade) strict, without rowid",
 			"insert into t values (1, 1, 1, 1), (2, 3, 1, 1)")
 		is.Equal(t, "a row with the values must be in the table that is referenced when the statement ends: t (b, c) REFERENCES t (a, b)", advice("update t set a = 2 where k = 1"))
+		// The key that leads into such a circle can be the broken one, and so can the key that leads out of it.
+		d = newDuo(t, 0, "create table p (id int primary key) strict, without rowid",
+			"create table t (k int primary key, x int references p (id) on update cascade, v int, z int, unique (x, v), foreign key (k, z) references t (x, v) on update cascade) strict, without rowid",
+			"insert into p values (1)", "insert into t values (0, 1, 10, null), (1, 1, 20, 10)")
+		is.Equal(t, "a row with the values must be in the table that is referenced when the statement ends: t (x) REFERENCES p (id)", advice("update p set id = 2"))
+		d = newDuo(t, 0, "create table e (k int primary key) strict, without rowid", "create table p (k int primary key, b int unique) strict, without rowid",
+			"create table d (y int primary key references p (b) on update cascade) strict, without rowid", "alter table p add column a int references d (y) on update cascade",
+			"create unique index pa on p (a)", "alter table e add column f int references p (a) on update cascade",
+			"insert into p values (1, 5, null), (2, 1, null)", "insert into d values (5), (1)", "update p set a = 1 where k = 1", "insert into e values (1, 1)")
+		is.True(t, strings.Contains(advice("update p set a = 5, b = 3 where k = 1"), "e (f) REFERENCES p (a)"))
+		// The key of a tree cascades into itself and leads nowhere else.
+		d = newDuo(t, 0, "create table t (id int primary key, parent int references t (id) on update cascade) strict, without rowid", "create table c (id int primary key references t (id)) strict, without rowid",
+			"insert into t values (1, null), (2, 1)", "insert into c values (1)")
+		is.Equal(t, "before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: c (id) REFERENCES t (id)", advice("update t set id = 3 where id = 1"))
 		// Two cascades to one table that lead nowhere else break neither of their keys.
 		d = newDuo(t, 0, "create table p (id int primary key) strict, without rowid", "create table r (id int primary key) strict, without rowid",
 			"create table c (a int primary key references p (id) on update cascade references r (id), b int references p (id) on update cascade) strict, without rowid",
@@ -1649,10 +1663,11 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 			nulled, err := strconv.ParseInt(event["statement.delete.nulled"], 10, 64)
 			// A row that one action deletes and another sets to NULL is set to NULL only if that action comes first,
 			// in the order of the rows of one key, which is another than SQLite's by an index with more columns. Each
-			// key that sets to NULL can do so once.
+			// key that sets to NULL can do so once, if its table has a key that deletes too.
 			nulling := int64(0)
-			for _, key := range (keyed{t, p.o}).Keys() {
-				if key.OnDelete == stmt.SetNull {
+			keys := keyed{t, p.o}.Keys()
+			for _, key := range keys {
+				if key.OnDelete == stmt.SetNull && slices.ContainsFunc(keys, func(o stmttest.TableKey) bool { return o.Child == key.Child && o.OnDelete == stmt.Cascade }) {
 					nulling++
 				}
 			}

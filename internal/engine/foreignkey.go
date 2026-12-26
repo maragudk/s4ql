@@ -123,20 +123,24 @@ func keyText(t *s4qlpb.CreateTable, k *s4qlpb.ForeignKey) string {
 
 // keysOfUpdate are the keys that an update of the columns sets of the table t can break through the rows that
 // reference its rows: given holds those of the tables that a cascade gives new values, other than the one
-// that cascades, and left those to a table whose values change that do not cascade. Where the
-// cascades come back to a table, one can change a row again before the cascade around it has given the row's first
-// new values to all of its children, or move a child away from it, so given holds the keys around such a circle.
+// that cascades, and left those to a table whose values change that do not cascade. A key that cascades
+// is in given only where the cascades come back to one of its two tables in a way that can break it.
 func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []int) (given, left []string, err error) {
 	type change struct {
 		table *s4qlpb.CreateTable
 		sets  []int
 	}
-	// cascading are the keys that cascade, with the folded names of their tables.
-	type cascade struct{ parent, child, text string }
+	// cascading are the keys that cascade: from the columns of the parent to those of the child, with the folded
+	// names of the two and the primary key of the child.
+	type cascade struct {
+		parent, child, text string
+		from, to, childKey  []int
+	}
 	var cascading []cascade
 	seen := map[string]bool{}
-	for next := []change{{t, sets}}; len(next) > 0; next = next[1:] {
-		p := next[0]
+	changes := []change{{t, sets}}
+	for n := 0; n < len(changes); n++ {
+		p := changes[n]
 		references, err := w.references(ctx, p.table.GetTable())
 		if err != nil {
 			return nil, nil, err
@@ -162,25 +166,47 @@ func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []i
 				}
 				continue
 			}
-			cascading = append(cascading, cascade{fold(p.table.GetTable()), fold(r.Child), text})
+			var childKey []int
+			for _, position := range c.GetPrimaryKey() {
+				childKey = append(childKey, int(position))
+			}
+			cascading = append(cascading, cascade{fold(p.table.GetTable()), fold(r.Child), text, r.Parent, r.Columns, childKey})
 			for _, k := range c.GetForeignKeys() {
 				if other := keyText(c, k); !sameKeyAs(c, k, p.table, r) && !slices.Contains(given, other) && slices.ContainsFunc(k.GetColumns(), func(p uint32) bool { return slices.Contains(r.Columns, int(p)) }) {
 					given = append(given, other)
 				}
 			}
-			next = append(next, change{c, r.Columns})
+			changes = append(changes, change{c, r.Columns})
 		}
 	}
-	for _, k := range cascading {
-		reached := []string{k.child}
-		for n := 0; n < len(reached); n++ {
-			for _, on := range cascading {
-				if on.parent == reached[n] && !slices.Contains(reached, on.child) {
-					reached = append(reached, on.child)
+	// after are the keys that cascade on from k.
+	after := func(k cascade) []cascade {
+		var on []cascade
+		for n := -1; n < len(on); n++ {
+			by := k
+			if n >= 0 {
+				by = on[n]
+			}
+			for _, o := range cascading {
+				if o.parent == by.child && meet(o.from, by.to) && !slices.ContainsFunc(on, func(x cascade) bool { return x.text == o.text }) {
+					on = append(on, o)
 				}
 			}
 		}
-		if slices.Contains(reached, k.parent) && !slices.Contains(given, k.text) {
+		return on
+	}
+	for _, k := range cascading {
+		// A cascade on from that of k moves a child that k has yet to come to, which k then leaves out.
+		breaks := slices.ContainsFunc(after(k), func(o cascade) bool { return o.child == k.child && meet(o.to, k.childKey) })
+		for _, by := range cascading {
+			// The cascade of k, or of a key that the same change of the row sets off, comes back to the row with
+			// another value.
+			beside := by.parent == k.parent && slices.ContainsFunc(changes, func(c change) bool {
+				return fold(c.table.GetTable()) == k.parent && meet(k.from, c.sets) && meet(by.from, c.sets)
+			})
+			breaks = breaks || beside && slices.ContainsFunc(append(after(by), by), func(o cascade) bool { return o.child == k.parent && meet(o.to, k.from) })
+		}
+		if breaks && !slices.Contains(given, k.text) {
 			given = append(given, k.text)
 		}
 	}
