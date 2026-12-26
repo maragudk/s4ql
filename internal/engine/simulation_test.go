@@ -8417,7 +8417,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"timePerRow", defaultWorkload, "default", stmttest.Time, timed(append(shifts("update", "a moment later", "less than a second", "a moment earlier", "another time", "the next day"), outside)...)},
 		// Its values are the numbers that a condition compares, so only what a subquery gives tells it apart.
 		// The later second can take the overflow from the subquery.
-		{"timePerSubquery", defaultWorkload, "default", stmttest.Time, append([]string{"for subquery 1, and the rules [", ", and SQLite columns "}, timed(outside, "for subquery 1, and by the rules it fails, s4ql: integer overflow in -")...)},
+		// In seed 31798 an EXISTS of date('now') and unixepoch('now') lets the rows through, and none by the first time.
+		{"timePerSubquery", defaultWorkload, "default", stmttest.Time, append([]string{"for subquery 1, and the rules [", ", and SQLite columns ", "and the model chooses no row"}, timed(outside, "for subquery 1, and by the rules it fails, s4ql: integer overflow in -")...)},
 		// Two statements can be two hours apart. A row of latest whose key is the kept time meets the row that
 		// has it, and DO NOTHING leaves it out. In seed 23830 the first one ran in the last millisecond of a
 		// day, and the later one in the first of the next.
@@ -8586,7 +8587,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column", "before its failure, and the rules", "no matching group order")...)},
 		{"coalesceLast", defaultWorkload, "default", stmttest.Conditional, chosen},
 		{"ifnullTurned", defaultWorkload, "default", stmttest.Conditional, chosen},
-		{"nullifSecond", defaultWorkload, "default", stmttest.Conditional, chosen},
+		// In seed 25466 nullif(1 * 7, null) gives NULL in place of 7, and a comparison with NULL leaves no row to read.
+		{"nullifSecond", defaultWorkload, "default", stmttest.Conditional, append(slices.Clone(chosen), "and the run reads the rows by no row, and the model chooses ")},
 		{"caseLastTrue", defaultWorkload, "default", stmttest.Conditional, chosen},
 		{"caseNullTrue", defaultWorkload, "default", stmttest.Conditional, chosen},
 		{"caseElseZero", defaultWorkload, "default", stmttest.Conditional, chosen},
@@ -8756,11 +8758,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"nullArgument", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"extremeNull", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"roundEven", defaultWorkload, "default", stmttest.TextFns, chosen},
-		{"jsonComma", defaultWorkload, "default", stmttest.JSON, lostJSON},
+		// In seed 4611686018427393457 the document with the comma is read, so its value fails in the CAST around the operator.
+		{"jsonComma", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(lostJSON), invented)},
 		// In the seed 1137 after the first, the document with a name twice is a constant.
-		{"jsonFirstName", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(lostJSON), ", and an expression without a column has the error ")},
+		// In seed 4611686018427395793 DO UPDATE reads a document that it must refuse, and the upsert succeeds.
+		{"jsonFirstName", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(lostJSON), ", and an expression without a column has the error ", "and SQLite shows the quirk of an operator of DO UPDATE where the rule evaluates it")},
 		{"jsonMalformedNull", defaultWorkload, "default", stmttest.JSON, readJSON},
 		{"jsonLastOff", defaultWorkload, "default", stmttest.JSON, readJSON},
+		// In seed 4611686018427410033 the CAST gets no value in place of one of another type, and its error is lost.
 		// In the seed 113 after the first, a CAST of a value at $."a.b" in a join takes nothing, and not the value of another type.
 		{"jsonSplitName", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(readJSON), "which is an answer without an error, where SQLite shows ")},
 		{"jsonMissingNull", defaultWorkload, "default", stmttest.JSON, readJSON},
@@ -8771,7 +8776,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In the seed 113 after the first, a coalesce of a left join takes the text null of a row before one that fails.
 		{"jsonNullText", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(readJSON), " before its error, and SQLite no row like that")},
 		// In the seed 369 after the first, the CAST of a boolean of a constant document lets rows through to a LIMIT.
-		{"jsonTrueAny", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(lostJSON), "] in order, and SQLite [")},
+		// In seed 4611686018427410001 a CAST to REAL in DO UPDATE takes a boolean, and the upsert succeeds.
+		{"jsonTrueAny", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(lostJSON), "] in order, and SQLite [", "and SQLite shows the quirk of an operator of DO UPDATE where the rule evaluates it")},
 		{"jsonWide", defaultWorkload, "default", stmttest.JSON, lostJSON},
 		// The bugs of ALTER TABLE ADD COLUMN. A wrong value of a row that is older than the column shows in
 		// a read first, and then in the rows that a later write takes, changes, and gives back.
