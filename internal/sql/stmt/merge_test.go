@@ -11,6 +11,48 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
+func TestSelect_Merge_carried(t *testing.T) {
+	// Each value that the merged select carries is written with the number of its result column, or 0.
+	names := []string{"k", "g", "a", "b"}
+	const body = " from (select k, g, k + 1 as a, g + 2 as b from t) as x"
+	for _, tc := range []struct{ sql, want string }{
+		{"select a, coalesce(k, b)" + body, ""},
+		{"select k, g, count(*) over ()" + body, ""},
+		{"select k, a, count(*) over ()" + body, `2 "k" + 1`},
+		{"select coalesce(k, b, a), a, count(*) over ()" + body, `0 "g" + 2, 0 "k" + 1`},
+		{"select k, row_number() over (order by a, k)" + body, ""},
+		{"select k, count(*) over (), row_number() over (order by a, k)" + body, ""},
+		{"select k, row_number() over (order by a, k), count(*) over ()" + body, `0 "k" + 1`},
+		{"select k, row_number() over (order by a, k), row_number() over (order by a, k)" + body, ""},
+		{"select k, row_number() over (order by a, k) as n" + body + " order by n", `0 "k" + 1`},
+		{"select k, row_number() over (order by b, k), row_number() over (order by a, k) as n" + body + " order by n", `0 "g" + 2`},
+		{"select k, count(*) over ()" + body + " order by b, k", `3 "g" + 2`},
+		{"select coalesce(g, a), max(b), count(*) over ()" + body + " group by 1", `0 "k" + 1`},
+		{"select a, count(*) over ()" + body + " group by a", ""},
+		{"select g, count(*) over ()" + body + " group by g, coalesce(k, b)", ""},
+		{"select g, count(*) over ()" + body + " group by g, coalesce(k, b) order by g, coalesce(k, b)", `0 "g" + 2`},
+	} {
+		s, err := stmt.Check(tc.sql)
+		is.NotError(t, err, tc.sql)
+		sel := *s.(*stmt.Select)
+		inner := *sel.Body.Select
+		for _, s := range []*stmt.Select{&sel, &inner} {
+			s.Results = slices.Clone(s.Results)
+			for i := range s.Results {
+				s.Results[i].Alias = stmt.Name{}
+			}
+		}
+		merged, _ := sel.Merge(&inner, names)
+		var got []string
+		for _, c := range merged.Carried {
+			text := canonical(&stmt.Select{Table: stmt.Name{Raw: "t", Value: "t"}, Results: []stmt.ResultColumn{{Value: stmt.Term{Expression: c.Expression}}}})
+			text = strings.TrimSuffix(strings.TrimPrefix(text, "select "), ` from "t"`)
+			got = append(got, fmt.Sprint(c.Result, " ", text))
+		}
+		is.Equal(t, tc.want, strings.Join(got, ", "), tc.sql)
+	}
+}
+
 func TestSelect_Merge(t *testing.T) {
 	// listed gives the select with its whole list in Results, without the names of the result columns.
 	listed := func(s stmt.Select) *stmt.Select {

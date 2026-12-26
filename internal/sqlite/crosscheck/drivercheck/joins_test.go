@@ -440,7 +440,8 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	if p.timed || p.json {
 		return p.timeJoinOutcome(src, c, s, args, raw, r, o)
 	}
-	if p.join.Draws && p.join.Src == src {
+	if p.answers && strings.Contains(src, "randomblob(") {
+		// The rows that a transaction leaves open are judged when a later call of the sequence is current.
 		return p.drawsOutcome(src, c, s, args, raw, r, o)
 	}
 	side := func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }
@@ -630,8 +631,29 @@ func (p *pair) drawsOutcome(src string, c call, s *stmt.Select, args, raw []any,
 		p.y.excused(excusedListedRefusal)
 		return ""
 	}
+	// The arguments of a write that ran again can leave any length. SQLite takes one that is NULL, below 1, or a real,
+	// which a sum that does not fit is, and s4ql refuses it: unfit is SQLite's error where a row that the select reads
+	// has one, and failure that of a length that is too big. Either can come first.
+	_, failure := p.joinQuery(o)(firstStatement(src), args)
+	_, unfit := p.joinQuery(o)(randomLength.ReplaceAllString(firstStatement(src), "iif($1 >= 1 and typeof($1) = 'integer', randomblob(min($1, 99)), abs(-9223372036854775807 - 1))"), args)
+	_, evaluated := stmttest.EvaluationOf(r.err)
+	switch {
+	case r.failed == "" && (failure != nil || unfit != nil) && (c != callQueryRow || s.GroupBy == nil):
+		// A QueryRow reads the first group, and a later one can fail.
+		return fmt.Sprintf("SQLite fails with %v, and with %v where a length does not fit", failure, unfit)
+	case evaluated && unfit == nil:
+		return "SQLite finds no length that does not fit"
+	case r.failed != "" && !evaluated && failure != nil && failure.Error() != r.err:
+		return fmt.Sprintf("SQLite fails with %v", failure)
+	case failure != nil || unfit != nil:
+		p.y.reached("answers: a length of randomblob that fails")
+		return ""
+	}
 	return p.unorderedOutcome(src, c, args, raw, r, o, "answers: two aggregates of randomblob that SQLite computes one by one")
 }
+
+// randomLength finds the calls of randomblob over a column.
+var randomLength = regexp.MustCompile(`randomblob\((\w+)\)`)
 
 // lateral reports whether s, on the tables of o, is a statement that [pair.lateralOutcome] judges, as
 // [stmttest.Lateral] says.

@@ -150,6 +150,10 @@ func newAnswerDraw(r Rand, grouped bool) *answerDraw {
 	if d.one(5) {
 		body.text += d.pick(" where w > 2", " where v is not null", " where k <> 1", " where v <> 0")
 	}
+	if !grouped && d.one(6) {
+		// The second table has at most one row for one of the first.
+		body = joinTerm{text: "select m.k as k, m.g as g, m.w as w, " + d.pick("abs(m.v)", "6 / m.v", "abs(o.v)") + " as a, " + d.pick("abs(o.v)", "6 / o.v", "abs(m.v) + o.w") + " as b from marks as m " + d.pick("join", "left join") + " marks as o on o.k = m." + d.pick("g", "w") + d.pick("", " where m.w > 2", " where m.k <> 1")}
+	}
 	d.reads(body)
 	if d.one(5) {
 		// A body of a body, whose columns alone are those that a select around it names.
@@ -407,8 +411,13 @@ func writtenColumns(b *stmt.Body) map[string]stmt.Expression {
 	}
 	for i, r := range results {
 		name, e := r.Text, r.Value.Expression
-		if r.Column.Raw != "" {
+		switch {
+		case r.Column.Raw != "":
 			name, e = r.Column.Value, stmt.Expression{Kind: stmt.ExprColumn, Column: r.Column}
+		case r.Value.Parameter > 0:
+			e = stmt.Expression{Kind: stmt.ExprParameter, Parameter: r.Value.Parameter}
+		case !e.Present():
+			e = stmt.Expression{Kind: stmt.ExprValue, Value: r.Value.Value}
 		}
 		if r.Alias.Raw != "" {
 			name = r.Alias.Value
@@ -452,7 +461,11 @@ func CountAnswer(q *stmt.Select, err string, count func(kind string)) {
 			where = "one in the ORDER BY"
 		}
 	}
-	for _, r := range q.Results {
+	results := q.Results
+	for _, n := range q.Columns {
+		results = append(results, stmt.ResultColumn{Column: n})
+	}
+	for _, r := range results {
 		switch {
 		case named(r.Value.Expression):
 			where = "one inside an expression"

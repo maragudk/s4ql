@@ -11582,3 +11582,195 @@ json	114	38	write transaction: rows left open
 json	3	1	write transaction: rows of RETURNING left open
 json	61	20	write transaction: select ok with rows after a write of the transaction
 json	40	13	write transaction: select while rows are open
+bodyanswers	446	148	begin ok
+bodyanswers	28	9	beside a write transaction: select ok with rows
+bodyanswers	339	113	call begin
+bodyanswers	25	8	call begin in a transaction
+bodyanswers	10	3	call begin read-only in a transaction
+bodyanswers	1380	460	call exec
+bodyanswers	495	165	call exec with arguments
+bodyanswers	535	178	call prepare, exec
+bodyanswers	262	87	call prepare, exec several times
+bodyanswers	111	37	call prepare, exec several times with arguments
+bodyanswers	207	69	call prepare, exec with arguments
+bodyanswers	807	269	call prepare, query
+bodyanswers	63	21	call prepare, query with arguments
+bodyanswers	1468	489	call query
+bodyanswers	783	261	call query row
+bodyanswers	43	14	call query row with arguments
+bodyanswers	95	31	call query with arguments
+bodyanswers	4	1	createindex attempt to write a readonly database
+bodyanswers	15	5	createindex no such table
+bodyanswers	249	83	createindex ok
+bodyanswers	179	59	createtable ok
+bodyanswers	44	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+bodyanswers	28	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+bodyanswers	7	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+bodyanswers	216	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+bodyanswers	443	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+bodyanswers	71	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+bodyanswers	55	18	insert no such table
+bodyanswers	893	297	insert ok
+bodyanswers	33	11	insert with a parameter no such table
+bodyanswers	725	241	insert with a parameter ok
+bodyanswers	100	33	reached: NULL argument into a column that takes NULL ok
+bodyanswers	21	7	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+bodyanswers	278	92	reached: NULL literal into a column that takes NULL ok
+bodyanswers	63	21	reached: answers: a length of randomblob that fails
+bodyanswers	110	36	reached: answers: a merged body under GROUP BY
+bodyanswers	20	6	reached: answers: a merged body under GROUP BY and LIMIT
+bodyanswers	57	19	reached: answers: a merged body under ORDER BY
+bodyanswers	833	277	reached: answers: a merged body under a window function
+bodyanswers	565	188	reached: answers: a merged body under a window function and LIMIT
+bodyanswers	618	206	reached: answers: a merged body under a window function over GROUP BY
+bodyanswers	107	35	reached: answers: a merged body under a window function over GROUP BY and LIMIT
+bodyanswers	80	26	reached: answers: a merged body under no clause
+bodyanswers	2874	958	reached: answers: body merged
+bodyanswers	29	9	reached: answers: computed columns under a HAVING: 1/1: integer overflow
+bodyanswers	355	118	reached: answers: computed columns under a HAVING: no error
+bodyanswers	10	3	reached: answers: computed columns under a HAVING: s4ql: division by zero
+bodyanswers	6	2	reached: answers: computed columns under a HAVING: s4ql: integer overflow
+bodyanswers	80	26	reached: answers: computed columns under a LIMIT: 1/1: integer overflow
+bodyanswers	591	197	reached: answers: computed columns under a LIMIT: no error
+bodyanswers	48	16	reached: answers: computed columns under a LIMIT: s4ql: division by zero
+bodyanswers	27	9	reached: answers: computed columns under a LIMIT: s4ql: integer overflow
+bodyanswers	5	1	reached: answers: computed columns: no computed column of each group without a window function: 1/1: integer overflow
+bodyanswers	33	11	reached: answers: computed columns: no computed column of each group without a window function: no error
+bodyanswers	3	1	reached: answers: computed columns: no computed column of each group: 1/1: integer overflow
+bodyanswers	157	52	reached: answers: computed columns: no computed column of each group: no error
+bodyanswers	4	1	reached: answers: computed columns: no computed column of each group: s4ql: division by zero
+bodyanswers	12	4	reached: answers: computed columns: no computed column of each row without a window function: no error
+bodyanswers	126	42	reached: answers: computed columns: no computed column of each row: no error
+bodyanswers	3	1	reached: answers: computed columns: one alone in the list of each row without a window function: 1/1: integer overflow
+bodyanswers	37	12	reached: answers: computed columns: one alone in the list of each row without a window function: no error
+bodyanswers	4	1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: division by zero
+bodyanswers	3	1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: integer overflow
+bodyanswers	80	26	reached: answers: computed columns: one alone in the list of each row: 1/1: integer overflow
+bodyanswers	333	111	reached: answers: computed columns: one alone in the list of each row: no error
+bodyanswers	37	12	reached: answers: computed columns: one alone in the list of each row: s4ql: division by zero
+bodyanswers	21	7	reached: answers: computed columns: one alone in the list of each row: s4ql: integer overflow
+bodyanswers	4	1	reached: answers: computed columns: one in the ORDER BY of each row: 1/1: integer overflow
+bodyanswers	17	5	reached: answers: computed columns: one in the ORDER BY of each row: no error
+bodyanswers	5	1	reached: answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
+bodyanswers	98	32	reached: answers: computed columns: one inside an expression of each group without a window function: no error
+bodyanswers	68	22	reached: answers: computed columns: one inside an expression of each group: 1/1: integer overflow
+bodyanswers	550	183	reached: answers: computed columns: one inside an expression of each group: no error
+bodyanswers	23	7	reached: answers: computed columns: one inside an expression of each group: s4ql: division by zero
+bodyanswers	13	4	reached: answers: computed columns: one inside an expression of each group: s4ql: integer overflow
+bodyanswers	10	3	reached: answers: computed columns: one inside an expression of each row without a window function: 1/1: integer overflow
+bodyanswers	76	25	reached: answers: computed columns: one inside an expression of each row without a window function: no error
+bodyanswers	122	40	reached: answers: computed columns: one inside an expression of each row: 1/1: integer overflow
+bodyanswers	679	226	reached: answers: computed columns: one inside an expression of each row: no error
+bodyanswers	90	30	reached: answers: computed columns: one inside an expression of each row: s4ql: division by zero
+bodyanswers	35	11	reached: answers: computed columns: one inside an expression of each row: s4ql: integer overflow
+bodyanswers	283	94	reached: answers: condition over a merged body: full scan
+bodyanswers	32	10	reached: answers: condition over a merged body: index
+bodyanswers	132	44	reached: answers: condition over a merged body: primary key
+bodyanswers	234	78	reached: answers: error over a merged body: 1/1: integer overflow
+bodyanswers	125	41	reached: answers: error over a merged body: s4ql: division by zero
+bodyanswers	54	18	reached: answers: error over a merged body: s4ql: integer overflow
+bodyanswers	544	181	reached: answers: first row over a body
+bodyanswers	58	19	reached: answers: refused by the rules: LIMIT over a body whose rows can tie
+bodyanswers	134	44	reached: answers: refused by the rules: row_number over a body whose rows can tie
+bodyanswers	251	83	reached: answers: refused: two aggregates of randomblob that SQLite computes once
+bodyanswers	1906	635	reached: answers: selects in a chain: 2
+bodyanswers	484	161	reached: answers: selects in a chain: 3
+bodyanswers	557	185	reached: answers: two aggregates of randomblob that SQLite computes one by one
+bodyanswers	11	3	reached: argument NULL as *[]uint8
+bodyanswers	18	6	reached: argument NULL as *float64
+bodyanswers	13	4	reached: argument NULL as *int64
+bodyanswers	10	3	reached: argument NULL as *sql.NullString
+bodyanswers	19	6	reached: argument NULL as *string
+bodyanswers	12	4	reached: argument NULL as sql.NullFloat64
+bodyanswers	10	3	reached: argument NULL as sql.NullInt64
+bodyanswers	11	3	reached: argument NULL as sql.NullString
+bodyanswers	9	3	reached: argument NULL as sql.Null[[]uint8]
+bodyanswers	3261	1087	reached: argument int64
+bodyanswers	14	4	reached: argument nil
+bodyanswers	187	62	reached: create index if not exists did its work
+bodyanswers	13	4	reached: create index if not exists no such table
+bodyanswers	142	47	reached: create table if not exists did its work
+bodyanswers	102	34	reached: delete WHERE that reads a get of one key ok, rows changed
+bodyanswers	16	5	reached: delete with WHERE attempt to write a readonly database
+bodyanswers	63	21	reached: delete with WHERE ok, no row found
+bodyanswers	102	34	reached: delete with WHERE ok, rows changed
+bodyanswers	148	49	reached: insert into INT attempt to write a readonly database
+bodyanswers	1535	511	reached: insert into INT ok
+bodyanswers	148	49	reached: insert without a list attempt to write a readonly database
+bodyanswers	1535	511	reached: insert without a list ok
+bodyanswers	135	45	reached: listed: SQLite's error when it prepares the text
+bodyanswers	15	5	reached: listed: a prepared statement run again
+bodyanswers	424	141	reached: listed: in a read-only transaction
+bodyanswers	758	252	reached: listed: in a write transaction
+bodyanswers	2780	926	reached: literal integer
+bodyanswers	276	92	reached: literal null
+bodyanswers	22	7	reached: several statements through prepare, exec not supported
+bodyanswers	7	2	reached: several statements through prepare, exec several times not supported
+bodyanswers	13	4	reached: several statements: 5 statements failed
+bodyanswers	167	55	reached: several statements: 5 statements ok
+bodyanswers	266	88	reached: several statements: createindex that ran
+bodyanswers	179	59	reached: several statements: createtable that ran
+bodyanswers	13	4	reached: several statements: failed
+bodyanswers	12	4	reached: several statements: failed after a statement ran: attempt to write a readonly database
+bodyanswers	1035	345	reached: several statements: insert that ran
+bodyanswers	167	55	reached: several statements: ok
+bodyanswers	180	60	reached: several statements: statements that depend on each other first
+bodyanswers	143	47	reached: table read back after an update or a delete
+bodyanswers	99	33	reached: upsert do nothing on a conflict ok
+bodyanswers	727	242	reached: upsert do nothing without a conflict ok
+bodyanswers	64	21	reached: upsert do update on a conflict in a write transaction ok
+bodyanswers	289	96	reached: upsert do update on a conflict ok
+bodyanswers	137	45	reached: upsert do update without a conflict ok
+bodyanswers	111	37	reached: upsert in a read-only transaction attempt to write a readonly database
+bodyanswers	283	94	reached: upsert prepared and run again ok
+bodyanswers	7	2	reached: values: a read-only transaction
+bodyanswers	83	27	reached: values: computed: -
+bodyanswers	83	27	reached: values: do nothing of one row: ok
+bodyanswers	154	51	read-only transaction begin ok
+bodyanswers	41	13	read-only transaction commit ok on a pinned connection
+bodyanswers	56	18	read-only transaction commit ok through the pool
+bodyanswers	35	11	read-only transaction rollback ok on a pinned connection
+bodyanswers	22	7	read-only transaction rollback ok through the pool
+bodyanswers	19	6	read-only transaction: call prepare outside, exec in the transaction
+bodyanswers	53	17	read-only transaction: call prepare outside, query in the transaction
+bodyanswers	13	4	read-only transaction: call prepare, exec several times with arguments
+bodyanswers	66	22	read-only transaction: insert attempt to write a readonly database
+bodyanswers	10	3	read-only transaction: insert no such table
+bodyanswers	89	29	read-only transaction: insert with a parameter attempt to write a readonly database
+bodyanswers	16	5	read-only transaction: insert with a parameter while rows are open
+bodyanswers	13	4	read-only transaction: reached: several statements: failed
+bodyanswers	127	42	read-only transaction: rows left open
+bodyanswers	198	66	read-only transaction: select ok with rows
+bodyanswers	61	20	select no rows
+bodyanswers	122	40	select no such table
+bodyanswers	2432	810	select ok
+bodyanswers	1721	573	select ok with rows
+bodyanswers	292	97	write transaction begin ok
+bodyanswers	27	9	write transaction commit ok after a create table
+bodyanswers	78	26	write transaction commit ok after a failed call
+bodyanswers	84	28	write transaction commit ok after an insert
+bodyanswers	86	28	write transaction commit ok on a pinned connection
+bodyanswers	111	37	write transaction commit ok through the pool
+bodyanswers	31	10	write transaction commit ok while rows are open
+bodyanswers	18	6	write transaction rollback ok after a create table
+bodyanswers	44	14	write transaction rollback ok after a failed call
+bodyanswers	49	16	write transaction rollback ok after an insert
+bodyanswers	49	16	write transaction rollback ok on a pinned connection
+bodyanswers	46	15	write transaction rollback ok through the pool
+bodyanswers	21	7	write transaction rollback ok while rows are open
+bodyanswers	89	29	write transaction: call exec with arguments
+bodyanswers	26	8	write transaction: call prepare outside, exec in the transaction with arguments
+bodyanswers	9	3	write transaction: call prepare outside, query in the transaction with arguments
+bodyanswers	21	7	write transaction: call prepare, exec several times with arguments
+bodyanswers	40	13	write transaction: call prepare, exec with arguments
+bodyanswers	3	1	write transaction: call prepare, query with arguments
+bodyanswers	44	14	write transaction: call query beside the transaction
+bodyanswers	4	1	write transaction: call query with arguments
+bodyanswers	428	142	write transaction: call query, rows left open
+bodyanswers	38	12	write transaction: insert no such table
+bodyanswers	147	49	write transaction: insert ok
+bodyanswers	161	53	write transaction: insert with a parameter ok
+bodyanswers	48	16	write transaction: reached: several statements: ok
+bodyanswers	212	70	write transaction: rows left open
+bodyanswers	175	58	write transaction: select ok with rows after a write of the transaction
+bodyanswers	98	32	write transaction: select while rows are open

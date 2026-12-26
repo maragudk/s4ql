@@ -6778,6 +6778,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		armRows, `the event of the compound select has statement.distinct.rows "`)
 	const merged, streamed, mixed = "a merged body", "a streamed body", "bodies of both kinds"
 	holding, running, anyBody := []string{merged, mixed}, []string{streamed, mixed}, []string{streamed, merged, mixed}
+	carriedFinds := bodyFinds([]string{merged}, "with another error")
 	anywhere, joinsAlone, table := []string{"a table", "a left join", "an inner join"}, []string{"a left join", "an inner join"}, []string{"a table"}
 	anyOrder, inSort := []string{"sorted", "delivered"}, []string{"sorted"}
 	const compared, spooled = `the event of the DISTINCT has statement.distinct.rows "`, `the event of the DISTINCT has statement.spool_rows "`
@@ -7892,6 +7893,20 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"adviceComputes", hammerWorkload, "hammer", stmttest.CTE, []string{" says to write ", `the engine refuses the statement with "s4ql: not supported: CTE or subquery in FROM beside another table; write this statement`}},
 		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
 		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{`the engine refuses the statement with "", and the advice is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie; `}},
+		// The bugs of the columns of a body that a select with a window function computes for every row or group, whose
+		// error comes where none is due, or is lost, and of the aggregates of randomblob over a body.
+		{"carriedLazy", defaultWorkload, "default", stmttest.BodyAnswers, append(slices.Clip(carriedFinds), bodyEvents("windows.carried")...)},
+		{"carriedLate", defaultWorkload, "default", stmttest.BodyAnswers, append(bodyFinds([]string{merged}, "with other rows before its error", "with another error"), bodyEvents("windows.carried")...)},
+		{"carriedUnnamed", defaultWorkload, "default", stmttest.BodyAnswers, append(slices.Clip(carriedFinds), bodyEvents("windows.carried")...)},
+		{"carriedTermsLost", defaultWorkload, "default", stmttest.BodyAnswers, append(slices.Clip(carriedFinds), bodyEvents("windows.carried")...)},
+		{"carriedOnce", defaultWorkload, "default", stmttest.BodyAnswers, bodyFinds([]string{merged}, "with other rows", "with other rows before its error", "with its rows in another order", "with another error")},
+		{"carriedErrorLost", defaultWorkload, "default", stmttest.BodyAnswers, bodyFinds([]string{merged}, "with another error", "with other rows before its error")},
+		{"carriedUnfiltered", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
+		{"carriedGroupFirst", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
+		{"carriedGroupEvery", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
+		{"carriedBeforeHaving", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
+		{"bodyRandomTwice", defaultWorkload, "default", stmttest.BodyAnswers, []string{`the engine refuses the statement with "", and the advice is "duplicate aggregate with randomblob`}},
+		{"bodyRandomOnce", defaultWorkload, "default", stmttest.BodyAnswers, []string{": the engine gives columns "}},
 		{"unionKeeps", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionWithinArms", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionNulls", defaultWorkload, "default", stmttest.Union, compoundRows},
@@ -8106,6 +8121,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"windowNullsLast":         "row_number()",
 		"windowSecondShared":      "row_number()",
 		"bodyWindowMerged":        " over (",
+		"carriedLazy":             " over (",
+		"carriedLate":             " over (",
+		"carriedUnnamed":          " over (",
+		"carriedTermsLost":        " over (",
+		"carriedOnce":             " over (",
+		"carriedErrorLost":        " over (",
+		"carriedUnfiltered":       " over (",
+		"carriedGroupFirst":       " over (",
+		"carriedGroupEvery":       " over (",
+		"carriedBeforeHaving":     " over (",
+		"bodyRandomTwice":         "randomblob(b)",
+		"bodyRandomOnce":          "randomblob(b)",
 		"bodyNumberOnce":          "partition by ",
 		"bodyTotalLimited":        " limit ",
 		"returningOld":            "update ",

@@ -1535,9 +1535,9 @@ type Select struct {
 	withError *sqlerr.Error
 }
 
-// Carried is the value of a column of a body that a select with a window function names in its select list
-// or its ORDER BY. Result is the number, from 1, of the result column that it is alone, or 0 where it is only an
-// operand.
+// Carried is the value of a column of a body that a select with a window function names in its select list,
+// its ORDER BY, or the terms of a window other than the innermost. Result is the number, from 1, of the result
+// column that it is alone, or 0 where it is only an operand.
 type Carried struct {
 	Expression Expression
 	Result     int

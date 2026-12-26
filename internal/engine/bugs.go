@@ -1736,8 +1736,8 @@ type bodyBugs struct {
 	carriedLate bool
 	// carriedUnnamed computes each column of a body for every row of a window function, also one that nothing names.
 	carriedUnnamed bool
-	// carriedOrderLost leaves out the columns that only the ORDER BY names.
-	carriedOrderLost bool
+	// carriedTermsLost leaves out the columns that only the terms of a window name.
+	carriedTermsLost bool
 	// carriedOnce gives every row of a window function the values that the first one carries.
 	carriedOnce bool
 	// carriedErrorLost has a carried value that fails be NULL.
@@ -1974,10 +1974,15 @@ func plantCarried(merged, around, body *stmt.Select, names []string, bugs bugs) 
 	has := func(cs []stmt.Carried, e stmt.Expression) bool {
 		return slices.ContainsFunc(cs, func(c stmt.Carried) bool { return c.Expression.Equal(e) })
 	}
-	if bugs.carriedOrderLost {
-		unordered := *around
-		unordered.OrderBy = nil
-		s, _ := unordered.Merge(body, names)
+	if bugs.carriedTermsLost {
+		counted := *around
+		counted.Results = slices.Clone(around.Results)
+		for i, r := range counted.Results {
+			if r.Value.Expression.Kind == stmt.ExprWindow {
+				counted.Results[i].Value.Expression = stmt.Expression{Kind: stmt.ExprWindow, Window: stmt.Window{Function: stmt.WindowCount}}
+			}
+		}
+		s, _ := counted.Merge(body, names)
 		merged.Carried = slices.DeleteFunc(merged.Carried, func(c stmt.Carried) bool { return !has(s.Carried, c.Expression) })
 	}
 	if bugs.carriedUnnamed {

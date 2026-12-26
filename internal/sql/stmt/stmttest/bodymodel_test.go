@@ -230,6 +230,26 @@ func TestBodyModel_Judge(t *testing.T) {
 		is.Equal(t, `the event of the select over a body has statement.windows.rows "8", and the model "6"`, got)
 	})
 
+	t.Run("should compute the columns of a merged body that a select with a window function names for every row, and not those of the innermost window", func(t *testing.T) {
+		const body = " from (select k, 6 / h as b from a) as x order by k"
+		for src, carried := range map[string]string{
+			"select k, coalesce(k, b) as c, count(*) over () as n" + body:                                                       "1",
+			"select k, count(*) over () as n, row_number() over (partition by coalesce(k, b) order by k) as r" + body:           "",
+			"select k, row_number() over (partition by coalesce(k, b) order by k) as r, count(*) over () as n" + body:           "1",
+			"select k, row_number() over (partition by coalesce(k, b) order by k) as r, count(*) over () as n" + body + ", r":   "1",
+			"select k, row_number() over (partition by coalesce(k, b) order by k) as r" + body + ", r":                          "1",
+			"select k, row_number() over (partition by coalesce(k, b) order by k) as r" + body:                                  "",
+			"select k, row_number() over (order by k) as n, row_number() over (order by coalesce(k, b), k) as r" + body + ", n": "1",
+			"select k, row_number() over (order by k) as n, row_number() over (order by coalesce(k, b), k) as r" + body + ", r": "",
+		} {
+			want, _, err := planBody(t, src).Result(map[string]string{})
+			is.NotError(t, err, src)
+			// h holds a 0 in one row, whose quotient no expression around it reads.
+			is.Equal(t, carried == "1", strings.HasPrefix(want.Err, "s4ql: division by zero in /"), src+": "+want.Err)
+			is.Equal(t, carried == "1", len(want.Rows) == 0, src)
+		}
+	})
+
 	t.Run("should count what a statement reached", func(t *testing.T) {
 		counts := map[string]int{}
 		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: rows, Event: event()}, func(kind string) { counts[kind]++ })
