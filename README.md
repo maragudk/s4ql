@@ -16,7 +16,7 @@ Made with ✨sparkles✨ by [maragu](https://www.maragu.dev/): independent softw
 
 ## Status
 
-As of 2026-12-25:
+As of 2026-12-26:
 
 - **Works now,** through `database/sql`, with the package `maragu.dev/s4ql` as the driver:
   - `create table` and `drop table` of a strict table with a primary key of one or more columns, and a `default` on a column that is a literal or an expression in parentheses, computed for each row: literals, arithmetic, the functions of text and numbers, `cast`, the current time, and `randomblob`.
@@ -42,6 +42,9 @@ As of 2026-12-25:
   - `update` and `delete`, with or without that `where`. An update may change the primary key, and `RowsAffected` is what SQLite reports.
   - `returning` at the end of an `insert`, an `update`, and a `delete`, with column names, `*`, and expressions with an optional `as` alias. Outside a transaction, the statement commits before it gives its first row.
   - `alter table ... add column`, also `not null` and with a `default`. The rows that the table holds read the default, which is then a constant, and the commit lists none of them.
+  - `alter table ... drop column`, of a column that no key, index, or constraint holds.
+  - Reading the names of tables and indexes from `sqlite_master`: `type`, `name`, and `tbl_name`.
+  - JSON reads with `->` and `->>` by a literal path, a strict subset of SQLite's: `doc -> '$.a'`, `cast(doc ->> '$.a' as text)`, also `as integer` and `as real`, and `doc ->> '$.a' is [not] null`.
   - `create index`, `create unique index`, and `drop index`, on one or more columns, each ascending or descending. The engine picks the index for a `where` by fixed rules.
   - `if not exists` on `create table` and `create index`, and `if exists` on `drop table` and `drop index`.
   - Arguments for a plain `?`, directly and through prepared statements.
@@ -51,6 +54,6 @@ As of 2026-12-25:
   - Observability: structured log events through `log/slog`, and, if the caller passes a tracer provider in the options, OpenTelemetry spans for statements, transactions, commits, the lease, and each request to S3.
 - **How it is checked:** against SQLite with generated statements, in the engine and through `database/sql`, in a deterministic simulation with planted bugs, and with mutation testing and fuzzing. The storage is also tested against a real S3-compatible bucket in CI.
 - **Not built:** `on update` of a foreign key, `not` of a condition, other functions, such as `quote`, and other operators, bare columns beside aggregates, `total`, and `distinct` in other aggregates, `offset`, `right` and `full join`, `using`, joins in parentheses or in subqueries and writes, comma joins, `with recursive`, a common table expression or a subquery in `from` beside another table, `intersect` and `except`, `with` before a write, and a statement while rows of the same transaction are open.
-- **Next:** a common table expression or a subquery as a table of a join, and a rewrite in every refusal, both in progress, then `on update cascade`, `alter table` rename and drop column, and snapshots. The rest, by area, is in the [roadmap](docs/roadmap.md#at-a-glance).
+- **Next,** all in progress: a common table expression or a subquery as a table of a join, a rewrite in every refusal, `on update cascade`, renames with `alter table`, named and numbered parameters, `insert ... select`, lookups for `in` lists, and snapshots. The rest, by area, is in the [roadmap](docs/roadmap.md#at-a-glance).
 
 The roadmap by area, and the slices that were built with how each is checked, are in [docs/roadmap.md](docs/roadmap.md). What is open in detail is in [docs/todo.md](docs/todo.md).
