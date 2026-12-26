@@ -3911,4 +3911,4 @@
 6	reached: ordered: update: several rows
 7	reached: ordered: upsert: ran without its rows
 16	reached: ordered: upsert: several rows
-8487	compared with SQLite
+115000	compared with SQLite

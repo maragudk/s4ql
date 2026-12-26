@@ -3,6 +3,7 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestConn_differential.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
+mixed	1912	637	compared with SQLite
 mixed	9	3	delete attempt to write a readonly database
 mixed	213	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 mixed	62	=	excused: a value of another type than its column, checked against s4ql's rule
@@ -64,8 +65,8 @@ mixed	70	23	reached: select read by the access that the model chooses
 mixed	4	1	reached: select with a subquery ok in a write transaction
 mixed	7	2	reached: select with a value on the left ok, no row found in a write transaction
 mixed	21	7	reached: select with arithmetic read by the access that the model chooses
-mixed	5	1	reached: select without ORDER BY whose rows came in the order of the key of its access
-mixed	8	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+mixed	6	2	reached: select without ORDER BY whose rows came in the order of the key of its access
+mixed	7	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 mixed	6	2	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 mixed	6	2	reached: several statements: a last statement with RETURNING that ran
 mixed	6	2	reached: several statements: a last statement with RETURNING that ran, after another count of changes
@@ -90,10 +91,12 @@ mixed	23	7	reached: upsert without a conflict ok
 mixed	23	7	reached: value on the left on a table that a create table if not exists found
 mixed	6	2	update attempt to write a readonly database
 mixed	5	1	update with a parameter attempt to write a readonly database
+tables	1158	386	compared with SQLite
 tables	42	=	excused: a value of another type than its column, checked against s4ql's rule
 tables	240	80	reached: select read by the access that the model chooses
 tables	62	20	reached: select without ORDER BY whose rows came in the order of the key of its access
 tables	88	29	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+where	1120	373	compared with SQLite
 where	1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 where	80	=	excused: a value of another type than its column, checked against s4ql's rule
 where	439	146	reached: read both ways
@@ -101,6 +104,7 @@ where	136	45	reached: read both ways in a read-only transaction
 where	346	115	reached: select read by the access that the model chooses
 where	43	14	reached: select without ORDER BY whose rows came in the order of the key of its access
 where	37	12	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+changes	1139	379	compared with SQLite
 changes	11	3	delete attempt to write a readonly database
 changes	56	=	excused: a value of another type than its column, checked against s4ql's rule
 changes	5	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
@@ -115,6 +119,7 @@ changes	19	6	reached: select without ORDER BY whose rows came in the order of th
 changes	14	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 changes	24	8	update attempt to write a readonly database
 changes	21	7	update with a parameter attempt to write a readonly database
+indexes	1167	389	compared with SQLite
 indexes	6	2	delete attempt to write a readonly database
 indexes	2	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 indexes	1	=	excused: a literal longer than the length limit, checked against s4ql's rule
@@ -136,6 +141,7 @@ indexes	18	6	reached: select without ORDER BY whose rows came in the order of th
 indexes	27	9	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 indexes	4	1	update attempt to write a readonly database
 indexes	14	4	update with a parameter attempt to write a readonly database
+exists	2367	789	compared with SQLite
 exists	11	3	delete attempt to write a readonly database
 exists	1	=	excused: a literal longer than the length limit, checked against s4ql's rule
 exists	31	=	excused: a value of another type than its column, checked against s4ql's rule
@@ -169,6 +175,7 @@ exists	106	35	reached: select read by the access that the model chooses
 exists	6	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 exists	6	2	update attempt to write a readonly database
 exists	13	4	update with a parameter attempt to write a readonly database
+defaults	2341	780	compared with SQLite
 defaults	1	=	excused: a literal longer than the length limit, checked against s4ql's rule
 defaults	57	=	excused: a value of another type than its column, checked against s4ql's rule
 defaults	1	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
@@ -189,9 +196,10 @@ defaults	25	8	reached: read both ways in a read-only transaction
 defaults	3	1	reached: roll back of a transaction whose update or delete changed rows
 defaults	359	119	reached: select read by the access that the model chooses
 defaults	108	36	reached: select without ORDER BY whose rows came in the order of the key of its access
-defaults	81	27	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+defaults	83	27	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 defaults	8	2	update attempt to write a readonly database
 defaults	13	4	update with a parameter attempt to write a readonly database
+valuefirst	2013	671	compared with SQLite
 valuefirst	17	5	delete attempt to write a readonly database
 valuefirst	1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 valuefirst	1	=	excused: a literal longer than the length limit, checked against s4ql's rule
@@ -222,6 +230,7 @@ valuefirst	22	7	reached: update with a value on the left attempt to write a read
 valuefirst	6	2	reached: update with a value on the left ok, rows changed in a write transaction
 valuefirst	19	6	update attempt to write a readonly database
 valuefirst	25	8	update with a parameter attempt to write a readonly database
+transactions	1135	378	compared with SQLite
 transactions	15	5	delete attempt to write a readonly database
 transactions	64	=	excused: a value of another type than its column, checked against s4ql's rule
 transactions	1	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
@@ -240,6 +249,7 @@ transactions	16	5	reached: select without ORDER BY whose rows came in the order 
 transactions	13	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 transactions	11	3	update attempt to write a readonly database
 transactions	19	6	update with a parameter attempt to write a readonly database
+arguments	729	243	compared with SQLite
 arguments	3	1	delete attempt to write a readonly database
 arguments	147	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 arguments	40	=	excused: a value of another type than its column, checked against s4ql's rule
@@ -261,6 +271,7 @@ arguments	83	27	reached: select read by the access that the model chooses
 arguments	5	1	reached: select without ORDER BY whose rows came in the order of the key of its access
 arguments	3	1	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 arguments	8	2	update with a parameter attempt to write a readonly database
+order	1136	378	compared with SQLite
 order	4	1	delete attempt to write a readonly database
 order	1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 order	64	=	excused: a value of another type than its column, checked against s4ql's rule
@@ -282,6 +293,7 @@ order	3	1	reached: roll back of a transaction with a create index or a drop inde
 order	228	76	reached: select read by the access that the model chooses
 order	3	1	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 order	7	2	update with a parameter attempt to write a readonly database
+returning	4687	1562	compared with SQLite
 returning	78	26	delete attempt to write a readonly database
 returning	2	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 returning	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
@@ -329,8 +341,9 @@ returning	6	2	reached: update with RETURNING whose rows came in the order of the
 returning	4	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
 returning	129	43	update attempt to write a readonly database
 returning	135	45	update with a parameter attempt to write a readonly database
+subquery	1062	354	compared with SQLite
 subquery	7	2	delete attempt to write a readonly database
-subquery	5	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+subquery	6	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 subquery	118	=	excused: a value of another type than its column, checked against s4ql's rule
 subquery	5	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 subquery	15	=	excused: subquery that found a second row, which s4ql fails
@@ -373,12 +386,13 @@ subquery	101	33	reached: update with a subquery ok in a write transaction
 subquery	7	2	reached: update with a value on the left a value of another type in a write transaction
 subquery	12	4	update attempt to write a readonly database
 subquery	31	10	update with a parameter attempt to write a readonly database
+arithmetic	3888	1296	compared with SQLite
 arithmetic	34	11	delete attempt to write a readonly database
 arithmetic	3	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 arithmetic	1	=	excused: a literal longer than the length limit, checked against s4ql's rule
 arithmetic	302	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 arithmetic	109	=	excused: a value of another type than its column, checked against s4ql's rule
-arithmetic	15	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+arithmetic	17	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 arithmetic	2	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 arithmetic	356	=	excused: arithmetic refused by the rule of exact types
 arithmetic	136	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -433,7 +447,7 @@ arithmetic	30	10	reached: commit of a transaction with an evaluation error
 arithmetic	50	16	reached: create index attempt to write a readonly database
 arithmetic	9	3	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 arithmetic	18	6	reached: delete with RETURNING through Query ok in a write transaction
-arithmetic	3	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+arithmetic	3	1	reached: delete with RETURNING whose rows came in the order of the key
 arithmetic	3	1	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
 arithmetic	4	1	reached: drop index attempt to write a readonly database
 arithmetic	26	8	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
@@ -458,19 +472,20 @@ arithmetic	7	2	reached: select with a subquery ok in a read-only transaction
 arithmetic	10	3	reached: select with a subquery ok in a write transaction
 arithmetic	3	1	reached: select with a value on the left ok, no row found in a read-only transaction
 arithmetic	235	78	reached: select with arithmetic read by the access that the model chooses
-arithmetic	7	2	reached: select without ORDER BY whose rows came in the order of the key of its access
-arithmetic	5	1	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+arithmetic	4	1	reached: select without ORDER BY whose rows came in the order of the key of its access
+arithmetic	8	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 arithmetic	50	16	reached: statement that succeeded in a write transaction after an evaluation error in it
 arithmetic	87	29	reached: subquery whose value was NULL
 arithmetic	38	12	reached: subquery whose value was that of its one row
 arithmetic	22	7	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 arithmetic	17	5	reached: update with RETURNING through Query ok in a write transaction
-arithmetic	4	1	reached: update with RETURNING whose rows came in the order of the key
-arithmetic	3	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
+arithmetic	3	1	reached: update with RETURNING whose rows came in the order of the key
+arithmetic	4	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
 arithmetic	6	2	reached: update with a subquery attempt to write a readonly database in a read-only transaction
 arithmetic	5	1	reached: update with a subquery ok in a write transaction
 arithmetic	51	17	update attempt to write a readonly database
 arithmetic	118	39	update with a parameter attempt to write a readonly database
+several	4771	1590	compared with SQLite
 several	39	13	delete attempt to write a readonly database
 several	1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 several	3	=	excused: a literal longer than the length limit, checked against s4ql's rule
@@ -478,7 +493,7 @@ several	686	=	excused: a refusal, judged by the model of the statement or by the
 several	120	=	excused: a value of another type than its column, checked against s4ql's rule
 several	4	=	excused: already exists after the start of a table, accepted
 several	48	=	excused: an argument that no column holds, checked against s4ql's rule
-several	3	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+several	4	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 several	11	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 several	32	=	excused: arithmetic refused by the rule of exact types
 several	69	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -521,7 +536,7 @@ several	34	11	reached: create table if not exists did nothing: a table of the na
 several	90	30	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 several	6	2	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 several	6	2	reached: delete with RETURNING through Query ok in a write transaction
-several	4	1	reached: delete with RETURNING whose rows came in the order of the key
+several	3	1	reached: delete with RETURNING whose rows came in the order of the key
 several	6	2	reached: drop index attempt to write a readonly database
 several	3	1	reached: drop index if exists did its work in a write transaction
 several	4	1	reached: drop index if exists did nothing: no index of the name exists in a read-only transaction
@@ -590,6 +605,7 @@ several	8	2	reached: update with RETURNING through Query attempt to write a read
 several	14	4	reached: update with RETURNING through Query ok in a write transaction
 several	48	16	update attempt to write a readonly database
 several	44	14	update with a parameter attempt to write a readonly database
+textfunctions	1007	335	compared with SQLite
 textfunctions	1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 textfunctions	1	=	excused: a literal longer than the length limit, checked against s4ql's rule
 textfunctions	82	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
@@ -639,6 +655,7 @@ textfunctions	30	10	reached: subquery whose value was NULL
 textfunctions	12	4	reached: subquery whose value was that of its one row
 textfunctions	12	4	update attempt to write a readonly database
 textfunctions	30	10	update with a parameter attempt to write a readonly database
+upserts	1144	381	compared with SQLite
 upserts	8	2	delete attempt to write a readonly database
 upserts	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
 upserts	20	=	excused: a value of another type than its column, checked against s4ql's rule
@@ -680,12 +697,13 @@ upserts	43	14	reached: upsert on a conflict ok
 upserts	68	22	reached: upsert without a conflict ok
 upserts	10	3	update attempt to write a readonly database
 upserts	10	3	update with a parameter attempt to write a readonly database
+selectlist	672	224	compared with SQLite
 selectlist	3	1	delete attempt to write a readonly database
 selectlist	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
 selectlist	69	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 selectlist	54	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 selectlist	31	=	excused: a value of another type than its column, checked against s4ql's rule
-selectlist	1	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+selectlist	2	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 selectlist	1	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 selectlist	7	2	reached: LIMIT by an argument ok
 selectlist	30	10	reached: WHERE run by every path on a table with an index
@@ -727,6 +745,7 @@ selectlist	10	3	reached: subquery whose value was that of its one row
 selectlist	3	1	reached: update with a subquery ok in a write transaction
 selectlist	3	1	update attempt to write a readonly database
 selectlist	11	3	update with a parameter attempt to write a readonly database
+computed	1037	345	compared with SQLite
 computed	10	3	delete attempt to write a readonly database
 computed	1	=	excused: a literal longer than the length limit, checked against s4ql's rule
 computed	67	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
@@ -778,6 +797,7 @@ computed	12	4	reached: upsert on a conflict ok
 computed	30	10	reached: upsert without a conflict ok
 computed	15	5	update attempt to write a readonly database
 computed	30	10	update with a parameter attempt to write a readonly database
+aggregates	19571	6523	compared with SQLite
 aggregates	387	129	delete attempt to write a readonly database
 aggregates	1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 aggregates	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
@@ -785,7 +805,7 @@ aggregates	2435	=	excused: a refusal, judged by the model of the statement or by
 aggregates	782	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 aggregates	234	=	excused: a value of another type than its column, checked against s4ql's rule
 aggregates	241	=	excused: an argument that no column holds, checked against s4ql's rule
-aggregates	10	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+aggregates	14	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 aggregates	2	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 aggregates	79	=	excused: arithmetic refused by the rule of exact types
 aggregates	40	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -1123,6 +1143,7 @@ aggregates	2944	981	reached: upsert on a conflict ok
 aggregates	2331	777	reached: upsert without a conflict ok
 aggregates	289	96	update attempt to write a readonly database
 aggregates	75	25	update with a parameter attempt to write a readonly database
+joins	9250	3083	compared with SQLite
 joins	1083	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 joins	157	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 joins	3	1	reached: ORDER BY that gives rows in a write transaction after a change of rows
@@ -1262,6 +1283,7 @@ joins	1064	354	reached: upsert on a conflict ok
 joins	1493	497	reached: upsert without a conflict ok
 joins	32	10	update attempt to write a readonly database
 joins	86	28	update with a parameter attempt to write a readonly database
+distinct	6440	2146	compared with SQLite
 distinct	9	3	delete attempt to write a readonly database
 distinct	348	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 distinct	423	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
@@ -1382,6 +1404,7 @@ distinct	317	105	reached: upsert in a read-only transaction attempt to write a r
 distinct	1116	372	reached: upsert on a conflict ok
 distinct	1253	417	reached: upsert without a conflict ok
 distinct	21	7	update with a parameter attempt to write a readonly database
+time	3455	1151	compared with SQLite
 time	32	10	delete attempt to write a readonly database
 time	317	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 time	5	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
@@ -1572,6 +1595,7 @@ time	98	32	reached: upsert on a conflict ok
 time	395	131	reached: upsert without a conflict ok
 time	83	27	update attempt to write a readonly database
 time	45	15	update with a parameter attempt to write a readonly database
+inserts	4069	1356	compared with SQLite
 inserts	34	11	delete attempt to write a readonly database
 inserts	13	=	excused: a literal longer than the length limit, checked against s4ql's rule
 inserts	296	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
@@ -1688,9 +1712,10 @@ inserts	17	5	reached: update with RETURNING through Query ok in a write transact
 inserts	4	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
 inserts	17	5	update attempt to write a readonly database
 inserts	20	6	update with a parameter attempt to write a readonly database
+or	9910	3303	compared with SQLite
 or	25	8	delete attempt to write a readonly database
 or	365	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-or	338	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+or	337	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 or	2	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 or	260	86	reached: WHERE run by every path on a table with an index
 or	102	34	reached: arithmetic: table read back after an evaluation error in a write transaction
@@ -1732,8 +1757,8 @@ or	429	143	reached: or: or below an aggregate or GROUP BY
 or	57	19	reached: or: or beside an error: s4ql: division by zero
 or	13	4	reached: or: or beside an error: s4ql: integer overflow
 or	25	8	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
-or	957	319	reached: or: or beside the access full_scan
-or	702	234	reached: or: or beside the access index
+or	958	319	reached: or: or beside the access full_scan
+or	701	233	reached: or: or beside the access index
 or	127	42	reached: or: or beside the access none
 or	357	119	reached: or: or beside the access primary_key
 or	191	63	reached: or: or between values that is not true
@@ -1806,9 +1831,10 @@ or	1364	454	reached: upsert on a conflict ok
 or	1637	545	reached: upsert without a conflict ok
 or	33	11	update attempt to write a readonly database
 or	173	57	update with a parameter attempt to write a readonly database
+joins3	10200	3400	compared with SQLite
 joins3	1001	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 joins3	114	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
-joins3	3	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+joins3	2	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 joins3	179	59	reached: WHERE run by every path on a table with an index
 joins3	30	10	reached: arithmetic: table read back after an evaluation error in a write transaction
 joins3	571	190	reached: changed both ways
@@ -1853,10 +1879,10 @@ joins3	21	7	reached: joins: chain: LIMIT 0
 joins3	276	92	reached: joins: chain: ON of inner join with a condition on the tables before it alone
 joins3	234	78	reached: joins: chain: ON of left join with a condition on the tables before it alone
 joins3	290	96	reached: joins: chain: WHERE on a table in the middle
-joins3	362	120	reached: joins: chain: a row of NULLs that a later join meets
-joins3	40	13	reached: joins: chain: a row of NULLs that inner join gives a match
+joins3	360	120	reached: joins: chain: a row of NULLs that a later join meets
+joins3	38	12	reached: joins: chain: a row of NULLs that inner join gives a match
 joins3	160	53	reached: joins: chain: a row of NULLs that inner join removes
-joins3	168	56	reached: joins: chain: a row of NULLs that left join gives NULLs again
+joins3	167	55	reached: joins: chain: a row of NULLs that left join gives NULLs again
 joins3	52	17	reached: joins: chain: a row of NULLs that left join gives a match
 joins3	12	4	reached: joins: chain: condition between values in a later ON that is NULL
 joins3	14	4	reached: joins: chain: condition between values in a later ON that is false
@@ -1870,15 +1896,15 @@ joins3	49	16	reached: joins: chain: first table backward
 joins3	50	16	reached: joins: chain: first table forward
 joins3	413	137	reached: joins: chain: inner join after inner join
 joins3	410	136	reached: joins: chain: inner join after left join
-joins3	326	108	reached: joins: chain: inner join after the first with a match
+joins3	325	108	reached: joins: chain: inner join after the first with a match
 joins3	606	202	reached: joins: chain: inner join with a lookup by an index
 joins3	873	291	reached: joins: chain: inner join with a lookup by the primary key
 joins3	52	17	reached: joins: chain: later tables in one direction
 joins3	47	15	reached: joins: chain: later tables in two directions
 joins3	458	152	reached: joins: chain: left join after inner join
 joins3	426	142	reached: joins: chain: left join after left join
-joins3	354	118	reached: joins: chain: left join after the first with a match
-joins3	347	115	reached: joins: chain: left join after the first without a match
+joins3	353	117	reached: joins: chain: left join after the first with a match
+joins3	346	115	reached: joins: chain: left join after the first without a match
 joins3	598	199	reached: joins: chain: left join with a lookup by an index
 joins3	864	288	reached: joins: chain: left join with a lookup by the primary key
 joins3	581	193	reached: joins: chain: lookup by a column of a table before the last one
@@ -1908,7 +1934,7 @@ joins3	55	18	reached: joins: chain: third table backward
 joins3	44	14	reached: joins: chain: third table forward
 joins3	10	3	reached: joins: error before any row: s4ql: division by zero
 joins3	10	3	reached: joins: error before any row: s4ql: subquery used as a value gave more than one row
-joins3	245	81	reached: joins: join in a read-only transaction
+joins3	244	81	reached: joins: join in a read-only transaction
 joins3	302	100	reached: joins: join in a write transaction
 joins3	229	76	reached: joins: join in a write transaction after a change of rows
 joins3	16	5	reached: joins: refused by the rules: LIMIT
@@ -1948,11 +1974,12 @@ joins3	1431	477	reached: upsert on a conflict ok
 joins3	2219	739	reached: upsert without a conflict ok
 joins3	57	19	update attempt to write a readonly database
 joins3	32	10	update with a parameter attempt to write a readonly database
+conditional	6697	2232	compared with SQLite
 conditional	18	6	delete attempt to write a readonly database
 conditional	41	=	excused: a create table whose statement in the cache is longer than the length limit, checked against the length of that statement
 conditional	234	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 conditional	177	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-conditional	22	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+conditional	23	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 conditional	4	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 conditional	62	=	excused: arithmetic refused by the rule of exact types
 conditional	8	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -2227,6 +2254,7 @@ conditional	781	260	reached: upsert on a conflict ok
 conditional	1842	614	reached: upsert without a conflict ok
 conditional	57	19	update attempt to write a readonly database
 conditional	15	5	update with a parameter attempt to write a readonly database
+countdistinct	6690	2230	compared with SQLite
 countdistinct	12	4	delete attempt to write a readonly database
 countdistinct	112	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 countdistinct	371	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
@@ -2333,8 +2361,9 @@ countdistinct	397	132	reached: upsert in a read-only transaction attempt to writ
 countdistinct	1155	385	reached: upsert on a conflict ok
 countdistinct	1503	501	reached: upsert without a conflict ok
 countdistinct	20	6	update with a parameter attempt to write a readonly database
-cte	532	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-cte	314	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+cte	13348	4449	compared with SQLite
+cte	442	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+cte	315	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 cte	156	52	reached: WHERE run by every path on a table with an index
 cte	27	9	reached: arithmetic: table read back after an evaluation error in a write transaction
 cte	191	63	reached: changed both ways
@@ -2457,6 +2486,7 @@ cte	668	222	reached: upsert in a read-only transaction attempt to write a readon
 cte	2064	688	reached: upsert on a conflict ok
 cte	3009	1003	reached: upsert without a conflict ok
 cte	24	8	update with a parameter attempt to write a readonly database
+valuesexprs	6853	2284	compared with SQLite
 valuesexprs	234	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 valuesexprs	1	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 valuesexprs	2	=	excused: arithmetic refused by the rule of exact types
@@ -2621,6 +2651,7 @@ valuesexprs	84	28	reached: values: the first row fails: NOT NULL constraint fail
 valuesexprs	102	34	reached: values: the first row fails: UNIQUE constraint failed
 valuesexprs	55	18	reached: values: the first row fails: evaluation error
 valuesexprs	52	17	update with a parameter attempt to write a readonly database
+returningexprs	4547	1515	compared with SQLite
 returningexprs	40	13	delete attempt to write a readonly database
 returningexprs	162	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 returningexprs	19	6	reached: WHERE run by every path on a table with an index
@@ -2781,6 +2812,7 @@ returningexprs	12	4	reached: upsert on a conflict ok
 returningexprs	20	6	reached: upsert without a conflict ok
 returningexprs	63	21	update attempt to write a readonly database
 returningexprs	199	66	update with a parameter attempt to write a readonly database
+like	9906	3302	compared with SQLite
 like	23	7	delete attempt to write a readonly database
 like	247	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 like	16	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
@@ -2922,6 +2954,7 @@ like	564	188	reached: upsert in a read-only transaction attempt to write a reado
 like	1517	505	reached: upsert on a conflict ok
 like	2057	685	reached: upsert without a conflict ok
 like	112	37	update with a parameter attempt to write a readonly database
+insubquery	9684	3228	compared with SQLite
 insubquery	41	13	delete attempt to write a readonly database
 insubquery	299	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 insubquery	198	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
@@ -3085,6 +3118,7 @@ insubquery	1162	387	reached: upsert on a conflict ok
 insubquery	1744	581	reached: upsert without a conflict ok
 insubquery	27	9	update attempt to write a readonly database
 insubquery	142	47	update with a parameter attempt to write a readonly database
+keys	9220	3073	compared with SQLite
 keys	12	4	delete attempt to write a readonly database
 keys	194	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 keys	40	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
@@ -3344,9 +3378,11 @@ keys	2095	698	reached: upsert without a conflict ok
 keys	33	11	reached: value on the left on a table that a create table if not exists found
 keys	17	5	update attempt to write a readonly database
 keys	60	20	update with a parameter attempt to write a readonly database
+textfns	4874	1624	compared with SQLite
 textfns	25	8	delete attempt to write a readonly database
 textfns	208	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 textfns	165	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+textfns	9	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 textfns	1	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 textfns	38	=	excused: arithmetic refused by the rule of exact types
 textfns	12	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -3550,8 +3586,8 @@ textfns	120	40	reached: joins: left join: lookup by the primary key
 textfns	102	34	reached: joins: left join: several matches of one row
 textfns	225	75	reached: joins: left row with a match
 textfns	209	69	reached: joins: left row without a match
-textfns	33	11	reached: joins: loops backward and backward
-textfns	35	11	reached: joins: loops backward and forward
+textfns	32	10	reached: joins: loops backward and backward
+textfns	36	12	reached: joins: loops backward and forward
 textfns	37	12	reached: joins: loops forward and backward
 textfns	34	11	reached: joins: loops forward and forward
 textfns	5	1	reached: joins: refused by the rules: join without a lookup
@@ -3576,8 +3612,8 @@ textfns	12	4	reached: rows: insert in a write transaction: no such table
 textfns	300	100	reached: rows: insert in a write transaction: ok
 textfns	2197	732	reached: select read by the access that the model chooses
 textfns	1543	514	reached: select with arithmetic read by the access that the model chooses
-textfns	27	9	reached: select without ORDER BY whose rows came in the order of the key of its access
-textfns	23	7	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+textfns	26	8	reached: select without ORDER BY whose rows came in the order of the key of its access
+textfns	24	8	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 textfns	14	4	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 textfns	303	101	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 textfns	31	10	reached: several statements: a text in a read-only transaction
@@ -3595,6 +3631,7 @@ textfns	178	59	reached: upsert on a conflict ok
 textfns	82	27	reached: upsert without a conflict ok
 textfns	82	27	update attempt to write a readonly database
 textfns	23	7	update with a parameter attempt to write a readonly database
+windows	5952	1984	compared with SQLite
 windows	297	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 windows	180	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 windows	60	20	reached: WHERE run by every path on a table with an index
@@ -3768,12 +3805,13 @@ addcolumn	193	64	addcolumn duplicate column name
 addcolumn	327	109	addcolumn no such table
 addcolumn	21	7	addcolumn not supported
 addcolumn	703	234	addcolumn ok
+addcolumn	6622	2207	compared with SQLite
 addcolumn	57	19	delete attempt to write a readonly database
 addcolumn	8	2	dropcolumn no such column
 addcolumn	7	2	dropcolumn no such table
 addcolumn	8	2	dropcolumn ok
 addcolumn	21	=	excused: a column that only a table without rows takes, on one that the transaction emptied, checked against s4ql's rule
-addcolumn	293	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+addcolumn	268	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 addcolumn	5	=	excused: a value of another type than its column, checked against s4ql's rule
 addcolumn	3	1	reached: LIMIT that cuts
 addcolumn	18	6	reached: ORDER BY that gives rows in a write transaction after a change of rows
@@ -4064,6 +4102,7 @@ addcolumn	7	2	reached: upsert on a conflict ok
 addcolumn	107	35	reached: upsert without a conflict ok
 addcolumn	13	4	update attempt to write a readonly database
 addcolumn	71	23	update with a parameter attempt to write a readonly database
+unique	9024	3008	compared with SQLite
 unique	96	32	delete attempt to write a readonly database
 unique	145	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 unique	1	=	excused: an update of a unique column that the order of its rows decides, checked row by row in each order
@@ -4327,6 +4366,7 @@ unique	873	291	reached: upsert on a conflict ok
 unique	1040	346	reached: upsert without a conflict ok
 unique	176	58	update attempt to write a readonly database
 unique	119	39	update with a parameter attempt to write a readonly database
+correlated	10059	3353	compared with SQLite
 correlated	48	16	delete attempt to write a readonly database
 correlated	326	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 correlated	16	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
@@ -4474,6 +4514,7 @@ correlated	1434	478	reached: upsert on a conflict ok
 correlated	1746	582	reached: upsert without a conflict ok
 correlated	123	41	update attempt to write a readonly database
 correlated	115	38	update with a parameter attempt to write a readonly database
+union	12438	4146	compared with SQLite
 union	310	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 union	219	73	reached: WHERE run by every path on a table with an index
 union	43	14	reached: arithmetic: table read back after an evaluation error in a write transaction
@@ -4616,6 +4657,7 @@ foreignkeys	4	1	addcolumn attempt to write a readonly database
 foreignkeys	17	5	addcolumn no such table
 foreignkeys	17	5	addcolumn not supported
 foreignkeys	25	8	addcolumn ok
+foreignkeys	10402	3467	compared with SQLite
 foreignkeys	169	56	delete attempt to write a readonly database
 foreignkeys	438	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
 foreignkeys	99	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
@@ -4785,6 +4827,8 @@ foreignkeys	68	22	reached: several statements: stopped at the first statement: a
 foreignkeys	26	8	reached: several statements: stopped at the last statement: a constraint
 foreignkeys	111	37	update attempt to write a readonly database
 foreignkeys	101	33	update with a parameter attempt to write a readonly database
+bodyjoins	12732	4244	compared with SQLite
+bodyjoins	141	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 bodyjoins	232	77	reached: WHERE run by every path on a table with an index
 bodyjoins	29	9	reached: arithmetic: table read back after an evaluation error in a write transaction
 bodyjoins	24	8	reached: bodyjoins: DISTINCT over a join of a body under a LIMIT, with several rows
@@ -4809,8 +4853,8 @@ bodyjoins	155	51	reached: bodyjoins: body held with a compound
 bodyjoins	107	35	reached: bodyjoins: body held with a compound on the right of a left join
 bodyjoins	92	30	reached: bodyjoins: body held with a value
 bodyjoins	95	31	reached: bodyjoins: body held with a value on the right of a left join
-bodyjoins	249	83	reached: bodyjoins: body held with a window function
-bodyjoins	214	71	reached: bodyjoins: body held with a window function on the right of a left join
+bodyjoins	250	83	reached: bodyjoins: body held with a window function
+bodyjoins	215	71	reached: bodyjoins: body held with a window function on the right of a left join
 bodyjoins	206	68	reached: bodyjoins: body held with an aggregate
 bodyjoins	91	30	reached: bodyjoins: body held with an aggregate on the right of a left join
 bodyjoins	39	13	reached: bodyjoins: body held with no table
@@ -4830,21 +4874,21 @@ bodyjoins	33	11	reached: bodyjoins: body streamed with a value
 bodyjoins	85	28	reached: bodyjoins: body streamed with a window function
 bodyjoins	92	30	reached: bodyjoins: body streamed with an aggregate
 bodyjoins	23	7	reached: bodyjoins: body streamed with no table
-bodyjoins	830	276	reached: bodyjoins: compared with SQLite's rows alone
+bodyjoins	829	276	reached: bodyjoins: compared with SQLite's rows alone
 bodyjoins	34	11	reached: bodyjoins: error of a body that the join does not compute
 bodyjoins	46	15	reached: bodyjoins: error of a held body
 bodyjoins	13	4	reached: bodyjoins: error of the join of a body
 bodyjoins	585	195	reached: bodyjoins: groups of a join of a body
 bodyjoins	122	40	reached: bodyjoins: held body of one row without a condition that finds it
-bodyjoins	305	101	reached: bodyjoins: held rows that several columns find
+bodyjoins	306	102	reached: bodyjoins: held rows that several columns find
 bodyjoins	1066	355	reached: bodyjoins: join of a body in a read-only transaction
 bodyjoins	1260	420	reached: bodyjoins: join of a body in a write transaction
 bodyjoins	469	156	reached: bodyjoins: join of a body in a write transaction after a change of rows
 bodyjoins	476	158	reached: bodyjoins: join of a body in delivered order
-bodyjoins	1185	395	reached: bodyjoins: join of a body in sorted order
+bodyjoins	1186	395	reached: bodyjoins: join of a body in sorted order
 bodyjoins	369	123	reached: bodyjoins: join of a body that reads nothing
-bodyjoins	996	332	reached: bodyjoins: join of three items or more
-bodyjoins	265	88	reached: bodyjoins: numbered rows joined to a table
+bodyjoins	997	332	reached: bodyjoins: join of three items or more
+bodyjoins	267	89	reached: bodyjoins: numbered rows joined to a table
 bodyjoins	125	41	reached: bodyjoins: refused by the rules: LIMIT
 bodyjoins	175	58	reached: bodyjoins: refused by the rules: join without a lookup
 bodyjoins	148	49	reached: bodyjoins: refused by the rules: left join without a lookup
@@ -4855,10 +4899,10 @@ bodyjoins	57	19	reached: bodyjoins: refused: order by the groups of the body too
 bodyjoins	63	21	reached: bodyjoins: refused: show the key of the body and order by it
 bodyjoins	65	21	reached: bodyjoins: refused: swap the tables of a RIGHT join
 bodyjoins	76	25	reached: bodyjoins: refused: write a body of one row last, with ON
-bodyjoins	1303	434	reached: bodyjoins: rows of a join with a body that is held
+bodyjoins	1304	434	reached: bodyjoins: rows of a join with a body that is held
 bodyjoins	587	195	reached: bodyjoins: rows of a join with a body that is merged
 bodyjoins	355	118	reached: bodyjoins: rows of a join with a body that is streamed
-bodyjoins	566	188	reached: bodyjoins: unmatched rows of a left join of a body that is held
+bodyjoins	567	189	reached: bodyjoins: unmatched rows of a left join of a body that is held
 bodyjoins	144	48	reached: bodyjoins: unmatched rows of a left join of a body that is merged
 bodyjoins	172	57	reached: bodyjoins: unmatched rows of a left join of a table after a body
 bodyjoins	287	95	reached: changed both ways
@@ -4893,8 +4937,9 @@ bodyjoins	487	162	reached: upsert in a read-only transaction attempt to write a 
 bodyjoins	1573	524	reached: upsert on a conflict ok
 bodyjoins	1994	664	reached: upsert without a conflict ok
 bodyjoins	41	13	update with a parameter attempt to write a readonly database
+uniqueorder	5698	1899	compared with SQLite
 uniqueorder	12	4	delete attempt to write a readonly database
-uniqueorder	15	=	excused: a condition between values that the rule of exact types refuses
+uniqueorder	765	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 uniqueorder	5	=	excused: a value of another type than its column, checked against s4ql's rule
 uniqueorder	62	20	reached: WHERE run by every path on a table with an index
 uniqueorder	99	33	reached: changed both ways
@@ -5112,12 +5157,11 @@ uniqueorder	356	118	reached: upsert in a read-only transaction attempt to write 
 uniqueorder	756	252	reached: upsert on a conflict ok
 uniqueorder	988	329	reached: upsert without a conflict ok
 uniqueorder	12	4	update attempt to write a readonly database
-params	10	=	excused: a condition between values that the rule of exact types refuses
-params	65	=	excused: a refusal of a join, which no rule of the tests predicts
-params	8	=	excused: a refusal of a select over a body outside its profile
+params	5204	1734	compared with SQLite
+params	698	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 params	7	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 params	4	=	excused: a value of another type than its column, checked against s4ql's rule
-params	1	=	excused: an error of s4ql's own of a statement with a condition between values
+params	7	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 params	1	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 params	1	=	excused: arithmetic refused by the rule of exact types
 params	16	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -5387,7 +5431,9 @@ params	12	4	reached: values: insert with RETURNING of one row: UNIQUE constraint
 params	18	6	reached: values: insert with RETURNING of one row: ok
 params	11	3	reached: values: names: no such table
 params	95	31	update with a parameter attempt to write a readonly database
+insertselect	11151	3717	compared with SQLite
 insertselect	698	232	delete attempt to write a readonly database
+insertselect	84	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 insertselect	258	86	reached: WHERE run by every path on a table with an index
 insertselect	334	111	reached: changed both ways
 insertselect	95	31	reached: changed both ways in a read-only transaction
@@ -5518,6 +5564,8 @@ schema	29	9	addcolumn attempt to write a readonly database
 schema	5	1	addcolumn duplicate column name
 schema	63	21	addcolumn no such table
 schema	72	24	addcolumn ok
+schema	6877	2292	compared with SQLite
+schema	323	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 schema	20	6	reached: commit of a transaction whose update or delete changed rows
 schema	107	35	reached: commit of a transaction with a create index or a drop index
 schema	89	29	reached: create index attempt to write a readonly database
@@ -5754,9 +5802,10 @@ schema	19	6	reached: upsert on a conflict ok
 schema	84	28	reached: upsert without a conflict ok
 schema	5	1	update attempt to write a readonly database
 schema	3	1	update with a parameter attempt to write a readonly database
+json	4541	1513	compared with SQLite
 json	30	10	delete attempt to write a readonly database
 json	747	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-json	188	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+json	186	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 json	164	=	excused: evaluation error that SQLite's result of its operator justifies
 json	1	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
 json	101	33	reached: LIMIT that cuts
@@ -5949,12 +5998,13 @@ json	35	11	reached: values: insert in a write transaction: ok
 json	25	8	reached: values: names: no such table
 json	99	33	update attempt to write a readonly database
 json	10	3	update with a parameter attempt to write a readonly database
+crossed	5978	1992	compared with SQLite
 crossed	39	13	delete attempt to write a readonly database
 crossed	1383	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-crossed	430	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
-crossed	21	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+crossed	524	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+crossed	27	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 crossed	160	53	reached: WHERE run by every path on a table with an index
-crossed	130	43	reached: arithmetic: table read back after an evaluation error in a write transaction
+crossed	127	42	reached: arithmetic: table read back after an evaluation error in a write transaction
 crossed	82	27	reached: arithmetic: update that sets a column from itself that changed rows
 crossed	516	172	reached: changed both ways
 crossed	139	46	reached: changed both ways in a read-only transaction
@@ -5977,18 +6027,18 @@ crossed	35	11	reached: crossed: aggregate: s4ql: division by zero
 crossed	10	3	reached: crossed: aggregate: s4ql: integer overflow
 crossed	9	3	reached: crossed: aggregate: too big
 crossed	11	3	reached: crossed: body: 1/1: ESCAPE expression must be a single character
-crossed	60	20	reached: crossed: body: ran
+crossed	61	20	reached: crossed: body: ran
 crossed	17	5	reached: crossed: body: refused
 crossed	34	11	reached: crossed: body: rows
-crossed	22	7	reached: crossed: body: s4ql: division by zero
+crossed	20	6	reached: crossed: body: s4ql: division by zero
 crossed	13	4	reached: crossed: body: too big
 crossed	41	13	reached: crossed: delete: 8/8: attempt to write a readonly database
 crossed	108	36	reached: crossed: delete: ran
 crossed	73	24	reached: crossed: distinct: ran
 crossed	12	4	reached: crossed: distinct: refused
-crossed	64	21	reached: crossed: distinct: rows
+crossed	65	21	reached: crossed: distinct: rows
 crossed	18	6	reached: crossed: distinct: s4ql: division by zero
-crossed	7	2	reached: crossed: distinct: s4ql: integer overflow
+crossed	6	2	reached: crossed: distinct: s4ql: integer overflow
 crossed	9	3	reached: crossed: distinct: too big
 crossed	6	2	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
 crossed	72	24	reached: crossed: groups: ran
@@ -5999,38 +6049,66 @@ crossed	12	4	reached: crossed: groups: s4ql: integer overflow
 crossed	7	2	reached: crossed: groups: s4ql: real result that is not finite
 crossed	8	2	reached: crossed: groups: too big
 crossed	7	2	reached: crossed: join: 1/1: ESCAPE expression must be a single character
-crossed	50	16	reached: crossed: join: ran
+crossed	51	17	reached: crossed: join: ran
 crossed	15	5	reached: crossed: join: rows
 crossed	20	6	reached: crossed: join: s4ql: division by zero
 crossed	28	9	reached: crossed: left join: ran
 crossed	15	5	reached: crossed: left join: rows
-crossed	19	6	reached: crossed: left join: s4ql: division by zero
+crossed	20	6	reached: crossed: left join: s4ql: division by zero
 crossed	18	6	reached: crossed: select: 1/1: ESCAPE expression must be a single character
 crossed	80	26	reached: crossed: select: ran
 crossed	19	6	reached: crossed: select: refused
-crossed	81	27	reached: crossed: select: rows
+crossed	83	27	reached: crossed: select: rows
 crossed	42	14	reached: crossed: select: s4ql: division by zero
 crossed	15	5	reached: crossed: select: s4ql: integer overflow
-crossed	9	3	reached: crossed: select: s4ql: real result that is not finite
-crossed	16	5	reached: crossed: select: too big
+crossed	8	2	reached: crossed: select: s4ql: real result that is not finite
+crossed	15	5	reached: crossed: select: too big
 crossed	9	3	reached: crossed: subquery: 1/1: ESCAPE expression must be a single character
-crossed	158	52	reached: crossed: subquery: ran
+crossed	157	52	reached: crossed: subquery: ran
 crossed	23	7	reached: crossed: subquery: refused
 crossed	54	18	reached: crossed: subquery: rows
-crossed	43	14	reached: crossed: subquery: s4ql: division by zero
+crossed	44	14	reached: crossed: subquery: s4ql: division by zero
 crossed	8	2	reached: crossed: subquery: too big
 crossed	110	36	reached: crossed: update: 8/8: attempt to write a readonly database
 crossed	271	90	reached: crossed: update: ran
 crossed	13	4	reached: crossed: update: too big
 crossed	8	2	reached: crossed: window: 1/1: ESCAPE expression must be a single character
-crossed	68	22	reached: crossed: window: ran
+crossed	69	23	reached: crossed: window: ran
 crossed	17	5	reached: crossed: window: refused
 crossed	73	24	reached: crossed: window: rows
-crossed	35	11	reached: crossed: window: s4ql: division by zero
+crossed	34	11	reached: crossed: window: s4ql: division by zero
 crossed	7	2	reached: crossed: window: s4ql: integer overflow
 crossed	10	3	reached: crossed: window: too big
 crossed	62	20	reached: exact write errors: an update or a delete judged by the rules of order
 crossed	13	4	reached: exact write errors: the first failure by the rules of order, due and given
+crossed	23	7	reached: in: IN in WHERE
+crossed	23	7	reached: in: NOT IN in WHERE
+crossed	4	1	reached: in: NOT IN in an OR of WHERE
+crossed	16	5	reached: in: a plain subquery
+crossed	6	2	reached: in: error before any row: s4ql: division by zero
+crossed	5	1	reached: in: in beside or
+crossed	17	5	reached: in: in in a select of one table
+crossed	3	1	reached: in: row that IN beside values leaves out
+crossed	4	1	reached: in: row that IN beside values lets through
+crossed	13	4	reached: in: select in a read-only transaction
+crossed	15	5	reached: in: select in a write transaction
+crossed	8	2	reached: in: select in a write transaction after a change of rows
+crossed	3	1	reached: in: subquery without a row
+crossed	3	1	reached: joins: delivered order
+crossed	6	2	reached: joins: error before any row: s4ql: division by zero
+crossed	30	10	reached: joins: inner join
+crossed	5	1	reached: joins: inner join that fails: s4ql: division by zero
+crossed	30	10	reached: joins: inner join: lookup by the primary key
+crossed	21	7	reached: joins: join in a read-only transaction
+crossed	19	6	reached: joins: join in a write transaction
+crossed	24	8	reached: joins: join in a write transaction after a change of rows
+crossed	13	4	reached: joins: left join
+crossed	13	4	reached: joins: left join: lookup by the primary key
+crossed	3	1	reached: joins: left row with a match
+crossed	6	2	reached: joins: left row without a match
+crossed	3	1	reached: joins: loops backward and forward
+crossed	4	1	reached: joins: row of NULLs that WHERE rejects
+crossed	3	1	reached: joins: rows before the error of a join
 crossed	29	9	reached: like: escape as an argument: text
 crossed	6	2	reached: like: like below an aggregate or GROUP BY
 crossed	16	5	reached: like: like beside the access full_scan
@@ -6040,13 +6118,44 @@ crossed	13	4	reached: like: like in WHERE
 crossed	6	2	reached: like: like in a select of a left join
 crossed	21	7	reached: like: like in a select of one table
 crossed	16	5	reached: like: like in an or
-crossed	3	1	reached: like: like read backward
 crossed	29	9	reached: like: pattern as an argument: text
 crossed	3	1	reached: like: row that like alone leaves out, in WHERE
-crossed	4	1	reached: like: select in a read-only transaction
-crossed	4	1	reached: like: select in a write transaction
-crossed	10	3	reached: like: select in a write transaction after a change of rows
+crossed	5	1	reached: like: select in a read-only transaction
+crossed	6	2	reached: like: select in a write transaction
+crossed	11	3	reached: like: select in a write transaction after a change of rows
 crossed	29	9	reached: like: tested value of a column of text
+crossed	38	12	reached: or: and in an or
+crossed	3	1	reached: or: error before any row: s4ql: division by zero
+crossed	7	2	reached: or: error of a later side that a true one hides
+crossed	26	8	reached: or: or below an aggregate or GROUP BY
+crossed	20	6	reached: or: or beside an error: s4ql: division by zero
+crossed	8	2	reached: or: or beside an error: s4ql: integer overflow
+crossed	52	17	reached: or: or beside the access full_scan
+crossed	3	1	reached: or: or beside the access index
+crossed	5	1	reached: or: or beside the access none
+crossed	26	8	reached: or: or beside the access primary_key
+crossed	127	42	reached: or: or in WHERE
+crossed	14	4	reached: or: or in a select of a left join
+crossed	11	3	reached: or: or in a select of an inner join
+crossed	89	29	reached: or: or in a select of one table
+crossed	7	2	reached: or: or in delivered order
+crossed	6	2	reached: or: or read backward
+crossed	3	1	reached: or: or read forward
+crossed	6	2	reached: or: or with a LIMIT that ends it
+crossed	8	2	reached: or: row that a later side alone lets through
+crossed	3	1	reached: or: row that a later side lets through beside a NULL of the first
+crossed	9	3	reached: or: row that no side lets through, in WHERE
+crossed	24	8	reached: or: row that the first side lets through
+crossed	8	2	reached: or: rows before the error of a select with or
+crossed	34	11	reached: or: select in a read-only transaction
+crossed	26	8	reached: or: select in a write transaction
+crossed	20	6	reached: or: select in a write transaction after a change of rows
+crossed	30	10	reached: or: side between values
+crossed	147	49	reached: or: side that computes a value
+crossed	33	11	reached: or: side with IN
+crossed	8	2	reached: or: side with IS NOT NULL
+crossed	5	1	reached: or: side with IS NULL
+crossed	5	1	reached: or: side with a scalar subquery
 crossed	28	9	reached: roll back of a transaction whose update or delete changed rows
 crossed	18	6	reached: roll back of a transaction with a create index or a drop index
 crossed	32	10	reached: roll back of a transaction with an evaluation error
@@ -6055,7 +6164,11 @@ crossed	459	153	reached: upsert on a conflict ok
 crossed	1168	389	reached: upsert without a conflict ok
 crossed	84	28	update attempt to write a readonly database
 crossed	26	8	update with a parameter attempt to write a readonly database
+forward	13639	4546	compared with SQLite
 forward	45	15	delete attempt to write a readonly database
+forward	84	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+forward	575	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+forward	3	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 forward	393	131	reached: WHERE run by every path on a table with an index
 forward	81	27	reached: arithmetic: table read back after an evaluation error in a write transaction
 forward	462	154	reached: changed both ways
@@ -6218,7 +6331,9 @@ forward	409	136	reached: upsert in a read-only transaction attempt to write a re
 forward	2427	809	reached: upsert on a conflict ok
 forward	2020	673	reached: upsert without a conflict ok
 forward	49	16	update attempt to write a readonly database
+inlookup	12386	4128	compared with SQLite
 inlookup	5	1	delete attempt to write a readonly database
+inlookup	56	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 inlookup	5	=	excused: evaluation error that SQLite's result of its operator justifies
 inlookup	71	23	reached: WHERE run by every path on a table with an index
 inlookup	3	1	reached: arithmetic: evaluation error in a write transaction
@@ -6441,9 +6556,10 @@ fkupdate	3	1	addcolumn attempt to write a readonly database
 fkupdate	14	4	addcolumn no such table
 fkupdate	16	5	addcolumn not supported
 fkupdate	29	9	addcolumn ok
+fkupdate	9248	3082	compared with SQLite
 fkupdate	85	28	delete attempt to write a readonly database
 fkupdate	258	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
-fkupdate	5	=	excused: key updates: DROP TABLE of a table that references itself, after which SQLite counts its rows
+fkupdate	5	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
 fkupdate	65	21	reached: commit of a transaction whose statement with RETURNING gave rows
 fkupdate	157	52	reached: commit of a transaction whose update or delete changed rows
 fkupdate	27	9	reached: key updates: advice followed: leave ON UPDATE RESTRICT out
@@ -6605,7 +6721,9 @@ fkupdate	394	131	update with a parameter attempt to write a readonly database
 alterrename	7	2	addcolumn duplicate column name
 alterrename	8	2	addcolumn no such table
 alterrename	20	6	addcolumn ok
+alterrename	9604	3201	compared with SQLite
 alterrename	34	11	delete attempt to write a readonly database
+alterrename	8	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 alterrename	41	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
 alterrename	3	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
 alterrename	102	34	reached: commit of a transaction whose statement with RETURNING gave rows
@@ -6763,6 +6881,7 @@ alterdrop	96	32	addcolumn attempt to write a readonly database
 alterdrop	162	54	addcolumn duplicate column name
 alterdrop	174	58	addcolumn no such table
 alterdrop	339	113	addcolumn ok
+alterdrop	7732	2577	compared with SQLite
 alterdrop	31	10	delete attempt to write a readonly database
 alterdrop	24	8	dropcolumn 1/1: cannot drop PRIMARY KEY column: "K"
 alterdrop	5	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
@@ -6771,7 +6890,7 @@ alterdrop	140	46	dropcolumn no such column
 alterdrop	311	103	dropcolumn no such table
 alterdrop	154	51	dropcolumn not supported
 alterdrop	401	133	dropcolumn ok
-alterdrop	154	=	excused: a column that a constraint or an index holds, which SQLite does not drop either, checked against s4ql's rule
+alterdrop	154	=	excused: a column that a constraint or an index holds, checked against s4ql's rule
 alterdrop	40	=	excused: a value of another type than its column, checked against s4ql's rule
 alterdrop	10	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 alterdrop	1	=	excused: arithmetic refused by the rule of exact types
@@ -6906,6 +7025,247 @@ alterdrop	51	17	reached: upsert on a conflict ok
 alterdrop	219	73	reached: upsert without a conflict ok
 alterdrop	9	3	update attempt to write a readonly database
 alterdrop	63	21	update with a parameter attempt to write a readonly database
+ordered	6511	2170	compared with SQLite
+ordered	69	23	delete attempt to write a readonly database
+ordered	315	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+ordered	249	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+ordered	175	=	excused: evaluation error that SQLite's result of its operator justifies
+ordered	114	38	reached: WHERE run by every path on a table with an index
+ordered	124	41	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+ordered	24	8	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+ordered	58	19	reached: arithmetic: evaluation error in a write transaction
+ordered	274	91	reached: arithmetic: expression compared with a plain value, ok
+ordered	135	45	reached: arithmetic: s4ql: division by zero in WHERE
+ordered	135	45	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+ordered	40	13	reached: arithmetic: s4ql: integer overflow in WHERE
+ordered	40	13	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
+ordered	44	14	reached: arithmetic: select with LIMIT that failed on a row
+ordered	44	14	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+ordered	15	5	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
+ordered	131	43	reached: arithmetic: table read back after an evaluation error in a write transaction
+ordered	5	1	reached: arithmetic: update that computes its key from its row that changed rows
+ordered	5	1	reached: arithmetic: update that copies another column alone that changed rows
+ordered	15	5	reached: arithmetic: update that sets a column from itself that changed rows
+ordered	427	142	reached: changed both ways
+ordered	89	29	reached: changed both ways in a read-only transaction
+ordered	72	24	reached: commit of a transaction whose statement with RETURNING gave rows
+ordered	79	26	reached: commit of a transaction whose update or delete changed rows
+ordered	64	21	reached: commit of a transaction with a create index or a drop index
+ordered	45	15	reached: commit of a transaction with an evaluation error
+ordered	21	7	reached: create index attempt to write a readonly database
+ordered	21	7	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+ordered	71	23	reached: create index if not exists did its work in a write transaction
+ordered	23	7	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+ordered	56	18	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+ordered	54	18	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+ordered	66	22	reached: create table if not exists did its work in a write transaction
+ordered	44	14	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+ordered	89	29	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+ordered	14	4	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
+ordered	15	5	reached: delete with RETURNING through Query ok in a write transaction
+ordered	19	6	reached: delete with RETURNING whose rows came in the order of the key
+ordered	11	3	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+ordered	59	19	reached: exact write errors: an update or a delete judged by the rules of order
+ordered	14	4	reached: groups: HAVING keeps all
+ordered	5	1	reached: groups: HAVING keeps none
+ordered	15	5	reached: groups: HAVING keeps some
+ordered	18	6	reached: groups: LIMIT cuts groups
+ordered	15	5	reached: groups: NULL expression key
+ordered	66	22	reached: groups: NULL key
+ordered	45	15	reached: groups: WHERE rejects an input
+ordered	76	25	reached: groups: after own writes
+ordered	12	4	reached: groups: aggregate HAVING on expression groups
+ordered	5	1	reached: groups: aggregate HAVING on ranked column groups
+ordered	17	5	reached: groups: aggregate HAVING rejects a group
+ordered	8	2	reached: groups: aggregate LIMIT cuts groups
+ordered	14	4	reached: groups: aggregate and key order
+ordered	19	6	reached: groups: aggregate ascending
+ordered	21	7	reached: groups: aggregate descending
+ordered	28	9	reached: groups: aggregate order without LIMIT
+ordered	12	4	reached: groups: expression ordered by aggregate
+ordered	32	10	reached: groups: expression total order
+ordered	5	1	reached: groups: expression unordered
+ordered	62	20	reached: groups: key arithmetic
+ordered	3	1	reached: groups: later group enters top N
+ordered	83	27	reached: groups: no result
+ordered	62	20	reached: groups: one expression
+ordered	68	22	reached: groups: one result
+ordered	40	13	reached: groups: order by aggregate
+ordered	23	7	reached: groups: order by expression key
+ordered	95	31	reached: groups: result alias
+ordered	126	42	reached: groups: several results
+ordered	37	12	reached: groups: shared NULL key
+ordered	20	6	reached: groups: sort backward
+ordered	19	6	reached: groups: sort forward
+ordered	4	1	reached: groups: sort inside a group
+ordered	4	1	reached: in: IN in WHERE
+ordered	4	1	reached: in: a plain subquery
+ordered	3	1	reached: in: in beside an error: s4ql: division by zero
+ordered	8	2	reached: in: in in a select of one table
+ordered	3	1	reached: in: row that IN beside values lets through
+ordered	3	1	reached: in: subquery with a value twice
+ordered	14	4	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+ordered	33	11	reached: insert with RETURNING through Query ok in a write transaction
+ordered	21	7	reached: joins: advice followed: pin the first column of a key
+ordered	23	7	reached: joins: advice followed: write the tables in the other order
+ordered	41	13	reached: joins: delivered order
+ordered	41	13	reached: joins: delivered order with LIMIT
+ordered	123	41	reached: joins: inner join
+ordered	10	3	reached: joins: inner join: a NULL that supplies the lookup
+ordered	56	18	reached: joins: inner join: lookup by an index
+ordered	67	22	reached: joins: inner join: lookup by the primary key
+ordered	14	4	reached: joins: inner join: several matches of one row
+ordered	113	37	reached: joins: join in a read-only transaction
+ordered	54	18	reached: joins: join in a write transaction
+ordered	93	31	reached: joins: join in a write transaction after a change of rows
+ordered	66	22	reached: joins: left join
+ordered	17	5	reached: joins: left join: a NULL that supplies the lookup
+ordered	31	10	reached: joins: left join: lookup by an index
+ordered	35	11	reached: joins: left join: lookup by the primary key
+ordered	13	4	reached: joins: left join: several matches of one row
+ordered	35	11	reached: joins: left row with a match
+ordered	39	13	reached: joins: left row without a match
+ordered	21	7	reached: joins: lookup with a bound from the outer row
+ordered	4	1	reached: joins: loops backward and backward
+ordered	3	1	reached: joins: loops forward and forward
+ordered	39	13	reached: joins: refused by the rules: LIMIT
+ordered	55	18	reached: joins: refused by the rules: join without a lookup
+ordered	6	2	reached: joins: refused by the rules: left join without a lookup
+ordered	21	7	reached: joins: refused: pin the first column of a key
+ordered	23	7	reached: joins: refused: write the tables in the other order
+ordered	28	9	reached: joins: sorted order
+ordered	3	1	reached: joins: sorted order with LIMIT
+ordered	3	1	reached: like: like beside the access full_scan
+ordered	9	3	reached: like: like in WHERE
+ordered	9	3	reached: like: like in a select of one table
+ordered	4	1	reached: like: not like
+ordered	9	3	reached: like: pattern as a literal: text
+ordered	9	3	reached: like: tested value of a column of text
+ordered	11	3	reached: or: and in an or
+ordered	10	3	reached: or: or beside an error: s4ql: division by zero
+ordered	3	1	reached: or: or beside an error: s4ql: integer overflow
+ordered	8	2	reached: or: or beside the access full_scan
+ordered	21	7	reached: or: or in WHERE
+ordered	21	7	reached: or: or in a select of one table
+ordered	4	1	reached: or: row that no side lets through, in WHERE
+ordered	3	1	reached: or: row that the first side lets through
+ordered	5	1	reached: or: rows before the error of a select with or
+ordered	3	1	reached: or: select in a write transaction
+ordered	20	6	reached: ordered: advice followed: order by an order
+ordered	12	4	reached: ordered: advice followed: order by both primary keys
+ordered	15	5	reached: ordered: advice followed: order by the primary key
+ordered	21	7	reached: ordered: advice followed: pin the first column of a key
+ordered	23	7	reached: ordered: advice followed: write the tables in the other order
+ordered	9	3	reached: ordered: delete by a value: several rows
+ordered	9	3	reached: ordered: delete with LIKE: several rows
+ordered	9	3	reached: ordered: delete with OR: no row
+ordered	18	6	reached: ordered: delete with OR: several rows
+ordered	10	3	reached: ordered: delete with OR: several rows forward
+ordered	15	5	reached: ordered: delete with a correlated subquery: no row
+ordered	13	4	reached: ordered: delete with a correlated subquery: several rows
+ordered	14	4	reached: ordered: delete: 8/8: attempt to write a readonly database
+ordered	11	3	reached: ordered: delete: no row
+ordered	21	7	reached: ordered: delete: several rows
+ordered	15	5	reached: ordered: delete: several rows forward
+ordered	150	50	reached: ordered: groups: no row
+ordered	113	37	reached: ordered: groups: one row
+ordered	56	18	reached: ordered: groups: s4ql: division by zero after no row
+ordered	28	9	reached: ordered: groups: s4ql: division by zero after one row
+ordered	18	6	reached: ordered: groups: s4ql: division by zero after several rows
+ordered	24	8	reached: ordered: groups: s4ql: integer overflow after no row
+ordered	192	64	reached: ordered: groups: several rows
+ordered	14	4	reached: ordered: insert: 8/8: attempt to write a readonly database
+ordered	70	23	reached: ordered: insert: several rows
+ordered	36	12	reached: ordered: insert: several rows backward
+ordered	34	11	reached: ordered: insert: several rows forward
+ordered	47	15	reached: ordered: join: no row
+ordered	19	6	reached: ordered: join: one row
+ordered	17	5	reached: ordered: join: refused without its index
+ordered	110	36	reached: ordered: join: rows with a real
+ordered	123	41	reached: ordered: join: several rows
+ordered	20	6	reached: ordered: refused: order by an order
+ordered	19	6	reached: ordered: refused: order by both primary keys
+ordered	15	5	reached: ordered: refused: order by the primary key
+ordered	21	7	reached: ordered: refused: pin the first column of a key
+ordered	23	7	reached: ordered: refused: write the tables in the other order
+ordered	67	22	reached: ordered: select with a subquery: no row
+ordered	25	8	reached: ordered: select with a subquery: one row
+ordered	97	32	reached: ordered: select with a subquery: rows with a real
+ordered	9	3	reached: ordered: select with a subquery: s4ql: division by zero after no row
+ordered	120	40	reached: ordered: select with a subquery: several rows
+ordered	110	36	reached: ordered: select: no row
+ordered	36	12	reached: ordered: select: one row
+ordered	33	11	reached: ordered: select: rows with a real
+ordered	62	20	reached: ordered: select: s4ql: division by zero after no row
+ordered	37	12	reached: ordered: select: s4ql: division by zero after one row
+ordered	51	17	reached: ordered: select: s4ql: division by zero after several rows
+ordered	30	10	reached: ordered: select: s4ql: integer overflow after no row
+ordered	11	3	reached: ordered: select: s4ql: integer overflow after several rows
+ordered	92	30	reached: ordered: select: several rows
+ordered	15	5	reached: ordered: update by a value: several rows
+ordered	11	3	reached: ordered: update with IN of a subquery: 8/8: attempt to write a readonly database
+ordered	15	5	reached: ordered: update with IN of a subquery: no row
+ordered	17	5	reached: ordered: update with IN of a subquery: several rows
+ordered	9	3	reached: ordered: update with IN of a subquery: several rows forward
+ordered	11	3	reached: ordered: update with LIKE: no row
+ordered	16	5	reached: ordered: update with LIKE: several rows
+ordered	12	4	reached: ordered: update with LIKE: several rows backward
+ordered	20	6	reached: ordered: update with OR: 8/8: attempt to write a readonly database
+ordered	28	9	reached: ordered: update with OR: no row
+ordered	10	3	reached: ordered: update with OR: one row
+ordered	19	6	reached: ordered: update with OR: several rows
+ordered	12	4	reached: ordered: update with OR: several rows forward
+ordered	23	7	reached: ordered: update with a correlated subquery: 8/8: attempt to write a readonly database
+ordered	24	8	reached: ordered: update with a correlated subquery: no row
+ordered	24	8	reached: ordered: update with a correlated subquery: several rows
+ordered	13	4	reached: ordered: update with a correlated subquery: several rows backward
+ordered	11	3	reached: ordered: update with a correlated subquery: several rows forward
+ordered	12	4	reached: ordered: update: 8/8: attempt to write a readonly database
+ordered	20	6	reached: ordered: update: no row
+ordered	9	3	reached: ordered: update: one row
+ordered	28	9	reached: ordered: update: several rows
+ordered	14	4	reached: ordered: update: several rows backward
+ordered	14	4	reached: ordered: update: several rows forward
+ordered	40	13	reached: ordered: upsert: 8/8: attempt to write a readonly database
+ordered	66	22	reached: ordered: upsert: several rows
+ordered	31	10	reached: ordered: upsert: several rows backward
+ordered	35	11	reached: ordered: upsert: several rows forward
+ordered	469	156	reached: read both ways
+ordered	117	39	reached: read both ways in a read-only transaction
+ordered	38	12	reached: roll back of a transaction whose statement with RETURNING gave rows
+ordered	39	13	reached: roll back of a transaction whose update or delete changed rows
+ordered	30	10	reached: roll back of a transaction with a create index or a drop index
+ordered	28	9	reached: roll back of a transaction with an evaluation error
+ordered	69	23	reached: rows: RETURNING in the order of the text
+ordered	67	22	reached: rows: RETURNING in the reverse of the order of the text
+ordered	30	10	reached: rows: do nothing with RETURNING: ok
+ordered	6	2	reached: rows: do update with RETURNING that changes a row
+ordered	37	12	reached: rows: do update with RETURNING: ok
+ordered	54	18	reached: rows: fails before its rows: attempt to write a readonly database
+ordered	33	11	reached: rows: fails before its rows: no such table
+ordered	54	18	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+ordered	9	3	reached: rows: insert in a read-only transaction: no such table
+ordered	3	1	reached: rows: insert in a write transaction: UNIQUE constraint failed
+ordered	13	4	reached: rows: insert in a write transaction: no such table
+ordered	66	22	reached: rows: insert in a write transaction: ok
+ordered	3	1	reached: rows: insert with RETURNING: fails on the first row
+ordered	70	23	reached: rows: insert with RETURNING: ok
+ordered	3	1	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+ordered	227	75	reached: select with arithmetic read by the access that the model chooses
+ordered	7	2	reached: select without ORDER BY whose rows came in the order of the key of its access
+ordered	12	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+ordered	34	11	reached: statement that succeeded in a write transaction after an evaluation error in it
+ordered	7	2	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
+ordered	25	8	reached: update with RETURNING through Query ok in a write transaction
+ordered	22	7	reached: update with RETURNING whose rows came in the order of the key
+ordered	21	7	reached: update with RETURNING whose rows came in the reverse of the order of the key
+ordered	624	208	reached: upsert in a read-only transaction attempt to write a readonly database
+ordered	336	112	reached: upsert on a conflict ok
+ordered	1806	602	reached: upsert without a conflict ok
+ordered	58	19	update attempt to write a readonly database
+ordered	22	7	update with a parameter attempt to write a readonly database
+inserterrors	6902	2300	compared with SQLite
+inserterrors	298	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 inserterrors	515	171	reached: WHERE run by every path on a table with an index
 inserterrors	774	258	reached: changed both ways
 inserterrors	184	61	reached: changed both ways in a read-only transaction
@@ -7046,8 +7406,9 @@ inserterrors	747	249	reached: values: names: no such column
 inserterrors	855	285	reached: values: names: no such table
 inserterrors	155	51	reached: values: the first row fails: NOT NULL constraint failed
 inserterrors	79	26	reached: values: the first row fails: UNIQUE constraint failed
+nested	10309	3436	compared with SQLite
 nested	49	16	delete attempt to write a readonly database
-nested	198	=	excused: a statement of the profile of nested names that s4ql refuses with advice
+nested	198	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 nested	54	18	reached: commit of a transaction whose statement with RETURNING gave rows
 nested	84	28	reached: commit of a transaction whose update or delete changed rows
 nested	58	19	reached: commit of a transaction with a create index or a drop index
@@ -7220,6 +7581,7 @@ snapshots	129	43	addcolumn attempt to write a readonly database
 snapshots	22	7	addcolumn duplicate column name
 snapshots	83	27	addcolumn no such table
 snapshots	308	102	addcolumn ok
+snapshots	9347	3115	compared with SQLite
 snapshots	63	21	delete attempt to write a readonly database
 snapshots	19	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
 snapshots	64	21	reached: LIMIT that cuts
@@ -7293,6 +7655,9 @@ snapshots	798	266	reached: snapshots: an index with DESC
 snapshots	729	243	reached: snapshots: indexes in another order than their names
 snapshots	27	9	update attempt to write a readonly database
 snapshots	81	27	update with a parameter attempt to write a readonly database
+bodyanswers	11704	3901	compared with SQLite
+bodyanswers	1282	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+bodyanswers	760	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 bodyanswers	196	65	reached: WHERE run by every path on a table with an index
 bodyanswers	219	73	reached: answers: a merged body under GROUP BY
 bodyanswers	42	14	reached: answers: a merged body under GROUP BY and LIMIT

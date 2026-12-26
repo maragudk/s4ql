@@ -151,6 +151,10 @@ func (p *pair) selectedOpen(src string, s *stmt.Insert, args []any, event map[st
 		return fail("the transaction is read-only")
 	}
 	plan, err := p.selectedPlan(src, s, boundArgs(args), event, o)
+	if p.tx != nil && (err != nil || len(plan.Outcomes) > 1) {
+		// The select can give its rows in several orders, and only the rows say which one s4ql drew.
+		p.tx.openedEvent = nil
+	}
 	if err != nil && (!p.inserting || p.join.Follows != "") {
 		p.selectedReached("not held by a model")
 		return firstStatement(src), args, ""
