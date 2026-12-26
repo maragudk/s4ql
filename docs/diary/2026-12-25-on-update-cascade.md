@@ -260,6 +260,8 @@ Runs of the two changed profiles alone gave the numbers for the kinds, so the wh
 
 My own search then checked the advice instead of a third reader: for each `FOREIGN KEY constraint failed` it ran the statement in SQLite with the keys deferred, and required every key that `pragma foreign_key_check` names. Over 1,500 seeds that was 18,032 statements with 24,581 broken keys, and the advice named each of them. I should have written that check when the first advice was wrong, three rounds earlier.
 
+The sixth round read that commit. codex found two keys whose names read alike, `(k, "z, q")` and `("k, z", q)`, which the walk took for one, so the advice was empty. They are told apart now. The reviewer on Opus found that the advice names a cascading key but not a second key of the same pairs of columns without an action, which breaks with it. I left that, since the row to add is the same.
+
 ### What didn't work
 
 I started the recount before the kinds were written. A recount only writes rows for kinds that the file names, so I stopped it by its task. My first try to stop it was a `pkill` by the name of the test binary, which other builders use too. It was refused before it ran.
