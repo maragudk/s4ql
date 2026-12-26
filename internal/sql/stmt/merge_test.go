@@ -15,6 +15,7 @@ func TestSelect_Merge_carried(t *testing.T) {
 	// Each value that the merged select carries is written with the number of its result column, or 0.
 	names := []string{"k", "g", "a", "b"}
 	const body = " from (select k, g, k + 1 as a, g + 2 as b from t) as x"
+	const twice = " from (select k, k as g, k + 1 as a, k + 1 as b from t) as x"
 	for _, tc := range []struct{ sql, want string }{
 		{"select a, coalesce(k, b)" + body, ""},
 		{"select k, g, count(*) over ()" + body, ""},
@@ -28,6 +29,9 @@ func TestSelect_Merge_carried(t *testing.T) {
 		{"select k, row_number() over (order by b, k), row_number() over (order by a, k) as n" + body + " order by n", `0 "g" + 2`},
 		{"select k, count(*) over ()" + body + " order by b, k", `3 "g" + 2`},
 		{"select coalesce(g, a), max(b), count(*) over ()" + body + " group by 1", `0 "k" + 1`},
+		{"select k, a, count(*) over ()" + twice, `2 "k" + 1`},
+		{"select k, a, coalesce(k, b), count(*) over ()" + twice, `2 "k" + 1, 0 "k" + 1 again`},
+		{"select coalesce(k, g), count(*) over ()" + twice + " order by b, a, k", `0 "k" again, 3 "k" + 1, 3 "k" + 1 again`},
 		{"select a, count(*) over ()" + body + " group by a", ""},
 		{"select g, count(*) over ()" + body + " group by g, coalesce(k, b)", ""},
 		{"select g, count(*) over ()" + body + " group by g, coalesce(k, b) order by g, coalesce(k, b)", `0 "g" + 2`},
@@ -47,7 +51,10 @@ func TestSelect_Merge_carried(t *testing.T) {
 		for _, c := range merged.Carried {
 			text := canonical(&stmt.Select{Table: stmt.Name{Raw: "t", Value: "t"}, Results: []stmt.ResultColumn{{Value: stmt.Term{Expression: c.Expression}}}})
 			text = strings.TrimSuffix(strings.TrimPrefix(text, "select "), ` from "t"`)
-			got = append(got, fmt.Sprint(c.Result, " ", text))
+			if text = fmt.Sprint(c.Result, " ", text); c.Again {
+				text += " again"
+			}
+			got = append(got, text)
 		}
 		is.Equal(t, tc.want, strings.Join(got, ", "), tc.sql)
 	}

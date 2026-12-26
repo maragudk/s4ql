@@ -633,31 +633,45 @@ func flattened(s *stmt.Select) bool {
 
 // randomTwice refuses two aggregates of the level that call randomblob and differ only in the names that its body
 // gives to one value, as min(randomblob(a)) and min(randomblob(b)) over `select k as a, k as b from t`. SQLite
-// compares them with the values of the body in place of the names, and then computes one aggregate for both, as it
-// does for one that the text repeats, which the statement pass refuses.
+// compares them with the values of the body in place of the names, by [stmt.Expression.Same], and then computes one
+// aggregate for both, as it does for one that the text repeats, which the statement pass refuses.
 func (l *level) randomTwice() error {
-	random := func(s *stmt.Select) []AggregateTerm {
-		terms := collectAggregates(s.Results, s.Having, s.OrderBy)
-		return slices.DeleteFunc(terms, func(t AggregateTerm) bool { return !t.Argument.Random() })
+	random := func(s *stmt.Select) []stmt.Expression {
+		var calls []stmt.Expression
+		var walk func(stmt.Expression)
+		walk = func(e stmt.Expression) {
+			if e.Kind == stmt.ExprAggregate && e.Random() && !slices.ContainsFunc(calls, func(c stmt.Expression) bool { return c.Span == e.Span }) {
+				calls = append(calls, e)
+			}
+			for _, o := range e.Operands {
+				walk(o)
+			}
+		}
+		for _, r := range s.Results {
+			walk(r.Value.Expression)
+		}
+		for _, e := range s.Having {
+			walk(e)
+		}
+		for _, c := range s.OrderBy {
+			walk(c.Expression)
+		}
+		return calls
 	}
 	if l.query.Body == nil || l.compound() || len(random(l.query.Select)) < 2 || l.bugs.bodyRandomTwice {
 		return nil
 	}
-	before := random(l.expanded(l.bugs.nameBugs))
 	s, small := l.written()
-	after := random(s)
-	if small && len(after) == len(before) {
-		return nil
-	}
-	second := before[1]
-	for _, term := range before {
-		// The one that SQLite computes keeps its place in the text.
-		if small && !slices.ContainsFunc(after, func(t AggregateTerm) bool { return t.Span == term.Span }) {
-			second = term
-			break
+	calls := random(s)
+	for i, e := range calls {
+		if slices.ContainsFunc(calls[:i], func(c stmt.Expression) bool {
+			// The planted bug forgets which of the two the body gives.
+			return c.Same(e) || (!small || l.bugs.bodyRandomWritten && c.Operands[0].Equal(e.Operands[0])) && c.Aggregate == e.Aggregate
+		}) {
+			return &stmt.NotSupportedError{What: "duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names", Offset: e.Span.Start}
 		}
 	}
-	return &stmt.NotSupportedError{What: "duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names", Offset: second.Span.Start}
+	return nil
 }
 
 // written is the select of the level with the values of its body in place of their names, and so on inward, as
@@ -670,6 +684,16 @@ func (l *level) written() (*stmt.Select, bool) {
 	body, small := l.in[0].written()
 	if !small {
 		return s, false
+	}
+	for i, r := range body.Results {
+		// A body that is not merged can have a constant.
+		switch v := &body.Results[i].Value; {
+		case r.Column != (stmt.Name{}) || v.Expression.Present():
+		case v.Parameter > 0:
+			v.Expression = stmt.Expression{Kind: stmt.ExprParameter, Parameter: v.Parameter}
+		default:
+			v.Expression = stmt.Expression{Kind: stmt.ExprValue, Value: v.Value}
+		}
 	}
 	s, _ = s.Merge(body, l.columnNames())
 	return s, !slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return expressionSize(r.Value.Expression) > 1000 })

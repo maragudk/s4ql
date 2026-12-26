@@ -90,24 +90,37 @@ type carried struct {
 	item       *resultItem
 	expression stmt.Expression
 	bound      *expr.Bound
+	// again reports whether another one is the same value: only its length matters.
+	again bool
 }
 
 // carry gives the list the values that it computes before its window functions, for each row of the table t or,
 // grouped, for each group. The items of the list are complete by then.
 func (r *resultList) carry(values []stmt.Carried, t *s4qlpb.CreateTable, grouped bool) {
 	for _, v := range values {
-		c := carried{expression: v.Expression}
+		c := carried{expression: v.Expression, again: v.Again}
 		switch {
 		case r.bugs.carriedLazy && v.Result == 0, r.bugs.carriedLate && v.Result > 0:
 			// The planted bugs leave a value to the expression around it, or to the row that is given.
 			continue
 		}
-		if v.Result > 0 && !grouped {
+		if v.Result > 0 && !grouped && !v.Again {
 			c.item = &r.items[r.starts[v.Result-1]]
 			c.item.key, c.item.carried = r.sortWidth(t), true
 		}
 		r.carried = append(r.carried, c)
 	}
+}
+
+// computed is the number of the values that the list carries, each once.
+func (r *resultList) computed() int {
+	n := 0
+	for _, c := range r.carried {
+		if !c.again {
+			n++
+		}
+	}
+	return n
 }
 
 // compute the value for the row.
@@ -257,7 +270,7 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 	r := b.list
 	width := len(s.table.GetColumns())
 	at := src.scanned()
-	at.windows = &windowCounts{carried: len(r.carried)}
+	at.windows = &windowCounts{carried: r.computed()}
 	how := b.how
 	// apart are the budgets that the planted bug windowUncharged gives the spools, one for each.
 	var apart []*core.SpoolUsage
@@ -902,7 +915,7 @@ func (b build) countGroups(src source, limited bool) source {
 		return src
 	}
 	at := src.scanned()
-	at.windows = &windowCounts{drawn: true, carried: len(b.list.carried)}
+	at.windows = &windowCounts{drawn: true, carried: b.list.computed()}
 	w := &windowGroups{source: src, list: b.list, counts: at.windows, length: b.windowLength(limited), how: b.how}
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {

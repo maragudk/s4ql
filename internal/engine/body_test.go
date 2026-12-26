@@ -906,6 +906,14 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from p union all select k, k from c)",
 			"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b, count(*) over () as n from p)",
 			"select min(randomblob(a)) = min(randomblob(b)) from (select 4 as a, 4 as b)",
+			// SQLite keeps a value of a body apart from the same expression in the text around it.
+			"select min(randomblob(k + 1)) = min(randomblob(b)) from (select k, k + 1 as b from p)",
+			"select min(randomblob(a + 1)) = min(randomblob(b)) from (select k as a, k + 1 as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select a + 1 as a, k + 0 + 1 as b from (select k, k + 0 as a from p))",
+			"select min(randomblob(4)) = min(randomblob(a)) from (select 4 as a from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select cast(k as int) as a, cast(k as integer) as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select 16 as a, 17 as b from p)",
+			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(k)) = max(randomblob(k + 1)) from z",
 		} {
 			want := d.o.runAsWritten(t, src)
 			is.EqualSlice(t, []string{"0"}, want.rows, src)
@@ -1092,12 +1100,28 @@ func judgeDraws(c stmttest.Call, s *stmt.Select, got, want answer, count func(st
 	switch {
 	case at >= 0 && (got.err != "not supported" || !strings.HasSuffix(got.message, fmt.Sprintf("(at offset %v)", at))):
 		return fmt.Sprintf("%q: the engine gives %v (%v), and SQLite computes the aggregate at %v with another", c.Src, got, got.message, at)
+	case at >= 0 && slices.ContainsFunc(want.rows, func(row string) bool { return drewTwice(c.Src, row) }):
+		return fmt.Sprintf("%q: SQLite computes the aggregate at %v for itself: %v", c.Src, at, want)
 	case at < 0 && unsigned(got) != unsigned(want):
 		return fmt.Sprintf("%q: the engine gives %v, and SQLite %v", c.Src, got, want)
 	case at < 0 && count != nil:
 		count("two aggregates of randomblob that SQLite computes one by one")
 	}
 	return ""
+}
+
+// drewTwice reports whether the row that SQLite gives for src, whose last two columns are what two aggregates of
+// randomblob drew, or whether the two are equal and a count, shows that they are two draws.
+func drewTwice(src, row string) bool {
+	columns := strings.Split(row, ",")
+	if len(columns) < 2 {
+		return false
+	}
+	x, y := columns[len(columns)-2], columns[len(columns)-1]
+	if strings.Contains(src, ")) = ") {
+		return x == "0"
+	}
+	return x != y
 }
 
 // limitsSums reports whether the select s, or a body in it, has a LIMIT on groups with a sum.

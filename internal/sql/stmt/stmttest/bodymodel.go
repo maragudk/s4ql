@@ -486,7 +486,9 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 	write = func(e stmt.Expression) stmt.Expression {
 		switch e.Kind {
 		case stmt.ExprColumn:
-			return from[lookup(e.Column)].value
+			v := from[lookup(e.Column)].value
+			v.FromBody = v.Kind != stmt.ExprColumn
+			return v
 		case stmt.ExprExists, stmt.ExprSubquery:
 			failed = errors.Join(failed, errors.New("a subquery in the select list"))
 		}
@@ -748,9 +750,19 @@ func (g *bodySegment) carry(s *stmt.Select, from []bodyColumn) {
 		}
 		walk(o.Expression)
 	}
+	for _, w := range windowsAround(s) {
+		for _, o := range w.Operands {
+			walk(o)
+		}
+	}
+}
+
+// windowsAround gives the windows of s that SQLite computes over the rows of another one: all but the last of the
+// different ones of the list and then of the ORDER BY, which computes again one that is the first of the list.
+func windowsAround(s *stmt.Select) []stmt.Expression {
 	var windows []stmt.Expression
 	add := func(e stmt.Expression, after int) {
-		if e.Kind == stmt.ExprWindow && !slices.ContainsFunc(windows[min(after, len(windows)):], e.Equal) {
+		if e.Kind == stmt.ExprWindow && !slices.ContainsFunc(windows[min(after, len(windows)):], e.Same) {
 			windows = append(windows, e)
 		}
 	}
@@ -762,13 +774,7 @@ func (g *bodySegment) carry(s *stmt.Select, from []bodyColumn) {
 			add(s.Results[o.Result-1].Value.Expression, 1)
 		}
 	}
-	for i, w := range windows {
-		for _, o := range w.Operands {
-			if i < len(windows)-1 {
-				walk(o)
-			}
-		}
-	}
+	return windows[:max(len(windows)-1, 0)]
 }
 
 // key is the value that the term o of the ORDER BY of the segment orders by.

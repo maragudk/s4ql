@@ -27,7 +27,7 @@ func TestSequence_bodyAnswers(t *testing.T) {
 				sel := s.(*stmt.Select)
 				is.True(t, sel.Body != nil && c.Carries != c.Draws, c.Src)
 				if c.Draws {
-					// Whether SQLite computes two aggregates at once depends on the values of the body, so the engine refuses it.
+					// Whether SQLite computes two aggregates at once depends on the values of the body. Such a call has a refusal.
 					is.Equal(t, stmttest.SharesDraw(sel) >= 0, c.Refusal != "" && !c.Supported, c.Src)
 					forms[fmt.Sprint("draws, refused: ", c.Refusal != "")]++
 					continue
@@ -67,6 +67,10 @@ func TestSharesDraw(t *testing.T) {
 		{two + "(select k as a, k as b, count(*) over () as n from t)", false},
 		{two + "(select k as a, k as b from t union all select k, k from t)", false},
 		{two + "(select 4 as a, 4 as b)", false},
+		{two + "(select 4 as a, 5 as b from t)", false},
+		{two + "(select cast(k as int) as a, cast(k as integer) as b from t)", false},
+		{"select min(randomblob(c + 1)) = min(randomblob(b)) from (select k as c, k + 1 as b from t)", false},
+		{"select min(randomblob(4)) = min(randomblob(b)) from (select 4 as b from t)", false},
 		{"select min(randomblob(a)) = max(randomblob(b)) from (select k as a, k as b from t)", false},
 		{"select min(a), min(b) from (select k as a, k as b from t)", false},
 		{"select min(randomblob(a)) = min(randomblob(b)) from t", false},
@@ -88,6 +92,7 @@ func TestCountAnswer(t *testing.T) {
 		{"select k, b, count(*) over ()" + body, "", "computed columns: one alone in the list of each row: no error"},
 		{"select k, count(*) over ()" + body + " order by a, k", "", "computed columns: one in the ORDER BY of each row: no error"},
 		{"select k, row_number() over (order by a, k)" + body, "", "computed columns: no computed column of each row: no error"},
+		{"select k, row_number() over (order by a, k), count(*) over ()" + body, "1/1: integer overflow", "computed columns: one in a window around another of each row: 1/1: integer overflow"},
 		{"select k, a" + body, "", "computed columns: one alone in the list of each row without a window function: no error"},
 		{"select coalesce(g, b), min(k), count(*) over ()" + body + " group by 1", "s4ql: division by zero in / (at offset 9)", "computed columns: one inside an expression of each group: s4ql: division by zero"},
 	} {

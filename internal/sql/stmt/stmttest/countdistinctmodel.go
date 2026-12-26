@@ -33,7 +33,7 @@ type CountDistinctModel struct {
 	// ranked is whether the ORDER BY has a term that is no term of GROUP BY, so that a sort orders the groups.
 	ranked bool
 	limit  int64 // -1 for none
-	// chooses is whether the model computes what chooses among values, and abs, which only [BodyModel] asks for.
+	// chooses is whether the model computes what chooses among values, abs, and a cast of an integer to one.
 	chooses bool
 	// carried are the values that each group computes once HAVING took it, for the row that stands for it, and
 	// extremum the min or max that decides on that row, or none for the first.
@@ -167,7 +167,7 @@ func (d *CountDistinctModel) holds() error {
 		case stmt.ExprExists, stmt.ExprSubquery, stmt.ExprExcluded, stmt.ExprIn, stmt.ExprOr, stmt.ExprAnd:
 			refuse("%v in the select list, HAVING, or ORDER BY", e.Kind)
 		case stmt.ExprCall:
-			if e.Function != stmt.FuncHex && e.Function != stmt.FuncLower && (!d.chooses || !e.Chooses() && e.Function != stmt.FuncAbs) {
+			if e.Function != stmt.FuncHex && e.Function != stmt.FuncLower && (!d.chooses || !e.Chooses() && e.Function != stmt.FuncAbs && e.Function != stmt.FuncCastInteger) {
 				refuse("the function %v", e.Function)
 			}
 		case stmt.ExprColumn:
@@ -176,7 +176,8 @@ func (d *CountDistinctModel) holds() error {
 			}
 		case stmt.ExprAggregate:
 			// A sum of reals depends on the order, and a tie of two zeros on the access.
-			if a := e.Aggregate; a != stmt.AggCount && a != stmt.AggCountStar && a != stmt.AggCountDistinct && e.Operands[0].Kind != stmt.ExprColumn {
+			if a := e.Aggregate; a != stmt.AggCount && a != stmt.AggCountStar && a != stmt.AggCountDistinct && e.Operands[0].Kind != stmt.ExprColumn &&
+				(!d.chooses || a != stmt.AggMin && a != stmt.AggMax || computesReal(e, d.visits.tables)) {
 				refuse("%v of an expression", a)
 			}
 		}
@@ -521,17 +522,26 @@ func (d *CountDistinctModel) evaluate(e stmt.Expression, row []any, aggregates f
 }
 
 // choice gives the value of e and true if it chooses among its operands, of which it computes only those that
-// it needs, or if it is a call of abs.
+// it needs, or if it is a call of abs or a cast of an integer to one.
 func (d *CountDistinctModel) choice(e stmt.Expression, row []any, aggregates func(e stmt.Expression) any) (any, bool, error) {
 	at := func(i int) (any, error) { return d.evaluate(e.Operands[i], row, aggregates) }
 	switch {
 	case e.Function == stmt.FuncAbs:
 		x, err := at(0)
+		if n, ok := x.(float64); ok {
+			return math.Abs(n), true, nil
+		}
 		if n, ok := x.(int64); ok && n < 0 {
 			if n == math.MinInt64 {
 				return nil, true, modelFailure("1/1: integer overflow")
 			}
 			return -n, true, nil
+		}
+		return x, true, err
+	case e.Function == stmt.FuncCastInteger:
+		x, err := at(0)
+		if _, ok := x.(int64); err == nil && x != nil && !ok {
+			err = fmt.Errorf("a cast of the %T %v", x, x)
 		}
 		return x, true, err
 	case !e.Chooses():
@@ -621,7 +631,7 @@ func extremumOf(q *stmt.Select) stmt.Expression {
 	extremum := func(a stmt.Aggregate) bool { return a == stmt.AggMin || a == stmt.AggMax }
 	var calls []stmt.Expression
 	for _, e := range append(aggregatesOf(&list, extremum), aggregatesOf(having, extremum)...) {
-		if !slices.ContainsFunc(calls, e.Equal) {
+		if !slices.ContainsFunc(calls, e.Same) {
 			calls = append(calls, e)
 		}
 	}

@@ -134,12 +134,20 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 // all the same.
 func (m *merge) carried(s, out *Select) []Carried {
 	var carried []Carried
-	add := func(e Expression, result int) {
-		if !e.Present() || e.Kind == ExprValue || e.Kind == ExprParameter || e.Group > 0 || slices.ContainsFunc(out.GroupBy, e.Equal) {
+	// seen are the indexes of the columns of the body that the walk has passed, and values what they are.
+	seen, values := map[int]bool{}, []Expression(nil)
+	name := func(n Name, result int) {
+		at := m.columns[asciiLower(n.Value)]
+		e := m.expression(Expression{Kind: ExprColumn, Column: n}, false)
+		if seen[at] || !e.Present() {
 			return
 		}
-		if !slices.ContainsFunc(carried, func(c Carried) bool { return c.Expression.Equal(e) }) {
-			carried = append(carried, Carried{Expression: e, Result: result})
+		seen[at] = true
+		c := Carried{Expression: e, Result: result, Again: slices.ContainsFunc(values, e.Equal)}
+		values = append(values, e)
+		// The row has the other columns, constants are short, and the grouping terms are computed anyway.
+		if c.Again || e.Kind != ExprColumn && e.Group == 0 && !slices.ContainsFunc(out.GroupBy, e.Equal) {
+			carried = append(carried, c)
 		}
 	}
 	var walk func(Expression)
@@ -148,30 +156,35 @@ func (m *merge) carried(s, out *Select) []Carried {
 		case ExprAggregate, ExprWindow:
 			return
 		case ExprColumn:
-			if v := m.expression(e, false); v.Kind != ExprColumn {
-				add(v, 0)
-			}
+			name(e.Column, 0)
 			return
 		}
 		for _, o := range e.Operands {
 			walk(o)
 		}
 	}
+	// alone gives the number of the result column of out from from on that has the value of n, or 0.
+	alone := func(n Name, from int) int {
+		if i := resultWith(out.Results[from:], m.expression(Expression{Kind: ExprColumn, Column: n}, false)); i > 0 {
+			return from + i
+		}
+		return 0
+	}
 	for i, r := range s.Results {
 		if r.Column != (Name{}) {
-			add(out.Results[i].Value.Expression, i+1)
+			name(r.Column, i+1)
 			continue
 		}
 		walk(r.Value.Expression)
 	}
 	for _, c := range s.OrderBy {
-		if c.Group > 0 {
+		switch {
+		case c.Group > 0:
 			walk(s.GroupBy[c.Group-1])
+		case c.Result == 0 && !c.Expression.Present():
+			name(c.Name, alone(c.Name, len(s.Results)))
 		}
 		walk(c.Expression)
-	}
-	for i := len(s.Results); i < len(out.Results); i++ {
-		add(out.Results[i].Value.Expression, i+1)
 	}
 	windows := s.windows()
 	for _, w := range windows[:max(len(windows)-1, 0)] {
@@ -193,7 +206,7 @@ func (s *Select) windows() []Expression {
 		}
 	}
 	first := list[:min(len(list), 1)]
-	list = slices.DeleteFunc(slices.Clone(list), func(e Expression) bool { return e.Equal(first[0]) })
+	list = slices.DeleteFunc(slices.Clone(list), func(e Expression) bool { return e.Same(first[0]) })
 	for _, c := range s.OrderBy {
 		if c.Result > 0 {
 			if e := s.Results[c.Result-1].Value.Expression; e.Kind == ExprWindow {
@@ -202,7 +215,7 @@ func (s *Select) windows() []Expression {
 		}
 	}
 	for _, e := range list {
-		if !slices.ContainsFunc(windows, e.Equal) {
+		if !slices.ContainsFunc(windows, e.Same) {
 			windows = append(windows, e)
 		}
 	}
@@ -282,6 +295,7 @@ func (m *merge) expression(e Expression, key bool) Expression {
 			return e
 		}
 		v := from.Value.Expression
+		v.FromBody = true
 		if !key {
 			v.Group = m.groups[asciiLower(e.Column.Value)]
 		}
@@ -491,7 +505,7 @@ func (s *Select) extrema() (int, Expression) {
 	var walk func(Expression)
 	walk = func(e Expression) {
 		if e.Kind == ExprAggregate {
-			if (e.Aggregate == AggMin || e.Aggregate == AggMax) && !slices.ContainsFunc(calls, e.Equal) {
+			if (e.Aggregate == AggMin || e.Aggregate == AggMax) && !slices.ContainsFunc(calls, e.Same) {
 				calls = append(calls, e)
 			}
 			return

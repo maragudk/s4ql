@@ -641,8 +641,8 @@ func (p *pair) drawsOutcome(src string, c call, s *stmt.Select, args, raw []any,
 	case r.failed == "" && (failure != nil || unfit != nil) && (c != callQueryRow || s.GroupBy == nil):
 		// A QueryRow reads the first group, and a later one can fail.
 		return fmt.Sprintf("SQLite fails with %v, and with %v where a length does not fit", failure, unfit)
-	case evaluated && unfit == nil:
-		return "SQLite finds no length that does not fit"
+	case evaluated && (unfit == nil || !strings.Contains(r.err, "randomblob")):
+		return "SQLite finds no length that does not fit, or the error is of something else"
 	case r.failed != "" && !evaluated && failure != nil && failure.Error() != r.err:
 		return fmt.Sprintf("SQLite fails with %v", failure)
 	case failure != nil || unfit != nil:
@@ -652,8 +652,8 @@ func (p *pair) drawsOutcome(src string, c call, s *stmt.Select, args, raw []any,
 	return p.unorderedOutcome(src, c, args, raw, r, o, "answers: two aggregates of randomblob that SQLite computes one by one")
 }
 
-// randomLength finds the calls of randomblob over a column.
-var randomLength = regexp.MustCompile(`randomblob\((\w+)\)`)
+// randomLength finds the calls of randomblob over a column, or a sum of one.
+var randomLength = regexp.MustCompile(`randomblob\(([\w +]+)\)`)
 
 // lateral reports whether s, on the tables of o, is a statement that [pair.lateralOutcome] judges, as
 // [stmttest.Lateral] says.

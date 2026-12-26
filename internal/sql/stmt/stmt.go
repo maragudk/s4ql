@@ -786,6 +786,13 @@ type Expression struct {
 	Group int
 	// Grouped reports whether the condition of HAVING is grouped as [Condition.Grouped] says.
 	Grouped bool
+	// FromBody reports whether it is the value of a column of a body that [Select.Merge] wrote in place of the
+	// name, which SQLite marks, so that it is not the expression that the text around the body writes alike.
+	FromBody bool
+	// Spelling is what SQLite compares of the text of a node beside its value, or "": that of a literal that is no
+	// small integer, the type of a CAST, and that of a time in strftime. Only a select that has a [Select.Body] or is
+	// one has it.
+	Spelling string
 	// Kind of the node, or 0 for no expression.
 	Kind ExpressionKind
 	// Value of the literal of [ExprValue]: an [Integer] or a [Real], with its sign, as an operand of
@@ -1366,6 +1373,17 @@ func (e Expression) Equal(other Expression) bool {
 	return true
 }
 
+// Same reports whether SQLite takes e and other for one expression, as it does where it computes an aggregate or a
+// window once for two calls: they are [Expression.Equal], with one [Expression.Spelling] and [Expression.FromBody] in
+// each node.
+func (e Expression) Same(other Expression) bool {
+	return e.Equal(other) && e.marked(other)
+}
+
+func (e Expression) marked(other Expression) bool {
+	return e.Spelling == other.Spelling && e.FromBody == other.FromBody && slices.EqualFunc(e.Operands, other.Operands, Expression.marked)
+}
+
 // sameValue reports whether two literal values are identical, including the sign bit of -0.0.
 func sameValue(a, b Value) bool {
 	switch a := a.(type) {
@@ -1538,9 +1556,13 @@ type Select struct {
 // Carried is the value of a column of a body that a select with a window function names in its select list,
 // its ORDER BY, or the terms of a window other than the innermost. Result is the number, from 1, of the result
 // column that it is alone, or 0 where it is only an operand.
+//
+// Again reports whether the body has it for an earlier column too that the select names: SQLite computes the value
+// for each of the two, so only the length of the row has it twice.
 type Carried struct {
 	Expression Expression
 	Result     int
+	Again      bool
 }
 
 // HasTable reports whether the select has a FROM clause, and so a table or a [Select.Body].

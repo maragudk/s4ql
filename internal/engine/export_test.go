@@ -774,6 +774,7 @@ var plantable = map[string]func(b *bugs){
 	"bodyNumberOnce":           func(b *bugs) { b.bodyNumberOnce = true },
 	"bodyTotalLimited":         func(b *bugs) { b.bodyTotalLimited = true },
 	"bodyRandomTwice":          func(b *bugs) { b.bodyRandomTwice = true },
+	"bodyRandomWritten":        func(b *bugs) { b.bodyRandomWritten = true },
 	"bodyRandomOnce":           func(b *bugs) { b.bodyRandomOnce = true },
 	"carriedLazy":              func(b *bugs) { b.carriedLazy = true },
 	"carriedLate":              func(b *bugs) { b.carriedLate = true },
@@ -783,6 +784,7 @@ var plantable = map[string]func(b *bugs){
 	"carriedErrorLost":         func(b *bugs) { b.carriedErrorLost = true },
 	"carriedUnfiltered":        func(b *bugs) { b.carriedUnfiltered = true },
 	"carriedGroupFirst":        func(b *bugs) { b.carriedGroupFirst = true },
+	"carriedGroupWritten":      func(b *bugs) { b.carriedGroupWritten = true },
 	"carriedGroupEvery":        func(b *bugs) { b.carriedGroupEvery = true },
 	"carriedBeforeHaving":      func(b *bugs) { b.carriedBeforeHaving = true },
 

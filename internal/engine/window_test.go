@@ -1256,6 +1256,9 @@ func TestEngine_windowCarried(t *testing.T) {
 			{"", "with x as (select k, abs(v) as a from t) select k, row_number() over (order by k), row_number() over (partition by coalesce(k, a) order by k) as n from x order by n, k"},
 			{"", "with x as (select k, abs(v) as a from t) select k, count(*) over (), row_number() over (partition by coalesce(k, a) order by k) as n from x order by n, k"},
 			{"", "with x as (select k, abs(v) as a from t) select coalesce(k, a), count(*) over () from x where k > 1"},
+			// SQLite compares the type of a CAST with the case and the spelling of its letters, so these are two windows.
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by cast(k as int), k), row_number() over (partition by coalesce(k, a) order by cast(k as integer), k) from x"},
+			{"", "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by cast(k as int), k), row_number() over (partition by coalesce(k, a) order by cast(k as int), k) from x"},
 			// It names a column of its own body, whose expression reads the failing one for no row.
 			{"", "with x as (select k, abs(v) as a from t), y as (select k, coalesce(k, a) as b from x) select b, count(*) over () from y"},
 			// Without a window function, the expression decides.
@@ -1280,8 +1283,50 @@ func TestEngine_windowCarried(t *testing.T) {
 			{"", "with x as (select k, g, abs(v) as a from t) select g, count(*) over () from x group by g, coalesce(k, a) order by g"},
 			{"", "with x as (select k, g, abs(v) as a from t) select coalesce(g, 0) as c, sum(coalesce(k, a)), count(*) over () from x group by c"},
 			{"", "with x as (select k, g, abs(v) as a from t) select coalesce(g, a) as c, min(k) from x group by c"},
+			// The last min or max that SQLite has not seen before decides. A value that the text writes out is not that
+			// of a body with the same text, but two names of one value are one.
+			{overflow, "with x as (select k, g, abs(v) as a, k + 1 as b from t) select coalesce(g, a) as c, min(k + 1), max(k), min(b), count(*) over () from x group by c"},
+			{"", "with x as (select k, g, abs(v) as a, k + 1 as b from t) select coalesce(g, a) as c, min(b), max(k), min(b), count(*) over () from x group by c"},
+			{"", "with x as (select k, g, abs(v) as a, k + 1 as b, k + 1 as d from t) select coalesce(g, a) as c, min(d), max(k), min(b), count(*) over () from x group by c"},
+			{"", "with x as (select k, g, abs(v) as a, k as b from t) select coalesce(g, a) as c, min(k), max(k), min(b), count(*) over () from x group by c"},
+			{overflow, "with x as (select k, g, abs(v) as a, cast(k as int) as b, cast(k as integer) as d from t) select coalesce(g, a) as c, min(d), max(k), min(b), count(*) over () from x group by c"},
+			{overflow, "with x as (select k, g, abs(v) as a, cast(k as int) as b from t) select coalesce(g, a) as c, min(cast(k as int)), max(k), min(b), count(*) over () from x group by c"},
 		} {
 			bothAnswer(t, d, tc.failure, tc.src)
+		}
+	})
+
+	t.Run("should take the first row of a group in its own order, where SQLite reads by an index that has another one first", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, g int, v int) strict, without rowid", "create index t_gv on t (g, v)",
+			"insert into t values (1, 1, 5), (2, 1, -9223372036854775807 - 1)")
+		const src = "with x as (select k, g, abs(v) as a from t) select coalesce(g, a) as c, count(*) over () from x group by c"
+		is.Equal(t, "1/1: integer overflow", d.o.runAsWritten(t, src).err)
+		for seed := range uint64(6) {
+			d.i.e.SetSeed(seed)
+			is.EqualSlice(t, []string{"1,1"}, d.i.query(src).rows)
+		}
+		// A min or max decides on the row in both.
+		bothAnswer(t, d, "", strings.Replace(src, "count(*)", "min(k), count(*)", 1))
+		bothAnswer(t, d, "1/1: integer overflow", strings.Replace(src, "count(*)", "max(k), count(*)", 1))
+	})
+
+	t.Run("should count the bytes of each column of a body that the select names, also of two with one value", func(t *testing.T) {
+		d := newDuo(t, 2000)
+		d.run("create table u (k int primary key, s text) strict, without rowid").ok()
+		d.run("insert into u values (1, replace('xxxxxxxxxxxxxxxxxxxx', 'x', 'zzzzzzzzzzzzzzzzzzzz'))").ok()
+		for _, tc := range []struct{ list, body, tail string }{
+			{"coalesce(k, length(a), length(b))", "s || s || s as a, s || s || s as b", ""},
+			{"coalesce(k, length(a), length(b))", "s || s || s as a, s || s || s as b", " group by 1"},
+			{"coalesce(k, length(a), length(b), length(c), length(d), length(e))", "s as a, s as b, s as c, s as d, s as e", ""},
+			{"coalesce(k, length(a), length(b), length(c), length(d), length(e))", "s as a, s as b, s as c, s as d, s as e", " group by 1"},
+			{"k", "s || s || s as a, s || s || s as b", " order by a, b"},
+		} {
+			src := "select " + tc.list + ", count(*) over () from (select k, " + tc.body + " from u)" + tc.tail
+			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src).err, src)
+			got := d.i.query(src)
+			is.True(t, strings.Contains(got.message, "window function over a row over the length limit"), src+": "+got.message)
+			// One column of them alone fits.
+			d.draws(false, "select coalesce(k, length(a), length(a)), count(*) over () from (select k, "+tc.body+" from u)")
 		}
 	})
 

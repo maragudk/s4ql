@@ -713,8 +713,8 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				representative = keyRow[a.group[0]:]
 				if a.inputs != nil {
 					representative = representative[:len(a.group)]
-					// The planted bug keeps the values of the first row.
-					if !a.bugs.carriedGroupFirst {
+					// The planted bugs keep the values of the first row, and a failure of any row.
+					if !a.bugs.carriedGroupFirst && !a.bugs.carriedGroupEvery {
 						failure = keyRow[len(keyRow)-1].GetInteger()
 					}
 				}

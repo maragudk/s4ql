@@ -110,6 +110,8 @@ type answerDraw struct {
 	// with are the common table expressions, and from what the outermost select reads.
 	with []joinTerm
 	from joinTerm
+	// written is the value of the column b as the select around the body can write it, or "".
+	written string
 }
 
 func (d *answerDraw) pick(options ...string) string { return options[d.r.IntN(len(options))] }
@@ -145,6 +147,10 @@ func newAnswerDraw(r Rand, grouped bool) *answerDraw {
 	a, b := d.computed(grouped), d.computed(grouped)
 	if d.one(6) {
 		b = a
+	}
+	if grouped && d.one(2) {
+		d.written = d.pick("k + 1", "cast(k as int)")
+		a, b = joinTerm{text: d.pick("abs(v)", "6 / abs(v)")}, joinTerm{text: d.written}
 	}
 	body := joinTerm{text: "select k, g, w, " + a.text + " as a, " + b.text + " as b from marks", args: append(slices.Clone(a.args), b.args...)}
 	if d.one(5) {
@@ -221,7 +227,7 @@ func (d *answerDraw) rows() Call {
 	}
 	number := ""
 	numbered := func() {
-		number = add("row_number() over (" + d.pick("", "partition by g ", "partition by w ", "partition by "+d.guarded()+" ") + "order by " + d.pick("", "w, ", "g desc, ") + "k)")
+		number = add("row_number() over (" + d.pick("", "partition by g ", "partition by w ", "partition by "+d.guarded()+" ") + "order by " + d.pick("", "w, ", "g desc, ", "cast(w as int), ") + "k)")
 	}
 	switch n := d.r.IntN(12); {
 	case n < 6:
@@ -234,7 +240,11 @@ func (d *answerDraw) rows() Call {
 	case n < 11:
 		// SQLite computes the terms of each window but the last for the next one.
 		numbered()
-		if d.one(2) {
+		if last := list[len(list)-1]; strings.Contains(last, " as int)") {
+			// SQLite compares the type of a CAST by its text, so this is another window.
+			before, _, _ := strings.Cut(last, " as c")
+			add(strings.Replace(before, " as int)", d.pick(" as integer)", " as int)"), 1))
+		} else if d.one(2) {
 			numbered()
 		} else {
 			add("count(*) over ()")
@@ -275,10 +285,11 @@ func (d *answerDraw) groups() Call {
 	} else {
 		term = d.pick("c", "1")
 	}
-	for _, e := range []string{d.pick("min(k)", "min(k)", "max(k)", "max(k)", "min(w)", "count(*)"), d.pick("", "", "count(w)", "sum(w)", "max(k)", "count(coalesce(k, b))")} {
-		if e != "" && !slices.Contains(list, e) {
-			list = append(list, e)
-		}
+	if d.written != "" && !d.one(4) {
+		// SQLite keeps the value of b apart from the same expression in the list, so the last of them decides the row.
+		list = append(list, "min("+d.pick(d.written, d.written, "b", "cast(k as integer)")+")", "max(k)", "min(b)")
+	} else {
+		list = append(list, d.aggregates()...)
 	}
 	if !d.one(6) {
 		list = append(list, "count(*) over () as n")
@@ -291,18 +302,18 @@ func (d *answerDraw) groups() Call {
 	return d.call("select "+strings.Join(list, ", "), tail)
 }
 
-// drawsTwice says why s4ql refuses two aggregates that SQLite computes once, and drawsAdvice what its message says.
-const (
-	drawsTwice  = "two aggregates of randomblob that SQLite computes once"
-	drawsAdvice = "duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names"
-)
+// aggregates draws one or two calls of aggregates, with no two alike.
+func (d *answerDraw) aggregates() []string {
+	list := []string{d.pick("min(k)", "min(k)", "max(k)", "max(k)", "min(w)", "count(*)"), d.pick("", "", "count(w)", "sum(w)", "max(k)", "count(coalesce(k, b))")}
+	return slices.DeleteFunc(slices.Compact(list), func(e string) bool { return e == "" })
+}
 
 // newDrawsDraw draws a select with two aggregates of randomblob over the columns a and b of a body. Its rows
 // show what they drew by its length, and by whether the two are equal.
 func newDrawsDraw(r Rand) Call {
 	d := &answerDraw{r: r}
-	a := d.pick("k", "k", "w", "k + 1")
-	b := d.pick(a, a, a, "k", "w", "1 + k", "k + 1")
+	a := d.pick("k", "k", "w", "k + 1", "3")
+	b := d.pick(a, a, a, "k", "w", "1 + k", "k + 1", "4")
 	body := "select " + a + " as a, " + b + " as b, k as c, g from marks"
 	switch d.r.IntN(12) {
 	case 0:
@@ -332,7 +343,12 @@ func newDrawsDraw(r Rand) Call {
 		}
 		return f + "(randomblob(" + column + "))"
 	}
-	x, y := aggregate(f, "a"), aggregate(g, "b")
+	of := "a"
+	if d.one(6) {
+		// The same expression as a column of the body can have, which is another one for SQLite.
+		of = "c + 1"
+	}
+	x, y := aggregate(f, of), aggregate(g, "b")
 	if (f == "min" || f == "max") && (g == "min" || g == "max") {
 		if d.one(3) {
 			x, y = "length("+x+")", "length("+y+")"
@@ -361,7 +377,8 @@ func newDrawsDraw(r Rand) Call {
 	c.Carries, c.Draws = false, true
 	if s, err := stmt.Check(c.Src); err == nil {
 		if sel, ok := s.(*stmt.Select); ok && SharesDraw(sel) >= 0 {
-			c.Supported, c.Refusal, c.Advice = false, drawsTwice, drawsAdvice
+			c.Supported, c.Refusal = false, "two aggregates of randomblob that SQLite computes once"
+			c.Advice = "duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names"
 		}
 	}
 	return c
@@ -382,7 +399,7 @@ func SharesDraw(q *stmt.Select) int {
 			continue
 		}
 		w := writtenBy(e, from)
-		if slices.ContainsFunc(seen, w.Equal) {
+		if slices.ContainsFunc(seen, w.Same) {
 			return e.Span.Start
 		}
 		seen = append(seen, w)
@@ -434,6 +451,8 @@ func writtenColumns(b *stmt.Body) map[string]stmt.Expression {
 func writtenBy(e stmt.Expression, from map[string]stmt.Expression) stmt.Expression {
 	if e.Kind == stmt.ExprColumn {
 		if v, ok := from[asciiFold(e.Column.Value)]; ok && v.Present() {
+			// SQLite marks a value that is no column, so that it is not the same expression written around the body.
+			v.FromBody = v.Kind != stmt.ExprColumn
 			return v
 		}
 		return e
@@ -475,6 +494,11 @@ func CountAnswer(q *stmt.Select, err string, count func(kind string)) {
 			continue
 		}
 		break
+	}
+	for _, w := range windowsAround(q) {
+		if where == "no computed column" && slices.ContainsFunc(w.Operands, named) {
+			where = "one in a window around another"
+		}
 	}
 	over := " of each row"
 	if q.GroupBy != nil {

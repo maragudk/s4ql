@@ -1727,6 +1727,8 @@ type bodyBugs struct {
 	bodyTotalLimited bool
 	// bodyRandomTwice draws twice for two aggregates with randomblob that SQLite computes once.
 	bodyRandomTwice bool
+	// bodyRandomWritten takes an expression with randomblob for that of a body with the same text.
+	bodyRandomWritten bool
 	// bodyRandomOnce gives an aggregate with randomblob the value of an earlier one of its kind.
 	bodyRandomOnce bool
 	// carriedLazy computes a column of a body inside an expression beside a window function only where the
@@ -1746,6 +1748,9 @@ type bodyBugs struct {
 	carriedUnfiltered bool
 	// carriedGroupFirst takes those of the first row of each group, whatever its min or max.
 	carriedGroupFirst bool
+	// carriedGroupWritten takes a min or max for that of a body with the same text, where it decides on the row that
+	// stands for a group.
+	carriedGroupWritten bool
 	// carriedGroupEvery fails a group with those of any of its rows.
 	carriedGroupEvery bool
 	// carriedBeforeHaving fails with a group that HAVING leaves out.
@@ -1973,6 +1978,27 @@ func plantCarried(merged, around, body *stmt.Select, names []string, bugs bugs) 
 	}
 	has := func(cs []stmt.Carried, e stmt.Expression) bool {
 		return slices.ContainsFunc(cs, func(c stmt.Carried) bool { return c.Expression.Equal(e) })
+	}
+	if bugs.carriedGroupWritten {
+		var calls []stmt.Expression
+		var walk func(e stmt.Expression)
+		walk = func(e stmt.Expression) {
+			if (e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax) && !slices.ContainsFunc(calls, e.Equal) {
+				calls, merged.GroupExtremum = append(calls, e), e
+			}
+			for _, o := range e.Operands {
+				walk(o)
+			}
+		}
+		for _, r := range merged.Results {
+			walk(r.Value.Expression)
+		}
+		for _, c := range merged.OrderBy {
+			walk(c.Expression)
+		}
+		for _, e := range merged.Having {
+			walk(e)
+		}
 	}
 	if bugs.carriedTermsLost {
 		counted := *around
