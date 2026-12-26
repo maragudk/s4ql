@@ -433,7 +433,7 @@ func checkForeignKeys(ct *s4qlpb.CreateTable) error {
 }
 
 // checkForeignKey of n child columns: it has the name of a parent table, as many names of its columns,
-// none twice by the case of ASCII letters, and an action.
+// none twice by the case of ASCII letters, and an action for a delete.
 func checkForeignKey(k *s4qlpb.ForeignKey, n int) error {
 	if err := checkIdentifier(k.GetParent()); err != nil {
 		return in(err, "parent")

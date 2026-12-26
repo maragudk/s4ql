@@ -1036,6 +1036,8 @@ type KeySet struct {
 	// add, first, and next are the statements of [KeySet.Add] and [KeySet.All], each on the
 	// temporary table of the set. For a set with by, first is unused and next reads the sorted table.
 	add, first, next string
+	// has is the statement of [KeySet.Has].
+	has string
 	// sorted is the temporary table of a set with by, in which the first read of [KeySet.All]
 	// numbers its keys in their order with the statement sort, and in which next reads them.
 	sorted, sort string
@@ -1110,6 +1112,7 @@ func (tx *Tx) keys(ctx context.Context, name string, by []KeyColumn, f func(*Key
 		columns := keyColumns("", len(t.key))
 		from := fmt.Sprint(" from temp.", quote(temp))
 		k.add = fmt.Sprint("insert or ignore into temp.", quote(temp), " values (", placeholders(len(t.key)), ")")
+		k.has = fmt.Sprint("select 1", from, " where (", columns, ") = (", placeholders(len(t.key)), ")")
 		k.first = fmt.Sprint("select ", columns, from, " order by ", columns, " limit 1")
 		k.next = fmt.Sprint("select ", columns, from, " where (", columns, ") > (", placeholders(len(t.key)), ") order by ", columns, " limit 1")
 	} else {
@@ -1172,7 +1175,7 @@ func (tx *Tx) dropKeys(ctx context.Context, temp string, k *KeySet) error {
 		return tx.d.stoppedError()
 	}
 	defer tx.leave(ctx)
-	for _, sql := range []string{k.add, k.first, k.next, k.sort} {
+	for _, sql := range []string{k.add, k.has, k.first, k.next, k.sort} {
 		if s, ok := tx.c.stmts[sql]; ok {
 			delete(tx.c.stmts, sql)
 			if err := s.Finalize(); err != nil {
@@ -1220,6 +1223,24 @@ func (k *KeySet) Add(ctx context.Context, key []*s4qlpb.Value) error {
 		return tx.fail(ctx, operation, err)
 	}
 	return nil
+}
+
+// Has reports whether the set, which is one of [Tx.Keys], has the key. It fails as [KeySet.Add] does.
+func (k *KeySet) Has(ctx context.Context, key []*s4qlpb.Value) (bool, error) {
+	const operation = "find key"
+	if k.gone || k.by != nil {
+		return false, invalidf("a key looked for in a set that is gone, or that is in an order of its own")
+	}
+	tx := k.tx
+	if err := tx.check(ctx, operation); err != nil {
+		return false, err
+	}
+	defer tx.leave(ctx)
+	if err := k.checkKey(key, tx.c.limit); err != nil {
+		return false, err
+	}
+	n, err := tx.c.count(k.has, values(key)...)
+	return n > 0, tx.fail(ctx, operation, err)
 }
 
 // checkKey that [KeySet.Add] takes: a valid value of the table for each column of the primary key,
@@ -1524,10 +1545,11 @@ type spooled struct {
 // which the transaction dropped, is not among them: the drop of the table drops it.
 //
 // Then come the changes of the schema of the tables, over all tables, in the order in which the
-// transaction made them: the creates, the drops, and the renames of tables, and the added,
-// renamed, and dropped columns. They have no net effect that could be written without that order, since a rename frees a name
-// for another table or column, and changes the names in the foreign keys that are there when it is made
-// and in no later one. A table that the transaction created and dropped leaves nothing, unless a change that
+// transaction made them: the creates, the drops, and the renames of tables, and the added, renamed, and
+// dropped columns. They have no net effect that could be written without that order, since a rename frees a
+// name for another table or column, and changes the names in the foreign keys that are there when it is made
+// and in no later one. So the tables that it created also have the same order on every instance, which that of
+// [Tx.References] is. A table that the transaction created and dropped leaves nothing, unless a change that
 // stays names it in a foreign key, as [Tx.pruneSchema] says.
 //
 // Then come the rows of each table that is there, under its last name and with all its last columns, in

@@ -123,7 +123,7 @@ func columnHolders(ctx context.Context, w writer, t *s4qlpb.CreateTable, positio
 
 // keysOn gives the foreign keys that reference the column at the position of the table t.
 func keysOn(ctx context.Context, w writer, t *s4qlpb.CreateTable, position int) ([]core.Reference, error) {
-	references, err := w.references(ctx, t.GetTable())
+	references, err := referencesByName(ctx, w, t)
 	return slices.DeleteFunc(references, func(r core.Reference) bool { return !slices.Contains(r.Parent, position) }), err
 }
 

@@ -722,6 +722,9 @@ func randomLog(t *testing.T, d *core.DB, r *rand.Rand, work *logWork, each func(
 			c := p.GetColumns()[position]
 			k.ParentColumns, types = append(k.ParentColumns, c.GetName()), append(types, c.GetType())
 		}
+		if r.IntN(3) == 0 {
+			k.OnUpdate = new(s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE)
+		}
 		if len(set) > 1 || r.IntN(2) == 0 {
 			k.TableConstraint = new(true)
 		}
@@ -912,7 +915,8 @@ func randomColumns(r *rand.Rand, ct *s4qlpb.CreateTable) []uint32 {
 //   - a cache that replayed the whole log, and one that caught up in pieces, at the end of each, write the same
 //     snapshot, bit for bit
 //   - a snapshot of any commit, loaded into an empty cache part by part in the order of the head, gives the
-//     model's state and position, as SQL reads them, and the same snapshot again
+//     model's state and position, as SQL reads them, the tables in the order in which they were created, and
+//     the same snapshot again
 //   - a cache that was loaded goes on with the log, to the state and the snapshot of its end
 //   - with an object missing, cut short, or damaged, the load fails, and leaves the cache empty
 func snapshotSeed(t *testing.T, seed uint64, bug string, work *logWork) error {
@@ -947,6 +951,22 @@ func snapshotSeed(t *testing.T, seed uint64, bug string, work *logWork) error {
 	m := newModel(w.store, "db")
 	objects := coretest.SnapshotObjects{}
 	var names []format.Name
+	// created are the names of the tables at each commit, in the order in which they were created.
+	var created [][]string
+	createdIn := func(d *core.DB) ([]string, error) {
+		r, err := startRead(t, d)
+		if err != nil {
+			return nil, err
+		}
+		all, err := r.Objects(t.Context())
+		var tables []string
+		for _, o := range all {
+			if !o.Index {
+				tables = append(tables, o.Name)
+			}
+		}
+		return tables, errors.Join(err, r.Close(t.Context()))
+	}
 	var logBytes uint64
 	if err := randomLog(t, d, r, work, func() error {
 		work.commits++
@@ -962,6 +982,11 @@ func snapshotSeed(t *testing.T, seed uint64, bug string, work *logWork) error {
 			return fmt.Errorf("a snapshot is not written: %w", err)
 		}
 		names = append(names, name)
+		tables, err := createdIn(d)
+		if err != nil {
+			return err
+		}
+		created = append(created, tables)
 		s, got, err := decodedState(objects, name)
 		if err != nil {
 			return fmt.Errorf("a snapshot is not read: %w", err)
@@ -1015,6 +1040,9 @@ func snapshotSeed(t *testing.T, seed uint64, bug string, work *logWork) error {
 		_, want, _ := m.at(heads[commit])
 		if got := read(t, d); got != want.text() {
 			return fmt.Errorf("the cache %v is at commit %v\n%v\nand the model\n%v", cache, commit+1, got, want.text())
+		}
+		if tables, err := createdIn(d); err != nil || !slices.Equal(tables, created[commit]) {
+			return fmt.Errorf("the cache %v has the tables %q at commit %v, which were created in the order %q: %w", cache, tables, commit+1, created[commit], err)
 		}
 		again := coretest.SnapshotObjects{}
 		name, err := snapshotOf(t, d, again, partSize)
@@ -1204,6 +1232,7 @@ func TestSnapshot_replay(t *testing.T) {
 		{"snapshotNoForeignKey", []string{"the snapshot says\n"}},
 		{"snapshotNoColumn", []string{"the snapshot says\n"}},
 		{"snapshotIntInteger", []string{"the snapshot says\n"}},
+		{"snapshotTableOrder", []string{", which were created in the order "}},
 		{"snapshotIndexOrder", []string{"the snapshot says\n"}},
 		{"snapshotSwapped", []string{"the snapshot says\n", "is not after the one before it in the order of the key"}},
 		{"snapshotAddedNull", []string{"the snapshot says\n"}},

@@ -193,7 +193,7 @@ type Sequence struct {
 	inserting *selectedSequence
 	// uniques draws the calls of [Profile.Uniques], or is nil.
 	uniques *uniqueSequence
-	// foreigns draws the calls of [Profile.ForeignKeys], or is nil.
+	// foreigns draws the calls of [Profile.ForeignKeys] and [Profile.KeyUpdates], or is nil.
 	foreigns *foreignSequence
 	// snapshots draws the calls of [Profile.Snapshots], or is nil.
 	snapshots *snapshotSequence
@@ -589,7 +589,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 		q.params = newParamSequence(q.entity(areaParams, "tables"))
 	}
 	if p.on(areaForeignKeys) {
-		q.foreigns = newForeignSequence(q.entity(areaForeignKeys, "tables"))
+		q.foreigns = newForeignSequence(q.entity(areaForeignKeys, "tables"), false)
+	}
+	if p.on(areaKeyUpdates) {
+		q.foreigns = newForeignSequence(q.entity(areaKeyUpdates, "tables"), true)
 	}
 	if p.on(areaSnapshots) {
 		q.snapshots = newSnapshotSequence(q.entity(areaSnapshots, "tables"))
@@ -3054,7 +3057,11 @@ func (q *Sequence) next() Call {
 		return q.uniques.next(q.stream(areaUniques))
 	}
 	if q.foreigns != nil {
-		return q.foreigns.next(q.stream(areaForeignKeys))
+		area := areaForeignKeys
+		if q.foreigns.updates {
+			area = areaKeyUpdates
+		}
+		return q.foreigns.next(q.stream(area))
 	}
 	if q.snapshots != nil {
 		return q.snapshots.next(q.stream(areaSnapshots))

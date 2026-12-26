@@ -105,8 +105,8 @@ func TestCheck_insertSelect(t *testing.T) {
 			{"with c as (select 1) insert into t (v) values (1)", "WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 0)"},
 			{"insert into t (v) select count(*) on conflict do nothing", "aggregate without FROM (at offset 34)"},
 			{"insert or ignore into t (v) select k from u", "INSERT OR IGNORE; write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column (at offset 7)"},
-			{"insert into t (v) select k from u where k = :a", "named parameter (at offset 44)"},
-			{"with a as (select :b), a as (select 2) insert into t (v) select * from a", "named parameter (at offset 18)"},
+			{"insert into t (v) select k from u where k = :a and v = ?", "parameters of two kinds, :a and ?; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name (at offset 55)"},
+			{"with a as (select :b, ?), a as (select 2) insert into t (v) select * from a", "parameters of two kinds, :b and ?; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name (at offset 22)"},
 		} {
 			_, err := stmt.Check(c.src)
 			is.True(t, err != nil, c.src)

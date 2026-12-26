@@ -1005,6 +1005,49 @@ type foreignKeyBugs struct {
 	foreignActionsCounted bool
 	// foreignTakenFails fails a delete of a row that an action of the statement deleted first.
 	foreignTakenFails bool
+
+	// updateSkipped runs no ON UPDATE CASCADE.
+	updateSkipped bool
+	// updateColumns gives the first column of a key of several columns the new value of the last, and the last that of
+	// the first.
+	updateColumns bool
+	// updateOneLevel cascades from the rows that the statement changes, and not from those that a cascade does.
+	updateOneLevel bool
+	// updateFirstChild cascades to the first child of a row alone.
+	updateFirstChild bool
+	// updateLost runs no ON UPDATE CASCADE, for a storage with a planted bug that runs them itself, so that no commit
+	// object has them.
+	updateLost bool
+	// updateTwice cascades again from every row that the statement changed, once it has changed all.
+	updateTwice bool
+	// updateCollides goes on after a cascade that gives a row the unique values of another.
+	updateCollides bool
+	// updateKept keeps what a statement did that fails after a cascade.
+	updateKept bool
+	// updateLoops cascades on from each row that references its own table, also where no column that is
+	// referenced gets another value.
+	updateLoops bool
+	// updateDeletes runs the actions ON DELETE for a row that an update gives another primary key.
+	updateDeletes bool
+	// updateCounted counts the rows that a cascade changed among the changes of the statement.
+	updateCounted bool
+}
+
+// cascadedOf the sink s of a statement, or nil: the rows that its cascades changed.
+func cascadedOf(s sink) int64 {
+	var c *cascades
+	switch s := s.(type) {
+	case *update:
+		c = s.cascades
+	case *upsert:
+		if s.set != nil {
+			c = s.set.cascades
+		}
+	}
+	if c == nil {
+		return 0
+	}
+	return c.changed
 }
 
 // insertBugs are the planted bugs of the order in which an insert gives the errors of its text.

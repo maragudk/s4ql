@@ -817,7 +817,7 @@ func TestTx_DropColumn(t *testing.T) {
 				references, err := tx.References(t.Context(), "p")
 				is.NotError(t, err)
 				is.Equal(t, 1, len(references))
-				is.Equal(t, "{c [1] [1] DELETE_ACTION_SET_NULL}", fmt.Sprint(references[0]))
+				is.Equal(t, "{c [1] [1] DELETE_ACTION_SET_NULL UPDATE_ACTION_UNSPECIFIED}", fmt.Sprint(references[0]))
 			},
 		)
 		want := read(t, d)

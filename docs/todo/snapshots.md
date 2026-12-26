@@ -45,7 +45,7 @@ message SnapshotPart { repeated UpsertRows batches = 1; }
 - **No time, no random value, and nothing about the writer.** The random value makes a commit object one of a kind; a snapshot should be the opposite.
 - **No compression.** The study measured half the size with gzip. But the bytes of Go's compressor can change between versions of Go, and commit objects are not compressed either.
 
-**The order.** Tables in the order of their names as bytes, as `conn.list` gives them. Rows in the order of the primary key, as the scan of the table gives them. Indexes in the order of their creation, which means something: it breaks ties. Foreign keys as `table.createTable` gives them, in the order that the cache declares.
+**The order.** Tables in the order of their creation, as `conn.listCreated` gives them, since the actions of the foreign keys to a table run from the child that was created last to the first. The plan had them in the order of their names, which loses that; corrected on 2026-12-26. Rows in the order of the primary key, as the scan of the table gives them. Indexes in the order of their creation, which means something: it breaks ties. Foreign keys as `table.createTable` gives them, in the order that the cache declares.
 
 **Why the bytes must be the same.** Two caches at one commit then give the same head name, and a head's name covers every byte of its parts. So one comparison of 32 bytes says that a writer's cache and a replay of its log hold the same database. SQLite's file cannot do that: 83 of 84 pages differed in the study. The promise is for one build of s4ql. A change of the encoder can change the bytes, and both snapshots are right. Production never compares names of different builds.
 
@@ -198,14 +198,14 @@ Formats still break freely, but no step needs it: every step reads the log and t
 
 ## Steps 1 and 2: the format, the write, and the load, 2026-12-25
 
-**What there is.** `proto/s4ql/v1/snapshot.proto`; `WriteSnapshot`, `ReadSnapshot`, `SnapshotPartWriter`, and `SnapshotPartReader` in `internal/format`; `ReadTx.writeSnapshot` and `loadSnapshot` in `internal/core/snapshot.go`, which other packages reach through `coretest` alone, since the exported functions take a `testonly.Key`. The cache has layout 8.
+**What there is.** `proto/s4ql/v1/snapshot.proto`; `WriteSnapshot`, `ReadSnapshot`, `SnapshotPartWriter`, and `SnapshotPartReader` in `internal/format`; `ReadTx.writeSnapshot` and `loadSnapshot` in `internal/core/snapshot.go`, which other packages reach through `coretest` alone, since the exported functions take a `testonly.Key`. The cache has layout 9, which came with `on update cascade`; the snapshots brought layout 8.
 
 **The rule.** The bytes of a snapshot are a function of the log up to its commit. Every cache at one commit gives the same head name, however it got there: by writing the commits, by a replay, by several catch-ups, or by a load and the commits after it.
 
 ### Decided while building
 
 - **`Manifest.Snapshot` is not in step 1.** It comes with the step that sets it.
-- **The head refuses more than the plan lists,** each with `ErrMalformed`: 0 commits, fewer bytes of log than commits, bytes of log above 63 bits (the cache keeps them in an `INTEGER`), tables that are not in the order of their names as bytes, and two tables or two indexes whose names differ only in the case of ASCII letters, which are one name.
+- **The head refuses more than the plan lists,** each with `ErrMalformed`: 0 commits, fewer bytes of log than commits, bytes of log above 63 bits (the cache keeps them in an `INTEGER`), and two tables or two indexes whose names differ only in the case of ASCII letters, which are one name.
 - **A batch is never larger than the part size.** This matters in tests alone, whose parts are as small as a byte, so that each row is a part.
 - **A part is written to a spool file first,** a file without a name, since its name is the checksum of its bytes. The write holds one batch in memory, and so does the load (`TestSnapshot_memory`, which counts what is allocated and measures no time).
 - **A damaged part is told from a broken snapshot.** When a row of a part is refused, the load reads the part to its end first. If the bytes do not match the name, that is the error. Only a snapshot whose objects are whole and that does not fit together gives `ErrSnapshotBroken`.

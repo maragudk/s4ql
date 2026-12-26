@@ -965,9 +965,13 @@ func formatColumn(b *strings.Builder, c ColumnDef) {
 	}
 }
 
-// formatReferences writes what the foreign key k references and its action, as [Format] prints it.
+// formatReferences writes what the foreign key k references and its actions, that of an update where it has one, as [Format] prints it.
 func formatReferences(k stmt.ForeignKey) string {
-	return fmt.Sprint(" references ", k.Parent.Raw, " (", names(k.ParentColumns), ") on delete ", strings.ToLower(k.OnDelete.String()))
+	text := fmt.Sprint(" references ", k.Parent.Raw, " (", names(k.ParentColumns), ") on delete ", strings.ToLower(k.OnDelete.String()))
+	if k.OnUpdate != stmt.UpdateNoAction {
+		text += " on update " + strings.ToLower(k.OnUpdate.String())
+	}
+	return text
 }
 
 // Format the plan p as text: a line for each statement and node, with the nodes that a node reads
@@ -975,7 +979,7 @@ func formatReferences(k stmt.ForeignKey) string {
 // NULL has NULL after its type, and every other column is NOT NULL; a column with a default has
 // DEFAULT and its literal or its expression after that, or DEFAULT not constant. The constraints of
 // uniqueness come after the columns, before the primary key or after it as SQLite makes their indexes, and
-// the foreign keys after those, each with its action. An upsert has its ON CONFLICT clause after its columns, with its
+// the foreign keys after those, each with its actions. An upsert has its ON CONFLICT clause after its columns, with its
 // WHERE as a filter prints its conditions.
 func Format(p Plan) string {
 	var b strings.Builder

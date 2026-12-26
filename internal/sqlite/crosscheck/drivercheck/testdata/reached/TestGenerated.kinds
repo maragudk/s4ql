@@ -3362,3 +3362,63 @@
 2	reached: renames: update that names what a rename named: no such column
 7	reached: renames: update that names what a rename named: no such table
 5	reached: renames: update that names what a rename named: ok
+# Foreign keys with ON UPDATE CASCADE, of the profile fkupdate: a third of what it reaches.
+22	reached: key updates: delete from a child
+8	reached: key updates: delete from a child that fails
+25	reached: key updates: delete from a parent, with cascade
+11	reached: key updates: delete from a parent, with cascade and set null
+3	reached: key updates: delete from a parent, with cascade and set null that fails
+7	reached: key updates: delete from a parent, with cascade that fails
+6	reached: key updates: delete from a parent, with cascade that fails: FOREIGN KEY constraint failed
+13	reached: key updates: delete from a parent, with no action
+2	reached: key updates: delete from a parent, with no action that fails
+5	reached: key updates: delete from a parent, with no action that fails: FOREIGN KEY constraint failed
+10	reached: key updates: delete from a parent, with set null
+3	reached: key updates: do nothing into a child and parent
+40	reached: key updates: do nothing into a child and parent of several rows
+3	reached: key updates: do nothing into a child and parent of several rows that fails
+4	reached: key updates: do nothing into a child and parent of several rows that fails: FOREIGN KEY constraint failed
+25	reached: key updates: do nothing into a child of several rows
+2	reached: key updates: do nothing into a child of several rows that fails
+7	reached: key updates: do nothing into a child of several rows that fails: FOREIGN KEY constraint failed
+17	reached: key updates: do nothing into a parent of several rows
+8	reached: key updates: insert into a child
+9	reached: key updates: insert into a child and parent
+30	reached: key updates: insert into a child and parent of several rows
+11	reached: key updates: insert into a child and parent of several rows that fails
+4	reached: key updates: insert into a child and parent of several rows that fails: FOREIGN KEY constraint failed
+12	reached: key updates: insert into a child and parent that fails
+9	reached: key updates: insert into a child and parent that fails: FOREIGN KEY constraint failed
+3	reached: key updates: insert into a child of several rows
+8	reached: key updates: insert into a child of several rows that fails
+7	reached: key updates: insert into a child of several rows that fails: FOREIGN KEY constraint failed
+9	reached: key updates: insert into a child that fails
+9	reached: key updates: insert into a child that fails: FOREIGN KEY constraint failed
+10	reached: key updates: insert into a parent
+3	reached: key updates: insert into a parent of several rows
+4	reached: key updates: insert into a parent of several rows that fails
+2	reached: key updates: insert into a parent that fails
+4	reached: key updates: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+8	reached: key updates: refused: DROP TABLE of a table that a FOREIGN KEY references
+14	reached: key updates: refused: that are not unique together
+8	reached: key updates: refused: which does not exist; create it first
+21	reached: key updates: update of columns that are referenced
+20	reached: key updates: update of columns that are referenced that fails
+19	reached: key updates: update of columns that are referenced that fails: FOREIGN KEY constraint failed
+254	reached: key updates: update of columns that are referenced, with a cascade
+121	reached: key updates: update of columns that are referenced, with a cascade that fails
+44	reached: key updates: update of columns that are referenced, with a cascade that fails: FOREIGN KEY constraint failed
+48	reached: key updates: update of columns that reference
+3	reached: key updates: update of columns that reference and are referenced
+49	reached: key updates: update of columns that reference and are referenced, with a cascade
+32	reached: key updates: update of columns that reference and are referenced, with a cascade that fails
+37	reached: key updates: update of columns that reference and are referenced, with a cascade that fails: FOREIGN KEY constraint failed
+10	reached: key updates: update of columns that reference that fails
+6	reached: key updates: update of columns that reference that fails: FOREIGN KEY constraint failed
+21	reached: key updates: update of no column of a key
+5	reached: key updates: update of no column of a key that fails
+207	reached: key updates: update that SQLite runs with a column of the key set to itself
+3	reached: key updates: upsert of columns that reference of several rows
+2	reached: key updates: upsert of columns that reference that fails: FOREIGN KEY constraint failed
+4	reached: key updates: upsert of no column of a key
+3	reached: key updates: upsert of no column of a key of several rows

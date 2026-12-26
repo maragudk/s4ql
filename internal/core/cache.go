@@ -19,12 +19,12 @@ import (
 )
 
 // cacheVersion is the version of the layout of the cache that this package makes and reads: the
-// table s4ql_cache, which holds the position and what the log counts up to it, the table s4ql_foreign_keys, which holds the action of each foreign key, one table
+// table s4ql_cache, which holds the position and what the log counts up to it, the table s4ql_foreign_keys, which holds the actions of each foreign key, one table
 // for each table of the database, in which every column that does not take NULL is declared "not null", a
 // column with a default declares it in the form of [defaultSQL], a literal or the bytes of a tree, each
 // constraint of uniqueness is one of SQLite, and each foreign key is one of SQLite that is deferred and has
 // no action, and one index of SQLite for each index of the database, unique where that is.
-const cacheVersion = 8
+const cacheVersion = 9
 
 // maxLength is SQLite's default limit for the length of a text, a blob, and a row, in bytes, which
 // is also the largest that SQLite takes: SQLITE_MAX_LENGTH.
@@ -903,8 +903,8 @@ func typeOf(declared string) (s4qlpb.Type, bool) {
 // and checks a row against the last made first, so the cache gives the error of the constraint
 // that a table with them in that order gives.
 //
-// A foreign key of one column is declared with its column, last, so that a column that is added with its
-// keys has the same text, and every other one after the constraints, as
+// A foreign key that was written with a column is declared with it, last, so that a column that is added with
+// its keys has the same text, and every other one after the constraints, as
 // [foreignKey.referencesSQL] says, which gets acts.
 func (t *table) createSQL(acts bool) (string, error) {
 	var b strings.Builder
@@ -932,7 +932,7 @@ func (t *table) createSQL(acts bool) (string, error) {
 		}
 	}
 	for _, k := range t.foreignKeys {
-		if len(k.columns) > 1 {
+		if k.tableConstraint {
 			b.WriteString(", foreign key (")
 			b.WriteString(t.columnList(k.columns))
 			b.WriteString(")")
@@ -944,7 +944,7 @@ func (t *table) createSQL(acts bool) (string, error) {
 }
 
 // declare the column in b, as [table.createSQL] says: inKey is whether it is in the primary key of its
-// table, alone whether that key has one column, keys are the foreign keys of the column alone,
+// table, alone whether that key has one column, keys are the foreign keys that were written with it,
 // and acts is for [foreignKey.referencesSQL].
 func (c column) declare(b *strings.Builder, inKey, alone bool, keys []foreignKey, acts bool) error {
 	typ, err := typeSQL(c.typ)
@@ -1262,6 +1262,12 @@ func (c *conn) load(name string) (*table, error) {
 		if err := c.loadForeignKeys(t); err != nil {
 			return nil, err
 		}
+		if len(t.foreignKeys) > 0 {
+			// The statement declares a key where it was written, which s4ql_foreign_keys says beside the actions.
+			if err := c.loadActions(t); err != nil {
+				return nil, err
+			}
+		}
 		if want, err = t.createSQL(c.bugs.cacheActs); err != nil {
 			return nil, err
 		}
@@ -1269,11 +1275,6 @@ func (c *conn) load(name string) (*table, error) {
 	// Under the planted bug cacheActs, a table with foreign keys is declared with their actions.
 	if sql != kept(want) && (!c.bugs.cacheActs || len(t.foreignKeys) == 0) {
 		return nil, foreign("its table %q is not declared as s4ql declares a table of its columns", t.name)
-	}
-	if len(t.foreignKeys) > 0 {
-		if err := c.loadActions(t); err != nil {
-			return nil, err
-		}
 	}
 	return t, nil
 }
@@ -1311,9 +1312,14 @@ func (c *conn) loadUnique(t *table) error {
 
 // list the tables of the database, in the order of their names as bytes, each without its indexes,
 // as [conn.lookUpWithoutIndexes] gives it.
-func (c *conn) list() ([]*table, error) {
+func (c *conn) list() ([]*table, error) { return c.listBy("name collate binary") }
+
+// listCreated lists the tables as [conn.list] does, in the order in which they were created: see [conn.references].
+func (c *conn) listCreated() ([]*table, error) { return c.listBy("rowid") }
+
+func (c *conn) listBy(order string) ([]*table, error) {
 	var names []string
-	if err := c.query(`select name from main.sqlite_schema where type = 'table' order by name collate binary`, func(s *sqlite.Stmt) error {
+	if err := c.query("select name from main.sqlite_schema where type = 'table' order by "+order, func(s *sqlite.Stmt) error {
 		if name := s.ColumnText(0); !reserved(name) {
 			names = append(names, name)
 		}

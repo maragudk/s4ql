@@ -369,7 +369,7 @@ func TestEngine_schemaRefusals(t *testing.T) {
 			sqlite: `select count(distinct 1) from pragma_table_info('it''s')`},
 		{src: "pragma table_xinfo = nosuch", want: "PRAGMA table_xinfo; the columns of a table t are those of the result of SELECT * FROM t WHERE 1 = 0, which gives no row, and its key, NOT NULL, and defaults cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower('nosuch') (at offset 0)",
 			sqlite: `select count(distinct 1) from pragma_table_xinfo('nosuch')`},
-		{src: "select name from t join pragma_table_info(?1)", args: []any{"t"}, want: "pragma_table_info; the columns of a table t are those of the result of SELECT * FROM t WHERE 1 = 0, which gives no row, and its key, NOT NULL, and defaults cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(?) (at offset 24)",
+		{src: "select name from t join pragma_table_info(?1)", args: []any{"t"}, want: "pragma_table_info; the columns of a table t are those of the result of SELECT * FROM t WHERE 1 = 0, which gives no row, and its key, NOT NULL, and defaults cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(?); a statement has parameters of one kind, so where this one keeps its own, write for a ? of this advice a number that it does not have, such as ?2 (at offset 24)",
 			sqlite: `select count(distinct 1) from pragma_table_info(?1)`},
 		{src: "pragma index_info(i)", want: "PRAGMA index_info; the columns of an index cannot be read; for whether the index exists, write SELECT count(*) FROM sqlite_master WHERE type = 'index' AND lower(name) = lower('i'), which leaves out the index of a primary key (at offset 0)",
 			sqlite: `select count(distinct 1) from pragma_index_info('i')`},
@@ -458,6 +458,7 @@ func TestEngine_schemaRefusals(t *testing.T) {
 			if _, after, ok := strings.Cut(test.want, "write SELECT"); ok && write == "" {
 				write, _, _ = strings.Cut("SELECT"+after, " (at offset")
 				write, _, _ = strings.Cut(write, ", which")
+				write, _, _ = strings.Cut(write, "; a statement has parameters")
 			}
 			if write == "" {
 				is.Equal(t, "", test.sqlite, "SQLite's side of an advice that has no statement")

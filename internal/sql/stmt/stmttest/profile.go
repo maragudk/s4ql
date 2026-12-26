@@ -236,6 +236,9 @@ type Profile struct {
 	// Snapshots makes every call one of [snapshotSequence]: a statement on tables of every form that a
 	// snapshot of a database has to say.
 	Snapshots bool
+	// KeyUpdates makes every call one of [foreignSequence], as ForeignKeys does, where most keys cascade an
+	// update and many statements change a value that a key references.
+	KeyUpdates bool
 	// ReturningExprs makes every call one of [returningSequence]: a write whose RETURNING computes a
 	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
 	// RETURNING is off without it.
@@ -662,6 +665,12 @@ var (
 	// every kind of statement, which reads and writes by the new names and by the old, and other changes of
 	// the schema. It has more transactions than most profiles.
 	AlterRename = &Profile{Name: "alterrename", slot: 56, Weights: weights(2, 8, 13, 1, 5, 4, 1, 1), Indexes: 1, Transactions: 2, Parameters: 1, Renames: true}
+	// KeyUpdates writes every statement on tables like those of ForeignKeys, most of whose foreign keys say ON
+	// UPDATE CASCADE: updates and upserts that change values which rows reference, of one row and of several, to
+	// values that meet others, to NULL, and to the same; cascades into the primary key of a child and its
+	// unique sets, along chains of rows and of tables, into the table itself, and in a circle; and the forms of
+	// ON UPDATE that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	KeyUpdates = &Profile{Name: "fkupdate", slot: 55, Weights: weights(2, 6, 8, 1, 18, 3, 1, 1), Indexes: 1, Transactions: 3, Parameters: 1, KeyUpdates: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -669,12 +678,16 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
 func (p *Profile) DrawsJoins() bool {
-	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.ForeignKeys || p.Renames || p.TextFns || p.UniqueOrders || p.Lookups
+	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.OfForeignKeys() || p.Renames || p.TextFns || p.UniqueOrders || p.Lookups
 }
 
 // HasForeignKeys reports whether p draws tables with foreign keys, whose writes need SQLite to enforce them:
-// [ForeignKeys], [Snapshots], and [AlterRename].
-func (p *Profile) HasForeignKeys() bool { return p.ForeignKeys || p.Snapshots || p.Renames }
+// those of [Profile.OfForeignKeys], [Snapshots], and [AlterRename].
+func (p *Profile) HasForeignKeys() bool { return p.OfForeignKeys() || p.Snapshots || p.Renames }
+
+// OfForeignKeys reports whether the calls of the profile come from [foreignSequence]: of [ForeignKeys] and
+// [KeyUpdates].
+func (p *Profile) OfForeignKeys() bool { return p.ForeignKeys || p.KeyUpdates }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
 // [Call.JudgeAdvice] counts them.
@@ -702,8 +715,21 @@ func (p *Profile) AdviceKind() string {
 		return "inlookup: "
 	case p.Renames:
 		return "renames: "
+	case p.KeyUpdates:
+		return "key updates: "
 	}
 	return "joins: "
+}
+
+// KeyKind is the start of the kinds of what the foreign keys of p reach.
+func (p *Profile) KeyKind() string {
+	switch {
+	case p.DropColumns:
+		return "alterdrop: "
+	case p.Renames, p.KeyUpdates:
+		return p.AdviceKind()
+	}
+	return ForeignKeys.AdviceKind()
 }
 
 // FormsOf gives what counts the forms of expressions that the profile whose [Profile.AdviceKind] is advice
@@ -725,10 +751,10 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
 // that it names, which leaves the slots before it to profiles to come:
-// slots 38, 42, 44, 45, 50 to 52, 54, 55, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// slots 38, 42, 44, 45, 50 to 52, 54, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Params, InsertSelect, Schema, JSON, InLookups, AlterRename, DropColumns, InsertErrors, Snapshots}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Params, InsertSelect, Schema, JSON, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Snapshots}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -867,6 +893,8 @@ const (
 	areaForeignKeys = "foreignkeys"
 	// areaSnapshots draws the tables and the calls of [snapshotSequence].
 	areaSnapshots = "snapshots"
+	// areaKeyUpdates draws them for [KeyUpdates].
+	areaKeyUpdates = "keyupdates"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
 	// areaParams draws the tables and the calls of [paramSequence].
@@ -977,6 +1005,8 @@ func (p *Profile) on(area string) bool {
 		return p.ForeignKeys
 	case areaSnapshots:
 		return p.Snapshots
+	case areaKeyUpdates:
+		return p.KeyUpdates
 	case areaReturningExprs:
 		return p.ReturningExprs
 	case areaParams:

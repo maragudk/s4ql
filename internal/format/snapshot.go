@@ -55,8 +55,7 @@ func WriteSnapshot(w io.Writer, s *s4qlpb.Snapshot) (Name, error) {
 //     bytes than commit objects, or more than 63 bits hold
 //   - a field or an enum value that it does not know
 //   - a table and an index that a [CommitReader] refuses in a create table and a create index, an index
-//     on another table or on a column that its table does not have, tables that are not in the order of
-//     their names, and two tables or indexes of one name
+//     on another table or on a column that its table does not have, and two tables or indexes of one name
 //   - a part whose name is not 32 bytes, or without rows or bytes, and parts that do not hold as many
 //     rows as their table has
 //   - bytes that are not Protocol Buffers, and a table larger than [MaxRecordSize]
@@ -112,16 +111,10 @@ func checkSnapshot(s *s4qlpb.Snapshot) error {
 	}
 	// The names of the tables and the indexes, which share them, by the case of ASCII letters.
 	names := map[string]bool{}
-	previous := ""
 	for i, t := range s.GetTables() {
 		if err := checkSnapshotTable(t, names); err != nil {
 			return inElement(err, "tables", i)
 		}
-		name := t.GetTable().GetTable()
-		if name <= previous {
-			return inElement(refuse(ErrMalformed, "is %q, after %q", name, previous), "tables", i)
-		}
-		previous = name
 	}
 	return nil
 }

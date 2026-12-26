@@ -78,7 +78,7 @@ func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject)
 	s := &s4qlpb.Snapshot{}
 	s.SetHeader(header)
 
-	cts, err := r.Tables(ctx)
+	cts, err := r.snapshotTables(ctx)
 	if err != nil {
 		return format.Name{}, err
 	}
@@ -116,6 +116,23 @@ func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject)
 		return format.Name{}, err
 	}
 	return name, nil
+}
+
+// snapshotTables gives the tables that the transaction sees, in the order in which they were created, which
+// [Tx.References] needs in a cache that starts from the snapshot too.
+func (r *ReadTx) snapshotTables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
+	const operation = "snapshot"
+	if err := r.check(ctx, operation); err != nil {
+		return nil, err
+	}
+	defer r.leave(ctx)
+	list := r.c.listCreated
+	if r.d.bugs.snapshot.tableOrder {
+		// The planted bug.
+		list = r.c.list
+	}
+	tables, err := list()
+	return createTables(tables), r.fail(ctx, operation, err)
 }
 
 // snapshotHeader for the state that the transaction sees.
@@ -457,8 +474,8 @@ type snapshotBugs struct {
 	noTable, noIndex, noUnique, noDefault, noForeignKey, noColumn bool
 	// intInteger writes a column of the type int as one of the type integer.
 	intInteger bool
-	// indexOrder writes the indexes of a table in the order of their names.
-	indexOrder bool
+	// tableOrder writes the tables, and indexOrder the indexes of a table, in the order of their names.
+	tableOrder, indexOrder bool
 	// swapped writes the values of the last two columns of a table that have one type in each other's place.
 	swapped bool
 	// addedNull writes NULL for the value in the last column of a table that is the default of the column,
@@ -563,6 +580,8 @@ func PlantSnapshot(o *Options, name string, move func(format.Name) format.Name, 
 		b.noColumn = true
 	case "snapshotIntInteger":
 		b.intInteger = true
+	case "snapshotTableOrder":
+		b.tableOrder = true
 	case "snapshotIndexOrder":
 		b.indexOrder = true
 	case "snapshotSwapped":

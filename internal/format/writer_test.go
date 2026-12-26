@@ -715,6 +715,9 @@ func FuzzCommitWriter(f *testing.F) {
 					if nullable&0x10 != 0 {
 						tableConstraint(keys[0])
 					}
+					if nullable&0x40 != 0 {
+						onUpdate(keys[0], updateCascade)
+					}
 					if last := columns[len(columns)-1]; last.GetNullable() {
 						keys = append(keys, foreignKey(table, setNull, []uint32{uint32(len(columns) - 1)}, "y"))
 					}

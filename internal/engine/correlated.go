@@ -627,14 +627,24 @@ func (s *subqueries) lateralOf(e Expr) *lateral {
 }
 
 // ownRows refuses a correlated subquery of the assignments set that reads the table t, which the update
-// changes. SQLite runs it for each row in turn, on the rows as the update has left them by then.
-func (s *subqueries) ownRows(set []Assignment, t *s4qlpb.CreateTable) error {
+// changes, or a table that its cascades c change, which can be nil. SQLite runs it for each row in turn, on the
+// rows as the update has left them by then.
+func (s *subqueries) ownRows(ctx context.Context, set []Assignment, t *s4qlpb.CreateTable, c *cascades) error {
 	for _, a := range set {
 		sub, ok := a.Value.(*Subquery)
 		if !ok || s.list[sub.Number-1].lateral == nil {
 			continue
 		}
 		for n := s.list[sub.Number-1].table; n != nil; n = n.Inner {
+			if c != nil && fold(n.Table.Value) != fold(t.GetTable()) {
+				reached, err := c.reached(ctx)
+				if err != nil {
+					return err
+				}
+				if reached[fold(n.Table.Value)] {
+					return &stmt.NotSupportedError{What: "correlated subquery in SET that reads a table whose rows ON UPDATE CASCADE of the update changes, where SQLite sees the rows that it has changed so far, which no rewrite gives; to compute from the rows as they were before it, select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...)", Offset: sub.Offset}
+				}
+			}
 			if fold(n.Table.Value) == fold(t.GetTable()) {
 				return &stmt.NotSupportedError{What: "correlated subquery in SET that reads the table of the update, where SQLite sees the rows that the update has changed so far, which no rewrite gives; to compute from the rows as they were before it, select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...)", Offset: sub.Offset}
 			}

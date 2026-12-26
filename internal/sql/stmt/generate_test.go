@@ -212,7 +212,7 @@ func difference(a, b stmt.Statement) string {
 			names(a[i].Columns, b[i].Columns, "column of FOREIGN KEY")
 			names([]stmt.Name{a[i].Parent}, []stmt.Name{b[i].Parent}, "parent")
 			names(a[i].ParentColumns, b[i].ParentColumns, "column of the parent")
-			if a[i].OnDelete != b[i].OnDelete {
+			if a[i].OnDelete != b[i].OnDelete || a[i].OnUpdate != b[i].OnUpdate {
 				diffs = append(diffs, "action")
 			}
 			if a[i].OfColumn != b[i].OfColumn {
@@ -960,7 +960,7 @@ var nearMisses = map[string][]string{
 		"create table %[1]v (%[2]v %[4]v primary key references u) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key references u (x) on delete restrict) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key references u (x) on delete set null) strict, without rowid",
-		"create table %[1]v (%[2]v %[4]v primary key references u (x) on update cascade) strict, without rowid",
+		"create table %[1]v (%[2]v %[4]v primary key references u (x) on update set null) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key references u (x) match full) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key references u (x) not deferrable) strict, without rowid",
 		"create table %[1]v (%[2]v %[4]v primary key constraint c references u (x)) strict, without rowid",
