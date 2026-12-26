@@ -8097,12 +8097,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of what fails, and of what SQLite cannot show, in statements that cross the forms.
 		{"conditionsTurned", defaultWorkload, "default", stmttest.Crossed, []string{invented, lost}},
 		{"conditionsAll", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
-		{"tooLongIsFalse", defaultWorkload, "default", stmttest.Crossed, []string{lost, ", and SQLite ", noDifference}},
+		{"tooLongIsFalse", defaultWorkload, "default", stmttest.Crossed, []string{lost, ", and SQLite ", noDifference, invented}},
 		{"failedRowGiven", defaultWorkload, "default", stmttest.Crossed, []string{" before its error, and SQLite no row like that", noDifference,
 			// A result column of the row that fails its WHERE can fail too.
 			invented,
 			// The row can be the last that a LIMIT takes, so that no error comes.
-			"] in order, and SQLite ["}},
+			"] in order, and SQLite [", ", and SQLite columns ", lost}},
 		{"longDropsLast", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite "}},
 		{"divisionOverflows", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
 		{"failureEnds", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost, noDifference}},
