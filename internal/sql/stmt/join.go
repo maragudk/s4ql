@@ -73,7 +73,11 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 			body = r.bodies[c]
 		}
 		r.accept(source)
-		table = r.tableName(source.Name)
+		if c != nil && nameKey(source.Name.Name) != schemaTable {
+			table = r.tableName(source.Name)
+		} else {
+			table = r.readName(source.Name)
+		}
 	case *ast.SubquerySource:
 		alone("subquery in FROM of a subquery; run the outer subquery in a statement of its own, and ")
 		r.accept(source)
@@ -83,8 +87,13 @@ func (r *recognizer) fromTable(core *ast.SimpleSelect, i int) (Name, Name, *Body
 		r.take(source.RParen)
 		beside()
 	default:
-		if nested, ok := item.Source.(*ast.NestedFrom); ok && r.isNext(nested.LParen) {
-			r.rejectNested(items)
+		switch source := item.Source.(type) {
+		case *ast.NestedFrom:
+			if r.isNext(source.LParen) {
+				r.rejectNested(items)
+			}
+		case *ast.TableFunction:
+			r.schemaFunction(core.From, i)
 		}
 		r.unexpected()
 	}

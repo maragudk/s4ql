@@ -167,15 +167,42 @@ type memTx struct {
 	read int64
 }
 
+// objects of the schema as [schemaTable] holds them, worked out from the definitions of the tables.
+func (x *memTx) objects() *memTable {
+	t := &memTable{ct: schemaTable, rows: map[string][]*s4qlpb.Value{}, indexes: schemaIndexes}
+	add := func(values ...string) {
+		var row []*s4qlpb.Value
+		for _, v := range values {
+			row = append(row, s4qlpb.Value_builder{Text: new(v)}.Build())
+		}
+		t.rows[memKeyOf(row[1:2])] = row
+	}
+	for _, of := range x.tables {
+		add("table", of.ct.GetTable(), of.ct.GetTable())
+		for _, ix := range of.indexes {
+			add("index", ix.GetIndex(), of.ct.GetTable())
+		}
+	}
+	return t
+}
+
+// named gives the table of the name, or [schemaTable] with its rows, or nil.
+func (x *memTx) named(name string) *memTable {
+	if isSchema(name) {
+		return x.objects()
+	}
+	return x.tables[fold(name)]
+}
+
 func (x *memTx) table(_ context.Context, name string) (*s4qlpb.CreateTable, error) {
-	if t, ok := x.tables[fold(name)]; ok {
+	if t := x.named(name); t != nil {
 		return t.ct, nil
 	}
 	return nil, nil
 }
 
 func (x *memTx) indexes(_ context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
-	return x.tables[fold(name)].indexes, nil
+	return x.named(name).indexes, nil
 }
 
 func (x *memTx) index(_ context.Context, name string) (*s4qlpb.CreateIndex, error) {
@@ -211,7 +238,7 @@ func compareNullable(a, b *s4qlpb.Value) int {
 // them as read before it gives the first, as the core does.
 func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		t := x.tables[fold(name)]
+		t := x.named(name)
 		var key []int
 		descending := map[int]bool{}
 		if scan.Index != "" {
@@ -311,7 +338,7 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.S
 }
 
 func (x *memTx) get(_ context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	row := x.tables[fold(name)].rows[memKeyOf(key)]
+	row := x.named(name).rows[memKeyOf(key)]
 	if row != nil {
 		x.read++
 	}

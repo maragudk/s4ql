@@ -2602,6 +2602,215 @@
 #   windows: advice followed: number the groups, and compute with the number, around them
 #   windows: error over a merged body: s4ql: integer overflow
 #   windows: window function that fails: 1/1: integer overflow
+# Left out for the same reason: each environment of the profile schema reaches it, but none three times:
+#   schema: duplicate apart from its first row
+70	schema: DISTINCT over a table
+13	schema: DISTINCT over a table: duplicates dropped
+35	schema: EXISTS in WHERE
+18	schema: IN in WHERE
+35	schema: NOT EXISTS in WHERE
+13	schema: NOT IN in WHERE
+16	schema: UNION ALL as a statement
+18	schema: UNION as a statement
+54	schema: a merged body under ORDER BY
+133	schema: a merged body under no clause
+99	schema: a plain subquery
+6	schema: advice followed: another alias in a subquery
+7	schema: advice followed: the columns that are kept
+8	schema: advice followed: the columns that are kept, with their table
+8	schema: advice followed: the indexes of a table
+11	schema: advice followed: the name alone
+11	schema: advice followed: the one name of the table
+7	schema: advice followed: the position in a compound
+4	schema: advice followed: the table of a column
+5	schema: advice followed: the tables
+15	schema: advice followed: whether a table exists
+6	schema: advice followed: whether an index exists
+69	schema: arm with no clause
+759	schema: automatic indexes of a table: 1
+846	schema: automatic indexes of a table: 1, 2
+400	schema: automatic indexes of a table: 1, 2, 3
+97	schema: automatic indexes of a table: 1, 2, 3, 4
+1	schema: automatic indexes of a table: 1, 2, 3, 4, 5
+70	schema: automatic indexes of a table: 1, 2, 3, 5
+169	schema: automatic indexes of a table: 1, 2, 4
+19	schema: automatic indexes of a table: 1, 2, 4, 5
+324	schema: automatic indexes of a table: 1, 3
+84	schema: automatic indexes of a table: 1, 3, 4
+49	schema: automatic indexes of a table: 1, 3, 4, 5
+308	schema: automatic indexes of a table: 2
+280	schema: automatic indexes of a table: 2, 3
+139	schema: automatic indexes of a table: 2, 3, 4
+10	schema: automatic indexes of a table: 2, 3, 4, 5
+187	schema: body merged
+34	schema: compound of 2 arms
+12	schema: compound whose rows can come in several orders
+16	schema: compound with ORDER BY
+18	schema: compound with no ORDER BY
+7	schema: condition over a merged body: full scan
+20	schema: condition over a merged body: index
+41	schema: condition over a merged body: primary key
+13	schema: delete with in
+54	schema: delete with in that changes no row
+1	schema: delivered backward
+19	schema: delivered order
+12	schema: duplicate next to its first row
+5	schema: duplicates that a UNION drops: across arms
+12	schema: duplicates that a UNION drops: none
+506	schema: error of a name
+15	schema: escape as a literal: text
+8	schema: in beside or
+31	schema: in in a select of one table
+67	schema: inner join
+25	schema: inner join of a table with itself
+25	schema: inner join: lookup by an index
+41	schema: inner join: lookup by the primary key
+13	schema: inner join: several matches of one row
+60	schema: left join
+29	schema: left join of a table with itself
+29	schema: left join: lookup by an index
+31	schema: left join: lookup by the primary key
+22	schema: left join: several matches of one row
+39	schema: left row with a match
+31	schema: left row without a match
+13	schema: like below an aggregate or GROUP BY
+21	schema: like beside the access full_scan
+22	schema: like beside the access index
+13	schema: like beside the access primary_key
+51	schema: like in WHERE
+6	schema: like in a select of a left join
+6	schema: like in a select of an inner join
+45	schema: like in a select of one table
+9	schema: like in a subquery
+1	schema: like in delivered order
+5	schema: like read backward
+3	schema: like read forward
+1	schema: like with a LIMIT that ends it
+54	schema: lookup by a constant
+16	schema: loops backward and backward
+17	schema: loops backward and forward
+12	schema: loops forward and backward
+12	schema: loops forward and forward
+24	schema: not like
+13	schema: or below an aggregate or GROUP BY
+15	schema: or beside the access full_scan
+16	schema: or beside the access index
+14	schema: or beside the access primary_key
+46	schema: or in WHERE
+5	schema: or in a select of a left join
+4	schema: or in a select of an inner join
+41	schema: or in a select of one table
+4	schema: or in a subquery
+2	schema: or in delivered order
+4	schema: or read backward
+3	schema: or read forward
+2	schema: or with a LIMIT that ends it
+51	schema: pattern as a literal: text
+43	schema: read: CTE
+71	schema: read: CTE, without a row
+26	schema: read: DISTINCT
+44	schema: read: DISTINCT, without a row
+103	schema: read: EXISTS for each row
+11	schema: read: EXISTS for each row, without a row
+22	schema: read: EXISTS of a table with the alias of the table
+14	schema: read: EXISTS of a table with the alias of the table, without a row
+22	schema: read: GROUP BY
+45	schema: read: GROUP BY, without a row
+14	schema: read: IN of a subquery
+17	schema: read: IN of a subquery, without a row
+87	schema: read: ORDER BY
+67	schema: read: ORDER BY of an alias that is the name of a column that is not kept
+1	schema: read: ORDER BY of an alias that is the name of a column that is not kept, without a row
+44	schema: read: ORDER BY, without a row
+42	schema: read: aggregate
+20	schema: read: join with another table
+26	schema: read: join with another table, without a row
+17	schema: read: join with itself
+13	schema: read: join with itself, without a row
+24	schema: read: left join with another table
+14	schema: read: left join with another table, without a row
+23	schema: read: left join with itself
+10	schema: read: left join with itself, without a row
+81	schema: read: scalar subquery
+35	schema: read: scalar subquery, without a row
+167	schema: read: select
+125	schema: read: select, without a row
+26	schema: read: subquery in FROM
+46	schema: read: subquery in FROM, without a row
+37	schema: read: union
+4	schema: read: union, without a row
+13	schema: refused: another alias in a subquery
+14	schema: refused: no number of a row
+16	schema: refused: no temporary table
+15	schema: refused: no text of a statement
+11	schema: refused: the columns that are kept
+21	schema: refused: the columns that are kept, with their table
+14	schema: refused: the indexes of a table
+1	schema: refused: the indexes of each table
+16	schema: refused: the name alone
+15	schema: refused: the one name of the table
+16	schema: refused: the position in a compound
+12	schema: refused: the table of a column
+8	schema: refused: the tables
+24	schema: refused: whether a table exists
+10	schema: refused: whether an index exists
+9	schema: row that IN beside no value leaves out
+6	schema: row that IN beside values leaves out
+4	schema: row that IN beside values lets through
+6	schema: row that NOT IN beside no value lets through
+3	schema: row that NOT IN beside values leaves out
+3	schema: row that NOT IN beside values lets through
+49	schema: row that a correlated subquery leaves out
+4	schema: row that a later side alone lets through
+11	schema: row that like alone leaves out, in WHERE
+11	schema: row that like lets through, in WHERE
+20	schema: row that no side lets through, in WHERE
+6	schema: row that not like alone leaves out, in WHERE
+9	schema: row that not like lets through, in WHERE
+15	schema: row that the first side lets through
+73	schema: scalar subquery in the select list
+83	schema: select beyond the models
+585	schema: select by a key of one column
+194	schema: select by an index
+35	schema: select by an index and a range
+51	schema: select in delivered order
+27	schema: select in delivered order backward
+3	schema: select in delivered order backward with LIMIT
+7	schema: select in delivered order with LIMIT
+32	schema: select in sorted order
+15	schema: select in sorted order with LIMIT
+144	schema: select of one table
+2	schema: select that is empty before it reads
+46	schema: select with GROUP BY
+35	schema: select with an aggregate
+425	schema: select with rows
+169	schema: select without a row
+187	schema: selects in a chain: 2
+5	schema: sorted order
+12	schema: subquery for a NULL of the statement
+73	schema: subquery of the table of the statement
+70	schema: subquery plain
+104	schema: subquery that differs from row to row
+19	schema: subquery that names two columns
+3	schema: subquery with a value twice
+73	schema: subquery with an aggregate
+19	schema: subquery without a row
+60	schema: subquery without a row for a row
+51	schema: tested value of a column of text
+104	schema: update with a subquery
+110	schema: update with a subquery in SET
+6	schema: update with a subquery that changes no row
+104	schema: update with a subquery that computes a value
+7	schema: update with like
+8	schema: update with like in SET
+7	schema: update with like that computes a value
+13	schema: update with or
+14	schema: update with or in SET
+13	schema: update with or that computes a value
+15	schema: write in a write transaction
+8	schema: write of its own that changes nothing
+17	schema: write of the log
+160	schema: write of the log before a transaction
 # -> and ->> of JSON, of the profile json: a third of what it reaches.
 1005	json: ->
 617	json: ->> in a cast as INTEGER

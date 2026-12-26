@@ -232,6 +232,8 @@ func (r *recognizer) statement() Statement {
 		s = r.createIndex(c)
 	case *ast.AlterTable:
 		s = r.alterTable(c)
+	case *ast.Pragma:
+		r.pragma(c)
 	}
 	if r.tree.Semi.Present() {
 		r.take(r.tree.Semi)
@@ -1669,6 +1671,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	height := 1
 	exists, existsCondition := r.exists, r.existsCondition
 	r.exists, r.existsCondition = false, false
+	r.checkSchemaColumns(core, exists)
 	outer := r.core
 	around := r.inCompound
 	r.core, r.inCompound = core, len(sel.Compounds) > 0

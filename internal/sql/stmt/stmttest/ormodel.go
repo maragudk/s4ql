@@ -583,7 +583,7 @@ func OrTable(s stmt.Statement) stmt.Name {
 // query gives.
 func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forced *Access, query JoinQuery) (*OrWrite, error) {
 	sel := &stmt.Select{Table: OrTable(s)}
-	w, word := &OrWrite{}, strings.TrimSuffix(FormOf(s), ": ")
+	w, word := &OrWrite{}, cmp.Or(strings.TrimSuffix(FormOf(s), ": "), "a subquery")
 	var set []stmt.ResultColumn
 	switch s := s.(type) {
 	case *stmt.Update:

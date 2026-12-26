@@ -1154,8 +1154,8 @@ func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (str
 
 // RowsRead is the number of rows that the transaction has read from the cache so far: one for each
 // row that a scan stepped to, whether or not the loop over the scan went on to use it, and one for
-// each row that [ReadTx.Get] found. It depends only on the rows of the database and on the calls,
-// so a test can pin how many rows a query reads.
+// each row that [ReadTx.Get] found, and one for each object of [ReadTx.Objects]. It depends only on the
+// rows of the database and on the calls, so a test can pin how many rows a query reads.
 //
 // It counts the rows that SQLite gave, and not the entries of an index that SQLite looked at to
 // find them. The two are the same while SQLite seeks every bound of a scan, which the statement of
@@ -1247,7 +1247,7 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 				yield(nil, tx.fail(ctx, operation, err))
 				return
 			}
-			if err := tx.aborted(); err != nil {
+			if err := tx.Aborted(); err != nil {
 				yield(nil, err)
 				return
 			}
@@ -1259,7 +1259,7 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 			}
 			if !tx.open() {
 				// The loop ended the transaction, so do not step the statement again.
-				yield(nil, tx.aborted())
+				yield(nil, tx.Aborted())
 				return
 			}
 		}

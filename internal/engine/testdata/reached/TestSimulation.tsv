@@ -3,8 +3,8 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-default	11517	3839	NULL values in the log
-default	43878	14626	SQLite's error
+default	11587	3862	NULL values in the log
+default	45150	15050	SQLite's error
 default	13	4	addcolumn: advice followed: add the column without UNIQUE
 default	11	3	addcolumn: advice followed: give the column a constant default
 default	10	3	addcolumn: advice followed: put the comment after a semicolon
@@ -102,13 +102,13 @@ default	8	2	addcolumn: column without a default and NOT NULL, on a table without
 default	8	2	addcolumn: column without a default and NOT NULL, on a table without rows: refused, since the transaction emptied the table
 default	13	4	addcolumn: column without a default and NOT NULL, on no table: no such table
 default	3	1	addcolumn: column without a default, on a table with rows: Cannot add a PRIMARY KEY column
-default	40	13	addcolumn: column without a default, on a table with rows: added
-default	18	6	addcolumn: column without a default, on a table with rows: attempt to write a readonly database
-default	12	4	addcolumn: column without a default, on a table with rows: duplicate column name
-default	60	20	addcolumn: column without a default, on a table without rows: added
-default	19	6	addcolumn: column without a default, on a table without rows: attempt to write a readonly database
-default	22	7	addcolumn: column without a default, on a table without rows: duplicate column name
-default	24	8	addcolumn: column without a default, on no table: no such table
+default	43	14	addcolumn: column without a default, on a table with rows: added
+default	20	6	addcolumn: column without a default, on a table with rows: attempt to write a readonly database
+default	14	4	addcolumn: column without a default, on a table with rows: duplicate column name
+default	106	35	addcolumn: column without a default, on a table without rows: added
+default	23	7	addcolumn: column without a default, on a table without rows: attempt to write a readonly database
+default	26	8	addcolumn: column without a default, on a table without rows: duplicate column name
+default	50	16	addcolumn: column without a default, on no table: no such table
 default	7	2	addcolumn: createindex that names an added column: attempt to write a readonly database
 default	34	11	addcolumn: createindex that names an added column: no such column
 default	16	5	addcolumn: createindex that names an added column: no such table
@@ -385,12 +385,12 @@ default	3	1	case: refused: a condition beside the operand of CASE
 default	17	5	case: refused: a condition without a comparison
 default	11	3	case: refused: a literal before IS in CASE
 default	9	3	case: refused: a subquery in a function
-default	1487	495	close and open
-default	14465	4821	commits
+default	1539	513	close and open
+default	14922	4974	commits
 default	1197	399	commits of an insert that computed a default expression
-default	2856	952	commits of more than one statement
-default	4680	1560	commits with a parameter
-default	34072	11357	committed writes
+default	2924	974	commits of more than one statement
+default	4708	1569	commits with a parameter
+default	34634	11544	committed writes
 default	345	115	compound selects in a read-only transaction compared with SQLite
 default	986	328	compound selects in a write transaction compared with SQLite
 default	926	308	compound selects of their own compared with SQLite
@@ -534,15 +534,15 @@ default	13	4	countdistinct: rows before the error of a count(distinct x)
 default	188	62	countdistinct: several count(distinct x)
 default	44	14	countdistinct: value of another count(distinct x)
 default	241	80	countdistinct: value of the group before
-default	550	183	crash, then a copy of the cache
-default	556	185	crash, then an empty cache
-default	251	83	crash, then an empty cache, of a log with an index
-default	272	90	create index: 1/1: index … already exists
+default	573	191	crash, then a copy of the cache
+default	573	191	crash, then an empty cache
+default	255	85	crash, then an empty cache, of a log with an index
+default	307	102	create index: 1/1: index … already exists
 default	78	26	create index: 1/1: no such column: …
-default	1561	520	create index: 1/1: no such table: …
-default	236	78	create index: 1/1: there is already a table named …
-default	294	98	create index: 8/8: attempt to write a readonly database
-default	5580	1860	create index: ok
+default	1666	555	create index: 1/1: no such table: …
+default	255	85	create index: 1/1: there is already a table named …
+default	328	109	create index: 8/8: attempt to write a readonly database
+default	5760	1920	create index: ok
 default	344	114	create tables with a default expression in the log
 default	515	171	create tables with a default in the log
 default	102	34	cte: CTE that shadows a table for a later one
@@ -633,15 +633,15 @@ default	54	18	deletes with arithmetic that changed rows of their own
 default	227	75	deletes with arithmetic that succeeded in a transaction
 default	207	69	deletes with arithmetic that succeeded of their own
 default	10	3	deletes with subqueries and RETURNING that gave rows
-default	33	11	deletes with subqueries that changed rows in a transaction
-default	16	5	deletes with subqueries that changed rows of their own
+default	34	11	deletes with subqueries that changed rows in a transaction
+default	17	5	deletes with subqueries that changed rows of their own
 default	6	2	deletes with subqueries that failed with ErrSubqueryRows
-default	241	80	deletes with subqueries that succeeded
-default	137	45	deletes with subqueries that succeeded in a transaction
-default	104	34	deletes with subqueries that succeeded of their own
+default	257	85	deletes with subqueries that succeeded
+default	144	48	deletes with subqueries that succeeded in a transaction
+default	113	37	deletes with subqueries that succeeded of their own
 default	66	22	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	44	14	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-default	180	60	deletes with subqueries with SQLite's error
+default	192	64	deletes with subqueries with SQLite's error
 default	41	13	distinct: DISTINCT in EXISTS
 default	193	64	distinct: DISTINCT in a scalar subquery
 default	117	39	distinct: DISTINCT over a left join
@@ -696,24 +696,24 @@ default	322	107	distinct: sorted order
 default	107	35	distinct: sorted order with LIMIT
 default	7	2	distinct: ties backward
 default	3	1	distinct: ties forward
-default	501	167	drop index: 1/1: no such index: …
-default	30	10	drop index: 8/8: attempt to write a readonly database
-default	901	300	drop index: ok
+default	773	257	drop index: 1/1: no such index: …
+default	39	13	drop index: 8/8: attempt to write a readonly database
+default	973	324	drop index: ok
 default	178	59	evaluation errors that SQLite's result of their operator justifies
-default	3787	1262	failed: no lease
-default	212	70	failed: stopped
-default	1501	500	failed: timeout
-default	1103	367	fault: broken read
-default	387	129	fault: conflict
-default	537	179	fault: cut-off
-default	2091	697	fault: lost request
-default	1991	663	fault: lost response
-default	1847	615	fault: no answer
-default	239	79	fault: outage
-default	4181	1393	fault: slow way
-default	146	48	fault: write applied after a crash
-default	465	155	fault: write applied after its caller gave up
-default	1337	445	fault: write stuck in the network
+default	3907	1302	failed: no lease
+default	217	72	failed: stopped
+default	1545	515	failed: timeout
+default	1145	381	fault: broken read
+default	395	131	fault: conflict
+default	555	185	fault: cut-off
+default	2168	722	fault: lost request
+default	2055	685	fault: lost response
+default	1901	633	fault: no answer
+default	246	82	fault: outage
+default	4335	1445	fault: slow way
+default	148	49	fault: write applied after a crash
+default	484	161	fault: write applied after its caller gave up
+default	1369	456	fault: write stuck in the network
 default	73	24	foreign keys: delete from a child that changes no row
 default	90	30	foreign keys: delete from a child that changes rows
 default	29	9	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -1102,9 +1102,9 @@ default	55	18	inserts that compute a default judged by the rules
 default	12	4	inserts with an evaluation error of a default: s4ql: division by zero
 default	52	17	inserts with an evaluation error of a default: s4ql: integer overflow
 default	8	2	inserts with an evaluation error of a default: s4ql: length of randomblob that is NULL or below 1
-default	1106	=	integrity checks after a crash
-default	1106	=	integrity checks after the replay
-default	2212	=	integrity checks at the end
+default	1146	=	integrity checks after a crash
+default	1146	=	integrity checks after the replay
+default	2292	=	integrity checks at the end
 default	1367	455	joins in a read-only transaction compared with SQLite
 default	3940	1313	joins in a write transaction compared with SQLite
 default	3377	1125	joins of their own compared with SQLite
@@ -1601,11 +1601,11 @@ default	78	26	or: write of its own that changes nothing
 default	12	4	or: write of its own that fails
 default	106	35	or: write of the log
 default	549	183	or: write of the log before a transaction
-default	1436	478	pending
-default	7293	2431	query not read to its end
-default	4701	1567	read-only transactions
+default	1475	491	pending
+default	7709	2569	query not read to its end
+default	4887	1629	read-only transactions
 default	3419	1139	refused for the type
-default	732	244	replays of a log with an index
+default	768	256	replays of a log with an index
 default	577	192	returning: * beside other result columns
 default	32	10	returning: SQLite's error: ESCAPE expression must be a single character
 default	69	23	returning: SQLite's error: NOT NULL constraint failed
@@ -1692,7 +1692,7 @@ default	811	270	returning: write of its own that changes nothing
 default	53	17	returning: write of its own that fails
 default	752	250	returning: write of the log
 default	4352	1450	returning: write of the log before a transaction
-default	18802	6267	rows of several columns
+default	19069	6356	rows of several columns
 default	42	14	rows: RETURNING in the order of the text
 default	34	11	rows: RETURNING in the reverse of the order of the text
 default	45	15	rows: a default with randomblob for each row
@@ -1706,7 +1706,7 @@ default	107	35	rows: do nothing with parameters
 default	12	4	rows: do nothing: fails on a later row
 default	16	5	rows: do nothing: fails on a later row: NOT NULL constraint failed
 default	10	3	rows: do nothing: fails on the first row: NOT NULL constraint failed
-default	506	168	rows: do nothing: ok
+default	527	175	rows: do nothing: ok
 default	78	26	rows: do update that changes a row
 default	19	6	rows: do update that writes some of its rows
 default	47	15	rows: do update whose row meets an earlier one
@@ -1724,16 +1724,16 @@ default	22	7	rows: do update: fails on the first row: NOT NULL constraint failed
 default	158	52	rows: do update: ok
 default	10	3	rows: fails before its rows:  values for 
 default	83	27	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
-default	236	78	rows: fails before its rows: attempt to write a readonly database
+default	240	80	rows: fails before its rows: attempt to write a readonly database
 default	16	5	rows: fails before its rows: evaluation error
 default	159	53	rows: fails before its rows: has no column named
 default	32	10	rows: fails before its rows: no such column
-default	741	247	rows: fails before its rows: no such table
+default	749	249	rows: fails before its rows: no such table
 default	143	47	rows: fails before its rows: not supported
 default	117	39	rows: fails before its rows: values were supplied
 default	17	5	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
-default	236	78	rows: insert in a read-only transaction: attempt to write a readonly database
-default	136	45	rows: insert in a read-only transaction: no such table
+default	240	80	rows: insert in a read-only transaction: attempt to write a readonly database
+default	140	46	rows: insert in a read-only transaction: no such table
 default	5	1	rows: insert in a write transaction:  values for 
 default	45	15	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
 default	71	23	rows: insert in a write transaction: NOT NULL constraint failed
@@ -1741,9 +1741,9 @@ default	169	56	rows: insert in a write transaction: UNIQUE constraint failed
 default	10	3	rows: insert in a write transaction: evaluation error
 default	93	31	rows: insert in a write transaction: has no column named
 default	18	6	rows: insert in a write transaction: no such column
-default	349	116	rows: insert in a write transaction: no such table
+default	350	116	rows: insert in a write transaction: no such table
 default	71	23	rows: insert in a write transaction: not supported
-default	582	194	rows: insert in a write transaction: ok
+default	595	198	rows: insert in a write transaction: ok
 default	74	24	rows: insert in a write transaction: values were supplied
 default	32	10	rows: insert with RETURNING with parameters
 default	50	16	rows: insert with RETURNING: fails on a later row
@@ -1766,16 +1766,209 @@ default	19	6	rows: refused: INSERT with SELECT
 default	18	6	rows: refused: REPLACE
 default	16	5	rows: refused: VALUES
 default	7	2	rows: refused: WITH
+default	56	18	schema: DISTINCT over a table
+default	13	4	schema: DISTINCT over a table: duplicates dropped
+default	35	11	schema: EXISTS in WHERE
+default	20	6	schema: IN in WHERE
+default	45	15	schema: NOT EXISTS in WHERE
+default	13	4	schema: NOT IN in WHERE
+default	17	5	schema: UNION ALL as a statement
+default	17	5	schema: UNION as a statement
+default	49	16	schema: a merged body under ORDER BY
+default	108	36	schema: a merged body under no clause
+default	133	44	schema: a plain subquery
+default	7	2	schema: advice followed: another alias in a subquery
+default	6	2	schema: advice followed: the columns that are kept
+default	12	4	schema: advice followed: the columns that are kept, with their table
+default	5	1	schema: advice followed: the indexes of a table
+default	7	2	schema: advice followed: the name alone
+default	11	3	schema: advice followed: the one name of the table
+default	5	1	schema: advice followed: the position in a compound
+default	5	1	schema: advice followed: the table of a column
+default	4	1	schema: advice followed: the tables
+default	21	7	schema: advice followed: whether a table exists
+default	4	1	schema: advice followed: whether an index exists
+default	68	22	schema: arm with no clause
+default	906	302	schema: automatic indexes of a table: 1
+default	807	269	schema: automatic indexes of a table: 1, 2
+default	391	130	schema: automatic indexes of a table: 1, 2, 3
+default	66	22	schema: automatic indexes of a table: 1, 2, 3, 4
+default	4	1	schema: automatic indexes of a table: 1, 2, 3, 4, 5
+default	16	5	schema: automatic indexes of a table: 1, 2, 3, 5
+default	141	47	schema: automatic indexes of a table: 1, 2, 4
+default	274	91	schema: automatic indexes of a table: 1, 3
+default	54	18	schema: automatic indexes of a table: 1, 3, 4
+default	17	5	schema: automatic indexes of a table: 1, 3, 4, 5
+default	395	131	schema: automatic indexes of a table: 2
+default	251	83	schema: automatic indexes of a table: 2, 3
+default	75	25	schema: automatic indexes of a table: 2, 3, 4
+default	4	1	schema: automatic indexes of a table: 2, 3, 4, 5
+default	157	52	schema: body merged
+default	34	11	schema: compound of 2 arms
+default	11	3	schema: compound whose rows can come in several orders
+default	19	6	schema: compound with ORDER BY
+default	15	5	schema: compound with no ORDER BY
+default	12	4	schema: condition over a merged body: full scan
+default	9	3	schema: condition over a merged body: index
+default	32	10	schema: condition over a merged body: primary key
+default	19	6	schema: delete with in
+default	81	27	schema: delete with in that changes no row
+default	21	7	schema: delivered order
+default	13	4	schema: duplicate next to its first row
+default	4	1	schema: duplicates that a UNION drops: across arms
+default	13	4	schema: duplicates that a UNION drops: none
+default	308	102	schema: error of a name
+default	12	4	schema: escape as a literal: text
+default	11	3	schema: in beside or
+default	33	11	schema: in in a select of one table
+default	86	28	schema: inner join
+default	31	10	schema: inner join of a table with itself
+default	31	10	schema: inner join: lookup by an index
+default	55	18	schema: inner join: lookup by the primary key
+default	15	5	schema: inner join: several matches of one row
+default	52	17	schema: left join
+default	18	6	schema: left join of a table with itself
+default	18	6	schema: left join: lookup by an index
+default	34	11	schema: left join: lookup by the primary key
+default	5	1	schema: left join: several matches of one row
+default	26	8	schema: left row with a match
+default	20	6	schema: left row without a match
+default	9	3	schema: like below an aggregate or GROUP BY
+default	15	5	schema: like beside the access full_scan
+default	19	6	schema: like beside the access index
+default	8	2	schema: like beside the access primary_key
+default	39	13	schema: like in WHERE
+default	5	1	schema: like in a select of a left join
+default	6	2	schema: like in a select of an inner join
+default	31	10	schema: like in a select of one table
+default	5	1	schema: like in a subquery
+default	5	1	schema: like read backward
+default	49	16	schema: lookup by a constant
+default	12	4	schema: loops backward and backward
+default	18	6	schema: loops backward and forward
+default	8	2	schema: loops forward and backward
+default	10	3	schema: loops forward and forward
+default	16	5	schema: not like
+default	13	4	schema: or below an aggregate or GROUP BY
+default	14	4	schema: or beside the access full_scan
+default	12	4	schema: or beside the access index
+default	15	5	schema: or beside the access primary_key
+default	41	13	schema: or in WHERE
+default	3	1	schema: or in a select of a left join
+default	39	13	schema: or in a select of one table
+default	3	1	schema: or in a subquery
+default	3	1	schema: or in delivered order
+default	4	1	schema: or read backward
+default	4	1	schema: or read forward
+default	39	13	schema: pattern as a literal: text
+default	39	13	schema: read: CTE
+default	60	20	schema: read: CTE, without a row
+default	28	9	schema: read: DISTINCT
+default	28	9	schema: read: DISTINCT, without a row
+default	108	36	schema: read: EXISTS for each row
+default	14	4	schema: read: EXISTS for each row, without a row
+default	27	9	schema: read: EXISTS of a table with the alias of the table
+default	8	2	schema: read: EXISTS of a table with the alias of the table, without a row
+default	19	6	schema: read: GROUP BY
+default	37	12	schema: read: GROUP BY, without a row
+default	13	4	schema: read: IN of a subquery
+default	20	6	schema: read: IN of a subquery, without a row
+default	87	29	schema: read: ORDER BY
+default	74	24	schema: read: ORDER BY of an alias that is the name of a column that is not kept
+default	46	15	schema: read: ORDER BY, without a row
+default	45	15	schema: read: aggregate
+default	31	10	schema: read: join with another table
+default	28	9	schema: read: join with another table, without a row
+default	19	6	schema: read: join with itself
+default	16	5	schema: read: join with itself, without a row
+default	22	7	schema: read: left join with another table
+default	18	6	schema: read: left join with another table, without a row
+default	9	3	schema: read: left join with itself
+default	11	3	schema: read: left join with itself, without a row
+default	73	24	schema: read: scalar subquery
+default	33	11	schema: read: scalar subquery, without a row
+default	136	45	schema: read: select
+default	93	31	schema: read: select, without a row
+default	23	7	schema: read: subquery in FROM
+default	35	11	schema: read: subquery in FROM, without a row
+default	36	12	schema: read: union
+default	3	1	schema: read: union, without a row
+default	13	4	schema: refused: another alias in a subquery
+default	9	3	schema: refused: no number of a row
+default	19	6	schema: refused: no temporary table
+default	12	4	schema: refused: no text of a statement
+default	11	3	schema: refused: the columns that are kept
+default	18	6	schema: refused: the columns that are kept, with their table
+default	8	2	schema: refused: the indexes of a table
+default	3	1	schema: refused: the indexes of each table
+default	14	4	schema: refused: the name alone
+default	18	6	schema: refused: the one name of the table
+default	12	4	schema: refused: the position in a compound
+default	13	4	schema: refused: the table of a column
+default	6	2	schema: refused: the tables
+default	29	9	schema: refused: whether a table exists
+default	6	2	schema: refused: whether an index exists
+default	7	2	schema: row that IN beside no value leaves out
+default	9	3	schema: row that IN beside values leaves out
+default	5	1	schema: row that IN beside values lets through
+default	5	1	schema: row that NOT IN beside no value lets through
+default	3	1	schema: row that NOT IN beside values leaves out
+default	3	1	schema: row that NOT IN beside values lets through
+default	53	17	schema: row that a correlated subquery leaves out
+default	7	2	schema: row that a later side alone lets through
+default	9	3	schema: row that like alone leaves out, in WHERE
+default	8	2	schema: row that like lets through, in WHERE
+default	20	6	schema: row that no side lets through, in WHERE
+default	3	1	schema: row that not like alone leaves out, in WHERE
+default	6	2	schema: row that not like lets through, in WHERE
+default	15	5	schema: row that the first side lets through
+default	65	21	schema: scalar subquery in the select list
+default	75	25	schema: select beyond the models
+default	352	117	schema: select by a key of one column
+default	163	54	schema: select by an index
+default	54	18	schema: select in delivered order
+default	29	9	schema: select in delivered order backward
+default	7	2	schema: select in delivered order with LIMIT
+default	33	11	schema: select in sorted order
+default	17	5	schema: select in sorted order with LIMIT
+default	145	48	schema: select of one table
+default	39	13	schema: select with GROUP BY
+default	39	13	schema: select with an aggregate
+default	147	49	schema: select with rows
+default	148	49	schema: select without a row
+default	157	52	schema: selects in a chain: 2
+default	5	1	schema: sorted order
+default	18	6	schema: subquery for a NULL of the statement
+default	65	21	schema: subquery of the table of the statement
+default	80	26	schema: subquery plain
+default	106	35	schema: subquery that differs from row to row
+default	27	9	schema: subquery that names two columns
+default	5	1	schema: subquery with a value twice
+default	65	21	schema: subquery with an aggregate
+default	19	6	schema: subquery without a row
+default	70	23	schema: subquery without a row for a row
+default	39	13	schema: tested value of a column of text
+default	102	34	schema: update with a subquery
+default	131	43	schema: update with a subquery in SET
+default	29	9	schema: update with a subquery that changes no row
+default	102	34	schema: update with a subquery that computes a value
+default	16	5	schema: update with or
+default	16	5	schema: update with or in SET
+default	16	5	schema: update with or that computes a value
+default	20	6	schema: write in a write transaction
+default	9	3	schema: write of its own that changes nothing
+default	22	7	schema: write of the log
+default	198	66	schema: write of the log before a transaction
 default	354	118	selects over a body in a read-only transaction compared with SQLite
 default	952	317	selects over a body in a write transaction compared with SQLite
 default	918	306	selects over a body of their own compared with SQLite
 default	56	18	selects over a body of their own refused or failed, checked by the rules
-default	2264	754	selects read by an index
+default	2776	925	selects read by an index
 default	94	31	selects refused for a LIMIT whose ORDER BY can tie
 default	48	16	selects with LIMIT and without ORDER BY with SQLite's error
-default	4140	1380	selects with LIMIT that succeeded
-default	3501	1167	selects with ORDER BY that gave rows
-default	6193	2064	selects with ORDER BY with SQLite's error
+default	4206	1402	selects with LIMIT that succeeded
+default	3719	1239	selects with ORDER BY that gave rows
+default	6227	2075	selects with ORDER BY with SQLite's error
 default	4093	1364	selects with WHERE in a transaction compared with SQLite
 default	517	172	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default	1119	373	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
@@ -1786,22 +1979,22 @@ default	210	70	selects with WHERE of their own compared with SQLite, on an engin
 default	543	181	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 default	59	19	selects with WHERE of their own compared with SQLite, read by an index
 default	449	149	selects with WHERE of their own that give rows, compared with SQLite
-default	2581	860	selects with arithmetic that succeeded in a transaction
-default	1693	564	selects with arithmetic that succeeded of their own
+default	2733	911	selects with arithmetic that succeeded in a transaction
+default	1765	588	selects with arithmetic that succeeded of their own
 default	76	25	selects with subqueries that failed with ErrSubqueryRows
-default	661	220	selects with subqueries that gave rows
-default	1769	589	selects with subqueries that succeeded
-default	1073	357	selects with subqueries that succeeded in a transaction
-default	696	232	selects with subqueries that succeeded of their own
+default	674	224	selects with subqueries that gave rows
+default	1813	604	selects with subqueries that succeeded
+default	1097	365	selects with subqueries that succeeded in a transaction
+default	716	238	selects with subqueries that succeeded of their own
 default	247	82	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	116	38	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 default	4	1	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-default	1196	398	selects with subqueries with SQLite's error
-default	11471	3823	skipped
-default	90627	30209	statements in a transaction
-default	7104	2368	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	5331	1777	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	1780	593	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	1216	405	selects with subqueries with SQLite's error
+default	11662	3887	skipped
+default	93231	31077	statements in a transaction
+default	7299	2433	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	5537	1845	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	1869	623	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default	219	73	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	13	4	statements of the select list judged by the rules, listed: EXISTS failed before any row
 default	118	39	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -1820,10 +2013,10 @@ default	1081	360	statements of the select list judged by the rules, select read 
 default	57	19	statements of the select list of their own in the log, checked by the rules
 default	261	87	statements of the select list of their own refused or failed, checked by the rules
 default	623	207	statements of the select list refused or failed in a transaction, checked by the rules
-default	17791	5930	statements on an engine that forces an index path
-default	718	239	statements read by the index that their engine forces
-default	4502	1500	statements that do nothing in a transaction, compared with SQLite
-default	2602	867	statements that do nothing, compared with SQLite
+default	18674	6224	statements on an engine that forces an index path
+default	765	255	statements read by the index that their engine forces
+default	4632	1544	statements that do nothing in a transaction, compared with SQLite
+default	2667	889	statements that do nothing, compared with SQLite
 default	9880	3293	statements with RETURNING
 default	668	222	statements with RETURNING in a transaction whose rows are compared with SQLite
 default	613	204	statements with RETURNING of their own that gave rows
@@ -1838,7 +2031,7 @@ default	3504	1168	statements with a value on the left
 default	511	170	statements with a value on the left read by a key or an index
 default	370	123	statements with a value on the left that found rows
 default	1514	504	statements with a value on the left with SQLite's error
-default	15887	5295	statements with arithmetic
+default	16183	5394	statements with arithmetic
 default	341	113	statements with arithmetic refused by the rules of its types
 default	444	148	statements with arithmetic refused for its types in a transaction
 default	281	93	statements with arithmetic refused for its types of their own
@@ -1849,7 +2042,7 @@ default	75	25	statements with arithmetic that failed: s4ql: integer overflow in 
 default	39	13	statements with arithmetic that failed: s4ql: integer overflow of their own
 default	25	8	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 default	9	3	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	5636	1878	statements with arithmetic with SQLite's error
+default	5695	1898	statements with arithmetic with SQLite's error
 default	22	7	statements with randomblob in SET refused for the type
 default	5	1	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 default	46	15	statements with randomblob in SET that found no row
@@ -1858,14 +2051,14 @@ default	31	10	statements with randomblob in WHERE refused for the type
 default	5	1	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 default	41	13	statements with randomblob in WHERE that found no row
 default	25	8	statements with randomblob in WHERE that found rows
-default	4841	1613	statements with subqueries
+default	4936	1645	statements with subqueries
 default	24	8	statements with subqueries and an argument of LIMIT that s4ql refuses
 default	229	76	statements with subqueries in a transaction whose values are checked against SQLite's
 default	80	26	statements with subqueries of the log whose values are checked against SQLite's
 default	103	34	statements with subqueries of their own whose values are checked against SQLite's
-default	116	38	statements with subqueries that failed: no lease
+default	118	39	statements with subqueries that failed: no lease
 default	39	13	statements with subqueries that failed: timeout
-default	1736	578	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default	1796	598	statements with subqueries that succeeded, whose subqueries the engine did not compute
 default	469	156	statements with two subqueries or more that succeeded
 default	18	6	subqueries in a transaction: subquery that gave ErrSubqueryRows
 default	126	42	subqueries in a transaction: subquery whose value was NULL
@@ -1875,7 +2068,7 @@ default	61	20	subqueries of the log: subquery whose value was that of its one ro
 default	5	1	subqueries of their own: subquery that gave ErrSubqueryRows
 default	67	22	subqueries of their own: subquery whose value was NULL
 default	46	15	subqueries of their own: subquery whose value was that of its one row
-default	74728	24909	succeeded
+default	77337	25779	succeeded
 default	2582	860	texts of several statements in a transaction
 default	1629	543	texts of several statements of their own
 default	143	47	texts of several statements refused before any statement ran
@@ -1959,10 +2152,10 @@ default	43	14	time: unixepoch in a subquery
 default	46	15	time: unixepoch in the WHERE of DO UPDATE
 default	112	37	time: unixepoch in the argument of an aggregate
 default	120	40	time: unixepoch in the select list
-default	11799	3933	transactions committed
-default	386	128	transactions not committed
-default	4341	1447	transactions rolled back
-default	304	101	transactions unknown
+default	12233	4077	transactions committed
+default	407	135	transactions not committed
+default	4519	1506	transactions rolled back
+default	314	104	transactions unknown
 default	132	44	union: LIMIT that cuts a compound
 default	32	10	union: ORDER BY of a name of a later arm
 default	57	19	union: ORDER BY of a name with its table
@@ -2151,13 +2344,13 @@ default	23	7	unique: update of the key that changes no row
 default	50	16	unique: update of the key that changes rows
 default	15	5	unique: update of the key that fails: UNIQUE constraint failed of the key
 default	8	2	unique: update of the key that fails: attempt to write a readonly database
-default	734	244	unknown
-default	19815	6605	updates and deletes
+default	755	251	unknown
+default	19894	6631	updates and deletes
 default	4327	1442	updates and deletes in a transaction whose count of changes is compared with SQLite
 default	1211	403	updates and deletes of their own whose count of changes is compared with SQLite
 default	1467	489	updates and deletes that change no row, compared with SQLite
-default	4279	1426	updates and deletes that succeeded and changed rows
-default	7288	2429	updates and deletes with SQLite's error
+default	4297	1432	updates and deletes that succeeded and changed rows
+default	7327	2442	updates and deletes with SQLite's error
 default	607	202	updates read by an index
 default	1046	348	updates with arithmetic that changed rows in a transaction
 default	558	186	updates with arithmetic that changed rows of their own
@@ -2173,19 +2366,19 @@ default	139	46	updates with subqueries that succeeded of their own
 default	86	28	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	54	18	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 default	358	119	updates with subqueries with SQLite's error
-default	42708	14236	upserts
-default	14416	4805	upserts in a transaction whose count of changes is compared with SQLite
+default	42866	14288	upserts
+default	14486	4828	upserts in a transaction whose count of changes is compared with SQLite
 default	88	29	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	25	8	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default	3300	1100	upserts of their own in the log, checked by the rules
-default	3190	1063	upserts of their own whose count of changes is compared with SQLite
+default	3323	1107	upserts of their own in the log, checked by the rules
+default	3212	1070	upserts of their own whose count of changes is compared with SQLite
 default	188	62	upserts refused by s4ql's rules
-default	3764	1254	upserts that change no row, compared with SQLite
-default	10786	3595	upserts with DO NOTHING that succeeded and changed a row
-default	10317	3439	upserts with DO NOTHING that succeeded and changed no row
-default	1236	412	upserts with DO UPDATE that succeeded and changed a row
+default	3765	1255	upserts that change no row, compared with SQLite
+default	10858	3619	upserts with DO NOTHING that succeeded and changed a row
+default	10319	3439	upserts with DO NOTHING that succeeded and changed no row
+default	1255	418	upserts with DO UPDATE that succeeded and changed a row
 default	70	23	upserts with DO UPDATE that succeeded and changed no row
-default	9477	3159	upserts with SQLite's error
+default	9530	3176	upserts with SQLite's error
 default	177	59	upserts with an evaluation error
 default	1375	458	values of a default in the log
 default	202	67	values: NULL of an expression for a column with a default
@@ -8967,6 +9160,293 @@ default/foreignkeys	57	19	upserts with DO UPDATE that succeeded and changed a ro
 default/foreignkeys	345	115	upserts with SQLite's error
 default/foreignkeys	6	2	values of a default in the log
 default/foreignkeys	60	20	writes with arithmetic in the log
+default/schema	70	23	NULL values in the log
+default/schema	1272	424	SQLite's error
+default/schema	3	1	addcolumn: column without a default, on a table with rows: added
+default/schema	46	15	addcolumn: column without a default, on a table without rows: added
+default/schema	4	1	addcolumn: column without a default, on a table without rows: attempt to write a readonly database
+default/schema	4	1	addcolumn: column without a default, on a table without rows: duplicate column name
+default/schema	26	8	addcolumn: column without a default, on no table: no such table
+default/schema	52	17	close and open
+default/schema	457	152	commits
+default/schema	68	22	commits of more than one statement
+default/schema	28	9	commits with a parameter
+default/schema	562	187	committed writes
+default/schema	23	7	crash, then a copy of the cache
+default/schema	17	5	crash, then an empty cache
+default/schema	4	1	crash, then an empty cache, of a log with an index
+default/schema	35	11	create index: 1/1: index … already exists
+default/schema	105	35	create index: 1/1: no such table: …
+default/schema	19	6	create index: 1/1: there is already a table named …
+default/schema	34	11	create index: 8/8: attempt to write a readonly database
+default/schema	180	60	create index: ok
+default/schema	16	5	deletes with subqueries that succeeded
+default/schema	7	2	deletes with subqueries that succeeded in a transaction
+default/schema	9	3	deletes with subqueries that succeeded of their own
+default/schema	12	4	deletes with subqueries with SQLite's error
+default/schema	272	90	drop index: 1/1: no such index: …
+default/schema	9	3	drop index: 8/8: attempt to write a readonly database
+default/schema	72	24	drop index: ok
+default/schema	120	40	failed: no lease
+default/schema	5	1	failed: stopped
+default/schema	44	14	failed: timeout
+default/schema	42	14	fault: broken read
+default/schema	8	2	fault: conflict
+default/schema	18	6	fault: cut-off
+default/schema	77	25	fault: lost request
+default/schema	64	21	fault: lost response
+default/schema	54	18	fault: no answer
+default/schema	7	2	fault: outage
+default/schema	154	51	fault: slow way
+default/schema	19	6	fault: write applied after its caller gave up
+default/schema	32	10	fault: write stuck in the network
+default/schema	40	=	integrity checks after a crash
+default/schema	40	=	integrity checks after the replay
+default/schema	80	=	integrity checks at the end
+default/schema	39	13	pending
+default/schema	416	138	query not read to its end
+default/schema	186	62	read-only transactions
+default/schema	36	12	replays of a log with an index
+default/schema	267	89	rows of several columns
+default/schema	21	7	rows: do nothing: ok
+default/schema	4	1	rows: fails before its rows: attempt to write a readonly database
+default/schema	8	2	rows: fails before its rows: no such table
+default/schema	4	1	rows: insert in a read-only transaction: attempt to write a readonly database
+default/schema	4	1	rows: insert in a read-only transaction: no such table
+default/schema	13	4	rows: insert in a write transaction: ok
+default/schema	56	18	schema: DISTINCT over a table
+default/schema	13	4	schema: DISTINCT over a table: duplicates dropped
+default/schema	35	11	schema: EXISTS in WHERE
+default/schema	20	6	schema: IN in WHERE
+default/schema	45	15	schema: NOT EXISTS in WHERE
+default/schema	13	4	schema: NOT IN in WHERE
+default/schema	17	5	schema: UNION ALL as a statement
+default/schema	17	5	schema: UNION as a statement
+default/schema	49	16	schema: a merged body under ORDER BY
+default/schema	108	36	schema: a merged body under no clause
+default/schema	133	44	schema: a plain subquery
+default/schema	7	2	schema: advice followed: another alias in a subquery
+default/schema	6	2	schema: advice followed: the columns that are kept
+default/schema	12	4	schema: advice followed: the columns that are kept, with their table
+default/schema	5	1	schema: advice followed: the indexes of a table
+default/schema	7	2	schema: advice followed: the name alone
+default/schema	11	3	schema: advice followed: the one name of the table
+default/schema	5	1	schema: advice followed: the position in a compound
+default/schema	5	1	schema: advice followed: the table of a column
+default/schema	4	1	schema: advice followed: the tables
+default/schema	21	7	schema: advice followed: whether a table exists
+default/schema	4	1	schema: advice followed: whether an index exists
+default/schema	68	22	schema: arm with no clause
+default/schema	906	302	schema: automatic indexes of a table: 1
+default/schema	807	269	schema: automatic indexes of a table: 1, 2
+default/schema	391	130	schema: automatic indexes of a table: 1, 2, 3
+default/schema	66	22	schema: automatic indexes of a table: 1, 2, 3, 4
+default/schema	4	1	schema: automatic indexes of a table: 1, 2, 3, 4, 5
+default/schema	16	5	schema: automatic indexes of a table: 1, 2, 3, 5
+default/schema	141	47	schema: automatic indexes of a table: 1, 2, 4
+default/schema	274	91	schema: automatic indexes of a table: 1, 3
+default/schema	54	18	schema: automatic indexes of a table: 1, 3, 4
+default/schema	17	5	schema: automatic indexes of a table: 1, 3, 4, 5
+default/schema	395	131	schema: automatic indexes of a table: 2
+default/schema	251	83	schema: automatic indexes of a table: 2, 3
+default/schema	75	25	schema: automatic indexes of a table: 2, 3, 4
+default/schema	4	1	schema: automatic indexes of a table: 2, 3, 4, 5
+default/schema	157	52	schema: body merged
+default/schema	34	11	schema: compound of 2 arms
+default/schema	11	3	schema: compound whose rows can come in several orders
+default/schema	19	6	schema: compound with ORDER BY
+default/schema	15	5	schema: compound with no ORDER BY
+default/schema	12	4	schema: condition over a merged body: full scan
+default/schema	9	3	schema: condition over a merged body: index
+default/schema	32	10	schema: condition over a merged body: primary key
+default/schema	19	6	schema: delete with in
+default/schema	81	27	schema: delete with in that changes no row
+default/schema	21	7	schema: delivered order
+default/schema	13	4	schema: duplicate next to its first row
+default/schema	4	1	schema: duplicates that a UNION drops: across arms
+default/schema	13	4	schema: duplicates that a UNION drops: none
+default/schema	308	102	schema: error of a name
+default/schema	12	4	schema: escape as a literal: text
+default/schema	11	3	schema: in beside or
+default/schema	33	11	schema: in in a select of one table
+default/schema	86	28	schema: inner join
+default/schema	31	10	schema: inner join of a table with itself
+default/schema	31	10	schema: inner join: lookup by an index
+default/schema	55	18	schema: inner join: lookup by the primary key
+default/schema	15	5	schema: inner join: several matches of one row
+default/schema	52	17	schema: left join
+default/schema	18	6	schema: left join of a table with itself
+default/schema	18	6	schema: left join: lookup by an index
+default/schema	34	11	schema: left join: lookup by the primary key
+default/schema	5	1	schema: left join: several matches of one row
+default/schema	26	8	schema: left row with a match
+default/schema	20	6	schema: left row without a match
+default/schema	9	3	schema: like below an aggregate or GROUP BY
+default/schema	15	5	schema: like beside the access full_scan
+default/schema	19	6	schema: like beside the access index
+default/schema	8	2	schema: like beside the access primary_key
+default/schema	39	13	schema: like in WHERE
+default/schema	5	1	schema: like in a select of a left join
+default/schema	6	2	schema: like in a select of an inner join
+default/schema	31	10	schema: like in a select of one table
+default/schema	5	1	schema: like in a subquery
+default/schema	5	1	schema: like read backward
+default/schema	49	16	schema: lookup by a constant
+default/schema	12	4	schema: loops backward and backward
+default/schema	18	6	schema: loops backward and forward
+default/schema	8	2	schema: loops forward and backward
+default/schema	10	3	schema: loops forward and forward
+default/schema	16	5	schema: not like
+default/schema	13	4	schema: or below an aggregate or GROUP BY
+default/schema	14	4	schema: or beside the access full_scan
+default/schema	12	4	schema: or beside the access index
+default/schema	15	5	schema: or beside the access primary_key
+default/schema	41	13	schema: or in WHERE
+default/schema	3	1	schema: or in a select of a left join
+default/schema	39	13	schema: or in a select of one table
+default/schema	3	1	schema: or in a subquery
+default/schema	3	1	schema: or in delivered order
+default/schema	4	1	schema: or read backward
+default/schema	4	1	schema: or read forward
+default/schema	39	13	schema: pattern as a literal: text
+default/schema	39	13	schema: read: CTE
+default/schema	60	20	schema: read: CTE, without a row
+default/schema	28	9	schema: read: DISTINCT
+default/schema	28	9	schema: read: DISTINCT, without a row
+default/schema	108	36	schema: read: EXISTS for each row
+default/schema	14	4	schema: read: EXISTS for each row, without a row
+default/schema	27	9	schema: read: EXISTS of a table with the alias of the table
+default/schema	8	2	schema: read: EXISTS of a table with the alias of the table, without a row
+default/schema	19	6	schema: read: GROUP BY
+default/schema	37	12	schema: read: GROUP BY, without a row
+default/schema	13	4	schema: read: IN of a subquery
+default/schema	20	6	schema: read: IN of a subquery, without a row
+default/schema	87	29	schema: read: ORDER BY
+default/schema	74	24	schema: read: ORDER BY of an alias that is the name of a column that is not kept
+default/schema	46	15	schema: read: ORDER BY, without a row
+default/schema	45	15	schema: read: aggregate
+default/schema	31	10	schema: read: join with another table
+default/schema	28	9	schema: read: join with another table, without a row
+default/schema	19	6	schema: read: join with itself
+default/schema	16	5	schema: read: join with itself, without a row
+default/schema	22	7	schema: read: left join with another table
+default/schema	18	6	schema: read: left join with another table, without a row
+default/schema	9	3	schema: read: left join with itself
+default/schema	11	3	schema: read: left join with itself, without a row
+default/schema	73	24	schema: read: scalar subquery
+default/schema	33	11	schema: read: scalar subquery, without a row
+default/schema	136	45	schema: read: select
+default/schema	93	31	schema: read: select, without a row
+default/schema	23	7	schema: read: subquery in FROM
+default/schema	35	11	schema: read: subquery in FROM, without a row
+default/schema	36	12	schema: read: union
+default/schema	3	1	schema: read: union, without a row
+default/schema	13	4	schema: refused: another alias in a subquery
+default/schema	9	3	schema: refused: no number of a row
+default/schema	19	6	schema: refused: no temporary table
+default/schema	12	4	schema: refused: no text of a statement
+default/schema	11	3	schema: refused: the columns that are kept
+default/schema	18	6	schema: refused: the columns that are kept, with their table
+default/schema	8	2	schema: refused: the indexes of a table
+default/schema	3	1	schema: refused: the indexes of each table
+default/schema	14	4	schema: refused: the name alone
+default/schema	18	6	schema: refused: the one name of the table
+default/schema	12	4	schema: refused: the position in a compound
+default/schema	13	4	schema: refused: the table of a column
+default/schema	6	2	schema: refused: the tables
+default/schema	29	9	schema: refused: whether a table exists
+default/schema	6	2	schema: refused: whether an index exists
+default/schema	7	2	schema: row that IN beside no value leaves out
+default/schema	9	3	schema: row that IN beside values leaves out
+default/schema	5	1	schema: row that IN beside values lets through
+default/schema	5	1	schema: row that NOT IN beside no value lets through
+default/schema	3	1	schema: row that NOT IN beside values leaves out
+default/schema	3	1	schema: row that NOT IN beside values lets through
+default/schema	53	17	schema: row that a correlated subquery leaves out
+default/schema	7	2	schema: row that a later side alone lets through
+default/schema	9	3	schema: row that like alone leaves out, in WHERE
+default/schema	8	2	schema: row that like lets through, in WHERE
+default/schema	20	6	schema: row that no side lets through, in WHERE
+default/schema	3	1	schema: row that not like alone leaves out, in WHERE
+default/schema	6	2	schema: row that not like lets through, in WHERE
+default/schema	15	5	schema: row that the first side lets through
+default/schema	65	21	schema: scalar subquery in the select list
+default/schema	75	25	schema: select beyond the models
+default/schema	352	117	schema: select by a key of one column
+default/schema	163	54	schema: select by an index
+default/schema	54	18	schema: select in delivered order
+default/schema	29	9	schema: select in delivered order backward
+default/schema	7	2	schema: select in delivered order with LIMIT
+default/schema	33	11	schema: select in sorted order
+default/schema	17	5	schema: select in sorted order with LIMIT
+default/schema	145	48	schema: select of one table
+default/schema	39	13	schema: select with GROUP BY
+default/schema	39	13	schema: select with an aggregate
+default/schema	147	49	schema: select with rows
+default/schema	148	49	schema: select without a row
+default/schema	157	52	schema: selects in a chain: 2
+default/schema	5	1	schema: sorted order
+default/schema	18	6	schema: subquery for a NULL of the statement
+default/schema	65	21	schema: subquery of the table of the statement
+default/schema	80	26	schema: subquery plain
+default/schema	106	35	schema: subquery that differs from row to row
+default/schema	27	9	schema: subquery that names two columns
+default/schema	5	1	schema: subquery with a value twice
+default/schema	65	21	schema: subquery with an aggregate
+default/schema	19	6	schema: subquery without a row
+default/schema	70	23	schema: subquery without a row for a row
+default/schema	39	13	schema: tested value of a column of text
+default/schema	102	34	schema: update with a subquery
+default/schema	131	43	schema: update with a subquery in SET
+default/schema	29	9	schema: update with a subquery that changes no row
+default/schema	102	34	schema: update with a subquery that computes a value
+default/schema	16	5	schema: update with or
+default/schema	16	5	schema: update with or in SET
+default/schema	16	5	schema: update with or that computes a value
+default/schema	20	6	schema: write in a write transaction
+default/schema	9	3	schema: write of its own that changes nothing
+default/schema	22	7	schema: write of the log
+default/schema	198	66	schema: write of the log before a transaction
+default/schema	512	170	selects read by an index
+default/schema	66	22	selects with LIMIT that succeeded
+default/schema	218	72	selects with ORDER BY that gave rows
+default/schema	34	11	selects with ORDER BY with SQLite's error
+default/schema	152	50	selects with arithmetic that succeeded in a transaction
+default/schema	72	24	selects with arithmetic that succeeded of their own
+default/schema	13	4	selects with subqueries that gave rows
+default/schema	44	14	selects with subqueries that succeeded
+default/schema	24	8	selects with subqueries that succeeded in a transaction
+default/schema	20	6	selects with subqueries that succeeded of their own
+default/schema	20	6	selects with subqueries with SQLite's error
+default/schema	191	63	skipped
+default/schema	2604	868	statements in a transaction
+default/schema	195	65	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/schema	206	68	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/schema	89	29	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/schema	883	294	statements on an engine that forces an index path
+default/schema	47	15	statements read by the index that their engine forces
+default/schema	130	43	statements that do nothing in a transaction, compared with SQLite
+default/schema	65	21	statements that do nothing, compared with SQLite
+default/schema	296	98	statements with arithmetic
+default/schema	59	19	statements with arithmetic with SQLite's error
+default/schema	95	31	statements with subqueries
+default/schema	60	20	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default/schema	2609	869	succeeded
+default/schema	434	144	transactions committed
+default/schema	21	7	transactions not committed
+default/schema	178	59	transactions rolled back
+default/schema	10	3	transactions unknown
+default/schema	21	7	unknown
+default/schema	79	26	updates and deletes
+default/schema	18	6	updates and deletes that succeeded and changed rows
+default/schema	39	13	updates and deletes with SQLite's error
+default/schema	158	52	upserts
+default/schema	70	23	upserts in a transaction whose count of changes is compared with SQLite
+default/schema	23	7	upserts of their own in the log, checked by the rules
+default/schema	22	7	upserts of their own whose count of changes is compared with SQLite
+default/schema	72	24	upserts with DO NOTHING that succeeded and changed a row
+default/schema	19	6	upserts with DO UPDATE that succeeded and changed a row
+default/schema	53	17	upserts with SQLite's error
 default/json	569	189	NULL values in the log
 default/json	1214	404	SQLite's error
 default/json	4	1	aggregates: count(x) text
@@ -9619,8 +10099,8 @@ idle/transactions	6	2	updates and deletes that change no row, compared with SQLi
 idle/transactions	18	6	updates and deletes that succeeded and changed rows
 idle/transactions	124	41	updates and deletes with SQLite's error
 idle/transactions	11	3	updates read by an index
-hammer	18159	6053	NULL values in the log
-hammer	104155	34718	SQLite's error
+hammer	18202	6067	NULL values in the log
+hammer	107127	35709	SQLite's error
 hammer	11	3	addcolumn: advice followed: add the column without UNIQUE
 hammer	18	6	addcolumn: advice followed: give the column a constant default
 hammer	12	4	addcolumn: advice followed: put the comment after a semicolon
@@ -9722,14 +10202,14 @@ hammer	35	11	addcolumn: column without a default and NOT NULL, on a table withou
 hammer	3	1	addcolumn: column without a default and NOT NULL, on a table without rows: refused, since the transaction emptied the table
 hammer	40	13	addcolumn: column without a default and NOT NULL, on no table: no such table
 hammer	3	1	addcolumn: column without a default, on a table with rows: Cannot add a PRIMARY KEY column
-hammer	30	10	addcolumn: column without a default, on a table with rows: added
-hammer	8	2	addcolumn: column without a default, on a table with rows: attempt to write a readonly database
-hammer	36	12	addcolumn: column without a default, on a table with rows: duplicate column name
+hammer	44	14	addcolumn: column without a default, on a table with rows: added
+hammer	10	3	addcolumn: column without a default, on a table with rows: attempt to write a readonly database
+hammer	39	13	addcolumn: column without a default, on a table with rows: duplicate column name
 hammer	4	1	addcolumn: column without a default, on a table without rows: Cannot add a PRIMARY KEY column
-hammer	94	31	addcolumn: column without a default, on a table without rows: added
-hammer	27	9	addcolumn: column without a default, on a table without rows: attempt to write a readonly database
-hammer	97	32	addcolumn: column without a default, on a table without rows: duplicate column name
-hammer	80	26	addcolumn: column without a default, on no table: no such table
+hammer	155	51	addcolumn: column without a default, on a table without rows: added
+hammer	39	13	addcolumn: column without a default, on a table without rows: attempt to write a readonly database
+hammer	104	34	addcolumn: column without a default, on a table without rows: duplicate column name
+hammer	135	45	addcolumn: column without a default, on no table: no such table
 hammer	15	5	addcolumn: createindex that names an added column: attempt to write a readonly database
 hammer	72	24	addcolumn: createindex that names an added column: no such column
 hammer	50	16	addcolumn: createindex that names an added column: no such table
@@ -10006,11 +10486,11 @@ hammer	28	9	case: refused: a condition beside the operand of CASE
 hammer	15	5	case: refused: a condition without a comparison
 hammer	26	8	case: refused: a literal before IS in CASE
 hammer	22	7	case: refused: a subquery in a function
-hammer	21707	7235	commits
+hammer	22435	7478	commits
 hammer	1906	635	commits of an insert that computed a default expression
-hammer	4668	1556	commits of more than one statement
-hammer	9282	3094	commits with a parameter
-hammer	54510	18170	committed writes
+hammer	4778	1592	commits of more than one statement
+hammer	9317	3105	commits with a parameter
+hammer	55378	18459	committed writes
 hammer	762	254	compound selects in a read-only transaction compared with SQLite
 hammer	1723	574	compound selects in a write transaction compared with SQLite
 hammer	2035	678	compound selects of their own compared with SQLite
@@ -10157,12 +10637,12 @@ hammer	33	11	countdistinct: rows before the error of a count(distinct x)
 hammer	496	165	countdistinct: several count(distinct x)
 hammer	100	33	countdistinct: value of another count(distinct x)
 hammer	435	145	countdistinct: value of the group before
-hammer	957	319	create index: 1/1: index … already exists
+hammer	1039	346	create index: 1/1: index … already exists
 hammer	171	57	create index: 1/1: no such column: …
-hammer	3397	1132	create index: 1/1: no such table: …
-hammer	588	196	create index: 1/1: there is already a table named …
-hammer	641	213	create index: 8/8: attempt to write a readonly database
-hammer	9628	3209	create index: ok
+hammer	3557	1185	create index: 1/1: no such table: …
+hammer	635	211	create index: 1/1: there is already a table named …
+hammer	688	229	create index: 8/8: attempt to write a readonly database
+hammer	9938	3312	create index: ok
 hammer	438	146	create tables with a default expression in the log
 hammer	669	223	create tables with a default in the log
 hammer	222	74	cte: CTE that shadows a table for a later one
@@ -10259,14 +10739,14 @@ hammer	464	154	deletes with arithmetic that succeeded in a transaction
 hammer	347	115	deletes with arithmetic that succeeded of their own
 hammer	29	9	deletes with subqueries and RETURNING that gave rows
 hammer	79	26	deletes with subqueries that changed rows in a transaction
-hammer	42	14	deletes with subqueries that changed rows of their own
+hammer	43	14	deletes with subqueries that changed rows of their own
 hammer	23	7	deletes with subqueries that failed with ErrSubqueryRows
-hammer	624	208	deletes with subqueries that succeeded
-hammer	372	124	deletes with subqueries that succeeded in a transaction
-hammer	252	84	deletes with subqueries that succeeded of their own
+hammer	645	215	deletes with subqueries that succeeded
+hammer	383	127	deletes with subqueries that succeeded in a transaction
+hammer	262	87	deletes with subqueries that succeeded of their own
 hammer	214	71	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	137	45	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	692	230	deletes with subqueries with SQLite's error
+hammer	741	247	deletes with subqueries with SQLite's error
 hammer	128	42	distinct: DISTINCT in EXISTS
 hammer	417	139	distinct: DISTINCT in a scalar subquery
 hammer	257	85	distinct: DISTINCT over a left join
@@ -10321,22 +10801,22 @@ hammer	521	173	distinct: sorted order
 hammer	164	54	distinct: sorted order with LIMIT
 hammer	15	5	distinct: ties backward
 hammer	12	4	distinct: ties forward
-hammer	1392	464	drop index: 1/1: no such index: …
-hammer	91	30	drop index: 8/8: attempt to write a readonly database
-hammer	1786	595	drop index: ok
+hammer	1875	625	drop index: 1/1: no such index: …
+hammer	115	38	drop index: 8/8: attempt to write a readonly database
+hammer	1940	646	drop index: ok
 hammer	338	112	evaluation errors that SQLite's result of their operator justifies
-hammer	5408	1802	failed: no lease
-hammer	14137	4712	failed: timeout
-hammer	82	27	fault: broken read
-hammer	763	254	fault: conflict
-hammer	297	99	fault: cut-off
-hammer	1093	364	fault: lost request
-hammer	1074	358	fault: lost response
-hammer	1241	413	fault: no answer
-hammer	120	40	fault: outage
-hammer	2318	772	fault: slow way
-hammer	489	163	fault: write applied after its caller gave up
-hammer	2126	708	fault: write stuck in the network
+hammer	5612	1870	failed: no lease
+hammer	14669	4889	failed: timeout
+hammer	86	28	fault: broken read
+hammer	778	259	fault: conflict
+hammer	302	100	fault: cut-off
+hammer	1132	377	fault: lost request
+hammer	1121	373	fault: lost response
+hammer	1265	421	fault: no answer
+hammer	123	41	fault: outage
+hammer	2398	799	fault: slow way
+hammer	505	168	fault: write applied after its caller gave up
+hammer	2156	718	fault: write stuck in the network
 hammer	98	32	foreign keys: delete from a child that changes no row
 hammer	159	53	foreign keys: delete from a child that changes rows
 hammer	43	14	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -10735,8 +11215,8 @@ hammer	58	19	inserts that compute a default judged by the rules
 hammer	24	8	inserts with an evaluation error of a default: s4ql: division by zero
 hammer	109	36	inserts with an evaluation error of a default: s4ql: integer overflow
 hammer	6	2	inserts with an evaluation error of a default: s4ql: real result that is not finite
-hammer	1253	=	integrity checks after the replay
-hammer	1253	=	integrity checks at the end
+hammer	1293	=	integrity checks after the replay
+hammer	1293	=	integrity checks at the end
 hammer	3319	1106	joins in a read-only transaction compared with SQLite
 hammer	7872	2624	joins in a write transaction compared with SQLite
 hammer	8523	2841	joins of their own compared with SQLite
@@ -11267,10 +11747,10 @@ hammer	132	44	or: write of its own that changes nothing
 hammer	25	8	or: write of its own that fails
 hammer	167	55	or: write of the log
 hammer	1305	435	or: write of the log before a transaction
-hammer	16173	5391	query not read to its end
-hammer	11794	3931	read-only transactions
+hammer	16987	5662	query not read to its end
+hammer	12188	4062	read-only transactions
 hammer	8406	2802	refused for the type
-hammer	871	290	replays of a log with an index
+hammer	903	301	replays of a log with an index
 hammer	1769	589	returning: * beside other result columns
 hammer	43	14	returning: SQLite's error: ESCAPE expression must be a single character
 hammer	126	42	returning: SQLite's error: NOT NULL constraint failed
@@ -11358,7 +11838,7 @@ hammer	1240	413	returning: write of its own that changes nothing
 hammer	120	40	returning: write of its own that fails
 hammer	1346	448	returning: write of the log
 hammer	12497	4165	returning: write of the log before a transaction
-hammer	29997	9999	rows of several columns
+hammer	30150	10050	rows of several columns
 hammer	78	26	rows: RETURNING in the order of the text
 hammer	64	21	rows: RETURNING in the reverse of the order of the text
 hammer	56	18	rows: a default with randomblob for each row
@@ -11372,7 +11852,7 @@ hammer	176	58	rows: do nothing with parameters
 hammer	21	7	rows: do nothing: fails on a later row
 hammer	21	7	rows: do nothing: fails on a later row: NOT NULL constraint failed
 hammer	11	3	rows: do nothing: fails on the first row: NOT NULL constraint failed
-hammer	797	265	rows: do nothing: ok
+hammer	802	267	rows: do nothing: ok
 hammer	139	46	rows: do update that changes a row
 hammer	29	9	rows: do update that writes some of its rows
 hammer	77	25	rows: do update whose row meets an earlier one
@@ -11394,7 +11874,7 @@ hammer	539	179	rows: fails before its rows: attempt to write a readonly database
 hammer	24	8	rows: fails before its rows: evaluation error
 hammer	261	87	rows: fails before its rows: has no column named
 hammer	52	17	rows: fails before its rows: no such column
-hammer	1467	489	rows: fails before its rows: no such table
+hammer	1484	494	rows: fails before its rows: no such table
 hammer	295	98	rows: fails before its rows: not supported
 hammer	182	60	rows: fails before its rows: values were supplied
 hammer	46	15	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
@@ -11407,9 +11887,9 @@ hammer	379	126	rows: insert in a write transaction: UNIQUE constraint failed
 hammer	16	5	rows: insert in a write transaction: evaluation error
 hammer	141	47	rows: insert in a write transaction: has no column named
 hammer	32	10	rows: insert in a write transaction: no such column
-hammer	624	208	rows: insert in a write transaction: no such table
+hammer	627	209	rows: insert in a write transaction: no such table
 hammer	181	60	rows: insert in a write transaction: not supported
-hammer	979	326	rows: insert in a write transaction: ok
+hammer	980	326	rows: insert in a write transaction: ok
 hammer	99	33	rows: insert in a write transaction: values were supplied
 hammer	57	19	rows: insert with RETURNING with parameters
 hammer	109	36	rows: insert with RETURNING: fails on a later row
@@ -11432,39 +11912,241 @@ hammer	23	7	rows: refused: INSERT with SELECT
 hammer	20	6	rows: refused: REPLACE
 hammer	29	9	rows: refused: VALUES
 hammer	35	11	rows: refused: WITH
+hammer	116	38	schema: DISTINCT over a table
+hammer	18	6	schema: DISTINCT over a table: duplicates dropped
+hammer	47	15	schema: EXISTS in WHERE
+hammer	14	4	schema: IN in WHERE
+hammer	44	14	schema: NOT EXISTS in WHERE
+hammer	22	7	schema: NOT IN in WHERE
+hammer	21	7	schema: UNION ALL as a statement
+hammer	18	6	schema: UNION as a statement
+hammer	95	31	schema: a merged body under ORDER BY
+hammer	219	73	schema: a merged body under no clause
+hammer	140	46	schema: a plain subquery
+hammer	4	1	schema: advice followed: another alias in a subquery
+hammer	20	6	schema: advice followed: the columns that are kept
+hammer	10	3	schema: advice followed: the columns that are kept, with their table
+hammer	16	5	schema: advice followed: the indexes of a table
+hammer	22	7	schema: advice followed: the name alone
+hammer	21	7	schema: advice followed: the one name of the table
+hammer	12	4	schema: advice followed: the position in a compound
+hammer	5	1	schema: advice followed: the table of a column
+hammer	10	3	schema: advice followed: the tables
+hammer	19	6	schema: advice followed: whether a table exists
+hammer	12	4	schema: advice followed: whether an index exists
+hammer	78	26	schema: arm with no clause
+hammer	1394	464	schema: automatic indexes of a table: 1
+hammer	1043	347	schema: automatic indexes of a table: 1, 2
+hammer	699	233	schema: automatic indexes of a table: 1, 2, 3
+hammer	117	39	schema: automatic indexes of a table: 1, 2, 3, 4
+hammer	69	23	schema: automatic indexes of a table: 1, 2, 3, 5
+hammer	290	96	schema: automatic indexes of a table: 1, 2, 4
+hammer	31	10	schema: automatic indexes of a table: 1, 2, 4, 5
+hammer	605	201	schema: automatic indexes of a table: 1, 3
+hammer	93	31	schema: automatic indexes of a table: 1, 3, 4
+hammer	97	32	schema: automatic indexes of a table: 1, 3, 4, 5
+hammer	396	132	schema: automatic indexes of a table: 2
+hammer	372	124	schema: automatic indexes of a table: 2, 3
+hammer	314	104	schema: automatic indexes of a table: 2, 3, 4
+hammer	314	104	schema: body merged
+hammer	39	13	schema: compound of 2 arms
+hammer	11	3	schema: compound whose rows can come in several orders
+hammer	18	6	schema: compound with ORDER BY
+hammer	21	7	schema: compound with no ORDER BY
+hammer	45	15	schema: condition over a merged body: index
+hammer	72	24	schema: condition over a merged body: primary key
+hammer	5	1	schema: delete with in
+hammer	99	33	schema: delete with in that changes no row
+hammer	3	1	schema: delivered backward
+hammer	22	7	schema: delivered order
+hammer	17	5	schema: duplicate next to its first row
+hammer	5	1	schema: duplicates that a UNION drops: across arms
+hammer	13	4	schema: duplicates that a UNION drops: none
+hammer	1165	388	schema: error of a name
+hammer	30	10	schema: escape as a literal: text
+hammer	9	3	schema: in beside or
+hammer	36	12	schema: in in a select of one table
+hammer	96	32	schema: inner join
+hammer	53	17	schema: inner join of a table with itself
+hammer	53	17	schema: inner join: lookup by an index
+hammer	43	14	schema: inner join: lookup by the primary key
+hammer	27	9	schema: inner join: several matches of one row
+hammer	89	29	schema: left join
+hammer	51	17	schema: left join of a table with itself
+hammer	51	17	schema: left join: lookup by an index
+hammer	38	12	schema: left join: lookup by the primary key
+hammer	37	12	schema: left join: several matches of one row
+hammer	54	18	schema: left row with a match
+hammer	40	13	schema: left row without a match
+hammer	27	9	schema: like below an aggregate or GROUP BY
+hammer	32	10	schema: like beside the access full_scan
+hammer	37	12	schema: like beside the access index
+hammer	35	11	schema: like beside the access primary_key
+hammer	97	32	schema: like in WHERE
+hammer	12	4	schema: like in a select of a left join
+hammer	7	2	schema: like in a select of an inner join
+hammer	85	28	schema: like in a select of one table
+hammer	12	4	schema: like in a subquery
+hammer	3	1	schema: like in delivered order
+hammer	5	1	schema: like read backward
+hammer	9	3	schema: like read forward
+hammer	3	1	schema: like with a LIMIT that ends it
+hammer	104	34	schema: lookup by a constant
+hammer	29	9	schema: loops backward and backward
+hammer	25	8	schema: loops backward and forward
+hammer	15	5	schema: loops forward and backward
+hammer	15	5	schema: loops forward and forward
+hammer	51	17	schema: not like
+hammer	20	6	schema: or below an aggregate or GROUP BY
+hammer	26	8	schema: or beside the access full_scan
+hammer	30	10	schema: or beside the access index
+hammer	19	6	schema: or beside the access primary_key
+hammer	76	25	schema: or in WHERE
+hammer	6	2	schema: or in a select of a left join
+hammer	7	2	schema: or in a select of an inner join
+hammer	68	22	schema: or in a select of one table
+hammer	6	2	schema: or in a subquery
+hammer	3	1	schema: or in delivered order
+hammer	5	1	schema: or read backward
+hammer	4	1	schema: or read forward
+hammer	5	1	schema: or with a LIMIT that ends it
+hammer	97	32	schema: pattern as a literal: text
+hammer	50	16	schema: read: CTE
+hammer	136	45	schema: read: CTE, without a row
+hammer	35	11	schema: read: DISTINCT
+hammer	81	27	schema: read: DISTINCT, without a row
+hammer	146	48	schema: read: EXISTS for each row
+hammer	16	5	schema: read: EXISTS for each row, without a row
+hammer	26	8	schema: read: EXISTS of a table with the alias of the table
+hammer	28	9	schema: read: EXISTS of a table with the alias of the table, without a row
+hammer	35	11	schema: read: GROUP BY
+hammer	88	29	schema: read: GROUP BY, without a row
+hammer	16	5	schema: read: IN of a subquery
+hammer	20	6	schema: read: IN of a subquery, without a row
+hammer	147	49	schema: read: ORDER BY
+hammer	110	36	schema: read: ORDER BY of an alias that is the name of a column that is not kept
+hammer	3	1	schema: read: ORDER BY of an alias that is the name of a column that is not kept, without a row
+hammer	79	26	schema: read: ORDER BY, without a row
+hammer	62	20	schema: read: aggregate
+hammer	14	4	schema: read: join with another table
+hammer	37	12	schema: read: join with another table, without a row
+hammer	34	11	schema: read: join with itself
+hammer	25	8	schema: read: join with itself, without a row
+hammer	29	9	schema: read: left join with another table
+hammer	17	5	schema: read: left join with another table, without a row
+hammer	41	13	schema: read: left join with itself
+hammer	20	6	schema: read: left join with itself, without a row
+hammer	139	46	schema: read: scalar subquery
+hammer	42	14	schema: read: scalar subquery, without a row
+hammer	294	98	schema: read: select
+hammer	246	82	schema: read: select, without a row
+hammer	47	15	schema: read: subquery in FROM
+hammer	81	27	schema: read: subquery in FROM, without a row
+hammer	44	14	schema: read: union
+hammer	7	2	schema: read: union, without a row
+hammer	24	8	schema: refused: another alias in a subquery
+hammer	28	9	schema: refused: no number of a row
+hammer	26	8	schema: refused: no temporary table
+hammer	32	10	schema: refused: no text of a statement
+hammer	24	8	schema: refused: the columns that are kept
+hammer	37	12	schema: refused: the columns that are kept, with their table
+hammer	30	10	schema: refused: the indexes of a table
+hammer	3	1	schema: refused: the indexes of each table
+hammer	32	10	schema: refused: the name alone
+hammer	24	8	schema: refused: the one name of the table
+hammer	31	10	schema: refused: the position in a compound
+hammer	23	7	schema: refused: the table of a column
+hammer	17	5	schema: refused: the tables
+hammer	40	13	schema: refused: whether a table exists
+hammer	22	7	schema: refused: whether an index exists
+hammer	9	3	schema: row that IN beside no value leaves out
+hammer	11	3	schema: row that NOT IN beside no value lets through
+hammer	3	1	schema: row that NOT IN beside values leaves out
+hammer	4	1	schema: row that NOT IN beside values lets through
+hammer	56	18	schema: row that a correlated subquery leaves out
+hammer	8	2	schema: row that a later side alone lets through
+hammer	17	5	schema: row that like alone leaves out, in WHERE
+hammer	17	5	schema: row that like lets through, in WHERE
+hammer	35	11	schema: row that no side lets through, in WHERE
+hammer	11	3	schema: row that not like alone leaves out, in WHERE
+hammer	17	5	schema: row that not like lets through, in WHERE
+hammer	21	7	schema: row that the first side lets through
+hammer	133	44	schema: scalar subquery in the select list
+hammer	133	44	schema: select beyond the models
+hammer	639	213	schema: select by a key of one column
+hammer	307	102	schema: select by an index
+hammer	14	4	schema: select by an index and a range
+hammer	85	28	schema: select in delivered order
+hammer	45	15	schema: select in delivered order backward
+hammer	7	2	schema: select in delivered order backward with LIMIT
+hammer	14	4	schema: select in delivered order with LIMIT
+hammer	46	15	schema: select in sorted order
+hammer	30	10	schema: select in sorted order with LIMIT
+hammer	224	74	schema: select of one table
+hammer	3	1	schema: select that is empty before it reads
+hammer	86	28	schema: select with GROUP BY
+hammer	51	17	schema: select with an aggregate
+hammer	291	97	schema: select with rows
+hammer	304	101	schema: select without a row
+hammer	314	104	schema: selects in a chain: 2
+hammer	9	3	schema: sorted order
+hammer	7	2	schema: subquery for a NULL of the statement
+hammer	133	44	schema: subquery of the table of the statement
+hammer	91	30	schema: subquery plain
+hammer	157	52	schema: subquery that differs from row to row
+hammer	19	6	schema: subquery that names two columns
+hammer	4	1	schema: subquery with a value twice
+hammer	133	44	schema: subquery with an aggregate
+hammer	27	9	schema: subquery without a row
+hammer	76	25	schema: subquery without a row for a row
+hammer	97	32	schema: tested value of a column of text
+hammer	157	52	schema: update with a subquery
+hammer	167	55	schema: update with a subquery in SET
+hammer	10	3	schema: update with a subquery that changes no row
+hammer	157	52	schema: update with a subquery that computes a value
+hammer	20	6	schema: update with like
+hammer	22	7	schema: update with like in SET
+hammer	20	6	schema: update with like that computes a value
+hammer	15	5	schema: update with or
+hammer	16	5	schema: update with or in SET
+hammer	15	5	schema: update with or that computes a value
+hammer	25	8	schema: write in a write transaction
+hammer	12	4	schema: write of its own that changes nothing
+hammer	20	6	schema: write of the log
+hammer	252	84	schema: write of the log before a transaction
 hammer	914	304	selects over a body in a read-only transaction compared with SQLite
 hammer	2166	722	selects over a body in a write transaction compared with SQLite
 hammer	2601	867	selects over a body of their own compared with SQLite
 hammer	148	49	selects over a body of their own refused or failed, checked by the rules
-hammer	5201	1733	selects read by an index
+hammer	6424	2141	selects read by an index
 hammer	295	98	selects refused for a LIMIT whose ORDER BY can tie
 hammer	189	63	selects with LIMIT and without ORDER BY with SQLite's error
-hammer	9423	3141	selects with LIMIT that succeeded
-hammer	6966	2322	selects with ORDER BY that gave rows
-hammer	15948	5316	selects with ORDER BY with SQLite's error
+hammer	9568	3189	selects with LIMIT that succeeded
+hammer	7282	2427	selects with ORDER BY that gave rows
+hammer	16082	5360	selects with ORDER BY with SQLite's error
 hammer	11475	3825	selects with WHERE in a transaction compared with SQLite
 hammer	433	144	selects with WHERE in a transaction compared with SQLite, read by an index
 hammer	2267	755	selects with WHERE in a transaction that give rows, compared with SQLite
 hammer	5974	1991	selects with WHERE of their own compared with SQLite
 hammer	174	58	selects with WHERE of their own compared with SQLite, read by an index
 hammer	1184	394	selects with WHERE of their own that give rows, compared with SQLite
-hammer	5760	1920	selects with arithmetic that succeeded in a transaction
-hammer	4319	1439	selects with arithmetic that succeeded of their own
+hammer	6032	2010	selects with arithmetic that succeeded in a transaction
+hammer	4430	1476	selects with arithmetic that succeeded of their own
 hammer	169	56	selects with subqueries that failed with ErrSubqueryRows
-hammer	1443	481	selects with subqueries that gave rows
+hammer	1459	486	selects with subqueries that gave rows
 hammer	15	5	selects with subqueries that gave rows in a read-only transaction after a write was committed
-hammer	4410	1470	selects with subqueries that succeeded
-hammer	2458	819	selects with subqueries that succeeded in a transaction
-hammer	1952	650	selects with subqueries that succeeded of their own
+hammer	4457	1485	selects with subqueries that succeeded
+hammer	2483	827	selects with subqueries that succeeded in a transaction
+hammer	1974	658	selects with subqueries that succeeded of their own
 hammer	683	227	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	424	141	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	67	22	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-hammer	3221	1073	selects with subqueries with SQLite's error
-hammer	27953	9317	skipped
-hammer	189574	63191	statements in a transaction
-hammer	14879	4959	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer	6758	2252	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer	2821	940	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer	3338	1112	selects with subqueries with SQLite's error
+hammer	28346	9448	skipped
+hammer	194601	64867	statements in a transaction
+hammer	15320	5106	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer	7073	2357	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer	2983	994	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 hammer	882	294	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer	61	20	statements of the select list judged by the rules, listed: EXISTS failed before any row
 hammer	520	173	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -11483,8 +12165,8 @@ hammer	4327	1442	statements of the select list judged by the rules, select read 
 hammer	94	31	statements of the select list of their own in the log, checked by the rules
 hammer	814	271	statements of the select list of their own refused or failed, checked by the rules
 hammer	1852	617	statements of the select list refused or failed in a transaction, checked by the rules
-hammer	8387	2795	statements that do nothing in a transaction, compared with SQLite
-hammer	6492	2164	statements that do nothing, compared with SQLite
+hammer	8663	2887	statements that do nothing in a transaction, compared with SQLite
+hammer	6657	2219	statements that do nothing, compared with SQLite
 hammer	20587	6862	statements with RETURNING
 hammer	1343	447	statements with RETURNING in a transaction whose rows are compared with SQLite
 hammer	1129	376	statements with RETURNING of their own that gave rows
@@ -11499,7 +12181,7 @@ hammer	12263	4087	statements with a value on the left
 hammer	1961	653	statements with a value on the left read by a key or an index
 hammer	1086	362	statements with a value on the left that found rows
 hammer	5902	1967	statements with a value on the left with SQLite's error
-hammer	37616	12538	statements with arithmetic
+hammer	38284	12761	statements with arithmetic
 hammer	774	258	statements with arithmetic refused by the rules of its types
 hammer	1292	430	statements with arithmetic refused for its types in a transaction
 hammer	682	227	statements with arithmetic refused for its types of their own
@@ -11510,7 +12192,7 @@ hammer	278	92	statements with arithmetic that failed: s4ql: integer overflow in 
 hammer	163	54	statements with arithmetic that failed: s4ql: integer overflow of their own
 hammer	67	22	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 hammer	34	11	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer	14317	4772	statements with arithmetic with SQLite's error
+hammer	14568	4856	statements with arithmetic with SQLite's error
 hammer	42	14	statements with randomblob in SET refused for the type
 hammer	11	3	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	104	34	statements with randomblob in SET that found no row
@@ -11519,14 +12201,14 @@ hammer	124	41	statements with randomblob in WHERE refused for the type
 hammer	12	4	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	176	58	statements with randomblob in WHERE that found no row
 hammer	60	20	statements with randomblob in WHERE that found rows
-hammer	13309	4436	statements with subqueries
+hammer	13552	4517	statements with subqueries
 hammer	105	35	statements with subqueries and an argument of LIMIT that s4ql refuses
 hammer	849	283	statements with subqueries in a transaction whose values are checked against SQLite's
 hammer	266	88	statements with subqueries of the log whose values are checked against SQLite's
 hammer	384	128	statements with subqueries of their own whose values are checked against SQLite's
-hammer	152	50	statements with subqueries that failed: no lease
-hammer	470	156	statements with subqueries that failed: timeout
-hammer	3953	1317	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer	155	51	statements with subqueries that failed: no lease
+hammer	476	158	statements with subqueries that failed: timeout
+hammer	4021	1340	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer	1099	366	statements with two subqueries or more that succeeded
 hammer	41	13	subqueries in a transaction: subquery that gave ErrSubqueryRows
 hammer	530	176	subqueries in a transaction: subquery whose value was NULL
@@ -11536,7 +12218,7 @@ hammer	157	52	subqueries of the log: subquery whose value was that of its one ro
 hammer	39	13	subqueries of their own: subquery that gave ErrSubqueryRows
 hammer	296	98	subqueries of their own: subquery whose value was NULL
 hammer	127	42	subqueries of their own: subquery whose value was that of its one row
-hammer	140653	46884	succeeded
+hammer	145216	48405	succeeded
 hammer	3908	1302	texts of several statements in a transaction
 hammer	2903	967	texts of several statements of their own
 hammer	133	44	texts of several statements refused before any statement ran
@@ -11619,10 +12301,10 @@ hammer	62	20	time: unixepoch in a subquery
 hammer	85	28	time: unixepoch in the WHERE of DO UPDATE
 hammer	251	83	time: unixepoch in the argument of an aggregate
 hammer	227	75	time: unixepoch in the select list
-hammer	26162	8720	transactions committed
-hammer	892	297	transactions not committed
-hammer	9193	3064	transactions rolled back
-hammer	526	175	transactions unknown
+hammer	27031	9010	transactions committed
+hammer	912	304	transactions not committed
+hammer	9530	3176	transactions rolled back
+hammer	547	182	transactions unknown
 hammer	243	81	union: LIMIT that cuts a compound
 hammer	59	19	union: ORDER BY of a name of a later arm
 hammer	107	35	union: ORDER BY of a name with its table
@@ -11829,13 +12511,13 @@ hammer	64	21	unique: update of the key that changes no row
 hammer	66	22	unique: update of the key that changes rows
 hammer	44	14	unique: update of the key that fails: UNIQUE constraint failed of the key
 hammer	35	11	unique: update of the key that fails: attempt to write a readonly database
-hammer	1077	359	unknown
-hammer	45486	15162	updates and deletes
+hammer	1117	372	unknown
+hammer	45646	15215	updates and deletes
 hammer	8257	2752	updates and deletes in a transaction whose count of changes is compared with SQLite
 hammer	1967	655	updates and deletes of their own whose count of changes is compared with SQLite
 hammer	2819	939	updates and deletes that change no row, compared with SQLite
-hammer	7549	2516	updates and deletes that succeeded and changed rows
-hammer	18162	6054	updates and deletes with SQLite's error
+hammer	7565	2521	updates and deletes that succeeded and changed rows
+hammer	18267	6089	updates and deletes with SQLite's error
 hammer	1122	374	updates read by an index
 hammer	1858	619	updates with arithmetic that changed rows in a transaction
 hammer	876	292	updates with arithmetic that changed rows of their own
@@ -11851,19 +12533,19 @@ hammer	362	120	updates with subqueries that succeeded of their own
 hammer	332	110	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	183	61	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	1249	416	updates with subqueries with SQLite's error
-hammer	81887	27295	upserts
-hammer	23472	7824	upserts in a transaction whose count of changes is compared with SQLite
+hammer	82187	27395	upserts
+hammer	23541	7847	upserts in a transaction whose count of changes is compared with SQLite
 hammer	229	76	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 hammer	31	10	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-hammer	2772	924	upserts of their own in the log, checked by the rules
-hammer	2670	890	upserts of their own whose count of changes is compared with SQLite
+hammer	2809	936	upserts of their own in the log, checked by the rules
+hammer	2707	902	upserts of their own whose count of changes is compared with SQLite
 hammer	405	135	upserts refused by s4ql's rules
-hammer	5550	1850	upserts that change no row, compared with SQLite
-hammer	14379	4793	upserts with DO NOTHING that succeeded and changed a row
-hammer	16697	5565	upserts with DO NOTHING that succeeded and changed no row
-hammer	2195	731	upserts with DO UPDATE that succeeded and changed a row
+hammer	5552	1850	upserts that change no row, compared with SQLite
+hammer	14458	4819	upserts with DO NOTHING that succeeded and changed a row
+hammer	16700	5566	upserts with DO NOTHING that succeeded and changed no row
+hammer	2221	740	upserts with DO UPDATE that succeeded and changed a row
 hammer	117	39	upserts with DO UPDATE that succeeded and changed no row
-hammer	15358	5119	upserts with SQLite's error
+hammer	15489	5163	upserts with SQLite's error
 hammer	342	114	upserts with an evaluation error
 hammer	2435	811	values of a default in the log
 hammer	603	201	values: NULL of an expression for a column with a default
@@ -18697,6 +19379,294 @@ hammer/foreignkeys	87	29	upserts with DO UPDATE that succeeded and changed a row
 hammer/foreignkeys	715	238	upserts with SQLite's error
 hammer/foreignkeys	18	6	values of a default in the log
 hammer/foreignkeys	99	33	writes with arithmetic in the log
+hammer/schema	43	14	NULL values in the log
+hammer/schema	2972	990	SQLite's error
+hammer/schema	14	4	addcolumn: column without a default, on a table with rows: added
+hammer/schema	3	1	addcolumn: column without a default, on a table with rows: duplicate column name
+hammer/schema	61	20	addcolumn: column without a default, on a table without rows: added
+hammer/schema	12	4	addcolumn: column without a default, on a table without rows: attempt to write a readonly database
+hammer/schema	7	2	addcolumn: column without a default, on a table without rows: duplicate column name
+hammer/schema	55	18	addcolumn: column without a default, on no table: no such table
+hammer/schema	728	242	commits
+hammer/schema	110	36	commits of more than one statement
+hammer/schema	35	11	commits with a parameter
+hammer/schema	868	289	committed writes
+hammer/schema	82	27	create index: 1/1: index … already exists
+hammer/schema	160	53	create index: 1/1: no such table: …
+hammer/schema	47	15	create index: 1/1: there is already a table named …
+hammer/schema	47	15	create index: 8/8: attempt to write a readonly database
+hammer/schema	310	103	create index: ok
+hammer/schema	21	7	deletes with subqueries that succeeded
+hammer/schema	11	3	deletes with subqueries that succeeded in a transaction
+hammer/schema	10	3	deletes with subqueries that succeeded of their own
+hammer/schema	49	16	deletes with subqueries with SQLite's error
+hammer/schema	483	161	drop index: 1/1: no such index: …
+hammer/schema	24	8	drop index: 8/8: attempt to write a readonly database
+hammer/schema	154	51	drop index: ok
+hammer/schema	204	68	failed: no lease
+hammer/schema	532	177	failed: timeout
+hammer/schema	4	1	fault: broken read
+hammer/schema	15	5	fault: conflict
+hammer/schema	5	1	fault: cut-off
+hammer/schema	39	13	fault: lost request
+hammer/schema	47	15	fault: lost response
+hammer/schema	24	8	fault: no answer
+hammer/schema	3	1	fault: outage
+hammer/schema	80	26	fault: slow way
+hammer/schema	16	5	fault: write applied after its caller gave up
+hammer/schema	30	10	fault: write stuck in the network
+hammer/schema	40	=	integrity checks after the replay
+hammer/schema	40	=	integrity checks at the end
+hammer/schema	814	271	query not read to its end
+hammer/schema	394	131	read-only transactions
+hammer/schema	32	10	replays of a log with an index
+hammer/schema	153	51	rows of several columns
+hammer/schema	5	1	rows: do nothing: ok
+hammer/schema	17	5	rows: fails before its rows: no such table
+hammer/schema	3	1	rows: insert in a write transaction: no such table
+hammer/schema	116	38	schema: DISTINCT over a table
+hammer/schema	18	6	schema: DISTINCT over a table: duplicates dropped
+hammer/schema	47	15	schema: EXISTS in WHERE
+hammer/schema	14	4	schema: IN in WHERE
+hammer/schema	44	14	schema: NOT EXISTS in WHERE
+hammer/schema	22	7	schema: NOT IN in WHERE
+hammer/schema	21	7	schema: UNION ALL as a statement
+hammer/schema	18	6	schema: UNION as a statement
+hammer/schema	95	31	schema: a merged body under ORDER BY
+hammer/schema	219	73	schema: a merged body under no clause
+hammer/schema	140	46	schema: a plain subquery
+hammer/schema	4	1	schema: advice followed: another alias in a subquery
+hammer/schema	20	6	schema: advice followed: the columns that are kept
+hammer/schema	10	3	schema: advice followed: the columns that are kept, with their table
+hammer/schema	16	5	schema: advice followed: the indexes of a table
+hammer/schema	22	7	schema: advice followed: the name alone
+hammer/schema	21	7	schema: advice followed: the one name of the table
+hammer/schema	12	4	schema: advice followed: the position in a compound
+hammer/schema	5	1	schema: advice followed: the table of a column
+hammer/schema	10	3	schema: advice followed: the tables
+hammer/schema	19	6	schema: advice followed: whether a table exists
+hammer/schema	12	4	schema: advice followed: whether an index exists
+hammer/schema	78	26	schema: arm with no clause
+hammer/schema	1394	464	schema: automatic indexes of a table: 1
+hammer/schema	1043	347	schema: automatic indexes of a table: 1, 2
+hammer/schema	699	233	schema: automatic indexes of a table: 1, 2, 3
+hammer/schema	117	39	schema: automatic indexes of a table: 1, 2, 3, 4
+hammer/schema	69	23	schema: automatic indexes of a table: 1, 2, 3, 5
+hammer/schema	290	96	schema: automatic indexes of a table: 1, 2, 4
+hammer/schema	31	10	schema: automatic indexes of a table: 1, 2, 4, 5
+hammer/schema	605	201	schema: automatic indexes of a table: 1, 3
+hammer/schema	93	31	schema: automatic indexes of a table: 1, 3, 4
+hammer/schema	97	32	schema: automatic indexes of a table: 1, 3, 4, 5
+hammer/schema	396	132	schema: automatic indexes of a table: 2
+hammer/schema	372	124	schema: automatic indexes of a table: 2, 3
+hammer/schema	314	104	schema: automatic indexes of a table: 2, 3, 4
+hammer/schema	314	104	schema: body merged
+hammer/schema	39	13	schema: compound of 2 arms
+hammer/schema	11	3	schema: compound whose rows can come in several orders
+hammer/schema	18	6	schema: compound with ORDER BY
+hammer/schema	21	7	schema: compound with no ORDER BY
+hammer/schema	45	15	schema: condition over a merged body: index
+hammer/schema	72	24	schema: condition over a merged body: primary key
+hammer/schema	5	1	schema: delete with in
+hammer/schema	99	33	schema: delete with in that changes no row
+hammer/schema	3	1	schema: delivered backward
+hammer/schema	22	7	schema: delivered order
+hammer/schema	17	5	schema: duplicate next to its first row
+hammer/schema	5	1	schema: duplicates that a UNION drops: across arms
+hammer/schema	13	4	schema: duplicates that a UNION drops: none
+hammer/schema	1165	388	schema: error of a name
+hammer/schema	30	10	schema: escape as a literal: text
+hammer/schema	9	3	schema: in beside or
+hammer/schema	36	12	schema: in in a select of one table
+hammer/schema	96	32	schema: inner join
+hammer/schema	53	17	schema: inner join of a table with itself
+hammer/schema	53	17	schema: inner join: lookup by an index
+hammer/schema	43	14	schema: inner join: lookup by the primary key
+hammer/schema	27	9	schema: inner join: several matches of one row
+hammer/schema	89	29	schema: left join
+hammer/schema	51	17	schema: left join of a table with itself
+hammer/schema	51	17	schema: left join: lookup by an index
+hammer/schema	38	12	schema: left join: lookup by the primary key
+hammer/schema	37	12	schema: left join: several matches of one row
+hammer/schema	54	18	schema: left row with a match
+hammer/schema	40	13	schema: left row without a match
+hammer/schema	27	9	schema: like below an aggregate or GROUP BY
+hammer/schema	32	10	schema: like beside the access full_scan
+hammer/schema	37	12	schema: like beside the access index
+hammer/schema	35	11	schema: like beside the access primary_key
+hammer/schema	97	32	schema: like in WHERE
+hammer/schema	12	4	schema: like in a select of a left join
+hammer/schema	7	2	schema: like in a select of an inner join
+hammer/schema	85	28	schema: like in a select of one table
+hammer/schema	12	4	schema: like in a subquery
+hammer/schema	3	1	schema: like in delivered order
+hammer/schema	5	1	schema: like read backward
+hammer/schema	9	3	schema: like read forward
+hammer/schema	3	1	schema: like with a LIMIT that ends it
+hammer/schema	104	34	schema: lookup by a constant
+hammer/schema	29	9	schema: loops backward and backward
+hammer/schema	25	8	schema: loops backward and forward
+hammer/schema	15	5	schema: loops forward and backward
+hammer/schema	15	5	schema: loops forward and forward
+hammer/schema	51	17	schema: not like
+hammer/schema	20	6	schema: or below an aggregate or GROUP BY
+hammer/schema	26	8	schema: or beside the access full_scan
+hammer/schema	30	10	schema: or beside the access index
+hammer/schema	19	6	schema: or beside the access primary_key
+hammer/schema	76	25	schema: or in WHERE
+hammer/schema	6	2	schema: or in a select of a left join
+hammer/schema	7	2	schema: or in a select of an inner join
+hammer/schema	68	22	schema: or in a select of one table
+hammer/schema	6	2	schema: or in a subquery
+hammer/schema	3	1	schema: or in delivered order
+hammer/schema	5	1	schema: or read backward
+hammer/schema	4	1	schema: or read forward
+hammer/schema	5	1	schema: or with a LIMIT that ends it
+hammer/schema	97	32	schema: pattern as a literal: text
+hammer/schema	50	16	schema: read: CTE
+hammer/schema	136	45	schema: read: CTE, without a row
+hammer/schema	35	11	schema: read: DISTINCT
+hammer/schema	81	27	schema: read: DISTINCT, without a row
+hammer/schema	146	48	schema: read: EXISTS for each row
+hammer/schema	16	5	schema: read: EXISTS for each row, without a row
+hammer/schema	26	8	schema: read: EXISTS of a table with the alias of the table
+hammer/schema	28	9	schema: read: EXISTS of a table with the alias of the table, without a row
+hammer/schema	35	11	schema: read: GROUP BY
+hammer/schema	88	29	schema: read: GROUP BY, without a row
+hammer/schema	16	5	schema: read: IN of a subquery
+hammer/schema	20	6	schema: read: IN of a subquery, without a row
+hammer/schema	147	49	schema: read: ORDER BY
+hammer/schema	110	36	schema: read: ORDER BY of an alias that is the name of a column that is not kept
+hammer/schema	3	1	schema: read: ORDER BY of an alias that is the name of a column that is not kept, without a row
+hammer/schema	79	26	schema: read: ORDER BY, without a row
+hammer/schema	62	20	schema: read: aggregate
+hammer/schema	14	4	schema: read: join with another table
+hammer/schema	37	12	schema: read: join with another table, without a row
+hammer/schema	34	11	schema: read: join with itself
+hammer/schema	25	8	schema: read: join with itself, without a row
+hammer/schema	29	9	schema: read: left join with another table
+hammer/schema	17	5	schema: read: left join with another table, without a row
+hammer/schema	41	13	schema: read: left join with itself
+hammer/schema	20	6	schema: read: left join with itself, without a row
+hammer/schema	139	46	schema: read: scalar subquery
+hammer/schema	42	14	schema: read: scalar subquery, without a row
+hammer/schema	294	98	schema: read: select
+hammer/schema	246	82	schema: read: select, without a row
+hammer/schema	47	15	schema: read: subquery in FROM
+hammer/schema	81	27	schema: read: subquery in FROM, without a row
+hammer/schema	44	14	schema: read: union
+hammer/schema	7	2	schema: read: union, without a row
+hammer/schema	24	8	schema: refused: another alias in a subquery
+hammer/schema	28	9	schema: refused: no number of a row
+hammer/schema	26	8	schema: refused: no temporary table
+hammer/schema	32	10	schema: refused: no text of a statement
+hammer/schema	24	8	schema: refused: the columns that are kept
+hammer/schema	37	12	schema: refused: the columns that are kept, with their table
+hammer/schema	30	10	schema: refused: the indexes of a table
+hammer/schema	3	1	schema: refused: the indexes of each table
+hammer/schema	32	10	schema: refused: the name alone
+hammer/schema	24	8	schema: refused: the one name of the table
+hammer/schema	31	10	schema: refused: the position in a compound
+hammer/schema	23	7	schema: refused: the table of a column
+hammer/schema	17	5	schema: refused: the tables
+hammer/schema	40	13	schema: refused: whether a table exists
+hammer/schema	22	7	schema: refused: whether an index exists
+hammer/schema	9	3	schema: row that IN beside no value leaves out
+hammer/schema	11	3	schema: row that NOT IN beside no value lets through
+hammer/schema	3	1	schema: row that NOT IN beside values leaves out
+hammer/schema	4	1	schema: row that NOT IN beside values lets through
+hammer/schema	56	18	schema: row that a correlated subquery leaves out
+hammer/schema	8	2	schema: row that a later side alone lets through
+hammer/schema	17	5	schema: row that like alone leaves out, in WHERE
+hammer/schema	17	5	schema: row that like lets through, in WHERE
+hammer/schema	35	11	schema: row that no side lets through, in WHERE
+hammer/schema	11	3	schema: row that not like alone leaves out, in WHERE
+hammer/schema	17	5	schema: row that not like lets through, in WHERE
+hammer/schema	21	7	schema: row that the first side lets through
+hammer/schema	133	44	schema: scalar subquery in the select list
+hammer/schema	133	44	schema: select beyond the models
+hammer/schema	639	213	schema: select by a key of one column
+hammer/schema	307	102	schema: select by an index
+hammer/schema	14	4	schema: select by an index and a range
+hammer/schema	85	28	schema: select in delivered order
+hammer/schema	45	15	schema: select in delivered order backward
+hammer/schema	7	2	schema: select in delivered order backward with LIMIT
+hammer/schema	14	4	schema: select in delivered order with LIMIT
+hammer/schema	46	15	schema: select in sorted order
+hammer/schema	30	10	schema: select in sorted order with LIMIT
+hammer/schema	224	74	schema: select of one table
+hammer/schema	3	1	schema: select that is empty before it reads
+hammer/schema	86	28	schema: select with GROUP BY
+hammer/schema	51	17	schema: select with an aggregate
+hammer/schema	291	97	schema: select with rows
+hammer/schema	304	101	schema: select without a row
+hammer/schema	314	104	schema: selects in a chain: 2
+hammer/schema	9	3	schema: sorted order
+hammer/schema	7	2	schema: subquery for a NULL of the statement
+hammer/schema	133	44	schema: subquery of the table of the statement
+hammer/schema	91	30	schema: subquery plain
+hammer/schema	157	52	schema: subquery that differs from row to row
+hammer/schema	19	6	schema: subquery that names two columns
+hammer/schema	4	1	schema: subquery with a value twice
+hammer/schema	133	44	schema: subquery with an aggregate
+hammer/schema	27	9	schema: subquery without a row
+hammer/schema	76	25	schema: subquery without a row for a row
+hammer/schema	97	32	schema: tested value of a column of text
+hammer/schema	157	52	schema: update with a subquery
+hammer/schema	167	55	schema: update with a subquery in SET
+hammer/schema	10	3	schema: update with a subquery that changes no row
+hammer/schema	157	52	schema: update with a subquery that computes a value
+hammer/schema	20	6	schema: update with like
+hammer/schema	22	7	schema: update with like in SET
+hammer/schema	20	6	schema: update with like that computes a value
+hammer/schema	15	5	schema: update with or
+hammer/schema	16	5	schema: update with or in SET
+hammer/schema	15	5	schema: update with or that computes a value
+hammer/schema	25	8	schema: write in a write transaction
+hammer/schema	12	4	schema: write of its own that changes nothing
+hammer/schema	20	6	schema: write of the log
+hammer/schema	252	84	schema: write of the log before a transaction
+hammer/schema	1223	407	selects read by an index
+hammer/schema	145	48	selects with LIMIT that succeeded
+hammer/schema	316	105	selects with ORDER BY that gave rows
+hammer/schema	134	44	selects with ORDER BY with SQLite's error
+hammer/schema	272	90	selects with arithmetic that succeeded in a transaction
+hammer/schema	111	37	selects with arithmetic that succeeded of their own
+hammer/schema	16	5	selects with subqueries that gave rows
+hammer/schema	47	15	selects with subqueries that succeeded
+hammer/schema	25	8	selects with subqueries that succeeded in a transaction
+hammer/schema	22	7	selects with subqueries that succeeded of their own
+hammer/schema	117	39	selects with subqueries with SQLite's error
+hammer/schema	393	131	skipped
+hammer/schema	5027	1675	statements in a transaction
+hammer/schema	441	147	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/schema	315	105	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/schema	162	54	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/schema	276	92	statements that do nothing in a transaction, compared with SQLite
+hammer/schema	165	55	statements that do nothing, compared with SQLite
+hammer/schema	668	222	statements with arithmetic
+hammer/schema	251	83	statements with arithmetic with SQLite's error
+hammer/schema	243	81	statements with subqueries
+hammer/schema	3	1	statements with subqueries that failed: no lease
+hammer/schema	6	2	statements with subqueries that failed: timeout
+hammer/schema	68	22	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer/schema	4563	1521	succeeded
+hammer/schema	869	289	transactions committed
+hammer/schema	20	6	transactions not committed
+hammer/schema	337	112	transactions rolled back
+hammer/schema	21	7	transactions unknown
+hammer/schema	40	13	unknown
+hammer/schema	160	53	updates and deletes
+hammer/schema	16	5	updates and deletes that succeeded and changed rows
+hammer/schema	105	35	updates and deletes with SQLite's error
+hammer/schema	300	100	upserts
+hammer/schema	69	23	upserts in a transaction whose count of changes is compared with SQLite
+hammer/schema	37	12	upserts of their own in the log, checked by the rules
+hammer/schema	37	12	upserts of their own whose count of changes is compared with SQLite
+hammer/schema	79	26	upserts with DO NOTHING that succeeded and changed a row
+hammer/schema	3	1	upserts with DO NOTHING that succeeded and changed no row
+hammer/schema	26	8	upserts with DO UPDATE that succeeded and changed a row
+hammer/schema	131	43	upserts with SQLite's error
 hammer/json	782	260	NULL values in the log
 hammer/json	2178	726	SQLite's error
 hammer/json	3	1	aggregates: count(x) all NULL
@@ -18905,8 +19875,8 @@ hammer/json	5	1	upserts with DO UPDATE that succeeded and changed no row
 hammer/json	299	99	upserts with SQLite's error
 hammer/json	6	2	upserts with an evaluation error
 hammer/json	122	40	writes with arithmetic in the log
-turns	1907	635	NULL values in the log
-turns	631	210	SQLite's error
+turns	2791	930	NULL values in the log
+turns	824	274	SQLite's error
 turns	5	1	addcolumn: advice followed: put the comment after a semicolon
 turns	11	3	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 turns	3	1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
@@ -18940,10 +19910,10 @@ turns	13	4	addcolumn: column with an expression for a default, on a table withou
 turns	15	5	addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 turns	20	6	addcolumn: column without a default and NOT NULL, on a table without rows: added
 turns	7	2	addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
-turns	29	9	addcolumn: column without a default, on a table with rows: added
+turns	30	10	addcolumn: column without a default, on a table with rows: added
 turns	6	2	addcolumn: column without a default, on a table with rows: duplicate column name
-turns	20	6	addcolumn: column without a default, on a table without rows: added
-turns	6	2	addcolumn: column without a default, on a table without rows: duplicate column name
+turns	50	16	addcolumn: column without a default, on a table without rows: added
+turns	7	2	addcolumn: column without a default, on a table without rows: duplicate column name
 turns	7	2	addcolumn: createindex that names an added column: no such column
 turns	17	5	addcolumn: createindex that names an added column: ok
 turns	13	4	addcolumn: delete that names an added column: no such column
@@ -18981,26 +19951,30 @@ turns	3	1	aggregates: min(x) real
 turns	5	1	aggregates: min(x) text
 turns	8	2	aggregates: min/max tie at winner
 turns	3	1	aggregates: min/max winner in the middle
-turns	2716	905	commits
-turns	1109	369	commits of an insert that computed a default expression
+turns	3966	1322	commits
+turns	1607	535	commits of an insert that computed a default expression
 turns	11	3	commits of more than one statement
-turns	331	110	commits with a parameter
-turns	3002	1000	committed writes
+turns	349	116	commits with a parameter
+turns	4258	1419	committed writes
 turns	29	9	count(*) selects by full table scan
 turns	13	4	count(*) selects: 0 rows on an empty table
 turns	16	5	count(*) selects: all rows without WHERE
-turns	10	3	create index: 1/1: index … already exists
+turns	31	10	create index: 1/1: index … already exists
 turns	8	2	create index: 1/1: no such column: …
-turns	14	4	create index: 1/1: there is already a table named …
-turns	140	46	create index: ok
-turns	209	69	create tables with a default expression in the log
-turns	258	86	create tables with a default in the log
+turns	3	1	create index: 1/1: no such table: …
+turns	21	7	create index: 1/1: there is already a table named …
+turns	288	96	create index: ok
+turns	320	106	create tables with a default expression in the log
+turns	369	123	create tables with a default in the log
 turns	6	2	deletes read by an index
 turns	8	2	deletes with arithmetic that succeeded of their own
-turns	13	4	drop index: 1/1: no such index: …
-turns	60	20	drop index: ok
+turns	5	1	deletes with subqueries that changed rows of their own
+turns	10	3	deletes with subqueries that succeeded
+turns	10	3	deletes with subqueries that succeeded of their own
+turns	32	10	drop index: 1/1: no such index: …
+turns	115	38	drop index: ok
 turns	10	3	evaluation errors that SQLite's result of their operator justifies
-turns	1116	372	failed: no lease
+turns	1652	550	failed: no lease
 turns	4	1	groups: NULL key
 turns	20	6	groups: no result
 turns	8	2	groups: one result
@@ -19008,11 +19982,11 @@ turns	3	1	groups: shared NULL key
 turns	30	10	inserts that compute a default judged by the rules
 turns	5	1	inserts with an evaluation error of a default: s4ql: division by zero
 turns	16	5	inserts with an evaluation error of a default: s4ql: integer overflow
-turns	40	=	integrity checks after the replay
-turns	80	=	integrity checks at the end
+turns	60	=	integrity checks after the replay
+turns	120	=	integrity checks at the end
 turns	211	70	refused for the type
-turns	26	8	replays of a log with an index
-turns	1869	623	rows of several columns
+turns	45	15	replays of a log with an index
+turns	2630	876	rows of several columns
 turns	13	4	rows: RETURNING in the order of the text
 turns	12	4	rows: RETURNING in the reverse of the order of the text
 turns	4	1	rows: do nothing that writes some of its rows
@@ -19020,7 +19994,7 @@ turns	5	1	rows: do nothing with RETURNING with parameters
 turns	5	1	rows: do nothing with RETURNING: ok
 turns	8	2	rows: do nothing with parameters
 turns	4	1	rows: do nothing: fails on the first row: NOT NULL constraint failed
-turns	8	2	rows: do nothing: ok
+turns	28	9	rows: do nothing: ok
 turns	6	2	rows: do update that changes a row
 turns	4	1	rows: do update with RETURNING that changes a row
 turns	14	4	rows: do update with RETURNING with parameters
@@ -19045,9 +20019,177 @@ turns	9	3	rows: insert: fails on a later row: UNIQUE constraint failed
 turns	6	2	rows: insert: fails on the first row
 turns	10	3	rows: insert: fails on the first row: NOT NULL constraint failed
 turns	13	4	rows: insert: ok
-turns	318	106	selects read by an index
-turns	9	3	selects with LIMIT that succeeded
-turns	11	3	selects with ORDER BY that gave rows
+turns	36	12	schema: DISTINCT over a table
+turns	12	4	schema: DISTINCT over a table: duplicates dropped
+turns	22	7	schema: EXISTS in WHERE
+turns	17	5	schema: IN in WHERE
+turns	23	7	schema: NOT EXISTS in WHERE
+turns	6	2	schema: NOT IN in WHERE
+turns	12	4	schema: UNION ALL as a statement
+turns	19	6	schema: UNION as a statement
+turns	16	5	schema: a merged body under ORDER BY
+turns	70	23	schema: a merged body under no clause
+turns	42	14	schema: a plain subquery
+turns	4	1	schema: advice followed: another alias in a subquery
+turns	8	2	schema: advice followed: the columns that are kept, with their table
+turns	5	1	schema: advice followed: the indexes of a table
+turns	3	1	schema: advice followed: the name alone
+turns	5	1	schema: advice followed: the position in a compound
+turns	4	1	schema: advice followed: whether a table exists
+turns	5	1	schema: advice followed: whether an index exists
+turns	62	20	schema: arm with no clause
+turns	292	97	schema: automatic indexes of a table: 1
+turns	408	136	schema: automatic indexes of a table: 1, 2
+turns	217	72	schema: automatic indexes of a table: 1, 2, 3
+turns	133	44	schema: automatic indexes of a table: 1, 2, 3, 4
+turns	73	24	schema: automatic indexes of a table: 1, 2, 3, 5
+turns	99	33	schema: automatic indexes of a table: 1, 2, 4
+turns	106	35	schema: automatic indexes of a table: 1, 3
+turns	120	40	schema: automatic indexes of a table: 1, 3, 4
+turns	43	14	schema: automatic indexes of a table: 1, 3, 4, 5
+turns	96	32	schema: automatic indexes of a table: 2
+turns	261	87	schema: automatic indexes of a table: 2, 3
+turns	53	17	schema: automatic indexes of a table: 2, 3, 4
+turns	29	9	schema: automatic indexes of a table: 2, 3, 4, 5
+turns	86	28	schema: body merged
+turns	31	10	schema: compound of 2 arms
+turns	17	5	schema: compound whose rows can come in several orders
+turns	14	4	schema: compound with ORDER BY
+turns	17	5	schema: compound with no ORDER BY
+turns	17	5	schema: condition over a merged body: full scan
+turns	4	1	schema: condition over a merged body: index
+turns	17	5	schema: condition over a merged body: primary key
+turns	14	4	schema: delete with in
+turns	5	1	schema: delete with in that changes no row
+turns	21	7	schema: delivered order
+turns	12	4	schema: duplicate next to its first row
+turns	7	2	schema: duplicates that a UNION drops: across arms
+turns	12	4	schema: duplicates that a UNION drops: none
+turns	52	17	schema: error of a name
+turns	6	2	schema: escape as a literal: text
+turns	5	1	schema: in beside or
+turns	23	7	schema: in in a select of one table
+turns	35	11	schema: inner join
+turns	5	1	schema: inner join of a table with itself
+turns	5	1	schema: inner join: lookup by an index
+turns	30	10	schema: inner join: lookup by the primary key
+turns	3	1	schema: inner join: several matches of one row
+turns	38	12	schema: left join
+turns	13	4	schema: left join of a table with itself
+turns	13	4	schema: left join: lookup by an index
+turns	25	8	schema: left join: lookup by the primary key
+turns	12	4	schema: left join: several matches of one row
+turns	31	10	schema: left row with a match
+turns	29	9	schema: left row without a match
+turns	4	1	schema: like below an aggregate or GROUP BY
+turns	15	5	schema: like beside the access full_scan
+turns	6	2	schema: like beside the access index
+turns	16	5	schema: like in WHERE
+turns	20	6	schema: like in a select of one table
+turns	8	2	schema: like in a subquery
+turns	3	1	schema: like read backward
+turns	18	6	schema: lookup by a constant
+turns	9	3	schema: loops backward and backward
+turns	10	3	schema: loops backward and forward
+turns	13	4	schema: loops forward and backward
+turns	6	2	schema: loops forward and forward
+turns	8	2	schema: not like
+turns	4	1	schema: or below an aggregate or GROUP BY
+turns	11	3	schema: or beside the access full_scan
+turns	5	1	schema: or beside the access index
+turns	4	1	schema: or beside the access primary_key
+turns	21	7	schema: or in WHERE
+turns	3	1	schema: or in a select of a left join
+turns	20	6	schema: or in a select of one table
+turns	4	1	schema: or in a subquery
+turns	4	1	schema: or read forward
+turns	16	5	schema: pattern as a literal: text
+turns	44	14	schema: read: CTE
+turns	16	5	schema: read: CTE, without a row
+turns	21	7	schema: read: DISTINCT
+turns	15	5	schema: read: DISTINCT, without a row
+turns	50	16	schema: read: EXISTS for each row
+turns	17	5	schema: read: EXISTS of a table with the alias of the table
+turns	7	2	schema: read: EXISTS of a table with the alias of the table, without a row
+turns	7	2	schema: read: GROUP BY
+turns	12	4	schema: read: GROUP BY, without a row
+turns	11	3	schema: read: IN of a subquery
+turns	12	4	schema: read: IN of a subquery, without a row
+turns	38	12	schema: read: ORDER BY
+turns	23	7	schema: read: ORDER BY of an alias that is the name of a column that is not kept
+turns	15	5	schema: read: ORDER BY, without a row
+turns	21	7	schema: read: aggregate
+turns	18	6	schema: read: join with another table
+turns	13	4	schema: read: join with another table, without a row
+turns	3	1	schema: read: join with itself
+turns	3	1	schema: read: join with itself, without a row
+turns	22	7	schema: read: left join with another table
+turns	7	2	schema: read: left join with another table, without a row
+turns	12	4	schema: read: left join with itself
+turns	37	12	schema: read: scalar subquery
+turns	26	8	schema: read: scalar subquery, without a row
+turns	72	24	schema: read: select
+turns	46	15	schema: read: select, without a row
+turns	9	3	schema: read: subquery in FROM
+turns	17	5	schema: read: subquery in FROM, without a row
+turns	36	12	schema: read: union
+turns	5	1	schema: refused: another alias in a subquery
+turns	6	2	schema: refused: no number of a row
+turns	5	1	schema: refused: no temporary table
+turns	8	2	schema: refused: the columns that are kept, with their table
+turns	5	1	schema: refused: the indexes of a table
+turns	3	1	schema: refused: the name alone
+turns	5	1	schema: refused: the position in a compound
+turns	5	1	schema: refused: whether a table exists
+turns	5	1	schema: refused: whether an index exists
+turns	8	2	schema: row that IN beside no value leaves out
+turns	9	3	schema: row that IN beside values leaves out
+turns	5	1	schema: row that IN beside values lets through
+turns	5	1	schema: row that NOT IN beside values leaves out
+turns	5	1	schema: row that NOT IN beside values lets through
+turns	39	13	schema: row that a correlated subquery leaves out
+turns	3	1	schema: row that a later side alone lets through
+turns	4	1	schema: row that like alone leaves out, in WHERE
+turns	9	3	schema: row that no side lets through, in WHERE
+turns	5	1	schema: row that not like alone leaves out, in WHERE
+turns	6	2	schema: row that not like lets through, in WHERE
+turns	8	2	schema: row that the first side lets through
+turns	23	7	schema: scalar subquery in the select list
+turns	39	13	schema: select beyond the models
+turns	824	274	schema: select by a key of one column
+turns	108	36	schema: select by an index
+turns	81	27	schema: select by an index and a range
+turns	20	6	schema: select in delivered order
+turns	7	2	schema: select in delivered order backward
+turns	22	7	schema: select in sorted order
+turns	3	1	schema: select in sorted order with LIMIT
+turns	68	22	schema: select of one table
+turns	13	4	schema: select with GROUP BY
+turns	18	6	schema: select with an aggregate
+turns	861	287	schema: select with rows
+turns	66	22	schema: select without a row
+turns	86	28	schema: selects in a chain: 2
+turns	10	3	schema: subquery for a NULL of the statement
+turns	23	7	schema: subquery of the table of the statement
+turns	45	15	schema: subquery plain
+turns	54	18	schema: subquery that differs from row to row
+turns	10	3	schema: subquery that names two columns
+turns	23	7	schema: subquery with an aggregate
+turns	9	3	schema: subquery without a row
+turns	40	13	schema: subquery without a row for a row
+turns	16	5	schema: tested value of a column of text
+turns	5	1	schema: update with a subquery
+turns	5	1	schema: update with a subquery in SET
+turns	5	1	schema: update with a subquery that computes a value
+turns	6	2	schema: update with or
+turns	6	2	schema: update with or in SET
+turns	6	2	schema: update with or that computes a value
+turns	5	1	schema: write of its own that changes nothing
+turns	10	3	schema: write of the log
+turns	15	5	schema: write of the log before a transaction
+turns	581	193	selects read by an index
+turns	25	8	selects with LIMIT that succeeded
+turns	107	35	selects with ORDER BY that gave rows
 turns	8	2	selects with ORDER BY with SQLite's error
 turns	39	13	selects with WHERE in a transaction compared with SQLite
 turns	10	3	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
@@ -19058,23 +20200,26 @@ turns	489	163	selects with WHERE of their own compared with SQLite, on an engine
 turns	355	118	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 turns	313	104	selects with WHERE of their own compared with SQLite, read by an index
 turns	1555	518	selects with WHERE of their own that give rows, compared with SQLite
-turns	29	9	selects with arithmetic that succeeded of their own
-turns	364	121	skipped
-turns	281	93	statements in a transaction
-turns	103	34	statements of IF NOT EXISTS or IF EXISTS that did nothing
-turns	114	38	statements of IF NOT EXISTS or IF EXISTS that did their work
-turns	7	2	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+turns	111	37	selects with arithmetic that succeeded of their own
+turns	11	3	selects with subqueries that gave rows
+turns	23	7	selects with subqueries that succeeded
+turns	23	7	selects with subqueries that succeeded of their own
+turns	420	140	skipped
+turns	388	129	statements in a transaction
+turns	183	61	statements of IF NOT EXISTS or IF EXISTS that did nothing
+turns	228	76	statements of IF NOT EXISTS or IF EXISTS that did their work
+turns	10	3	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 turns	6	2	statements of the select list judged by the rules, listed: a select without FROM
 turns	29	9	statements of the select list judged by the rules, listed: rows
 turns	10	3	statements of the select list judged by the rules, select read by the access that the model chooses
-turns	1725	575	statements on an engine that forces an index path
-turns	145	48	statements read by the index that their engine forces
-turns	103	34	statements that do nothing, compared with SQLite
+turns	2233	744	statements on an engine that forces an index path
+turns	196	65	statements read by the index that their engine forces
+turns	183	61	statements that do nothing, compared with SQLite
 turns	394	131	statements with RETURNING
 turns	148	49	statements with RETURNING of their own that gave rows
 turns	148	49	statements with RETURNING of their own whose rows are compared with the log
 turns	106	35	statements with RETURNING with SQLite's error
-turns	344	114	statements with arithmetic
+turns	485	161	statements with arithmetic
 turns	71	23	statements with arithmetic refused by the rules of its types
 turns	71	23	statements with arithmetic refused for its types of their own
 turns	20	6	statements with arithmetic with SQLite's error
@@ -19085,54 +20230,56 @@ turns	44	14	statements with randomblob in WHERE refused for the type
 turns	8	2	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 turns	32	10	statements with randomblob in WHERE that found no row
 turns	11	3	statements with randomblob in WHERE that found rows
-turns	5242	1747	succeeded
-turns	39	13	transactions committed
-turns	97	32	transactions not committed
-turns	422	140	turns: commit following the other live instance
-turns	24	8	turns: commit swap refused after takeover
-turns	137	45	turns: incoming holder refused a read and a write during catch-up
-turns	96	32	turns: insert after the other instance recreated the table
-turns	422	140	turns: lease taken from a live holder
-turns	135	45	turns: old holder renewed after a short cut
-turns	39	13	turns: open write committed after renewal
-turns	73	24	turns: open write lost across takeover
-turns	16	5	turns: partition healed during catch-up
-turns	51	17	turns: read after the other instance created an index
-turns	35	11	turns: read after the other instance dropped an index
-turns	22	7	turns: read after the other instance removed the table
-turns	96	32	turns: read and write after renewal
-turns	514	171	turns: spare refused a read
-turns	323	107	turns: spare refused a read after healing
-turns	167	55	turns: spare refused a read: lease_expired_monotonic
-turns	347	115	turns: spare refused a read: not_holder
-turns	255	85	turns: spare refused a write
-turns	87	29	turns: spare refused a write: lease_expired_monotonic
-turns	168	56	turns: spare refused a write: not_holder
-turns	137	45	turns: store fault fetching a commit during catch-up
-turns	74	24	turns: takeover after a cut near expiry
-turns	1200	400	updates and deletes
-turns	320	106	updates and deletes of their own whose count of changes is compared with SQLite
+turns	33	11	statements with subqueries
+turns	33	11	statements with subqueries that succeeded, whose subqueries the engine did not compute
+turns	8036	2678	succeeded
+turns	56	18	transactions committed
+turns	139	46	transactions not committed
+turns	630	210	turns: commit following the other live instance
+turns	35	11	turns: commit swap refused after takeover
+turns	206	68	turns: incoming holder refused a read and a write during catch-up
+turns	167	55	turns: insert after the other instance recreated the table
+turns	630	210	turns: lease taken from a live holder
+turns	205	68	turns: old holder renewed after a short cut
+turns	56	18	turns: open write committed after renewal
+turns	104	34	turns: open write lost across takeover
+turns	20	6	turns: partition healed during catch-up
+turns	85	28	turns: read after the other instance created an index
+turns	56	18	turns: read after the other instance dropped an index
+turns	42	14	turns: read after the other instance removed the table
+turns	149	49	turns: read and write after renewal
+turns	754	251	turns: spare refused a read
+turns	474	158	turns: spare refused a read after healing
+turns	245	81	turns: spare refused a read: lease_expired_monotonic
+turns	509	169	turns: spare refused a read: not_holder
+turns	382	127	turns: spare refused a write
+turns	125	41	turns: spare refused a write: lease_expired_monotonic
+turns	257	85	turns: spare refused a write: not_holder
+turns	206	68	turns: store fault fetching a commit during catch-up
+turns	108	36	turns: takeover after a cut near expiry
+turns	1501	500	updates and deletes
+turns	379	126	updates and deletes of their own whose count of changes is compared with SQLite
 turns	261	87	updates and deletes that change no row, compared with SQLite
-turns	321	107	updates and deletes that succeeded and changed rows
+turns	390	130	updates and deletes that succeeded and changed rows
 turns	70	23	updates and deletes with SQLite's error
-turns	15	5	updates read by an index
-turns	153	51	updates with arithmetic that changed rows of their own
-turns	206	68	updates with arithmetic that succeeded of their own
-turns	272	90	upserts
+turns	18	6	updates read by an index
+turns	212	70	updates with arithmetic that changed rows of their own
+turns	265	88	updates with arithmetic that succeeded of their own
+turns	322	107	upserts
 turns	31	10	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 turns	3	1	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-turns	131	43	upserts of their own in the log, checked by the rules
-turns	131	43	upserts of their own whose count of changes is compared with SQLite
+turns	180	60	upserts of their own in the log, checked by the rules
+turns	180	60	upserts of their own whose count of changes is compared with SQLite
 turns	34	11	upserts refused by s4ql's rules
-turns	13	4	upserts that change no row, compared with SQLite
-turns	36	12	upserts with DO NOTHING that succeeded and changed a row
-turns	7	2	upserts with DO NOTHING that succeeded and changed no row
-turns	95	31	upserts with DO UPDATE that succeeded and changed a row
+turns	14	4	upserts that change no row, compared with SQLite
+turns	74	24	upserts with DO NOTHING that succeeded and changed a row
+turns	8	2	upserts with DO NOTHING that succeeded and changed no row
+turns	106	35	upserts with DO UPDATE that succeeded and changed a row
 turns	6	2	upserts with DO UPDATE that succeeded and changed no row
 turns	85	28	upserts with SQLite's error
 turns	9	3	upserts with an evaluation error
 turns	1772	590	values of a default in the log
-turns	154	51	writes with arithmetic in the log
+turns	213	71	writes with arithmetic in the log
 turns/computed	813	271	NULL values in the log
 turns/computed	300	100	SQLite's error
 turns/computed	1304	434	commits
@@ -19439,6 +20586,252 @@ turns/addcolumn	59	19	upserts with DO UPDATE that succeeded and changed a row
 turns/addcolumn	69	23	upserts with SQLite's error
 turns/addcolumn	1679	559	values of a default in the log
 turns/addcolumn	76	25	writes with arithmetic in the log
+turns/schema	884	294	NULL values in the log
+turns/schema	193	64	SQLite's error
+turns/schema	30	10	addcolumn: column without a default, on a table without rows: added
+turns/schema	1250	416	commits
+turns/schema	498	166	commits of an insert that computed a default expression
+turns/schema	18	6	commits with a parameter
+turns/schema	1256	418	committed writes
+turns/schema	21	7	create index: 1/1: index … already exists
+turns/schema	7	2	create index: 1/1: there is already a table named …
+turns/schema	148	49	create index: ok
+turns/schema	111	37	create tables with a default expression in the log
+turns/schema	111	37	create tables with a default in the log
+turns/schema	5	1	deletes with subqueries that changed rows of their own
+turns/schema	10	3	deletes with subqueries that succeeded
+turns/schema	10	3	deletes with subqueries that succeeded of their own
+turns/schema	19	6	drop index: 1/1: no such index: …
+turns/schema	55	18	drop index: ok
+turns/schema	536	178	failed: no lease
+turns/schema	20	=	integrity checks after the replay
+turns/schema	40	=	integrity checks at the end
+turns/schema	19	6	replays of a log with an index
+turns/schema	761	253	rows of several columns
+turns/schema	20	6	rows: do nothing: ok
+turns/schema	36	12	schema: DISTINCT over a table
+turns/schema	12	4	schema: DISTINCT over a table: duplicates dropped
+turns/schema	22	7	schema: EXISTS in WHERE
+turns/schema	17	5	schema: IN in WHERE
+turns/schema	23	7	schema: NOT EXISTS in WHERE
+turns/schema	6	2	schema: NOT IN in WHERE
+turns/schema	12	4	schema: UNION ALL as a statement
+turns/schema	19	6	schema: UNION as a statement
+turns/schema	16	5	schema: a merged body under ORDER BY
+turns/schema	70	23	schema: a merged body under no clause
+turns/schema	42	14	schema: a plain subquery
+turns/schema	4	1	schema: advice followed: another alias in a subquery
+turns/schema	8	2	schema: advice followed: the columns that are kept, with their table
+turns/schema	5	1	schema: advice followed: the indexes of a table
+turns/schema	3	1	schema: advice followed: the name alone
+turns/schema	5	1	schema: advice followed: the position in a compound
+turns/schema	4	1	schema: advice followed: whether a table exists
+turns/schema	5	1	schema: advice followed: whether an index exists
+turns/schema	62	20	schema: arm with no clause
+turns/schema	292	97	schema: automatic indexes of a table: 1
+turns/schema	408	136	schema: automatic indexes of a table: 1, 2
+turns/schema	217	72	schema: automatic indexes of a table: 1, 2, 3
+turns/schema	133	44	schema: automatic indexes of a table: 1, 2, 3, 4
+turns/schema	73	24	schema: automatic indexes of a table: 1, 2, 3, 5
+turns/schema	99	33	schema: automatic indexes of a table: 1, 2, 4
+turns/schema	106	35	schema: automatic indexes of a table: 1, 3
+turns/schema	120	40	schema: automatic indexes of a table: 1, 3, 4
+turns/schema	43	14	schema: automatic indexes of a table: 1, 3, 4, 5
+turns/schema	96	32	schema: automatic indexes of a table: 2
+turns/schema	261	87	schema: automatic indexes of a table: 2, 3
+turns/schema	53	17	schema: automatic indexes of a table: 2, 3, 4
+turns/schema	29	9	schema: automatic indexes of a table: 2, 3, 4, 5
+turns/schema	86	28	schema: body merged
+turns/schema	31	10	schema: compound of 2 arms
+turns/schema	17	5	schema: compound whose rows can come in several orders
+turns/schema	14	4	schema: compound with ORDER BY
+turns/schema	17	5	schema: compound with no ORDER BY
+turns/schema	17	5	schema: condition over a merged body: full scan
+turns/schema	4	1	schema: condition over a merged body: index
+turns/schema	17	5	schema: condition over a merged body: primary key
+turns/schema	14	4	schema: delete with in
+turns/schema	5	1	schema: delete with in that changes no row
+turns/schema	21	7	schema: delivered order
+turns/schema	12	4	schema: duplicate next to its first row
+turns/schema	7	2	schema: duplicates that a UNION drops: across arms
+turns/schema	12	4	schema: duplicates that a UNION drops: none
+turns/schema	52	17	schema: error of a name
+turns/schema	6	2	schema: escape as a literal: text
+turns/schema	5	1	schema: in beside or
+turns/schema	23	7	schema: in in a select of one table
+turns/schema	35	11	schema: inner join
+turns/schema	5	1	schema: inner join of a table with itself
+turns/schema	5	1	schema: inner join: lookup by an index
+turns/schema	30	10	schema: inner join: lookup by the primary key
+turns/schema	3	1	schema: inner join: several matches of one row
+turns/schema	38	12	schema: left join
+turns/schema	13	4	schema: left join of a table with itself
+turns/schema	13	4	schema: left join: lookup by an index
+turns/schema	25	8	schema: left join: lookup by the primary key
+turns/schema	12	4	schema: left join: several matches of one row
+turns/schema	31	10	schema: left row with a match
+turns/schema	29	9	schema: left row without a match
+turns/schema	4	1	schema: like below an aggregate or GROUP BY
+turns/schema	15	5	schema: like beside the access full_scan
+turns/schema	6	2	schema: like beside the access index
+turns/schema	16	5	schema: like in WHERE
+turns/schema	20	6	schema: like in a select of one table
+turns/schema	8	2	schema: like in a subquery
+turns/schema	3	1	schema: like read backward
+turns/schema	18	6	schema: lookup by a constant
+turns/schema	9	3	schema: loops backward and backward
+turns/schema	10	3	schema: loops backward and forward
+turns/schema	13	4	schema: loops forward and backward
+turns/schema	6	2	schema: loops forward and forward
+turns/schema	8	2	schema: not like
+turns/schema	4	1	schema: or below an aggregate or GROUP BY
+turns/schema	11	3	schema: or beside the access full_scan
+turns/schema	5	1	schema: or beside the access index
+turns/schema	4	1	schema: or beside the access primary_key
+turns/schema	21	7	schema: or in WHERE
+turns/schema	3	1	schema: or in a select of a left join
+turns/schema	20	6	schema: or in a select of one table
+turns/schema	4	1	schema: or in a subquery
+turns/schema	4	1	schema: or read forward
+turns/schema	16	5	schema: pattern as a literal: text
+turns/schema	44	14	schema: read: CTE
+turns/schema	16	5	schema: read: CTE, without a row
+turns/schema	21	7	schema: read: DISTINCT
+turns/schema	15	5	schema: read: DISTINCT, without a row
+turns/schema	50	16	schema: read: EXISTS for each row
+turns/schema	17	5	schema: read: EXISTS of a table with the alias of the table
+turns/schema	7	2	schema: read: EXISTS of a table with the alias of the table, without a row
+turns/schema	7	2	schema: read: GROUP BY
+turns/schema	12	4	schema: read: GROUP BY, without a row
+turns/schema	11	3	schema: read: IN of a subquery
+turns/schema	12	4	schema: read: IN of a subquery, without a row
+turns/schema	38	12	schema: read: ORDER BY
+turns/schema	23	7	schema: read: ORDER BY of an alias that is the name of a column that is not kept
+turns/schema	15	5	schema: read: ORDER BY, without a row
+turns/schema	21	7	schema: read: aggregate
+turns/schema	18	6	schema: read: join with another table
+turns/schema	13	4	schema: read: join with another table, without a row
+turns/schema	3	1	schema: read: join with itself
+turns/schema	3	1	schema: read: join with itself, without a row
+turns/schema	22	7	schema: read: left join with another table
+turns/schema	7	2	schema: read: left join with another table, without a row
+turns/schema	12	4	schema: read: left join with itself
+turns/schema	37	12	schema: read: scalar subquery
+turns/schema	26	8	schema: read: scalar subquery, without a row
+turns/schema	72	24	schema: read: select
+turns/schema	46	15	schema: read: select, without a row
+turns/schema	9	3	schema: read: subquery in FROM
+turns/schema	17	5	schema: read: subquery in FROM, without a row
+turns/schema	36	12	schema: read: union
+turns/schema	5	1	schema: refused: another alias in a subquery
+turns/schema	6	2	schema: refused: no number of a row
+turns/schema	5	1	schema: refused: no temporary table
+turns/schema	8	2	schema: refused: the columns that are kept, with their table
+turns/schema	5	1	schema: refused: the indexes of a table
+turns/schema	3	1	schema: refused: the name alone
+turns/schema	5	1	schema: refused: the position in a compound
+turns/schema	5	1	schema: refused: whether a table exists
+turns/schema	5	1	schema: refused: whether an index exists
+turns/schema	8	2	schema: row that IN beside no value leaves out
+turns/schema	9	3	schema: row that IN beside values leaves out
+turns/schema	5	1	schema: row that IN beside values lets through
+turns/schema	5	1	schema: row that NOT IN beside values leaves out
+turns/schema	5	1	schema: row that NOT IN beside values lets through
+turns/schema	39	13	schema: row that a correlated subquery leaves out
+turns/schema	3	1	schema: row that a later side alone lets through
+turns/schema	4	1	schema: row that like alone leaves out, in WHERE
+turns/schema	9	3	schema: row that no side lets through, in WHERE
+turns/schema	5	1	schema: row that not like alone leaves out, in WHERE
+turns/schema	6	2	schema: row that not like lets through, in WHERE
+turns/schema	8	2	schema: row that the first side lets through
+turns/schema	23	7	schema: scalar subquery in the select list
+turns/schema	39	13	schema: select beyond the models
+turns/schema	824	274	schema: select by a key of one column
+turns/schema	108	36	schema: select by an index
+turns/schema	81	27	schema: select by an index and a range
+turns/schema	20	6	schema: select in delivered order
+turns/schema	7	2	schema: select in delivered order backward
+turns/schema	22	7	schema: select in sorted order
+turns/schema	3	1	schema: select in sorted order with LIMIT
+turns/schema	68	22	schema: select of one table
+turns/schema	13	4	schema: select with GROUP BY
+turns/schema	18	6	schema: select with an aggregate
+turns/schema	861	287	schema: select with rows
+turns/schema	66	22	schema: select without a row
+turns/schema	86	28	schema: selects in a chain: 2
+turns/schema	10	3	schema: subquery for a NULL of the statement
+turns/schema	23	7	schema: subquery of the table of the statement
+turns/schema	45	15	schema: subquery plain
+turns/schema	54	18	schema: subquery that differs from row to row
+turns/schema	10	3	schema: subquery that names two columns
+turns/schema	23	7	schema: subquery with an aggregate
+turns/schema	9	3	schema: subquery without a row
+turns/schema	40	13	schema: subquery without a row for a row
+turns/schema	16	5	schema: tested value of a column of text
+turns/schema	5	1	schema: update with a subquery
+turns/schema	5	1	schema: update with a subquery in SET
+turns/schema	5	1	schema: update with a subquery that computes a value
+turns/schema	6	2	schema: update with or
+turns/schema	6	2	schema: update with or in SET
+turns/schema	6	2	schema: update with or that computes a value
+turns/schema	5	1	schema: write of its own that changes nothing
+turns/schema	10	3	schema: write of the log
+turns/schema	15	5	schema: write of the log before a transaction
+turns/schema	263	87	selects read by an index
+turns/schema	16	5	selects with LIMIT that succeeded
+turns/schema	96	32	selects with ORDER BY that gave rows
+turns/schema	82	27	selects with arithmetic that succeeded of their own
+turns/schema	11	3	selects with subqueries that gave rows
+turns/schema	23	7	selects with subqueries that succeeded
+turns/schema	23	7	selects with subqueries that succeeded of their own
+turns/schema	56	18	skipped
+turns/schema	107	35	statements in a transaction
+turns/schema	80	26	statements of IF NOT EXISTS or IF EXISTS that did nothing
+turns/schema	114	38	statements of IF NOT EXISTS or IF EXISTS that did their work
+turns/schema	3	1	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+turns/schema	508	169	statements on an engine that forces an index path
+turns/schema	51	17	statements read by the index that their engine forces
+turns/schema	80	26	statements that do nothing, compared with SQLite
+turns/schema	141	47	statements with arithmetic
+turns/schema	33	11	statements with subqueries
+turns/schema	33	11	statements with subqueries that succeeded, whose subqueries the engine did not compute
+turns/schema	2794	931	succeeded
+turns/schema	17	5	transactions committed
+turns/schema	42	14	transactions not committed
+turns/schema	208	69	turns: commit following the other live instance
+turns/schema	11	3	turns: commit swap refused after takeover
+turns/schema	69	23	turns: incoming holder refused a read and a write during catch-up
+turns/schema	71	23	turns: insert after the other instance recreated the table
+turns/schema	208	69	turns: lease taken from a live holder
+turns/schema	70	23	turns: old holder renewed after a short cut
+turns/schema	17	5	turns: open write committed after renewal
+turns/schema	31	10	turns: open write lost across takeover
+turns/schema	4	1	turns: partition healed during catch-up
+turns/schema	34	11	turns: read after the other instance created an index
+turns/schema	21	7	turns: read after the other instance dropped an index
+turns/schema	20	6	turns: read after the other instance removed the table
+turns/schema	53	17	turns: read and write after renewal
+turns/schema	240	80	turns: spare refused a read
+turns/schema	151	50	turns: spare refused a read after healing
+turns/schema	78	26	turns: spare refused a read: lease_expired_monotonic
+turns/schema	162	54	turns: spare refused a read: not_holder
+turns/schema	127	42	turns: spare refused a write
+turns/schema	38	12	turns: spare refused a write: lease_expired_monotonic
+turns/schema	89	29	turns: spare refused a write: not_holder
+turns/schema	69	23	turns: store fault fetching a commit during catch-up
+turns/schema	34	11	turns: takeover after a cut near expiry
+turns/schema	301	100	updates and deletes
+turns/schema	59	19	updates and deletes of their own whose count of changes is compared with SQLite
+turns/schema	69	23	updates and deletes that succeeded and changed rows
+turns/schema	3	1	updates read by an index
+turns/schema	59	19	updates with arithmetic that changed rows of their own
+turns/schema	59	19	updates with arithmetic that succeeded of their own
+turns/schema	50	16	upserts
+turns/schema	49	16	upserts of their own in the log, checked by the rules
+turns/schema	49	16	upserts of their own whose count of changes is compared with SQLite
+turns/schema	38	12	upserts with DO NOTHING that succeeded and changed a row
+turns/schema	11	3	upserts with DO UPDATE that succeeded and changed a row
+turns/schema	59	19	writes with arithmetic in the log
 all/aggregates	20	6	groups: HAVING NOT IN
 all/aggregates	212	70	groups: HAVING keeps all
 all/aggregates	83	27	groups: HAVING keeps none

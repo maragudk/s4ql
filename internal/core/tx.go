@@ -473,10 +473,10 @@ func (tx *Tx) conn() *conn      { return tx.c }
 func (tx *Tx) open() bool       { return !tx.done }
 func (tx *Tx) rowsRead() *int64 { return &tx.read }
 
-// aborted reports whether a scan must stop: because the transaction has ended, because the
-// instance has stopped, or because the lease task has ended the transaction. The stop comes before
-// the lease, as in [Tx.state].
-func (tx *Tx) aborted() error {
+// Aborted gives the error with which a scan stops at its next row: because the transaction has
+// ended, because the instance has stopped, or because the lease task has ended the transaction. It is
+// nil while a scan goes on. The stop comes before the lease, as in [Tx.state].
+func (tx *Tx) Aborted() error {
 	if tx.done {
 		return ErrTxDone
 	}
@@ -1287,6 +1287,11 @@ func (tx *Tx) Table(ctx context.Context, name string) (*s4qlpb.CreateTable, erro
 // Tables of the database, as the transaction sees them, in the order of their names as bytes.
 func (tx *Tx) Tables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
 	return readTables(ctx, tx)
+}
+
+// Objects of the schema, as the transaction sees them: see [ReadTx.Objects].
+func (tx *Tx) Objects(ctx context.Context) ([]Object, error) {
+	return readObjects(ctx, tx)
 }
 
 // Get the row with the given primary key from the table with the given name, as the transaction

@@ -112,6 +112,7 @@ func (p *pair) checkListed(src string, c call, s stmt.Statement, runs [][]any, g
 //     that s4ql does not support its refusal, as [argumentRefusal] gives it.
 //   - A text that the pinned build of SQLite does not prepare on the tables of o gives its error, as
 //     [pair.pinnedPrepare] gives it, unless [pair.listedPrepare] finds an overriding s4ql refusal.
+//   - A select of the profile of the schema gives what [pair.schemaOutcome] says.
 //   - A statement that [pair.lateral] reports gives what [pair.lateralOutcome] says.
 //   - A join, a DISTINCT, or a select over a body gives what [pair.joinOutcome] says.
 //   - Where s4ql's rules refuse it, as [stmttest.ArithmeticRefusals] and
@@ -181,6 +182,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 			p.y.reached("aggregate misuse in non-aggregate statement: misuse of aggregate function")
 		}
 		return ""
+	}
+	if sel, ok := s.(*stmt.Select); ok && p.schemas {
+		return p.schemaOutcome(src, c, sel, bound, args, r, o)
 	}
 	if sel, ok := s.(*stmt.Select); p.lateral(s, o) || p.correlated && ok && sel.Body != nil {
 		return p.lateralOutcome(src, c, s, bound, args, r, o)
@@ -771,6 +775,9 @@ func (p *pair) tableOf(name string, o runner) ([]stmttest.TableColumn, []stmttes
 	tb := p.tb
 	tb.Helper()
 	table, columns := p.columnsIn(o, name)
+	if table == stmttest.SchemaTable {
+		return columns, stmttest.SchemaIndexes()
+	}
 	rows, err := o.QueryContext(tb.Context(), `select m.name, x.cid, x."desc" from sqlite_schema m, pragma_index_xinfo(m.name) x
 		where m.type = 'index' and m.tbl_name = ?1 and x.key and m.name in (select name from pragma_index_list(?1) where origin <> 'pk') order by m.rowid, x.seqno`, table)
 	is.NotError(tb, err)

@@ -608,7 +608,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var ev severalEvent
 	var event map[string]string
 	logged := map[string]string{}
-	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.Windows {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.AddColumns || p == stmttest.Windows || p == stmttest.Schema {
 		event = logged
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -4742,8 +4742,8 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 // DISTINCT, a count(distinct x) of its own or a SELECT DISTINCT beside those, a select over a body or a join
 // of that of common table expressions, a select with a window function of its own or a SELECT DISTINCT beside
 // those, a join or a select with a condition between values of that of the time, or a select of a table of
-// those of keys of several columns, of uniqueness, and of correlated subqueries, which
-// [run.model] judges.
+// those of keys of several columns, of uniqueness, and of correlated subqueries, or any select of that of the
+// schema, which [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
 	switch r.q.Profile() {
@@ -4769,6 +4769,8 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return ok && sel.HasTable()
 	case stmttest.CTE:
 		return ok && (sel.Body != nil || joins(s))
+	case stmttest.Schema:
+		return ok
 	case stmttest.Union:
 		// Its advice leads to a SELECT DISTINCT with IN and to an OR.
 		return ok && (sel.Body != nil || sel.Distinct || stmttest.FormOf(sel) != "")
@@ -4777,9 +4779,9 @@ func (r *run) modelled(s stmt.Statement) bool {
 }
 
 // filterChange reports whether s is an update or a delete with an OR, a LIKE, or IN of a subquery, of the profiles of
-// those, or one with a subquery of that of correlated ones, which [run.filterWrite] judges.
+// those, or one with a subquery of that of correlated ones or of the schema, which [run.filterWrite] judges.
 func (r *run) filterChange(s stmt.Statement) bool {
-	if r.q.Profile() == stmttest.CorrelatedSubqueries {
+	if p := r.q.Profile(); p == stmttest.CorrelatedSubqueries || p == stmttest.Schema {
 		return isChange(s) && s != nil && len(subqueriesIn(s)) > 0
 	}
 	return isChange(s) && filtersOf(r.q.Profile()) != "" && stmttest.FormOf(s) != ""
@@ -5147,6 +5149,8 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"join", "joins", "values: "}
 	case stmttest.AddColumns:
 		return modelNames{"join", "joins", "addcolumn: "}
+	case stmttest.Schema:
+		return modelNames{"select", "selects", "schema: "}
 	}
 	return modelNames{"join", "joins", "joins: "}
 }
@@ -5197,6 +5201,8 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	}
 	judge, prefix := judgeJoin, r.modelNames(s).prefix
 	switch {
+	case r.q.Profile() == stmttest.Schema:
+		judge = judgeSchema
 	case s.Body != nil:
 		judge = judgeBody
 	case s.Distinct:
@@ -6177,19 +6183,19 @@ type simEnvironment struct {
 // planted bugs, run the same sequences; its cells, each a profile and the number of its seeds; and
 // the largest share of its statements that may be refused for want of the lease, about twice what
 // its seeds gave on 2026-11-21, 0.034, 0.106, and 0.032. Each profile runs in the default and in the
-// hammer environment. Idle runs five profiles, and turns runs computed and addcolumn. The three cells of
+// hammer environment. Idle runs five profiles, and turns runs computed, addcolumn, and schema. The three cells of
 // the mixed profile, the only one in which every area meets the others, hold 100 seeds, two thirds
 // of the 150 of the one sequence of all areas before the profiles. A cell that is added to an
 // environment adds to what the environment reaches, and takes nothing from another cell.
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.JSON, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.JSON, 40}}, 0.06},
-	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}}, 0.25},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}}, 0.06},
+	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}, {stmttest.Schema, 20}}, 0.25},
 }
 
 // TestSimulation runs each environment of [simEnvironments] on seeds of the profiles of its
@@ -6926,6 +6932,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// lateralFinds are the setFinds, and the drift that follows a write with a correlated subquery.
 	lateralFinds := func(differences ...string) []string {
 		return slices.Concat(setFinds(differences...), []string{"]: the engine gives\n", `the event of the join has statement.subqueries.runs "`}, setAccess, setDrift)
+	}
+
+	// schemaFinds are the lateralFinds, and those of the other forms that read sqlite_master: a CTE, a
+	// subquery in FROM, a compound, and DISTINCT.
+	schemaFinds := func(differences ...string) []string {
+		finds := lateralFinds(differences...)
+		for _, difference := range differences {
+			finds = append(finds, "a compound select "+difference+": ", "a select over a merged body "+difference+": ")
+		}
+		// A UNION gives a row that one arm lacks and the other has, and the event alone tells.
+		return append(finds, `the event of the DISTINCT has statement.distinct.rows "`, `the event of the compound select has statement.arms.rows "`)
 	}
 
 	// What an insert with expressions in VALUES gives against its rules, and stored is what shows that a
@@ -7834,6 +7851,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"lateralRowKept", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
 		{"lateralFirstTaken", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, append([]string{" with another error: the engine gives the error \"\" and the rows "}, lateralFinds("with another error")...)},
 		{"lateralEager", defaultWorkload, "default", stmttest.CorrelatedSubqueries, append([]string{`the event of the join has statement.subqueries.runs "`}, lateralFinds("with another error", "with other rows before its error")...)},
+		// The bugs of sqlite_master.
+		{"schemaDroppedKept", defaultWorkload, "default", stmttest.Schema, schemaFinds("with rows too many", "with other rows", "without some rows")},
+		{"schemaOwnerNext", defaultWorkload, "default", stmttest.Schema, schemaFinds("with other rows", "without some rows", "with rows too many", "with its rows in another order")},
+		{"schemaOwnerFolded", defaultWorkload, "default", stmttest.Schema, schemaFinds("with other rows", "without some rows", "with rows too many", "with its rows in another order")},
+		{"schemaAutomaticMissing", defaultWorkload, "default", stmttest.Schema, schemaFinds("without some rows", "with other rows", "with rows too many")},
+		{"schemaAutomaticNumbered", defaultWorkload, "default", stmttest.Schema, schemaFinds("with other rows", "without some rows", "with rows too many", "with its rows in another order")},
+		{"schemaKeyListed", defaultWorkload, "default", stmttest.Schema, schemaFinds("with rows too many", "with other rows", "without some rows")},
+		{"schemaOutside", defaultWorkload, "default", stmttest.Schema, schemaFinds("without some rows", "with other rows", "with rows too many")},
+		{"schemaRolledBack", defaultWorkload, "default", stmttest.Schema, schemaFinds("with rows too many", "with other rows", "without some rows")},
+		{"schemaStale", turnsWorkload, "turns", stmttest.Schema, schemaFinds("with other rows", "without some rows", "with rows too many")},
+		{"schemaBoundOpen", defaultWorkload, "default", stmttest.Schema, schemaFinds("without some rows", "with other rows", "with rows too many")},
+		{"schemaOrderFirst", defaultWorkload, "default", stmttest.Schema, append([]string{"select of one table in sorted order with its rows in another order"}, schemaFinds("with other rows")...)},
 		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes
 		// changes nothing but an error, which comes where none is due, or before another.
 		{"choiceEager", defaultWorkload, "default", stmttest.Conditional, append([]string{"by the rules of order"}, append(joinFinds(both, "with another error", "with other rows before its error"),
@@ -8049,8 +8078,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// tiesForward needs seeds 8 and 111 of its profile.
 	// nameFromZero is found by its own violation in 64 of 1,000, and in one of the first 100.
 	// adviceComputes is found by its own violation in 6 to 11 of each 200 of the first 1,000, chainOrderCrossed
-	// in 10 to 22, groupScalarDraw in 5 to 16, and subqueriesReversed in 5 to 15.
-	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200, "groupScalarDraw": 200, "likeNumber": 200, "subqueriesReversed": 200}
+	// in 10 to 22, groupScalarDraw in 5 to 16, and subqueriesReversed in 5 to 15. schemaBoundOpen, which needs a
+	// name at the bound, is found by its own violation in 26 of 1,000, and under the address sanitizer in one of
+	// the first 100.
+	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200, "groupScalarDraw": 200, "likeNumber": 200, "subqueriesReversed": 200, "schemaBoundOpen": 300}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
@@ -8203,6 +8234,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					// The insert that has a value for the column, in the place of its name.
 					form = regexp.MustCompile(form.String() + `| values were supplied, and in SQLite | values for the table `)
 				}
+			}
+			if b.profile == stmttest.Schema {
+				// A statement that reads sqlite_master, or the table whose rows a write chooses by it.
+				form = regexp.MustCompile(`(?i)sqlite_master|\bnames\b`)
 			}
 			if b.profile == stmttest.Unique {
 				// The tables of the profile. An instance that a broken log stops names none.

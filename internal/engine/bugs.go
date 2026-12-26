@@ -677,6 +677,7 @@ type bugs struct {
 	compoundBugs
 	setBugs
 	lateralBugs
+	schemaBugs
 	returningBugs
 	valueBugs
 	uniqueBugs
@@ -1188,6 +1189,171 @@ type setBugs struct {
 	inErrorLost bool
 	// inHavingEarly tests a condition of HAVING with IN of a subquery on each row, and not on each group.
 	inHavingEarly bool
+}
+
+// schemaBugs are the planted bugs of sqlite_master, each of which changes what a query reads of it.
+type schemaBugs struct {
+	// schemaDroppedKept lists a table that an earlier listing of the engine had, after it is dropped.
+	schemaDroppedKept bool
+	// schemaOwnerNext lists each index of a table under the next table in the order of the names.
+	schemaOwnerNext bool
+	// schemaOwnerFolded lists each index under the name of its table in lower case.
+	schemaOwnerFolded bool
+	// schemaAutomaticMissing leaves out the indexes of the constraints of uniqueness.
+	schemaAutomaticMissing bool
+	// schemaAutomaticNumbered numbers the indexes of the constraints of a table one after another, also
+	// over the number that SQLite gives the index of the primary key.
+	schemaAutomaticNumbered bool
+	// schemaKeyListed lists an index of each primary key, as SQLite does for a table with rowids.
+	schemaKeyListed bool
+	// schemaOutside lists, in a write transaction, the objects that there are outside it.
+	schemaOutside bool
+	// schemaRolledBack keeps the listing of a write transaction that rolled back, for the queries outside a
+	// write transaction, until the engine commits another one or changes the schema.
+	schemaRolledBack bool
+	// schemaStale keeps the first listing of the engine until it changes the schema itself, whatever another
+	// instance does.
+	schemaStale bool
+	// schemaBoundOpen reads a closed bound of a scan, of <= or >=, as an open one, of < or >.
+	schemaBoundOpen bool
+	// schemaOrderFirst sorts by the first column of an order alone.
+	schemaOrderFirst bool
+}
+
+// keptObjects is the key of a listing in [Engine.kept] for a planted bug of the name.
+type keptObjects string
+
+// keptListing is the listing that [schemaBugs.schemaRolledBack] and [schemaBugs.schemaStale] keep.
+const keptListing = keptObjects("last")
+
+// schemaReader gives r, or with a planted bug of [schemaBugs] r with another sqlite_master, for a query of
+// the engine e, in a write transaction if writing.
+func (b bugs) schemaReader(e *Engine, r reader, writing bool) reader {
+	if b.schemaBugs == (schemaBugs{}) {
+		return r
+	}
+	return otherSchema{reader: r, bugs: b.schemaBugs, e: e, writing: writing}
+}
+
+// otherSchema reads sqlite_master as its bugs say, and every other table as its reader does.
+type otherSchema struct {
+	reader
+	bugs    schemaBugs
+	e       *Engine
+	writing bool
+}
+
+// Aborted is that of the transaction.
+func (o otherSchema) Aborted() error {
+	switch r := o.reader.(type) {
+	case coreReadTx:
+		return r.r.Aborted()
+	case coreTx:
+		return r.tx.Aborted()
+	}
+	return nil
+}
+
+// Objects of the schema as the bugs list them.
+func (o otherSchema) Objects(ctx context.Context) ([]core.Object, error) {
+	r := o.reader
+	if o.bugs.schemaOutside && o.writing {
+		r = committedReader{reader: r, db: o.e.db}
+	}
+	if kept, ok := o.e.kept.Load(keptListing); ok && !o.writing {
+		return kept.([]core.Object), nil
+	}
+	objects, err := listing(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	if o.bugs.schemaStale && !o.writing {
+		o.e.kept.Store(keptListing, objects)
+	}
+	return o.changed(objects), nil
+}
+
+// listing gives the objects of the rows of sqlite_master that r reads.
+func listing(ctx context.Context, r reader) ([]core.Object, error) {
+	var objects []core.Object
+	for row, err := range r.scan(ctx, schemaName, core.IndexScan{}) {
+		if err != nil {
+			return nil, err
+		}
+		objects = append(objects, core.Object{Index: row[0].GetText() == "index", Name: row[1].GetText(), Table: row[2].GetText()})
+	}
+	return objects, nil
+}
+
+// changed objects, as the bugs that change single ones of them list them.
+func (o otherSchema) changed(objects []core.Object) []core.Object {
+	var tables []string
+	automatic := map[string][]string{}
+	for _, x := range objects {
+		if !x.Index {
+			tables = append(tables, x.Name)
+		} else if strings.HasPrefix(x.Name, "sqlite_autoindex_") {
+			automatic[x.Table] = append(automatic[x.Table], x.Name)
+		}
+	}
+	slices.Sort(tables)
+	changed := slices.Clone(objects)
+	if o.bugs.schemaDroppedKept {
+		for _, table := range tables {
+			o.e.kept.Store(keptObjects("table "+table), table)
+		}
+		o.e.kept.Range(func(key, table any) bool {
+			if _, ok := key.(keptObjects); ok && !slices.Contains(tables, table.(string)) {
+				changed = append(changed, core.Object{Name: table.(string), Table: table.(string)})
+			}
+			return true
+		})
+	}
+	if o.bugs.schemaAutomaticMissing {
+		changed = slices.DeleteFunc(changed, func(x core.Object) bool { return slices.Contains(automatic[x.Table], x.Name) })
+	}
+	for i, x := range changed {
+		at := slices.Index(automatic[x.Table], x.Name)
+		switch {
+		case !x.Index:
+		case o.bugs.schemaOwnerNext:
+			changed[i].Table = tables[(slices.Index(tables, x.Table)+1)%len(tables)]
+		case o.bugs.schemaOwnerFolded:
+			changed[i].Table = fold(x.Table)
+		case o.bugs.schemaAutomaticNumbered && at >= 0:
+			changed[i].Name = fmt.Sprint("sqlite_autoindex_", x.Table, "_", at+1)
+		}
+	}
+	if o.bugs.schemaKeyListed {
+		for _, table := range tables {
+			n := 1
+			for slices.Contains(automatic[table], fmt.Sprint("sqlite_autoindex_", table, "_", n)) {
+				n++
+			}
+			changed = append(changed, core.Object{Index: true, Name: fmt.Sprint("sqlite_autoindex_", table, "_", n), Table: table})
+		}
+	}
+	return changed
+}
+
+func (o otherSchema) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+	if !isSchema(name) {
+		return o.reader.scan(ctx, name, s)
+	}
+	if o.bugs.schemaBoundOpen {
+		s.Lower.Open, s.Upper.Open = true, true
+	}
+	if o.bugs.schemaOrderFirst && len(s.Order) > 1 {
+		s.Order = s.Order[:1]
+	}
+	return scanSchema(ctx, o, s)
+}
+
+func (o otherSchema) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if !isSchema(name) {
+		return o.reader.get(ctx, name, key)
+	}
+	return getSchema(ctx, o, key)
 }
 
 // lateralBugs are the planted bugs of correlated subqueries.

@@ -613,7 +613,7 @@ func planOf(s stmt.Statement, src string) (Plan, string) {
 // the direction of a query; see [returned]. If returns is false, the statement gives no rows and
 // holds none, as [dropReturns] says, and fails and counts its changes as with them.
 func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []*s4qlpb.Value, returns bool) (_ Result, _ *returned, err error) {
-	if b := &c.e.bugs; b.tableKept || b.accessKept || b.indexesKept || b.columnsKept {
+	if b := &c.e.bugs; b.tableKept || b.accessKept || b.indexesKept || b.columnsKept || b.schemaStale || b.schemaRolledBack {
 		switch p.(type) {
 		case *CreateTable, *DropTable, *CreateIndex, *DropIndex, *AddColumn:
 			// The planted bugs miss DDL by a peer. A failed statement
@@ -1001,7 +1001,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 	how := c.e.queryReading(q)
 	how.usage, how.sets = &r.spool, &r.sets
 	ctx = r.spool.Context(ctx)
-	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
+	src, err := buildQuery(ctx, c.e.bugs.schemaReader(c.e, c.e.bugs.reader(tx), false), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		return nil, err
 	}

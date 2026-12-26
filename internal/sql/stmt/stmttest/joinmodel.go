@@ -862,7 +862,12 @@ func (m *JoinModel) compute() error {
 			// SQLite would take an index that has the columns, or read one end of it for min and max. The
 			// LIMIT keeps the conditions outside.
 			table := Quote(sub.Table.Value)
-			text = strings.Replace(text, " from "+table, " from (select * from "+table+" indexed by "+Quote("sqlite_autoindex_"+sub.Table.Value+"_1")+" limit -1) as "+table, 1)
+			by := " indexed by " + Quote("sqlite_autoindex_"+sub.Table.Value+"_1")
+			if sub.Table.Fold() == SchemaTable {
+				// SQLite has no index of its key.
+				by = " order by name"
+			}
+			text = strings.Replace(text, " from "+table, " from (select * from "+table+by+" limit -1) as "+table, 1)
 		}
 		// The engine computes its constants first, and stops at the second row.
 		src, failure := "select * from "+text+" limit 2", ""

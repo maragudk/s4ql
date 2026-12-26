@@ -850,6 +850,18 @@ var plantable = map[string]func(b *bugs){
 	"extremeNull":  func(b *bugs) { b.extremeNull = true },
 	"roundEven":    func(b *bugs) { b.roundEven = true },
 
+	"schemaDroppedKept":       func(b *bugs) { b.schemaDroppedKept = true },
+	"schemaOwnerNext":         func(b *bugs) { b.schemaOwnerNext = true },
+	"schemaOwnerFolded":       func(b *bugs) { b.schemaOwnerFolded = true },
+	"schemaAutomaticMissing":  func(b *bugs) { b.schemaAutomaticMissing = true },
+	"schemaAutomaticNumbered": func(b *bugs) { b.schemaAutomaticNumbered = true },
+	"schemaKeyListed":         func(b *bugs) { b.schemaKeyListed = true },
+	"schemaOutside":           func(b *bugs) { b.schemaOutside = true },
+	"schemaRolledBack":        func(b *bugs) { b.schemaRolledBack = true },
+	"schemaStale":             func(b *bugs) { b.schemaStale = true },
+	"schemaBoundOpen":         func(b *bugs) { b.schemaBoundOpen = true },
+	"schemaOrderFirst":        func(b *bugs) { b.schemaOrderFirst = true },
+
 	"jsonComma":         func(b *bugs) { b.jsonComma = true },
 	"jsonFirstName":     func(b *bugs) { b.jsonFirstName = true },
 	"jsonMalformedNull": func(b *bugs) { b.jsonMalformedNull = true },

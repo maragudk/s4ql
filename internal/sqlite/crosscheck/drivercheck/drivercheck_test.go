@@ -1786,6 +1786,8 @@ type pair struct {
 	correlated bool
 	// foreigns is set for a sequence of [stmttest.ForeignKeys].
 	foreigns bool
+	// schemas is set for a sequence of [stmttest.Schema].
+	schemas bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -2663,9 +2665,9 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	if s, err := stmt.Check(src); err == nil && p.beyondRules(s) {
 		return p.compareBeyond(src, c, s, runs, got, o)
 	}
-	// A select list, a select without FROM, and EXISTS are judged by the rules, also for another
-	// number of arguments than parameters.
-	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s) || p.lateral(s, o)) {
+	// A select list, a select without FROM, EXISTS, and a select of the profile of the schema are judged by
+	// the rules, also for another number of arguments than parameters.
+	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s) || p.lateral(s, o) || p.schemas && p.modelled(s)) {
 		return p.checkListed(src, c, s, runs, got, o)
 	}
 	// Another number of arguments than parameters goes to [pair.checkArguments], since SQLite does
@@ -4789,6 +4791,10 @@ func limitArgument(parameter int, args []any) string {
 func (p *pair) columnsIn(o runner, name string) (string, []stmttest.TableColumn) {
 	tb := p.tb
 	tb.Helper()
+	if strings.EqualFold(name, stmttest.SchemaTable) {
+		// SQLite reports it with the columns that s4ql refuses, and without a key.
+		return stmttest.SchemaTable, stmttest.SchemaColumns()
+	}
 	rows, err := o.QueryContext(tb.Context(), `select m.name, p.name, p.type, p.pk, p."notnull", coalesce(p.dflt_value, '') from sqlite_schema m, pragma_table_info(m.name) p where m.type = 'table' and m.name = ? collate nocase order by p.cid`, name)
 	is.NotError(tb, err)
 	defer func() { is.NotError(tb, rows.Close()) }()
@@ -8178,6 +8184,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
 	p.foreigns = q.Profile() == stmttest.ForeignKeys
+	p.schemas = q.Profile() == stmttest.Schema
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8216,6 +8223,9 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		p.unsound = p.unsound || len(runs) > 1 && len(next.Args) > 0 && !next.Query
 		_, failure := p.stepRuns(src, c, supported, runs)
 		p.supports, p.join, p.distinct, p.body, p.union = nil, stmttest.Call{}, false, false, false
+		if failure == "" && (c == callCommit || c == callRollback || stmttest.ChangesSchema(src)) {
+			failure = p.sameSchema(src)
+		}
 		if failure != "" {
 			fail(failure)
 		}
@@ -8484,7 +8494,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns, stmttest.JSON:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema:
 		// Include each advice that is followed.
 		return 150
 	case stmttest.CTE, stmttest.Union:

@@ -249,6 +249,9 @@ type Profile struct {
 	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
 	// tables. The area of the columns that are added is off without it.
 	AddColumns bool
+	// Schema makes every call one of [schemaSequence]: a read of [SchemaTable], a change of the schema, or a
+	// write to the tables that the reads join. The area of the schema is off without it.
+	Schema bool
 	// Windows makes every call one of [windowSequence]: a select with a window function, or a write to its
 	// tables. The area of the window functions is off without it.
 	Windows bool
@@ -563,6 +566,13 @@ var (
 	// which s4ql refuses; joins of a child and its parent; and the forms of a key that s4ql refuses with
 	// advice, each followed by the statement that the advice leads to.
 	ForeignKeys = &Profile{Name: "foreignkeys", slot: 41, Weights: weights(2, 10, 8, 1, 7, 8, 1, 1), Indexes: 1, Transactions: 3, Parameters: 1, ForeignKeys: true}
+	// Schema writes creations and drops of four tables and four indexes, with every form and place of a
+	// constraint of uniqueness, names in quotes, and names in another case, and reads sqlite_master between
+	// them in each form in which an application does: by a type, a name, and a table; in EXISTS, in IN, in a
+	// scalar subquery, and in a body; joined with itself and with a table of names; with GROUP BY, DISTINCT,
+	// ORDER BY, and LIMIT; the errors of its names; and the forms that s4ql refuses with advice, each followed
+	// by the statement that the advice leads to.
+	Schema = &Profile{Name: "schema", slot: 48, Weights: weights(8, 3, 20, 3, 1, 1, 5, 3), Indexes: 1, Transactions: 3, Parameters: 1, Schema: true}
 	// JSON writes -> and ->> with a CAST or a test for NULL on two tables of documents: in the select list, WHERE,
 	// ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates and functions, SET, VALUES, an upsert, RETURNING,
 	// subqueries, CTEs, compounds, and windows, over documents of a column, a literal, a parameter, and a string
@@ -597,6 +607,8 @@ func (p *Profile) AdviceKind() string {
 		return "unique: "
 	case p.ForeignKeys:
 		return "foreign keys: "
+	case p.Schema:
+		return "schema: "
 	}
 	return "joins: "
 }
@@ -623,7 +635,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, JSON}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, Schema, JSON}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -768,6 +780,8 @@ const (
 	areaJSON = "json"
 	// areaAddColumns draws the tables and the calls of [addSequence].
 	areaAddColumns = "addcolumn"
+	// areaSchema draws the tables and the calls of [schemaSequence].
+	areaSchema = "schema"
 	// areaWindows draws the tables and the calls of [windowSequence].
 	areaWindows = "windows"
 	// areaOthers draws the texts of [Others].
@@ -862,6 +876,8 @@ func (p *Profile) on(area string) bool {
 		return p.AddColumns
 	case areaWindows:
 		return p.Windows
+	case areaSchema:
+		return p.Schema
 	}
 	return true
 }

@@ -197,6 +197,8 @@ type Sequence struct {
 	returnings *returningSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
 	values *valuesSequence
+	// schemas draws every call of a sequence of [Profile.Schema], or is nil.
+	schemas *schemaSequence
 	// adds draws every call of a sequence of [Profile.AddColumns], or is nil.
 	adds *addSequence
 	// likes draws every call of a profile of LIKE, whose setup and queue are those of joins, or is nil.
@@ -283,6 +285,12 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.union != nil {
 		names = append(names, q.union.indexes...)
+	}
+	if q.schemas != nil {
+		names = append(names, q.schemas.indexes[0].value)
+		for _, ix := range SchemaIndexes() {
+			names = append(names, ix.Name)
+		}
 	}
 	return names
 }
@@ -556,6 +564,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaAddColumns) {
 		q.adds = newAddSequence(q.entity(areaAddColumns, "tables"))
+	}
+	if p.on(areaSchema) {
+		q.schemas = newSchemaSequence(q.entity(areaSchema, "tables"))
 	}
 	if p.on(areaLikes) {
 		q.likes = newLikeSequence(q.entity(areaLikes, "tables"))
@@ -2702,6 +2713,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.union != nil {
 		return len(q.union.queue)
 	}
+	if q.schemas != nil {
+		return len(q.schemas.queue)
+	}
 	return len(q.aggregateCalls)
 }
 
@@ -2915,6 +2929,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.adds != nil {
 		return q.adds.next(q.stream(areaAddColumns))
+	}
+	if q.schemas != nil {
+		return q.schemas.next(q.stream(areaSchema))
 	}
 	if q.windows != nil {
 		return q.windows.next(q.stream(areaWindows))

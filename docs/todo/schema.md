@@ -1,6 +1,6 @@
 # The schema
 
-**Agreed** with Markus on 2026-12-23. Primary keys of several columns, `unique` constraints, `alter table ... add column`, and foreign keys are built. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). Formats still break freely (see [AGENTS.md](../../AGENTS.md)).
+**Agreed** with Markus on 2026-12-23. Primary keys of several columns, `unique` constraints, `alter table ... add column`, and foreign keys are built, and so is reading the schema, agreed on 2026-12-25. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). Formats still break freely (see [AGENTS.md](../../AGENTS.md)).
 
 ## `unique` constraints
 
@@ -120,6 +120,62 @@ SQLite checks a strict table with `pragma quick_check` after it adds a column, a
 ### Open for add column
 
 - Mutation testing of the new code, in the workflow in CI.
+
+## Reading the schema
+
+Built on 2026-12-25. 75 statements in 11 of 24 applications, two of three migration tools, and the tests of glue and goqite read the schema ([gaps-2026-12-25.md](../research/gaps-2026-12-25.md)). Markus on 2026-12-25: "No pragma, only sqlite_master". What runs is in [the roadmap](../roadmap.md#schema), and every message in [the README of the statement pass](../../internal/sql/stmt/README.md#reading-the-schema).
+
+**Agreed** with Markus on 2026-12-25: s4ql answers reads of `sqlite_master`, read only, without its column `sql`, and answers no pragma.
+
+### Decisions of the builder of reading the schema
+
+- **`rootpage` is refused by name,** as `sql` is. It is the number of a page in SQLite's file, and in s4ql it would differ between two instances. Of the 75 statements only four of datasette name it, and each reads `sql` too. `rowid` is refused as well, as on every table.
+- **`*` is refused,** and not given three columns, because SQLite gives five. `exists (select * from sqlite_master where ...)` runs, since its `*` gives nothing. Beside another result column, `order by`, `group by`, or a join it is refused too, because SQLite counts five columns there.
+- **The rows are SQLite's own.** The cache of an instance holds the same tables and indexes, with the constraints of the statements, so the core reads SQLite's list of them (`ReadTx.Objects`) and leaves out the tables of the cache itself. So the names of the automatic indexes are SQLite's. The index of the primary key is not listed for a table without a rowid but takes a number, so in `create table t (a int primary key, b int unique) strict, without rowid` the index of `b` is `sqlite_autoindex_t_2`, and with `b int unique, a int primary key` it is `sqlite_autoindex_t_1`. `tbl_name` has the spelling of the `create table`, also where the `create index` wrote another.
+- **It is a table to the engine,** with the key `name`, since a table and an index of a database never share a name, and with an index on `type` and one on `tbl_name` for the lookups of a join. So joins, bodies, `group by`, subqueries, and the rule of `limit` hold for it without a rule of their own.
+- **The names are compared as bytes,** as SQLite does: `where name = 'T'` does not find the table `t`.
+- **The columns of a table are those of the result of `select * from t where 1 = 0`,** with their declared types, which gives no row. A caller reads them from the rows, as with `Columns` and `ColumnTypes` of `database/sql`. The message of `pragma table_info` says so. Which of them are in the key or say `not null`, and their defaults, no statement gives. A review found this, after the message had said that columns cannot be read.
+- **A common table expression named `sqlite_master` hides the table,** as in SQLite.
+- **One name.** `sqlite_schema` and a schema name before either are refused with `write sqlite_master`, and a common table expression that hides that table is to be renamed. `sqlite_schema` before a column is refused beside `sqlite_master`, also as the alias of another table, because SQLite takes it for the name of both.
+- **A name that SQLite could take for a column that is not kept is refused,** also where it is another table's: a bare `sql` beside the table, `m.sql` in a subquery that gives another table the alias `m` of `sqlite_master`, and `order by sql` of a compound with a select of it. SQLite resolves these names with five columns, and s4ql has three. `sqlite_temp_master` is empty in SQLite where no table is temporary, and the message says that. `sqlite_sequence` exists in SQLite only after a table with `autoincrement`.
+- **The message of a pragma has the statement to write with the argument in it,** with `lower` around both names, since SQLite finds the object of a pragma in any case of its letters, as in `write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower('t')`, and says what the statement does not answer: whether an index is unique, and that the index of a primary key is not listed.
+- **No attribute of telemetry came with it.** `statement.table` is `sqlite_master`, `statement.access` and `statement.index` say how it is read, and `statement.rows_read` counts every table and index of the schema for each time that it is read, so a schema with thousands of tables shows.
+
+### What the study's statements and the migration tools give
+
+Of the 75 statements, 29 run and 21 have a rewrite. For 17 of these the message names it: `*` (3), `main.` (2), a `limit` without `order by` (2), a value in double quotes (4), and the names of a table's columns (6), which are those of the result of a `select` of no row. For four with `collate nocase` it is `lower(name) = lower(?)`, which the message does not say. 25 have none:
+
+| Application | Runs | A rewrite | None | What it asks for |
+| --- | --- | --- | --- | --- |
+| datasette | 12 | 14 | 13 | `sql` or `rootpage` (11), the key of each table, `json_each` |
+| Trilium | 7 | 2 | 5 | numbers of pages (4), `sqlite_sequence` |
+| tg-spam | 2 | 2 | 3 | the key of a table, `sql` (2) |
+| navidrome | 2 | 1 | 2 | tables with a rowid, broken foreign keys |
+| joplin | 2 | 0 | 1 | `sqlite_sequence` |
+| crush | 1 | 1 | 0 | |
+| beets | 0 | 1 | 0 | |
+| Signal-Desktop | 0 | 0 | 1 | `sql` |
+| authelia, memos, writefreely | 3 | 0 | 0 | |
+
+Eight statements in five applications ask for the columns of a table, two of them for those of its key, and 14 in three for the text of a statement.
+
+| Tool | Reads of the schema | What still stops it before the first migration |
+| --- | --- | --- |
+| dbmate | `select 1 from sqlite_master where type='table' and name=$1` runs with `?` | `$1`; `varchar(128)` and no `strict, without rowid` in its table |
+| golang-migrate | `select name from sqlite_master where type = 'table'` runs | `uint64` and `bool`, and no primary key, in its table; `limit 1` without `order by`; `vacuum` after a drop of every table |
+| goose | none: it reads its own table and takes an error for its absence | `autoincrement`, `timestamp`, and no `strict, without rowid` in its table; `order by tstamp desc limit 1` |
+
+The statements of glue and goqite run as they are.
+
+### Known differences from SQLite of reading the schema
+
+- `select name from sqlite_master` gives the rows in the order of the names or in its reverse. SQLite gives them in the order of creation.
+- `select name from sqlite_master where name in (select sql from t)`, where `t` has a column `sql`, is refused, and the message says to write `t.sql`. SQLite reads the column of `t`. The statement pass sees only the text, and no other table's columns.
+- `drop table sqlite_master` and `create table sqlite_x (a int primary key) strict, without rowid` are refused as `reserved table name`, where SQLite gives `table sqlite_master may not be dropped` and `object name reserved for internal use: sqlite_x`.
+
+### Open for reading the schema
+
+- `collate nocase` names no rewrite in its message.
 
 ## Foreign keys
 

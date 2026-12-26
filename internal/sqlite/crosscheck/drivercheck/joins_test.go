@@ -46,11 +46,11 @@ func modelled(s stmt.Statement) bool {
 }
 
 // modelled reports whether [pair.joinOutcome] judges s: it is [modelled], or, in the profile of
-// count(distinct x) or of window functions, has one of its own, or, in that of keys of several columns, is a
-// select of a table.
+// count(distinct x) or of window functions, has one of its own, or, in that of keys of several columns or of the
+// schema, is a select of a table.
 func (p *pair) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return modelled(s) || ok && (p.countDistinct && stmttest.CountsDistinct(sel) || p.windows && stmttest.HasWindow(sel) || p.keys && sel.HasTable())
+	return modelled(s) || ok && (p.countDistinct && stmttest.CountsDistinct(sel) || p.windows && stmttest.HasWindow(sel) || (p.keys || p.schemas) && sel.HasTable())
 }
 
 // judgeAdvice of the outcome got of the generated join, SELECT DISTINCT, or select over a body that runs, as [stmttest.Call.JudgeAdvice] says.
@@ -81,7 +81,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case p.returnings:
 		reached = p.returningReached
-	case p.correlated:
+	case p.correlated, p.schemas:
 	case p.filters == "":
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false, p.body, p.union), kind)) }
 	}
@@ -91,8 +91,11 @@ func (p *pair) judgeAdvice(got outcome) string {
 // joinReached counts what the text src reached, of a select over a body, of a DISTINCT, or of an OR or a LIKE where
 // it has one or stands for one, and else of a count(distinct x) in the profile of those.
 func (p *pair) joinReached(src string) func(string) {
-	if p.correlated {
+	switch {
+	case p.correlated:
 		return func(kind string) { p.y.reached("correlated: " + kind) }
+	case p.schemas:
+		return func(kind string) { p.y.reached("schema: " + kind) }
 	}
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)
@@ -620,6 +623,7 @@ func (p *pair) lateral(s stmt.Statement, o runner) bool {
 func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []any, r outcome, o runner) string {
 	sel, ok := s.(*stmt.Select)
 	before, at := stages(c)
+	what := map[bool]string{true: "schema: ", false: "correlated: "}[p.schemas]
 	if r.notSupported() && r.failed == before && (p.correlated && p.join.Refusal != "" || !p.correlated && (stmttest.IsCorrelatedRefusal(r.err) || strings.Contains(r.err, " compared with "))) {
 		// In its profile, [pair.judgeAdvice] compares the refusal with the one that it draws.
 		p.y.excused(excusedListedRefusal)
@@ -659,7 +663,7 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 			if refusal := m.Refusal(); err != nil || refusal != "" || want.Err != "" {
 				return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails with %q (%v)", refusal, want.Err, err)
 			}
-			return p.unorderedOutcome(src, c, args, raw, r, o, "correlated: select through Exec")
+			return p.unorderedOutcome(src, c, args, raw, r, o, what+"select through Exec")
 		}
 	}
 	if r.notSupported() {
@@ -669,7 +673,7 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 		p.y.excused(excusedEvaluation)
 		return ""
 	}
-	if failure := p.unorderedOutcome(src, c, args, raw, r, o, "correlated: select beyond the model"); failure != "" {
+	if failure := p.unorderedOutcome(src, c, args, raw, r, o, what+"select beyond the model"); failure != "" {
 		return failure
 	}
 	if p.join.Follows != "" && p.join.Src == src && r.failed == "" {

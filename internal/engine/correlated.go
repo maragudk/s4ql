@@ -246,7 +246,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	}
 	l.refused = alias
 	selected = selected.WithArguments(func(n stmt.Name) int {
-		if _, local := of[n.Fold()]; local && !s.bugs.outward(in, n, outer) || own[n.Fold()] && !listed[n.Fold()] {
+		if _, local := of[n.Fold()]; local && !s.bugs.outward(in, n, outer) || ambiguousColumn(of, n) || own[n.Fold()] && !listed[n.Fold()] {
 			return 0
 		}
 		position, ok := outer[n.Fold()]
