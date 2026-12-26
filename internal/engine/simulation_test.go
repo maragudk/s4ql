@@ -8121,7 +8121,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupColumnFirst", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
 		{"groupZerosTaken", defaultWorkload, "default", stmttest.Forward, []string{"a select over a body that is not refused, whose groups have zeros of both signs: "}},
 		{"sumPlain of forward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
-		{"sumReverse of forward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
+		// An integer sum that overflows in one order alone is what most seeds find.
+		{"sumReverse of forward", defaultWorkload, "default", stmttest.Forward, []string{" with another error: the engine gives", " with other rows: the engine gives", " with other rows before its error: the engine gives"}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional, textfns, or json can
 	// affect: its form in the statement, or a table that the profile writes with one.
@@ -8264,6 +8265,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		})
 	}
 	clean := cleanRuns{simulate: simulate}
+	// controls are the workloads without a bug that also leave out what those of most bugs do.
+	controls := map[*workload]*workload{}
+	for _, b := range bugs {
+		if controls[b.w] == nil {
+			w := *b.w
+			w.once = true
+			controls[b.w] = &w
+		}
+	}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
 		if !shard.Holds(i) {
@@ -8279,6 +8289,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w := *b.w
 			w.bugs = []string{bug}
 			w.once = !slices.Contains(b.finds, drawn)
+			control := b.w
+			if w.once {
+				control = controls[b.w]
+			}
 			scope := must[bug]
 			form := regexp.MustCompile(forms[bug])
 			tables := map[*stmttest.Profile]string{stmttest.Conditional: "goods|parts", stmttest.TextFns: "texts|words|marks", stmttest.JSON: "docs|tags"}[b.profile]
@@ -8390,7 +8404,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 							v[i] += "\n" + shiftOf(v[i])
 						}
 					}
-					if v := clean.violations(t, seed, b.w); len(v) > 0 {
+					if v := clean.violations(t, seed, control); len(v) > 0 {
 						t.Fatalf("seed %v finds something without the bug: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay))
 					}
 					matches := func(v string) bool {

@@ -182,6 +182,8 @@ The recount after the last merge failed at first, with "no run reaches ..., whic
 
 A nightly run on the branch, before the lead asked for none, found a wrong oracle at 400 sequences: seed 4611686018427400371 of `forward`, "the engine gives [...] rows [\"real 0,real -0\"], and SQLite for the text [...] rows [\"real -Inf,real -0\"]". SQLite makes an inner join of a left join whose NULL rows a later condition drops, and then reads the second table first, also before a `cross join`. `keepLeft` in `/internal/engine/body_test.go` gives the comparison the order of the text. The run's other failures are on `main` too: seed 3202412 of `subquery`, an input of `FuzzTypes_core`, and seed 202 of the planted bug `fullNotLocal` of the core.
 
+CI then stopped `test-engine (4)`, `asan-engine (3)`, and `asan-engine (4)` with "panic: test timed out after 20m0s" in the planted bugs. `main` was near that limit already: one shard took 1,199.9 of 1,200 s at c0d1ad09. The run without the bug now leaves out the second direction where the run with it does, and `sumReverse of forward` is found by the overflow that most seeds show, in 8 seeds and not in 77.
+
 ### What I learned
 
 SQLite compares the literals of two calls as they are written, so `max(k * 1.0)` and `max(k * 1.00)` are two calls.
