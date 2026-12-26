@@ -39,10 +39,13 @@ func (p *pair) valued(s stmt.Statement) bool {
 	return ok && p.json && sel.HasTable() || ok && p.timed && (len(sel.GroupBy) > 0 || slices.ContainsFunc(sel.Where, stmt.Condition.TestsValue)) || p.ordersStar(s)
 }
 
+// joinedPrefix is that of the kinds of a join of a body.
+const joinedPrefix = "bodyjoins: "
+
 // modelled reports whether s is a join, a SELECT DISTINCT, or a select over a body, whose model [pair.joinOutcome] judges it by.
 func modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Distinct || sel.Body != nil || joined(s))
+	return ok && (sel.Distinct || sel.Body != nil || joined(s) || stmttest.JoinsBodies(sel))
 }
 
 // modelled reports whether [pair.joinOutcome] judges s: it is [modelled], or, in the profile of
@@ -94,6 +97,9 @@ func (p *pair) judgeAdvice(got outcome) string {
 	case p.filters == "":
 		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false, p.body, p.union), kind)) }
 	}
+	if p.advice == joinedPrefix {
+		reached = func(kind string) { p.y.reached(joinedPrefix + kind) }
+	}
 	return p.join.JudgeAdvice(refused, reached)
 }
 
@@ -115,6 +121,9 @@ func (p *pair) joinReached(src string) func(string) {
 	}
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)
+	if sel != nil && stmttest.JoinsBodies(sel) || s == nil && p.advice == joinedPrefix {
+		return func(kind string) { p.y.reached(joinedPrefix + kind) }
+	}
 	body := sel != nil && sel.Body != nil || s == nil && p.body
 	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct, body, p.union && (s == nil || body))
 	if body {
@@ -483,7 +492,14 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		Judge(got stmttest.JoinOutcome, count func(kind string)) (string, error)
 	}
 	var early bool
-	if stmttest.Compounds(s) {
+	if stmttest.JoinsBodies(s) {
+		b, err := stmttest.PlanBodyJoin(s, args, side, nil, p.joinQuery(o))
+		if err != nil || r.affected != "" {
+			// Exec gives no rows for the model to judge.
+			return p.bodyJoinOutcome(src, s, c, args, raw, r, o)
+		}
+		m, early = b, b.Early()
+	} else if stmttest.Compounds(s) {
 		b, err := stmttest.PlanCompound(s, args, side, nil, p.joinQuery(o))
 		if err != nil {
 			return fmt.Sprintf("the model of compounds does not hold it: %v", err)
@@ -765,6 +781,35 @@ func (p *pair) unorderedOutcome(src string, c call, args, raw []any, r outcome, 
 	}
 	p.y.reached(kind)
 	return p.listedColumns(src, c, args, raw, r, o)
+}
+
+// bodyJoinOutcome judges the run r of a join of a body that [stmttest.BodyJoinModel] does not hold, or that ran through
+// Exec, as [pair.unorderedOutcome] does, or by SQLite's error.
+func (p *pair) bodyJoinOutcome(src string, s *stmt.Select, c call, args, raw []any, r outcome, o runner) string {
+	p.tb.Helper()
+	const kind = joinedPrefix + "compared with SQLite's rows alone"
+	if e, ok := stmttest.EvaluationOf(r.err); ok {
+		ok, err := stmttest.CanFail(s, e, args, p.joinQuery(o))
+		is.NotError(p.tb, err, src)
+		if !ok {
+			return "no row of the operator of the error gives it"
+		}
+		p.y.excused(excusedEvaluation)
+		p.y.reached(kind)
+		return ""
+	}
+	switch _, err := p.joinQuery(o)(firstStatement(src), args); {
+	case r.notSupported():
+		p.y.excused(excusedListedRefusal)
+	case err == nil:
+		return p.unorderedOutcome(src, c, args, raw, r, o, kind)
+	case r.err != err.Error() && r.failed != "":
+		return fmt.Sprintf("SQLite fails with %v", err)
+	case r.failed == "" && c != callQueryRow:
+		return fmt.Sprintf("SQLite fails with %v", err)
+	}
+	p.y.reached(kind)
+	return ""
 }
 
 // joinQuery gives the [stmttest.JoinQuery] of o.

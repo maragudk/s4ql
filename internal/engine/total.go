@@ -50,7 +50,13 @@ type tableKeys struct {
 	nullable []uniqueSet
 }
 
-// keysOf the scan s: those of its tables, or, for the rows of a body, those that the body shows.
+// joinsBodies reports whether the scan s is a join with a body among its items.
+func (b build) joinsBodies(s *scan) bool {
+	return s.join != nil && b.level != nil && b.level.items != nil
+}
+
+// keysOf the scan s: those of its tables, or, for the rows of a body, those that the body shows. It is nil for a join of
+// a body that does not show what tells its rows apart.
 func (b build) keysOf(ctx context.Context, s *scan) (rowKeys, error) {
 	if s.streams {
 		return b.level.keys, nil
@@ -58,11 +64,58 @@ func (b build) keysOf(ctx context.Context, s *scan) (rowKeys, error) {
 	if s.join == nil {
 		return keysOfTables(ctx, b.r, b.how.bugs, s.table)
 	}
+	if b.joinsBodies(s) {
+		return b.level.keysOfItems(ctx, b.r, b.how.bugs)
+	}
 	tables := []*s4qlpb.CreateTable{s.join.first().outer.table}
 	for _, l := range s.join.loops() {
 		tables = append(tables, l.inner.table)
 	}
 	return keysOfTables(ctx, b.r, b.how.bugs, tables...)
+}
+
+// keysOfItems of a join, whose columns follow each other in its rows: those of each table and of each body, or nil if a
+// body does not show what tells its rows apart.
+func (l *level) keysOfItems(ctx context.Context, r reader, bugs bugs) (rowKeys, error) {
+	if l.unkeyed != nil {
+		return nil, nil
+	}
+	var all rowKeys
+	first := 0
+	for i := range l.items {
+		it := &l.items[i]
+		keys := it.keys
+		if it.from == nil {
+			var err error
+			if keys, err = keysOfTables(ctx, r, bugs, it.table); err != nil {
+				return nil, err
+			}
+		} else if keys == nil {
+			keys = rowKeys{{to: it.width(), sets: []uniqueSet{{columns: primaryKey(it.from)}}}}
+		}
+		all, first = append(all, keys.moved(first)...), first+it.width()
+	}
+	return all, nil
+}
+
+// moved gives the keys in rows that have so many columns before those of the scan.
+func (k rowKeys) moved(columns int) rowKeys {
+	sets := func(sets []uniqueSet) []uniqueSet {
+		var all []uniqueSet
+		for _, s := range sets {
+			to := uniqueSet{index: s.index}
+			for _, position := range s.columns {
+				to.columns = append(to.columns, position+columns)
+			}
+			all = append(all, to)
+		}
+		return all
+	}
+	var all rowKeys
+	for _, t := range k {
+		all = append(all, tableKeys{from: t.from + columns, to: t.to + columns, sets: sets(t.sets), nullable: sets(t.nullable)})
+	}
+	return all
 }
 
 // keysOfTables whose columns follow each other in the rows of a scan.
@@ -298,7 +351,7 @@ func (b build) totalOrder(ctx context.Context, s *scan, by []core.KeyColumn, l *
 		}
 		return strings.Join(words, ".")
 	}
-	key, missing, beside := keys.lacking(holds, name, false)
+	key, missing, beside := keys.lacking(holds, name, b.joinsBodies(s))
 	named := strings.Join(key, ", ")
 	if joins > 0 {
 		which := "both"

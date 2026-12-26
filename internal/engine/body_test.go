@@ -241,6 +241,9 @@ func TestEngine_bodySeveralTypes(t *testing.T) {
 	bodies := []struct{ name, src string }{
 		{"merged", "(select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p) as x"},
 		{"streamed", "(select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p order by k limit 6) as x"},
+		{"merged into a join", "(select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p) as x join (select k as j from p order by j limit 6) as y on y.j = x.k"},
+		{"streamed into a join", "(select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p order by k limit 6) as x join (select k as j from p order by j limit 6) as y on y.j = x.k"},
+		{"held for a join", "(select k as j from p) as y join (select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p order by k limit 6) as x on x.k = y.j"},
 	}
 	for _, body := range bodies {
 		t.Run("should give the values as SQLite does over a body that is "+body.name, func(t *testing.T) {
@@ -763,6 +766,10 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			"select n from (select count(*) as n, a + 1 as g from p group by a + 1) as x order by n, g limit 2"},
 		{"should name the columns of a DISTINCT", "select a from (select distinct a, s from p) as x order by a limit 4", ties + "order by s too",
 			"select a from (select distinct a, s from p) as x order by a, s limit 4"},
+		{"should name the number of a row, which tells the equal rows of a UNION ALL apart", "with u as (select a from p union all select a from p), x as (select a, row_number() over (order by a) as rn from u) select a, rn from x order by a limit 1", ties + "order by rn too",
+			"with u as (select a from p union all select a from p), x as (select a, row_number() over (order by a) as rn from u) select a, rn from x order by a, rn limit 1"},
+		{"should name the hidden column and the number of a row over a UNION ALL", "with u as (select a from p union all select a from p), x as (select row_number() over (order by a) as rn from u) select rn from x limit 1", ties + "add a to its list, and order by it and rn too",
+			"with u as (select a from p union all select a from p), x as (select row_number() over (order by a) as rn, a from u) select rn from x order by a, rn limit 1"},
 		{"should say to give a sixth column of one name an alias", "select k from (select k, a, a, a, a, a, a from p) as x where k = 1", "more than five columns of one name in a CTE or a subquery in FROM; give each an alias of its own",
 			"select k from (select k, a, a, a, a, a, a as g from p) as x where k = 1"},
 		{"should say to move an ORDER BY without LIMIT", "select k, a from (select k, a from p order by a desc, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
@@ -838,13 +845,6 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			is.EqualSlice(t, want.rows, rows)
 		})
 	}
-
-	t.Run("should write no statement for a body with a window function beside another table", func(t *testing.T) {
-		d := distinctDuo(t, 0)
-		got := d.i.query("select p.k, x.k from p join (select k, p, row_number() over (partition by p order by k desc) as n from c) as x on x.p = p.k where x.n = 1")
-		is.Equal(t, "not supported", got.err)
-		is.True(t, strings.Contains(got.message, "beside another table; no rewrite as one statement is known"), got.message)
-	})
 
 	t.Run("should say to read a tree level by level", func(t *testing.T) {
 		d := newDuo(t, 0, "create table n (k int primary key, parent int) strict, without rowid", "create index np on n (parent)",
@@ -1595,7 +1595,7 @@ func (p *pair) checkBodyModel(c stmttest.Call, s *stmt.Select) string {
 	})
 }
 
-// checkBody runs the call c of the select s over a body, which no profile wrote for the model: its rows
+// checkBody runs the call c of the select s over a body, or of the join of one, which no profile wrote for the model: its rows
 // are compared with SQLite's as a multiset, and an error that s4ql has alone with what the text can fail by.
 func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	t := p.t
@@ -1626,6 +1626,8 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	case a.err == "not supported":
 		p.y.excused("a refusal of a select over a body outside its profile")
 	case a.err == want.err && a.err != "":
+	case a.err == malformedJSON && want.err == "" && strings.Contains(c.Src, "->"):
+		p.y.excused("malformed JSON in a row or a column of a body that SQLite does not compute")
 	case a.err == evaluationError, evaluated(a.err) && (want.err == "" || evaluated(want.err)):
 		return p.unmodelled(c, a, false)
 	case a.err != "" || want.err != "" && !evaluated(want.err):
@@ -1647,6 +1649,26 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 		}
 	}
 	return ""
+}
+
+func TestPair_checkBody(t *testing.T) {
+	t.Run("should take malformed JSON in a row or a column of a body that SQLite does not compute", func(t *testing.T) {
+		p := newPair(t, newInstance(t, engine.Options{}), tally{})
+		for _, src := range []string{
+			"create table j1 (k int primary key, d text) strict, without rowid", "insert into j1 values (1, '{\"a\":1}'), (6, '{\"a\"')",
+			"create table ts (k int primary key) strict, without rowid", "insert into ts values (1), (2)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
+		}
+		for _, src := range []string{
+			"select t.k from ts as t left join (select k, d -> '$.a' as v from j1) as x on x.k = t.k",
+			"select t.k, x.v from ts as t left join (select k, d -> '$.a' as v from j1) as x on x.k = t.k",
+			"select t.k from ts as t join (select k, d -> '$.a' as v from j1 order by k limit 5) as x on x.k = t.k",
+			"select k from (select k, d -> '$.a' as v from j1 order by k limit 5) as x",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}))
+		}
+	})
 }
 
 func TestPair_checkBodyModel(t *testing.T) {

@@ -8346,7 +8346,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
+			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union || q.Profile() == stmttest.BodyJoins, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
 		}
 		p.join.Sound = p.join.Sound && !p.unsound
 		p.unsound = p.unsound || len(runs) > 1 && len(next.Args) > 0 && !next.Query
@@ -8638,7 +8638,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Snapshots:
 		// Include a default that is computed, and each kind of drop.
 		return 60
-	case stmttest.CTE, stmttest.Union, stmttest.Forward:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins:
 		// Include each error, and each advice that is followed.
 		return 150
 	}

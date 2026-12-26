@@ -141,6 +141,9 @@ func (b build) orderWindows(ctx context.Context, s *scan) error {
 			}
 			continue
 		}
+		if s.join != nil && b.level != nil && b.level.unkeyed != nil {
+			return b.level.tieJoin("row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", "order its window by", w.expression.Span.Start, holds)
+		}
 		indexes, ok, err := b.tells(ctx, s, holds)
 		if err != nil {
 			return err
@@ -153,7 +156,7 @@ func (b build) orderWindows(ctx context.Context, s *scan) error {
 		if err != nil {
 			return err
 		}
-		_, missing, beside := keys.lacking(holds, func(position int) string { return qualifiedColumn(t, position) }, false)
+		_, missing, beside := keys.lacking(holds, func(position int) string { return qualifiedColumn(t, position) }, b.joinsBodies(s))
 		return &stmt.NotSupportedError{Offset: w.expression.Span.Start,
 			What: fmt.Sprintf("row_number under an ORDER BY that can tie; add %v to the ORDER BY of its window", strings.Join(missing, ", ")) + beside}
 	}

@@ -526,6 +526,9 @@ func columnName(t *s4qlpb.CreateTable, position int) string {
 		return fmt.Sprintf("the column excluded.%v of type %v", name, typeName(c.GetType()))
 	}
 	if name, col, ok := strings.Cut(c.GetName(), "\x00"); ok {
+		if strings.HasPrefix(name, unnamed) {
+			return fmt.Sprintf("the column %v of type %v", col, typeName(c.GetType()))
+		}
 		return fmt.Sprintf("the column %v.%v of type %v", name, col, typeName(c.GetType()))
 	}
 	if t.GetTable() == unnamed {

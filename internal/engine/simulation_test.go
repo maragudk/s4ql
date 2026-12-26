@@ -180,6 +180,8 @@ type attempt struct {
 	// ran is the text that ran in place of src, with its parameters written with numbers or names, as
 	// [typedOf] says, or "" for src itself.
 	ran string
+	// typed is the call as it ran.
+	typed typedCall
 	// args are the arguments that the caller gave, as values of the engine.
 	args  []*s4qlpb.Value
 	query bool
@@ -632,7 +634,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var ev severalEvent
 	var event map[string]string
 	logged := map[string]string{}
-	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.DropColumns || p == stmttest.InsertErrors || p == stmttest.AddColumns || p == stmttest.Windows || p == stmttest.Schema || p == stmttest.Params || p == stmttest.InsertSelect || p == stmttest.Forward {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.BodyJoins || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.DropColumns || p == stmttest.InsertErrors || p == stmttest.AddColumns || p == stmttest.Windows || p == stmttest.Schema || p == stmttest.Params || p == stmttest.InsertSelect || p == stmttest.Forward {
 		event = logged
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -872,6 +874,7 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 	if typed.typed != nil {
 		a.ran = typed.src
 	}
+	a.typed = typed
 	if !call.At.IsZero() {
 		defer r.timing(a)()
 	}
@@ -2698,7 +2701,7 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
 		r.budget = drawSpoolSample(seed)
-	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE, stmttest.Union, stmttest.Windows, stmttest.CorrelatedSubqueries, stmttest.InsertSelect:
+	case stmttest.Joins, stmttest.Joins3, stmttest.Distinct, stmttest.CountDistinct, stmttest.CTE, stmttest.Union, stmttest.Windows, stmttest.BodyJoins, stmttest.CorrelatedSubqueries, stmttest.InsertSelect:
 		// The probes of these have no use for the sample of the sorter. A sort of their rows takes more
 		// space than one of the rows of a table, so that the ordinary calls need wider rows here to fit.
 		if s := drawSpoolSample(seed); !s.sorter {
@@ -2825,7 +2828,7 @@ func (r *run) determined(ctx context.Context, n *node) bool {
 		for _, backward := range []bool{false, true} {
 			e.SetPath(engine.Path{Forward: !backward, Backward: backward})
 			var got answer
-			rows, err := c.Query(ctx, a.src, a.args...)
+			rows, err := c.QueryNamed(ctx, a.typed.src, a.typed.names, a.typed.args...)
 			if err == nil {
 				got, err = readRows(rows, nil)
 			}
@@ -2884,7 +2887,7 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	d, _ := n.current()
 	var options engine.Options
 	options.Seed(r.seed)
-	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged", "windowUncharged", "unionUncharged", "lateralUncharged", "lateralKeepsCharge", "selectedUncharged"} {
+	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged", "windowUncharged", "unionUncharged", "joinedUncharged", "lateralUncharged", "lateralKeepsCharge", "selectedUncharged"} {
 		// The planted bugs of the engine that break nothing but the budget.
 		if slices.Contains(r.w.bugs, bug) {
 			options.Plant(bug)
@@ -3011,6 +3014,8 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 		checkBodySpools(check)
 	} else if r.q.Profile() == stmttest.Union {
 		checkCompoundSpools(check)
+	} else if r.q.Profile() == stmttest.BodyJoins {
+		checkBodyJoinSpools(check)
 	} else if r.q.Profile() == stmttest.CorrelatedSubqueries {
 		checkLateralSpools(check)
 	} else if r.q.Profile() == stmttest.InsertSelect {
@@ -3220,6 +3225,17 @@ func checkSelectedSpools(check func(src, kind string, refuse bool)) {
 	check("insert into spool_probe select k + 1, max(g) from spool_probe group by k + 1 order by k + 1"+upsert, "rows of the select of an insert and its groups", true)
 	check("insert into spool_probe select k + 1, g || g from spool_probe order by k"+upsert, "wide rows of the select of an insert", true)
 	check("insert into spool_probe select k, max(g) from spool_probe where k < 2 group by k order by k"+upsert, "some rows of the select of an insert", false)
+}
+
+// checkBodyJoinSpools probes the rows of the bodies of a join, which count with the spools of the select around them.
+func checkBodyJoinSpools(check func(src, kind string, refuse bool)) {
+	const all = "select k, g from spool_probe union all select k, g from spool_probe where k < 0"
+	const twice = " from (" + all + ") as x join (" + all + ") as y on y.k = x.k"
+	check("select a.k from spool_probe as a join ("+all+") as x on x.k = a.k order by a.k", "held body of a join", false)
+	check("select count(*)"+twice, "streamed body beside a held one", false)
+	check("select count(*)"+twice+" join ("+all+") as z on z.k = y.k", "held bodies of a join", true)
+	check("with x as ("+all+") select count(*) from x join x as y on y.k = x.k", "held body that a join reads twice", false)
+	check("select a.k from spool_probe as a join ("+all+") as x on x.k = a.k order by x.g, a.k", "held body and the sort of its join", true)
 }
 
 // readsFree requires of each live instance that no statement of the workload left a read
@@ -4162,16 +4178,6 @@ func (r *run) verify(ctx context.Context) {
 		if a.call.Refusal != "" && r.q.Profile() == stmttest.Params && (a.state == succeeded || a.state == sqliteFailed || a.state == skipped) && !strings.Contains(a.answer.message, a.call.Advice) {
 			r.violate(ctx, "the statement %v, %q, whose parameters the rule refuses with %q: the engine gives %v (%q)", a.id, a.src, a.call.Advice, a.answer, a.answer.message)
 		}
-		// The advice holds for any rows, so also for those of the newest state.
-		if a.call.Besides == nil || a.answer.err != "not supported" {
-			continue
-		}
-		named, failure := followRewrite(r.t, o, nil, a.answer.message, a.src, a.call.Args, a.call.Besides.Ordered)
-		if failure != "" {
-			r.violate(ctx, "the statement %v: %v", a.id, failure)
-		} else if named {
-			r.event("cte: advice followed: " + a.call.Refusal)
-		}
 	}
 	nothing := r.verifyTxs(ctx, log, index, inLog)
 	for _, id := range r.committed {
@@ -5068,7 +5074,7 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 // modelled reports whether s is a join of a profile whose joins have a model, a select of the profile of joins
 // that [ordersStar] knows, a select with an OR or a LIKE of the profiles of OR and LIKE, a SELECT DISTINCT of the profile of
 // DISTINCT, a count(distinct x) of its own or a SELECT DISTINCT beside those, a select over a body or a join
-// of that of common table expressions, a select with a window function of its own or a SELECT DISTINCT beside
+// of that of common table expressions, a join of a body of the profile of those, a select with a window function of its own or a SELECT DISTINCT beside
 // those, any select of that of the orders by unique sets, a join or a select with a condition between values of that of the time, or a select of a table of
 // those of keys of several columns, of uniqueness, of lookups by IN, of correlated subqueries, and of parameters, or any select of that of the
 // schema, which [run.model] judges.
@@ -5106,6 +5112,8 @@ func (r *run) modelled(s stmt.Statement) bool {
 	case stmttest.Union:
 		// Its advice leads to a SELECT DISTINCT with IN and to an OR.
 		return ok && (sel.Body != nil || sel.Distinct || stmttest.FormOf(sel) != "")
+	case stmttest.BodyJoins:
+		return joinsBodies(s)
 	}
 	return false
 }
@@ -5549,6 +5557,8 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 			return modelNames{"count(distinct x)", "count(distinct x)s", "countdistinct: "}
 		}
 		return modelNames{"select", "selects", r.q.Profile().AdviceKind()}
+	case stmttest.BodyJoins:
+		return modelNames{"join of a body", "joins of a body", "bodyjoins: "}
 	case stmttest.CTE:
 		return modelNames{"select over a body", "selects over a body", "cte: "}
 	case stmttest.Union:
@@ -5646,6 +5656,8 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	switch {
 	case r.q.Profile() == stmttest.Schema:
 		judge = judgeSchema
+	case joinsBodies(s):
+		judge = judgeBodyJoin
 	case s.Body != nil, r.q.Profile() == stmttest.Forward && !lateral(r.t, o, s):
 		judge = judgeBody
 	case s.Distinct:
@@ -6668,11 +6680,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}, {stmttest.BodyJoins, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 50}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 50}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 50}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 50}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}, {stmttest.BodyJoins, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}, {stmttest.Schema, 20}}, 0.25},
 }
 
@@ -7333,6 +7345,22 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	drawnFinds := []string{drawn, " with other rows: the engine gives", " with another error: the engine gives", " with other rows before its error: the engine gives", " with its rows in another order: the engine gives",
 		" has statement.direction ", " has statement.bodies.direction ", " has statement.join.direction ", " has statement.arms.rows ", " has statement.bodies.rows "}
 	const armRows = `the event of the compound select has statement.arms.rows "`
+	// joinedFinds are the differences of a join of a body from its model, by how its bodies run, with and without aggregates,
+	// and joinedEvents those of its event. One that the model does not hold is compared with SQLite's rows alone, joinedRows.
+	const heldBody, streamedBody, mergedBodies = "join of a held body", "join of a streamed body", "join of merged bodies"
+	joinedFinds := func(over []string, differences ...string) []string {
+		var finds []string
+		for _, difference := range differences {
+			for _, how := range over {
+				finds = append(finds, how+" "+difference+": the engine gives", how+" with aggregates "+difference+": the engine gives")
+			}
+		}
+		return finds
+	}
+	const joinedRows, heldRows = `], and SQLite columns "`, `the event of the select over a body has statement.bodies.held_rows "`
+	// Other rows of a body have other lookups, and other rows of a left join without a match.
+	joinedOther := append(joinedFinds([]string{heldBody}, "with rows too many", "without some rows", "with other rows", "with another error", "with other rows before its error", "with its rows in another order"),
+		joinedRows, `the event of the join has statement.join.table_lookups "`, `the event of the join has statement.join.unmatched "`)
 	compoundRows := append(compoundFinds("with rows too many", "with other rows", "with other rows before its error", "without some rows", "with another error"),
 		armRows, `the event of the compound select has statement.distinct.rows "`)
 	const merged, streamed, mixed = "a merged body", "a streamed body", "bodies of both kinds"
@@ -8499,10 +8527,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"bodyTurned", hammerWorkload, "hammer", stmttest.CTE, bodyFinds(running, "with its rows in another order", "with other rows before its error", "with another error")},
 		{"bodyUncharged", hammerWorkload, "hammer", stmttest.CTE, []string{"spools of a body and around it exceeded "}},
 		{"bodyStarts", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with another error"), bodyEvents("access", "bodies"))},
-		// A body that computes a value of its list taken for one that its table can replace.
-		// In the hammer environment, as for turnMixed: in the default one without crashes 10 of 1,000 seeds find it by
-		// its own violation, and in this one 41.
-		{"adviceComputes", hammerWorkload, "hammer", stmttest.CTE, []string{" says to write ", `the engine refuses the statement with "s4ql: not supported: CTE or subquery in FROM beside another table; write this statement`}},
 		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
 		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{`the engine refuses the statement with "", and the advice is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie; `}},
 		{"unionKeeps", defaultWorkload, "default", stmttest.Union, compoundRows},
@@ -8530,6 +8554,22 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"paramMixed", defaultWorkload, "default", stmttest.Params, []string{twoKinds}},
 		{"paramPrefixes", defaultWorkload, "default", stmttest.Params, []string{twoKinds}},
 		{"paramOuterCollides", defaultWorkload, "default", stmttest.Params, given},
+		// The bugs of a body as a table of a join.
+		{"joinedPerRow", defaultWorkload, "default", stmttest.BodyJoins, []string{"the event of the join has statement.rows_read "}},
+		// The second time, a body whose order the engine draws can come in the other one.
+		{"joinedTwice", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat([]string{heldRows, "the event of the join has statement.rows_read "}, joinedFinds([]string{heldBody}, "with its rows in another order"))},
+		{"joinedTwoStates", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "without some rows"), joinedOther, []string{heldRows, "the event of the join has statement.rows_read "})},
+		{"joinedLimitLate", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody, streamedBody}, "with rows too many", "without some rows", "with other rows", "with another error"), joinedOther, []string{heldRows})},
+		{"joinedUnmatchedLost", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "without some rows"), joinedOther)},
+		{"joinedUnmatchedTwice", defaultWorkload, "default", stmttest.BodyJoins, joinedOther},
+		{"joinedAcross", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{mergedBodies, streamedBody}, "without some rows", "with other rows"), joinedOther, []string{`the engine refuses the join of a body with "left join without a lookup on `, `the event of the join has statement.join.index "`, `the event of the join has statement.join.access "`})},
+		{"joinedWindowLate", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "with other rows"), joinedOther)},
+		{"joinedGroupsSplit", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody, streamedBody}, "with other rows", "with rows too many", "without some rows"), joinedOther, []string{heldRows})},
+		{"joinedNullsMatch", defaultWorkload, "default", stmttest.BodyJoins, joinedOther},
+		// A held body that nothing looks a row up in is not computed, and its error is lost.
+		{"joinedLazy", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat([]string{heldRows}, joinedFinds([]string{heldBody}, "with another error", "with other rows before its error"), []string{joinedRows})},
+		{"joinedTurned", defaultWorkload, "default", stmttest.BodyJoins, joinedFinds([]string{heldBody}, "with its rows in another order", "with other rows", "with other rows before its error", "with another error")},
+		{"joinedUncharged", hammerWorkload, "hammer", stmttest.BodyJoins, []string{"held bodies of a join exceeded "}},
 		// The bugs of the expressions of VALUES, on the profile whose inserts have them. Each is found by
 		// the insert itself first, and then by what a later statement or the replay of the log makes of its
 		// rows. The first two shift a time, as [shiftOf] says: a value of the shift can also be a key or
@@ -8824,11 +8864,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
 	// nameFromZero is found by its own violation in 64 of 1,000, and in one of the first 100.
-	// adviceComputes is found by its own violation in 6 to 11 of each 200 of the first 1,000, chainOrderCrossed
-	// in 10 to 22, groupScalarDraw in 5 to 16, and subqueriesReversed in 5 to 15. schemaBoundOpen, which needs a
+	// chainOrderCrossed is found by its own violation in 10 to 22 of each 200 of the first 1,000, groupScalarDraw
+	// in 5 to 16, and subqueriesReversed in 5 to 15. schemaBoundOpen, which needs a
 	// name at the bound, is found by its own violation in 26 of 1,000, and under the address sanitizer in one of
 	// the first 100.
-	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "adviceComputes": 400, "chainOrderCrossed": 200, "groupScalarDraw": 200, "likeNumber": 200, "subqueriesReversed": 200, "schemaBoundOpen": 300}
+	wider := map[string]uint64{"tiesForward": 200, "nameFromZero": 200, "chainOrderCrossed": 200, "groupScalarDraw": 200, "likeNumber": 200, "subqueriesReversed": 200, "schemaBoundOpen": 300}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{

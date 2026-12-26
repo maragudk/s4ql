@@ -104,8 +104,10 @@ type Engine struct {
 	// newValueSet makes the set of the values that a count(distinct x) has counted, or of those of a
 	// subquery of IN, with up to limit bytes of them in Go.
 	newValueSet func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error)
+	// newRowTable makes the table of the rows of a body that a join finds, in Go up to a limit of bytes.
+	newRowTable func(usage *core.SpoolUsage, limit int64) (*core.RowTable, error)
 	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression, and of
-	// newValueSet.
+	// newValueSet and newRowTable.
 	sortBuffer int64
 	// newReturning makes the spool of the rows of a RETURNING, or of the values or the rows of a select that
 	// an insert computes before it writes its first row. The spool holds up to returningMemory bytes of them in memory, as
@@ -140,7 +142,7 @@ type Engine struct {
 func New(d *core.DB, h host.Host, options Options) *Engine {
 	e := newEngine(coreDB{d: d}, h, options)
 	e.newSpool, e.newBufferedSpool = d.NewReadSpool, d.NewBufferedReadSpool
-	e.newValueSet = d.NewValueSet
+	e.newValueSet, e.newRowTable = d.NewValueSet, d.NewRowTable
 	e.newReturning, e.returningMemory = d.NewReturningSpool, defaultReturningMemory
 	return e
 }
@@ -206,7 +208,15 @@ func (e *Engine) queryReading(q *Query) reading {
 	if limited {
 		how.settle()
 	}
+	for _, b := range base.Items {
+		if b != nil && !b.Merged {
+			how.items = append(how.items, e.queryReading(b.Query))
+		}
+	}
 	if base.Body == nil {
+		if settles || numbers || limited {
+			how.settleBodies()
+		}
 		return how
 	}
 	how.body = new(e.queryReading(base.Body.Query))
@@ -230,10 +240,11 @@ func (e *Engine) queryReading(q *Query) reading {
 
 // below gives the first direction by which something that the query reads turns, at any depth, or no draw.
 func (r *reading) below() (backward, drawn bool) {
-	if r.body == nil {
-		return false, false
+	bodies := slices.Concat(r.arms, r.items)
+	if r.body != nil {
+		bodies = slices.Insert(bodies, 0, *r.body)
 	}
-	for _, in := range slices.Concat([]reading{*r.body}, r.arms) {
+	for _, in := range bodies {
 		if in.backward || in.drawn {
 			return in.backward, in.drawn
 		}
@@ -245,7 +256,7 @@ func (r *reading) below() (backward, drawn bool) {
 }
 
 // repeats reports whether the query reads rows that can be equal in every column, and so tie in the window of
-// a row_number(): those of a UNION ALL in a body at any depth.
+// a row_number(): those of a UNION ALL in a body at any depth, but not in one that a join reads.
 func (q *Query) repeats() bool {
 	for q.Body != nil {
 		if q.Body.Arms != nil {
@@ -305,6 +316,9 @@ func (r *reading) settleBodies() {
 		if !r.bugs.forwardFirstArm {
 			r.arms[i].settle()
 		}
+	}
+	for i := range r.items {
+		r.items[i].settle()
 	}
 }
 
@@ -704,9 +718,6 @@ func setsChanges(p Plan) bool {
 func prepare(r *report, src string, names []string, args []*s4qlpb.Value) (Plan, string, []*s4qlpb.Value, error) {
 	s, err := check(src)
 	if err != nil {
-		if r.e.bugs.adviceComputes {
-			err = stmt.PlantBodyAdvice(src, err)
-		}
 		if r.e.bugs.paramMixed || r.e.bugs.paramPrefixes {
 			s, err = stmt.PlantMix(src, err, r.e.bugs.paramPrefixes)
 		}

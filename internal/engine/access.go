@@ -701,12 +701,14 @@ type reading struct {
 	// arms are those of the arms after the first of a compound, whose first arm body reads.
 	body *reading
 	arms []reading
+	// items are those of the bodies that a query joins, but for the merged ones, in the order of the text.
+	items []reading
 	// innerBackward is the draw of each table that a query joins to the first, in the order of the
 	// text. Without one, a table is read forward.
 	innerBackward []bool
 	usage         *core.SpoolUsage
 	// sets are the open sets of the statement, which its report closes, or nil where nothing does.
-	sets *[]*valueSet
+	sets *[]closer
 	// ordered are the names of the unique indexes that make an order of the statement total, for its event,
 	// or nil where nothing records them.
 	ordered  *[]string

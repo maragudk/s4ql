@@ -688,6 +688,7 @@ type bugs struct {
 	compoundBugs
 	parameterBugs
 	forwardBugs
+	joinedBugs
 	setBugs
 	lateralBugs
 	schemaBugs
@@ -2403,9 +2404,6 @@ type bodyBugs struct {
 	bodyUncharged bool
 	// bodyStarts starts a streamed body before anything asks for its first row.
 	bodyStarts bool
-	// adviceComputes makes the refusal of a body beside another table name a rewrite as one statement for a
-	// body that computes a value of its list too, as [stmt.PlantBodyAdvice] says.
-	adviceComputes bool
 	// bodyTiesTaken takes a LIMIT over a body whose rows can tie.
 	bodyTiesTaken bool
 	// bodyWindowMerged tests the conditions around a body with a window function on its columns before the
@@ -2606,6 +2604,175 @@ func unsigned(row []*s4qlpb.Value) []*s4qlpb.Value {
 	return row
 }
 
+// joinedBugs are the planted bugs of a common table expression and a subquery in FROM as an item of a join.
+type joinedBugs struct {
+	// joinedPerRow computes a held body again for each outer row, and counts and charges the rows of the first time only.
+	joinedPerRow bool
+	// joinedTwice computes a common table expression that several places read once for each of them.
+	joinedTwice bool
+	// joinedTwoStates computes it as joinedTwice does, and each time after the first as if a write in between had
+	// deleted the last row that it gives.
+	joinedTwoStates bool
+	// joinedLimitLate applies the LIMIT of a body to the rows of the join.
+	joinedLimitLate bool
+	// joinedUnmatchedLost gives no row for an outer row of a left join that no row of a held body matches.
+	joinedUnmatchedLost bool
+	// joinedUnmatchedTwice gives such a row twice.
+	joinedUnmatchedTwice bool
+	// joinedAcross tests the conditions of a body that is merged on the right of a left join after the join, as those of
+	// WHERE.
+	joinedAcross bool
+	// joinedWindowLate numbers the rows of a held body with row_number after the join has looked them up by its other columns.
+	joinedWindowLate bool
+	// joinedGroupsSplit groups the rows of a body by the primary key of its table too, as a join before the grouping does.
+	joinedGroupsSplit bool
+	// joinedNullsMatch finds the rows of a held body whose column is NULL for an outer row with a NULL.
+	joinedNullsMatch bool
+	// joinedLazy computes a held body when the join looks up the first row in it.
+	joinedLazy bool
+	// joinedTurned gives the rows that a lookup finds in a held body from the last to the first.
+	joinedTurned bool
+	// joinedUncharged charges the rows of a held body to no budget of the statement.
+	joinedUncharged bool
+}
+
+// plantJoinedBodies of the segment l, a join of bodies, drops the LIMIT of one, for the planted bug joinedLimitLate, or
+// adds terms to the GROUP BY of each, for joinedGroupsSplit.
+func plantJoinedBodies(l *level, bugs bugs) {
+	for i, in := range l.in {
+		body := *in.query.Select
+		if n, ok := body.Limit.Value.(stmt.Integer); ok && bugs.joinedLimitLate && l.taken == nil && body.Limited() && body.Limit.Parameter == 0 {
+			body.Limit = stmt.Term{}
+			l.in[i] = in.replanned(&body)
+			l.taken = new(int64(n))
+		}
+		if bugs.joinedGroupsSplit && body.GroupBy != nil && body.Joins == nil && in.in == nil {
+			body.GroupBy, body.GroupOffsets = slices.Clone(body.GroupBy), slices.Clone(body.GroupOffsets)
+			for _, k := range in.table.GetPrimaryKey() {
+				name := in.table.GetColumns()[k].GetName()
+				body.GroupBy = append(body.GroupBy, stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Value: name, Raw: identifier(name)}})
+				body.GroupOffsets = append(body.GroupOffsets, 1)
+			}
+			l.in[i] = in.replanned(&body)
+		}
+	}
+}
+
+// taking gives the rows of src that the planted bug joinedLimitLate leaves of a join, or all without it.
+func (l *level) taking(src source) source {
+	if l == nil || l.taken == nil {
+		return src
+	}
+	return &limit{src: src, n: *l.taken}
+}
+
+// across moves the first n conditions of the ON of the item to the WHERE of s.
+func across(s *stmt.Select, item, n int) *stmt.Select {
+	out := *s
+	out.Joins = slices.Clone(s.Joins)
+	on := out.Joins[item-1].On
+	out.Joins[item-1].On, out.Where = on[n:], slices.Concat(on[:n], s.Where)
+	return &out
+}
+
+// numbered is the position of the row_number of the segment in, a body, or -1.
+func (l *level) numbered() int {
+	if l.compound() {
+		return -1
+	}
+	return slices.IndexFunc(l.expanded(l.bugs.nameBugs).Results, func(r stmt.ResultColumn) bool {
+		e := r.Value.Expression
+		return e.Kind == stmt.ExprWindow && e.Window.Function == stmt.WindowRowNumber
+	})
+}
+
+// again computes the body once more and drops its rows, for the planted bug joinedPerRow.
+func (h *heldBody) again(ctx context.Context) error {
+	given := h.given
+	defer func() { h.given = given }()
+	for _, err := range h.rows(ctx) {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// planted reports whether [heldBody.misfound] gives the rows of the body.
+func (h *heldBody) planted() bool {
+	return h.how.bugs.joinedNullsMatch || h.how.bugs.joinedTurned || h.how.bugs.joinedWindowLate && h.number >= 0
+}
+
+// equalNulls puts one value of their type for the two NULLs of each equality of the lookup in row, whose first width columns are those before
+// the inner table, so that the conditions take them for equal.
+func (j *nestedLoop) equalNulls(row []*s4qlpb.Value, width int) {
+	for i, p := range j.probes {
+		if at := width + j.inner.by[i]; p.outer >= 0 && row[p.outer].HasNull() && row[at].HasNull() {
+			row[p.outer] = s4qlpb.Value_builder{Integer: new(int64(0))}.Build()
+			if j.inner.table.GetColumns()[j.inner.by[i]].GetType() == s4qlpb.Type_TYPE_TEXT {
+				row[p.outer] = s4qlpb.Value_builder{Text: new("")}.Build()
+			}
+			row[at] = row[p.outer]
+		}
+	}
+}
+
+// misfound gives the rows that find gives for the scan s under the planted bugs of a lookup: every row, tested one by one.
+func (h *heldBody) misfound(ctx context.Context, s *scan) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		all, err := h.table.Reader(ctx, nil)
+		if err != nil {
+			yield(nil, fromCore(err))
+			return
+		}
+		bugs := h.how.bugs
+		var rows [][]*s4qlpb.Value
+		n := int64(0)
+		for row, err := range all.Rows(ctx, nil) {
+			if err != nil {
+				yield(nil, fromCore(err))
+				return
+			}
+			matches, number := true, true
+			for i, position := range s.by {
+				x, y := row[position], s.access.equal[i]
+				is := x.HasNull() && y.HasNull() && bugs.joinedNullsMatch
+				if !x.HasNull() && !y.HasNull() {
+					c, _ := compare(x, y)
+					is = c == 0
+				}
+				if bugs.joinedWindowLate && position == h.number {
+					number = false
+					continue
+				}
+				matches = matches && is
+			}
+			if !matches {
+				continue
+			}
+			if bugs.joinedWindowLate {
+				n++
+				row = slices.Clone(row)
+				row[h.number] = s4qlpb.Value_builder{Integer: new(n)}.Build()
+				if at := slices.Index(s.by, h.number); !number {
+					if c, _ := compare(row[h.number], s.access.equal[at]); c != 0 {
+						continue
+					}
+				}
+			}
+			rows = append(rows, row)
+		}
+		if bugs.joinedTurned {
+			slices.Reverse(rows)
+		}
+		for _, row := range rows {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
 // plantCompounds moves the LIMIT or the ORDER BY of each compound in and around the level root into its arms, for the
 // planted bugs unionLimitPerArm and unionOrderFirst.
 func plantCompounds(root *level, bugs bugs) {
@@ -2752,6 +2919,10 @@ func (l *level) replanned(s *stmt.Select) *level {
 // bodyWindowMerged, bodyNumberOnce, and bodyTotalLimited.
 func plantBodies(root *level, bugs bugs) {
 	for _, l := range root.each() {
+		if l.items != nil {
+			plantJoinedBodies(l, bugs)
+			continue
+		}
 		if len(l.in) != 1 {
 			continue
 		}
@@ -2836,7 +3007,7 @@ func (b build) unshadow(ctx context.Context, l *level) error {
 	if !b.how.bugs.bodyShadowIgnored {
 		return nil
 	}
-	if l.in != nil && l.query.Body.Name.Raw != "" {
+	if l.in != nil && l.items == nil && l.query.Body.Name.Raw != "" {
 		if t, err := b.r.table(ctx, l.query.Body.Name.Value); err != nil {
 			return err
 		} else if t != nil {
@@ -3466,7 +3637,7 @@ func (j *nestedLoop) holds(f *filter, row []*s4qlpb.Value) (bool, error) {
 
 // nullsBefore reports whether the outer row of the loop has the row of NULLs of the join before it.
 func (j *nestedLoop) nullsBefore(outer []*s4qlpb.Value) bool {
-	return j.before != nil && outer[j.before.width()+primaryKey(j.before.inner.table)[0]].HasNull()
+	return j.before != nil && len(primaryKey(j.before.inner.table)) > 0 && outer[j.before.width()+primaryKey(j.before.inner.table)[0]].HasNull()
 }
 
 // shifted gives the position of the outer column that supplies a lookup of the loop j. With the planted

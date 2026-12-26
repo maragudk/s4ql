@@ -68,7 +68,9 @@ func (o outcome) String() string {
 func aliasedGroups(s stmt.Statement) bool {
 	var within func(s *stmt.Select) bool
 	within = func(s *stmt.Select) bool {
-		return s.AliasedGroups() || s.Body != nil && (within(s.Body.Select) || slices.ContainsFunc(s.Body.Arms, func(a stmt.Arm) bool { return within(a.Select) })) || slices.ContainsFunc(s.Subqueries, func(s stmt.Select) bool { return within(&s) })
+		return s.AliasedGroups() || slices.ContainsFunc(s.Bodies(), func(b *stmt.Body) bool {
+			return b != nil && (within(b.Select) || slices.ContainsFunc(b.Arms, func(a stmt.Arm) bool { return within(a.Select) }))
+		}) || slices.ContainsFunc(s.Subqueries, func(s stmt.Select) bool { return within(&s) })
 	}
 	switch s := s.(type) {
 	case *stmt.Select:
@@ -264,10 +266,6 @@ func vocabulary(t testing.TB) map[string]bool {
 	return names
 }
 
-// besideParts of the name of a refusal that writes a statement: what it can say of the arguments and of LIMIT,
-// and the statement.
-var besideParts = regexp.MustCompile(`(?s)(, with the arguments (?:by name, or by position )?in the order [^;]+|; LIMIT needs the primary key, or the columns of a unique index that are all NOT NULL, of each table in ORDER BY|:\n.*)`)
-
 // parameterParts of the names of refusals of parameters: what they take from the text, and what the README has
 // in its place.
 var parameterParts = []struct {
@@ -284,15 +282,11 @@ var parameterParts = []struct {
 var writtenPath = regexp.MustCompile(`(?s)( this path): '\$.*'$`)
 
 // inVocabulary reports whether the README has the name what of a refusal, or has it and, after it, what
-// it says that a refusal in VALUES adds. The README has the name of one that writes a statement without
-// its [besideParts], that of one that writes a path without the path, and that of one of the schema as
-// [schemaRefusal] gives it.
+// it says that a refusal in VALUES adds. The README has the name of one that writes a path without the
+// path, and that of one of the schema as [schemaRefusal] gives it.
 func inVocabulary(t testing.TB, what string) bool {
 	t.Helper()
 	names := vocabulary(t)
-	if strings.Contains(what, "beside another table; write this statement") {
-		what = besideParts.ReplaceAllString(what, "")
-	}
 	what, _, _ = strings.Cut(what, "; a statement has parameters of one kind, so where ")
 	for _, p := range parameterParts {
 		what = p.parts.ReplaceAllString(what, p.name)
@@ -5466,8 +5460,6 @@ func TestCheck(t *testing.T) {
 		for _, c := range []struct{ src, err string }{
 			{"select v from t group by v having not (" + chain("w = 1", " or w = 1") + ")", "s4ql: not supported: NOT operator; write the opposite of each condition"},
 			{"select k from t where not exists (select count(*) from u where " + chain("k", " in (select 1)") + ")", "s4ql: not supported: NOT operator; write 1 = 0 in its place"},
-			{"select x.k from (select k from t) as x join u on u.k = x.k where " + chain("x.k = 1", " and x.k = 1"), "s4ql: not supported: CTE or subquery in FROM beside another table"},
-			{"select x.k from (select k from t) as x join u on " + chain("u.k = x.k", " and u.k = x.k"), "s4ql: not supported: CTE or subquery in FROM beside another table"},
 		} {
 			_, err := stmt.Check(c.src)
 			is.True(t, err != nil && strings.HasPrefix(err.Error(), c.err), fmt.Sprintf("%v: %v", c.src[:40], err))

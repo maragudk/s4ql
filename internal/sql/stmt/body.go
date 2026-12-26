@@ -6,13 +6,13 @@ import (
 
 	"maragu.dev/s4ql/internal/sql/ast"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
-	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // Body is the select whose rows the FROM of a [Select] reads in place of those of a table: that of a
 // common table expression of a WITH clause, which [Select.Table] names, or a subquery in FROM, whose
 // [Select.Table] is the zero Name. Both read the same. The select of a body can have a body of its
-// own. Two selects of a compound can read one common table expression, and then share its Body.
+// own. Two selects of a statement, and two items of one FROM, can read one common table expression, and then
+// share its Body.
 type Body struct {
 	// Name of a common table expression, as its WITH writes it, or the zero Name.
 	Name Name
@@ -26,6 +26,11 @@ type Body struct {
 	// Arms are the other selects of a compound, whose rows come after those of Select, in their order.
 	// Only the body of a select that is a [Select.Compound] has them.
 	Arms []Arm
+	// Shared is whether the text reads the common table expression in more than one place, in a statement that
+	// joins a body.
+	Shared bool
+	// reads are the places that read it.
+	reads map[*ast.TableSource]bool
 }
 
 // withError gives the error that SQLite has for the names of the common table expressions of a
@@ -121,26 +126,29 @@ func (r *recognizer) resolveBodies(sel *ast.Select, in ast.Node) {
 			if !ok || core.From == nil {
 				continue
 			}
-			switch source := core.From.Items[0].Source.(type) {
-			case *ast.SubquerySource:
-				follow(s, source.Select)
-			case *ast.TableSource:
-				c, outer := s.find(source.Name)
-				if c == nil {
-					continue
-				}
-				if reading[c] {
-					if r.withError == nil {
-						r.withError = withError("circular reference: " + unquote(c.Name))
+			for _, item := range core.From.Items {
+				switch source := item.Source.(type) {
+				case *ast.SubquerySource:
+					follow(s, source.Select)
+				case *ast.TableSource:
+					c, outer := s.find(source.Name)
+					if c == nil {
+						continue
 					}
-					return
+					if reading[c] {
+						if r.withError == nil {
+							r.withError = withError("circular reference: " + unquote(c.Name))
+						}
+						return
+					}
+					if r.bodies[c] == nil {
+						r.bodies[c] = &Body{reads: map[*ast.TableSource]bool{}}
+					}
+					r.bodies[c].reads[source] = true
+					reading[c] = true
+					follow(outer, c.Select)
+					reading[c] = false
 				}
-				if r.bodies[c] == nil {
-					r.bodies[c] = &Body{}
-				}
-				reading[c] = true
-				follow(outer, c.Select)
-				reading[c] = false
 			}
 		}
 	}
@@ -282,33 +290,6 @@ func names(tree ast.Node, except *ast.CTE, name string) bool {
 		return !found
 	})
 	return found
-}
-
-// aliasIn gives the result column of core whose alias is the name e, without a table, or nil.
-func aliasIn(core *ast.SimpleSelect, e ast.Node) *ast.ResultColumn {
-	ref, ok := e.(*ast.ColumnRef)
-	if !ok || ref.Table.Present() {
-		return nil
-	}
-	i := slices.IndexFunc(core.Columns, func(c *ast.ResultColumn) bool {
-		return c.Alias.Present() && nameKey(c.Alias) == nameKey(ref.Column)
-	})
-	if i < 0 {
-		return nil
-	}
-	return core.Columns[i]
-}
-
-// isLiteral reports whether e is a literal or a parameter, also after a sign.
-func isLiteral(e ast.Expr) bool {
-	if u, ok := e.(*ast.Unary); ok && (u.Op.Kind == token.Minus || u.Op.Kind == token.Plus) {
-		e = u.X
-	}
-	switch e.(type) {
-	case *ast.Literal, *ast.Variable:
-		return true
-	}
-	return false
 }
 
 // aggregatesIn reports whether the select list of core has an aggregate.

@@ -1533,7 +1533,6 @@
 9	cte: advice followed: order by the key of the body
 8	cte: advice followed: run the subquery alone
 8	cte: advice followed: show the key of the body
-25	cte: advice followed: write the table of a body beside another
 10	cte: bodies of both kinds under DISTINCT
 13	cte: bodies of both kinds under DISTINCT and LIMIT
 32	cte: bodies of both kinds under GROUP BY
@@ -1575,8 +1574,6 @@
 17	cte: refused: run the parts of a compound alone
 15	cte: refused: run the subquery alone
 11	cte: refused: show the key of the body
-25	cte: refused: write the table of a body beside another
-32	cte: refused: run a body beside another table apart
 12	cte: rows that tie in the order of a streamed body
 487	cte: selects in a chain: 2
 336	cte: selects in a chain: 3
@@ -2240,6 +2237,84 @@
 90	union: select over a compound with an aggregate
 313	union: select over a compound with no clause
 
+# Common table expressions and subqueries in FROM as tables of a join, of the profile bodyjoins: a third of what it reaches.
+5	bodyjoins: DISTINCT over a join of a body under a LIMIT, with several rows
+65	bodyjoins: LIMIT on a join of a body
+815	bodyjoins: SQLite's error of a join of a body
+13	bodyjoins: advice followed: join a body by a constant
+12	bodyjoins: advice followed: name the subquery and join it by a constant
+12	bodyjoins: advice followed: number the rows by the keys of both
+17	bodyjoins: advice followed: order by the groups of the body too
+14	bodyjoins: advice followed: show the key of the body and order by it
+16	bodyjoins: advice followed: swap the tables of a RIGHT join
+13	bodyjoins: advice followed: write a body of one row last, with ON
+56	bodyjoins: body held with DISTINCT
+38	bodyjoins: body held with DISTINCT on the right of a left join
+193	bodyjoins: body held with GROUP BY
+98	bodyjoins: body held with GROUP BY on the right of a left join
+53	bodyjoins: body held with LIMIT
+36	bodyjoins: body held with LIMIT on the right of a left join
+20	bodyjoins: body held with a body in it
+14	bodyjoins: body held with a body in it on the right of a left join
+39	bodyjoins: body held with a compound
+27	bodyjoins: body held with a compound on the right of a left join
+21	bodyjoins: body held with a value
+27	bodyjoins: body held with a value on the right of a left join
+75	bodyjoins: body held with a window function
+59	bodyjoins: body held with a window function on the right of a left join
+55	bodyjoins: body held with an aggregate
+24	bodyjoins: body held with an aggregate on the right of a left join
+12	bodyjoins: body held with no table
+7	bodyjoins: body held with no table on the right of a left join
+77	bodyjoins: body merged
+21	bodyjoins: body merged on the right of a left join
+164	bodyjoins: body merged with a condition
+57	bodyjoins: body merged with a condition on the right of a left join
+96	bodyjoins: body read more than once
+24	bodyjoins: body read more than once with rows
+32	bodyjoins: body streamed with DISTINCT
+76	bodyjoins: body streamed with GROUP BY
+34	bodyjoins: body streamed with LIMIT
+13	bodyjoins: body streamed with a body in it
+24	bodyjoins: body streamed with a compound
+8	bodyjoins: body streamed with a value
+29	bodyjoins: body streamed with a window function
+29	bodyjoins: body streamed with an aggregate
+5	bodyjoins: body streamed with no table
+287	bodyjoins: compared with SQLite's rows alone
+13	bodyjoins: error of a body that the join does not compute
+13	bodyjoins: error of a held body
+3	bodyjoins: error of a streamed body in a join
+3	bodyjoins: error of the join of a body
+178	bodyjoins: groups of a join of a body
+30	bodyjoins: held body of one row without a condition that finds it
+75	bodyjoins: held rows that several columns find
+132	bodyjoins: join of a body in delivered order
+316	bodyjoins: join of a body in sorted order
+116	bodyjoins: join of a body that reads nothing
+267	bodyjoins: join of three items or more
+80	bodyjoins: numbered rows joined to a table
+46	bodyjoins: refused by the rules: LIMIT
+108	bodyjoins: refused by the rules: join without a lookup
+90	bodyjoins: refused by the rules: left join without a lookup
+17	bodyjoins: refused: join a body by a constant
+16	bodyjoins: refused: name the subquery and join it by a constant
+18	bodyjoins: refused: number the rows by the keys of both
+25	bodyjoins: refused: order by the groups of the body too
+19	bodyjoins: refused: show the key of the body and order by it
+33	bodyjoins: refused: swap the tables of a RIGHT join
+31	bodyjoins: refused: write a body of one row last, with ON
+379	bodyjoins: rows of a join with a body that is held
+159	bodyjoins: rows of a join with a body that is merged
+119	bodyjoins: rows of a join with a body that is streamed
+158	bodyjoins: unmatched rows of a left join of a body that is held
+34	bodyjoins: unmatched rows of a left join of a body that is merged
+44	bodyjoins: unmatched rows of a left join of a table after a body
+9	budget: held bodies of a join
+9	budget: held body and the sort of its join
+9	budget: held body of a join
+9	budget: held body that a join reads twice
+9	budget: streamed body beside a held one
 # Window functions, of the profile windows: a third of what it reaches.
 7	budget: keys beside a count over a window
 7	budget: rows of a LIMIT beside a count over a window

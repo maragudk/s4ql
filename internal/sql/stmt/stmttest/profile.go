@@ -199,6 +199,9 @@ type Profile struct {
 	// Union makes every call one of [unionSequence]: a compound of selects with UNION ALL and UNION, alone and in
 	// a common table expression or a subquery in FROM, and what stands around it.
 	Union bool
+	// BodyJoins makes every call one of [bodyJoinSequence]: a join of common table expressions and subqueries in FROM, or a
+	// write to its tables.
+	BodyJoins bool
 	// CTE makes every call one of [cteSequence]: a select over a common table expression or a subquery in
 	// FROM, or a write to its tables. The area of the two is off without it.
 	CTE bool
@@ -617,6 +620,12 @@ var (
 	// and with errors of the select and of a constraint; and the forms that s4ql refuses with advice, each followed
 	// by the statement that the advice leads to.
 	InsertSelect = &Profile{Name: "insertselect", slot: 47, Weights: weights(1, 16, 0, 0, 1, 3, 0, 0), Transactions: 4, Parameters: 1, InsertSelects: true}
+	// BodyJoins writes joins of two to four common table expressions, subqueries in FROM, and tables, of two tables of its
+	// own: inner, left, and cross joins, with a body on either side and one that is read twice; bodies that are plain and
+	// those with values, GROUP BY, an aggregate, DISTINCT, LIMIT, UNION and UNION ALL, a window function, no table, and a body
+	// of their own, with names that are those of a table and lists of names; under rows and groups, with conditions, errors, orders
+	// and a LIMIT; and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	BodyJoins = &Profile{Name: "bodyjoins", slot: 42, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, BodyJoins: true}
 	// JSON writes -> and ->> with a CAST or a test for NULL on two tables of documents: in the select list, WHERE,
 	// ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates and functions, SET, VALUES, an upsert, RETURNING,
 	// subqueries, CTEs, compounds, and windows, over documents of a column, a literal, a parameter, and a string
@@ -779,10 +788,10 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
 // that it names, which leaves the slots before it to profiles to come:
-// slots 38, 42, 44, 45, 50, 52, 54, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// slots 38, 44, 45, 50, 52, 54, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Params, InsertSelect, Schema, JSON, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Snapshots}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Snapshots}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -907,6 +916,8 @@ const (
 	areaCTE = "cte"
 	// areaUnion draws the tables and the calls of [unionSequence].
 	areaUnion = "union"
+	// areaBodyJoins draws the tables and the calls of [bodyJoinSequence].
+	areaBodyJoins = "bodyjoins"
 	// areaSets draws the tables and the calls of [setSequence].
 	areaSets = "sets"
 	// areaCorrelated draws the tables and the calls of [correlatedSequence].
@@ -1009,6 +1020,8 @@ func (p *Profile) on(area string) bool {
 		return p.CTE
 	case areaUnion:
 		return p.Union
+	case areaBodyJoins:
+		return p.BodyJoins
 	case areaTime:
 		return p.Time
 	case areaRows:

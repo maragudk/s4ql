@@ -226,10 +226,8 @@ func TestTyped_Message(t *testing.T) {
 		}
 	})
 
-	t.Run("should give the refusal of the statement pass, also the order in which a statement of its own takes the arguments", func(t *testing.T) {
+	t.Run("should give the refusal of the statement pass", func(t *testing.T) {
 		for _, src := range []string{
-			"with x as (select k, n from t where k > ?) select ? as a, x.k from u join x on u.k = x.k",
-			"with x as (select k, n from t where k > ?) select x.k from x join x as y on y.k = x.k where x.k <> ?",
 			"select * from t where k = ? and s glob ?",
 			"select * from t where k = ? group by n, k order by random()",
 			"insert or replace into t values (?, ?, ?)",
@@ -247,16 +245,11 @@ func TestTyped_Message(t *testing.T) {
 
 				// What it adds or writes of the parameters and should not does not get lost.
 				at := strings.LastIndex(err.Error(), " (at offset ")
-				if strings.Contains(src, "glob") || strings.Contains(src, ") select") {
+				if strings.Contains(src, "glob") {
 					added := err.Error()[:at] + "; a statement has parameters of one kind, so where this one keeps its own, write for a ? of this advice " +
 						strings.Split(stmt.InKind(&stmt.NotSupportedError{What: "x; ?"}, y.Parameters[0]).Error(), "of this advice ")[1]
 					added = strings.TrimSuffix(added, " (at offset 0)") + err.Error()[at:]
 					is.True(t, want.Error() != y.Message(added), added)
-				}
-				if sql := strings.LastIndex(err.Error(), "\nselect"); sql >= 0 {
-					first := variables(err.Error()[sql:])[0]
-					mixed := err.Error()[:sql+first.at] + "?7" + err.Error()[sql+first.at+len(first.text):]
-					is.True(t, want.Error() != y.Message(mixed), mixed)
 				}
 			}
 		}

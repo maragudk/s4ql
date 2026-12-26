@@ -63,6 +63,9 @@ type distinct struct {
 	tables rowKeys
 	// unkeyed is whether the rows come from a body that does not show what tells them apart.
 	unkeyed bool
+	// extended are the columns of each body that is read as the right of a left join, with the number of the columns before those of
+	// the body.
+	extended map[int]int
 	// terms of the ORDER BY as written, also those that order nothing, for the length of a record.
 	terms []distinctKey
 	// sources are the columns that the expressions of the list read, or none where the ORDER BY is not the
@@ -427,7 +430,8 @@ func (d *distinct) tooMany() error {
 
 // totalDistinct refuses the LIMIT l of the DISTINCT d of the rows of s unless the ORDER BY leaves no two distinct
 // rows tied. It does not if it holds every key, or if it holds the primary key, or the columns of a unique index
-// without NULL, of each table that the keys it leaves out read.
+// without NULL, of each table that the keys it leaves out read, and for a body on the right of a left join also those of the
+// tables before it.
 func (b build) totalDistinct(ctx context.Context, s *scan, d *distinct, l *Limit) error {
 	if l == nil {
 		return nil
@@ -476,7 +480,16 @@ func (d *distinct) total(how reading, l *Limit) error {
 		if k.position < 0 {
 			read = expressionPositions(d.items[k.item].arithmetic.Expression, of)
 		}
+		// A row without a match has the NULLs that the key of a body can have, or the body has no key. The rows before it
+		// tell the two apart.
+		apart := func(position int) bool {
+			before, ok := d.extended[position]
+			return !ok || !slices.ContainsFunc(primaryKey(d.table), func(k int) bool { return k < before && !d.orders(k) })
+		}
 		read = slices.DeleteFunc(read, func(position int) bool {
+			if !apart(position) {
+				return false
+			}
 			by, held := d.tables.at(position).apart(d.orders)
 			for i := 0; how.bugs.orderDistinctAny && !held && i < len(d.tables); i++ {
 				// The planted bug.
@@ -488,6 +501,7 @@ func (d *distinct) total(how reading, l *Limit) error {
 		var primary []int
 		listed := !d.unkeyed
 		for _, position := range read {
+			listed = listed && apart(position)
 			for _, key := range d.primaryOf(position) {
 				if !d.orders(key) {
 					primary, listed = append(primary, key), listed && d.find(key) >= 0
@@ -517,11 +531,14 @@ func (d *distinct) total(how reading, l *Limit) error {
 	if moved != nil {
 		first = "write " + strings.Join(moved, ", ") + " before the *, and "
 	}
-	if d.from == "" && slices.ContainsFunc(missing, func(name string) bool { return strings.HasPrefix(name, "x.") }) {
+	if d.from == "" && !d.joined() && slices.ContainsFunc(missing, func(name string) bool { return strings.HasPrefix(name, "x.") }) {
 		rest += ", with x as the alias of the subquery"
 	}
 	return &stmt.NotSupportedError{What: what + first + rest, Offset: l.Offset}
 }
+
+// joined reports whether the rows are those of a join, whose columns have the names of their tables before them.
+func (d *distinct) joined() bool { return strings.ContainsRune(d.table.GetColumns()[0].GetName(), 0) }
 
 // primaryOf gives the positions of the primary key of the table that has the column at position, or those of the
 // first unique index without NULL that the select list holds, if it does not hold the key.
@@ -541,10 +558,9 @@ func (d *distinct) primaryOf(position int) []int {
 		name, _, _ := strings.Cut(d.table.GetColumns()[i].GetName(), "\x00")
 		return name
 	}
-	joined := strings.ContainsRune(d.table.GetColumns()[0].GetName(), 0)
 	var key []int
 	for _, k := range primaryKey(d.table) {
-		if !joined || table(k) == table(position) {
+		if !d.joined() || table(k) == table(position) {
 			key = append(key, k)
 		}
 	}

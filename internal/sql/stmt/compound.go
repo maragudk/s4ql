@@ -367,15 +367,18 @@ func (r *recognizer) failedCompound(sel *ast.Select) *Select {
 // bodiesDeep is the number of the bodies that the select reads each through the one before it, at most, where a
 // compound counts none of its own.
 func (s *Select) bodiesDeep() int {
-	if s.Body == nil {
-		return 0
-	}
-	deep := s.Body.Select.bodiesDeep()
-	for _, a := range s.Body.Arms {
-		deep = max(deep, a.Select.bodiesDeep())
+	deep := 0
+	for _, b := range s.Bodies() {
+		if b == nil {
+			continue
+		}
+		deep = max(deep, b.Select.bodiesDeep()+1)
+		for _, a := range b.Arms {
+			deep = max(deep, a.Select.bodiesDeep()+1)
+		}
 	}
 	if s.Compound {
-		return deep
+		return deep - 1
 	}
-	return deep + 1
+	return deep
 }

@@ -8753,10 +8753,8 @@ cte	16	5	reached: cte: advice followed: leave out the hint
 cte	20	6	reached: cte: advice followed: move the order out of the body
 cte	9	3	reached: cte: advice followed: order by the groups of the body
 cte	14	4	reached: cte: advice followed: order by the key of the body
-cte	26	8	reached: cte: advice followed: run a body beside another table apart
 cte	25	8	reached: cte: advice followed: run the subquery alone
 cte	17	5	reached: cte: advice followed: show the key of the body
-cte	25	8	reached: cte: advice followed: write the table of a body beside another
 cte	24	8	reached: cte: bodies of both kinds under DISTINCT
 cte	18	6	reached: cte: bodies of both kinds under DISTINCT and LIMIT
 cte	47	15	reached: cte: bodies of both kinds under GROUP BY
@@ -8800,11 +8798,9 @@ cte	16	5	reached: cte: refused: leave out the hint
 cte	20	6	reached: cte: refused: move the order out of the body
 cte	9	3	reached: cte: refused: order by the groups of the body
 cte	14	4	reached: cte: refused: order by the key of the body
-cte	26	8	reached: cte: refused: run a body beside another table apart
 cte	12	4	reached: cte: refused: run the parts of a compound alone
 cte	26	8	reached: cte: refused: run the subquery alone
 cte	18	6	reached: cte: refused: show the key of the body
-cte	25	8	reached: cte: refused: write the table of a body beside another
 cte	24	8	reached: cte: rows that tie in the order of a streamed body
 cte	1065	355	reached: cte: selects in a chain: 2
 cte	694	231	reached: cte: selects in a chain: 3
@@ -11534,6 +11530,128 @@ union	33	11	reached: update with WHERE ok, rows changed
 union	1462	487	reached: upsert do nothing on a conflict ok
 union	1287	429	reached: upsert do nothing without a conflict ok
 union	9	3	select no such column
+bodyjoins	68	22	reached: SET with argument int64 ok, rows changed
+bodyjoins	11	3	reached: SET with argument nil ok, rows changed
+bodyjoins	7	2	reached: SET with argument string ok, rows changed
+bodyjoins	143	47	reached: WHERE run by a sample of its paths
+bodyjoins	143	47	reached: WHERE run by every path
+bodyjoins	143	47	reached: WHERE run by every path on a table with an index
+bodyjoins	20	6	reached: bodyjoins: DISTINCT over a join of a body under a LIMIT, with several rows
+bodyjoins	183	61	reached: bodyjoins: LIMIT on a join of a body
+bodyjoins	32	10	reached: bodyjoins: SQLite's error of a join of a body
+bodyjoins	40	13	reached: bodyjoins: advice followed: join a body by a constant
+bodyjoins	39	13	reached: bodyjoins: advice followed: name the subquery and join it by a constant
+bodyjoins	36	12	reached: bodyjoins: advice followed: number the rows by the keys of both
+bodyjoins	40	13	reached: bodyjoins: advice followed: order by the groups of the body too
+bodyjoins	37	12	reached: bodyjoins: advice followed: show the key of the body and order by it
+bodyjoins	27	9	reached: bodyjoins: advice followed: swap the tables of a RIGHT join
+bodyjoins	41	13	reached: bodyjoins: advice followed: write a body of one row last, with ON
+bodyjoins	138	46	reached: bodyjoins: body held with DISTINCT
+bodyjoins	99	33	reached: bodyjoins: body held with DISTINCT on the right of a left join
+bodyjoins	425	141	reached: bodyjoins: body held with GROUP BY
+bodyjoins	244	81	reached: bodyjoins: body held with GROUP BY on the right of a left join
+bodyjoins	130	43	reached: bodyjoins: body held with LIMIT
+bodyjoins	98	32	reached: bodyjoins: body held with LIMIT on the right of a left join
+bodyjoins	45	15	reached: bodyjoins: body held with a body in it
+bodyjoins	24	8	reached: bodyjoins: body held with a body in it on the right of a left join
+bodyjoins	92	30	reached: bodyjoins: body held with a compound
+bodyjoins	57	19	reached: bodyjoins: body held with a compound on the right of a left join
+bodyjoins	62	20	reached: bodyjoins: body held with a value
+bodyjoins	50	16	reached: bodyjoins: body held with a value on the right of a left join
+bodyjoins	187	62	reached: bodyjoins: body held with a window function
+bodyjoins	143	47	reached: bodyjoins: body held with a window function on the right of a left join
+bodyjoins	136	45	reached: bodyjoins: body held with an aggregate
+bodyjoins	62	20	reached: bodyjoins: body held with an aggregate on the right of a left join
+bodyjoins	25	8	reached: bodyjoins: body held with no table
+bodyjoins	19	6	reached: bodyjoins: body held with no table on the right of a left join
+bodyjoins	209	69	reached: bodyjoins: body merged
+bodyjoins	41	13	reached: bodyjoins: body merged on the right of a left join
+bodyjoins	463	154	reached: bodyjoins: body merged with a condition
+bodyjoins	157	52	reached: bodyjoins: body merged with a condition on the right of a left join
+bodyjoins	177	59	reached: bodyjoins: body read more than once
+bodyjoins	47	15	reached: bodyjoins: body read more than once with rows
+bodyjoins	69	23	reached: bodyjoins: body streamed with DISTINCT
+bodyjoins	205	68	reached: bodyjoins: body streamed with GROUP BY
+bodyjoins	58	19	reached: bodyjoins: body streamed with LIMIT
+bodyjoins	38	12	reached: bodyjoins: body streamed with a body in it
+bodyjoins	72	24	reached: bodyjoins: body streamed with a compound
+bodyjoins	32	10	reached: bodyjoins: body streamed with a value
+bodyjoins	73	24	reached: bodyjoins: body streamed with a window function
+bodyjoins	75	25	reached: bodyjoins: body streamed with an aggregate
+bodyjoins	13	4	reached: bodyjoins: body streamed with no table
+bodyjoins	521	173	reached: bodyjoins: compared with SQLite's rows alone
+bodyjoins	41	13	reached: bodyjoins: error of a body that the join does not compute
+bodyjoins	33	11	reached: bodyjoins: error of a held body
+bodyjoins	6	2	reached: bodyjoins: error of a streamed body in a join
+bodyjoins	10	3	reached: bodyjoins: error of the join of a body
+bodyjoins	409	136	reached: bodyjoins: groups of a join of a body
+bodyjoins	81	27	reached: bodyjoins: held body of one row without a condition that finds it
+bodyjoins	197	65	reached: bodyjoins: held rows that several columns find
+bodyjoins	342	114	reached: bodyjoins: join of a body in delivered order
+bodyjoins	798	266	reached: bodyjoins: join of a body in sorted order
+bodyjoins	266	88	reached: bodyjoins: join of a body that reads nothing
+bodyjoins	724	241	reached: bodyjoins: join of three items or more
+bodyjoins	202	67	reached: bodyjoins: numbered rows joined to a table
+bodyjoins	83	27	reached: bodyjoins: refused by the rules: LIMIT
+bodyjoins	82	27	reached: bodyjoins: refused by the rules: join without a lookup
+bodyjoins	68	22	reached: bodyjoins: refused by the rules: left join without a lookup
+bodyjoins	40	13	reached: bodyjoins: refused: join a body by a constant
+bodyjoins	40	13	reached: bodyjoins: refused: name the subquery and join it by a constant
+bodyjoins	37	12	reached: bodyjoins: refused: number the rows by the keys of both
+bodyjoins	41	13	reached: bodyjoins: refused: order by the groups of the body too
+bodyjoins	39	13	reached: bodyjoins: refused: show the key of the body and order by it
+bodyjoins	28	9	reached: bodyjoins: refused: swap the tables of a RIGHT join
+bodyjoins	41	13	reached: bodyjoins: refused: write a body of one row last, with ON
+bodyjoins	1015	338	reached: bodyjoins: rows of a join with a body that is held
+bodyjoins	458	152	reached: bodyjoins: rows of a join with a body that is merged
+bodyjoins	298	99	reached: bodyjoins: rows of a join with a body that is streamed
+bodyjoins	448	149	reached: bodyjoins: unmatched rows of a left join of a body that is held
+bodyjoins	105	35	reached: bodyjoins: unmatched rows of a left join of a body that is merged
+bodyjoins	120	40	reached: bodyjoins: unmatched rows of a left join of a table after a body
+bodyjoins	143	47	reached: changed both ways
+bodyjoins	69	23	reached: chosen a get
+bodyjoins	74	24	reached: chosen a get of a table of several indexes
+bodyjoins	360	120	reached: create index if not exists did its work
+bodyjoins	444	148	reached: create index if not exists did nothing: an index of the name exists
+bodyjoins	151	50	reached: create index of 1 columns ok
+bodyjoins	209	69	reached: create index of 2 columns ok
+bodyjoins	522	174	reached: create index of a column of type INT ok
+bodyjoins	47	15	reached: create index of a column of type TEXT ok
+bodyjoins	407	135	reached: create index of a column that takes NULL ok
+bodyjoins	201	67	reached: create index of a descending column ok
+bodyjoins	360	120	reached: create index ok
+bodyjoins	80	26	reached: create index that holds the primary key ok
+bodyjoins	240	80	reached: create table if not exists did its work
+bodyjoins	296	98	reached: create table if not exists did nothing: a table of the name exists
+bodyjoins	240	80	reached: create table of mixed types ok
+bodyjoins	240	80	reached: create table of which some columns outside the key take NULL ok
+bodyjoins	240	80	reached: create table with the key at 0 ok
+bodyjoins	240	80	reached: create table with two columns of a type ok
+bodyjoins	26	8	reached: delete WHERE that reads a get of one key ok, rows changed
+bodyjoins	26	8	reached: delete that changes no row of a table with rows
+bodyjoins	26	8	reached: delete that changes some rows of a table
+bodyjoins	26	8	reached: delete with WHERE ok, no row found
+bodyjoins	26	8	reached: delete with WHERE ok, rows changed
+bodyjoins	290	96	reached: path backward
+bodyjoins	282	94	reached: path forward
+bodyjoins	96	32	reached: path of an index of a descending column
+bodyjoins	226	75	reached: path of an index with 0 pinned
+bodyjoins	165	55	reached: path of every row
+bodyjoins	181	60	reached: path of the primary key with 1 pinned
+bodyjoins	141	47	reached: plan of the cache checked
+bodyjoins	145	48	reached: replay of indexes into an empty cache
+bodyjoins	123	41	reached: restart with indexes in the cache
+bodyjoins	1669	556	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+bodyjoins	42	14	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+bodyjoins	16	5	reached: several statements: one commit of a text outside a transaction
+bodyjoins	43	14	reached: update WHERE that reads a get of one key ok, rows changed
+bodyjoins	48	16	reached: update that changes no row of a table with rows
+bodyjoins	43	14	reached: update that changes some rows of a table
+bodyjoins	48	16	reached: update with WHERE ok, no row found
+bodyjoins	43	14	reached: update with WHERE ok, rows changed
+bodyjoins	1718	572	reached: upsert do nothing on a conflict ok
+bodyjoins	1476	492	reached: upsert do nothing without a conflict ok
+bodyjoins	32	10	select no such column
 foreignkeys	41	13	addcolumn ok
 foreignkeys	354	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
 foreignkeys	154	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows

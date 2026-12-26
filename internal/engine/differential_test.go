@@ -1557,7 +1557,9 @@ func (p *pair) determined(c stmttest.Call) string {
 		return ""
 	}
 	path, computed := p.i.e.ForcedPath(), p.computed
+	p.i.force = c.Typed
 	defer func() {
+		p.i.force = nil
 		p.i.e.SetPath(path)
 		p.computed = computed
 	}()
@@ -1582,13 +1584,13 @@ func (p *pair) determined(c stmttest.Call) string {
 }
 
 // determinedSelect gives the select of the call c if two runs of it in one state must give one answer, up to the
-// order of rows that it leaves open, and nil for any other text: one that calls randomblob, and one that does not run
-// through Query. promises is whether the order of its rows and which error comes first are not open either: under a
+// order of rows that it leaves open, and nil for any other text: one that calls randomblob, one that does not run
+// through Query, and one whose arguments are not one for each parameter. promises is whether the order of its rows and which error comes first are not open either: under a
 // LIMIT, whose ORDER BY is total, and for the one row of an aggregate.
 func determinedSelect(c stmttest.Call) (s *stmt.Select, promises bool) {
 	parsed, err := stmt.Check(c.Src)
 	s, ok := parsed.(*stmt.Select)
-	if err != nil || !ok || !c.Query || c.Statements > 0 || strings.Contains(strings.ToLower(c.Src), "randomblob") {
+	if err != nil || !ok || !c.Query || c.Wrong != "" || c.Statements > 0 || strings.Contains(strings.ToLower(c.Src), "randomblob") {
 		return nil, false
 	}
 	return s, s.Limited() || s.HasAggregate() && s.GroupBy == nil
@@ -1791,6 +1793,8 @@ type pair struct {
 	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel], and unions with it
 	// for one of [stmttest.Union].
 	bodies, unions bool
+	// bodyJoins is set for a sequence of [stmttest.BodyJoins].
+	bodyJoins bool
 	// json is set for a sequence of [stmttest.JSON], for [pair.stepJSON].
 	json bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
@@ -2012,7 +2016,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.lookups, p.uniqueOrders = profile == stmttest.InLookups, profile == stmttest.UniqueOrder
 	p.foreigns, p.renames = profile.HasForeignKeys(), profile == stmttest.AlterRename
 	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile.OfForeignKeys() || p.renames || p.uniqueOrders
-	p.unions = profile == stmttest.Union
+	p.unions, p.bodyJoins = profile == stmttest.Union, profile == stmttest.BodyJoins
 	p.schemas = profile == stmttest.Schema
 	p.params = profile == stmttest.Params
 	p.inserting = profile == stmttest.InsertSelect
@@ -2039,6 +2043,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "countdistinct: "
 	case p.unions:
 		return "union: "
+	case p.bodyJoins:
+		return "bodyjoins: "
 	case p.bodies:
 		return "cte: "
 	case p.returnings:
@@ -2083,7 +2089,6 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // SQLite either, and must be refused as s4ql's rule says, which [checkArguments] checks. A text of
 // several statements through Exec runs as [pair.several] says. step gives what differs, or "".
 //
-// What the refusal of a body beside another table says to do must give SQLite's rows, as [pair.besides] says.
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says. After a
 // statement that can change the schema, sqlite_master must hold what it does in SQLite, as [pair.sameSchema] says.
 func (p *pair) step(c stmttest.Call) string {
@@ -2136,27 +2141,6 @@ func (p *pair) step(c stmttest.Call) string {
 	return compared(failure)
 }
 
-// besides does what the answer got, of the engine to a body beside another table in the call c, says to do, on
-// the engine and on SQLite, and gives what differs from SQLite's rows for the call, or "".
-func (p *pair) besides(c stmttest.Call, got answer) string {
-	p.t.Helper()
-	if c.Besides == nil || got.err != "not supported" {
-		return ""
-	}
-	// The statements of the advice compute subqueries of their own.
-	computed := p.computed
-	defer func() { p.computed = computed }()
-	query := func(src string, args []any) answer { return p.i.queryValues(src, values(args)) }
-	named, failure := followRewrite(p.t, p.o, query, got.message, c.Src, c.Args, c.Besides.Ordered)
-	if !named {
-		failure = followApart(p.t, p.o, query, *c.Besides)
-	}
-	if failure == "" {
-		p.count("cte: advice followed: " + c.Refusal)
-	}
-	return failure
-}
-
 // stepAlone is [pair.step] but for the walk of an insert of several rows.
 func (p *pair) stepAlone(c stmttest.Call) string {
 	t, i, o := p.t, p.i, p.o
@@ -2178,6 +2162,12 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		if drop, ok := s.(*stmt.DropColumn); ok {
 			return p.checkDropColumn(c, drop)
 		}
+	}
+	if s, err := stmt.Check(src); err == nil && joinsBodies(s) {
+		if p.bodyJoins || p.bodies {
+			return p.checkBodyJoin(c, s.(*stmt.Select))
+		}
+		return p.checkBody(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && (bodies(s) || p.forward && isForward(t, o, s)) {
 		if p.bodies || p.windows || p.forward {
@@ -2253,9 +2243,6 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
-	if failure := p.besides(c, got); failure != "" {
-		return failure
-	}
 	// [pair.reachForms] judges the advice of the profiles of forms.
 	// A roll back can take a table back, whose error comes before a refusal.
 	if missing := p.uniqueOrders && strings.Contains(got.err, "no such table: "); stmttest.FormsOf(p.advice) == nil && !missing {
@@ -5706,7 +5693,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.InsertSelect:
 		// Include each form of a select under each ON CONFLICT, and each advice that is followed.
 		n *= 3
-	case stmttest.CTE, stmttest.Union, stmttest.Forward:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins:
 		// Include each form of a body, and of an arm, under each form of select.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:
@@ -6710,7 +6697,7 @@ func FuzzSQL_core(f *testing.F) {
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
-// common table expressions, of functions and CAST, of compounds, of inserts of the rows of a select, of expressions in VALUES, of strftime, of the
+// common table expressions, alone and in joins, of functions and CAST, of compounds, of inserts of the rows of a select, of expressions in VALUES, of strftime, of the
 // current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, of
 // foreign keys, of
 // sqlite_master, of JSON, of correlated subqueries, of parameters that are numbers or names, and of rows whose
@@ -7233,6 +7220,28 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"update d1 set r = 2.0 returning case when k > 0 then r + 0.0 end, r",
 		"delete from d1 returning iif(k > 0, r, 0.5)",
 		"delete from ts where k = 9 returning 'a' like 'a' escape 'ab'",
+		// Common table expressions and subqueries in FROM as tables of a join, which the pair compares with
+		// SQLite by [pair.checkBody].
+		"with x as (select s, count(*) as n from ts group by s) select ts.k, x.n from ts join x on x.s = ts.s order by ts.k, x.s",
+		"with x as (select k, s, row_number() over (partition by s order by k desc) as rn from ts) select t1.v1, x.k from t1 left join x on x.k = t1.v1 and x.rn = 1 order by t1.v1, x.k desc",
+		"with x as (select k, s from ts where k > 1) select x.s, y.k from x left join x as y on y.k = x.k where x.k < ? order by x.k, y.k limit 2",
+		"with x as (select max(k) as m from ts) select x.m, ts.k from ts join x on 1 = 1 where ts.k = x.m",
+		"with x as (select k, 6 / (k - 2) as n from ts) select t1.v1, x.k from t1 left join x on x.k = t1.v1 and x.n > 0",
+		"with x as (select k from ts order by k desc limit 2) select x.k, y.k from x join x as y on y.k = x.k + 1",
+		"select a.k, b.v1 from (select k from ts union select v1 from t1) as a join t1 as b on b.v1 = a.k order by a.k",
+		"select a.s, b.n from ts as a join (select s, count(*) as n from ts group by s having count(*) > 0) as b on b.s = a.s and b.n in (1, 2)",
+		"select count(*), max(b.k) from t1 cross join (select distinct k, s from ts) as b on b.k = t1.v1",
+		"select a.k from ts as a left join (select k from ts where s is null) as b on b.k = a.k where b.k is null order by a.k",
+		"with x as (select v1 as k from t1), ts as (select k from x union all select k + 1 from x) select x.k, ts.k from x join ts on ts.k = x.k",
+		"select a.k from ts as a join (select 1 as n, ? as m) as b on b.n = a.k and b.m > 0",
+		"select a.k, b.n from ts as a join (select k, count(*) over () as n from ts) as b on b.n > a.k",
+		"with x as (select s, count(*) as n from ts group by s) select ts.k, x.n from ts join x on x.s = ts.s order by ts.k limit 1",
+		"with x as (select k from ts) select x.k from x join t1 using (k)",
+		"with x as (select k from ts) select k from x join x as y on y.k = x.k",
+		"select * from ts as a join (select * from ts where 6 / (k - 2) > 0) as b on b.k = a.k",
+		"with x as (select k from ts where s = 'a') delete from t1 where v1 in (select x.k from x join ts on ts.k = x.k)",
+		"select a.k from ts as a join (select ts.k from ts where ts.k = a.k) as b on b.k = a.k",
+		"select distinct b.s from t1 join (select s, max(k) as m from ts group by s) as b on b.m = t1.v1 order by b.s",
 	} {
 		// The models of joins, of DISTINCT, and of compounds judge rows, which Query alone gives.
 		add(src, i%2 == 1 && !strings.Contains(src, " join ") && !strings.Contains(src, "distinct") && !strings.Contains(src, " union "))

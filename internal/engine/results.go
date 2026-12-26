@@ -401,8 +401,7 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 		case c.Value == nil:
 			position, ok := b.subs.lookup(of, outer, c.Column)
 			if !ok && c.FromStar {
-				// SQLite writes the columns of a star of a join with the name of the schema.
-				return nil, ambiguity("main."+c.Column.Qualifier+"."+c.Column.Value, c.Column.Offset)
+				return nil, b.level.ambiguousStar(c.Column)
 			}
 			if !ok {
 				return nil, missingScopedColumn(of, outer, c.Column)

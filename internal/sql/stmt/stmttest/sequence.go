@@ -177,6 +177,8 @@ type Sequence struct {
 	cte *cteSequence
 	// union draws every call of a profile of compounds, or is nil.
 	union *unionSequence
+	// bodyJoins draws the calls of [Profile.BodyJoins], or is nil.
+	bodyJoins *bodyJoinSequence
 	// times draws every call of a sequence of [Profile.Time], or is nil.
 	times *timeSequence
 	// ors draws every call of a profile of conditions with OR, on the tables of joins, or is nil.
@@ -319,6 +321,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.forward != nil {
 		names = append(names, q.forward.indexes...)
+	}
+	if q.bodyJoins != nil {
+		names = append(names, q.bodyJoins.indexes...)
 	}
 	return names
 }
@@ -553,6 +558,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaUnion) {
 		q.union = newUnionSequence(q.entity(areaUnion, "tables"))
+	}
+	if p.on(areaBodyJoins) {
+		q.bodyJoins = newBodyJoinSequence(q.entity(areaBodyJoins, "tables"))
 	}
 	if p.on(areaTime) {
 		q.times = newTimeSequence(q.entity(areaTime, "tables"))
@@ -2687,8 +2695,6 @@ type Call struct {
 	Names bool
 	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string
-	// Besides is the statement of the call as [DrawBesides] drew it, whose refusal says what to do instead, or nil.
-	Besides *Besides
 	// Errors names the errors that the text of an insert of [Profile.InsertErrors] has, of which SQLite gives one.
 	Errors []string
 	// Typed is Src with its parameters as numbers or names, or nil for a call that [Retype] can write anew.
@@ -2796,6 +2802,9 @@ func (q *Sequence) OpeningLen() int {
 	}
 	if q.forward != nil {
 		return len(q.forward.queue)
+	}
+	if q.bodyJoins != nil {
+		return len(q.bodyJoins.queue)
 	}
 	return len(q.aggregateCalls)
 }
@@ -3054,6 +3063,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.forward != nil {
 		return q.forward.next(q.stream(areaForward))
+	}
+	if q.bodyJoins != nil {
+		return q.bodyJoins.next(q.stream(areaBodyJoins))
 	}
 	if q.times != nil {
 		return q.times.next(q.stream(areaTime))

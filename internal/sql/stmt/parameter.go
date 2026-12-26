@@ -241,11 +241,10 @@ func inKind(refused *NotSupportedError, names []string) *NotSupportedError {
 }
 
 // addsParameter reports whether the advice of the refusal what has a plain ? to write. The advice for GLOB
-// has the ? of its patterns, and that for a body beside another table the statement to write, or one of its
-// own.
+// has the ? of its patterns.
 func addsParameter(what string) bool {
 	_, advice, found := strings.Cut(what, "; ")
-	if !found || strings.HasPrefix(what, "GLOB") || strings.HasPrefix(what, twoKinds) || strings.HasPrefix(what, beside) {
+	if !found || strings.HasPrefix(what, "GLOB") || strings.HasPrefix(what, twoKinds) {
 		return false
 	}
 	for i := 0; i < len(advice); i++ {

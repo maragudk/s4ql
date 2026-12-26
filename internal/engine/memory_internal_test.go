@@ -892,6 +892,9 @@ func NewMemory(h host.Host, options Options, spoolDB func() *core.DB) (*Engine, 
 	e.newValueSet = func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error) {
 		return spoolDB().NewValueSet(usage, limit)
 	}
+	e.newRowTable = func(usage *core.SpoolUsage, limit int64) (*core.RowTable, error) {
+		return spoolDB().NewRowTable(usage, limit)
+	}
 	return e, m.state
 }
 

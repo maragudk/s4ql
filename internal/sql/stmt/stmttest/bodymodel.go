@@ -63,6 +63,10 @@ type BodyModel struct {
 	// loose is whether a group that shows a zero of the two reads a body that SQLite can merge: s4ql shows then what
 	// SQLite does or refuses it, and the model does not say which zero.
 	loose bool
+	// out are the result columns, and key, hidden, and alike say what tells the rows apart, as [bodyKey] does.
+	out           []bodyColumn
+	key           []int
+	hidden, alike bool
 }
 
 // bodySegment is the selects of a chain that are merged into one, written as one over its table.
@@ -164,9 +168,13 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	slices.Reverse(levels)
 	b.levels = len(levels)
 	var columns []bodyColumn
-	// key is what tells the rows of the select before apart, unless hidden.
+	// key is what tells the rows of the select before apart, unless hidden, or but for equal rows where they are alike.
 	var key bodyKeys
-	hidden := false
+	hidden, alike := false, false
+	if given != nil {
+		arms := levels[0].Body.Select.Body.Arms
+		alike = !arms[len(arms)-1].Union
+	}
 	for i, s := range levels {
 		var from []bodyColumn
 		switch {
@@ -338,12 +346,13 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 				return g.width(side) + at
 			}
 		}
-		key, hidden = bodyKey(s, position, out, key, hidden)
+		key, hidden, alike = bodyKey(s, position, out, key, hidden, alike)
 		columns = out
 	}
 	for _, c := range columns {
 		b.columns = append(b.columns, c.name)
 	}
+	b.out, b.key, b.hidden, b.alike = columns, key.first(), hidden, alike
 	for _, g := range b.segments {
 		g.whole = new(bool)
 	}
@@ -351,7 +360,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 		in := b.segments[i]
 		g.merges = (in.staged >= 0 || in.sel.HasTable()) && !in.grouped() && !in.sel.Distinct && !in.sel.Limited() && !in.windowed()
 	}
-	if g := b.segments[0]; g.windowed() && given == nil && b.refusal == "" {
+	if g := b.segments[0]; g.windowed() && g.staged < 0 && b.refusal == "" {
 		if w, err := PlanWindow(g.sel, args, g.tables, forced, query); err == nil && w.refusal != "" {
 			b.refusal, b.refusedAt = w.refusal, -1
 		}
@@ -383,7 +392,7 @@ func stagedSegment(columns int) *bodySegment {
 func (b *BodyModel) windowTies(s *stmt.Select, i int, from []bodyColumn, key bodyKeys, hidden bool) {
 	for _, r := range s.Results {
 		e := r.Value.Expression
-		if i == 0 || e.Window.Function != stmt.WindowRowNumber {
+		if i == 0 && b.given == nil || e.Window.Function != stmt.WindowRowNumber {
 			continue
 		}
 		has := func(at int) bool {
@@ -517,6 +526,17 @@ func (k bodyKeys) apart(has func(at int) bool) (needs string, ok bool) {
 	return needs, true
 }
 
+// first gives the columns of the first set of each table that takes no NULL.
+func (k bodyKeys) first() []int {
+	var all []int
+	for _, sets := range k.tables {
+		if i := slices.IndexFunc(sets, func(s bodySet) bool { return !s.null }); i >= 0 {
+			all = append(all, sets[i].Columns...)
+		}
+	}
+	return all
+}
+
 // distinctApart reports whether the ORDER BY of the SELECT DISTINCT s, of a body with the columns from and the keys
 // key, leaves no two of its rows tied, and gives the unique indexes that it needs for it.
 func distinctApart(s *stmt.Select, from []bodyColumn, key bodyKeys) (needs string, ok bool) {
@@ -601,8 +621,9 @@ func (k bodyKeys) lacks(has func(at int) bool, text func(at int) string) string 
 }
 
 // bodyKey of the rows of the select s, where position gives the place of a column in its FROM, whose rows come apart by key, unless hidden: what
-// tells its rows apart by the columns of its result out, or true if it shows too few.
-func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, key bodyKeys, hidden bool) (bodyKeys, bool) {
+// tells its rows apart by the columns of its result out, whether it shows too few, and whether two of its rows can be equal although it shows all, as
+// they can if those of its FROM are alike.
+func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, key bodyKeys, hidden, alike bool) (bodyKeys, bool, bool) {
 	var shown bodyKeys
 	show := func(is func(c bodyColumn) bool) {
 		at := slices.IndexFunc(out, is)
@@ -611,7 +632,7 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 	}
 	switch {
 	case !s.HasTable() && s.Body == nil, s.GroupBy == nil && s.HasAggregate():
-		return bodyKeys{}, false
+		return bodyKeys{}, false, false
 	case s.GroupBy != nil:
 		hidden = false
 		for _, e := range s.GroupBy {
@@ -626,7 +647,7 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 				return at >= 0 && c.at == at || at < 0 && r.Value.Expression.Equal(e)
 			})
 		}
-		return shown, hidden
+		return shown, hidden, false
 	}
 	for _, sets := range key.tables {
 		var left []bodySet
@@ -659,8 +680,15 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 		for i := range out {
 			shown.tables = append(shown.tables, []bodySet{{UniqueSet: UniqueSet{Columns: []int{i}}}})
 		}
+	} else if alike {
+		for i, c := range out {
+			if c.at < 0 && c.value.Window.Function == stmt.WindowRowNumber {
+				shown.tables, alike = append(shown.tables, []bodySet{{UniqueSet: UniqueSet{Columns: []int{i}}}}), hidden
+				break
+			}
+		}
 	}
-	return shown, hidden
+	return shown, hidden, alike && !s.Distinct
 }
 
 // mergesBody reports whether the select s, whose FROM gives the columns from, holds its body. A body is
@@ -812,6 +840,9 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 	} else {
 		sel.Where = append(sel.Where, conditions(s.Where)...)
 		g.around += len(s.Where)
+		for i, j := range s.Joins {
+			sel.Joins[i].On = append(sel.Joins[i].On, conditions(j.On)...)
+		}
 	}
 	sel.Subqueries = append(sel.Subqueries, s.Subqueries...)
 	g.offset = len(sel.Subqueries)

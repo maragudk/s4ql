@@ -1676,7 +1676,8 @@ func TestEngine_countMinMax(t *testing.T) {
 		// Only `i + j` on row 6 (MaxInt64 + 1 -> ErrOverflow) and `r * v` on row 7 (-1e308 * 2 ->
 		// ErrNotFinite) may fail with an evaluation error in s4ql.
 		// The rows 1 and 2 hold 0.0 and -0.0, which are equal, and min and max give the one that the scan
-		// reads first. That follows the index that serves it, so signs counts where SQLite's differs.
+		// reads first. An aggregate reads forward, as SQLite does without reverse_unordered_selects, so only the
+		// connection that has it differs, which signs counts.
 		signs := map[string]bool{}
 		compareExact := func(o *oracle, label, src string) (evalRefused bool) {
 			t.Helper()
@@ -1756,7 +1757,7 @@ func TestEngine_countMinMax(t *testing.T) {
 		is.Equal(t, 13, evalRefused)
 		is.Equal(t, 4, len(signs))
 		for src := range signs {
-			is.True(t, strings.HasPrefix(src, "fwd") && strings.HasSuffix(src, " where s in ('a', 'A', 'b')"), src)
+			is.True(t, strings.HasPrefix(src, "rev") && strings.HasSuffix(src, " where s in ('a', 'A', 'b')"), src)
 		}
 	})
 }

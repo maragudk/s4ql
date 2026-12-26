@@ -28,7 +28,7 @@ func newCTESequence(r Rand) *cteSequence {
 	return s
 }
 
-// CTESetup draws the statements that make the tables of [CTE] and their rows, which [DrawBesides] reads too, and
+// CTESetup draws the statements that make the tables of [CTE] and their rows, which [drawBesides] reads too, and
 // gives the names of their indexes.
 func CTESetup(r Rand) (setup, indexes []string) {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
@@ -725,17 +725,16 @@ func (s *cteSequence) refused(r Rand) Call {
 		return refuse("leave out the hint", "with x as "+pick("materialized", "not materialized")+" (select k from items"+where+") select k from x", "MATERIALIZED; leave out the hint",
 			"with x as (select k from items"+where+") select k from x")
 	case 6:
-		return DrawBesides(r, true).call()
+		return besidesCall(drawBesides(r, true))
 	case 7:
-		return DrawBesides(r, false).call()
+		return besidesCall(drawBesides(r, false))
 	case 8:
-		// The form for which a rewrite is the easiest to get wrong: a value in the list of a body, which is NULL
-		// in a row of a left join without a match.
-		b := DrawBesides(r, false)
-		for b.Apart != "a value in the list" || !strings.Contains(b.Src, " left ") {
-			b = DrawBesides(r, false)
+		// A value in the list of a body, which is NULL in a row of a left join without a match.
+		src, form := drawBesides(r, false)
+		for form != "a value in the list" || !strings.Contains(src.text, " left ") {
+			src, form = drawBesides(r, false)
 		}
-		return b.call()
+		return besidesCall(src, form)
 	case 9:
 		return refuse("leave out the CTE that nothing reads", "with x as (select k from owners order by k) select k, "+a+" from items"+where, "part of a CTE that nothing reads; leave out the CTE", "select k, "+a+" from items"+where)
 	case 10:
