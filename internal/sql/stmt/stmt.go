@@ -732,6 +732,8 @@ type Term struct {
 	// a call, or, as the value of an [Assignment] or of a [Condition] that tests a column alone, a column
 	// alone, as in `set a = b` and `where a = b`.
 	Expression Expression
+	// Spelling of a literal in the select list, as [Expression.Spelling] has it.
+	Spelling string
 	// Span of the value in the text, its sign included, or of the parameter, or of the subquery from
 	// its opening parenthesis to the end of its closing one, or of the expression with the parentheses
 	// around it.
@@ -1381,7 +1383,8 @@ func (e Expression) Same(other Expression) bool {
 }
 
 func (e Expression) marked(other Expression) bool {
-	return e.Spelling == other.Spelling && e.FromBody == other.FromBody && slices.EqualFunc(e.Operands, other.Operands, Expression.marked)
+	// SQLite takes no two expressions with a subquery for one.
+	return e.Subquery == 0 && e.Spelling == other.Spelling && e.FromBody == other.FromBody && slices.EqualFunc(e.Operands, other.Operands, Expression.marked)
 }
 
 // sameValue reports whether two literal values are identical, including the sign bit of -0.0.

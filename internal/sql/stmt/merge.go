@@ -124,7 +124,9 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 			out.OrderBy = append(out.OrderBy, c)
 		}
 	}
-	out.GroupExtremum = m.extremum(s, &out, order)
+	if s.GroupExtremum.Present() {
+		out.GroupExtremum = out.extremum(order)
+	}
 	out.Subqueries = m.subqueries
 	if s.HasWindow() {
 		out.Carried = m.carried(s, &out)
@@ -148,7 +150,7 @@ func (m *merge) carried(s, out *Select) []Carried {
 		e := m.expression(Expression{Kind: ExprColumn, Column: n}, false)
 		if !e.Present() {
 			// The column is a constant or a subquery.
-			if e = m.body.Results[at].Value.constant(); e.Present() {
+			if e = m.body.Results[at].Value.Constant(); e.Present() {
 				carried = append(carried, Carried{Expression: e, Result: result, LengthOnly: true})
 			}
 			return
@@ -425,15 +427,15 @@ func (t Term) with(other func(Expression) Expression) Term {
 	return t
 }
 
-// constant gives the value or the parameter of a term that is one alone as an expression, or none.
-func (t Term) constant() Expression {
+// Constant gives the value or the parameter of a term that is one alone as an expression, or none.
+func (t Term) Constant() Expression {
 	switch {
 	case t.Expression.Present() || t.Subquery > 0:
 		return Expression{}
 	case t.Parameter > 0:
 		return Expression{Kind: ExprParameter, Parameter: t.Parameter, Span: t.Span}
 	}
-	return Expression{Kind: ExprValue, Value: t.Value, Span: t.Span}
+	return Expression{Kind: ExprValue, Value: t.Value, Spelling: t.Spelling, Span: t.Span}
 }
 
 // span of the name in the text.
@@ -506,22 +508,10 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 	return &out
 }
 
-// extremum is the [Select.GroupExtremum] of the merged select out of s: that of s, unless two of its
-// calls of min and max became one. order has all the terms of the ORDER BY.
-func (m *merge) extremum(s, out *Select, order []OrderColumn) Expression {
-	if !s.GroupExtremum.Present() {
-		return Expression{}
-	}
-	before, _ := s.extrema(s.OrderBy)
-	if after, last := out.extrema(order); after < before {
-		return last
-	}
-	return m.expression(s.GroupExtremum, false)
-}
-
-// extrema counts the distinct calls of min and max of the select, with the terms of order as its ORDER BY, and gives
-// the last of them that is new in the order in which SQLite looks at them.
-func (s *Select) extrema(order []OrderColumn) (int, Expression) {
+// extremum is the [Select.GroupExtremum] of s, or none, with the terms of order as its ORDER BY: the last of its calls of
+// min and max that is new in the order in which SQLite looks at them. In a merged select, two calls of the text can be
+// one, and one that the text repeats can be two.
+func (s *Select) extremum(order []OrderColumn) Expression {
 	var calls []Expression
 	var walk func(Expression)
 	walk = func(e Expression) {
@@ -550,7 +540,7 @@ func (s *Select) extrema(order []OrderColumn) (int, Expression) {
 		walk(e)
 	}
 	if calls == nil {
-		return 0, Expression{}
+		return Expression{}
 	}
-	return len(calls), calls[len(calls)-1]
+	return calls[len(calls)-1]
 }

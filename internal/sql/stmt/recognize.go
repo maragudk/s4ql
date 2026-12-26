@@ -1818,7 +1818,11 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	s.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	if s.Body != nil || r.bodyEnd.Present() {
 		for i := range s.Results {
-			r.spell(&s.Results[i].Value.Expression)
+			v := &s.Results[i].Value
+			r.spell(&v.Expression)
+			if v.Value != nil {
+				v.Spelling = r.spelling(Expression{Kind: ExprValue, Value: v.Value, Span: v.Span})
+			}
 		}
 		for i := range s.OrderBy {
 			r.spell(&s.OrderBy[i].Expression)

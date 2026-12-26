@@ -320,9 +320,9 @@ type level struct {
 	last   bool
 	hidden int
 	bugs   bugs
-	// stands is where the text has the min or max that decides on the row that stands for a group, once SQLite has
-	// written the bodies into the level, or the zero Span if the level has none or no body.
-	stands stmt.Span
+	// stands is the min or max of the text that decides on the row that stands for a group once SQLite has written
+	// the bodies into the level, or the zero Expression if it is the one that the plan of the level has.
+	stands stmt.Expression
 	// planted are the arms with a planted bug of a compound, or nil.
 	planted *plantedArms
 	// taken is the LIMIT of its body that the planted bugs move to the level, or nil.
@@ -444,8 +444,12 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 			return nil, err
 		}
 		if l.in != nil && !l.compound() && l.query.Select.GroupExtremum.Present() {
-			s, _ := l.written()
-			l.stands = s.GroupExtremum.Span
+			if s, small := l.written(nil); small {
+				calls := aggregateCalls(l.expanded(l.bugs.nameBugs))
+				if i := slices.IndexFunc(calls, func(e stmt.Expression) bool { return e.Span == s.GroupExtremum.Span }); i >= 0 {
+					l.stands = calls[i]
+				}
+			}
 		}
 	}
 	bodies := root.bodies()
@@ -556,6 +560,12 @@ func mergeLevels(l *level, bugs bugs) *level {
 		body.Where = nil
 	}
 	s, hidden := l.expanded(bugs.nameBugs).Merge(body, l.columnNames())
+	if l.stands.Present() {
+		// The names of its operand are those of the body, as in the rest of the select.
+		alone := &stmt.Select{Results: []stmt.ResultColumn{{Value: stmt.Term{Expression: l.stands}}}}
+		alone, _ = alone.Merge(body, l.columnNames())
+		s.GroupExtremum = alone.Results[0].Value.Expression
+	}
 	plantCarried(s, l.expanded(bugs.nameBugs), body, l.columnNames(), bugs)
 	if n := len(s.Where) - len(l.query.Select.Where); bugs.bodyConditionLast {
 		s.Where = slices.Concat(s.Where[n:], s.Where[:n])
@@ -563,20 +573,17 @@ func mergeLevels(l *level, bugs bugs) *level {
 	q := queryOf(s)
 	q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
 	// The merged level has the table of the level that it holds, by whose names it is written.
-	return &level{query: q, from: inner.from, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden, stands: l.stands}
+	return &level{query: q, from: inner.from, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden}
 }
 
 // extremum is the number, from 1, of the term of a that decides on the row that stands for a group of the level, or 0.
 func (l *level) extremum(a *Aggregate) int {
-	if l == nil || l.stands == (stmt.Span{}) || l.bugs.carriedGroupWritten {
+	if l == nil || !l.stands.Present() || l.bugs.carriedGroupWritten {
 		return a.Extremum
 	}
-	for _, e := range aggregateCalls(l.query.Select) {
-		if e.Span == l.stands {
-			return aggregateTermIndex(a.Aggregates, aggregateTermOf(e)) + 1
-		}
-	}
-	return a.Extremum
+	return slices.IndexFunc(a.Aggregates, func(t AggregateTerm) bool {
+		return t.Aggregate == l.stands.Aggregate && t.Argument.Equal(l.stands.Operands[0])
+	}) + 1
 }
 
 // stream the rows of the segment l, which reads those of the segments in it as they come.
@@ -662,7 +669,7 @@ func (l *level) randomTwice() error {
 	if l.query.Body == nil || l.compound() || len(random(l.query.Select)) < 2 || l.bugs.bodyRandomTwice {
 		return nil
 	}
-	s, small := l.written()
+	s, small := l.written(nil)
 	calls := random(s)
 	for i, e := range calls {
 		if slices.ContainsFunc(calls[:i], func(c stmt.Expression) bool {
@@ -701,8 +708,9 @@ func aggregateCalls(s *stmt.Select) []stmt.Expression {
 }
 
 // written is the select of the level with the values of its body in place of their names, and so on inward, as
-// SQLite writes it, without its conditions, and whether each of its values has at most 1,000 parts, without which it is not written further.
-func (l *level) written() (*stmt.Select, bool) {
+// SQLite writes it, without its conditions, and whether each of its values has at most 1,000 parts, without which it is
+// not written further. Only the result columns that need takes have their values, or all for nil.
+func (l *level) written(need func(at int) bool) (*stmt.Select, bool) {
 	s := l.expanded(l.bugs.nameBugs)
 	s.Where, s.Joins = nil, slices.Clone(s.Joins)
 	for i := range s.Joins {
@@ -711,21 +719,44 @@ func (l *level) written() (*stmt.Select, bool) {
 	if l.in == nil || l.compound() || !flattened(l.in[0].query.Select) {
 		return s, true
 	}
-	body, small := l.in[0].written()
+	for i := range s.Results {
+		if need != nil && !need(i) {
+			s.Results[i] = stmt.ResultColumn{Value: stmt.Term{Value: stmt.Null{}}}
+		}
+	}
+	names := l.columnNames()
+	named := map[string]bool{}
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprColumn {
+			named[fold(e.Column.Value)] = true
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range s.Results {
+		named[fold(r.Column.Value)] = true
+		walk(r.Value.Expression)
+	}
+	for _, c := range s.OrderBy {
+		named[fold(c.Name.Value)] = true
+		walk(c.Expression)
+	}
+	for _, e := range slices.Concat(s.GroupBy, s.Having) {
+		walk(e)
+	}
+	body, small := l.in[0].written(func(at int) bool { return named[fold(names[at])] })
 	if !small {
 		return s, false
 	}
-	for i, r := range body.Results {
+	for i := range body.Results {
 		// A body that is not merged can have a constant.
-		switch v := &body.Results[i].Value; {
-		case r.Column != (stmt.Name{}) || v.Expression.Present():
-		case v.Parameter > 0:
-			v.Expression = stmt.Expression{Kind: stmt.ExprParameter, Parameter: v.Parameter}
-		default:
-			v.Expression = stmt.Expression{Kind: stmt.ExprValue, Value: v.Value}
+		if v := &body.Results[i].Value; v.Constant().Present() && body.Results[i].Column == (stmt.Name{}) {
+			v.Expression = v.Constant()
 		}
 	}
-	s, _ = s.Merge(body, l.columnNames())
+	s, _ = s.Merge(body, names)
 	return s, !slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return expressionSize(r.Value.Expression) > 1000 })
 }
 

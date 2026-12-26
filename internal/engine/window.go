@@ -299,6 +299,7 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 	}
 	used := r.usedColumns(s.table, keys)
 	length := b.windowLength(limited)
+	length.sorted = len(keys) > 0
 	in := &windowInput{source: src, counts: at.windows, width: width, sequence: width + len(r.windows), total: r.sortWidth(s.table), used: used, carried: r.carried, length: length, bugs: how.bugs}
 	if how.bugs.windowCountUnfiltered && s.join == nil && !s.streams {
 		// The planted bug counts the rows that the scan reads.
@@ -435,6 +436,8 @@ type windowLength struct {
 	// limited reports whether the statement has a LIMIT, which can drop a row that SQLite computed the
 	// select list of.
 	limited bool
+	// sorted reports whether the rows have an ORDER BY.
+	sorted bool
 }
 
 // windowGrowth bounds the bytes of a value, with every value that is computed for it, by those of the
@@ -477,7 +480,7 @@ func (l *windowLength) columns(key, columns []*s4qlpb.Value) error {
 }
 
 // results refuses a row by the record of columns, as [windowLength.columns] does, and by that of key with
-// the select list of row, which has no value that [windowLength.hold] counts. unknown bounds the bytes of the terms of the sort that key leaves out. It computes
+// the select list of row. unknown bounds the bytes of the terms of the sort that key leaves out. It computes
 // the list, without the bytes of a randomblob, only for a row that is long enough. Two kinds of values
 // count as the longest that they can be: one whose length the random bytes can decide, and one that s4ql
 // has no answer for.
@@ -490,9 +493,14 @@ func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64)
 		return nil
 	}
 	var list []*s4qlpb.Value
+	var held int64
+	if !l.sorted {
+		// No sort has the list. In one, SQLite can sort by a column that has the value of an earlier term.
+		held = l.held
+	}
 	for i, it := range l.list.items {
 		if it.arithmetic != nil && !fixedLength(it.arithmetic.Expression) {
-			if unknown += l.growths[i].of(size); l.size(key, list)-l.held+unknown > l.limit {
+			if unknown += l.growths[i].of(size); l.size(key, list)-held+unknown > l.limit {
 				return l.refusal()
 			}
 			continue
@@ -510,7 +518,7 @@ func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64)
 		default:
 			// The error comes with the row.
 		}
-		if l.size(key, list)-l.held+unknown > l.limit {
+		if l.size(key, list)-held+unknown > l.limit {
 			return l.refusal()
 		}
 	}
@@ -978,6 +986,24 @@ func (b build) countGroups(src source, limited bool) source {
 	return w
 }
 
+// repeated bounds the bytes of the columns of a body that the select names beside those of a group that has only plain
+// columns as its terms: each is a constant or one of these columns again.
+func (w *windowGroups) repeated(row []*s4qlpb.Value) int64 {
+	var constants []*s4qlpb.Value
+	var longest, columns int64
+	for _, v := range row {
+		longest = max(longest, sorterLength([]*s4qlpb.Value{v}, nil, nil, false, 0))
+	}
+	for _, c := range w.list.carried {
+		if c.constant != nil {
+			constants = append(constants, c.constant.value)
+		} else {
+			columns += longest
+		}
+	}
+	return sorterLength(constants, nil, nil, false, 0) + columns
+}
+
 func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	position, numbers := w.list.windows[0].position, w.length.beside
 	open := func() (*core.ReadSpool, error) {
@@ -998,6 +1024,8 @@ func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 		if in := w.list.inputs; in != nil {
 			// Every row is grouped by now.
 			w.length.beside = numbers + in.longest
+		} else if w.list.carried != nil {
+			w.length.beside = numbers + w.repeated(columns)
 		}
 		keys, unknown := w.sortKeys(row)
 		if err := w.length.results(keys, columns, row, unknown); err != nil {

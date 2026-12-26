@@ -1296,6 +1296,17 @@ func TestEngine_windowCarried(t *testing.T) {
 			{overflow, "with x as (select k, g, v, 7 as b, 7 as d from t), y as (select k, g, abs(v) as a, k + b as b, k + d as d from x) select coalesce(g, a) as c, max(b), min(k), max(d), count(*) over () from y group by c"},
 			{overflow, "with x as (select k, g, v, 7 as z, k as b from t), y as (select k, g, abs(v) as a, z + 1 as z, b from x) select coalesce(g, a) as c, max(b), min(k + 1), max(k), count(*) over () from y group by c"},
 			{overflow, "with x as (select k, g, v, g is null as n, k as b from t), y as (select k, g, abs(v) as a, n, b from x where n = 0) select coalesce(g, a) as c, max(b), min(k + 1), max(k), count(*) over () from y group by c"},
+			{overflow, "with x as (select k, g, v, 0 as b, -0 as d from t), y as (select k, g, abs(v) as a, k + b as b, k + d as d from x) select coalesce(g, a) as c, min(b), max(k), min(d), count(*) over () from y group by c"},
+			{"", "with x as (select k, g, v, 0 as b, 0 as d from t), y as (select k, g, abs(v) as a, k + b as b, k + d as d from x) select coalesce(g, a) as c, max(k), min(b), max(k), min(d), max(k + 0), count(*) over () from y group by c"},
+			// Two subqueries are never one expression.
+			{overflow, "with x as (select k, g, v, k as p, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b, p + n as d from x) select coalesce(g, a) as c, min(b), max(k), min(d), count(*) over () from y group by c"},
+			{overflow, "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b), max(k), min(b), count(*) over () from y group by c"},
+			{overflow, "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b), max(k), count(*) over () from y group by c having min(b) > 0"},
+			{"", "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, max(b), min(k), max(b), count(*) over () from y group by c"},
+			// The ORDER BY has the deciding call as a second name of what it sorts by before.
+			{overflow, "with x as (select k, g, v, k as p, g is null as n from t), y as (select k, p, g, abs(v) as a, k + 1 as b from x where n = 0) select coalesce(g, a) as c, min(k + 1), max(k), count(*) over () from y group by c having max(p) > 0 order by min(k + 1), min(b)"},
+			// A column that nothing names has too many parts to be written out.
+			{overflow, "with x as (select k, g, v, k+k+k+k+k+k+k+k as a from t), y as (select k, g, v, a+a+a+a+a+a+a+a as a from x), z as (select k, g, v, a+a+a+a+a+a+a+a as a from y), w as (select k, g, abs(v) as a, k as b from z) select coalesce(g, a) as c, max(b), min(k), max(k), count(*) over () from w group by c"},
 			{"", "with x as (select distinct k, g, v, k as b from t), y as (select k, g, abs(v) as a, b from x) select coalesce(g, a) as c, max(b), min(k + 1), max(k), count(*) over () from y group by c"},
 			{"", "with x as (select k, g, abs(v) as a, k as b from t) select coalesce(g, a) as c, max(k) like min(k), max(b), count(*) over () from x group by c"},
 			{overflow, "with x as (select k, g, abs(v) as a, cast(k as int) as b, cast(k as integer) as d from t) select coalesce(g, a) as c, min(d), max(k), min(b), count(*) over () from x group by c"},
@@ -1342,11 +1353,20 @@ func TestEngine_windowCarried(t *testing.T) {
 		}
 	})
 
+	t.Run("should count both of two names of one value that the rows are sorted by", func(t *testing.T) {
+		d := newDuo(t, 2000, "create table u (k int primary key, s text) strict, without rowid", "insert into u values (1, '"+strings.Repeat("z", 360)+"')")
+		const src = "select a || a || a || a, count(*) over () from (select s as a, s as b from u) order by a"
+		bothAnswer(t, d, "", src)
+		is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src+", b").err)
+		is.Equal(t, "not supported", d.i.query(src+", b").err)
+	})
+
 	t.Run("should give a row whose columns fit, also of one value twice or of a long constant", func(t *testing.T) {
 		d := newDuo(t, 2000, "create table u (k int primary key, s text) strict, without rowid", "insert into u values (1, '"+strings.Repeat("z", 400)+"')")
 		for _, src := range []string{
 			"select a, b, count(*) over () from (select s || s as a, s || s as b from u)",
 			"select k, a, b, count(*) over () from (select k, s as a, s as b from u)",
+			"select a, b, count(*) over () from (select s as a, s as b from u) group by a, b",
 			"select k, b, count(*) over () from (select k, '" + strings.Repeat("q", 1000) + "' as b from u)",
 		} {
 			bothAnswer(t, d, "", src)

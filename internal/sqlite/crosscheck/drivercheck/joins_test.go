@@ -641,7 +641,7 @@ func (p *pair) drawsOutcome(src string, c call, s *stmt.Select, args, raw []any,
 	case r.failed == "" && (failure != nil || unfit != nil) && (c != callQueryRow || s.GroupBy == nil):
 		// A QueryRow reads the first group, and a later one can fail.
 		return fmt.Sprintf("SQLite fails with %v, and with %v where a length does not fit", failure, unfit)
-	case evaluated && (unfit == nil || !strings.Contains(r.err, "randomblob") && !strings.Contains(r.err, "integer overflow in +")):
+	case evaluated && (unfit == nil || !strings.Contains(r.err, "randomblob") && (!strings.Contains(r.err, "integer overflow in +") || !strings.Contains(src, "randomblob(c + 1)"))):
 		return "SQLite finds no length that does not fit, or the error is of something else"
 	case r.failed != "" && !evaluated && failure != nil && failure.Error() != r.err:
 		return fmt.Sprintf("SQLite fails with %v", failure)
