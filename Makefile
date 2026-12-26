@@ -323,7 +323,8 @@ SQLENGINESHARD ?= 1/1
 SQLENGINEFLAGS ?=
 SQLENGINEGROUPS ?= \
 	TestDifferential|TestDifferential_plantedBugs \
-	TestSimulation|TestConn_differential
+	TestSimulation \
+	TestConn_differential
 .PHONY: test-sql-engine
 test-sql-engine:
 	shard='$(SQLENGINESHARD)'; i=$${shard%/*}; n=$${shard#*/}; \
@@ -578,7 +579,7 @@ ASANSHARDED ?= TestSimulation_plantedBugs|FuzzTypes|FuzzTypes_core|FuzzSQL_core
 ASANENGINEGROUPS := \
 	TestPair_arithmetic|TestEngine_besides|TestEngine_correlated \
 	TestEngine_rowsRead \
-	TestDifferential|TestLeftJoinValues|TestEngine_subquery|TestEngine_addColumn|TestEngine_foreignKeyReplay|TestEngine_compoundAdvice \
+	TestDifferential|TestLeftJoinValues|TestEngine_subquery|TestEngine_compoundAdvice \
 	FuzzSQL|TestEngine_where|TestEngine_paths|TestEngine_selectList|TestEngine_inSubqueryErrors|TestEngine_wideSortLimit|TestEngine_insertRows \
 	TestEngine_delete \
 	TestDefault_vectorsOfSQLite|TestReturningMemory|TestEngine_orWrites \
@@ -587,7 +588,9 @@ ASANENGINEGROUPS := \
 	TestSimulation|TestEngine_update|TestEngine_foreignKeyWrites|TestEngine_orderBy_paths|TestEngine_cancelChange|TestEngine_aliasSpoolWide \
 	TestEngine_valueFirst \
 	TestDifferential_plantedBugs|TestConn_ExecAll|TestEngine_namesOfTheCore|TestPair_orderBy|TestEngine_indexes|TestEngine_events \
-	TestEngine_valueSearch|TestConn_differential|TestHegel_series|TestHuntLog|TestEngine_aggregateSubquery|FuzzChanges_core|FuzzWhere_core
+	TestEngine_valueSearch|TestHegel_series|TestHuntLog|TestEngine_aggregateSubquery|FuzzChanges_core|FuzzWhere_core \
+	TestEngine_addColumn|TestEngine_foreignKeyReplay \
+	TestConn_differential
 ASANGROUPS ?= $(if $(filter %/internal/engine,$(ASANPKGS)),$(ASANENGINEGROUPS))
 .PHONY: asan-test
 asan-test:

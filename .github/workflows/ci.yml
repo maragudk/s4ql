@@ -304,7 +304,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@v7
@@ -351,12 +351,12 @@ jobs:
 
   # The cross-checks against github.com/mattn/go-sqlite3 are a separate module, which the reusable
   # workflows above do not see.
-  # On 2026-12-18 its tests took about 7.5 minutes after the driver check's samples of the profile
-  # aggregates grew, and were cut off at the job's former 10 minutes, and by 2026-12-19 up to 957 s.
-  # TestGenerated of the driver check took 97% of that, one sequence after another on one core, so
-  # its sequences now run as parallel subtests on the runner's cores, in this one job: locally under
-  # the race detector, 509 s became 60 s with four. The go test has a -timeout of its own, so that it
-  # comes first.
+  # TestGenerated of the driver check is nearly all of their time. It runs its sequences as parallel
+  # subtests on the runner's cores, and took 1,073 s of its timeout of 1,200 under the race detector on
+  # 2026-12-26, growing with each profile. So this job runs it whole without the race detector, which
+  # checks the totals over all profiles and the exact counts, and the job crosscheck-drivercheck runs
+  # the same sequences under the race detector, in shards. Each go test has a -timeout of its own, so
+  # that it comes first.
   crosscheck:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -381,7 +381,10 @@ jobs:
         run: go mod tidy && git diff --exit-code go.mod go.sum
 
       - name: Test
-        run: go test -race -shuffle on -timeout 20m ./...
+        run: go test -race -shuffle on -timeout 20m -skip '^TestGenerated$' ./...
+
+      - name: Test every profile of the driver check together
+        run: go test -timeout 20m -run '^TestGenerated$' ./drivercheck
 
       - name: Lint
         uses: golangci/golangci-lint-action@v9
@@ -395,6 +398,43 @@ jobs:
 
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
+
+  # The generated sequences of the driver check under the race detector, in shards by profile, as
+  # asan-drivercheck runs them under the sanitizer: TestGenerated gives its profiles to the shards with
+  # internal/testshard, and a shard checks the least numbers of its own profiles.
+  crosscheck-drivercheck:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    defaults:
+      run:
+        working-directory: internal/sqlite/crosscheck
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/go
+        with:
+          cache: crosscheck-drivercheck
+          go-version-file: internal/sqlite/crosscheck/go.mod
+
+      - name: Test the generated sequences of the driver check
+        env:
+          S4QL_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: go test -race -timeout 20m -run '^TestGenerated$' ./drivercheck
+
+      # The shards build the same, so the first saves for all.
+      - uses: ./.github/actions/go-save
+        if: ${{ !cancelled() }}
+        with:
+          save: ${{ matrix.shard == 1 }}
 
   # The SQLite binding is memory-unsafe code, so the tests of both modules also go under the C address
   # sanitizer. It finds faults in C code only, so make asan-test runs the packages whose test binaries
@@ -426,7 +466,7 @@ jobs:
   # The driver check under the address sanitizer, in shards by profile: TestGenerated gives its
   # profiles to the shards with internal/testshard, and the first shard also runs every other test. A
   # shard checks what its own profiles reach, and the job crosscheck, which runs the same sequences
-  # under the race detector, what they reach together. In the job asan, beside the other packages, it
+  # without the sanitizer, what they reach together. In the job asan, beside the other packages, it
   # took 961 s of a timeout of 1,200 on 2026-12-24, on every core of the runner, and it grows with
   # each profile.
   asan-drivercheck:
@@ -497,7 +537,7 @@ jobs:
   # On 2026-12-21 and 2026-12-22, with two shards, the first one's planted bugs and fuzz seeds took
   # up to 895 s, and four times more than the timeout of 900 s. With six shards, one reached the
   # timeout of 1,200 s on 2026-12-25, as the planted bugs grow with each feature, so there are
-  # thirteen: see docs/todo/ci.md. The job allows for two timeouts of go test.
+  # fifteen: see docs/todo/ci.md. The job allows for two timeouts of go test.
   asan-engine:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -506,7 +546,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
     steps:
       - uses: actions/checkout@v7
