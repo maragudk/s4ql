@@ -11529,8 +11529,8 @@ foreignkeys	260	86	insert with a parameter ok
 foreignkeys	16	5	reached: foreign keys: advice followed: leave DEFERRABLE INITIALLY DEFERRED out
 foreignkeys	25	8	reached: foreign keys: advice followed: leave MATCH out
 foreignkeys	15	5	reached: foreign keys: advice followed: leave ON DELETE SET DEFAULT out
-foreignkeys	12	4	reached: foreign keys: advice followed: leave ON UPDATE CASCADE out
-foreignkeys	9	3	reached: foreign keys: advice followed: leave ON UPDATE NO ACTION out
+foreignkeys	9	3	reached: foreign keys: advice followed: leave ON UPDATE RESTRICT out
+foreignkeys	12	4	reached: foreign keys: advice followed: leave ON UPDATE SET NULL out
 foreignkeys	13	4	reached: foreign keys: advice followed: leave SET NULL out for a NOT NULL column
 foreignkeys	18	6	reached: foreign keys: advice followed: leave one of two actions on a column out
 foreignkeys	20	6	reached: foreign keys: advice followed: leave the name of a FOREIGN KEY out
@@ -11618,8 +11618,8 @@ foreignkeys	23	7	reached: foreign keys: refused: give the two the same type
 foreignkeys	16	5	reached: foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
 foreignkeys	25	8	reached: foreign keys: refused: leave MATCH out
 foreignkeys	15	5	reached: foreign keys: refused: leave ON DELETE SET DEFAULT out
-foreignkeys	12	4	reached: foreign keys: refused: leave ON UPDATE CASCADE out
-foreignkeys	9	3	reached: foreign keys: refused: leave ON UPDATE NO ACTION out
+foreignkeys	9	3	reached: foreign keys: refused: leave ON UPDATE RESTRICT out
+foreignkeys	12	4	reached: foreign keys: refused: leave ON UPDATE SET NULL out
 foreignkeys	13	4	reached: foreign keys: refused: leave SET NULL out for a NOT NULL column
 foreignkeys	20	6	reached: foreign keys: refused: leave one of two actions on a column out
 foreignkeys	20	6	reached: foreign keys: refused: leave the name of a FOREIGN KEY out
@@ -11907,3 +11907,152 @@ json	49	16	reached: values: NULL of an expression for a column without a default
 json	118	39	reached: values: computed: a parameter in an expression
 json	43	14	reached: values: do nothing of one row: evaluation error
 json	105	35	reached: values: do nothing of one row: ok
+fkupdate	36	12	addcolumn ok
+fkupdate	225	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
+fkupdate	4	=	excused: key updates: DROP TABLE of a table that references itself, after which SQLite counts its rows
+fkupdate	1	=	excused: key updates: SQLite's count of broken keys misses a row without its parent, which its own check finds
+fkupdate	16	5	insert values were supplied
+fkupdate	160	53	insert with a parameter UNIQUE constraint failed
+fkupdate	154	51	insert with a parameter ok
+fkupdate	24	8	reached: key updates: advice followed: leave ON UPDATE RESTRICT out
+fkupdate	23	7	reached: key updates: advice followed: leave ON UPDATE SET DEFAULT out
+fkupdate	32	10	reached: key updates: advice followed: leave ON UPDATE SET NULL out
+fkupdate	30	10	reached: key updates: advice followed: write the last ON UPDATE alone
+fkupdate	226	75	reached: key updates: cascade into a primary key
+fkupdate	114	38	reached: key updates: cascade into the table itself
+fkupdate	221	73	reached: key updates: cascade of a key of several columns
+fkupdate	62	20	reached: key updates: cascade onward from a child
+fkupdate	44	14	reached: key updates: delete from a child that changes no row
+fkupdate	75	25	reached: key updates: delete from a child that changes rows
+fkupdate	15	5	reached: key updates: delete from a parent, with cascade and set null that changes no row
+fkupdate	12	4	reached: key updates: delete from a parent, with cascade and set null that changes rows
+fkupdate	6	2	reached: key updates: delete from a parent, with cascade and set null that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	8	2	reached: key updates: delete from a parent, with cascade and set null whose actions delete rows
+fkupdate	7	2	reached: key updates: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+fkupdate	56	18	reached: key updates: delete from a parent, with cascade that changes no row
+fkupdate	38	12	reached: key updates: delete from a parent, with cascade that changes rows
+fkupdate	42	14	reached: key updates: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	42	14	reached: key updates: delete from a parent, with cascade whose actions delete rows
+fkupdate	6	2	reached: key updates: delete from a parent, with cascade whose actions delete rows and set others to NULL
+fkupdate	24	8	reached: key updates: delete from a parent, with no action that changes no row
+fkupdate	29	9	reached: key updates: delete from a parent, with no action that changes rows
+fkupdate	28	9	reached: key updates: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	22	7	reached: key updates: delete from a parent, with set null that changes no row
+fkupdate	9	3	reached: key updates: delete from a parent, with set null that changes rows
+fkupdate	15	5	reached: key updates: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	18	6	reached: key updates: delete from a parent, with set null whose actions set rows to NULL
+fkupdate	39	13	reached: key updates: delivered order
+fkupdate	203	67	reached: key updates: do nothing into a child and parent of several rows that changes no row
+fkupdate	349	116	reached: key updates: do nothing into a child and parent of several rows that changes rows
+fkupdate	68	22	reached: key updates: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	74	24	reached: key updates: do nothing into a child and parent that changes no row
+fkupdate	105	35	reached: key updates: do nothing into a child and parent that changes rows
+fkupdate	21	7	reached: key updates: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	91	30	reached: key updates: do nothing into a child of several rows that changes no row
+fkupdate	245	81	reached: key updates: do nothing into a child of several rows that changes rows
+fkupdate	90	30	reached: key updates: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	7	2	reached: key updates: do nothing into a child that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	80	26	reached: key updates: do nothing into a parent of several rows that changes no row
+fkupdate	86	28	reached: key updates: do nothing into a parent of several rows that changes rows
+fkupdate	59	19	reached: key updates: do nothing into a parent that changes no row
+fkupdate	77	25	reached: key updates: do nothing into a parent that changes rows
+fkupdate	22	7	reached: key updates: inner join
+fkupdate	21	7	reached: key updates: inner join in delivered order
+fkupdate	7	2	reached: key updates: inner join of a table with itself
+fkupdate	11	3	reached: key updates: inner join that looks up by an index
+fkupdate	8	2	reached: key updates: inner join that looks up by every column of the key
+fkupdate	13	4	reached: key updates: inner join: a NULL that supplies the lookup
+fkupdate	6	2	reached: key updates: inner join: lookup by an index
+fkupdate	16	5	reached: key updates: inner join: lookup by the primary key
+fkupdate	126	42	reached: key updates: insert into a child and parent of several rows that changes rows
+fkupdate	14	4	reached: key updates: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	11	3	reached: key updates: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+fkupdate	25	8	reached: key updates: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+fkupdate	48	16	reached: key updates: insert into a child and parent that changes rows
+fkupdate	25	8	reached: key updates: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	8	2	reached: key updates: insert into a child and parent that fails: UNIQUE constraint failed of a unique set
+fkupdate	34	11	reached: key updates: insert into a child and parent that fails: UNIQUE constraint failed of the key
+fkupdate	14	4	reached: key updates: insert into a child of several rows that changes rows
+fkupdate	23	7	reached: key updates: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	30	10	reached: key updates: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+fkupdate	34	11	reached: key updates: insert into a child that changes rows
+fkupdate	28	9	reached: key updates: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	33	11	reached: key updates: insert into a child that fails: UNIQUE constraint failed of the key
+fkupdate	10	3	reached: key updates: insert into a parent of several rows that changes rows
+fkupdate	10	3	reached: key updates: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+fkupdate	34	11	reached: key updates: insert into a parent that changes rows
+fkupdate	64	21	reached: key updates: left join
+fkupdate	22	7	reached: key updates: left join in delivered order
+fkupdate	19	6	reached: key updates: left join of a table with itself
+fkupdate	15	5	reached: key updates: left join that looks up by a key of one column
+fkupdate	38	12	reached: key updates: left join that looks up by an index
+fkupdate	24	8	reached: key updates: left join that looks up by every column of the key
+fkupdate	55	18	reached: key updates: left join without a row
+fkupdate	8	2	reached: key updates: left join: a NULL that supplies the lookup
+fkupdate	30	10	reached: key updates: left join: lookup by an index
+fkupdate	34	11	reached: key updates: left join: lookup by the primary key
+fkupdate	53	17	reached: key updates: left row with a match
+fkupdate	16	5	reached: key updates: left row without a match
+fkupdate	22	7	reached: key updates: lookup by two columns
+fkupdate	17	5	reached: key updates: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+fkupdate	28	9	reached: key updates: refused: DROP TABLE of a table that a FOREIGN KEY references
+fkupdate	25	8	reached: key updates: refused: leave ON UPDATE RESTRICT out
+fkupdate	24	8	reached: key updates: refused: leave ON UPDATE SET DEFAULT out
+fkupdate	32	10	reached: key updates: refused: leave ON UPDATE SET NULL out
+fkupdate	52	17	reached: key updates: refused: that are not unique together
+fkupdate	9	3	reached: key updates: refused: which does not exist; create it first
+fkupdate	30	10	reached: key updates: refused: write the last ON UPDATE alone
+fkupdate	45	15	reached: key updates: select by 1 of 2 columns of the key
+fkupdate	147	49	reached: key updates: select by a key of one column
+fkupdate	16	5	reached: key updates: select by a range of the first column of the key
+fkupdate	12	4	reached: key updates: select by an index
+fkupdate	24	8	reached: key updates: select by every row
+fkupdate	9	3	reached: key updates: select in delivered order
+fkupdate	7	2	reached: key updates: select in delivered order backward
+fkupdate	73	24	reached: key updates: select with an aggregate
+fkupdate	88	29	reached: key updates: select with rows
+fkupdate	65	21	reached: key updates: select without a row
+fkupdate	6	2	reached: key updates: update of columns that are referenced that changes no row
+fkupdate	79	26	reached: key updates: update of columns that are referenced that changes rows
+fkupdate	99	33	reached: key updates: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	74	24	reached: key updates: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+fkupdate	435	145	reached: key updates: update of columns that are referenced, with a cascade that changes no row
+fkupdate	239	79	reached: key updates: update of columns that are referenced, with a cascade that changes rows
+fkupdate	200	66	reached: key updates: update of columns that are referenced, with a cascade that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	22	7	reached: key updates: update of columns that are referenced, with a cascade that fails: NOT NULL constraint failed
+fkupdate	68	22	reached: key updates: update of columns that are referenced, with a cascade that fails: UNIQUE constraint failed of a unique set
+fkupdate	206	68	reached: key updates: update of columns that are referenced, with a cascade that fails: UNIQUE constraint failed of the key
+fkupdate	406	135	reached: key updates: update of columns that are referenced, with a cascade whose cascades change rows
+fkupdate	8	2	reached: key updates: update of columns that reference and are referenced that changes rows
+fkupdate	126	42	reached: key updates: update of columns that reference and are referenced, with a cascade that changes no row
+fkupdate	56	18	reached: key updates: update of columns that reference and are referenced, with a cascade that changes rows
+fkupdate	168	56	reached: key updates: update of columns that reference and are referenced, with a cascade that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	16	5	reached: key updates: update of columns that reference and are referenced, with a cascade that fails: NOT NULL constraint failed
+fkupdate	26	8	reached: key updates: update of columns that reference and are referenced, with a cascade that fails: UNIQUE constraint failed of a unique set
+fkupdate	52	17	reached: key updates: update of columns that reference and are referenced, with a cascade that fails: UNIQUE constraint failed of the key
+fkupdate	18	6	reached: key updates: update of columns that reference and are referenced, with a cascade whose cascades change rows
+fkupdate	58	19	reached: key updates: update of columns that reference that changes no row
+fkupdate	145	48	reached: key updates: update of columns that reference that changes rows
+fkupdate	37	12	reached: key updates: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	18	6	reached: key updates: update of columns that reference that fails: UNIQUE constraint failed of the key
+fkupdate	33	11	reached: key updates: update of no column of a key that changes no row
+fkupdate	57	19	reached: key updates: update of no column of a key that changes rows
+fkupdate	11	3	reached: key updates: upsert of columns that reference of several rows that changes rows
+fkupdate	8	2	reached: key updates: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	11	3	reached: key updates: upsert of columns that reference that changes rows
+fkupdate	8	2	reached: key updates: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	8	2	reached: key updates: upsert of no column of a key of several rows that changes rows
+fkupdate	8	2	reached: key updates: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
+fkupdate	14	4	reached: key updates: upsert of no column of a key that changes rows
+fkupdate	136	45	reached: replay of indexes into an empty cache
+fkupdate	138	46	reached: restart with indexes in the cache
+fkupdate	318	106	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+fkupdate	509	169	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+fkupdate	245	81	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+fkupdate	30	10	reached: several statements: a text of 3 statements that ran to its end
+fkupdate	158	52	reached: several statements: a text of 4 statements that ran to its end
+fkupdate	41	13	reached: several statements: a text of 5 statements that ran to its end
+fkupdate	93	31	reached: several statements: one commit of a text outside a transaction
+fkupdate	113	37	reached: several statements: stopped at a middle statement: a constraint
+fkupdate	57	19	reached: several statements: stopped at the first statement: a constraint
+fkupdate	36	12	reached: several statements: stopped at the last statement: a constraint

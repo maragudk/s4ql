@@ -11582,3 +11582,355 @@ json	114	38	write transaction: rows left open
 json	3	1	write transaction: rows of RETURNING left open
 json	61	20	write transaction: select ok with rows after a write of the transaction
 json	40	13	write transaction: select while rows are open
+fkupdate	6	2	addcolumn duplicate column name
+fkupdate	21	7	addcolumn no such table
+fkupdate	13	4	addcolumn not supported
+fkupdate	27	9	addcolumn ok
+fkupdate	544	181	begin ok
+fkupdate	422	140	call begin
+fkupdate	30	10	call begin in a transaction
+fkupdate	11	3	call begin read-only in a transaction
+fkupdate	2878	959	call exec
+fkupdate	783	261	call exec with arguments
+fkupdate	1111	370	call prepare, exec
+fkupdate	568	189	call prepare, exec several times
+fkupdate	178	59	call prepare, exec several times with arguments
+fkupdate	372	124	call prepare, exec with arguments
+fkupdate	240	80	call prepare, query
+fkupdate	123	41	call prepare, query with arguments
+fkupdate	429	143	call query
+fkupdate	235	78	call query row
+fkupdate	115	38	call query row with arguments
+fkupdate	209	69	call query with arguments
+fkupdate	190	63	createtable ok
+fkupdate	3	1	dropindex ok
+fkupdate	338	112	droptable ok
+fkupdate	1	=	excused: SQLite's count of broken keys misses a row without its parent, which its own check finds
+fkupdate	396	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+fkupdate	35	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+fkupdate	29	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+fkupdate	112	=	excused: a statement refused for a foreign key, checked against s4ql's rule
+fkupdate	53	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+fkupdate	80	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+fkupdate	4	=	excused: an update whose cascade changes the primary key of a row that it has yet to change
+fkupdate	36	12	insert UNIQUE constraint failed
+fkupdate	217	72	insert no such table
+fkupdate	394	131	insert ok
+fkupdate	128	42	insert with a parameter UNIQUE constraint failed
+fkupdate	123	41	insert with a parameter no such table
+fkupdate	195	65	insert with a parameter ok
+fkupdate	127	42	other not supported
+fkupdate	11	3	reached: < on the key ok
+fkupdate	21	7	reached: = on another column ok
+fkupdate	116	38	reached: = on the key ok
+fkupdate	5	1	reached: > on another column ok
+fkupdate	9	3	reached: > on the key ok
+fkupdate	9	3	reached: >= on the key ok
+fkupdate	16	5	reached: IS NOT NULL on another column ok
+fkupdate	6	2	reached: IS NULL on another column ok
+fkupdate	23	7	reached: NULL argument into a column that takes NULL ok
+fkupdate	5	1	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+fkupdate	3	1	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+fkupdate	17	5	reached: NULL literal into a column that takes NULL ok
+fkupdate	8	2	reached: ORDER BY that gives two rows or more
+fkupdate	18	6	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+fkupdate	9	3	reached: SET of NULL for a column that does not take it ok, no row found
+fkupdate	5	1	reached: SET of a column that the table does not have no such column
+fkupdate	17	5	reached: SET of the key NOT NULL constraint failed
+fkupdate	279	93	reached: SET of the key UNIQUE constraint failed
+fkupdate	253	84	reached: SET of the key ok, rows changed
+fkupdate	105	35	reached: SET with literal null ok, rows changed
+fkupdate	25	8	reached: WHERE that gives no row of a table with rows
+fkupdate	59	19	reached: WHERE that gives some rows of a table
+fkupdate	78	26	reached: WHERE that reads a get of one key ok
+fkupdate	8	2	reached: WHERE that reads a scan from a lower bound ok
+fkupdate	27	9	reached: WHERE that reads a scan of every row ok
+fkupdate	7	2	reached: WHERE that reads a scan to an upper bound ok
+fkupdate	17	5	reached: aggregates: count(x) integer
+fkupdate	12	4	reached: aggregates: count(x) no rows
+fkupdate	13	4	reached: aggregates: max(x) integer
+fkupdate	10	3	reached: aggregates: max(x) no rows
+fkupdate	13	4	reached: aggregates: min(x) integer
+fkupdate	11	3	reached: aggregates: min(x) no rows
+fkupdate	5	1	reached: aggregates: min/max winner first
+fkupdate	6	2	reached: aggregates: min/max winner last
+fkupdate	5	1	reached: aggregates: ok in a write transaction after its own writes
+fkupdate	6	2	reached: argument NULL as *[]uint8
+fkupdate	6	2	reached: argument NULL as *float64
+fkupdate	6	2	reached: argument NULL as *int64
+fkupdate	3	1	reached: argument NULL as *sql.NullString
+fkupdate	4	1	reached: argument NULL as *string
+fkupdate	3	1	reached: argument NULL as sql.NullFloat64
+fkupdate	5	1	reached: argument NULL as sql.NullString
+fkupdate	5	1	reached: argument empty string
+fkupdate	1055	351	reached: argument int64
+fkupdate	4	1	reached: argument nil
+fkupdate	182	60	reached: argument string
+fkupdate	72	24	reached: comparison with argument int64 ok
+fkupdate	96	32	reached: comparison with literal integer ok
+fkupdate	15	5	reached: count(*): by full table scan
+fkupdate	3	1	reached: count(*): by index equality
+fkupdate	28	9	reached: count(*): by primary key get
+fkupdate	29	9	reached: count(*): by primary key range
+fkupdate	14	4	reached: count(*): ok in a read-only transaction
+fkupdate	5	1	reached: count(*): ok in a write transaction after its own writes
+fkupdate	16	5	reached: count(*): ok in a write transaction before writes
+fkupdate	67	22	reached: count(*): ok through Query
+fkupdate	9	3	reached: count(*): ok through QueryRow
+fkupdate	76	25	reached: count(*): ok with multiple count(*) columns
+fkupdate	76	25	reached: count(*): ok without alias
+fkupdate	10	3	reached: count(*): ok, 0 rows on an empty table
+fkupdate	23	7	reached: count(*): ok, 0 rows with WHERE filtering all rows
+fkupdate	10	3	reached: count(*): ok, all rows with WHERE
+fkupdate	31	10	reached: count(*): ok, some rows
+fkupdate	24	8	reached: create table if not exists attempt to write a readonly database
+fkupdate	142	47	reached: create table if not exists did its work
+fkupdate	6	2	reached: create table if not exists did nothing: a table of the name exists
+fkupdate	49	16	reached: delete WHERE that reads a get of one key ok, rows changed
+fkupdate	6	2	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+fkupdate	4	1	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+fkupdate	22	7	reached: delete with RETURNING * ok
+fkupdate	27	9	reached: delete with RETURNING that gives no row
+fkupdate	12	4	reached: delete with RETURNING that gives several rows
+fkupdate	9	3	reached: delete with RETURNING through prepare, query ok
+fkupdate	30	10	reached: delete with RETURNING through query ok
+fkupdate	9	3	reached: delete with RETURNING through query, rows left open ok
+fkupdate	62	20	reached: delete with WHERE attempt to write a readonly database
+fkupdate	156	52	reached: delete with WHERE ok, no row found
+fkupdate	116	38	reached: delete with WHERE ok, rows changed
+fkupdate	17	5	reached: delete without WHERE ok, no row found
+fkupdate	19	6	reached: delete without WHERE ok, rows changed
+fkupdate	14	4	reached: drop table if exists attempt to write a readonly database
+fkupdate	103	34	reached: drop table if exists did its work
+fkupdate	151	50	reached: drop table if exists did nothing: no table of the name exists
+fkupdate	11	3	reached: goqite's receive by id: an update of the row of a key by an argument that gives the row by RETURNING
+fkupdate	64	21	reached: insert into INT UNIQUE constraint failed
+fkupdate	45	15	reached: insert into INT attempt to write a readonly database
+fkupdate	150	50	reached: insert into INT ok
+fkupdate	5	1	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+fkupdate	5	1	reached: insert that leaves out a column that takes NULL ok
+fkupdate	9	3	reached: insert with RETURNING * UNIQUE constraint failed
+fkupdate	18	6	reached: insert with RETURNING * ok
+fkupdate	12	4	reached: insert with RETURNING through prepare, query ok
+fkupdate	21	7	reached: insert with RETURNING through query ok
+fkupdate	9	3	reached: insert with RETURNING through query row ok
+fkupdate	6	2	reached: insert with RETURNING through query, rows left open ok
+fkupdate	61	20	reached: insert with a list UNIQUE constraint failed
+fkupdate	45	15	reached: insert with a list attempt to write a readonly database
+fkupdate	137	45	reached: insert with a list ok
+fkupdate	11	3	reached: insert with the wrong number of values: values were supplied
+fkupdate	3	1	reached: insert without a list UNIQUE constraint failed
+fkupdate	13	4	reached: insert without a list ok
+fkupdate	35	11	reached: joins: delivered order
+fkupdate	27	9	reached: joins: first row of a join
+fkupdate	16	5	reached: joins: inner join
+fkupdate	4	1	reached: joins: inner join of a table with itself
+fkupdate	8	2	reached: joins: inner join: a NULL that supplies the lookup
+fkupdate	6	2	reached: joins: inner join: lookup by an index
+fkupdate	10	3	reached: joins: inner join: lookup by the primary key
+fkupdate	53	17	reached: joins: left join
+fkupdate	15	5	reached: joins: left join of a table with itself
+fkupdate	11	3	reached: joins: left join: a NULL that supplies the lookup
+fkupdate	20	6	reached: joins: left join: lookup by an index
+fkupdate	33	11	reached: joins: left join: lookup by the primary key
+fkupdate	40	13	reached: joins: left row with a match
+fkupdate	18	6	reached: joins: left row without a match
+fkupdate	18	6	reached: joins: lookup by two columns
+fkupdate	66	22	reached: key updates: delete from a child
+fkupdate	25	8	reached: key updates: delete from a child that fails
+fkupdate	77	25	reached: key updates: delete from a parent, with cascade
+fkupdate	35	11	reached: key updates: delete from a parent, with cascade and set null
+fkupdate	9	3	reached: key updates: delete from a parent, with cascade and set null that fails
+fkupdate	22	7	reached: key updates: delete from a parent, with cascade that fails
+fkupdate	20	6	reached: key updates: delete from a parent, with cascade that fails: FOREIGN KEY constraint failed
+fkupdate	41	13	reached: key updates: delete from a parent, with no action
+fkupdate	6	2	reached: key updates: delete from a parent, with no action that fails
+fkupdate	17	5	reached: key updates: delete from a parent, with no action that fails: FOREIGN KEY constraint failed
+fkupdate	32	10	reached: key updates: delete from a parent, with set null
+fkupdate	11	3	reached: key updates: do nothing into a child and parent
+fkupdate	120	40	reached: key updates: do nothing into a child and parent of several rows
+fkupdate	10	3	reached: key updates: do nothing into a child and parent of several rows that fails
+fkupdate	12	4	reached: key updates: do nothing into a child and parent of several rows that fails: FOREIGN KEY constraint failed
+fkupdate	76	25	reached: key updates: do nothing into a child of several rows
+fkupdate	7	2	reached: key updates: do nothing into a child of several rows that fails
+fkupdate	23	7	reached: key updates: do nothing into a child of several rows that fails: FOREIGN KEY constraint failed
+fkupdate	52	17	reached: key updates: do nothing into a parent of several rows
+fkupdate	26	8	reached: key updates: insert into a child
+fkupdate	29	9	reached: key updates: insert into a child and parent
+fkupdate	91	30	reached: key updates: insert into a child and parent of several rows
+fkupdate	34	11	reached: key updates: insert into a child and parent of several rows that fails
+fkupdate	13	4	reached: key updates: insert into a child and parent of several rows that fails: FOREIGN KEY constraint failed
+fkupdate	38	12	reached: key updates: insert into a child and parent that fails
+fkupdate	29	9	reached: key updates: insert into a child and parent that fails: FOREIGN KEY constraint failed
+fkupdate	9	3	reached: key updates: insert into a child of several rows
+fkupdate	25	8	reached: key updates: insert into a child of several rows that fails
+fkupdate	21	7	reached: key updates: insert into a child of several rows that fails: FOREIGN KEY constraint failed
+fkupdate	28	9	reached: key updates: insert into a child that fails
+fkupdate	28	9	reached: key updates: insert into a child that fails: FOREIGN KEY constraint failed
+fkupdate	30	10	reached: key updates: insert into a parent
+fkupdate	10	3	reached: key updates: insert into a parent of several rows
+fkupdate	12	4	reached: key updates: insert into a parent of several rows that fails
+fkupdate	7	2	reached: key updates: insert into a parent that fails
+fkupdate	13	4	reached: key updates: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+fkupdate	24	8	reached: key updates: refused: DROP TABLE of a table that a FOREIGN KEY references
+fkupdate	43	14	reached: key updates: refused: that are not unique together
+fkupdate	25	8	reached: key updates: refused: which does not exist; create it first
+fkupdate	65	21	reached: key updates: update of columns that are referenced
+fkupdate	61	20	reached: key updates: update of columns that are referenced that fails
+fkupdate	58	19	reached: key updates: update of columns that are referenced that fails: FOREIGN KEY constraint failed
+fkupdate	762	254	reached: key updates: update of columns that are referenced, with a cascade
+fkupdate	365	121	reached: key updates: update of columns that are referenced, with a cascade that fails
+fkupdate	134	44	reached: key updates: update of columns that are referenced, with a cascade that fails: FOREIGN KEY constraint failed
+fkupdate	146	48	reached: key updates: update of columns that reference
+fkupdate	10	3	reached: key updates: update of columns that reference and are referenced
+fkupdate	148	49	reached: key updates: update of columns that reference and are referenced, with a cascade
+fkupdate	98	32	reached: key updates: update of columns that reference and are referenced, with a cascade that fails
+fkupdate	112	37	reached: key updates: update of columns that reference and are referenced, with a cascade that fails: FOREIGN KEY constraint failed
+fkupdate	31	10	reached: key updates: update of columns that reference that fails
+fkupdate	18	6	reached: key updates: update of columns that reference that fails: FOREIGN KEY constraint failed
+fkupdate	65	21	reached: key updates: update of no column of a key
+fkupdate	16	5	reached: key updates: update of no column of a key that fails
+fkupdate	621	207	reached: key updates: update that SQLite runs with a column of the key set to itself
+fkupdate	9	3	reached: key updates: upsert of columns that reference of several rows
+fkupdate	6	2	reached: key updates: upsert of columns that reference that fails: FOREIGN KEY constraint failed
+fkupdate	13	4	reached: key updates: upsert of no column of a key
+fkupdate	10	3	reached: key updates: upsert of no column of a key of several rows
+fkupdate	43	14	reached: listed: SQLite's error when it prepares the text
+fkupdate	40	13	reached: listed: in a read-only transaction
+fkupdate	63	21	reached: listed: in a write transaction
+fkupdate	76	25	reached: listed: rows
+fkupdate	1007	335	reached: literal integer
+fkupdate	29	9	reached: literal null
+fkupdate	167	55	reached: literal text
+fkupdate	7	2	reached: rows: do nothing with RETURNING: fails
+fkupdate	202	67	reached: rows: do nothing: fails
+fkupdate	300	100	reached: rows: do nothing: ok
+fkupdate	7	2	reached: rows: do update with RETURNING: fails
+fkupdate	7	2	reached: rows: do update with RETURNING: ok
+fkupdate	25	8	reached: rows: do update: fails
+fkupdate	21	7	reached: rows: do update: ok
+fkupdate	14	4	reached: rows: fails on a later row: UNIQUE constraint failed
+fkupdate	34	11	reached: rows: insert with RETURNING: fails
+fkupdate	9	3	reached: rows: insert with RETURNING: ok
+fkupdate	100	33	reached: rows: insert: UNIQUE constraint failed
+fkupdate	48	16	reached: rows: insert: attempt to write a readonly database
+fkupdate	211	70	reached: rows: insert: fails
+fkupdate	249	83	reached: rows: insert: no such table
+fkupdate	540	180	reached: rows: insert: ok
+fkupdate	174	58	reached: rows: through exec: fails
+fkupdate	221	73	reached: rows: through exec: ok
+fkupdate	21	7	reached: rows: through prepare outside, exec in the transaction: fails
+fkupdate	158	52	reached: rows: through prepare, exec several times: fails
+fkupdate	97	32	reached: rows: through prepare, exec several times: ok
+fkupdate	85	28	reached: rows: through prepare, exec: fails
+fkupdate	96	32	reached: rows: through prepare, exec: ok
+fkupdate	7	2	reached: rows: through prepare, query: fails
+fkupdate	3	1	reached: rows: through prepare, query: ok
+fkupdate	5	1	reached: rows: through query row: fails
+fkupdate	3	1	reached: rows: through query row: ok
+fkupdate	13	4	reached: rows: through query, rows left open: fails
+fkupdate	20	6	reached: rows: through query: fails
+fkupdate	8	2	reached: rows: through query: ok
+fkupdate	28	9	reached: select * with NULL ok
+fkupdate	57	19	reached: select of names ok
+fkupdate	3	1	reached: select of names with NULL ok
+fkupdate	51	17	reached: several statements through prepare, exec not supported
+fkupdate	30	10	reached: several statements through prepare, exec several times not supported
+fkupdate	20	6	reached: several statements: 3 statements ok
+fkupdate	116	38	reached: several statements: 4 statements ok
+fkupdate	72	24	reached: several statements: 5 statements failed
+fkupdate	182	60	reached: several statements: 5 statements ok
+fkupdate	451	150	reached: several statements: createindex that ran
+fkupdate	900	300	reached: several statements: createtable that ran
+fkupdate	27	9	reached: several statements: delete that ran
+fkupdate	232	77	reached: several statements: failed
+fkupdate	8	2	reached: several statements: failed after a statement ran: UNIQUE constraint failed
+fkupdate	20	6	reached: several statements: failed after a statement ran: attempt to write a readonly database
+fkupdate	8	2	reached: several statements: failed before the last statement: UNIQUE constraint failed
+fkupdate	735	245	reached: several statements: insert that ran
+fkupdate	318	106	reached: several statements: ok
+fkupdate	195	65	reached: several statements: statements that depend on each other first
+fkupdate	68	22	reached: several statements: update that ran
+fkupdate	3095	1031	reached: table read back after an update or a delete
+fkupdate	194	64	reached: update WHERE that reads a get of one key ok, rows changed
+fkupdate	30	10	reached: update WHERE that reads a scan of every row ok, rows changed
+fkupdate	85	28	reached: update with RETURNING * ok
+fkupdate	95	31	reached: update with RETURNING that gives no row
+fkupdate	27	9	reached: update with RETURNING that gives several rows
+fkupdate	56	18	reached: update with RETURNING through prepare, query ok
+fkupdate	104	34	reached: update with RETURNING through query ok
+fkupdate	31	10	reached: update with RETURNING through query row ok
+fkupdate	50	16	reached: update with RETURNING through query, rows left open ok
+fkupdate	221	73	reached: update with WHERE attempt to write a readonly database
+fkupdate	667	222	reached: update with WHERE ok, no row found
+fkupdate	412	137	reached: update with WHERE ok, rows changed
+fkupdate	68	22	reached: update without WHERE ok, no row found
+fkupdate	288	96	reached: update without WHERE ok, rows changed
+fkupdate	11	3	reached: upsert do nothing on a conflict ok
+fkupdate	6	2	reached: upsert do nothing without a conflict ok
+fkupdate	6	2	reached: upsert do update on a conflict ok
+fkupdate	17	5	reached: upsert do update without a conflict ok
+fkupdate	5	1	reached: upsert in a read-only transaction attempt to write a readonly database
+fkupdate	7	2	reached: upsert prepared and run again ok
+fkupdate	3	1	reached: upsert with RETURNING on a conflict ok
+fkupdate	9	3	reached: upsert with RETURNING that gives a row
+fkupdate	172	57	read-only transaction begin ok
+fkupdate	64	21	read-only transaction commit ok on a pinned connection
+fkupdate	59	19	read-only transaction commit ok through the pool
+fkupdate	20	6	read-only transaction rollback ok on a pinned connection
+fkupdate	29	9	read-only transaction rollback ok through the pool
+fkupdate	82	27	read-only transaction: call prepare outside, exec in the transaction
+fkupdate	25	8	read-only transaction: call prepare outside, query in the transaction
+fkupdate	24	8	read-only transaction: call prepare, exec several times with arguments
+fkupdate	26	8	read-only transaction: createtable attempt to write a readonly database
+fkupdate	24	8	read-only transaction: droptable attempt to write a readonly database
+fkupdate	26	8	read-only transaction: insert attempt to write a readonly database
+fkupdate	47	15	read-only transaction: insert no such table
+fkupdate	67	22	read-only transaction: insert with a parameter attempt to write a readonly database
+fkupdate	59	19	read-only transaction: reached: several statements: failed
+fkupdate	14	4	read-only transaction: rows left open
+fkupdate	20	6	read-only transaction: select ok with rows
+fkupdate	25	8	select no rows
+fkupdate	47	15	select no such table
+fkupdate	268	89	select ok
+fkupdate	128	42	select ok with rows
+fkupdate	372	124	write transaction begin ok
+fkupdate	59	19	write transaction commit ok after a create table
+fkupdate	41	13	write transaction commit ok after a drop table
+fkupdate	160	53	write transaction commit ok after a failed call
+fkupdate	57	19	write transaction commit ok after a statement with RETURNING
+fkupdate	89	29	write transaction commit ok after an insert
+fkupdate	120	40	write transaction commit ok on a pinned connection
+fkupdate	128	42	write transaction commit ok through the pool
+fkupdate	3	1	write transaction commit ok while rows are open
+fkupdate	30	10	write transaction rollback ok after a create table
+fkupdate	23	7	write transaction rollback ok after a drop table
+fkupdate	84	28	write transaction rollback ok after a failed call
+fkupdate	30	10	write transaction rollback ok after a statement with RETURNING
+fkupdate	43	14	write transaction rollback ok after an insert
+fkupdate	58	19	write transaction rollback ok on a pinned connection
+fkupdate	66	22	write transaction rollback ok through the pool
+fkupdate	5	1	write transaction rollback ok while rows are open
+fkupdate	200	66	write transaction: call exec with arguments
+fkupdate	48	16	write transaction: call prepare outside, exec in the transaction with arguments
+fkupdate	20	6	write transaction: call prepare outside, query in the transaction with arguments
+fkupdate	54	18	write transaction: call prepare, exec several times with arguments
+fkupdate	107	35	write transaction: call prepare, exec with arguments
+fkupdate	23	7	write transaction: call prepare, query with arguments
+fkupdate	41	13	write transaction: call query beside the transaction
+fkupdate	27	9	write transaction: call query row with arguments
+fkupdate	11	3	write transaction: call query with arguments
+fkupdate	193	64	write transaction: call query, rows left open
+fkupdate	71	23	write transaction: createtable ok
+fkupdate	98	32	write transaction: droptable ok
+fkupdate	6	2	write transaction: insert UNIQUE constraint failed
+fkupdate	82	27	write transaction: insert no such table
+fkupdate	37	12	write transaction: insert ok
+fkupdate	62	20	write transaction: insert with a parameter ok
+fkupdate	54	18	write transaction: reached: several statements: failed
+fkupdate	3	1	write transaction: reached: several statements: failed after a statement ran: UNIQUE constraint failed
+fkupdate	64	21	write transaction: reached: several statements: ok
+fkupdate	36	12	write transaction: rows left open
+fkupdate	32	10	write transaction: rows of RETURNING left open
+fkupdate	17	5	write transaction: select ok with rows after a write of the transaction
+fkupdate	3	1	write transaction: select while rows are open

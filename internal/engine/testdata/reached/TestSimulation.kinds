@@ -2544,8 +2544,8 @@
 11	foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
 10	foreign keys: refused: leave MATCH out
 12	foreign keys: refused: leave ON DELETE SET DEFAULT out
-11	foreign keys: refused: leave ON UPDATE CASCADE out
-12	foreign keys: refused: leave ON UPDATE NO ACTION out
+12	foreign keys: refused: leave ON UPDATE RESTRICT out
+11	foreign keys: refused: leave ON UPDATE SET NULL out
 10	foreign keys: refused: leave SET NULL out for a NOT NULL column
 14	foreign keys: refused: leave one of two actions on a column out
 12	foreign keys: refused: leave the name of a FOREIGN KEY out
@@ -2657,3 +2657,128 @@
 14	json: refused: json_extract tested for NULL
 14	json: refused: json_set
 13	json: refused: json_type
+# Foreign keys with ON UPDATE CASCADE, of the profile fkupdate: a third of what it reaches.
+93	key updates: cascade into a primary key
+67	key updates: cascade into the table itself
+75	key updates: cascade of a key of several columns
+27	key updates: cascade onward from a child
+27	key updates: delete from a child that changes no row
+30	key updates: delete from a child that changes rows
+12	key updates: delete from a parent, with cascade and set null that changes no row
+4	key updates: delete from a parent, with cascade and set null that changes rows
+3	key updates: delete from a parent, with cascade and set null whose actions delete rows
+3	key updates: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+3	key updates: delete from a parent, with cascade and set null whose actions set rows to NULL
+27	key updates: delete from a parent, with cascade that changes no row
+18	key updates: delete from a parent, with cascade that changes rows
+7	key updates: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+18	key updates: delete from a parent, with cascade whose actions delete rows
+23	key updates: delete from a parent, with no action that changes no row
+9	key updates: delete from a parent, with no action that changes rows
+14	key updates: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+15	key updates: delete from a parent, with set null that changes no row
+7	key updates: delete from a parent, with set null that changes rows
+7	key updates: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+12	key updates: delete from a parent, with set null whose actions set rows to NULL
+12	key updates: delivered order
+88	key updates: do nothing into a child and parent of several rows that changes no row
+151	key updates: do nothing into a child and parent of several rows that changes rows
+37	key updates: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+32	key updates: do nothing into a child and parent that changes no row
+36	key updates: do nothing into a child and parent that changes rows
+6	key updates: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+41	key updates: do nothing into a child of several rows that changes no row
+101	key updates: do nothing into a child of several rows that changes rows
+30	key updates: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+6	key updates: do nothing into a child that changes rows
+37	key updates: do nothing into a parent of several rows that changes no row
+50	key updates: do nothing into a parent of several rows that changes rows
+23	key updates: do nothing into a parent that changes no row
+41	key updates: do nothing into a parent that changes rows
+6	key updates: inner join
+4	key updates: inner join in delivered order
+3	key updates: inner join of a table with itself
+2	key updates: inner join: a NULL that supplies the lookup
+4	key updates: inner join: lookup by the primary key
+45	key updates: insert into a child and parent of several rows that changes rows
+10	key updates: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+6	key updates: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+17	key updates: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+17	key updates: insert into a child and parent that changes rows
+14	key updates: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+13	key updates: insert into a child and parent that fails: UNIQUE constraint failed of the key
+4	key updates: insert into a child of several rows that changes rows
+10	key updates: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+7	key updates: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+12	key updates: insert into a child that changes rows
+10	key updates: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+9	key updates: insert into a child that fails: UNIQUE constraint failed of the key
+9	key updates: insert into a parent of several rows that changes rows
+5	key updates: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+21	key updates: insert into a parent that changes rows
+4	key updates: insert into a parent that fails: UNIQUE constraint failed of the key
+31	key updates: left join
+5	key updates: left join in delivered order
+10	key updates: left join of a table with itself
+6	key updates: left join that looks up by an index
+9	key updates: left join that looks up by every column of the key
+11	key updates: left join without a row
+4	key updates: left join: a NULL that supplies the lookup
+15	key updates: left join: lookup by an index
+16	key updates: left join: lookup by the primary key
+25	key updates: left row with a match
+5	key updates: left row without a match
+12	key updates: lookup by two columns
+3	key updates: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+9	key updates: refused: DROP TABLE of a table that a FOREIGN KEY references
+23	key updates: refused: leave ON UPDATE RESTRICT out
+23	key updates: refused: leave ON UPDATE SET DEFAULT out
+21	key updates: refused: leave ON UPDATE SET NULL out
+13	key updates: refused: that are not unique together
+18	key updates: refused: which does not exist; create it first
+18	key updates: refused: write the last ON UPDATE alone
+19	key updates: select by 1 of 2 columns of the key
+84	key updates: select by a key of one column
+3	key updates: select by an index
+9	key updates: select by every row
+6	key updates: select in delivered order
+2	key updates: select in delivered order backward
+33	key updates: select with an aggregate
+39	key updates: select with rows
+38	key updates: select without a row
+43	key updates: update of columns that are referenced that changes no row
+26	key updates: update of columns that are referenced that changes rows
+29	key updates: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+18	key updates: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+7	key updates: update of columns that are referenced that fails: UNIQUE constraint failed of the key
+243	key updates: update of columns that are referenced, with a cascade that changes no row
+117	key updates: update of columns that are referenced, with a cascade that changes rows
+74	key updates: update of columns that are referenced, with a cascade that fails: 19/787: FOREIGN KEY constraint failed
+11	key updates: update of columns that are referenced, with a cascade that fails: NOT NULL constraint failed
+31	key updates: update of columns that are referenced, with a cascade that fails: UNIQUE constraint failed of a unique set
+72	key updates: update of columns that are referenced, with a cascade that fails: UNIQUE constraint failed of the key
+176	key updates: update of columns that are referenced, with a cascade whose cascades change rows
+2	key updates: update of columns that reference and are referenced that changes no row
+71	key updates: update of columns that reference and are referenced, with a cascade that changes no row
+24	key updates: update of columns that reference and are referenced, with a cascade that changes rows
+76	key updates: update of columns that reference and are referenced, with a cascade that fails: 19/787: FOREIGN KEY constraint failed
+2	key updates: update of columns that reference and are referenced, with a cascade that fails: NOT NULL constraint failed
+10	key updates: update of columns that reference and are referenced, with a cascade that fails: UNIQUE constraint failed of a unique set
+21	key updates: update of columns that reference and are referenced, with a cascade that fails: UNIQUE constraint failed of the key
+7	key updates: update of columns that reference and are referenced, with a cascade whose cascades change rows
+56	key updates: update of columns that reference that changes no row
+62	key updates: update of columns that reference that changes rows
+17	key updates: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+9	key updates: update of columns that reference that fails: UNIQUE constraint failed of the key
+28	key updates: update of no column of a key that changes no row
+35	key updates: update of no column of a key that changes rows
+3	key updates: update of no column of a key that fails: UNIQUE constraint failed of the key
+5	key updates: upsert of columns that are referenced, with a cascade that changes rows
+2	key updates: upsert of columns that reference of several rows that changes rows
+4	key updates: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+4	key updates: upsert of columns that reference that changes rows
+5	key updates: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+4	key updates: upsert of no column of a key of several rows that changes rows
+2	key updates: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
+8	key updates: upsert of no column of a key that changes rows
+2	key updates: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
