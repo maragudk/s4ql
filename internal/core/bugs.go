@@ -127,8 +127,8 @@ type bugs struct {
 	// nullZero makes a commit object write each NULL of a row that it upserts as the zero value of
 	// its column's type, while the cache keeps the NULL.
 	nullZero bool
-	// addedAfterRows makes a commit object list the columns that the transaction added to a table after
-	// the rows that it changed in the table.
+	// addedAfterRows makes a commit object list the columns that the transaction added last, to tables that
+	// were there when it began, after all rows.
 	addedAfterRows bool
 	// addedReversed makes a commit object list the columns that the transaction added to a table from
 	// the last to the first.
@@ -506,6 +506,16 @@ func (c *conn) loseDefault(t *table, position int) {
 			return
 		}
 	}
+}
+
+// addedLast splits the changes of [Tx.schema], for [bugs.addedAfterRows], before the columns at their end that the
+// transaction added to tables that it did not create.
+func (tx *Tx) addedLast() (before, added []schemaChange) {
+	at := len(tx.schema)
+	for at > 0 && tx.schema[at-1].change.HasAddColumn() && !tx.changed(tx.schema[at-1].table).created {
+		at--
+	}
+	return tx.schema[:at], tx.schema[at:]
 }
 
 // PlantColumn sets a fault of [Tx.AddColumn] or [Tx.DropColumn], of its commit, or of its replay, for tests with the

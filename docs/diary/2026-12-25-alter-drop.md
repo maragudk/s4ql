@@ -229,6 +229,8 @@ A reviewer that followed the messages as a caller would, statement by statement.
 
 The first codex run ended after five minutes with exit code 1 and an empty review: `ERROR: This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request.` It had been reading the C source of SQLite. The second run was told that the C source is not part of the change.
 
+CI then failed in `test-core`, `asan-core (1)`, and `browser-test (4)`, all on one check that I had not run on the merge with the cold open: `the workload reached "upserts with the key -0.0" 1 times, and must reach it 2 times at least`, and the same for `event catch_up from its spool in part`. The drops of columns draw from the same randomness as everything else. Over 200 seeds the workload reaches the two 43 and 24 times, so it now runs 40 seeds by default where it ran 30. The job `fuzz` failed too, while it downloaded a module.
+
 ### What I learned
 
 `drop index` of a unique index and `drop column` have refusals that depend on each other. The tests followed each message of one statement only.

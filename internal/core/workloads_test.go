@@ -193,10 +193,12 @@ var (
 		"writes stuck":                         21,
 	}
 
-	// fullReaches is what the 30 seeds of the default run of [fullWorkload] must reach. On 2026-11-29
-	// the random value in the header of each commit object moved the draws, and the 30 seeds reached
+	// fullReaches is what the 40 seeds of the default run of [fullWorkload] must reach. On 2026-11-29
+	// the random value in the header of each commit object moved the draws, and the 30 seeds of then reached
 	// 19 upserts with a blob key, whose minimum is a quarter of that since. Over 200 seeds the
-	// workload reached 313 of them, where it reached 354 before the change.
+	// workload reached 313 of them, where it reached 354 before the change. On 2026-12-25 the drops of
+	// columns moved the draws, and 30 seeds reached 1 upsert with the key -0.0 and 1 catch-up with a part
+	// of its commit objects in its spool, so the run got 40 seeds. Over 200 seeds it reaches 43 and 24.
 	fullReaches = map[string]int64{
 		"broken reads":                                21,
 		"buggify points that fired":                   19,
@@ -963,7 +965,7 @@ func TestSimulation(t *testing.T) {
 		reaches map[string]int64
 	}{
 		{name: "should give the same trace when a seed is run twice, and no violations, with one instance", workload: singleWorkload, replay: "single", seeds: 40, reaches: singleReaches},
-		{name: "should give the same trace when a seed is run twice, and no violations, with instances that compete, clocks that move, crashes, and buggify", workload: fullWorkload, replay: "full", seeds: 30, reaches: fullReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with instances that compete, clocks that move, crashes, and buggify", workload: fullWorkload, replay: "full", seeds: 40, reaches: fullReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with callers that never pause", workload: hammerWorkload, replay: "hammer", seeds: 30, reaches: hammerReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with writes that land long after they were sent", workload: lateWrites(func(w *workload) {}), replay: "late", seeds: 10, reaches: lateReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while their instance is cut off", workload: idling(func(w *workload) {}), replay: "idle", seeds: 20, reaches: idleReaches},
