@@ -43,7 +43,7 @@ func UpsertRefusals(table string, columns []TableColumn, s *stmt.Insert, args []
 	}
 	both := UpsertColumns(columns)
 	set, where := UpsertClause(s.Conflict)
-	refusals = append(refusals, setRefusals(table, both, set, args)...)
+	refusals = append(refusals, setRefusals(table, both, set, nil, args, nil)...)
 	return append(refusals, whereRefusals(table, both, where, nil, args, nil)...)
 }
 

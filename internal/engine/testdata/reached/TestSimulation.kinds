@@ -4047,3 +4047,208 @@
 891	answers: selects in a chain: 2
 220	answers: selects in a chain: 3
 236	answers: two aggregates of randomblob that SQLite computes one by one
+# Statements of two features, of the profile crossed: a third of what it reaches.
+3	crossed: aggregate: 1/1: ESCAPE expression must be a single character
+46	crossed: aggregate: 1/1: no such table: goods
+5	crossed: aggregate: 1/1: no such table: parts
+11	crossed: aggregate: ran
+5	crossed: aggregate: refused
+36	crossed: aggregate: rows
+11	crossed: aggregate: s4ql: division by zero
+3	crossed: aggregate: s4ql: integer overflow
+10	crossed: aggregate: too big
+46	crossed: body: 1/1: no such table: goods
+6	crossed: body: 1/1: no such table: parts
+29	crossed: body: ran
+7	crossed: body: refused
+15	crossed: body: rows
+6	crossed: body: s4ql: division by zero
+2	crossed: body: s4ql: integer overflow
+7	crossed: body: too big
+27	crossed: delete: 1/1: no such table: goods
+11	crossed: delete: 8/8: attempt to write a readonly database
+48	crossed: delete: ran
+47	crossed: distinct: 1/1: no such table: goods
+4	crossed: distinct: 1/1: no such table: parts
+31	crossed: distinct: ran
+6	crossed: distinct: refused
+20	crossed: distinct: rows
+10	crossed: distinct: s4ql: division by zero
+2	crossed: distinct: s4ql: integer overflow
+7	crossed: distinct: too big
+49	crossed: groups: 1/1: no such table: goods
+33	crossed: groups: ran
+7	crossed: groups: refused
+17	crossed: groups: rows
+11	crossed: groups: s4ql: division by zero
+8	crossed: groups: too big
+26	crossed: join: 1/1: no such table: goods
+5	crossed: join: 1/1: no such table: parts
+14	crossed: join: ran
+5	crossed: join: rows
+5	crossed: join: s4ql: division by zero
+3	crossed: join: too big
+3	crossed: left join: 1/1: ESCAPE expression must be a single character
+18	crossed: left join: 1/1: no such table: goods
+4	crossed: left join: 1/1: no such table: parts
+16	crossed: left join: ran
+3	crossed: left join: refused
+7	crossed: left join: rows
+3	crossed: left join: s4ql: division by zero
+3	crossed: left join: too big
+3	crossed: select: 1/1: ESCAPE expression must be a single character
+64	crossed: select: 1/1: no such table: goods
+39	crossed: select: ran
+11	crossed: select: refused
+22	crossed: select: rows
+15	crossed: select: s4ql: division by zero
+3	crossed: select: s4ql: integer overflow
+12	crossed: select: too big
+6	crossed: subquery: 1/1: ESCAPE expression must be a single character
+76	crossed: subquery: 1/1: no such table: goods
+17	crossed: subquery: 1/1: no such table: parts
+56	crossed: subquery: ran
+7	crossed: subquery: refused
+21	crossed: subquery: rows
+13	crossed: subquery: s4ql: division by zero
+2	crossed: subquery: s4ql: integer overflow
+8	crossed: subquery: too big
+80	crossed: update: 1/1: no such table: goods
+30	crossed: update: 8/8: attempt to write a readonly database
+114	crossed: update: ran
+17	crossed: update: too big
+47	crossed: window: 1/1: no such table: goods
+3	crossed: window: 1/1: no such table: parts
+22	crossed: window: ran
+7	crossed: window: refused
+16	crossed: window: rows
+13	crossed: window: s4ql: division by zero
+3	crossed: window: s4ql: real result that is not finite
+7	crossed: window: too big
+19	ordered: EXISTS in WHERE
+15	ordered: NOT EXISTS in WHERE
+43	ordered: a plain subquery
+7	ordered: advice followed: order by an order
+8	ordered: advice followed: order by both primary keys
+7	ordered: advice followed: order by the primary key
+7	ordered: advice followed: pin the first column of a key
+8	ordered: advice followed: write the tables in the other order
+3	ordered: delete with OR: no row
+45	ordered: delete with a correlated subquery
+45	ordered: delete with a correlated subquery and RETURNING
+6	ordered: delete with a correlated subquery that changes no row
+3	ordered: delete with a correlated subquery: several rows
+14	ordered: delete with in
+14	ordered: delete with in and RETURNING
+20	ordered: delete with like
+20	ordered: delete with like and RETURNING
+28	ordered: delete with or
+28	ordered: delete with or and RETURNING
+21	ordered: delete with or that changes no row
+3	ordered: delete: no row
+3	ordered: delete: several rows
+7	ordered: delivered order
+6	ordered: delivered order with LIMIT
+34	ordered: groups: no row
+28	ordered: groups: one row
+12	ordered: groups: s4ql: division by zero after no row
+3	ordered: groups: s4ql: division by zero after one row
+13	ordered: groups: s4ql: integer overflow after no row
+43	ordered: groups: several rows
+28	ordered: inner join
+4	ordered: inner join: a NULL that supplies the lookup
+12	ordered: inner join: lookup by an index
+16	ordered: inner join: lookup by the primary key
+10	ordered: insert: several rows
+4	ordered: insert: several rows backward
+6	ordered: insert: several rows forward
+12	ordered: join: no row
+7	ordered: join: one row
+7	ordered: join: refused without its index
+23	ordered: join: rows with a real
+21	ordered: join: several rows
+12	ordered: left join
+5	ordered: left join: lookup by an index
+6	ordered: left join: lookup by the primary key
+6	ordered: left row with a match
+6	ordered: left row without a match
+3	ordered: like in WHERE
+3	ordered: like in a select of one table
+3	ordered: lookup with a bound from the outer row
+3	ordered: or in WHERE
+3	ordered: or in a select of one table
+3	ordered: pattern as a literal: text
+12	ordered: refused by the rules: LIMIT
+4	ordered: refused by the rules: LIMIT under an ORDER BY that can tie
+15	ordered: refused by the rules: join without a lookup
+4	ordered: refused by the rules: left join without a lookup
+11	ordered: refused: order by an order
+13	ordered: refused: order by both primary keys
+8	ordered: refused: order by the primary key
+12	ordered: refused: pin the first column of a key
+11	ordered: refused: write the tables in the other order
+16	ordered: row that a correlated subquery leaves out
+12	ordered: scalar subquery in the select list
+55	ordered: select by a key of one column
+4	ordered: select in delivered order backward with LIMIT
+3	ordered: select in delivered order with LIMIT
+51	ordered: select of one table
+26	ordered: select that fails: s4ql: division by zero
+10	ordered: select that fails: s4ql: integer overflow
+19	ordered: select with a subquery: no row
+10	ordered: select with a subquery: one row
+21	ordered: select with a subquery: rows with a real
+21	ordered: select with a subquery: several rows
+17	ordered: select with rows
+15	ordered: select with rows before its error
+26	ordered: select without a row
+27	ordered: select: no row
+12	ordered: select: one row
+6	ordered: select: rows with a real
+14	ordered: select: s4ql: division by zero after no row
+6	ordered: select: s4ql: division by zero after one row
+8	ordered: select: s4ql: division by zero after several rows
+9	ordered: select: s4ql: integer overflow after no row
+19	ordered: select: several rows
+4	ordered: sorted order
+86	ordered: subquery plain
+143	ordered: subquery that differs from row to row
+53	ordered: subquery that gives a NULL
+25	ordered: subquery with a value twice
+137	ordered: subquery with an aggregate
+71	ordered: subquery without a row for a row
+3	ordered: tested value of a column of text
+3	ordered: update with IN of a subquery: several rows
+6	ordered: update with OR: no row
+4	ordered: update with OR: one row
+5	ordered: update with OR: several rows
+3	ordered: update with OR: several rows backward
+73	ordered: update with a correlated subquery
+73	ordered: update with a correlated subquery and RETURNING
+53	ordered: update with a correlated subquery in SET
+14	ordered: update with a correlated subquery that changes no row
+59	ordered: update with a correlated subquery that computes a value
+5	ordered: update with a correlated subquery: no row
+3	ordered: update with a correlated subquery: several rows
+23	ordered: update with in
+23	ordered: update with in and RETURNING
+3	ordered: update with in that changes no row
+10	ordered: update with in that computes a value
+30	ordered: update with like
+30	ordered: update with like and RETURNING
+13	ordered: update with like that changes no row
+17	ordered: update with like that computes a value
+79	ordered: update with or
+79	ordered: update with or and RETURNING
+11	ordered: update with or that changes no row
+30	ordered: update with or that computes a value
+5	ordered: update: no row
+5	ordered: update: several rows
+3	ordered: update: several rows backward
+11	ordered: upsert: several rows
+6	ordered: upsert: several rows backward
+5	ordered: upsert: several rows forward
+32	ordered: write in a write transaction
+16	ordered: write of its own that changes nothing
+38	ordered: write of the log
+302	ordered: write of the log before a transaction

@@ -39,6 +39,9 @@ func (o *Options) PlantAny(names []string) {
 	}
 }
 
+// Plantable reports whether [Options.Plant] has a bug with the given name.
+func Plantable(name string) bool { return plantable[name] != nil }
+
 // Path that the tests force every statement of an engine to read its rows by, as [path] says. The
 // zero value forces nothing.
 type Path struct {
@@ -479,6 +482,15 @@ var plantable = map[string]func(b *bugs){
 	"keepRead":              func(b *bugs) { b.keepRead = true },
 	"argsNext":              func(b *bugs) { b.argsNext = true },
 	"keepFailed":            func(b *bugs) { b.keepFailed = true },
+	"conditionsTurned":      func(b *bugs) { b.conditionsTurned = true },
+	"conditionsAll":         func(b *bugs) { b.conditionsAll = true },
+	"tooLongIsFalse":        func(b *bugs) { b.tooLongIsFalse = true },
+	"failedRowGiven":        func(b *bugs) { b.failedRowGiven = true },
+	"longDropsLast":         func(b *bugs) { b.longDropsLast = true },
+	"divisionOverflows":     func(b *bugs) { b.divisionOverflows = true },
+	"failureEnds":           func(b *bugs) { b.failureEnds = true },
+	"refusalShifted":        func(b *bugs) { b.refusalShifted = true },
+	"keepTooBig":            func(b *bugs) { b.keepTooBig = true },
 	"readNewest":            func(b *bugs) { b.readNewest = true },
 	"rollbackKeeps":         func(b *bugs) { b.rollbackKeeps = true },
 	"convertReal":           func(b *bugs) { b.convertReal = true },

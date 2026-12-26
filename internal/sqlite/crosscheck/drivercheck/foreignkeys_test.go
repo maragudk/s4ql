@@ -65,21 +65,21 @@ func (k keyed) Keys() (keys []stmttest.TableKey) {
 	return keys
 }
 
-// keyRefusal is a part of the message with which s4ql refuses s for a foreign key on the tables of o, or "" for
+// keyRefusal is the rule by which s4ql refuses s for a foreign key on the tables of o, and its message, or "" for
 // a statement that it takes, as every statement in a profile of tables without foreign keys.
-func (p *pair) keyRefusal(s stmt.Statement, o runner) string {
+func (p *pair) keyRefusal(s stmt.Statement, o runner) (rule, message string) {
 	p.tb.Helper()
 	if p.drops {
 		switch s.(type) {
 		case *stmt.CreateTable, *stmt.DropTable, *stmt.DropIndex, *stmt.AddColumn:
 		default:
-			return ""
+			return "", ""
 		}
 	} else if !p.foreigns {
-		return ""
+		return "", ""
 	}
 	if p.tx != nil && p.tx.readOnly && !addsKey(s) {
-		return ""
+		return "", ""
 	}
 	return stmttest.KeyRefusal(s, keyed{p, o})
 }
@@ -98,13 +98,13 @@ func addsKey(s stmt.Statement) bool {
 // what is wrong, and whether it decided.
 func (p *pair) keyRefused(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) (failure string, decided bool) {
 	p.tb.Helper()
-	rule := p.keyRefusal(s, o)
+	rule, message := p.keyRefusal(s, o)
 	if rule == "" {
 		return p.moveRefused(src, c, s, runs, got, o)
 	}
 	for _, r := range got.runs() {
-		if !r.notSupported() || !strings.Contains(r.err, rule) {
-			return fmt.Sprintf("%q: s4ql gives %v, and refuses it with %q by its rule", src, got, rule), true
+		if !r.notSupported() || !stmttest.SameRefusal(r.err, message) {
+			return fmt.Sprintf("%q: s4ql gives %v, and refuses it with %q by its rule", src, got, message), true
 		}
 	}
 	p.y.excused(excusedKey)
@@ -124,20 +124,20 @@ func (p *pair) moveRefused(src string, c call, s stmt.Statement, runs [][]any, g
 	if !ok || !p.foreigns {
 		return "", false
 	}
+	table, columns := p.columnsIn(o, u.Table.Value)
 	refused := func(r outcome) bool {
-		return r.notSupported() && strings.Contains(r.err, "changes the primary key of another before the UPDATE comes to it")
+		return r.notSupported() && stmttest.SameRefusal(r.err, stmttest.MovesFound(table))
 	}
 	if !slices.ContainsFunc(got.runs(), refused) {
 		return "", false
 	}
-	table, columns := p.columnsIn(o, u.Table.Value)
 	if _, moves := stmttest.CascadeKinds(u.Set, table, columns, keyed{p, o}.Keys(), func(table string) []int {
 		_, columns := p.columnsIn(o, table)
 		return stmttest.KeyOf(columns)
 	}); !moves {
 		return fmt.Sprintf("%q: s4ql gives %v, and no cascade can change a primary key of the table", src, got), true
 	}
-	p.y.excused("an update whose cascade changes the primary key of a row that it has yet to change")
+	p.y.excused(excusedKey)
 	return p.compareRuns(src, c, s, runs, got, o, func(i int) bool { return !refused(got.runs()[i]) }), true
 }
 

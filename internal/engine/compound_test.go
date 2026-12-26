@@ -765,7 +765,7 @@ func judgeCompound(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	case failure != "":
 		return fail("%v", failure)
 	case got.err == "" && c.Query:
-		text := o.run(t, c.Src, args...)
+		text := textAnswer(t, o, c.Src, args, got)
 		switch {
 		case text.String() == got.String():
 		case otherZero(t, o, c.Src, args, s, got, text):

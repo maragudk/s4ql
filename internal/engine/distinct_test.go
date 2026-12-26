@@ -775,7 +775,7 @@ func judgeDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
 	}
 	args := oracleArgs(c.Args)
-	text := o.run(t, c.Src, args...)
+	text := textAnswer(t, o, c.Src, args, got)
 	if strings.Contains(text.err, "no such ") {
 		if got.err != text.err {
 			return fail("the engine gives %v, and SQLite %v", got, text)
@@ -833,14 +833,10 @@ func columnsAlone(s *stmt.Select) bool {
 }
 
 // checkDistinct runs the call c of the SELECT DISTINCT s, which no profile wrote for the model. The model
-// judges it if it holds it. Otherwise its rows are compared with SQLite's as a multiset, and an error that
-// s4ql has alone with what the text can fail by.
+// judges it if it holds it, and [pair.unmodelled] otherwise.
 func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
 	t := p.t
 	t.Helper()
-	fail := func(format string, args ...any) string {
-		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
-	}
 	got := p.i.execValues
 	if c.Query {
 		got = p.i.queryValues
@@ -866,36 +862,12 @@ func (p *pair) checkDistinct(c stmttest.Call, s *stmt.Select) string {
 		return failure
 	}
 	p.y.compared()
-	want := p.o.run(t, c.Src, args...)
 	p.prev, _ = p.o.changes(t)
-	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
-	switch {
-	case a.err == "not supported":
-		p.y.excused("a refusal of a DISTINCT that the model does not hold")
-	case a.err == want.err && a.err != "":
-	case a.err == tooBig:
-		p.y.excused("a DISTINCT over the length limit")
-	case a.err == evaluationError, a.err == "1/1: integer overflow" && (want.err == "" || evaluated(want.err)):
-		return p.unmodelled(c, a, false)
-	case a.err != "" || want.err != "" && !evaluated(want.err):
-		return fail("the engine gives %v (%v), and SQLite %v", a, a.message, want)
-	case want.err != "":
-		// SQLite tests the conditions in another order.
-		if conditionsOf(s) < 2 {
-			return fail("the engine gives %v, and SQLite %v", a, want)
-		}
-		p.y.excused("SQLite's error in a DISTINCT with several conditions")
-	case c.Query && a.String() != want.String():
-		if !otherZero(t, p.o, c.Src, args, s, a, want) {
-			return fail("the engine gives %v, and SQLite %v", a, want)
-		}
-		p.y.excused(otherZeroKind)
-	}
-	return ""
+	return p.unmodelled(c, a)
 }
 
 func TestPair_checkDistinct(t *testing.T) {
-	t.Run("should excuse a column that an ORDER BY names twice, and hold the order of two columns to the model", func(t *testing.T) {
+	t.Run("should refuse a column that an ORDER BY names twice, and hold the order of two columns to the model", func(t *testing.T) {
 		y := tally{}
 		p := newPair(t, newInstance(t, engine.Options{}), y)
 		is.Equal(t, "", p.step(stmttest.Call{Src: "create table w (k integer primary key, a integer, s text) strict, without rowid"}))
@@ -903,7 +875,6 @@ func TestPair_checkDistinct(t *testing.T) {
 		for _, src := range []string{"select distinct a from w order by a, w.a", "select distinct a as x from w order by x, w.a", "select distinct * from w order by w.a, a", "select distinct a, s from w order by a, s"} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}), src)
 		}
-		is.Equal(t, 3, y["excused: a refusal of a DISTINCT that the model does not hold"])
 		is.Equal(t, 1, y["reached: distinct: DISTINCT over a table"])
 	})
 }

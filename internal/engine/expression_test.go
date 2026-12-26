@@ -229,6 +229,9 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		if why := p.justify(s, args, got.eval); why != "" {
 			return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", c.Src, args, got.message, why)
 		}
+		if sel, ok := s.(*stmt.Select); ok && p.computed == nil && !p.i.e.Forced() && p.modelled(c, sel) {
+			return excuse, p.firstDue(c, sel)
+		}
 		return excuse, ""
 	case "":
 		if decided, _, why := p.writeOrder(c, s, args, got, false); decided {
@@ -240,12 +243,36 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		if due := p.due(s, args, readEvery(s, args, c.Query, got)); due != "" {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, due)
 		}
+		if sel, ok := s.(*stmt.Select); ok && sel.Limited() && sel.OrderBy != nil && len(got.rows) > 0 {
+			// A row that fails, and whose place in the order is before that of a row that the engine gave, fails first.
+			r, err := stmttest.Raise(c.Src, o.limit)
+			is.NotError(t, err, c.Src)
+			if stray := o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel)); stray != "" {
+				return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, stray)
+			}
+		}
 	default:
 		if _, _, why := p.writeOrder(c, s, args, got, false); why != "" {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
 		}
 	}
 	return "", ""
+}
+
+// firstDue runs the call c of the select s, which has an error of an operator and which [stmttest.JoinModel] holds,
+// again, and gives what is wrong with its answer by the model, or "": the error must be the first that the rows of
+// the access have, in the direction of the event.
+func (p *pair) firstDue(c stmttest.Call, s *stmt.Select) string {
+	p.t.Helper()
+	var event map[string]string
+	if p.i.events != nil {
+		p.i.events.keep(true)
+	}
+	got := p.i.queryValues(c.Src, values(c.Args))
+	if p.i.events != nil {
+		event = p.i.events.keep(false)
+	}
+	return judgeJoin(p.t, p.o, c, s, got, event, nil, nil)
 }
 
 // leafTooLong reports whether a literal or an argument of the select, the update, the delete, or the
@@ -905,8 +932,16 @@ func (p *pair) changedBefore(u *stmt.Update, args []any, ee *expr.Error) bool {
 	if ee == nil || u.Subqueries != nil {
 		return false
 	}
+	// The length limit fails no row here, as the row that failed was the first that did.
+	rows := func(src string, args []any) bool {
+		a := p.o.unlimited(t, src, args...)
+		if a.err != "" {
+			t.Fatalf("%q: SQLite gives %v", src, a.err)
+		}
+		return len(a.rows) > 0
+	}
 	first, firstArgs := stmttest.SelectText(&stmt.Select{Table: u.Table, Where: u.Where}, args, " order by "+p.keyOrder(u.Table)+" limit 1")
-	if !p.rows(first, firstArgs) {
+	if !rows(first, firstArgs) {
 		return false
 	}
 	inSet := false
@@ -922,7 +957,7 @@ func (p *pair) changedBefore(u *stmt.Update, args []any, ee *expr.Error) bool {
 				quirk, bound := stmttest.Quirk(n, kind, args)
 				reached, reachedArgs := stmttest.ComputedWhere(site.Root, n, args)
 				quirk, bound = quirk+reached, append(bound, reachedArgs...)
-				if p.rows("select 1 from ("+first+") where "+quirk, append(slices.Clone(firstArgs), bound...)) {
+				if rows("select 1 from ("+first+") where "+quirk, append(slices.Clone(firstArgs), bound...)) {
 					return false
 				}
 			}

@@ -5,9 +5,11 @@
 # Do not edit a number by hand.
 mixed	13	4	createtable duplicate column name
 mixed	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
+mixed	802	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 mixed	228	=	excused: a value of another type than its column, checked against s4ql's rule
 mixed	17	=	excused: already exists after the start of a table, accepted
 mixed	217	=	excused: an argument that no column holds, checked against s4ql's rule
+mixed	5	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 mixed	6	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 mixed	22	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 mixed	156	=	excused: arithmetic refused by the rule of exact types
@@ -2419,6 +2421,7 @@ transactions	17	5	reached: update without WHERE ok, no row found
 transactions	24	8	reached: update without WHERE ok, rows changed
 transactions	6	2	select no such column
 arguments	3	1	createtable duplicate column name
+arguments	259	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 arguments	63	=	excused: a value of another type than its column, checked against s4ql's rule
 arguments	8	=	excused: already exists after the start of a table, accepted
 arguments	166	=	excused: an argument that no column holds, checked against s4ql's rule
@@ -3252,8 +3255,8 @@ returning	4	1	reached: update without WHERE UNIQUE constraint failed
 returning	67	22	reached: update without WHERE ok, no row found
 returning	82	27	reached: update without WHERE ok, rows changed
 returning	4	1	select no such column
-subquery	4	=	excused: a condition between values that the rule of exact types refuses
 subquery	1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
+subquery	4	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 subquery	1	=	excused: a statement with RETURNING, which SQLite refuses for the length of a row of RETURNING, checked against SQLite without the length limit
 subquery	382	=	excused: a value of another type than its column, checked against s4ql's rule
 subquery	15	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
@@ -3729,8 +3732,10 @@ subquery	16	5	reached: value on the left string or blob too big
 subquery	12	4	select no such column
 arithmetic	4	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 arithmetic	1	=	excused: a literal longer than the length limit, checked against s4ql's rule
+arithmetic	215	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 arithmetic	1	=	excused: a statement with RETURNING, which SQLite refuses for the length of a row of RETURNING, checked against SQLite without the length limit
 arithmetic	126	=	excused: a value of another type than its column, checked against s4ql's rule
+arithmetic	21	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 arithmetic	13	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 arithmetic	315	=	excused: arithmetic refused by the rule of exact types
 arithmetic	122	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -4222,9 +4227,11 @@ arithmetic	8	2	select no such column
 several	3	1	createtable duplicate column name
 several	1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 several	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
+several	583	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 several	149	=	excused: a value of another type than its column, checked against s4ql's rule
 several	2	=	excused: already exists after the start of a table, accepted
 several	37	=	excused: an argument that no column holds, checked against s4ql's rule
+several	3	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 several	7	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 several	35	=	excused: arithmetic refused by the rule of exact types
 several	48	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -4648,7 +4655,9 @@ several	100	33	reached: update without WHERE ok, rows changed
 several	8	2	select no such column
 several	14	4	select wrong number of arguments
 textfunctions	3	=	excused: a literal longer than the length limit, checked against s4ql's rule
+textfunctions	251	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 textfunctions	88	=	excused: a value of another type than its column, checked against s4ql's rule
+textfunctions	7	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 textfunctions	15	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 textfunctions	421	=	excused: arithmetic refused by the rule of exact types
 textfunctions	17	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -5484,11 +5493,11 @@ upserts	11	3	reached: upsert with text in DO UPDATE refused for DO UPDATE
 upserts	7	2	reached: upsert without a conflict evaluation error: integer overflow
 upserts	21	7	reached: upsert without a conflict refused for DO UPDATE
 upserts	5	1	select no such column
-selectlist	3	=	excused: a condition between values that the rule of exact types refuses
 selectlist	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
+selectlist	256	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 selectlist	223	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 selectlist	89	=	excused: a value of another type than its column, checked against s4ql's rule
-selectlist	4	=	excused: an error of s4ql's own of a statement with a condition between values
+selectlist	4	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 selectlist	4	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 selectlist	2	=	excused: subquery that found a second row, which s4ql fails
 selectlist	5	1	insert  values for 
@@ -5872,6 +5881,7 @@ selectlist	22	7	select no such column
 computed	4	1	createtable duplicate column name
 computed	2	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 computed	6	=	excused: a literal longer than the length limit, checked against s4ql's rule
+computed	200	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 computed	99	=	excused: a value of another type than its column, checked against s4ql's rule
 computed	4	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 computed	33	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
@@ -6304,12 +6314,13 @@ computed	5	1	reached: upsert without a conflict evaluation error: integer overfl
 computed	3	1	reached: upsert without a conflict refused for DO UPDATE
 computed	14	4	select no such column
 aggregates	7	2	createtable duplicate column name
-aggregates	23	=	excused: a condition between values that the rule of exact types refuses
 aggregates	1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 aggregates	3	=	excused: a literal longer than the length limit, checked against s4ql's rule
+aggregates	1423	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 aggregates	621	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 aggregates	231	=	excused: a value of another type than its column, checked against s4ql's rule
 aggregates	120	=	excused: an argument that no column holds, checked against s4ql's rule
+aggregates	9	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 aggregates	8	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 aggregates	63	=	excused: arithmetic refused by the rule of exact types
 aggregates	52	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -7059,6 +7070,9 @@ aggregates	3	1	reached: value on the left of >= wrong number of arguments
 aggregates	8	2	reached: value on the left string or blob too big
 aggregates	62	20	select no such column
 aggregates	327	109	select wrong number of arguments
+joins	688	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+joins	195	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+joins	1	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 joins	3	1	reached: > on another column ok
 joins	4	1	reached: IS NOT NULL on another column ok
 joins	4	1	reached: LIMIT under an ORDER BY that holds the key ok
@@ -7219,6 +7233,8 @@ joins	146	48	reached: update with WHERE ok, rows changed
 joins	1817	605	reached: upsert do nothing on a conflict ok
 joins	1711	570	reached: upsert do nothing without a conflict ok
 joins	43	14	select no such column
+distinct	254	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+distinct	348	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 distinct	6	2	reached: = on another column ok
 distinct	7	2	reached: > on another column ok
 distinct	27	9	reached: SET with argument int64 ok, rows changed
@@ -7371,6 +7387,7 @@ distinct	44	14	reached: update with WHERE ok, rows changed
 distinct	14	4	reached: update with a subquery through Exec ok
 distinct	1278	426	reached: upsert do nothing on a conflict ok
 distinct	1314	438	reached: upsert do nothing without a conflict ok
+time	217	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 time	1	=	excused: evaluation error that SQLite's result of its operator justifies
 time	185	61	insert with a parameter UNIQUE constraint failed
 time	179	59	insert with a parameter ok
@@ -7657,6 +7674,7 @@ time	23	7	reached: upsert with arithmetic in DO UPDATE ok
 time	90	30	reached: upsert with excluded.c in DO UPDATE ok
 time	142	47	reached: upsert with text in DO UPDATE ok
 inserts	5	=	excused: a literal longer than the length limit, checked against s4ql's rule
+inserts	244	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 inserts	197	=	excused: a value of another type than its column, checked against s4ql's rule
 inserts	3	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 inserts	209	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
@@ -7973,6 +7991,8 @@ inserts	12	4	reached: update without WHERE ok, rows changed
 inserts	12	4	reached: upsert with DO NOTHING that computes a default expression: ok
 inserts	31	10	reached: upsert with DO UPDATE that computes a default expression: ok
 inserts	15	5	select no such column
+or	256	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+or	306	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 or	25	8	reached: != on another column ok
 or	25	8	reached: <= on another column ok
 or	113	37	reached: SET with argument int64 ok, rows changed
@@ -8106,6 +8126,8 @@ or	75	25	reached: update with WHERE ok, no row found
 or	108	36	reached: update with WHERE ok, rows changed
 or	1744	581	reached: upsert do nothing on a conflict ok
 or	1722	574	reached: upsert do nothing without a conflict ok
+joins3	648	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+joins3	141	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 joins3	81	27	reached: SET with argument int64 ok, rows changed
 joins3	26	8	reached: SET with argument nil ok, rows changed
 joins3	146	48	reached: WHERE run by a sample of its paths
@@ -8262,7 +8284,9 @@ joins3	1785	595	reached: upsert do nothing on a conflict ok
 joins3	2591	863	reached: upsert do nothing without a conflict ok
 joins3	22	7	select no such column
 conditional	39	=	excused: a create table whose statement in the cache is longer than the length limit, checked against the length of that statement
+conditional	108	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 conditional	127	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+conditional	32	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 conditional	4	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 conditional	58	=	excused: arithmetic refused by the rule of exact types
 conditional	22	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -8584,6 +8608,8 @@ conditional	99	33	reached: upsert with excluded.c in DO UPDATE ok
 conditional	4	1	reached: upsert with excluded.c in DO UPDATE refused for DO UPDATE
 conditional	79	26	reached: upsert with text in DO UPDATE ok
 conditional	4	1	reached: upsert with text in DO UPDATE refused for DO UPDATE
+countdistinct	81	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+countdistinct	235	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 countdistinct	25	8	reached: SET with argument int64 ok, rows changed
 countdistinct	13	4	reached: SET with argument nil ok, rows changed
 countdistinct	19	6	reached: SET with argument string ok, rows changed
@@ -8696,6 +8722,8 @@ countdistinct	7	2	reached: update with WHERE ok, no row found
 countdistinct	34	11	reached: update with WHERE ok, rows changed
 countdistinct	1555	518	reached: upsert do nothing on a conflict ok
 countdistinct	1646	548	reached: upsert do nothing without a conflict ok
+cte	238	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+cte	207	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 cte	3	1	reached: = on another column ok
 cte	3	1	reached: > on another column ok
 cte	3	1	reached: IS NOT NULL on another column ok
@@ -8848,6 +8876,7 @@ cte	20	6	reached: update with WHERE ok, no row found
 cte	30	10	reached: update with WHERE ok, rows changed
 cte	2126	708	reached: upsert do nothing on a conflict ok
 cte	2492	830	reached: upsert do nothing without a conflict ok
+valuesexprs	158	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 valuesexprs	2	=	excused: arithmetic refused by the rule of exact types
 valuesexprs	11	=	excused: evaluation error that SQLite's result of its operator justifies
 valuesexprs	2	=	excused: insert that computes a default, checked against s4ql's rule
@@ -9093,6 +9122,7 @@ valuesexprs	108	36	reached: values: the first row fails: NOT NULL constraint fai
 valuesexprs	146	48	reached: values: the first row fails: UNIQUE constraint failed
 valuesexprs	64	21	reached: values: the first row fails: evaluation error
 valuesexprs	19	6	reached: values: the first row fails: string or blob too big
+returningexprs	148	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 returningexprs	154	51	insert with a parameter UNIQUE constraint failed
 returningexprs	281	93	insert with a parameter ok
 returningexprs	17	5	reached: = on the key ok
@@ -9299,6 +9329,9 @@ returningexprs	4	1	reached: upsert do update without a conflict ok
 returningexprs	20	6	reached: upsert with DO NOTHING that computes a default expression: ok
 returningexprs	27	9	reached: upsert with DO UPDATE that computes a default expression: ok
 returningexprs	5	1	reached: upsert with excluded.c in DO UPDATE ok
+like	92	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+like	28	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+like	6	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 like	12	4	reached: < on another column ok
 like	12	4	reached: >= on another column ok
 like	20	6	reached: SET with argument nil ok, rows changed
@@ -9451,6 +9484,8 @@ like	32	10	reached: update with WHERE ok, no row found
 like	70	23	reached: update with WHERE ok, rows changed
 like	2083	694	reached: upsert do nothing on a conflict ok
 like	2132	710	reached: upsert do nothing without a conflict ok
+insubquery	161	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+insubquery	228	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 insubquery	78	26	reached: SET with argument int64 ok, rows changed
 insubquery	22	7	reached: SET with argument nil ok, rows changed
 insubquery	191	63	reached: WHERE run by a sample of its paths
@@ -9613,6 +9648,8 @@ insubquery	75	25	reached: update with WHERE ok, no row found
 insubquery	76	25	reached: update with WHERE ok, rows changed
 insubquery	2091	697	reached: upsert do nothing on a conflict ok
 insubquery	1788	596	reached: upsert do nothing without a conflict ok
+keys	139	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+keys	38	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 keys	42	14	insert with a parameter UNIQUE constraint failed
 keys	49	16	insert with a parameter ok
 keys	4	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
@@ -9951,6 +9988,7 @@ keys	3	1	reached: value on the left UNIQUE constraint failed
 keys	45	15	reached: value on the left of = finds no row
 keys	27	9	reached: value on the left of = finds rows
 keys	6	2	reached: value on the left on a table that a create table if not exists found
+textfns	151	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 textfns	152	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 textfns	1	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 textfns	47	=	excused: arithmetic refused by the rule of exact types
@@ -10236,6 +10274,8 @@ textfns	7	2	reached: upsert with a parameter in DO UPDATE ok
 textfns	12	4	reached: upsert with arithmetic in DO UPDATE ok
 textfns	62	20	reached: upsert with excluded.c in DO UPDATE ok
 textfns	135	45	reached: upsert with text in DO UPDATE ok
+windows	207	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+windows	217	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 windows	9	3	reached: = on another column ok
 windows	3	1	reached: > on another column ok
 windows	17	5	reached: ORDER BY ascending ok
@@ -10438,6 +10478,7 @@ addcolumn	4	1	dropcolumn no such column
 addcolumn	4	1	dropcolumn not supported
 addcolumn	20	6	dropcolumn ok
 addcolumn	4	=	excused: a column that a constraint or an index holds, which SQLite does not drop either, checked against s4ql's rule
+addcolumn	236	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 addcolumn	3	=	excused: a value of another type than its column, checked against s4ql's rule
 addcolumn	5	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 addcolumn	2	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -10893,6 +10934,7 @@ addcolumn	75	25	reached: upsert with RETURNING without a conflict ok
 addcolumn	6	2	reached: upsert with a parameter in DO UPDATE ok
 addcolumn	14	4	reached: upsert with excluded.c in DO UPDATE ok
 addcolumn	36	12	select no such column
+unique	101	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 unique	1	=	excused: an update of a unique column that the order of its rows decides, checked row by row in each order
 unique	239	79	insert with a parameter UNIQUE constraint failed
 unique	62	20	insert with a parameter ok
@@ -11232,8 +11274,9 @@ unique	9	3	reached: upsert with RETURNING that gives no row
 unique	18	6	reached: upsert with RETURNING without a conflict ok
 unique	9	3	reached: upsert with arithmetic in DO UPDATE ok
 unique	22	7	reached: upsert with excluded.c in DO UPDATE ok
-correlated	14	=	excused: a condition between values that the rule of exact types refuses
+correlated	253	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 correlated	21	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+correlated	98	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 correlated	102	34	reached: SET with argument int64 ok, rows changed
 correlated	33	11	reached: SET with argument nil ok, rows changed
 correlated	179	59	reached: WHERE run by a sample of its paths
@@ -11388,6 +11431,7 @@ correlated	69	23	reached: update with WHERE ok, no row found
 correlated	91	30	reached: update with WHERE ok, rows changed
 correlated	1775	591	reached: upsert do nothing on a conflict ok
 correlated	1829	609	reached: upsert do nothing without a conflict ok
+union	182	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 union	22	7	reached: SET with argument int64 ok, rows changed
 union	19	6	reached: SET with argument nil ok, rows changed
 union	25	8	reached: SET with argument string ok, rows changed
@@ -12767,7 +12811,8 @@ schema	33	11	reached: upsert do update on a conflict ok
 schema	25	8	reached: upsert do update without a conflict ok
 schema	33	11	reached: upsert with excluded.c in DO UPDATE ok
 schema	116	38	select no such column
-json	220	=	excused: an error of s4ql's own of a statement with a condition between values
+json	539	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+json	281	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 json	214	=	excused: evaluation error that SQLite's result of its operator justifies
 json	137	45	reached: = on the key ok
 json	76	25	reached: LIMIT that cuts
@@ -12999,6 +13044,135 @@ json	49	16	reached: values: NULL of an expression for a column without a default
 json	118	39	reached: values: computed: a parameter in an expression
 json	43	14	reached: values: do nothing of one row: evaluation error
 json	105	35	reached: values: do nothing of one row: ok
+crossed	1055	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+crossed	471	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+crossed	19	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+crossed	124	41	reached: SET with literal integer ok, rows changed
+crossed	35	11	reached: SET with literal null ok, rows changed
+crossed	160	53	reached: WHERE run by a sample of its paths
+crossed	352	117	reached: WHERE run by every path
+crossed	160	53	reached: WHERE run by every path on a table with an index
+crossed	49	16	reached: arithmetic with a column in SET of a update, ok
+crossed	25	8	reached: arithmetic with a column in SET of a update, string or blob too big
+crossed	98	32	reached: arithmetic: update that sets a column from itself that changed rows
+crossed	352	117	reached: changed both ways
+crossed	216	72	reached: chosen a get
+crossed	136	45	reached: chosen the primary key with 0 pinned and a range
+crossed	117	39	reached: create index if not exists did its work
+crossed	124	41	reached: create index if not exists did nothing: an index of the name exists
+crossed	71	23	reached: create index of 1 columns ok
+crossed	46	15	reached: create index of 2 columns ok
+crossed	126	42	reached: create index of a column of type INT ok
+crossed	37	12	reached: create index of a column of type TEXT ok
+crossed	117	39	reached: create index of a column that takes NULL ok
+crossed	15	5	reached: create index of a descending column ok
+crossed	117	39	reached: create index ok
+crossed	240	80	reached: create table if not exists did its work
+crossed	258	86	reached: create table if not exists did nothing: a table of the name exists
+crossed	240	80	reached: create table of mixed types ok
+crossed	240	80	reached: create table of which some columns outside the key take NULL ok
+crossed	240	80	reached: create table with the key at 0 ok
+crossed	240	80	reached: create table with two columns of a type ok
+crossed	13	4	reached: crossed: aggregate: 1/1: integer overflow
+crossed	12	4	reached: crossed: aggregate: refused
+crossed	97	32	reached: crossed: aggregate: rows
+crossed	24	8	reached: crossed: aggregate: s4ql: division by zero
+crossed	12	4	reached: crossed: aggregate: s4ql: integer overflow
+crossed	14	4	reached: crossed: aggregate: too big
+crossed	51	17	reached: crossed: body: ran
+crossed	24	8	reached: crossed: body: refused
+crossed	42	14	reached: crossed: body: rows
+crossed	21	7	reached: crossed: body: s4ql: division by zero
+crossed	12	4	reached: crossed: body: s4ql: integer overflow
+crossed	27	9	reached: crossed: body: too big
+crossed	137	45	reached: crossed: delete: ran
+crossed	49	16	reached: crossed: distinct: ran
+crossed	19	6	reached: crossed: distinct: refused
+crossed	52	17	reached: crossed: distinct: rows
+crossed	36	12	reached: crossed: distinct: s4ql: division by zero
+crossed	12	4	reached: crossed: distinct: s4ql: integer overflow
+crossed	8	2	reached: crossed: distinct: too big
+crossed	11	3	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
+crossed	33	11	reached: crossed: groups: ran
+crossed	9	3	reached: crossed: groups: refused
+crossed	54	18	reached: crossed: groups: rows
+crossed	38	12	reached: crossed: groups: s4ql: division by zero
+crossed	18	6	reached: crossed: groups: s4ql: integer overflow
+crossed	6	2	reached: crossed: groups: s4ql: real result that is not finite
+crossed	9	3	reached: crossed: groups: too big
+crossed	24	8	reached: crossed: join: ran
+crossed	8	2	reached: crossed: join: refused
+crossed	23	7	reached: crossed: join: rows
+crossed	13	4	reached: crossed: join: s4ql: division by zero
+crossed	6	2	reached: crossed: join: too big
+crossed	28	9	reached: crossed: left join: ran
+crossed	26	8	reached: crossed: left join: rows
+crossed	9	3	reached: crossed: left join: s4ql: division by zero
+crossed	7	2	reached: crossed: left join: too big
+crossed	11	3	reached: crossed: select: 1/1: ESCAPE expression must be a single character
+crossed	64	21	reached: crossed: select: ran
+crossed	24	8	reached: crossed: select: refused
+crossed	81	27	reached: crossed: select: rows
+crossed	37	12	reached: crossed: select: s4ql: division by zero
+crossed	13	4	reached: crossed: select: s4ql: integer overflow
+crossed	14	4	reached: crossed: select: s4ql: real result that is not finite
+crossed	21	7	reached: crossed: select: too big
+crossed	11	3	reached: crossed: subquery: 1/1: ESCAPE expression must be a single character
+crossed	137	45	reached: crossed: subquery: ran
+crossed	17	5	reached: crossed: subquery: refused
+crossed	77	25	reached: crossed: subquery: rows
+crossed	46	15	reached: crossed: subquery: s4ql: division by zero
+crossed	11	3	reached: crossed: subquery: s4ql: integer overflow
+crossed	14	4	reached: crossed: subquery: too big
+crossed	270	90	reached: crossed: update: ran
+crossed	25	8	reached: crossed: update: too big
+crossed	10	3	reached: crossed: window: 1/1: ESCAPE expression must be a single character
+crossed	28	9	reached: crossed: window: ran
+crossed	15	5	reached: crossed: window: refused
+crossed	76	25	reached: crossed: window: rows
+crossed	19	6	reached: crossed: window: s4ql: division by zero
+crossed	11	3	reached: crossed: window: s4ql: integer overflow
+crossed	9	3	reached: crossed: window: s4ql: real result that is not finite
+crossed	13	4	reached: crossed: window: too big
+crossed	135	45	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+crossed	135	45	reached: delete that changes some rows of a table
+crossed	135	45	reached: delete with WHERE ok, rows changed
+crossed	25	8	reached: exact write errors: a text with a column too long, due and given
+crossed	76	25	reached: exact write errors: an update or a delete judged by the rules of order
+crossed	25	8	reached: exact write errors: the first failure by the rules of order, due and given
+crossed	30	10	reached: like: escape as an argument: text
+crossed	3	1	reached: like: like below an aggregate or GROUP BY
+crossed	12	4	reached: like: like beside the access full_scan
+crossed	7	2	reached: like: like beside the access primary_key
+crossed	7	2	reached: like: like in WHERE
+crossed	4	1	reached: like: like in a select of a left join
+crossed	22	7	reached: like: like in a select of one table
+crossed	23	7	reached: like: like in an or
+crossed	3	1	reached: like: like read forward
+crossed	30	10	reached: like: pattern as an argument: text
+crossed	3	1	reached: like: rows before the error of a select with like
+crossed	30	10	reached: like: tested value of a column of text
+crossed	697	232	reached: path backward
+crossed	711	237	reached: path forward
+crossed	51	17	reached: path of an index of a descending column
+crossed	191	63	reached: path of an index with 0 pinned
+crossed	602	200	reached: path of every row
+crossed	232	77	reached: path of the primary key with 0 pinned and a range
+crossed	383	127	reached: path of the primary key with 1 pinned
+crossed	381	127	reached: plan of the cache checked
+crossed	105	35	reached: replay of indexes into an empty cache
+crossed	98	32	reached: restart with indexes in the cache
+crossed	49	16	reached: text with a column in SET of a update, ok
+crossed	25	8	reached: text with a column in SET of a update, string or blob too big
+crossed	15	5	reached: text: a text that runs again, ok
+crossed	49	16	reached: text: text beside arithmetic in one statement, ok
+crossed	159	53	reached: update WHERE that reads a get of one key ok, rows changed
+crossed	57	19	reached: update that changes no row of a table with rows
+crossed	159	53	reached: update that changes some rows of a table
+crossed	57	19	reached: update with WHERE ok, no row found
+crossed	159	53	reached: update with WHERE ok, rows changed
+crossed	661	220	reached: upsert do nothing on a conflict ok
+crossed	1364	454	reached: upsert do nothing without a conflict ok
 forward	59	19	reached: SET with literal integer ok, rows changed
 forward	17	5	reached: SET with literal null ok, rows changed
 forward	64	21	reached: SET with literal real ok, rows changed

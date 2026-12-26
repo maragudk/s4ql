@@ -2,6 +2,7 @@ package stmttest_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"maragu.dev/is"
@@ -38,4 +39,40 @@ func TestEvaluationOf_json(t *testing.T) {
 		}
 		is.Equal(t, len(stmttest.JSONKinds), len(kinds))
 	})
+}
+
+func TestStandIn(t *testing.T) {
+	// texts of the expressions and values of a join, or of what stands for it.
+	texts := func(src string, standIn bool) []string {
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		if standIn {
+			stmttest.StandIn(s)
+		}
+		var all []string
+		sel := s.(*stmt.Select)
+		for _, r := range sel.Results {
+			if r.Value.Expression.Present() {
+				text, _ := stmttest.ExpressionText(r.Value.Expression, nil)
+				all = append(all, text)
+			}
+		}
+		for _, c := range sel.Joins[0].On {
+			if c.Expression.Present() {
+				text, _ := stmttest.ExpressionText(c.Expression, nil)
+				all = append(all, text, fmt.Sprint(c.Value.Value))
+			}
+		}
+		return all
+	}
+	for _, test := range []struct{ name, src, as string }{
+		{"a -> by a concatenation", "select x.d -> '$.a' from x join y on y.k = x.k", "select x.d || '$.a' from x join y on y.k = x.k"},
+		{"a CAST to TEXT by one", "select cast(x.d ->> '$.a' as text) from x join y on y.k = x.k", "select x.d || '$.a' from x join y on y.k = x.k"},
+		{"a CAST to a number by a length", "select x.k from x join y on y.k = x.k and cast(x.d ->> '$.a' as real) > 1.5", "select x.k from x join y on y.k = x.k and length(x.d || '$.a') > 1"},
+		{"nothing of another expression", "select cast(x.d as int), lower(x.d) from x join y on y.k = x.k", "select cast(x.d as int), lower(x.d) from x join y on y.k = x.k"},
+	} {
+		t.Run("should replace "+test.name, func(t *testing.T) {
+			is.EqualSlice(t, texts(test.as, false), texts(test.src, true))
+		})
+	}
 }

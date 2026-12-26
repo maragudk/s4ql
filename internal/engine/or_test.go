@@ -1106,10 +1106,7 @@ func (p *pair) checkFilter(c stmttest.Call, s stmt.Statement) string {
 				return p.checkJoinModel(c, sel)
 			}
 		}
-		if failure := p.checkValues(c, s); failure != "" || !isSelect {
-			return failure
-		}
-		return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel)))
+		return p.checkValues(c, s)
 	}
 	if sel, ok := s.(*stmt.Select); ok {
 		return p.checkJoinModel(c, sel)

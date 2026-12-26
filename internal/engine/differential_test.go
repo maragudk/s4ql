@@ -276,6 +276,12 @@ type oracle struct {
 	twin *oracle
 	// reals makes the models hold the columns of type REAL, as [stmttest.JoinTable.Reals] says.
 	reals bool
+	// asIntegers is set while a model reads a REAL or a BLOB column as one of integers: see [modelRefuses].
+	asIntegers bool
+	// y counts the excuses of [judgeText], and is nil where nothing counts them.
+	y tally
+	// unknown is what [oracle.disagrees] says of the last answer that a model judged.
+	unknown string
 }
 
 // ranStatement is a statement that an [oracle] ran, with its arguments and the time of its clock.
@@ -359,11 +365,15 @@ func (o *oracle) changes(t testing.TB) (changes, rowid int64) {
 }
 
 // setChanges of SQLite to n without changing its last insert rowid: by an insert of n rows into a
-// temporary table WITHOUT ROWID, after a delete of its rows.
+// temporary table WITHOUT ROWID, after a delete of its rows, also in a read-only transaction.
 func (o *oracle) setChanges(t testing.TB, n int64) {
 	t.Helper()
 	if changes, _ := o.changes(t); changes == n {
 		return
+	}
+	if only := o.unlimited(t, "pragma query_only"); slices.Equal(only.rows, []string{"1"}) {
+		is.NotError(t, o.c.Exec("pragma query_only = 0"))
+		defer func() { is.NotError(t, o.c.Exec("pragma query_only = 1")) }()
 	}
 	is.Equal(t, "", o.unlimited(t, "create temp table if not exists s4ql_changes (x int primary key) without rowid").err)
 	is.Equal(t, "", o.unlimited(t, "delete from temp.s4ql_changes").err)
@@ -466,7 +476,7 @@ func (o *oracle) restore(t testing.TB) {
 }
 
 // step is [oracle.runAsWritten] without the restoring of a transaction.
-func (o *oracle) step(t testing.TB, src string, args []any) answer {
+func (o *oracle) step(t testing.TB, src string, args []any) (a answer) {
 	t.Helper()
 	s, _, err := o.c.PrepareFirst(src)
 	if err != nil {
@@ -496,7 +506,6 @@ func (o *oracle) step(t testing.TB, src string, args []any) answer {
 			return sqliteAnswer(t, err)
 		}
 	}
-	var a answer
 	var columns []string
 	for i := range s.ColumnCount() {
 		columns = append(columns, s.ColumnName(i)+" "+s.ColumnDeclType(i))
@@ -925,6 +934,9 @@ type instance struct {
 	// events records the events of the statements of the engines of the instance whose options have
 	// no logger of their own, while it is on, or is nil before the first such engine.
 	events *recorder
+	// overlay, if not nil, gives the answer that the instance reports for the statement src instead of
+	// got, so that a test shows what the oracle says of a wrong answer. See [instance.overlaid].
+	overlay func(src string, got answer) answer
 }
 
 // seeded gives the instance the seed of the flag -directions, or one that it draws, and logs it if
@@ -1104,6 +1116,21 @@ func (i *instance) query(src string, args ...int64) answer {
 // queryValues is [instance.query] with values of the engine.
 func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 	i.t.Helper()
+	return i.overlaid(src, i.queryEngine(src, args))
+}
+
+// overlaid gives the answer that the instance reports for src, where the engine gives got: got itself,
+// unless a test has set an overlay.
+func (i *instance) overlaid(src string, got answer) answer {
+	if i.overlay == nil {
+		return got
+	}
+	return i.overlay(src, got)
+}
+
+// queryEngine is [instance.queryValues] without the overlay.
+func (i *instance) queryEngine(src string, args []*s4qlpb.Value) answer {
+	i.t.Helper()
 	call := i.typed(src, args)
 	rows, err := i.c.QueryNamed(i.t.Context(), call.src, call.names, call.args...)
 	var res engine.Result
@@ -1159,6 +1186,12 @@ func (i *instance) exec(src string, args ...int64) answer {
 
 // execValues is [instance.exec] with values of the engine.
 func (i *instance) execValues(src string, args []*s4qlpb.Value) answer {
+	i.t.Helper()
+	return i.overlaid(src, i.execEngine(src, args))
+}
+
+// execEngine is [instance.execValues] without the overlay.
+func (i *instance) execEngine(src string, args []*s4qlpb.Value) answer {
 	i.t.Helper()
 	call := i.typed(src, args)
 	res, err := i.c.ExecNamed(i.t.Context(), call.src, call.names, call.args...)
@@ -1286,7 +1319,13 @@ func (y tally) add(src string, a answer) {
 
 // excused counts a text of the kind that the tests excuse from the comparison with SQLite, under
 // "excused: " and the kind.
+//
+// The kind is that of a difference of [stmttest.Differences]: an answer that differs from SQLite's for no reason that
+// is recorded there is a fault of the engine or of the check.
 func (y tally) excused(kind string) {
+	if _, err := stmttest.DifferencesOf(kind); err != nil {
+		panic(err)
+	}
 	if y != nil {
 		y["excused: "+kind]++
 	}
@@ -1374,6 +1413,20 @@ const (
 	// excusedUniqueOrder is an update of a unique column whose order of rows decides whether it fails, or
 	// with which error, and which SQLite changes in another order than s4ql, as [pair.runUpdate] says.
 	excusedUniqueOrder = "an update of a unique column that the order of its rows decides, checked row by row in each order"
+	// excusedRefusal is a refusal of a statement that a model judges, or the rules by their whole messages.
+	excusedRefusal = "a refusal, judged by the model of the statement or by the rules, where SQLite answers"
+	// excusedError is an error of a statement that a model judges, or its text, where SQLite has another answer: one
+	// that an operator has where s4ql computes it.
+	excusedError = "an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer"
+	// excusedRows are the rows of a statement that a model judges, or its text, where SQLite has an error of a value:
+	// SQLite's without the length limit, or in the order of the text.
+	excusedRows = "rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails"
+	// excusedEmptied is an ADD COLUMN of a column that only an empty table takes, on a table that the transaction
+	// emptied, which SQLite allows.
+	excusedEmptied = "a column that only a table without rows takes, on one that the transaction emptied, checked against s4ql's rule"
+	// excusedDrop is the drop of a column that a constraint or an index of its table holds, where SQLite gives an
+	// error of its own.
+	excusedDrop = "a column that a constraint or an index holds, checked against s4ql's rule"
 	// excusedReturningTooBig is an insert, an update, or a delete with RETURNING, which SQLite refuses
 	// with `string or blob too big` under a lowered length limit, where s4ql gives the rows: SQLite
 	// writes each row of RETURNING into a record of its own, which can be longer than the row's record
@@ -1826,6 +1879,8 @@ type pair struct {
 	// forward is set for a sequence of [stmttest.Forward], every select of which [pair.checkBodyModel] judges, but for
 	// those with a correlated subquery.
 	forward bool
+	// crosses is set for a sequence of [stmttest.Crossed], whose statements [pair.crossed] counts.
+	crosses bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1851,6 +1906,7 @@ func newPairWith(t testing.TB, i *instance, y tally, options engine.Options) *pa
 	p.i.names, p.other.names, p.other.salt = p.o, p.o, 1
 	t.Cleanup(p.o.close)
 	t.Cleanup(p.empty.close)
+	p.o.y = y
 	if i.limit > 0 {
 		p.o.lengthLimit(t, i.limit)
 	}
@@ -2021,6 +2077,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.foreigns, p.renames = profile.HasForeignKeys(), profile == stmttest.AlterRename
 	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile.OfForeignKeys() || p.renames || p.uniqueOrders
 	p.unions, p.bodyJoins = profile == stmttest.Union, profile == stmttest.BodyJoins
+	p.crosses = profile == stmttest.Crossed
 	p.schemas = profile == stmttest.Schema
 	p.params, p.nested = profile == stmttest.Params, profile == stmttest.Nested
 	p.inserting = profile == stmttest.InsertSelect
@@ -2028,6 +2085,33 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.insertErrors = profile == stmttest.InsertErrors
 	p.forward = profile == stmttest.Forward
 	p.o.reals = p.forward
+}
+
+// crossed counts the outcome of the last call, of the statement s of [stmttest.Crossed], by its form.
+func (p *pair) crossed(s stmt.Statement) {
+	if s == nil {
+		return
+	}
+	if form := stmttest.CrossedForm(s); form != "" {
+		p.count("crossed: " + form + ": " + crossedOutcome(p.last))
+	}
+}
+
+// crossedOutcome names the outcome a of a statement of [stmttest.Crossed].
+func crossedOutcome(a answer) string {
+	switch {
+	case a.eval != nil:
+		return a.eval.Kind.Error()
+	case a.err == "" && len(a.rows) > 0:
+		return "rows"
+	case a.err == "":
+		return "ran"
+	case a.err == tooBig:
+		return "too big"
+	case a.err == "not supported":
+		return "refused"
+	}
+	return a.err
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -2141,15 +2225,32 @@ func (p *pair) step(c stmttest.Call) string {
 		// Rows that reference each other come in one statement, and one of them alone breaks its key.
 		walk = p.walkInsert(c)
 	}
+	p.o.unknown = ""
 	step := p.stepAlone
 	if p.json {
 		step = p.stepJSON
 	}
 	failure := step(c)
+	if failure == "" {
+		failure = p.o.unknown
+	}
+	if failure == "" && p.last.err == "not supported" && len(p.last.before) > 0 {
+		failure = fmt.Sprintf("%q with %#v: the engine refuses it after the rows %q", c.Src, c.Args, p.last.before)
+	}
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
 	}
+	if p.crosses && failure == "" {
+		s, _ := stmt.Check(c.Src)
+		p.crossed(s)
+	}
 	return compared(failure)
+}
+
+// aliased reports whether s is a select of one table with an alias.
+func aliased(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return ok && sel.HasTable() && sel.Joins == nil && sel.Alias.Raw != ""
 }
 
 // stepAlone is [pair.step] but for the walk of an insert of several rows.
@@ -2219,12 +2320,12 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return failure
 		}
 		if sel := s.(*stmt.Select); !p.modelled(c, sel) {
-			return p.unmodelled(c, p.last, stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel)))
+			return ""
 		}
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	} else if err == nil && p.namedTwice(c, s) {
 		return ""
-	} else if err == nil && testsValue(s) {
+	} else if err == nil && (testsValue(s) || p.crosses && aliased(s)) {
 		return p.checkValues(c, s)
 	} else if err == nil && listedStatement(s) {
 		return p.checkListed(c, s)
@@ -2350,12 +2451,18 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		// for the refusals of their arguments and of the types of their values, which are checked
 		// above, and a text that is not supported is one that SQLite accepts: SQLite prepares it on an
 		// empty database without a syntax error.
-		if s, err := stmt.Check(src); c.Supported || err == nil && s != nil {
+		// The refusal is that of the pass.
+		s, err := stmt.Check(src)
+		if c.Supported || err == nil && s != nil {
 			return fmt.Sprintf("%q: the engine does not support a statement that the pass supports: %v", src, got.message)
+		}
+		if err == nil || err.Error() != got.message {
+			return fmt.Sprintf("%q: the engine refuses it with %q, and the pass with %v", src, got.message, err)
 		}
 		if m := syntaxOfNotSupported(t, p.empty, src); m != "" {
 			return fmt.Sprintf("%q: the engine does not support it, and SQLite gives %v", src, m)
 		}
+		p.y.excused(excusedRefusal)
 		return ""
 	}
 	if got.err == wrongArguments {
@@ -5704,8 +5811,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.InsertSelect:
 		// Include each form of a select under each ON CONFLICT, and each advice that is followed.
 		n *= 3
-	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers:
-		// Include each form of a body, and of an arm, under each form of select.
+	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed:
+		// Include each form of a body, and of an arm, under each form of select, and each error in each form.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:
 		// Include each form in each place, or each error of each statement.
@@ -6780,6 +6887,13 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"update m2 set a = a + 1 where a in (1, 2) returning a, b",
 		"update u2 set k = 3 - k where k in (1, 2)",
 		"delete from u2 where e in ('x', 'z', null)",
+		// Two features in one statement, which the pair judges by its text, as [judgeText] says.
+		"select b.k from (select k, s from ts where k > 0) as b left join t1 on t1.v1 = b.k and 6 / (b.k - 2) < 0 where b.s || ? <> 'x'",
+		"select distinct s from ts where exists (select 1 from t1 where t1.v1 = ts.k) or 6 / (k - 2) > 0",
+		"select s, row_number() over (order by k) from ts where s like ? escape ? or k in (select v1 from t1 where v1 <> ts.k)",
+		"select s, count(*), max(k + 9223372036854775806) from ts where (select count(*) from t1 where t1.v1 = ts.k) >= 0 group by s having max(k) > 0 or s like '%'",
+		"update ts set s = s || ? where k in (select v1 from t1) or 6 / (k - 2) > 0 returning k, s || s",
+		"delete from ts where not exists (select 1 from t1 where t1.v1 = ts.k) and (s like 'a%' or 1 / ? = 1)",
 		// ALTER TABLE, whose ADD COLUMN the pair judges by [stmttest.RuleOfAdd], and whose RENAME by [stmttest.RuleOfRename].
 		"alter table ts add column n int not null default 7",
 		"alter table t1 add \"a \"\"b\" real default (-0.5) not null;",
@@ -7599,6 +7713,15 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select ?0",
 		"select k from ts where k = #a or k = $a::b(c)",
 		"delete from ts where k = :é",
+		"select * from ts as x join ts as y on y.k = x.k order by s",
+		"select y.*, x.* from ts as x join ts as y on y.k = x.k + 1 order by s",
+		"select *, -k as s from ts order by s",
+		"update ts set s = (select k from t1)",
+		"update ts set s = (select v1 from t1 where v1 = k)",
+		"update ts set s = (select max(v1) from t1)",
+		"select k from ts where k in (select s from t1)",
+		"select k from ts where k in (select k + 1 from t1)",
+		"select k from ts where k = (select max(k) from t1)",
 	} {
 		add(src, false)
 		add(src, true)

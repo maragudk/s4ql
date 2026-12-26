@@ -17,6 +17,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/token"
 )
@@ -50,6 +51,9 @@ type bugs struct {
 	// the transaction and release the savepoint, so that the statement is kept as if it had
 	// succeeded.
 	keepFailed bool
+	// keepTooBig makes a statement that fails with `string or blob too big` in a write transaction keep the
+	// rows that it changed before the one that failed.
+	keepTooBig bool
 	// readNewest makes each statement of a read-only transaction read the newest state that is
 	// committed, and not the state of the beginning of the transaction.
 	readNewest bool
@@ -698,6 +702,7 @@ type bugs struct {
 	foreignKeyBugs
 	insertBugs
 	selectedBugs
+	crossedBugs
 	jsonBugs
 	nestedBugs
 }
@@ -1007,6 +1012,99 @@ type uniqueBugs struct {
 	// uniqueOrderTotal takes an ORDER BY for total once it holds the columns of a unique index, and leaves
 	// out what comes after them, also for the rows with NULL there.
 	uniqueOrderTotal bool
+}
+
+// crossedBugs are the planted bugs of what a statement gives where one of its values fails, or has a text that is too
+// long.
+type crossedBugs struct {
+	// conditionsTurned tests the conditions of a row from the last to the first.
+	conditionsTurned bool
+	// conditionsAll computes every condition of a row, also after one that is not true.
+	conditionsAll bool
+	// tooLongIsFalse takes a condition for false that fails with a text that is too long.
+	tooLongIsFalse bool
+	// failedRowGiven gives the row whose condition fails before the error.
+	failedRowGiven bool
+	// longDropsLast leaves out the last row of a query with an argument longer than half the length limit.
+	longDropsLast bool
+	// divisionOverflows gives an integer overflow for a division by zero.
+	divisionOverflows bool
+	// failureEnds ends the rows of a query at the evaluation error of a row, without the error.
+	failureEnds bool
+	// refusalShifted gives the refusal of a type one byte further on in the text.
+	refusalShifted bool
+}
+
+// holds is [filter.holds] with the planted bugs of the conditions.
+func (b crossedBugs) holds(f *filter, row []*s4qlpb.Value) (bool, error) {
+	holds := true
+	for i := range f.conditions {
+		if b.conditionsTurned {
+			i = len(f.conditions) - 1 - i
+		}
+		ok, err := all(f.conditions[i:i+1], row, f.limit)
+		if se, failed := errors.AsType[*sqlerr.Error](err); b.tooLongIsFalse && failed && se.Code == sqlerr.CodeTooBig {
+			ok, err = false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if holds = holds && ok; !holds && !b.conditionsAll {
+			return false, nil
+		}
+	}
+	return holds, nil
+}
+
+// crossedRows is a query with the planted bugs of its rows.
+type crossedRows struct {
+	source
+	bugs crossedBugs
+	// long reports whether an argument is longer than half the length limit.
+	long bool
+}
+
+// query gives what [buildQuery] gives, src or err, with the planted bugs of the rows and of the refusals.
+func (b crossedBugs) query(src source, err error, args []*s4qlpb.Value, limit int) (source, error) {
+	if b.refusalShifted {
+		if refused, ok := errors.AsType[*stmt.NotSupportedError](err); ok {
+			return nil, &stmt.NotSupportedError{What: refused.What, Offset: refused.Offset + 1}
+		}
+	}
+	if err != nil || !b.longDropsLast && !b.divisionOverflows && !b.failureEnds {
+		return src, err
+	}
+	return &crossedRows{source: src, bugs: b, long: slices.ContainsFunc(args, func(v *s4qlpb.Value) bool { return len(v.GetText()) > limit/2 })}, nil
+}
+
+func (r *crossedRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var held []*s4qlpb.Value
+		for row, err := range r.source.rows(ctx) {
+			failed, ok := errors.AsType[*expr.Error](err)
+			switch {
+			case ok && r.bugs.failureEnds:
+				return
+			case ok && r.bugs.divisionOverflows && failed.Kind == expr.ErrDivisionByZero:
+				other := *failed
+				other.Kind = expr.ErrOverflow
+				err = &other
+			}
+			if r.bugs.longDropsLast && r.long && err == nil {
+				if held != nil && !yield(held, nil) {
+					return
+				}
+				held = make([]*s4qlpb.Value, len(row))
+				for i, v := range row {
+					held[i] = cloneValue(v)
+				}
+				continue
+			}
+			if !yield(row, err) || err != nil {
+				return
+			}
+		}
+	}
 }
 
 // foreignKeyBugs are the planted bugs of foreign keys, which change nothing for tables without one.

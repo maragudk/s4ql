@@ -654,7 +654,7 @@ func inComparisons(where []stmt.Condition) []stmt.Condition {
 	}
 	var cs []stmt.Condition
 	for _, c := range where {
-		if !isIn(c) {
+		if !isIn(c) || c.Value.Subquery > 0 {
 			cs = append(cs, c)
 			continue
 		}
@@ -2287,6 +2287,10 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		}
 		name, columns := columnsOf(q.Table.Value)
 		if columns == nil {
+			continue
+		}
+		if q.HasWindow() && TotalWindowOrder(Named(q, columns), []JoinTable{{Columns: columns}}) {
+			// The alias of a row_number can order the rows alone.
 			continue
 		}
 		if rule := orderRuleOf(name, columns, Named(q, columns), uniqueOf); rule != "" {

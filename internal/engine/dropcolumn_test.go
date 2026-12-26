@@ -690,7 +690,7 @@ func (p *pair) checkDropColumn(c stmttest.Call, s *stmt.DropColumn) string {
 		return failure
 	}
 	if got.err == "not supported" {
-		p.y.excused("a column that a constraint or an index holds, which SQLite does not drop either, checked against s4ql's rule")
+		p.y.excused(excusedDrop)
 	} else {
 		p.y.compared()
 	}

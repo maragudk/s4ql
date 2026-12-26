@@ -108,6 +108,16 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 	if len(args) != s.Parameters() {
 		return nil
 	}
+	refusals := append(typeRefusals(table, columns, s, args, readOnly, columnsOf), CorrelatedRefusals(s, columns, columnsOf)...)
+	if rule := OrderRule(s, columnsOf, uniqueOf); rule != "" {
+		refusals = append(refusals, rule)
+	}
+	return refusals
+}
+
+// typeRefusals are those of [ArithmeticRefusals] of the values that s compares or sets, and of those of its LIMITs. s
+// can be a part of the statement with the arguments args.
+func typeRefusals(table string, columns []TableColumn, s stmt.Statement, args []any, readOnly bool, columnsOf func(name string) (string, []TableColumn)) []string {
 	where, subs := whereOf(s)
 	refusals := whereRefusals(table, columns, where, subs, args, columnsOf)
 	for _, q := range subs {
@@ -117,7 +127,6 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			refusals = append(refusals, rule)
 		}
 	}
-	refusals = append(refusals, CorrelatedRefusals(s, columns, columnsOf)...)
 	switch s := s.(type) {
 	case *stmt.Select:
 		if rule := LimitRefusal(s.Limit.Parameter, args); rule != "" {
@@ -125,11 +134,8 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 		}
 	case *stmt.Update:
 		if !readOnly {
-			refusals = append(refusals, setRefusals(table, columns, s.Set, args)...)
+			refusals = append(refusals, setRefusals(table, columns, s.Set, subs, args, columnsOf)...)
 		}
-	}
-	if rule := OrderRule(s, columnsOf, uniqueOf); rule != "" {
-		refusals = append(refusals, rule)
 	}
 	return refusals
 }
@@ -362,7 +368,11 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 			continue
 		}
 		if !meets(value, tested) || arithmetic && !numeric(value, tested) {
-			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v%v", valueName, testedName, oneType(value, tested)))
+			advice := oneType(value, tested)
+			if isIn(c) && advice == "" {
+				advice = expr.ConvertSet
+			}
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v%v", valueName, testedName, advice))
 		}
 	}
 	return refusals
@@ -407,8 +417,20 @@ func termSide(v stmt.Term, columns []TableColumn, subs []stmt.Select, args []any
 			return side{class: class, name: fmt.Sprintf("subquery %v, of an expression of type %v,", v.Subquery, class), arithmetic: numNull, unknown: anyNull}
 		}
 		position := 0
-		if q.Columns != nil {
+		switch {
+		case q.Columns != nil:
 			position = ColumnOf(innerColumns, q.Columns[0])
+		case q.Results != nil && q.Results[0].Column.Raw != "":
+			position = ColumnOf(innerColumns, q.Results[0].Column)
+		case q.Results != nil && !q.Results[0].Star:
+			if slices.ContainsFunc(expressionNames(q.Results[0].Value.Expression), func(n stmt.Name) bool { return ColumnOf(innerColumns, n) < 0 }) {
+				return side{unknown: true}
+			}
+			if r := listRefusals(q.Results, innerColumns, args); len(r) > 0 {
+				return side{unknown: true, refusals: r}
+			}
+			class, anyNull, numNull := aggregateSubqueryClass(q.Results[0], innerColumns, args)
+			return side{class: class, name: fmt.Sprintf("subquery %v, of an expression of type %v,", v.Subquery, class), arithmetic: numNull, unknown: anyNull}
 		}
 		if position < 0 {
 			return side{unknown: true}
@@ -418,9 +440,9 @@ func termSide(v stmt.Term, columns []TableColumn, subs []stmt.Select, args []any
 	return side{class: ArgumentClass(BoundValue(v, args)), name: plainName(v, args)}
 }
 
-// setRefusals of the assignments set of an update of the table of the name and of the columns, with
-// the arguments args, as [ArithmeticRefusals] gives them.
-func setRefusals(name string, columns []TableColumn, set []stmt.Assignment, args []any) []string {
+// setRefusals of the assignments set of an update of the table of the name and of the columns, whose
+// subqueries are subs, with the arguments args, as [ArithmeticRefusals] gives them.
+func setRefusals(name string, columns []TableColumn, set []stmt.Assignment, subs []stmt.Select, args []any, columnsOf func(string) (string, []TableColumn)) []string {
 	var refusals []string
 	for _, a := range set {
 		position := ColumnOf(columns, a.Column)
@@ -448,6 +470,13 @@ func setRefusals(name string, columns []TableColumn, set []stmt.Assignment, args
 				continue
 			}
 			valueName = "an expression of type " + value
+		case v.Subquery > 0:
+			side := termSide(v, columns, subs, args, columnsOf)
+			refusals = append(refusals, side.refusals...)
+			if side.unknown || len(side.refusals) > 0 {
+				continue
+			}
+			value, valueName = side.class, strings.TrimSuffix(side.name, ",")
 		default:
 			value, valueName = ArgumentClass(BoundValue(v, args)), plainName(v, args)
 		}
@@ -542,6 +571,8 @@ func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (stri
 		return class, nil
 	case stmt.ExprNegate:
 		return expressionClass(e.Operands[0], columns, args)
+	case stmt.ExprSubquery, stmt.ExprWindow:
+		return "", nil
 	}
 	left, refusals := expressionClass(e.Operands[0], columns, args)
 	right, more := expressionClass(e.Operands[1], columns, args)

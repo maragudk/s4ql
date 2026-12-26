@@ -224,6 +224,9 @@ type Profile struct {
 	// Sets makes every call one of [setSequence]: a statement with IN of a subquery, or a write to its
 	// tables. The area of IN of a subquery is off without it.
 	Sets bool
+	// Crosses makes every call one of [crossedSequence]: a statement whose conditions and list cross the
+	// operators that fail with every form of a select, which no model holds.
+	Crosses bool
 	// Correlated makes every call one of [correlatedSequence]: a statement with a subquery that names a
 	// column of the statement, or a write to its tables. The area of correlated subqueries is off without it.
 	Correlated bool
@@ -713,6 +716,13 @@ var (
 	// two aggregates of randomblob over the columns of a body, which SQLite computes once where the two have one
 	// value and writes the body into the select, and twice elsewhere.
 	BodyAnswers = &Profile{Name: "bodyanswers", slot: 63, Weights: weights(2, 4, 20, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, BodyAnswers: true}
+	// Crossed writes the operators that fail, in arithmetic, a long text, a LIKE, a CASE, and an IN of a list,
+	// beside conditions that are true, false, and NULL, in and out of an OR and of a subquery, over the row around
+	// it and not, in the WHERE of a select of one table, of a join and its ON, of a body, of DISTINCT, of a window,
+	// of groups and an aggregate, and of an update and a delete; and, one time in fourteen, beside a comparison
+	// that the exact types refuse. No profile of one form crosses it with those of the others, and where no
+	// model holds a statement a check judges it by its text. Its tables have columns of every type.
+	Crossed = &Profile{Name: "crossed", slot: 50, Weights: weights(1, 3, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Crosses: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -812,10 +822,10 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
 // that it names, which leaves the slots before it to profiles to come:
-// slots 38, 44, 45, 50, 52, 54, 58, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// slots 38, 44, 45, 52, 54, 58, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Nested, Snapshots, BodyAnswers}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Crossed, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Nested, Snapshots, BodyAnswers}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -944,6 +954,8 @@ const (
 	areaBodyJoins = "bodyjoins"
 	// areaSets draws the tables and the calls of [setSequence].
 	areaSets = "sets"
+	// areaCrossed draws the tables and the calls of [crossedSequence].
+	areaCrossed = "crossed"
 	// areaCorrelated draws the tables and the calls of [correlatedSequence].
 	areaCorrelated = "correlated"
 	// areaLookups draws the tables of [newLookupSequence].
@@ -1070,6 +1082,8 @@ func (p *Profile) on(area string) bool {
 		return p.Lookups
 	case areaInsertSelect:
 		return p.InsertSelects
+	case areaCrossed:
+		return p.Crosses
 	case areaUniques:
 		return p.Uniques
 	case areaForeignKeys:

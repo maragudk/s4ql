@@ -12,6 +12,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 )
 
 // transaction that spans statements, which is open on a [Conn] from [Conn.Begin] or
@@ -456,7 +457,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	if err := w.savepoint(ctx); err != nil {
 		return Result{}, nil, err
 	}
-	kept := false
+	kept, tooBig := false, false
 	var run sink
 	defer func() {
 		// Also when an operator panics. A rollback to the savepoint that fails leaves a transaction
@@ -469,6 +470,9 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 			_ = w.release(ctx)
 		case c.e.bugs.updateKept && cascadedOf(run) > 0:
 			// The planted bug.
+			_ = w.release(ctx)
+		case tooBig:
+			// The planted bug: the rows before the one that failed stay changed.
 			_ = w.release(ctx)
 		default:
 			_ = w.rollbackTo(ctx)
@@ -546,6 +550,10 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		err = checkForeignKeys(ctx, w, s, planted.foreignKeyBugs)
 	}
 	if err != nil {
+		if c.e.bugs.keepTooBig {
+			se, ok := errors.AsType[*sqlerr.Error](err)
+			tooBig = ok && se.Code == sqlerr.CodeTooBig
+		}
 		return ran(failed, err), nil, err
 	}
 	if err := returnsOf(s).seal(ctx, order.backward); err != nil {

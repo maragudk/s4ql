@@ -122,6 +122,9 @@ type JoinModel struct {
 	only string
 	late bool
 	keep []string
+	// inRow is set while the text of an operand of a value with a column is written, and inPart while that of
+	// a part of one that has no column is.
+	inRow, inPart bool
 	// ranks reports whether one statement of SQLite gives the groups under a LIMIT, in the order of an
 	// aggregate, and not one for each group.
 	ranks bool
@@ -1242,16 +1245,30 @@ func valueSQL(v any) string {
 }
 
 // expression writes e for SQLite, where an integer operator that overflows and a division by zero
-// raise an error, as they fail in s4ql.
+// raise an error, as they fail in s4ql. SQLite would compute a part without a column of a value with one before
+// it reads a row, and s4ql computes it with the value, so such a part has a call of random here.
 func (m *JoinModel) expression(e stmt.Expression) string {
+	if len(e.Operands) > 0 {
+		inRow, inPart := m.inRow, m.inPart
+		defer func() { m.inRow, m.inPart = inRow, inPart }()
+		computes := e.Kind == stmt.ExprCall || e.Kind == stmt.ExprConcat
+		m.inPart = m.inPart || m.inRow && computes && !e.PerRow()
+		m.inRow = m.inRow || e.PerRow() && computes
+	}
 	if e.Chooses() {
 		return choiceText(e, m.expression)
 	}
+	leaf := func(v any) string {
+		if m.inPart {
+			return "iif(random() is null, null, " + valueSQL(v) + ")"
+		}
+		return valueSQL(v)
+	}
 	switch e.Kind {
 	case stmt.ExprValue:
-		return valueSQL(BoundValue(stmt.Term{Value: e.Value}, m.args))
+		return leaf(BoundValue(stmt.Term{Value: e.Value}, m.args))
 	case stmt.ExprParameter:
-		return valueSQL(m.args[e.Parameter-1])
+		return leaf(m.args[e.Parameter-1])
 	case stmt.ExprColumn:
 		side, position, err := m.resolve(e.Column)
 		if err != nil {

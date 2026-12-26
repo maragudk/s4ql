@@ -426,21 +426,27 @@ func result(tb testing.TB, o outcome, res sql.Result) outcome {
 	return o
 }
 
+// columnsOf gives the names of the columns of rows and those of their database types.
+func columnsOf(tb testing.TB, rows *sql.Rows) (columns, types string) {
+	tb.Helper()
+	names, err := rows.Columns()
+	is.NotError(tb, err)
+	columnTypes, err := rows.ColumnTypes()
+	is.NotError(tb, err)
+	var typeNames []string
+	for _, ct := range columnTypes {
+		typeNames = append(typeNames, ct.DatabaseTypeName())
+	}
+	return strings.Join(names, ","), strings.Join(typeNames, ",")
+}
+
 // read the rows of a query into o, and close them.
 func read(tb testing.TB, o outcome, rows *sql.Rows, errText func(testing.TB, error) string) outcome {
 	tb.Helper()
 	defer func() { is.NotError(tb, rows.Close()) }()
-	columns, err := rows.Columns()
-	is.NotError(tb, err)
-	types, err := rows.ColumnTypes()
-	is.NotError(tb, err)
-	var names []string
-	for _, ct := range types {
-		names = append(names, ct.DatabaseTypeName())
-	}
-	o.columns, o.types = strings.Join(columns, ","), strings.Join(names, ",")
+	o.columns, o.types = columnsOf(tb, rows)
 	for rows.Next() {
-		row, scan, null := readRow(tb, rows, names)
+		row, scan, null := readRow(tb, rows, strings.Split(o.types, ","))
 		o.rows, o.scans, o.null = append(o.rows, row), append(o.scans, scan), o.null || null
 	}
 	if err := rows.Err(); err != nil {
@@ -868,6 +874,10 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		} else {
 			count("LIMIT under an ORDER BY that can tie not supported")
 		}
+	}
+	if p.crossed(src) {
+		// [pair.textOutcome] counts it by its form.
+		return
 	}
 	if statementKind(src) == "several statements" {
 		// Through every call but Exec, which [pair.reachSeveral] counts.
@@ -1356,6 +1366,12 @@ func goqiteReceive(s stmt.Statement, columns []stmttest.TableColumn, runs [][]an
 	return pin && next
 }
 
+// crossed reports whether src is a statement of [stmttest.Crossed] that [pair.textOutcome] judges.
+func (p *pair) crossed(src string) bool {
+	s, _ := stmt.Check(src)
+	return p.crosses && stmttest.CrossedForm(s) != ""
+}
+
 // isInsert reports whether s is an insert.
 func isInsert(s stmt.Statement) bool {
 	_, ok := s.(*stmt.Insert)
@@ -1574,8 +1590,12 @@ func argumentKind(a any) string {
 	return stmttest.ArgumentKind(a)
 }
 
-// excused counts a text of the kind that the comparison excuses.
+// excused counts a text of the kind that the comparison excuses, which is that of a difference of
+// [stmttest.Differences].
 func (y tally) excused(kind string) {
+	if _, err := stmttest.DifferencesOf(kind); err != nil {
+		panic(err)
+	}
 	if y != nil {
 		y["excused: "+kind]++
 	}
@@ -1712,6 +1732,12 @@ const (
 	// real, NULL, or an infinity: it is checked by [pair.checkEvaluation] against SQLite's own result
 	// of the operator that failed, as [stmttest.Justify] says, and not run in SQLite.
 	excusedEvaluation = "an evaluation error of arithmetic, which SQLite's result of its operator justifies"
+	// excusedLike is an error of a LIKE that a statement of two features has in s4ql, and SQLite, which computes the
+	// LIKE for no row, does not: it is checked by [pair.textFails].
+	excusedLike = "an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer"
+	// excusedRows are the rows, or the write, of a statement of two features that SQLite fails, in an order of its
+	// own: they are checked against SQLite with NULL for what fails.
+	excusedRows = "rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails"
 	// excusedJSON is a join, or a select with a subquery or a body, of the profile of JSON that fails for a text that is no JSON, in a row that the plan of
 	// SQLite leaves out, by [pair.timeJoinOutcome].
 	excusedJSON = "a select that fails for a text that is no JSON, in a row that SQLite's plan leaves out"
@@ -1805,6 +1831,8 @@ type pair struct {
 	insertErrors bool
 	// nested is set for a sequence of [stmttest.Nested], whose statements [pair.nestedOutcome] judges.
 	nested bool
+	// crosses is set for a sequence of [stmttest.Crossed], whose statements [pair.textOutcome] judges.
+	crosses bool
 	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys], and renames for one of
 	// [stmttest.AlterRename].
 	foreigns, renames bool
@@ -2709,7 +2737,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	}
 	// A select list, a select without FROM, EXISTS, and a select of the profile of the schema are judged by
 	// the rules, also for another number of arguments than parameters.
-	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s) || p.lateral(s, o) || p.schemas && p.modelled(s)) {
+	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s) || p.lateral(s, o) || p.schemas && p.modelled(s) || p.crossed(src)) {
 		return p.checkListed(src, c, s, runs, got, o)
 	}
 	// Another number of arguments than parameters goes to [pair.checkArguments], since SQLite does
@@ -8309,6 +8337,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.lookups = q.Profile() == stmttest.InLookups
 	p.keys = q.Profile() == stmttest.Keys || p.uniques || q.Profile() == stmttest.UniqueOrder || p.lookups
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
+	p.crosses = q.Profile() == stmttest.Crossed
 	p.retypes = true
 	p.foreigns, p.drops = q.Profile().HasForeignKeys(), q.Profile() == stmttest.DropColumns
 	p.keyPrefix, p.refusedPrefix = q.Profile().KeyExcuseKind(), q.Profile().KeyRefusalKind()
@@ -8657,7 +8686,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Snapshots:
 		// Include a default that is computed, and each kind of drop.
 		return 60
-	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed:
 		// Include each error, and each advice that is followed.
 		return 150
 	}
@@ -9269,6 +9298,10 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 // as [pair.arithmeticRefusals] gives them, or of the type of a value, as [pair.typeRefusal] gives it.
 func (p *pair) refusedAlone(src string, args []any, o runner) string {
 	s, err := stmt.Check(src)
+	keyed := ""
+	if err == nil && s != nil {
+		_, keyed = p.keyRefusal(s, o)
+	}
 	switch {
 	case err != nil:
 		return err.Error()
@@ -9276,8 +9309,8 @@ func (p *pair) refusedAlone(src string, args []any, o runner) string {
 		return ""
 	case argumentRefusal(args) != "":
 		return argumentRefusal(args)
-	case p.keyRefusal(s, o) != "":
-		return p.keyRefusal(s, o)
+	case keyed != "":
+		return keyed
 	case addOf(s) != nil:
 		return p.addRefusal(addOf(s), o)
 	case dropOf(s) != nil:
