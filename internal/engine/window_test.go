@@ -1243,6 +1243,18 @@ func TestEngine_windowCarried(t *testing.T) {
 			// Nothing names it, a window alone does, or no row has it.
 			{"", "with x as (select k, abs(v) as a from t) select k, count(*) over () from x"},
 			{"", "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k) from x"},
+			// SQLite computes the terms of each window but the innermost for the select within it. The first of the
+			// text is the outermost, and an ORDER BY that names it has a copy of it further in.
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k), count(*) over () from x"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (order by coalesce(k, a), k), row_number() over (order by k) from x"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k) as n, count(*) over (), row_number() over (partition by coalesce(k, a) order by k) from x"},
+			{"", "with x as (select k, abs(v) as a from t) select k, count(*) over (), row_number() over (partition by coalesce(k, a) order by k) from x"},
+			{"", "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k), row_number() over (partition by coalesce(k, a) order by k) from x"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k) as n from x order by n, k"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (partition by coalesce(k, a) order by k) as n from x order by k, 2 limit 1"},
+			{overflow, "with x as (select k, abs(v) as a from t) select k, row_number() over (order by k) as m, row_number() over (partition by coalesce(k, a) order by k) from x order by m"},
+			{"", "with x as (select k, abs(v) as a from t) select k, row_number() over (order by k), row_number() over (partition by coalesce(k, a) order by k) as n from x order by n, k"},
+			{"", "with x as (select k, abs(v) as a from t) select k, count(*) over (), row_number() over (partition by coalesce(k, a) order by k) as n from x order by n, k"},
 			{"", "with x as (select k, abs(v) as a from t) select coalesce(k, a), count(*) over () from x where k > 1"},
 			// It names a column of its own body, whose expression reads the failing one for no row.
 			{"", "with x as (select k, abs(v) as a from t), y as (select k, coalesce(k, a) as b from x) select b, count(*) over () from y"},

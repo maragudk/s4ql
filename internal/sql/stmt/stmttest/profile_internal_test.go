@@ -45,6 +45,7 @@ func TestProfileOf(t *testing.T) {
 		is.Equal(t, 1<<62+35-Slots, Windows.Seed(0))
 		is.Equal(t, 1<<62+41-Slots, ForeignKeys.Seed(0))
 		is.Equal(t, 1<<62+49-Slots, JSON.Seed(0))
+		is.Equal(t, 1<<62+63-Slots, BodyAnswers.Seed(0))
 		for slot := range uint64(Slots) {
 			if !taken[slot] {
 				is.Equal(t, Mixed, ProfileOf(slot+7*Slots))

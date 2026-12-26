@@ -205,6 +205,8 @@ type Sequence struct {
 	textFns *textFnsSequence
 	// json draws the calls of [Profile.JSON], or is nil.
 	json *jsonSequence
+	// answers draws the calls of [Profile.BodyAnswers], or is nil.
+	answers *answerSequence
 	// windows draws every call of a profile of window functions, or is nil.
 	windows *windowSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
@@ -566,6 +568,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaJSON) {
 		q.json = newJSONSequence(q.entity(areaJSON, "tables"))
+	}
+	if p.on(areaBodyAnswers) {
+		q.answers = newAnswerSequence(q.entity(areaBodyAnswers, "tables"))
 	}
 	if p.on(areaWindows) {
 		q.windows = newWindowSequence(q.entity(areaWindows, "tables"))
@@ -2624,6 +2629,9 @@ type Call struct {
 	At time.Time
 	// Sound reports whether no value that the call reads can fail an expression of it.
 	Sound bool
+	// Carries reports whether [CountAnswer] counts what the select reached, and Draws whether
+	// [SharesDraw] judges it.
+	Carries, Draws bool
 }
 
 // TextEdge is a text that the generator wrote for an edge of the length limit: of a concatenation
@@ -2959,6 +2967,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.json != nil {
 		return q.json.next(q.stream(areaJSON))
+	}
+	if q.answers != nil {
+		return q.answers.next(q.stream(areaBodyAnswers))
 	}
 	if len(q.aggregateCalls) > 0 {
 		c := q.aggregateCalls[0]

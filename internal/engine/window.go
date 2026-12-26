@@ -56,6 +56,14 @@ type windowCounts struct {
 	carried int
 }
 
+// values is the number of the values that the select carried, which is 0 where it saw no row.
+func (w *windowCounts) values() int {
+	if w.rows == 0 {
+		return 0
+	}
+	return w.carried
+}
+
 // windowed reports whether the list has a window function.
 func (r *resultList) windowed() bool {
 	return r != nil && len(r.windows) > 0

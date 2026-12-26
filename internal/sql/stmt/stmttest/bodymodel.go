@@ -64,6 +64,10 @@ type bodySegment struct {
 	// latest is whether a condition of its first select compares a row_number of the segment before it, whose
 	// window has a PARTITION BY, and counted whether that has a count(*) over ().
 	latest, counted bool
+	// carried are the values of the columns of a merged body that the select around it names, which has a window
+	// function: in its list outside of an aggregate and a window, in its ORDER BY, and in each window but the last
+	// of those that differ, where one that the ORDER BY names differs from the first. SQLite computes them for every row or group before the window functions, and so does s4ql.
+	carried []stmt.Expression
 }
 
 // bodyColumn is a column of the rows of a body as the select around it can name it.
@@ -495,6 +499,9 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 	if len(from) == 0 && s.HasTable() {
 		return nil, errors.New("a table without a column")
 	}
+	if !innermost && s.GroupBy != nil {
+		s = groupedByValues(s, from)
+	}
 	term := func(t stmt.Term) stmt.Term {
 		if t.Subquery > 0 {
 			t.Subquery += g.offset
@@ -666,7 +673,102 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 			sel.OrderBy = append(sel.OrderBy, term)
 		}
 	}
+	if !innermost && HasWindow(s) {
+		g.carry(s, from)
+	}
 	return out, failed
+}
+
+// groupedByValues gives the select s with the value of each alias of its list in place of a term of its GROUP BY
+// that names it alone, and no column of from. A term of the ORDER BY that gives that value is one of the group.
+func groupedByValues(s *stmt.Select, from []bodyColumn) *stmt.Select {
+	out := *s
+	out.GroupBy, out.OrderBy = slices.Clone(s.GroupBy), slices.Clone(s.OrderBy)
+	for i, e := range out.GroupBy {
+		if e.Kind != stmt.ExprColumn || columnAt(from, e.Column) >= 0 {
+			continue
+		}
+		at := slices.IndexFunc(s.Results, func(r stmt.ResultColumn) bool {
+			return asciiFold(r.Alias.Value) == asciiFold(e.Column.Value) && r.Value.Expression.Present()
+		})
+		if at < 0 {
+			continue
+		}
+		out.GroupBy[i] = s.Results[at].Value.Expression
+		for j, o := range out.OrderBy {
+			if o.Result == at+1 {
+				out.OrderBy[j].Group = i + 1
+			}
+		}
+	}
+	return &out
+}
+
+// carry finds the values of the segment that the select s, which has a window function and is the last of the
+// segment, carries of the columns from.
+func (g *bodySegment) carry(s *stmt.Select, from []bodyColumn) {
+	name := func(n stmt.Name) {
+		at := columnAt(from, n)
+		if at < 0 || slices.Contains([]stmt.ExpressionKind{stmt.ExprColumn, stmt.ExprValue, stmt.ExprParameter}, from[at].value.Kind) {
+			return
+		}
+		if e := from[at].value; !slices.ContainsFunc(append(slices.Clone(g.carried), g.sel.GroupBy...), e.Equal) {
+			g.carried = append(g.carried, e)
+		}
+	}
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		switch e.Kind {
+		case stmt.ExprColumn:
+			name(e.Column)
+		case stmt.ExprAggregate, stmt.ExprWindow:
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range s.Results {
+		if r.Star {
+			for _, c := range from {
+				name(stmt.Name{Value: c.name})
+			}
+		}
+		if r.Column.Raw != "" {
+			name(r.Column)
+		}
+		walk(r.Value.Expression)
+	}
+	for _, o := range s.OrderBy {
+		switch {
+		case o.Group > 0:
+			walk(s.GroupBy[o.Group-1])
+		case o.Result == 0 && o.Name.Raw != "":
+			name(o.Name)
+		}
+		walk(o.Expression)
+	}
+	var windows []stmt.Expression
+	add := func(e stmt.Expression, after int) {
+		if e.Kind == stmt.ExprWindow && !slices.ContainsFunc(windows[min(after, len(windows)):], e.Equal) {
+			windows = append(windows, e)
+		}
+	}
+	for _, r := range s.Results {
+		add(r.Value.Expression, 0)
+	}
+	for _, o := range s.OrderBy {
+		if o.Result > 0 {
+			add(s.Results[o.Result-1].Value.Expression, 1)
+		}
+	}
+	for i, w := range windows {
+		for _, o := range w.Operands {
+			if i < len(windows)-1 {
+				walk(o)
+			}
+		}
+	}
 }
 
 // key is the value that the term o of the ORDER BY of the segment orders by.
@@ -1313,7 +1415,7 @@ func (b *BodyModel) runJoin(g *bodySegment, backward bool, inner []bool) (*bodyR
 
 // runWindow runs the segment, which has a window function over a table or a join, as [WindowModel] does.
 func (b *BodyModel) runWindow(g *bodySegment, backward bool) (*bodyRows, error) {
-	w, err := PlanWindow(g.sel, b.args, g.tables, b.forced, b.query)
+	w, err := (&WindowModel{q: g.sel, args: b.args, limit: -1, carried: g.carried, chooses: true}).plan(g.tables, b.forced, b.query)
 	if err != nil {
 		return nil, err
 	}
@@ -1343,6 +1445,7 @@ func (b *BodyModel) window(g *bodySegment, from string, args []any, before *body
 	if before != nil {
 		w.ends = before.err
 	}
+	w.carried = g.carried
 	if err := b.numbered(w, false, out); err != nil {
 		return err
 	}
@@ -1361,6 +1464,9 @@ func (b *BodyModel) numbered(w *WindowModel, backward bool, out *bodyRows) error
 // countGroups runs the segment, which has a count(*) over () over groups: every group is formed, with every
 // aggregate, before the first is given.
 func (b *BodyModel) countGroups(g *bodySegment, m *JoinModel, from string, where []string, args []any, before *bodyRows, backward bool, out *bodyRows) error {
+	if g.carried != nil {
+		return errors.New("groups over the rows of a body that carry a value")
+	}
 	calls := g.aggregates(m)
 	counted := g.withWindows(stmt.Null{})
 	for _, o := range g.sel.OrderBy {
@@ -1731,7 +1837,7 @@ func (b *BodyModel) judgeEvent(got JoinOutcome, ran []*bodyRows) string {
 			want["statement.access"], want["statement.index"] = "none", ""
 		}
 	}
-	functions, seen := 0, 0
+	functions, seen, carried := 0, 0, 0
 	for i, g := range b.segments {
 		for _, r := range g.sel.Results {
 			if r.Value.Expression.Kind == stmt.ExprWindow {
@@ -1740,11 +1846,17 @@ func (b *BodyModel) judgeEvent(got JoinOutcome, ran []*bodyRows) string {
 		}
 		if runs[i] {
 			seen += ran[i].seen
+			if ran[i].seen > 0 {
+				carried += len(g.carried)
+			}
 		}
 	}
 	if want["statement.windows"] = ""; functions > 0 {
 		if want["statement.windows"] = fmt.Sprint(functions); got.Err == "" {
 			want["statement.windows.rows"] = fmt.Sprint(seen)
+			if want["statement.windows.carried"] = ""; carried > 0 {
+				want["statement.windows.carried"] = fmt.Sprint(carried)
+			}
 		}
 	}
 	known := !slices.ContainsFunc(ran, func(r *bodyRows) bool { return r.unsure })

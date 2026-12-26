@@ -568,7 +568,7 @@ func (r *report) readsBodies() []slog.Attr {
 		directions = append(directions, direction)
 		if s != nil {
 			if s.windows != nil {
-				r.seen, r.carried = r.seen+s.windows.rows, r.carried+s.windows.carried
+				r.seen, r.carried = r.seen+s.windows.rows, r.carried+s.windows.values()
 			}
 			r.read = slices.Concat(s.subqueries, r.read)
 		}
@@ -611,7 +611,7 @@ type armsRead struct {
 // see adds the rows that the window functions of the scan s, or nil, see.
 func (a *armsRead) see(s *scan) {
 	if s != nil && s.windows != nil {
-		a.windowed, a.carried = a.windowed+s.windows.rows, a.carried+s.windows.carried
+		a.windowed, a.carried = a.windowed+s.windows.rows, a.carried+s.windows.values()
 	}
 }
 
@@ -932,7 +932,7 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.functions > 0 && r.source != nil {
 		seen, carried := r.seen, r.carried
 		if r.windows != nil {
-			seen, carried = seen+r.windows.rows, carried+r.windows.carried
+			seen, carried = seen+r.windows.rows, carried+r.windows.values()
 		}
 		attrs = append(attrs, slog.Int(attrWindows, r.functions), slog.Int64(attrWindowRows, seen))
 		if carried > 0 {

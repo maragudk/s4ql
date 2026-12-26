@@ -1767,8 +1767,8 @@ type pair struct {
 	union bool
 	// timed is set for a sequence of [stmttest.Time].
 	timed bool
-	// json is set for a sequence of [stmttest.JSON].
-	json bool
+	// json is set for a sequence of [stmttest.JSON], and answers for one of [stmttest.BodyAnswers].
+	json, answers bool
 	// unsound is set once a write has run with other arguments than the drawn ones, which can be any text, so that no
 	// later call is [stmttest.Call.Sound].
 	unsound bool
@@ -8156,7 +8156,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// the seed among the seeds of its profile, so that each profile runs with every variant.
 	k := seed / stmttest.Slots
 	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
-	p.timed, p.json = q.Profile() == stmttest.Time, q.Profile() == stmttest.JSON
+	p.timed, p.json, p.answers = q.Profile() == stmttest.Time, q.Profile() == stmttest.JSON, q.Profile() == stmttest.BodyAnswers
 	switch q.Profile() {
 	case stmttest.Or, stmttest.Like:
 		p.filters = q.Profile().Name
@@ -8210,7 +8210,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
+			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union || p.answers, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
 		}
 		p.join.Sound = p.join.Sound && !p.unsound
 		p.unsound = p.unsound || len(runs) > 1 && len(next.Args) > 0 && !next.Query
@@ -8487,7 +8487,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
 		// Include each advice that is followed.
 		return 150
-	case stmttest.CTE, stmttest.Union:
+	case stmttest.CTE, stmttest.Union, stmttest.BodyAnswers:
 		// Include each error, and each advice that is followed.
 		return 150
 	}

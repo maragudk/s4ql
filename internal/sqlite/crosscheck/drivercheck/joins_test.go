@@ -77,7 +77,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached("values: " + kind) }
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true, false, false) + kind) }
-	case p.keys, stmttest.FormsOf(p.advice) != nil:
+	case p.keys, p.answers, stmttest.FormsOf(p.advice) != nil:
 		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case p.returnings:
 		reached = p.returningReached
@@ -99,8 +99,11 @@ func (p *pair) joinReached(src string) func(string) {
 	body := sel != nil && sel.Body != nil || s == nil && p.body
 	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct, body, p.union && (s == nil || body))
 	if body {
-		if p.windows {
+		switch {
+		case p.windows:
 			what = "windows: "
+		case p.answers:
+			what = p.advice
 		}
 		return func(kind string) { p.y.reached(what + kind) }
 	}
@@ -437,6 +440,9 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	if p.timed || p.json {
 		return p.timeJoinOutcome(src, c, s, args, raw, r, o)
 	}
+	if p.join.Draws && p.join.Src == src {
+		return p.drawsOutcome(src, c, s, args, raw, r, o)
+	}
 	side := func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }
 	tables := []stmttest.JoinTable{side(s.Table)}
 	for _, j := range s.Joins {
@@ -601,7 +607,30 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	case r.failed == "" && p.join.Follows != "":
 		reached("advice followed: " + p.join.Follows)
 	}
+	if p.join.Carries && p.join.Src == src {
+		failure := r.err
+		if e, ok := stmttest.EvaluationOf(r.err); ok {
+			failure = e.Kind.Error()
+		}
+		if r.failed == "" || failure != "no rows" {
+			stmttest.CountAnswer(s, failure, reached)
+		}
+	}
 	return p.listedColumns(src, c, args, raw, r, o)
+}
+
+// drawsOutcome judges the run r of the call c of src, the select s whose aggregates call randomblob, which SQLite
+// can compute at once, as [stmttest.SharesDraw] says: it is refused then, and otherwise gives SQLite's rows.
+func (p *pair) drawsOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
+	at := stmttest.SharesDraw(s)
+	switch {
+	case at >= 0 != r.notSupported() || at >= 0 && !strings.HasSuffix(r.err, fmt.Sprintf("(at offset %v)", at)):
+		return fmt.Sprintf("SQLite computes the aggregate at %v with another, or none for -1", at)
+	case at >= 0:
+		p.y.excused(excusedListedRefusal)
+		return ""
+	}
+	return p.unorderedOutcome(src, c, args, raw, r, o, "answers: two aggregates of randomblob that SQLite computes one by one")
 }
 
 // lateral reports whether s, on the tables of o, is a statement that [pair.lateralOutcome] judges, as

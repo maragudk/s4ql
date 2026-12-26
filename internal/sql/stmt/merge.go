@@ -17,7 +17,9 @@ import "slices"
 // SQLite computes a window function over a select of its own, which has the rows of body and, as its result
 // columns, each column of body that s names outside of an aggregate and a window. So it computes every one of
 // them for every row, also one that an operator of s, such as coalesce, would leave out for a row, or that a
-// LIMIT drops. [Select.Carried] of the merged select has those that body computes.
+// LIMIT drops. It computes the windows of s with different terms in selects within each other, as [Select.windows]
+// says, so that the terms of each but the innermost are result columns of the next select too.
+// [Select.Carried] of the merged select has those that body computes.
 func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int) {
 	m := &merge{body: body, columns: map[string]int{}, groups: map[string]int{}, places: make([]int, len(s.GroupBy))}
 	for i, name := range names {
@@ -128,19 +130,16 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 }
 
 // carried gives the [Select.Carried] of the merged select out of s, in the order in which SQLite computes them:
-// that of the select list, and then of the ORDER BY. A grouping term is computed for every row all the same.
+// that of the select list, then of the ORDER BY, and then of the windows. A grouping term is computed for every row
+// all the same.
 func (m *merge) carried(s, out *Select) []Carried {
 	var carried []Carried
 	add := func(e Expression, result int) {
 		if !e.Present() || e.Kind == ExprValue || e.Kind == ExprParameter || e.Group > 0 || slices.ContainsFunc(out.GroupBy, e.Equal) {
 			return
 		}
-		i := slices.IndexFunc(carried, func(c Carried) bool { return c.Expression.Equal(e) })
-		switch {
-		case i < 0:
+		if !slices.ContainsFunc(carried, func(c Carried) bool { return c.Expression.Equal(e) }) {
 			carried = append(carried, Carried{Expression: e, Result: result})
-		case carried[i].Result == 0:
-			carried[i].Result = result
 		}
 	}
 	var walk func(Expression)
@@ -174,7 +173,40 @@ func (m *merge) carried(s, out *Select) []Carried {
 	for i := len(s.Results); i < len(out.Results); i++ {
 		add(out.Results[i].Value.Expression, i+1)
 	}
+	windows := s.windows()
+	for _, w := range windows[:max(len(windows)-1, 0)] {
+		for _, term := range w.Operands {
+			walk(term)
+		}
+	}
 	return carried
+}
+
+// windows of s, each in the select that SQLite computes it in, from the outermost inward: the first one of the
+// list, wherever the list has it, then each other one once, in the order of the list and then of the ORDER BY. A term
+// of the ORDER BY that names a result column is a copy of its window, which SQLite does not compute with the first.
+func (s *Select) windows() []Expression {
+	var list, windows []Expression
+	for _, r := range s.Results {
+		if e := r.Value.Expression; e.Kind == ExprWindow {
+			list = append(list, e)
+		}
+	}
+	first := list[:min(len(list), 1)]
+	list = slices.DeleteFunc(slices.Clone(list), func(e Expression) bool { return e.Equal(first[0]) })
+	for _, c := range s.OrderBy {
+		if c.Result > 0 {
+			if e := s.Results[c.Result-1].Value.Expression; e.Kind == ExprWindow {
+				list = append(list, e)
+			}
+		}
+	}
+	for _, e := range list {
+		if !slices.ContainsFunc(windows, e.Equal) {
+			windows = append(windows, e)
+		}
+	}
+	return slices.Concat(first, windows)
 }
 
 // sortKey is the value that the term c of the ORDER BY of s orders by.

@@ -1555,6 +1555,8 @@ type pair struct {
 	// bodies is set for a sequence of [stmttest.CTE], as joins is, for [pair.checkBodyModel], and unions with it
 	// for one of [stmttest.Union].
 	bodies, unions bool
+	// answers is set for a sequence of [stmttest.BodyAnswers], with bodies.
+	answers bool
 	// json is set for a sequence of [stmttest.JSON], for [pair.stepJSON].
 	json bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
@@ -1716,11 +1718,11 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.correlated = profile == stmttest.CorrelatedSubqueries
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
-	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
+	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union || profile == stmttest.BodyAnswers, profile == stmttest.Unique
 	p.foreigns = profile == stmttest.ForeignKeys
 	p.keys = profile == stmttest.Keys || p.uniques || p.foreigns
 	p.unions = profile == stmttest.Union
-	p.json = profile == stmttest.JSON
+	p.json, p.answers = profile == stmttest.JSON, profile == stmttest.BodyAnswers
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -1734,6 +1736,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "countdistinct: "
 	case p.unions:
 		return "union: "
+	case p.answers:
+		return "answers: "
 	case p.bodies:
 		return "cte: "
 	case p.returnings:
@@ -5318,7 +5322,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
 		n *= 2
-	case stmttest.CTE, stmttest.Union:
+	case stmttest.CTE, stmttest.Union, stmttest.BodyAnswers:
 		// Include each form of a body, and of an arm, under each form of select.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:

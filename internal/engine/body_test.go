@@ -1020,7 +1020,7 @@ func bodies(s stmt.Statement) bool {
 // rows with those that SQLite gives for the text.
 func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 	t.Helper()
-	if stmttest.Compounds(s) {
+	if !c.Draws && stmttest.Compounds(s) {
 		return judgeCompound(t, o, c, s, got, event, forced, count)
 	}
 	fail := func(format string, args ...any) string {
@@ -1036,6 +1036,9 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	}
 	if failure := judgeAdvice(c, got, count); failure != "" {
 		return fail("%v", failure)
+	}
+	if c.Draws {
+		return judgeDraws(c, s, got, text, count)
 	}
 	innermost := s
 	for innermost.Body != nil {
@@ -1071,6 +1074,28 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	}
 	if got.err != "not supported" && c.Follows != "" && count != nil {
 		count("advice followed: " + c.Follows)
+	}
+	if c.Carries && count != nil {
+		failure := got.err
+		if got.eval != nil {
+			failure = got.eval.Kind.Error()
+		}
+		stmttest.CountAnswer(s, failure, count)
+	}
+	return ""
+}
+
+// judgeDraws compares the answer got of the engine to the call c of the select s, whose aggregates call randomblob,
+// with want, that of SQLite: a select of which SQLite computes two at once is refused at the second, and the others give its rows.
+func judgeDraws(c stmttest.Call, s *stmt.Select, got, want answer, count func(string)) string {
+	at := stmttest.SharesDraw(s)
+	switch {
+	case at >= 0 && (got.err != "not supported" || !strings.HasSuffix(got.message, fmt.Sprintf("(at offset %v)", at))):
+		return fmt.Sprintf("%q: the engine gives %v (%v), and SQLite computes the aggregate at %v with another", c.Src, got, got.message, at)
+	case at < 0 && unsigned(got) != unsigned(want):
+		return fmt.Sprintf("%q: the engine gives %v, and SQLite %v", c.Src, got, want)
+	case at < 0 && count != nil:
+		count("two aggregates of randomblob that SQLite computes one by one")
 	}
 	return ""
 }
