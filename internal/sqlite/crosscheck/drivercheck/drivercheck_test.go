@@ -819,6 +819,9 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	if s, _ := stmt.Check(src); p.y != nil && p.uniques && s != nil {
 		p.reachUnique(s, got, o)
 	}
+	if p.y != nil && p.insertErrors && p.join.Src == src && !got.notSupported() {
+		stmttest.InsertErrorKinds(p.join, got.err, func(kind string) { p.y.reached("insert errors: " + kind) })
+	}
 	if s, _ := stmt.Check(src); p.y != nil && p.foreigns && s != nil {
 		p.reachForeign(s, got, o)
 	}
@@ -1581,7 +1584,7 @@ func messageKind(err string) string {
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
 		"no such index", "constraint cannot be dropped", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
 		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:", "misuse of aliased aggregate",
-		"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause", "default value of column", "Cannot add a PRIMARY KEY column",
+		"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause", "default value of column", "Cannot add a PRIMARY KEY column", "cannot drop PRIMARY KEY column",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
 	} {
 		if strings.Contains(err, kind) {
@@ -1598,7 +1601,7 @@ var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
 	"there is already a table named", "there is already an index named", "no such index", "constraint cannot be dropped", "row value misused", "sub-select returns",
 	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set", "misuse of aggregate function",
-	"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause", "default value of column", "Cannot add a PRIMARY KEY column",
+	"all VALUES must have the same number of terms", "BY term out of range", "aggregate functions are not allowed in the GROUP BY clause", "default value of column", "Cannot add a PRIMARY KEY column", "cannot drop PRIMARY KEY column",
 }
 
 // The kinds of the texts that the comparison excuses, under which [tally.excused] counts them.
@@ -1634,6 +1637,9 @@ const (
 	// value for them, which SQLite takes: it is checked against [stmttest.RuleOfAdd] by
 	// [pair.checkRefused], and not run in SQLite.
 	excusedAdd = "a column for a table that the transaction emptied, checked against s4ql's rule"
+	// excusedDrop is the drop of a column that a constraint or an index of its table holds, where SQLite gives an
+	// error of its own.
+	excusedDrop = "a column that a constraint or an index holds, checked against s4ql's rule"
 	// excusedLevel is a begin with another isolation level than the default and serializable, which
 	// s4ql refuses by its rule, where mattn ignores the level: it is checked against the rule by
 	// [pair.begin], and nothing is begun in SQLite.
@@ -1784,8 +1790,14 @@ type pair struct {
 	keys, uniques bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
 	correlated bool
-	// foreigns is set for a sequence of [stmttest.ForeignKeys].
+	// insertErrors is set for a sequence of [stmttest.InsertErrors].
+	insertErrors bool
+	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys].
 	foreigns bool
+	// schemas is set for a sequence of [stmttest.Schema].
+	schemas bool
+	// drops is set for a sequence of [stmttest.DropColumns].
+	drops bool
 	// returnings reports whether the profile of the expressions in RETURNING generates the calls.
 	returnings bool
 	// created are the names of the tables that a text created, as their values, so that the
@@ -2663,9 +2675,9 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	if s, err := stmt.Check(src); err == nil && p.beyondRules(s) {
 		return p.compareBeyond(src, c, s, runs, got, o)
 	}
-	// A select list, a select without FROM, and EXISTS are judged by the rules, also for another
-	// number of arguments than parameters.
-	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s) || p.lateral(s, o)) {
+	// A select list, a select without FROM, EXISTS, and a select of the profile of the schema are judged by
+	// the rules, also for another number of arguments than parameters.
+	if s, err := stmt.Check(src); err == nil && s != nil && (listedStatement(s) || p.valued(s) || p.lateral(s, o) || p.schemas && p.modelled(s)) {
 		return p.checkListed(src, c, s, runs, got, o)
 	}
 	// Another number of arguments than parameters goes to [pair.checkArguments], since SQLite does
@@ -2894,7 +2906,7 @@ func (p *pair) poolAffected(s stmt.Statement, o outcome) outcome {
 	case *stmt.Insert, *stmt.Update, *stmt.Delete:
 		return o
 	}
-	if p.pinned && !p.foreigns {
+	if p.pinned && !p.foreigns && !p.drops {
 		// SQLite counts the rows of a table that references itself when it drops it, and s4ql does not.
 		return o
 	}
@@ -3334,6 +3346,12 @@ func (p *pair) checkRefused(src string, s stmt.Statement, runs [][]any, got outc
 			kind = excusedArgument
 		case addOf(s) != nil:
 			want, kind = p.addRefusal(addOf(s), o), excusedAdd
+		case dropOf(s) != nil:
+			want, kind = p.dropRefusal(dropOf(s), o), excusedDrop
+			if want != "" && strings.Contains(r.err, want) {
+				// The rule gives the start of the advice, and the tests of the refusals the rest.
+				want = r.err
+			}
 		case len(args) == s.Parameters() && upsertOf(s) != nil:
 			// The engine gives the refusals of an upsert in an order of its own too.
 			refusals := p.upsertRefusals(src, upsertOf(s), boundArgs(args), o)
@@ -3374,6 +3392,44 @@ func (p *pair) checkRefused(src string, s stmt.Statement, runs [][]any, got outc
 func addOf(s stmt.Statement) *stmt.AddColumn {
 	add, _ := s.(*stmt.AddColumn)
 	return add
+}
+
+// dropOf the statement s, if it is an ALTER TABLE DROP COLUMN, or nil.
+func dropOf(s stmt.Statement) *stmt.DropColumn {
+	drop, _ := s.(*stmt.DropColumn)
+	return drop
+}
+
+// dropRefusal is the start of the refusal of s by [stmttest.RuleOfDrop], on the table that SQLite has on o, or
+// "".
+func (p *pair) dropRefusal(s *stmt.DropColumn, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	st := stmttest.DropState{ReadOnly: p.tx != nil && p.tx.readOnly}
+	rows, err := o.QueryContext(tb.Context(), `select sql, tbl_name <> ?1 collate nocase or type = 'table' and exists (select 1 from pragma_foreign_key_list(m.name) where "table" = ?1 collate nocase) from sqlite_schema m
+		where tbl_name = ?1 collate nocase and sql is not null or type = 'table' and exists (select 1 from pragma_foreign_key_list(m.name) where "table" = ?1 collate nocase) order by type = 'index', rowid`, s.Table.Value)
+	is.NotError(tb, err)
+	defer func() { is.NotError(tb, rows.Close()) }()
+	for rows.Next() {
+		var text string
+		var child bool
+		is.NotError(tb, rows.Scan(&text, &child))
+		held, err := stmt.Check(text)
+		is.NotError(tb, err, text)
+		switch held := held.(type) {
+		case *stmt.CreateTable:
+			if held.Table.Fold() == s.Table.Fold() {
+				st.Create = held
+			}
+			if child {
+				st.Children = append(st.Children, held)
+			}
+		case *stmt.CreateIndex:
+			st.Indexes = append(st.Indexes, held)
+		}
+	}
+	is.NotError(tb, rows.Err())
+	return stmttest.RuleOfDrop(s, st).Refusal
 }
 
 // addRefusal is the refusal of s by [stmttest.RuleOfAdd], on the table that SQLite has on o, or "".
@@ -3750,6 +3806,10 @@ func (p *pair) dueRefusal(src string, s stmt.Statement, args []any, r outcome, o
 	switch {
 	case addOf(s) != nil:
 		if rule := p.addRefusal(addOf(s), o); rule != "" {
+			return fmt.Sprintf("%q: s4ql gives %v, and s4ql's rule refuses it with %q", src, r, rule)
+		}
+	case dropOf(s) != nil:
+		if rule := p.dropRefusal(dropOf(s), o); rule != "" {
 			return fmt.Sprintf("%q: s4ql gives %v, and s4ql's rule refuses it with %q", src, r, rule)
 		}
 	case upsertOf(s) != nil:
@@ -4789,6 +4849,10 @@ func limitArgument(parameter int, args []any) string {
 func (p *pair) columnsIn(o runner, name string) (string, []stmttest.TableColumn) {
 	tb := p.tb
 	tb.Helper()
+	if strings.EqualFold(name, stmttest.SchemaTable) {
+		// SQLite reports it with the columns that s4ql refuses, and without a key.
+		return stmttest.SchemaTable, stmttest.SchemaColumns()
+	}
 	rows, err := o.QueryContext(tb.Context(), `select m.name, p.name, p.type, p.pk, p."notnull", coalesce(p.dflt_value, '') from sqlite_schema m, pragma_table_info(m.name) p where m.type = 'table' and m.name = ? collate nocase order by p.cid`, name)
 	is.NotError(tb, err)
 	defer func() { is.NotError(tb, rows.Close()) }()
@@ -8177,7 +8241,9 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.uniques = q.Profile() == stmttest.Unique
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
-	p.foreigns = q.Profile() == stmttest.ForeignKeys
+	p.foreigns, p.drops = q.Profile().HasForeignKeys(), q.Profile() == stmttest.DropColumns
+	p.schemas = q.Profile() == stmttest.Schema
+	p.insertErrors = q.Profile() == stmttest.InsertErrors
 	// Keep the later grouped scalars, including those after a write.
 	for range max(n, q.OpeningLen()) {
 		next := q.NextOfColumns()
@@ -8216,6 +8282,9 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		p.unsound = p.unsound || len(runs) > 1 && len(next.Args) > 0 && !next.Query
 		_, failure := p.stepRuns(src, c, supported, runs)
 		p.supports, p.join, p.distinct, p.body, p.union = nil, stmttest.Call{}, false, false, false
+		if failure == "" && (c == callCommit || c == callRollback || stmttest.ChangesSchema(src)) {
+			failure = p.sameSchema(src)
+		}
 		if failure != "" {
 			fail(failure)
 		}
@@ -8478,15 +8547,18 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Time:
 		// Include each form in each place, and each advice that is followed.
 		return 80
-	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.CorrelatedSubqueries:
+	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.DropColumns, stmttest.CorrelatedSubqueries, stmttest.InsertErrors:
 		// Include each advice that is followed, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns, stmttest.JSON:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema:
 		// Include each advice that is followed.
 		return 150
+	case stmttest.Snapshots:
+		// Include a default that is computed, and each kind of drop.
+		return 60
 	case stmttest.CTE, stmttest.Union:
 		// Include each error, and each advice that is followed.
 		return 150
@@ -8820,7 +8892,8 @@ func (p *pair) severalRan(src string, parts []stmt.Part, args []any, got outcome
 		}
 		return false
 	})
-	if !p.pinned && !sets {
+	if (!p.pinned || p.foreigns || p.drops) && !sets {
+		// The count is of another connection, or of a table that references itself: see [pair.poolAffected].
 		return ""
 	}
 	if got.affected != fmt.Sprint(changes) {
@@ -9074,7 +9147,7 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 // of a text of several statements, with args, the arguments of its parameters, on o, as SQLite has
 // the tables there before the part runs, or "" if they give none: the check of the text, an
 // argument that s4ql does not support, as [argumentRefusal] gives it, and, as [pair.checkRefused]
-// judges a statement alone, that of a column that is added, as [pair.addRefusal] gives it, one of the
+// judges a statement alone, that of a column that is added, as [pair.addRefusal] gives it, or dropped, as [pair.dropRefusal] does, one of the
 // refusals of an upsert, as [pair.upsertRefusals] gives them, one of the refusals of its arithmetic,
 // as [pair.arithmeticRefusals] gives them, or of the type of a value, as [pair.typeRefusal] gives it.
 func (p *pair) refusedAlone(src string, args []any, o runner) string {
@@ -9090,6 +9163,8 @@ func (p *pair) refusedAlone(src string, args []any, o runner) string {
 		return p.keyRefusal(s, o)
 	case addOf(s) != nil:
 		return p.addRefusal(addOf(s), o)
+	case dropOf(s) != nil:
+		return p.dropRefusal(dropOf(s), o)
 	case upsertOf(s) != nil:
 		if refusals := p.upsertRefusals(src, upsertOf(s), boundArgs(args), o); len(refusals) > 0 {
 			return refusals[0]

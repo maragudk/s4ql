@@ -14,7 +14,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [sql-front-end.md](todo/sql-front-end.md): the tokenizer, the parser, and the pass after it, what is open in them, and the known differences from SQLite.
 - [driver.md](todo/driver.md): the public package and the `database/sql` driver.
 - [storage-core.md](todo/storage-core.md): what is open or not built in the storage core.
-- [snapshots.md](todo/snapshots.md): the piece of work snapshots, which shorten the open of an empty cache, agreed and not built: the format, writing, opening, the tests, and the steps.
+- [snapshots.md](todo/snapshots.md): the piece of work snapshots, which shorten the open of an empty cache: the format, and a write and a load for tests, are built; writing by the holder and opening from one are agreed and not built.
 - [storage-core-tests.md](todo/storage-core-tests.md): what the tests of the storage core and the simulation harness do not show yet.
 - [ci.md](todo/ci.md): faults seen in CI's jobs that are not fixed, and what is open in the rounds of mutation testing in CI.
 - [performance.md](todo/performance.md): performance measurement.
@@ -51,6 +51,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [subquery-rows.md](todo/subquery-rows.md): the piece of work a scalar subquery that finds more than one row, which fails, and reads forward without a drawn direction.
 - [exact-errors.md](todo/exact-errors.md): the piece of work exact errors, which judges which evaluation error a statement gives by the rules of order.
 - [refusals.md](todo/refusals.md): the piece of work a refusal before any value is computed, which no refusal of the engine comes after.
+- [review-fixes-2.md](todo/review-fixes-2.md): the writer lock that nothing gave back, the errors of an insert with a `cast`, and advice whose rewrite differs, from the review by codex.
 - [select-list.md](todo/select-list.md): the piece of work the select list, expressions and `as` aliases as result columns, a select without `from`, and comparisons and `exists` as values.
 - [default-expressions.md](todo/default-expressions.md): the piece of work default expressions, `default (expression)` on a column of `create table`, stored as a tree in the commit format and computed by each `insert` that leaves the column out.
 - [date-functions.md](todo/date-functions.md): the piece of work date functions, `strftime`, `current_timestamp`, `date()`, and the others of the current time, read from the host's clock once for each statement.
@@ -67,5 +68,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [distinct.md](todo/distinct.md): the piece of work `select distinct`, its refusals with their rewrites, its known differences from SQLite, and `count(distinct x)`.
 - [cte.md](todo/cte.md): common table expressions and subqueries in `from`, alone there built, in joins agreed and not built, and `with recursive` refused.
 - [union.md](todo/union.md): the piece of work `union all` and `union`, its decisions, its known differences from SQLite, and `intersect` and `except`, refused with a rewrite.
-- [schema.md](todo/schema.md): the decisions on foreign keys, primary keys of several columns, `unique` constraints, and `alter table ... add column`, all built, and what is open for each.
+- [schema.md](todo/schema.md): the decisions on foreign keys, primary keys of several columns, `unique` constraints, `alter table ... add column`, `alter table ... drop column`, and on reading the schema from `sqlite_master`, all six built, and what is open for each.
+- [review-fixes.md](todo/review-fixes.md): what was done about the findings of the deep reviews, their known differences from SQLite, and what is open.
+- [review-codex-core.md](todo/review-codex-core.md): what was done about the findings of the second review by codex on the lease, the commit, and the cache, the decisions, and what is open.
 - [next-forms.md](todo/next-forms.md): the order of the next forms of queries, and the forms that stay refused, agreed and not built.

@@ -333,7 +333,7 @@ func TestTx_Commit_unique(t *testing.T) {
 		{name: "that upserts two rows with the same unique values", changes: []*s4qlpb.Change{upsertRows("t", []uint32{0, 1}, row(3, 30), row(4, 30))}, why: `it writes a row of the table "t" with the unique values of another row`},
 		{name: "that upserts a row with the unique values of a row that it deletes later", changes: []*s4qlpb.Change{upsertRows("t", []uint32{0, 1}, row(3, 20)), deleteRows("t", row(2))}, why: `it deletes a row of the table "t" that is not there`},
 		{name: "that upserts such a row and then drops the table", changes: []*s4qlpb.Change{upsertRows("t", []uint32{0, 1}, row(3, 20)), dropTableChange("t")}, why: `with the unique values of another row`},
-		{name: "that upserts some columns of a table with unique values", changes: []*s4qlpb.Change{upsertRows("t", []uint32{0}, row(1))}, why: `it changes some columns of rows of the table "t", which has unique values`},
+		{name: "that upserts some columns of a table with unique values", changes: []*s4qlpb.Change{upsertRows("t", []uint32{0}, row(1))}, why: `it upserts 1 columns of rows of the table "t", which has 2 columns`},
 		{name: "that creates a unique index on a table with two rows of the same values", changes: []*s4qlpb.Change{createIndexChange(uniqueOf("u", "p", 1))}, why: "UNIQUE constraint failed: p.v"},
 	} {
 		t.Run("should stop and apply nothing for a commit object "+test.name, func(t *testing.T) {

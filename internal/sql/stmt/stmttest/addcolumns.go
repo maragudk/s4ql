@@ -383,7 +383,10 @@ func (s *addSequence) refused(d addDraw, t *addedTable) Call {
 	case 1:
 		return refuse(table+" rename "+d.pick("", "column ")+c+" to other", "make the table with the new name of the column", "ALTER TABLE RENAME COLUMN"+rebuild+"with the new name of the column")
 	case 2:
-		return refuse(table+" drop "+d.pick("", "column ")+c, "make the table without the column", "ALTER TABLE DROP COLUMN"+rebuild+"without the column")
+		// The drop of a column runs, unless something holds it, so the call does not say that it does.
+		c := d.call(table + " drop " + d.pick("", "column ") + c)
+		c.Supported = false
+		return c
 	case 3:
 		return refuse(table+" alter "+c+" set not null", "make the table with NOT NULL", "ALTER TABLE ALTER COLUMN SET NOT NULL"+rebuild+"with NOT NULL")
 	case 4:

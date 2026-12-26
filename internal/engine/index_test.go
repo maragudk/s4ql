@@ -1,7 +1,6 @@
 package engine_test
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,7 +10,6 @@ import (
 
 	"maragu.dev/is"
 
-	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -166,17 +164,18 @@ func (i *instance) indexes() string {
 	defer func() { is.NotError(i.t, r.Close(ctx)) }()
 	tables, err := r.Tables(ctx)
 	is.NotError(i.t, err)
-	text, err := indexesText(ctx, r, tables)
+	text, err := indexesText(tables, func(table string) ([]*s4qlpb.CreateIndex, error) { return r.Indexes(ctx, table) })
 	is.NotError(i.t, err)
 	return text
 }
 
-// indexesText of the tables of the read transaction r, as [oracle.indexes] gives them.
-func indexesText(ctx context.Context, r *core.ReadTx, tables []*s4qlpb.CreateTable) (string, error) {
+// indexesText of the tables, whose indexes a function gives by the name of a table, as [oracle.indexes] gives
+// them.
+func indexesText(tables []*s4qlpb.CreateTable, indexesOf func(table string) ([]*s4qlpb.CreateIndex, error)) (string, error) {
 	var b strings.Builder
 	quote := strconv.Quote
 	for _, ct := range tables {
-		cis, err := r.Indexes(ctx, ct.GetTable())
+		cis, err := indexesOf(ct.GetTable())
 		if err != nil {
 			return "", err
 		}

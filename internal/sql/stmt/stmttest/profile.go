@@ -230,6 +230,9 @@ type Profile struct {
 	// ForeignKeys makes every call one of [foreignSequence]: a statement on tables whose foreign keys
 	// reference each other.
 	ForeignKeys bool
+	// Snapshots makes every call one of [snapshotSequence]: a statement on tables of every form that a
+	// snapshot of a database has to say.
+	Snapshots bool
 	// ReturningExprs makes every call one of [returningSequence]: a write whose RETURNING computes a
 	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
 	// RETURNING is off without it.
@@ -237,6 +240,9 @@ type Profile struct {
 	// ValuesExprs makes every call one of [valuesSequence]: an insert with expressions in VALUES, or a
 	// statement on its tables. The area of VALUES is off without it.
 	ValuesExprs bool
+	// InsertErrors makes every call one of [insertErrorSequence]: an insert whose text has errors, or a
+	// statement on its tables. The area of these is off without it.
+	InsertErrors bool
 	// Likes makes every call one of [likeSequence]: a statement with a LIKE, or a write to its tables. The
 	// area of LIKE is off without it.
 	Likes bool
@@ -249,6 +255,12 @@ type Profile struct {
 	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
 	// tables. The area of the columns that are added is off without it.
 	AddColumns bool
+	// Schema makes every call one of [schemaSequence]: a read of [SchemaTable], a change of the schema, or a
+	// write to the tables that the reads join. The area of the schema is off without it.
+	Schema bool
+	// DropColumns makes every call one of [dropSequence]: an ALTER TABLE DROP COLUMN, or a statement on its
+	// tables. The area of the columns that are dropped is off without it.
+	DropColumns bool
 	// Windows makes every call one of [windowSequence]: a select with a window function, or a write to its
 	// tables. The area of the window functions is off without it.
 	Windows bool
@@ -563,6 +575,13 @@ var (
 	// which s4ql refuses; joins of a child and its parent; and the forms of a key that s4ql refuses with
 	// advice, each followed by the statement that the advice leads to.
 	ForeignKeys = &Profile{Name: "foreignkeys", slot: 41, Weights: weights(2, 10, 8, 1, 7, 8, 1, 1), Indexes: 1, Transactions: 3, Parameters: 1, ForeignKeys: true}
+	// Schema writes creations and drops of four tables and four indexes, with every form and place of a
+	// constraint of uniqueness, names in quotes, and names in another case, and reads sqlite_master between
+	// them in each form in which an application does: by a type, a name, and a table; in EXISTS, in IN, in a
+	// scalar subquery, and in a body; joined with itself and with a table of names; with GROUP BY, DISTINCT,
+	// ORDER BY, and LIMIT; the errors of its names; and the forms that s4ql refuses with advice, each followed
+	// by the statement that the advice leads to.
+	Schema = &Profile{Name: "schema", slot: 48, Weights: weights(8, 3, 20, 3, 1, 1, 5, 3), Indexes: 1, Transactions: 3, Parameters: 1, Schema: true}
 	// JSON writes -> and ->> with a CAST or a test for NULL on two tables of documents: in the select list, WHERE,
 	// ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates and functions, SET, VALUES, an upsert, RETURNING,
 	// subqueries, CTEs, compounds, and windows, over documents of a column, a literal, a parameter, and a string
@@ -571,6 +590,27 @@ var (
 	// that are no JSON, and writes the forms that s4ql refuses with advice, each followed by the statement that the
 	// advice leads to.
 	JSON = &Profile{Name: "json", slot: 49, Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, JSON: true}
+	// DropColumns writes ALTER TABLE DROP COLUMN on two tables of its own, of a column at every position, also
+	// the last one besides the key, of one that the key, a constraint, or an index holds, and of one with a
+	// foreign key to a third table; ALTER TABLE ADD COLUMN after it, mostly with the name of a column that was
+	// dropped and with another type and default; and beside them every kind of statement on the columns that
+	// are left, in the same transaction and in others. What s4ql refuses is followed by the statements that
+	// its advice leads to.
+	DropColumns = &Profile{Name: "alterdrop", slot: 57, Weights: weights(1, 8, 10, 1, 5, 4, 1, 1), Indexes: 1, Transactions: 2, Parameters: 1, DropColumns: true}
+	// InsertErrors writes inserts whose text has none, one, or several of the errors that SQLite finds before
+	// it runs an insert: rows of other numbers of values, a table or a column of the list that is not there, a
+	// name in VALUES, another number of values than columns, a wrong conflict target, and a wrong name in DO
+	// UPDATE and in RETURNING. A value is often a CAST, alone or in an expression, since one that stands alone
+	// decides whether an error comes from [stmt.RowsError] or from [stmt.NamesError]. Each INSERT OR and
+	// REPLACE beside an ON CONFLICT, which s4ql refuses with advice, is followed by the insert that the advice
+	// leads to.
+	InsertErrors = &Profile{Name: "inserterrors", slot: 59, Weights: weights(1, 18, 2, 1, 0, 3, 0, 0), Transactions: 4, Parameters: 1, InsertErrors: true}
+	// Snapshots writes every statement on tables that hold together every form of a schema and every kind of
+	// value: keys of several columns, constraints of uniqueness before and after the key, indexes whose order
+	// is not that of their names, defaults that are constants and that are computed, columns that are added to
+	// tables with rows, foreign keys on a column and after the columns, tables without rows, a table with many,
+	// and drops of all these.
+	Snapshots = &Profile{Name: "snapshots", slot: 62, Weights: weights(2, 12, 8, 1, 4, 4, 2, 1), Indexes: 1, Transactions: 3, Parameters: 1, Snapshots: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -580,6 +620,10 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 func (p *Profile) DrawsJoins() bool {
 	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.ForeignKeys || p.TextFns
 }
+
+// HasForeignKeys reports whether p draws tables with foreign keys, whose writes need SQLite to enforce them:
+// [ForeignKeys] and [Snapshots].
+func (p *Profile) HasForeignKeys() bool { return p.ForeignKeys || p.Snapshots }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
 // [Call.JudgeAdvice] counts them.
@@ -597,6 +641,8 @@ func (p *Profile) AdviceKind() string {
 		return "unique: "
 	case p.ForeignKeys:
 		return "foreign keys: "
+	case p.Schema:
+		return "schema: "
 	}
 	return "joins: "
 }
@@ -619,11 +665,11 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slot 38 is reserved. A
-// profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// that it names, which leaves the slots before it to profiles to come: slots 38, 42 to 47,
+// 50 to 56, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, JSON}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, Schema, JSON, DropColumns, InsertErrors, Snapshots}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -756,10 +802,14 @@ const (
 	areaUniques = "uniques"
 	// areaForeignKeys draws the tables and the calls of [foreignSequence].
 	areaForeignKeys = "foreignkeys"
+	// areaSnapshots draws the tables and the calls of [snapshotSequence].
+	areaSnapshots = "snapshots"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
 	areaValuesExprs = "valuesexprs"
+	// areaInsertErrors draws the tables and the calls of [insertErrorSequence].
+	areaInsertErrors = "inserterrors"
 	// areaLikes draws the tables and the calls of [likeSequence].
 	areaLikes = "likes"
 	// areaTextFns draws the calls of [textFnsSequence].
@@ -768,6 +818,10 @@ const (
 	areaJSON = "json"
 	// areaAddColumns draws the tables and the calls of [addSequence].
 	areaAddColumns = "addcolumn"
+	// areaSchema draws the tables and the calls of [schemaSequence].
+	areaSchema = "schema"
+	// areaDropColumns draws the tables and the calls of [dropSequence].
+	areaDropColumns = "alterdrop"
 	// areaWindows draws the tables and the calls of [windowSequence].
 	areaWindows = "windows"
 	// areaOthers draws the texts of [Others].
@@ -848,10 +902,14 @@ func (p *Profile) on(area string) bool {
 		return p.Uniques
 	case areaForeignKeys:
 		return p.ForeignKeys
+	case areaSnapshots:
+		return p.Snapshots
 	case areaReturningExprs:
 		return p.ReturningExprs
 	case areaValuesExprs:
 		return p.ValuesExprs
+	case areaInsertErrors:
+		return p.InsertErrors
 	case areaLikes:
 		return p.Likes
 	case areaTextFns:
@@ -860,8 +918,12 @@ func (p *Profile) on(area string) bool {
 		return p.JSON
 	case areaAddColumns:
 		return p.AddColumns
+	case areaDropColumns:
+		return p.DropColumns
 	case areaWindows:
 		return p.Windows
+	case areaSchema:
+		return p.Schema
 	}
 	return true
 }

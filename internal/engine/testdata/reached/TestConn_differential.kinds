@@ -1912,7 +1912,6 @@
 12	reached: addcolumn: refused: make the table with NOT NULL
 12	reached: addcolumn: refused: make the table with the new name of the column
 11	reached: addcolumn: refused: make the table without NOT NULL
-8	reached: addcolumn: refused: make the table without the column
 10	reached: addcolumn: refused: put the comment after a semicolon
 59	reached: addcolumn: select that names an added column: no such column
 21	reached: addcolumn: select that names an added column: no such table
@@ -2504,6 +2503,209 @@
 6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
 2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 11	reached: foreign keys: upsert of no column of a key that changes rows
+51	reached: schema: DISTINCT over a table
+10	reached: schema: DISTINCT over a table: duplicates dropped
+35	reached: schema: EXISTS in WHERE
+20	reached: schema: IN in WHERE
+36	reached: schema: NOT EXISTS in WHERE
+21	reached: schema: NOT IN in WHERE
+20	reached: schema: UNION ALL as a statement
+21	reached: schema: UNION as a statement
+31	reached: schema: a merged body under ORDER BY
+97	reached: schema: a merged body under no clause
+54	reached: schema: a plain subquery
+5	reached: schema: advice followed: another alias in a subquery
+5	reached: schema: advice followed: the columns that are kept
+7	reached: schema: advice followed: the columns that are kept, with their table
+6	reached: schema: advice followed: the indexes of a table
+2	reached: schema: advice followed: the indexes of each table
+8	reached: schema: advice followed: the name alone
+6	reached: schema: advice followed: the one name of the table
+6	reached: schema: advice followed: the position in a compound
+7	reached: schema: advice followed: the table of a column
+5	reached: schema: advice followed: the tables
+10	reached: schema: advice followed: whether a table exists
+4	reached: schema: advice followed: whether an index exists
+82	reached: schema: arm with no clause
+585	reached: schema: automatic indexes of a table: 1
+407	reached: schema: automatic indexes of a table: 1, 2
+274	reached: schema: automatic indexes of a table: 1, 2, 3
+42	reached: schema: automatic indexes of a table: 1, 2, 3, 4
+46	reached: schema: automatic indexes of a table: 1, 2, 3, 5
+5	reached: schema: automatic indexes of a table: 1, 2, 3, 5, 6
+166	reached: schema: automatic indexes of a table: 1, 2, 4
+21	reached: schema: automatic indexes of a table: 1, 2, 4, 5
+186	reached: schema: automatic indexes of a table: 1, 3
+71	reached: schema: automatic indexes of a table: 1, 3, 4
+15	reached: schema: automatic indexes of a table: 1, 3, 4, 5
+215	reached: schema: automatic indexes of a table: 2
+156	reached: schema: automatic indexes of a table: 2, 3
+51	reached: schema: automatic indexes of a table: 2, 3, 4
+46	reached: schema: automatic indexes of a table: 2, 3, 4, 5
+128	reached: schema: body merged
+41	reached: schema: compound of 2 arms
+16	reached: schema: compound whose rows can come in several orders
+21	reached: schema: compound with ORDER BY
+20	reached: schema: compound with no ORDER BY
+16	reached: schema: condition over a merged body: index
+31	reached: schema: condition over a merged body: primary key
+8	reached: schema: delete with in
+5	reached: schema: delete with in that changes no row
+22	reached: schema: delivered order
+10	reached: schema: duplicate next to its first row
+5	reached: schema: duplicates that a UNION drops: across arms
+16	reached: schema: duplicates that a UNION drops: none
+116	reached: schema: error of a name
+12	reached: schema: escape as a literal: text
+6	reached: schema: in beside or
+41	reached: schema: in in a select of one table
+67	reached: schema: inner join
+20	reached: schema: inner join of a table with itself
+20	reached: schema: inner join: lookup by an index
+47	reached: schema: inner join: lookup by the primary key
+11	reached: schema: inner join: several matches of one row
+58	reached: schema: left join
+26	reached: schema: left join of a table with itself
+26	reached: schema: left join: lookup by an index
+31	reached: schema: left join: lookup by the primary key
+12	reached: schema: left join: several matches of one row
+31	reached: schema: left row with a match
+27	reached: schema: left row without a match
+10	reached: schema: like below an aggregate or GROUP BY
+12	reached: schema: like beside the access full_scan
+20	reached: schema: like beside the access index
+11	reached: schema: like beside the access primary_key
+41	reached: schema: like in WHERE
+3	reached: schema: like in a select of a left join
+6	reached: schema: like in a select of an inner join
+34	reached: schema: like in a select of one table
+5	reached: schema: like in a subquery
+1	reached: schema: like in delivered order
+2	reached: schema: like read backward
+1	reached: schema: like with a LIMIT that ends it
+1239	reached: schema: listed after a statement that can change it
+46	reached: schema: lookup by a constant
+10	reached: schema: loops backward and backward
+14	reached: schema: loops backward and forward
+12	reached: schema: loops forward and backward
+12	reached: schema: loops forward and forward
+19	reached: schema: not like
+10	reached: schema: or below an aggregate or GROUP BY
+4	reached: schema: or beside the access full_scan
+14	reached: schema: or beside the access index
+8	reached: schema: or beside the access primary_key
+28	reached: schema: or in WHERE
+3	reached: schema: or in a select of a left join
+3	reached: schema: or in a select of an inner join
+25	reached: schema: or in a select of one table
+5	reached: schema: or in a subquery
+1	reached: schema: or read backward
+1	reached: schema: or read forward
+41	reached: schema: pattern as a literal: text
+14	reached: schema: read: CTE
+24	reached: schema: read: CTE of the name of the table
+13	reached: schema: read: CTE of the name of the table, without a row
+29	reached: schema: read: CTE, without a row
+17	reached: schema: read: DISTINCT
+34	reached: schema: read: DISTINCT, without a row
+49	reached: schema: read: EXISTS alone
+33	reached: schema: read: EXISTS for each row
+9	reached: schema: read: EXISTS for each row, without a row
+24	reached: schema: read: EXISTS of a table with the alias of the table
+9	reached: schema: read: EXISTS of a table with the alias of the table, without a row
+14	reached: schema: read: GROUP BY
+40	reached: schema: read: GROUP BY, without a row
+23	reached: schema: read: IN of a subquery
+18	reached: schema: read: IN of a subquery, without a row
+60	reached: schema: read: ORDER BY
+42	reached: schema: read: ORDER BY of an alias that is the name of a column that is not kept
+3	reached: schema: read: ORDER BY of an alias that is the name of a column that is not kept, without a row
+31	reached: schema: read: ORDER BY, without a row
+30	reached: schema: read: aggregate
+28	reached: schema: read: join with another table
+24	reached: schema: read: join with another table, without a row
+12	reached: schema: read: join with itself
+10	reached: schema: read: join with itself, without a row
+19	reached: schema: read: left join with another table
+16	reached: schema: read: left join with another table, without a row
+16	reached: schema: read: left join with itself
+13	reached: schema: read: left join with itself, without a row
+48	reached: schema: read: scalar subquery
+37	reached: schema: read: scalar subquery, without a row
+116	reached: schema: read: select
+84	reached: schema: read: select, without a row
+18	reached: schema: read: subquery in FROM
+29	reached: schema: read: subquery in FROM, without a row
+41	reached: schema: read: union
+6	reached: schema: read: union, without a row
+6	reached: schema: refused: another alias in a subquery
+9	reached: schema: refused: no number of a row
+5	reached: schema: refused: no temporary table
+9	reached: schema: refused: no text of a statement
+5	reached: schema: refused: the columns that are kept
+9	reached: schema: refused: the columns that are kept, with their table
+6	reached: schema: refused: the indexes of a table
+2	reached: schema: refused: the indexes of each table
+9	reached: schema: refused: the name alone
+6	reached: schema: refused: the one name of the table
+7	reached: schema: refused: the position in a compound
+9	reached: schema: refused: the table of a column
+5	reached: schema: refused: the tables
+10	reached: schema: refused: whether a table exists
+4	reached: schema: refused: whether an index exists
+6	reached: schema: row that IN beside no value leaves out
+10	reached: schema: row that IN beside values leaves out
+8	reached: schema: row that IN beside values lets through
+10	reached: schema: row that NOT IN beside no value lets through
+3	reached: schema: row that NOT IN beside values leaves out
+5	reached: schema: row that NOT IN beside values lets through
+50	reached: schema: row that a correlated subquery leaves out
+3	reached: schema: row that a later side alone lets through
+9	reached: schema: row that like alone leaves out, in WHERE
+5	reached: schema: row that like lets through, in WHERE
+10	reached: schema: row that no side lets through, in WHERE
+6	reached: schema: row that not like alone leaves out, in WHERE
+7	reached: schema: row that not like lets through, in WHERE
+7	reached: schema: row that the first side lets through
+43	reached: schema: scalar subquery in the select list
+55	reached: schema: select beyond the models
+276	reached: schema: select by a key of one column
+126	reached: schema: select by an index
+5	reached: schema: select by an index and a range
+308	reached: schema: select in a read-only transaction
+338	reached: schema: select in a write transaction
+114	reached: schema: select in a write transaction after a change of rows
+27	reached: schema: select in delivered order
+19	reached: schema: select in delivered order backward
+5	reached: schema: select in delivered order with LIMIT
+20	reached: schema: select in sorted order
+11	reached: schema: select in sorted order with LIMIT
+115	reached: schema: select of one table
+1	reached: schema: select that is empty before it reads
+39	reached: schema: select with GROUP BY
+24	reached: schema: select with an aggregate
+134	reached: schema: select with rows
+126	reached: schema: select without a row
+128	reached: schema: selects in a chain: 2
+3	reached: schema: sorted order
+12	reached: schema: subquery for a NULL of the statement
+43	reached: schema: subquery of the table of the statement
+71	reached: schema: subquery plain
+81	reached: schema: subquery that differs from row to row
+19	reached: schema: subquery that names two columns
+2	reached: schema: subquery with a value twice
+43	reached: schema: subquery with an aggregate
+23	reached: schema: subquery without a row
+60	reached: schema: subquery without a row for a row
+41	reached: schema: tested value of a column of text
+5	reached: schema: update with a subquery
+8	reached: schema: update with a subquery in SET
+2	reached: schema: update with a subquery that changes no row
+5	reached: schema: update with a subquery that computes a value
+1	reached: schema: update with like in SET
+1	reached: schema: update with or
+2	reached: schema: update with or in SET
+1	reached: schema: update with or that computes a value
 # -> and ->> of JSON, of the profile json: a third of what it reaches.
 793	reached: json: ->
 465	reached: json: ->> in a cast as INTEGER
@@ -2586,3 +2788,119 @@
 11	reached: json: refused: json_extract tested for NULL
 7	reached: json: refused: json_set
 7	reached: json: refused: json_type
+# Inserts with errors in their text, of the profile inserterrors: a third of what it reaches.
+83	reached: insert errors: NOT NULL constraint failed, of a text without an error
+16	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
+2	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong name in RETURNING
+74	reached: insert errors: UNIQUE constraint failed, of a text without an error
+16	reached: insert errors: advice followed: leave OR FAIL out beside DO UPDATE
+16	reached: insert errors: advice followed: leave OR IGNORE out beside DO UPDATE
+14	reached: insert errors: advice followed: leave OR IGNORE out for DO NOTHING without columns
+15	reached: insert errors: advice followed: leave OR REPLACE out
+14	reached: insert errors: advice followed: write INSERT for REPLACE
+5	reached: insert errors: all VALUES must have the same number of terms, of a text with a name in VALUES
+10	reached: insert errors: all VALUES must have the same number of terms, of a text with a table that is not there
+24	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong column in the list
+25	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong conflict target
+8	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in DO UPDATE
+26	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in RETURNING
+20	reached: insert errors: all VALUES must have the same number of terms, of a text with another number of values than columns
+172	reached: insert errors: all VALUES must have the same number of terms, of a text with rows of other numbers of values
+247	reached: insert errors: an insert without an error
+121	reached: insert errors: attempt to write a readonly database, of a text without an error
+33	reached: insert errors: has no column named, of a text with a name in VALUES
+173	reached: insert errors: has no column named, of a text with a wrong column in the list
+23	reached: insert errors: has no column named, of a text with a wrong conflict target
+7	reached: insert errors: has no column named, of a text with a wrong name in DO UPDATE
+19	reached: insert errors: has no column named, of a text with a wrong name in RETURNING
+22	reached: insert errors: has no column named, of a text with another number of values than columns
+17	reached: insert errors: has no column named, of a text with rows of other numbers of values
+136	reached: insert errors: no such column, of a text with a name in VALUES
+74	reached: insert errors: no such column, of a text with a wrong conflict target
+29	reached: insert errors: no such column, of a text with a wrong name in DO UPDATE
+66	reached: insert errors: no such column, of a text with a wrong name in RETURNING
+17	reached: insert errors: no such column, of a text with another number of values than columns
+21	reached: insert errors: no such column, of a text with rows of other numbers of values
+57	reached: insert errors: no such table, of a text with a name in VALUES
+147	reached: insert errors: no such table, of a text with a table that is not there
+47	reached: insert errors: no such table, of a text with a wrong column in the list
+39	reached: insert errors: no such table, of a text with a wrong conflict target
+14	reached: insert errors: no such table, of a text with a wrong name in DO UPDATE
+31	reached: insert errors: no such table, of a text with a wrong name in RETURNING
+33	reached: insert errors: no such table, of a text with another number of values than columns
+25	reached: insert errors: no such table, of a text with rows of other numbers of values
+69	reached: insert errors: no such table, of a text without an error
+22	reached: insert errors: refused: leave OR FAIL out beside DO UPDATE
+19	reached: insert errors: refused: leave OR IGNORE out beside DO UPDATE
+18	reached: insert errors: refused: leave OR IGNORE out for DO NOTHING without columns
+19	reached: insert errors: refused: leave OR REPLACE out
+19	reached: insert errors: refused: write INSERT for REPLACE
+19	reached: insert errors: too many columns in result set, of a text with a first row of more than 2000 values
+2	reached: insert errors: too many columns in result set, of a text with a wrong column in the list
+3	reached: insert errors: too many columns in result set, of a text with a wrong conflict target
+19	reached: insert errors: too many columns in result set, of a text with another number of values than columns
+7	reached: insert errors: too many columns in result set, of a text with rows of other numbers of values
+9	reached: insert errors: values for, of a text with a wrong conflict target
+2	reached: insert errors: values for, of a text with a wrong name in DO UPDATE
+5	reached: insert errors: values for, of a text with a wrong name in RETURNING
+52	reached: insert errors: values for, of a text with another number of values than columns
+3	reached: insert errors: values were supplied, of a text with a wrong conflict target
+2	reached: insert errors: values were supplied, of a text with a wrong name in RETURNING
+19	reached: insert errors: values were supplied, of a text with another number of values than columns
+# ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
+8	dropcolumn 1/1: cannot drop PRIMARY KEY column: "K"
+1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
+76	dropcolumn attempt to write a readonly database
+49	dropcolumn no such column
+106	dropcolumn no such table
+51	dropcolumn not supported
+136	dropcolumn ok
+2	reached: addcolumn: dropcolumn that names an added column: no such column
+1	reached: addcolumn: dropcolumn that names an added column: ok
+21	reached: alterdrop: added again: a column of another type with a default
+13	reached: alterdrop: added again: a column of another type without a default
+8	reached: alterdrop: added again: a column of the same type with a default
+9	reached: alterdrop: added again: a column of the same type without a default
+21	reached: alterdrop: advice followed: drop the indexes that hold the column
+41	reached: alterdrop: dropped: a column in the middle, on a table with rows
+22	reached: alterdrop: dropped: a column in the middle, on a table without rows
+16	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
+7	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
+8	reached: alterdrop: dropped: the first column, on a table with rows
+2	reached: alterdrop: dropped: the first column, on a table without rows
+3	reached: alterdrop: dropped: the first column, with its foreign key, on a table with rows
+1	reached: alterdrop: dropped: the first column, with its foreign key, on a table without rows
+17	reached: alterdrop: dropped: the last column, on a table with rows
+7	reached: alterdrop: dropped: the last column, on a table without rows
+3	reached: alterdrop: dropped: the last column, with its foreign key, on a table with rows
+2	reached: alterdrop: dropped: the last column, with its foreign key, on a table without rows
+9	reached: alterdrop: fails: column of the primary key
+49	reached: alterdrop: fails: no such column
+106	reached: alterdrop: fails: no such table
+76	reached: alterdrop: fails: read-only transaction
+1	reached: alterdrop: refused: column that a FOREIGN KEY of the table holds
+9	reached: alterdrop: refused: column that a UNIQUE of the table holds
+34	reached: alterdrop: refused: column that one index holds
+6	reached: alterdrop: refused: column that several indexes hold
+# Snapshots, of the profile snapshots: a third of what it reaches.
+284	reached: snapshots: UNIQUE after the key
+148	reached: snapshots: UNIQUE before the key
+280	reached: snapshots: a default that is a constant
+238	reached: snapshots: a default that is computed
+207	reached: snapshots: a foreign key after the columns
+192	reached: snapshots: a foreign key on its column
+204	reached: snapshots: a foreign key to its own table
+158	reached: snapshots: a foreign key with cascade
+157	reached: snapshots: a foreign key with no_action
+157	reached: snapshots: a foreign key with set_null
+264	reached: snapshots: a key in another order than its columns
+266	reached: snapshots: a key of several columns
+252	reached: snapshots: a row with NULL
+284	reached: snapshots: a table
+110	reached: snapshots: a table in several parts
+271	reached: snapshots: a table without rows
+55	reached: snapshots: a unique index
+147	reached: snapshots: an added column of a table with rows
+276	reached: snapshots: an index that is not unique
+266	reached: snapshots: an index with DESC
+243	reached: snapshots: indexes in another order than their names

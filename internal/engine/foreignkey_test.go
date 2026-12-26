@@ -312,8 +312,8 @@ func TestEngine_foreignKeyTables(t *testing.T) {
 		{"create table c (k int primary key, a int references c (a))" + tail, "FOREIGN KEY to columns of the table c that are not unique together; reference its PRIMARY KEY or all columns of a UNIQUE, or first write CREATE UNIQUE INDEX on them", "c (a)"},
 		{"create table c (k int primary key, a text references p (id))" + tail, "FOREIGN KEY from the column a of the type TEXT to id of the type INT; give the two the same type", "id)"},
 		{"create table c (k int primary key, a int references p (r))" + tail, "FOREIGN KEY from the column a of the type INT to r of the type REAL; give the two the same type", "r))"},
-		{"create table c (k int primary key, a int references q (z))" + tail, "FOREIGN KEY to the column z, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before the DELETE, in the same transaction, set the column to NULL with an UPDATE", "q (z)"},
-		{"create table c (k int primary key, a int unique references p (id) on delete set null, b int references c (a))" + tail, "FOREIGN KEY to the column a, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before the DELETE, in the same transaction, set the column to NULL with an UPDATE", "c (a)"},
+		{"create table c (k int primary key, a int references q (z))" + tail, "FOREIGN KEY to the column z, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before a DELETE that does not read the columns of that FOREIGN KEY, in the same transaction, set them to NULL in the rows that reference a deleted row by that FOREIGN KEY, with an UPDATE", "q (z)"},
+		{"create table c (k int primary key, a int unique references p (id) on delete set null, b int references c (a))" + tail, "FOREIGN KEY to the column a, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before a DELETE that does not read the columns of that FOREIGN KEY, in the same transaction, set them to NULL in the rows that reference a deleted row by that FOREIGN KEY, with an UPDATE", "c (a)"},
 		{"drop table p", "DROP TABLE of a table that a FOREIGN KEY references; drop q first, and to make this table again and keep the rows, in one transaction read those of both, drop q and then this table, create this table with its indexes and then q, and insert the rows in that order", "p"},
 	} {
 		t.Run("should refuse "+c.src, func(t *testing.T) {
@@ -664,9 +664,37 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 		{"on update set null", child("on update set null"), "ON UPDATE SET NULL; ", []string{parent, rows},
 			[]string{children, "update p set id = 9 where id = 1"},
 			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 9 where id = 1"}},
+		// Found by the review of 2026-12-25: the condition of the update is read before the columns are set to
+		// NULL, and the columns stay where the update gives the value that the row has.
+		{"on update set null of an update that reads the columns", child("on update set null"), "ON UPDATE SET NULL; leave it out, and before an UPDATE that gives the value a new one, and neither sets nor reads the referencing columns itself, ", []string{parent, rows},
+			[]string{children, "update p set id = 9 where id in (select a from c where k = 1)"},
+			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 9 where id = 1"}},
+		{"on update set null of an update to the same value", child("on update set null"), "ON UPDATE SET NULL; leave it out, and before an UPDATE that gives the value a new one, ", []string{parent, rows},
+			[]string{children, "update p set id = 1, u = 11 where id = 1"},
+			[]string{child(""), children, "update p set id = 1, u = 11 where id = 1"}},
+		{"on update cascade of an update that reads the columns", "create table t (k int primary key, up int references t (k) on update cascade" + tail, "ON UPDATE CASCADE; leave it out, and to change a value that rows reference, with an UPDATE that neither sets nor reads the referencing columns itself, ", nil,
+			[]string{"insert into t values (1, 1), (2, 1)", "update t set k = 9 where up = 1 and k = 1"},
+			[]string{"create table t (k int primary key, up int references t (k)" + tail, "insert into t values (1, 1), (2, 1)", "update t set up = null where up = 1", "update t set k = 9 where k = 1", "update t set up = 9 where k in (9, 2)"}},
+		// The advice does not hold for this update, as the message says: its last step would make the row 9
+		// reference itself, so the last statement here changes the row 2 alone.
+		{"on update cascade of an update that sets the column", "create table t (k int primary key, up int references t (k) on update cascade" + tail, "ON UPDATE CASCADE; leave it out, and to change a value that rows reference, with an UPDATE that neither sets nor reads the referencing columns itself, ", nil,
+			[]string{"insert into t values (1, 1), (2, 1)", "update t set k = 9, up = null where k = 1"},
+			[]string{"create table t (k int primary key, up int references t (k)" + tail, "insert into t values (1, 1), (2, 1)", "update t set up = null where up = 1", "update t set k = 9, up = null where k = 1", "update t set up = 9 where k = 2"}},
+		{"on delete set default of a delete that reads the columns", "create table t (k int primary key, up int default 5 references t (k) on delete set default" + tail, "ON DELETE SET DEFAULT; leave it out, and before a DELETE that does not read the referencing columns, ", nil,
+			[]string{"insert into t values (1, 1), (2, 1), (3, 2), (5, 5)", "delete from t where up = 1"},
+			[]string{"create table t (k int primary key, up int default 5 references t (k)" + tail, "insert into t values (1, 1), (2, 1), (3, 2), (5, 5)", "update t set up = 5 where up in (1, 2)", "delete from t where k in (1, 2)"}},
+		{"or fail of a row that references a later one", "insert or fail into t values (1, 2), (2, null)", "INSERT OR FAIL; if no row references a later one of the INSERT, ", []string{"create table t (k int primary key, up int references t (k)" + tail}, nil,
+			[]string{"-insert into t values (1, 2)", "insert into t values (1, 2), (2, null)"}},
 		{"on update set default", child("on update set default"), "ON UPDATE SET DEFAULT; ", []string{parent, rows},
 			[]string{children, "update p set id = 9 where id = 1"},
-			[]string{child(""), children, "update c set a = 3 where a = 1", "update p set id = 9 where id = 1"}},
+			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 9 where id = 1", "update c set a = 3 where k in (1, 2)"}},
+		// Found by the review of 2026-12-25: only the update gives the parent the value of the default.
+		{"on update set default whose default the update gives to the parent", child("on update set default"), "ON UPDATE SET DEFAULT; ", []string{parent, "insert into p values (1, 10), (2, 20)"},
+			[]string{children, "update p set id = 3 where id = 1"},
+			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 3 where id = 1", "update c set a = 3 where k in (1, 2)"}},
+		{"on update set default of a column that is not null", "create table c (k int primary key, a int not null default 3 references p (id) on update set default" + tail, "ON UPDATE SET DEFAULT; ", []string{parent, rows},
+			[]string{"insert into c values (1, 1), (2, 2)", "update p set id = 9 where id = 1"},
+			[]string{"create table c (k int primary key, a int not null default 3 references p (id)" + tail, "insert into c values (1, 1), (2, 2)", "update c set a = 3 where a = 1", "update p set id = 9 where id = 1"}},
 		{"deferrable initially deferred", child("deferrable initially deferred"), "DEFERRABLE INITIALLY DEFERRED; ", []string{parent},
 			[]string{"begin", children, rows, "delete from p where id = 2", "delete from c where a = 2", "commit"},
 			[]string{child(""), rows, children, "delete from c where a = 2", "delete from p where id = 2"}},
@@ -687,7 +715,7 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 		{"set null of a column that is not null", "create table c (k int primary key, a int not null references p (id) on delete set null" + tail, "ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY; ", []string{parent, rows},
 			[]string{"insert into c values (1, 1), (2, 2)", "delete from p where id = 1", "delete from p where id = 3"},
 			[]string{"create table c (k int primary key, a int not null references p (id)" + tail, "insert into c values (1, 1), (2, 2)", "-delete from p where id = 1", "delete from p where id = 3"}},
-		{"two actions on one column", "create table c (k int primary key, a int references p (id) on delete cascade references q (id) on delete set null" + tail, "ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column; ",
+		{"two actions on one column", "create table c (k int primary key, a int references p (id) on delete cascade references q (id) on delete set null" + tail, "ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column; leave ON DELETE SET NULL out, and if no DELETE reaches a row by both, before a DELETE that does not read its columns, in the same transaction, set them to NULL in the rows that reference a deleted row by that FOREIGN KEY, with an UPDATE",
 			[]string{parent, rows, "create table q (id int primary key" + tail, "insert into q values (1), (2), (3)"},
 			[]string{children, "delete from q where id = 1", "delete from p where id = 2"},
 			[]string{"create table c (k int primary key, a int references p (id) on delete cascade references q (id)" + tail, children, "update c set a = null where a = 1", "delete from q where id = 1", "delete from p where id = 2"}},
@@ -742,6 +770,32 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 				}
 			}
 			is.EqualSlice(t, texts[0], texts[1])
+		})
+	}
+}
+
+// TestEngine_updateRestrict shows what the refusal of ON UPDATE RESTRICT says of the key without it: that it
+// lets an update change a value together with all that reference it, or give the value to another row, for
+// which SQLite fails under RESTRICT, and that it fails for every other update that RESTRICT refuses.
+func TestEngine_updateRestrict(t *testing.T) {
+	const table = "create table t (k int primary key, v int unique, up int references t (v)%v) strict, without rowid"
+	i := newInstance(t, engine.Options{})
+	is.Equal(t, "s4ql: not supported: ON UPDATE RESTRICT; leave it out, which also refuses to change a value that others reference, but looks for them at the end of the statement, so that an UPDATE may change a value together with all that reference it, or give the value to another row (at offset 73)",
+		i.exec(fmt.Sprintf(table, " on update restrict")).message)
+	for _, c := range []struct{ name, rows, update, want string }{
+		{"a value and the row that references it", "(1, 1, null), (2, 2, 1)", "update t set v = v + 10, up = up + 10", ""},
+		{"a value that another row takes", "(1, 2, null), (2, 1, null), (3, 5, 2)", "update t set v = v + 1 where k < 3", ""},
+		{"a value that is gone", "(1, 1, null), (2, 2, 1)", "update t set v = 9 where k = 1", keyFailed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newDuo(t, 0, fmt.Sprintf(table, ""), "insert into t values "+c.rows)
+			d.run(c.update).is(c.want)
+			d.same()
+			o := newOracle(t)
+			for _, src := range []string{fmt.Sprintf(table, " on update restrict"), "insert into t values " + c.rows} {
+				is.Equal(t, "", o.run(t, src).err, src)
+			}
+			is.Equal(t, "19/1811: FOREIGN KEY constraint failed", o.run(t, c.update).err)
 		})
 	}
 }
@@ -992,6 +1046,18 @@ func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 	return p.checkKeyed(c), true
 }
 
+// keyedSchema reports whether the foreign keys of the moment can refuse the statement s for what it does to the
+// schema: one that creates or drops a table, adds a column with a key, or drops an index.
+func keyedSchema(s stmt.Statement) bool {
+	switch s := s.(type) {
+	case *stmt.CreateTable, *stmt.DropTable, *stmt.DropIndex:
+		return true
+	case *stmt.AddColumn:
+		return s.ForeignKeys != nil
+	}
+	return false
+}
+
 // checkKeyed runs the call c of the profile of foreign keys, which is no select, on both instances of the pair
 // and in SQLite, and compares what each gives: the rows of a RETURNING, the error with its offset, the count of
 // changes, and the rows that the event says the actions of a delete changed. A statement on the schema that the
@@ -1026,7 +1092,9 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 		}
 		count := func(string) {}
 		if n == 0 {
-			count = func(kind string) { p.count("foreign keys: " + kind) }
+			count = func(kind string) {
+				p.count(map[bool]string{true: "alterdrop: ", false: "foreign keys: "}[p.drops] + kind)
+			}
 			p.last = got
 			p.y.add(c.Src, got)
 			if c.Refusal == "" {

@@ -73,6 +73,11 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		next = recomputed(r, *bugs.recompute)
 	}
 
+	if bugs.dropAfterRows {
+		// The planted bug.
+		next = dropsLast(next)
+	}
+
 	// SQLite enforces no foreign key while it applies the commit object, whose changes are in an order in
 	// which a key can be broken between two of them, or have no parent yet: the writer has checked them.
 	// A deferred key does not help. SQLite refuses the statement that writes a row of a child, and not the
@@ -189,7 +194,12 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		}
 		return done, authentic(r, fmt.Errorf("commit object %v: %w", name, err))
 	}
-	if err := c.setPosition(name); err != nil {
+	set := c.setPosition
+	if bugs.commitsMiscounted {
+		// The planted bug.
+		set = func(name format.Name, _ int64) error { return c.movePosition("head = ?1", name.String()) }
+	}
+	if err := set(name, counted.n); err != nil {
 		return done, err
 	}
 	c.forget()
@@ -396,6 +406,9 @@ func apply(c *conn, change *s4qlpb.Change, out *displaced) (int, error) {
 	case s4qlpb.Change_AddColumn_case:
 		return applyAddColumn(c, change.GetAddColumn())
 
+	case s4qlpb.Change_DropColumn_case:
+		return applyDropColumn(c, change.GetDropColumn())
+
 	case s4qlpb.Change_UpsertRows_case:
 		return applyUpsertRows(c, change.GetUpsertRows(), out)
 
@@ -441,56 +454,30 @@ func existingTable(c *conn, name, doing string) (*table, error) {
 	return t, nil
 }
 
-// applyUpsertRows to the cache. If the batch lists every column of the table, each row is
-// inserted, or replaces the row with the same primary key. If it lists only some, each row is
-// there already, and only the listed columns change. A batch for a table with a constraint of
-// uniqueness or a unique index must list every column, since a row that is there may have been taken
-// out: see [displaced].
+// applyUpsertRows to the cache: each row is inserted, or replaces the row with the same primary key. The
+// batch must list every column of the table, although the format can hold one that lists only some. Every
+// commit object that this package writes lists them all, so a batch of another width was written for
+// another schema than that of the cache, as after a change of the table that the commit objects before it
+// do not hold, and its values would go into the wrong columns.
 func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows, out *displaced) (int, error) {
 	t, err := existingTable(c, ur.GetTable(), "upserts rows of")
 	if err != nil {
 		return 0, err
 	}
 	positions := make([]int, len(ur.GetColumns()))
-	// parameter of each column of the table that the batch lists, from 1, or 0.
-	parameter := make([]int, len(t.columns))
 	for i, position := range ur.GetColumns() {
 		if position >= uint32(len(t.columns)) {
 			return 0, brokenf("it upserts column %v of the table %q, which has %v columns", position, t.name, len(t.columns))
 		}
 		positions[i] = int(position)
-		parameter[position] = i + 1
 	}
-
 	// The reader refuses a column that is listed twice, so a batch with as many columns as the
 	// table lists them all.
-	full := len(positions) == len(t.columns)
+	if len(positions) != len(t.columns) {
+		return 0, brokenf("it upserts %v columns of rows of the table %q, which has %v columns", len(positions), t.name, len(t.columns))
+	}
 	unique := t.hasUnique()
-	if unique && !full {
-		return 0, brokenf("it changes some columns of rows of the table %q, which has unique values", t.name)
-	}
-	var sql string
-	if full {
-		sql = fmt.Sprint("insert or replace into main.", quote(t.name), " (", t.columnList(positions), ") values (", placeholders(len(positions)), ")")
-	} else {
-		var sets, conditions []string
-		for position, c := range t.columns {
-			switch {
-			case t.inKey[position] && parameter[position] == 0:
-				return 0, brokenf("it changes some columns of rows of the table %q without the primary-key column %q", t.name, c.name)
-			case t.inKey[position]:
-				conditions = append(conditions, fmt.Sprint(quote(c.name), " = ?", parameter[position]))
-			case parameter[position] != 0:
-				sets = append(sets, fmt.Sprint(quote(c.name), " = ?", parameter[position]))
-			}
-		}
-		if len(sets) == 0 {
-			// Only the primary key is listed, so nothing changes, and the row must still be there.
-			sql = fmt.Sprint("select 1 from main.", quote(t.name), " where ", strings.Join(conditions, " and "))
-		} else {
-			sql = fmt.Sprint("update main.", quote(t.name), " set ", strings.Join(sets, ", "), " where ", strings.Join(conditions, " and "), " returning 1")
-		}
-	}
+	sql := fmt.Sprint("insert or replace into main.", quote(t.name), " (", t.columnList(positions), ") values (", placeholders(len(positions)), ")")
 
 	for i, row := range ur.GetRows() {
 		for j, v := range row.GetValues() {
@@ -508,12 +495,8 @@ func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows, out *displaced) (int, error
 			}
 			continue
 		}
-		n, err := c.count(sql, values(row.GetValues())...)
-		if err != nil {
+		if _, err := c.count(sql, values(row.GetValues())...); err != nil {
 			return 0, err
-		}
-		if !full && n != 1 {
-			return 0, brokenf("it changes some columns of a row of the table %q that is not there, row %v of its batch", t.name, i)
 		}
 	}
 	return len(ur.GetRows()), nil

@@ -121,6 +121,12 @@ type AddColumn struct {
 	SQL string
 }
 
+// DropColumn drops a column of a table, which must exist and have it. SQLite refuses one of the primary
+// key, and s4ql one that a constraint or an index of the table holds.
+type DropColumn struct {
+	Table, Column stmt.Name
+}
+
 // Insert inserts the rows of Source into a table, each as a new row. Source gives a value for each
 // of Columns, in their order, or, if Columns is nil, for each column of the table, in the order of
 // the table. It gives each row that it inserts, as the table stores it, if Returning is not nil. An
@@ -516,6 +522,7 @@ func (*DropTable) plan()   {}
 func (*CreateIndex) plan() {}
 func (*DropIndex) plan()   {}
 func (*AddColumn) plan()   {}
+func (*DropColumn) plan()  {}
 func (*Insert) plan()      {}
 func (*Update) plan()      {}
 func (*Delete) plan()      {}
@@ -573,6 +580,8 @@ func NewPlan(s stmt.Statement) Plan {
 			p.WithRows = columnOfCast(s.Table.Value, s.Column.Name.Value)
 		}
 		return p
+	case *stmt.DropColumn:
+		return &DropColumn{Table: s.Table, Column: s.Column}
 	case *stmt.Insert:
 		v := &Values{}
 		for _, terms := range s.Rows() {
@@ -990,6 +999,8 @@ func Format(p Plan) string {
 			b.WriteString(formatReferences(k))
 		}
 		b.WriteString("\n")
+	case *DropColumn:
+		fmt.Fprint(&b, "alter table ", p.Table.Raw, " drop column ", p.Column.Raw, "\n")
 	case *Insert:
 		fmt.Fprint(&b, "insert into ", p.Table.Raw)
 		if p.Columns != nil {

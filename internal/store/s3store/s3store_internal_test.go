@@ -880,6 +880,18 @@ func TestClient_endedContext(t *testing.T) {
 		is.True(t, !errors.Is(err, store.ErrNotFound) && errors.Is(err, context.Canceled), fmt.Sprint(err))
 	})
 
+	t.Run("should report the end of a context as a timeout if it was canceled with the cause of one", func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		errTest := errors.New("the read broke off")
+		is.Equal(t, errTest, ended(ctx, errTest))
+		cancel(context.DeadlineExceeded)
+		for _, err := range []error{errTest, fmt.Errorf("read: %w", context.Canceled), fmt.Errorf("read: %w", context.DeadlineExceeded)} {
+			got := ended(ctx, err)
+			is.True(t, errors.Is(got, context.DeadlineExceeded) && !errors.Is(got, context.Canceled) && !errors.Is(got, errTest), fmt.Sprint(got))
+			is.True(t, strings.Contains(got.Error(), "context deadline exceeded"), fmt.Sprint(got))
+		}
+	})
+
 	t.Run("should not take the status or the code of an answer from the cause of a context that ended with a cause while the answer came in", func(t *testing.T) {
 		// The body of an error answer breaks off with the cause, as net/http's read of it does once
 		// the context has ended. The causes are what another goroutine's call of the SDK gives, with

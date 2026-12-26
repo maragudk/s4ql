@@ -41,6 +41,9 @@ type bugs struct {
 	// argsNext makes a statement of its own that changes the database run with each integer argument
 	// plus one, while its caller gave the argument.
 	argsNext bool
+	// heldRowsGoOn makes the rows that a query of a write transaction holds outside the cache, such as
+	// those of an ORDER BY, go on after the instance has ended the transaction.
+	heldRowsGoOn bool
 	// keepFailed makes a statement that fails in a write transaction after its savepoint annotate
 	// the transaction and release the savepoint, so that the statement is kept as if it had
 	// succeeded.
@@ -677,10 +680,12 @@ type bugs struct {
 	compoundBugs
 	setBugs
 	lateralBugs
+	schemaBugs
 	returningBugs
 	valueBugs
 	uniqueBugs
 	foreignKeyBugs
+	insertBugs
 	jsonBugs
 }
 
@@ -783,6 +788,36 @@ type foreignKeyBugs struct {
 	foreignActionsCounted bool
 	// foreignTakenFails fails a delete of a row that an action of the statement deleted first.
 	foreignTakenFails bool
+}
+
+// insertBugs are the planted bugs of the order in which an insert gives the errors of its text.
+type insertBugs struct {
+	// insertCastJoins ignores a CAST in the first row, so that the numbers of values of the rows after it are
+	// checked before the table and the columns of the list.
+	insertCastJoins bool
+	// insertCastInside takes a value with a CAST in it, as cast(1 as int) + 1, for a CAST.
+	insertCastInside bool
+	// insertWidthsFirst checks the number of values of every row before the table.
+	insertWidthsFirst bool
+	// insertWidthsLate checks that of no row before the table.
+	insertWidthsLate bool
+	// insertTableFirst looks the table of an insert up before it checks the numbers of values.
+	insertTableFirst bool
+	// insertListLast names the last column of the list that the table does not have, and not the first.
+	insertListLast bool
+	// insertListLate looks the names of VALUES up before those of the list.
+	insertListLate bool
+	// insertFirstRowFirst looks the names of VALUES up from the first row, and before the numbers of values
+	// that come with them.
+	insertFirstRowFirst bool
+	// insertCountFirst compares the number of values with that of the columns before it looks the names of
+	// VALUES up.
+	insertCountFirst bool
+	// insertTargetFirst looks for the conflict target before it compares the number of values with that of
+	// the columns.
+	insertTargetFirst bool
+	// insertReturningFirst looks the names of RETURNING up before those of ON CONFLICT.
+	insertReturningFirst bool
 }
 
 // keyFaults is the writer of one statement with the planted bugs of a write of [foreignKeyBugs].
@@ -1188,6 +1223,171 @@ type setBugs struct {
 	inErrorLost bool
 	// inHavingEarly tests a condition of HAVING with IN of a subquery on each row, and not on each group.
 	inHavingEarly bool
+}
+
+// schemaBugs are the planted bugs of sqlite_master, each of which changes what a query reads of it.
+type schemaBugs struct {
+	// schemaDroppedKept lists a table that an earlier listing of the engine had, after it is dropped.
+	schemaDroppedKept bool
+	// schemaOwnerNext lists each index of a table under the next table in the order of the names.
+	schemaOwnerNext bool
+	// schemaOwnerFolded lists each index under the name of its table in lower case.
+	schemaOwnerFolded bool
+	// schemaAutomaticMissing leaves out the indexes of the constraints of uniqueness.
+	schemaAutomaticMissing bool
+	// schemaAutomaticNumbered numbers the indexes of the constraints of a table one after another, also
+	// over the number that SQLite gives the index of the primary key.
+	schemaAutomaticNumbered bool
+	// schemaKeyListed lists an index of each primary key, as SQLite does for a table with rowids.
+	schemaKeyListed bool
+	// schemaOutside lists, in a write transaction, the objects that there are outside it.
+	schemaOutside bool
+	// schemaRolledBack keeps the listing of a write transaction that rolled back, for the queries outside a
+	// write transaction, until the engine commits another one or changes the schema.
+	schemaRolledBack bool
+	// schemaStale keeps the first listing of the engine until it changes the schema itself, whatever another
+	// instance does.
+	schemaStale bool
+	// schemaBoundOpen reads a closed bound of a scan, of <= or >=, as an open one, of < or >.
+	schemaBoundOpen bool
+	// schemaOrderFirst sorts by the first column of an order alone.
+	schemaOrderFirst bool
+}
+
+// keptObjects is the key of a listing in [Engine.kept] for a planted bug of the name.
+type keptObjects string
+
+// keptListing is the listing that [schemaBugs.schemaRolledBack] and [schemaBugs.schemaStale] keep.
+const keptListing = keptObjects("last")
+
+// schemaReader gives r, or with a planted bug of [schemaBugs] r with another sqlite_master, for a query of
+// the engine e, in a write transaction if writing.
+func (b bugs) schemaReader(e *Engine, r reader, writing bool) reader {
+	if b.schemaBugs == (schemaBugs{}) {
+		return r
+	}
+	return otherSchema{reader: r, bugs: b.schemaBugs, e: e, writing: writing}
+}
+
+// otherSchema reads sqlite_master as its bugs say, and every other table as its reader does.
+type otherSchema struct {
+	reader
+	bugs    schemaBugs
+	e       *Engine
+	writing bool
+}
+
+// Aborted is that of the transaction.
+func (o otherSchema) Aborted() error {
+	switch r := o.reader.(type) {
+	case coreReadTx:
+		return r.r.Aborted()
+	case coreTx:
+		return r.tx.Aborted()
+	}
+	return nil
+}
+
+// Objects of the schema as the bugs list them.
+func (o otherSchema) Objects(ctx context.Context) ([]core.Object, error) {
+	r := o.reader
+	if o.bugs.schemaOutside && o.writing {
+		r = committedReader{reader: r, db: o.e.db}
+	}
+	if kept, ok := o.e.kept.Load(keptListing); ok && !o.writing {
+		return kept.([]core.Object), nil
+	}
+	objects, err := listing(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	if o.bugs.schemaStale && !o.writing {
+		o.e.kept.Store(keptListing, objects)
+	}
+	return o.changed(objects), nil
+}
+
+// listing gives the objects of the rows of sqlite_master that r reads.
+func listing(ctx context.Context, r reader) ([]core.Object, error) {
+	var objects []core.Object
+	for row, err := range r.scan(ctx, schemaName, core.IndexScan{}) {
+		if err != nil {
+			return nil, err
+		}
+		objects = append(objects, core.Object{Index: row[0].GetText() == "index", Name: row[1].GetText(), Table: row[2].GetText()})
+	}
+	return objects, nil
+}
+
+// changed objects, as the bugs that change single ones of them list them.
+func (o otherSchema) changed(objects []core.Object) []core.Object {
+	var tables []string
+	automatic := map[string][]string{}
+	for _, x := range objects {
+		if !x.Index {
+			tables = append(tables, x.Name)
+		} else if strings.HasPrefix(x.Name, "sqlite_autoindex_") {
+			automatic[x.Table] = append(automatic[x.Table], x.Name)
+		}
+	}
+	slices.Sort(tables)
+	changed := slices.Clone(objects)
+	if o.bugs.schemaDroppedKept {
+		for _, table := range tables {
+			o.e.kept.Store(keptObjects("table "+table), table)
+		}
+		o.e.kept.Range(func(key, table any) bool {
+			if _, ok := key.(keptObjects); ok && !slices.Contains(tables, table.(string)) {
+				changed = append(changed, core.Object{Name: table.(string), Table: table.(string)})
+			}
+			return true
+		})
+	}
+	if o.bugs.schemaAutomaticMissing {
+		changed = slices.DeleteFunc(changed, func(x core.Object) bool { return slices.Contains(automatic[x.Table], x.Name) })
+	}
+	for i, x := range changed {
+		at := slices.Index(automatic[x.Table], x.Name)
+		switch {
+		case !x.Index:
+		case o.bugs.schemaOwnerNext:
+			changed[i].Table = tables[(slices.Index(tables, x.Table)+1)%len(tables)]
+		case o.bugs.schemaOwnerFolded:
+			changed[i].Table = fold(x.Table)
+		case o.bugs.schemaAutomaticNumbered && at >= 0:
+			changed[i].Name = fmt.Sprint("sqlite_autoindex_", x.Table, "_", at+1)
+		}
+	}
+	if o.bugs.schemaKeyListed {
+		for _, table := range tables {
+			n := 1
+			for slices.Contains(automatic[table], fmt.Sprint("sqlite_autoindex_", table, "_", n)) {
+				n++
+			}
+			changed = append(changed, core.Object{Index: true, Name: fmt.Sprint("sqlite_autoindex_", table, "_", n), Table: table})
+		}
+	}
+	return changed
+}
+
+func (o otherSchema) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+	if !isSchema(name) {
+		return o.reader.scan(ctx, name, s)
+	}
+	if o.bugs.schemaBoundOpen {
+		s.Lower.Open, s.Upper.Open = true, true
+	}
+	if o.bugs.schemaOrderFirst && len(s.Order) > 1 {
+		s.Order = s.Order[:1]
+	}
+	return scanSchema(ctx, o, s)
+}
+
+func (o otherSchema) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if !isSchema(name) {
+		return o.reader.get(ctx, name, key)
+	}
+	return getSchema(ctx, o, key)
 }
 
 // lateralBugs are the planted bugs of correlated subqueries.
@@ -1648,7 +1848,7 @@ func (b bugs) fault() expr.Fault {
 	return 0
 }
 
-// columnBugs are the planted bugs of ALTER TABLE ADD COLUMN.
+// columnBugs are the planted bugs of ALTER TABLE ADD COLUMN and DROP COLUMN.
 type columnBugs struct {
 	// addedEarly makes a query read a table of four columns or more with its last two columns in the
 	// other order, as one does that puts a column that was added in another position.
@@ -1660,6 +1860,11 @@ type columnBugs struct {
 	addedNullable bool
 	// addedDefaultLost adds the column without its default.
 	addedDefaultLost bool
+	// dropByPlace makes a drop of a column take its place among the columns outside the primary key for its
+	// position in the table.
+	dropByPlace bool
+	// dropFirstHeld makes a drop of a column see an index only by the first of its columns.
+	dropFirstHeld bool
 }
 
 // rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.
@@ -3162,4 +3367,42 @@ func (b bugs) like() expr.LikeFunc {
 		return giving(func(x, pattern, v expr.Value) bool { return !v.Null() && (number(x) || number(pattern)) })
 	}
 	return nil
+}
+
+// firstHeld gives those of the indexes with the names whose first column is the one at the position of the table
+// t, or nil, for the planted bug dropFirstHeld.
+func firstHeld(ctx context.Context, r reader, t *s4qlpb.CreateTable, position int, names []string) ([]string, error) {
+	indexes, err := r.indexes(ctx, t.GetTable())
+	if err != nil {
+		return nil, err
+	}
+	var held []string
+	for _, ix := range indexes {
+		if slices.Contains(names, ix.GetIndex()) && ix.GetColumns()[0].GetColumn() == uint32(position) {
+			held = append(held, ix.GetIndex())
+		}
+	}
+	return held, nil
+}
+
+// plantShapes changes the shapes of the rows of v for the planted bugs of the order of the errors of an insert.
+func (b bugs) plantShapes(v *Values, shapes []stmt.RowShape) {
+	var casts func(e stmt.Expression) bool
+	casts = func(e stmt.Expression) bool {
+		return e.Kind == stmt.ExprCall && e.Function.Cast() != 0 || slices.ContainsFunc(e.Operands, casts)
+	}
+	for i, row := range v.Rows {
+		s := &shapes[i]
+		switch {
+		case b.insertCastJoins:
+			s.Cast = false
+		case b.insertCastInside:
+			s.Cast = slices.ContainsFunc(row, func(e Expr) bool {
+				a, ok := e.(*Arithmetic)
+				return ok && casts(a.Expression)
+			})
+		case b.insertWidthsLate:
+			s.Cast = true
+		}
+	}
 }

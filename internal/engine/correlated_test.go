@@ -301,6 +301,20 @@ func TestEngine_correlated(t *testing.T) {
 		d.same()
 	})
 
+	t.Run("should give SQLite's error for a name that two tables of the subquery have, also where the subquery names the statement's column of that name", func(t *testing.T) {
+		setup := []string{"create table a (k int primary key, g int) strict, without rowid", "create table b (k int primary key, g int) strict, without rowid", "insert into a values (1, 1), (2, 2)", "insert into b values (1, 1), (2, 1)"}
+		for _, src := range []string{
+			"select k from a where k in (select g from a x join b y on x.k = y.k and x.k = a.g)",
+			"select k from a where k in (select x.k from a x join b y on x.k = y.k and x.k = a.g where g = 1)",
+			"select k from a where k in (select x.k from a x join b y on x.k = a.g and g = 1)",
+			"select k from a where k in (select g from a x join b y on x.k = a.g and y.nosuch = 1)",
+			"delete from a where k in (select g from a x join b y on x.k = y.k and x.k = a.g)",
+			"update a set g = 3 where k in (select g from a x join b y on x.k = y.k and x.k = a.g)",
+		} {
+			t.Run(src, func(t *testing.T) { pin(t, setup, src, "1/1: ambiguous column name: g") })
+		}
+	})
+
 	t.Run("should refuse an aggregate of the columns of the statement alone, in each clause of a subquery", func(t *testing.T) {
 		d := newDuo(t, 0, inSubquerySetUp...)
 		for _, src := range []string{

@@ -193,12 +193,20 @@ type Sequence struct {
 	uniques *uniqueSequence
 	// foreigns draws the calls of [Profile.ForeignKeys], or is nil.
 	foreigns *foreignSequence
+	// snapshots draws the calls of [Profile.Snapshots], or is nil.
+	snapshots *snapshotSequence
 	// returnings draws every call of a sequence of [Profile.ReturningExprs], or is nil.
 	returnings *returningSequence
 	// values draws every call of a profile of expressions in VALUES, or is nil.
 	values *valuesSequence
+	// schemas draws every call of a sequence of [Profile.Schema], or is nil.
+	schemas *schemaSequence
+	// insertErrors draws the calls of [Profile.InsertErrors], or is nil.
+	insertErrors *insertErrorSequence
 	// adds draws every call of a sequence of [Profile.AddColumns], or is nil.
 	adds *addSequence
+	// drops draws every call of a sequence of [Profile.DropColumns], or is nil.
+	drops *dropSequence
 	// likes draws every call of a profile of LIKE, whose setup and queue are those of joins, or is nil.
 	likes *likeSequence
 	// textFns draws the calls of [Profile.TextFns], or is nil.
@@ -283,6 +291,12 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.union != nil {
 		names = append(names, q.union.indexes...)
+	}
+	if q.schemas != nil {
+		names = append(names, q.schemas.indexes[0].value)
+		for _, ix := range SchemaIndexes() {
+			names = append(names, ix.Name)
+		}
 	}
 	return names
 }
@@ -551,11 +565,23 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaForeignKeys) {
 		q.foreigns = newForeignSequence(q.entity(areaForeignKeys, "tables"))
 	}
+	if p.on(areaSnapshots) {
+		q.snapshots = newSnapshotSequence(q.entity(areaSnapshots, "tables"))
+	}
 	if p.on(areaValuesExprs) {
 		q.values = newValuesSequence(q.entity(areaValuesExprs, "tables"))
 	}
+	if p.on(areaInsertErrors) {
+		q.insertErrors = newInsertErrorSequence(q.entity(areaInsertErrors, "tables"))
+	}
 	if p.on(areaAddColumns) {
 		q.adds = newAddSequence(q.entity(areaAddColumns, "tables"))
+	}
+	if p.on(areaSchema) {
+		q.schemas = newSchemaSequence(q.entity(areaSchema, "tables"))
+	}
+	if p.on(areaDropColumns) {
+		q.drops = newDropSequence(q.entity(areaDropColumns, "tables"))
 	}
 	if p.on(areaLikes) {
 		q.likes = newLikeSequence(q.entity(areaLikes, "tables"))
@@ -2620,6 +2646,8 @@ type Call struct {
 	Follows string
 	// Besides is the statement of the call as [DrawBesides] drew it, whose refusal says what to do instead, or nil.
 	Besides *Besides
+	// Errors names the errors that the text of an insert of [Profile.InsertErrors] has, of which SQLite gives one.
+	Errors []string
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
 	At time.Time
 	// Sound reports whether no value that the call reads can fail an expression of it.
@@ -2690,6 +2718,9 @@ func (q *Sequence) OpeningLen() int {
 	if q.foreigns != nil {
 		return len(q.foreigns.queue)
 	}
+	if q.snapshots != nil {
+		return len(q.snapshots.queue)
+	}
 	if q.countDistinct != nil {
 		return len(q.countDistinct.queue)
 	}
@@ -2701,6 +2732,9 @@ func (q *Sequence) OpeningLen() int {
 	}
 	if q.union != nil {
 		return len(q.union.queue)
+	}
+	if q.schemas != nil {
+		return len(q.schemas.queue)
 	}
 	return len(q.aggregateCalls)
 }
@@ -2913,8 +2947,17 @@ func (q *Sequence) next() Call {
 	if q.values != nil {
 		return q.values.next(q.stream(areaValuesExprs))
 	}
+	if q.insertErrors != nil {
+		return q.insertErrors.next(q.stream(areaInsertErrors))
+	}
 	if q.adds != nil {
 		return q.adds.next(q.stream(areaAddColumns))
+	}
+	if q.schemas != nil {
+		return q.schemas.next(q.stream(areaSchema))
+	}
+	if q.drops != nil {
+		return q.drops.next(q.stream(areaDropColumns))
 	}
 	if q.windows != nil {
 		return q.windows.next(q.stream(areaWindows))
@@ -2950,6 +2993,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.foreigns != nil {
 		return q.foreigns.next(q.stream(areaForeignKeys))
+	}
+	if q.snapshots != nil {
+		return q.snapshots.next(q.stream(areaSnapshots))
 	}
 	if q.returnings != nil {
 		return q.returnings.next(q.stream(areaReturningExprs))

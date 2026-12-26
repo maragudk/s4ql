@@ -36,6 +36,13 @@ type Host interface {
 	// is [context.DeadlineExceeded]. Every wait of the host ends when it is done.
 	WithTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc)
 
+	// WithIdleTimeout returns a copy of ctx that is done once its timer has run for d on the monotonic
+	// clock without a stop, or when ctx is done, or when the returned function is called, whichever is
+	// first. The timer runs from the call on. After the timeout, the cause of the context is
+	// [context.DeadlineExceeded], and its error is that or [context.Canceled]. It bounds
+	// each time from a start to a stop, and neither the time between them nor all of them together.
+	WithIdleTimeout(ctx context.Context, d time.Duration) (context.Context, Timer, context.CancelFunc)
+
 	// Yield marks a point named site where other goroutines may run before this one continues.
 	Yield(ctx context.Context, site string)
 
@@ -66,6 +73,15 @@ type Task interface {
 	// Wait until the goroutine has returned. It fails only if ctx is done first, with the context's
 	// error.
 	Wait(ctx context.Context) error
+}
+
+// Timer of a context from [Host.WithIdleTimeout], for one goroutine at a time.
+type Timer interface {
+	// Start the timer again, for the whole timeout. A context that is done stays done.
+	Start()
+
+	// Stop the timer, until the next start.
+	Stop()
 }
 
 // Semaphore with a fixed number of permits, from [Host.NewSemaphore].
@@ -168,6 +184,26 @@ func (p *production) Sleep(ctx context.Context, d time.Duration) error {
 func (p *production) WithTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, d)
 }
+
+// WithIdleTimeout as [Host] describes.
+func (p *production) WithIdleTimeout(ctx context.Context, d time.Duration) (context.Context, Timer, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	t := productionTimer{timer: time.AfterFunc(d, func() { cancel(context.DeadlineExceeded) }), d: d}
+	return ctx, t, func() {
+		t.Stop()
+		cancel(context.Canceled)
+	}
+}
+
+// productionTimer cancels a context when it fires.
+type productionTimer struct {
+	timer *time.Timer
+	d     time.Duration
+}
+
+func (t productionTimer) Start() { t.timer.Reset(t.d) }
+
+func (t productionTimer) Stop() { t.timer.Stop() }
 
 // Yield does nothing, because the Go runtime switches goroutines wherever it likes.
 func (p *production) Yield(context.Context, string) {}

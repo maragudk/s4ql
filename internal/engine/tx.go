@@ -31,6 +31,9 @@ type transaction struct {
 	span   trace.Span
 	wall   time.Time
 	logged bool
+	// lost is the error of the loss of the lease, if the instance had lost it just before the transaction
+	// was rolled back, or nil.
+	lost error
 }
 
 // trace the transaction, which began in ctx, with a span that starts at its start, on an engine with
@@ -85,17 +88,20 @@ func (t *transaction) serving(ctx context.Context) error {
 // transaction.
 func (t *transaction) end(ctx context.Context) error {
 	if t.write != nil {
+		if err := t.write.aborted(); errors.Is(err, core.ErrTxLeaseLost) {
+			t.lost = err
+		}
 		return t.write.rollback(ctx)
 	}
 	return t.read.end(ctx)
 }
 
 // ended is the error of the event of a transaction that ended without a commit with err: err, or
-// for a write transaction that the instance ended because it lost its lease, whose roll back
-// returns nil, the error of that end, so that the event says how the transaction ended.
+// for a write transaction that the instance ended because it lost its lease, or was about to end,
+// whose roll back returns nil, the error of that end, so that the event says how the transaction ended.
 func (t *transaction) ended(err error) error {
 	if err == nil && t.write != nil {
-		return t.write.lost()
+		return first(t.write.lost(), t.lost)
 	}
 	return err
 }
@@ -293,6 +299,9 @@ func (c *Conn) commit(ctx context.Context, t *transaction) error {
 		return c.e.failed()
 	case t.write != nil:
 		err = commitError(t.write.commit(ctx))
+		if c.e.bugs.schemaRolledBack || c.e.bugs.schemaStale {
+			c.e.kept.Clear()
+		}
 	default:
 		err = t.read.end(ctx)
 	}
@@ -335,6 +344,12 @@ func (c *Conn) rollback(ctx context.Context, t *transaction) error {
 		// The planted bug: the roll back commits, whatever the commit gives.
 		t.log(ctx, "rollback", commitError(t.write.commit(ctx)))
 		return nil
+	}
+	if c.e.bugs.schemaRolledBack && t.write != nil {
+		// The planted bug: a listing that fails, as of an instance that lost its lease, is not kept.
+		if objects, err := listing(ctx, t.reader()); err == nil {
+			c.e.kept.Store(keptListing, objects)
+		}
 	}
 	err := t.end(ctx)
 	t.log(ctx, "rollback", t.ended(err))
@@ -468,7 +483,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.timePerRow, planted.timeDefaultFrozen, planted.timePerDefault = c.e.bugs.timePerRow, c.e.bugs.timeDefaultFrozen, c.e.bugs.timePerDefault
 	planted.timeWithDate, planted.timeYearUnsigned = c.e.bugs.timeWithDate, c.e.bugs.timeYearUnsigned
 	planted.rowBugs, planted.nameBugs, planted.valueBugs, planted.returningBugs, planted.columnBugs = c.e.bugs.rowBugs, c.e.bugs.nameBugs, c.e.bugs.valueBugs, c.e.bugs.returningBugs, c.e.bugs.columnBugs
-	planted.foreignKeyBugs = c.e.bugs.foreignKeyBugs
+	planted.foreignKeyBugs, planted.insertBugs = c.e.bugs.foreignKeyBugs, c.e.bugs.insertBugs
 	order := c.e.order(p)
 	how := c.e.reading(false)
 	how.usage, how.sets = &r.spool, &r.sets
@@ -604,14 +619,14 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		}
 	}()
 	c.plantTime(r)
-	src, err := buildQuery(ctx, c.e.bugs.reader(rd), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
+	src, err := buildQuery(ctx, c.e.bugs.schemaReader(c.e, c.e.bugs.reader(rd), t.write != nil), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		r.end(ctx, err)
 		return nil, err
 	}
 	r.reads(rd, src)
 	r.drew(how)
-	rows := &Rows{ctx: ctx, tx: endTx, src: src, columns: src.columns(), report: r}
+	rows := &Rows{ctx: ctx, tx: endTx, src: src, columns: src.columns(), report: r, write: t.write}
 	built = true
 	c.rows = rows
 	return rows, nil

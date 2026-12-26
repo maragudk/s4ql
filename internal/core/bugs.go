@@ -7,6 +7,9 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
 
 	"maragu.dev/s4ql/internal/core/internal/testonly"
 	"maragu.dev/s4ql/internal/format"
@@ -55,6 +58,10 @@ type bugs struct {
 	valueSetKept bool
 	// valueSetForgotten drops the values of a [ValueSet] that are in Go when it moves to its database.
 	valueSetForgotten bool
+	// snapshot are the bugs of writing and loading a snapshot.
+	snapshot snapshotBugs
+	// commitsMiscounted makes replay move the position of the cache and not count the commit object.
+	commitsMiscounted bool
 	// renewOutsideLock makes the renewal read the manifest's version under the manifest lock and
 	// swap after releasing it, so that a renewal and a commit can be in flight from one version.
 	renewOutsideLock bool
@@ -124,8 +131,8 @@ type bugs struct {
 	// nullZero makes a commit object write each NULL of a row that it upserts as the zero value of
 	// its column's type, while the cache keeps the NULL.
 	nullZero bool
-	// addedAfterRows makes a commit object list the columns that the transaction added to a table after
-	// the rows that it changed in the table.
+	// addedAfterRows makes a commit object list the columns that the transaction added last, to tables that
+	// were there when it began, after all rows.
 	addedAfterRows bool
 	// addedReversed makes a commit object list the columns that the transaction added to a table from
 	// the last to the first.
@@ -139,6 +146,30 @@ type bugs struct {
 	// emptiedTakes makes [Tx.AddColumn] take a column that only a table without rows takes on a table
 	// whose rows the transaction deleted.
 	emptiedTakes bool
+	// dropKept makes a column that is added to a table under the name of the column that was dropped from
+	// it last hold the values of that column again, if it has the type.
+	dropKept bool
+	// dropForgotten makes a commit object leave out the drops of columns.
+	dropForgotten bool
+	// dropNeighbour makes a commit object name the next column that can be dropped, where there is one.
+	dropNeighbour bool
+	// dropAfterRows makes replay drop columns after all other changes of the commit object, so that it
+	// applies the rows to the table as it was before.
+	dropAfterRows bool
+	// dropActionsStale makes a drop of a column with a foreign key leave the actions of the other foreign
+	// keys at the numbers that the keys had before.
+	dropActionsStale bool
+	// dropDefaultLost makes the column that comes after a dropped one lose its default.
+	dropDefaultLost bool
+	// dropIndexStale makes a commit object list an index that the transaction created with the positions
+	// that its columns had before the transaction dropped columns.
+	dropIndexStale bool
+	// dropNotRolledBack makes a rollback to a savepoint leave the drops of columns, and the other changes of
+	// tables since the savepoint, in the commit object.
+	dropNotRolledBack bool
+	// dropsReversed makes a commit object list the columns that the transaction dropped from a table from
+	// the last to the first.
+	dropsReversed bool
 	// staleSwap makes a commit whose swap is refused, since another instance has replaced the manifest,
 	// replace the one that is there.
 	staleSwap bool
@@ -182,9 +213,42 @@ type bugs struct {
 	// renewWaitsForWriter makes the renewal wait for the writer lock, so that the lease is not
 	// renewed while a write transaction is open.
 	renewWaitsForWriter bool
+	// walkWithoutRenewal makes a catch-up renew the lease no more once it walks the log.
+	walkWithoutRenewal bool
+	// lostWhileCaughtUp makes a catch-up that loses the lease at its very end count as done.
+	lostWhileCaughtUp bool
+	// staleHead makes a catch-up that does not find the position of the cache in the log stop the
+	// instance without another read of the manifest.
+	staleHead bool
+	// commitNeverReads makes a commit whose swap gets no answer read the manifest only after a refusal.
+	commitNeverReads bool
+	// unreadableRetried makes a commit of unknown outcome go on after it has read a manifest that this
+	// version can never read.
+	unreadableRetried bool
+	// releaseUnaware makes the one try to release the lease after a stop trust the manifest that the
+	// instance knows, also after a request with an unknown outcome.
+	releaseUnaware bool
+	// expiryForgotten makes a lease that has run out by a clock valid again when the clock is set back,
+	// before a renewal.
+	expiryForgotten bool
+	// rowsUntilMarked makes the rows of a write transaction go on after the instance has lost the lease
+	// until the lease task has ended the transaction.
+	rowsUntilMarked bool
+	// servingInTwoLooks makes [Tx.Serving] look at the transaction in one critical section and at the
+	// instance in another.
+	servingInTwoLooks bool
+	// beginStopsLate makes a [DB.Begin] that meets a local failure free the writer lock before it stops
+	// the instance.
+	beginStopsLate bool
+	// checkpointStopsLate makes a checkpoint that fails log its event before it stops the instance.
+	checkpointStopsLate bool
 	// keepIdleTx makes the lease task leave a write transaction that is open and idle alone when the
 	// instance has lost its lease, and wait for its end before it takes the lease again.
 	keepIdleTx bool
+	// leaveInTwoLooks makes a call of a write transaction look whether the transaction was ended
+	// while it ran in one critical section, and give back the connection in another, so that after
+	// an end by the lease task between the two nobody gives back the writer lock.
+	leaveInTwoLooks bool
 	// turnDescBound makes a scan swap its lower and its upper bound on a column that the key of its
 	// index holds in descending order.
 	turnDescBound bool
@@ -320,7 +384,178 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 	return true
 }
 
-// PlantColumn sets a fault of [Tx.AddColumn], of its commit, or of its replay, for tests with the
+// forgetSchema is the change of a table without what the planted bugs uniqueForgotten and keysForgotten
+// leave out of the commit object.
+func (b bugs) forgetSchema(change *s4qlpb.Change) *s4qlpb.Change {
+	if !change.HasCreateTable() || !b.uniqueForgotten && !b.keysForgotten {
+		return change
+	}
+	change = proto.CloneOf(change)
+	if b.uniqueForgotten {
+		change.GetCreateTable().SetUnique(nil)
+		change.GetCreateTable().ClearUniqueBeforePrimaryKey()
+	}
+	if b.keysForgotten {
+		change.GetCreateTable().SetForeignKeys(nil)
+	}
+	return change
+}
+
+// addedReversed is changes with the columns that were added to each table from the last to the first, for
+// the planted bug of the name.
+func addedReversed(changes []schemaChange) []schemaChange {
+	return reversedByTable(changes, (*s4qlpb.Change).HasAddColumn)
+}
+
+// dropsReversed is changes with the columns that were dropped from each table from the last to the first,
+// for the planted bug of the name.
+func dropsReversed(changes []schemaChange) []schemaChange {
+	return reversedByTable(changes, (*s4qlpb.Change).HasDropColumn)
+}
+
+// reversedByTable is changes with those of each table that are of the kind of is in the reverse order, in
+// the places that they have.
+func reversedByTable(changes []schemaChange, is func(*s4qlpb.Change) bool) []schemaChange {
+	reversed := slices.Clone(changes)
+	var tables []string
+	for _, c := range changes {
+		if is(c.change) && !slices.Contains(tables, c.table) {
+			tables = append(tables, c.table)
+		}
+	}
+	for _, table := range tables {
+		var at []int
+		for i, c := range changes {
+			if c.table == table && is(c.change) {
+				at = append(at, i)
+			}
+		}
+		for i, position := range at {
+			reversed[position] = changes[at[len(at)-1-i]]
+		}
+	}
+	return reversed
+}
+
+// hasDrop reports whether changes hold a drop of a column.
+func hasDrop(changes []schemaChange) bool {
+	return slices.ContainsFunc(changes, func(c schemaChange) bool { return c.change.HasDropColumn() })
+}
+
+// dropsLast gives what next gives with the drops of columns after all other changes, for the planted bug
+// dropAfterRows.
+func dropsLast(next func() (*s4qlpb.Change, *s4qlpb.Annotation, error)) func() (*s4qlpb.Change, *s4qlpb.Annotation, error) {
+	var drops []*s4qlpb.Change
+	return func() (*s4qlpb.Change, *s4qlpb.Annotation, error) {
+		for {
+			change, annotation, err := next()
+			switch {
+			case change.HasDropColumn():
+				drops = append(drops, change)
+				continue
+			case errors.Is(err, io.EOF) && len(drops) > 0:
+				change, drops = drops[0], drops[1:]
+				return change, nil, nil
+			}
+			return change, annotation, err
+		}
+	}
+}
+
+// neighbour of the column at position that can be dropped: the next one after it, from the first again
+// after the last, or the column itself where there is none, for the planted bug dropNeighbour.
+func (t *table) neighbour(position int) int {
+	for i := 1; i < len(t.columns); i++ {
+		if other := (position + i) % len(t.columns); t.holder(other) == "" {
+			return other
+		}
+	}
+	return position
+}
+
+// staleIndex gives the columns of an index the positions that they had before the drops of columns of its
+// table in changes, or the last position of the table, which has n columns, for the planted bug
+// dropIndexStale.
+func staleIndex(ci *s4qlpb.CreateIndex, changes []schemaChange, n int) {
+	for _, c := range ci.GetColumns() {
+		for _, change := range slices.Backward(changes) {
+			if dc := change.change.GetDropColumn(); dc != nil && change.table == fold(ci.GetTable()) && c.GetColumn() >= dc.GetColumn() {
+				c.SetColumn(min(c.GetColumn()+1, uint32(n-1)))
+			}
+		}
+	}
+}
+
+// keptColumn is a column that was dropped, whose values are in a temporary table, for the planted bug
+// dropKept.
+type keptColumn struct{ name, temp string }
+
+// keepColumn at position of the table t, which is about to be dropped, for the planted bug dropKept.
+func (c *conn) keepColumn(t *table, position int) error {
+	if c.kept == nil {
+		c.kept = map[string]keptColumn{}
+	}
+	temp := quote("s4ql_kept_" + fold(t.name))
+	c.forget()
+	if err := c.c.Exec("drop table if exists temp." + temp); err != nil {
+		return err
+	}
+	name := quote(t.columns[position].name)
+	keys := make([]string, len(t.key))
+	for i, p := range t.key {
+		keys[i] = fmt.Sprint(quote(t.columns[p].name), " as k", i)
+	}
+	c.kept[fold(t.name)] = keptColumn{name: fold(t.columns[position].name), temp: temp}
+	return c.c.Exec(fmt.Sprint("create table temp.", temp, " as select ", strings.Join(keys, ", "), ", ", name, " as v, typeof(", name, ") as t from main.", quote(t.name), " where ", name, " is not null"))
+}
+
+// restoreKept gives the rows of the table t the values that the column col had when it was dropped, for the
+// planted bug dropKept.
+func (c *conn) restoreKept(t *table, col column) error {
+	kept, ok := c.kept[fold(t.name)]
+	if !ok || kept.name != fold(col.name) {
+		return nil
+	}
+	// A rollback takes the temporary table back.
+	if n, err := c.count("select 1 from sqlite_temp_schema where name = 's4ql_kept_' || ?", fold(t.name)); err != nil || n == 0 {
+		return err
+	}
+	storage := map[s4qlpb.Type]string{s4qlpb.Type_TYPE_REAL: "real", s4qlpb.Type_TYPE_TEXT: "text", s4qlpb.Type_TYPE_BLOB: "blob"}[col.typ]
+	if storage == "" {
+		storage = "integer"
+	}
+	keys := make([]string, len(t.key))
+	for i, p := range t.key {
+		keys[i] = fmt.Sprint("t.", quote(t.columns[p].name), " = kept.k", i)
+	}
+	return c.exec(fmt.Sprint("update main.", quote(t.name), " as t set ", quote(col.name), " = kept.v from temp.", kept.temp, " as kept where ", strings.Join(keys, " and "), " and kept.t = ?"), storage)
+}
+
+// loseDefault of the column of the table t that came after the one that was dropped at position, or of the
+// one before it, if it has one, for the planted bug dropDefaultLost.
+func (c *conn) loseDefault(t *table, position int) {
+	for _, p := range []int{position, position - 1} {
+		if p >= 0 && p < len(t.columns) && t.columns[p].dflt != nil {
+			if c.lost == nil {
+				c.lost = map[string]string{}
+			}
+			c.lost[fold(t.name)] = fold(t.columns[p].name)
+			return
+		}
+	}
+}
+
+// addedLast splits the changes of [Tx.schema], for [bugs.addedAfterRows], before the columns at their end that the
+// transaction added to tables that it did not create.
+func (tx *Tx) addedLast() (before, added []schemaChange) {
+	at := len(tx.schema)
+	for at > 0 && tx.schema[at-1].change.HasAddColumn() && !tx.changed(tx.schema[at-1].table).created {
+		at--
+	}
+	return tx.schema[:at], tx.schema[at:]
+}
+
+// PlantColumn sets a fault of [Tx.AddColumn] or [Tx.DropColumn], of its commit, or of its replay, for tests with the
 // package key.
 func PlantColumn(o *Options, name string, _ testonly.Key) bool {
 	switch name {
@@ -334,6 +569,24 @@ func PlantColumn(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.addedRecomputed = true
 	case "emptiedTakes":
 		o.bugs.emptiedTakes = true
+	case "dropKept":
+		o.bugs.dropKept = true
+	case "dropForgotten":
+		o.bugs.dropForgotten = true
+	case "dropNeighbour":
+		o.bugs.dropNeighbour = true
+	case "dropAfterRows":
+		o.bugs.dropAfterRows = true
+	case "dropActionsStale":
+		o.bugs.dropActionsStale = true
+	case "dropDefaultLost":
+		o.bugs.dropDefaultLost = true
+	case "dropIndexStale":
+		o.bugs.dropIndexStale = true
+	case "dropNotRolledBack":
+		o.bugs.dropNotRolledBack = true
+	case "dropsReversed":
+		o.bugs.dropsReversed = true
 	default:
 		return false
 	}

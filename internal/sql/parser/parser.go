@@ -99,18 +99,27 @@ func ParseAll(src string) ([]*ast.Statement, error) {
 // tree holds them. By the ownership rule of the tree, they are the tokens of [ast.AllTokens] of
 // stmt.
 func Tokens(src string, stmt *ast.Statement) []ast.Token {
-	var tokens []ast.Token
 	s := stmt.Bounds()
-	for at := s.Start; at < s.End; {
-		kind, n := token.Next(src[at:s.End])
-		if n == 0 {
-			break
+	each := func(f func(kind token.Kind, at, n int)) {
+		for at := s.Start; at < s.End; {
+			kind, n := token.Next(src[at:s.End])
+			if n == 0 {
+				break
+			}
+			if kind != token.Space && kind != token.Comment {
+				f(kind, at, n)
+			}
+			at += n
 		}
-		if kind != token.Space && kind != token.Comment {
-			tokens = append(tokens, ast.Token{Kind: kind, Offset: at, Text: src[at : at+n]})
-		}
-		at += n
 	}
+	// Counting them first costs a second pass over the text, and saves the several times their memory
+	// that a slice takes to grow to a million tokens.
+	count := 0
+	each(func(token.Kind, int, int) { count++ })
+	tokens := make([]ast.Token, 0, count)
+	each(func(kind token.Kind, at, n int) {
+		tokens = append(tokens, ast.Token{Kind: kind, Offset: at, Text: src[at : at+n]})
+	})
 	return tokens
 }
 
@@ -158,12 +167,16 @@ type parser struct {
 	src string
 	// end of the text: the offset of its first NUL byte, or its length.
 	end int
-	// toks read so far, without spaces and comments.
+	// toks read so far, without spaces and comments, from the token number base on: those before it are
+	// consumed and dropped, so that the parser holds a few of them however long the text is. With keep set,
+	// it holds all.
 	toks []tok
+	base int
+	keep bool
 	// start of the text to parse, and next offset in src for the tokenizer.
 	start int
 	next  int
-	// i is the index in toks of the current token.
+	// i is the number of the current token, from 0.
 	i int
 	// lastEnd is the end offset of the last token consumed.
 	lastEnd int
@@ -232,12 +245,12 @@ func (p *parser) result() error {
 	return &Error{Message: pe.message, Offset: pe.offset}
 }
 
-// tokAt index i, reading more of the text if needed.
+// tokAt number i, reading more of the text if needed. It is the current token or one after it.
 func (p *parser) tokAt(i int) tok {
-	for len(p.toks) <= i {
+	for p.base+len(p.toks) <= i {
 		p.read()
 	}
-	return p.toks[i]
+	return p.toks[i-p.base]
 }
 
 // read the next token that is not a space or a comment into p.toks: as the parse loop
@@ -245,6 +258,11 @@ func (p *parser) tokAt(i int) tok {
 // input or past an unrecognized token: it fails at either, and it looks ahead at most two tokens,
 // and only past a name and a dot.
 func (p *parser) read() {
+	// The token before the current one stays, for lastKind.
+	if consumed := p.i - 1 - p.base; consumed >= 256 && !p.keep {
+		p.toks = p.toks[:copy(p.toks, p.toks[consumed:])]
+		p.base += consumed
+	}
 	for {
 		kind, n := token.Next(p.src[p.next:p.end])
 		if n == 0 {
@@ -400,7 +418,7 @@ func (p *parser) fail() {
 // overLimit fails with an error of a limit of this parser, at the current token.
 func (p *parser) overLimit(message string) {
 	p.err = &Error{Message: message, Offset: -1, Limit: true}
-	p.errAt = len(p.toks)
+	p.errAt = p.base + len(p.toks)
 	panic(bailout{})
 }
 

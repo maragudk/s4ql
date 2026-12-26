@@ -468,7 +468,7 @@ internal/engine/telemetry.go report.attrs swap arguments: append(attrs, slog.Int
 # The storage core, internal/core: the savepoints and the checks of serving, which slice 3 added.
 internal/core/read.go ReadTx.Serving condition: err != nil => true
 	DB.refused gives back the error that it is given, so it gives nil for nil, and logs a refusal only for an error that wraps ErrNoLease.
-internal/core/tx.go Tx.Serving condition: err != nil => true
+internal/core/tx.go Tx.Serving condition: err != nil => true #2
 	DB.refused gives back the error that it is given, so it gives nil for nil, and logs a refusal only for an error that wraps ErrNoLease.
 internal/core/tx.go Tx.RollbackTo remove statement: tx.c.forget() =>
 	The forget after the rollback and the release does the same, nothing looks up or prepares between the two, and the statements that the connection keeps are reset after each use, so none of them holds up the rollback to the savepoint.
@@ -506,7 +506,7 @@ internal/core/cache.go readRow remove statement: return nil, fmt.Errorf("%w: the
 	sqlite3_column_type gives one of SQLite's five fundamental types, which each have a case.
 internal/core/cache.go readRow swap arguments: fmt.Errorf("%w: the cache holds a value of type %v", ErrCacheVersion, typ) => fmt.Errorf("%w: the cache holds a value of type %v", typ, ErrCacheVersion)
 	sqlite3_column_type gives one of SQLite's five fundamental types, which each have a case.
-internal/core/tx.go Tx.touch condition: e.created != nil => false
+internal/core/tx.go Tx.touch condition: e.created => false
 	The keys that it records for a table that the transaction created are never read: the commit object holds such a table whole, from the cache, and a drop of the table drops their temporary tables.
 internal/core/tx.go Tx.touch remove statement: return nil =>
 	The keys that it records for a table that the transaction created are never read: the commit object holds such a table whole, from the cache, and a drop of the table drops their temporary tables.
@@ -580,19 +580,17 @@ internal/core/cache.go conn.setUp remove statement: synchronous = "pragma synchr
 	How hard SQLite syncs the cache shows only after a power loss, which no test makes: synchronous off and normal give the same cache otherwise.
 internal/core/cache.go conn.setUp condition: err != nil => false #2
 	pragma synchronous only sets a flag of the connection and reads and writes no file, so it fails only for want of memory, which no test makes.
-internal/core/cache.go conn.setUp remove statement: return err => #2
+internal/core/cache.go conn.setUp remove statement: return err => #3
 	pragma synchronous only sets a flag of the connection and reads and writes no file, so it fails only for want of memory, which no test makes.
-internal/core/cache.go conn.setUp remove statement: c.forget() =>
+internal/core/cache.go conn.makeOnce remove statement: c.forget() =>
 	The statements that the connection keeps are reset after each use, so none of them holds up the commit, SQLite prepares a kept statement again after the change of the schema, and make looks up no table.
-internal/core/cache.go conn.setUp condition: err != nil => false #4
-	In the journal mode wal, begin immediate touches no file that a fault fails, and fails only with busy, when another connection holds the write lock; the first write of make then waits for the same lock and fails with busy too.
-internal/core/cache.go conn.setUp remove statement: return err => #4
-	In the journal mode wal, begin immediate touches no file that a fault fails, and fails only with busy, when another connection holds the write lock; the first write of make then waits for the same lock and fails with busy too.
-internal/core/cache.go conn.setUp remove statement: _ = c.c.Exec("rollback") =>
+internal/core/cache.go conn.makeOnce remove statement: return err =>
+	In the journal mode wal, begin immediate touches no file that a fault fails, and fails only with busy, when another connection holds the write lock. Without the return, for a cache that is not made, the first write of make waits for the same lock and fails with busy too.
+internal/core/cache.go conn.makeOnce remove statement: _ = c.c.Exec("rollback") =>
 	Open closes the write connection after setUp fails, and the close rolls back the transaction that is open.
-internal/core/cache.go conn.setUp remove statement: _ = c.c.Exec("rollback") => #2
+internal/core/cache.go conn.makeOnce remove statement: _ = c.c.Exec("rollback") => #2
 	Open closes the write connection after setUp fails, and the close rolls back the transaction that is open.
-internal/core/cache.go conn.setUp remove statement: c.forget() => #2
+internal/core/cache.go conn.makeOnce remove statement: c.forget() => #2
 	Open closes the write connection after setUp fails, and the close finalizes the statements that it keeps.
 internal/core/cache.go newTable remove statement: t.inKey[position] = true =>
 	The table of newTable serves only to declare the table in the cache and to give it back: its key columns are then declared not null, which a primary key of a table without rowid is anyway, and the core reads the key from the schema when it looks the table up.
@@ -933,8 +931,8 @@ internal/engine/tx.go Conn.writeIn remove statement: planted.nullDefault = c.e.b
 	The planted bug nullDefault left out of a write in a transaction, which statements of their own find, as for skipUnique and convertReal.
 
 # DEFAULT of slice 11 in the core, internal/core.
-internal/core/cache.go cacheVersion constant: 7 => 8
-	The version is only compared with itself and written into a new cache; a cache of each earlier layout (1, 2, 3, 4, 5, 6) is still refused, and no cache of version 8 exists.
+internal/core/cache.go cacheVersion constant: 8 => 9
+	The version is only compared with itself and written into a new cache; a cache of each earlier layout (1, 2, 3, 4, 5, 6, 7) is still refused, and no cache of version 9 exists.
 internal/core/default.go defaultSQL constant: -1 => -2
 	strconv.FormatFloat writes the shortest form for every negative precision (prec < 0 in internal/strconv/ftoa.go), as for -1.
 internal/core/default.go parseDefault constant: strconv.ParseFloat(sql, 64) => strconv.ParseFloat(sql, 65)
@@ -1284,7 +1282,7 @@ internal/engine/tx.go Conn.writeIn operator: err != nil => err == nil #5
 
 stmt/recognize.go recognizer.condition swap arguments: max(left.height, right.height) => max(right.height, left.height)
 	max is commutative.
-stmt/recognize.go recognizer.expression swap arguments: max(hl, hr) => max(hr, hl)
+stmt/recognize.go recognizer.operators swap arguments: max(height, h) => max(h, height)
 	max is commutative.
 stmt/recognize.go recognizer.operand constant: height := 1 => height := 0
 	The other side of a comparison with a plain value has a column, which is at least 1 deep, so the comparison is as deep with a value of 0 levels as with one of 1. A sign makes the value 2 deep, which is read.
@@ -1294,7 +1292,7 @@ stmt/recognize.go plainValue remove statement: return true => #3
 	As the mutant above: recognizer.unary refuses a sign other than - by the name that recognizer.term gives it, at its token.
 stmt/recognize.go plainValue boolean: true => false #2
 	As the mutants above: recognizer.unary refuses a sign other than - by the name that recognizer.term gives it, at its token.
-stmt/recognize.go recognizer.expression remove statement: r.accept(x) => #2
+stmt/recognize.go recognizer.expression remove statement: r.accept(x) =>
 	The only token of a column without a table is taken at once by recognizer.name, or refused by a name of its own, so describe never looks inside the node.
 stmt/recognize.go recognizer.expression constant: return Expression{}, 0 => return Expression{}, 1
 	r.unexpected panics, so the return after it is never reached.

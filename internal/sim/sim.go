@@ -414,6 +414,11 @@ func (s *Scheduler) WithTimeout(ctx context.Context, d time.Duration) (context.C
 	return s.world.WithTimeout(ctx, d)
 }
 
+// WithIdleTimeout as [host.Host] describes, after d of simulated time.
+func (s *Scheduler) WithIdleTimeout(ctx context.Context, d time.Duration) (context.Context, host.Timer, context.CancelFunc) {
+	return s.world.WithIdleTimeout(ctx, d)
+}
+
 // Yield as [host.Host] describes.
 func (s *Scheduler) Yield(ctx context.Context, site string) {
 	s.world.Yield(ctx, site)
@@ -662,8 +667,20 @@ func (i *Instance) Sleep(ctx context.Context, d time.Duration) error {
 // [context.DeadlineExceeded] in both. The waits of the host return [context.DeadlineExceeded] for
 // both.
 func (i *Instance) WithTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	t := i.timeout(ctx, d)
+	return t, t.end
+}
+
+// WithIdleTimeout as [host.Host] describes, with a context as [Instance.WithTimeout] gives it.
+func (i *Instance) WithIdleTimeout(ctx context.Context, d time.Duration) (context.Context, host.Timer, context.CancelFunc) {
+	t := i.timeout(ctx, d)
+	return t, t, t.end
+}
+
+// timeout of ctx after d, which runs.
+func (i *Instance) timeout(ctx context.Context, d time.Duration) *timeout {
 	s := i.s
-	t := &timeout{clock: i}
+	t := &timeout{clock: i, after: d}
 	t.Context, t.cancel = context.WithCancelCause(ctx)
 
 	s.mu.Lock()
@@ -692,12 +709,7 @@ func (i *Instance) WithTimeout(ctx context.Context, d time.Duration) (context.Co
 	if expired {
 		t.expire()
 	}
-	return t, func() {
-		s.mu.Lock()
-		s.timeouts = slices.DeleteFunc(s.timeouts, func(other *timeout) bool { return other == t })
-		s.mu.Unlock()
-		t.cancel(context.Canceled)
-	}
+	return t
 }
 
 // Yield as [host.Host] describes.
@@ -911,11 +923,39 @@ type timeout struct {
 	context.Context
 	cancel context.CancelCauseFunc
 	clock  *Instance
-	// at is the reading of clock's monotonic clock at which the timeout expires. It and name are set
-	// before the timeout is shared.
+	// after is how long the timeout runs, and at the reading of clock's monotonic clock at which it
+	// expires, which the scheduler's mutex guards. The name is set before the timeout is shared.
+	after   time.Duration
 	at      time.Duration
 	name    string
 	expired atomic.Bool
+}
+
+// Start the timeout again, as [host.Timer] describes.
+func (t *timeout) Start() {
+	t.Stop()
+	if t.Err() != nil {
+		return
+	}
+	s := t.clock.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t.at = t.clock.at(t.after)
+	s.timeouts = append(s.timeouts, t)
+}
+
+// Stop the timeout, as [host.Timer] describes.
+func (t *timeout) Stop() {
+	s := t.clock.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.timeouts = slices.DeleteFunc(s.timeouts, func(other *timeout) bool { return other == t })
+}
+
+// end the timeout before it expires.
+func (t *timeout) end() {
+	t.Stop()
+	t.cancel(context.Canceled)
 }
 
 func (t *timeout) Err() error {

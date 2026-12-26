@@ -3,7 +3,6 @@ package core
 import (
 	"errors"
 	"io"
-	"syscall"
 
 	"maragu.dev/s4ql/internal/format"
 )
@@ -98,7 +97,7 @@ func (s *walkSpool) flush() error {
 func (s *walkSpool) check(err error) {
 	switch {
 	case err == nil:
-	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+	case isDiskFull(err):
 		s.left, s.full = true, true
 		s.close()
 	case s.d.bugs.spoolFailureHidden:

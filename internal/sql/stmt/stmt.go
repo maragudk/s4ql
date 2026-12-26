@@ -10,7 +10,7 @@
 //     not valid UTF-8, or that has a NUL byte, is not supported either, and is rejected before it is
 //     parsed.
 //   - A supported statement: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-//     a [*DropTable], a [*CreateIndex], a [*DropIndex], or an [*AddColumn]. Its
+//     a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], or a [*DropColumn]. Its
 //     [Statement.Parameters] says how many arguments it takes.
 //   - No statement, for a text of only spaces, comments, and semicolons, which SQLite prepares into no
 //     statement and no error.
@@ -116,7 +116,7 @@ func asciiLower(s string) string {
 }
 
 // Statement that s4ql supports: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-// a [*DropTable], a [*CreateIndex], a [*DropIndex], or an [*AddColumn].
+// a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], or a [*DropColumn].
 type Statement interface {
 	// Bounds of the statement in the text, from its first token to the end of its semicolon, or of
 	// its last token if it has none.
@@ -1898,6 +1898,14 @@ type AddColumn struct {
 	SQL string
 }
 
+// DropColumn is ALTER TABLE DROP COLUMN: it drops one column of a table, with its value in every row.
+type DropColumn struct {
+	Span  Span
+	Table Name
+	// Column to drop. Whether the table has it, and nothing holds it, is not decided here.
+	Column Name
+}
+
 // ColumnError of the statement on the table of the given name, as it was created, with the columns of
 // the given names: the error that SQLite gives for its column when it prepares the statement, once it
 // has found the table, or nil. SQLite refuses, in this order, a column after the 2000th, a column whose
@@ -1970,6 +1978,9 @@ func addError(message string) *sqlerr.Error {
 // Bounds of the statement in the text.
 func (s *AddColumn) Bounds() Span { return s.Span }
 
+// Bounds of the statement.
+func (s *DropColumn) Bounds() Span { return s.Span }
+
 // Parameters of the statement: those of its default that is not constant, as [Default.Parameters]
 // counts them. A statement with one always fails, with an error of [AddColumn.ColumnError].
 func (s *AddColumn) Parameters() int { return s.Column.Default.Parameters }
@@ -2025,7 +2036,7 @@ func (s *Insert) RowsError() *sqlerr.Error {
 func (s *Insert) shapes() []RowShape {
 	shapes := make([]RowShape, 0, 1+len(s.More))
 	for _, row := range s.Rows() {
-		shapes = append(shapes, RowShape{Width: len(row), PerRow: slices.ContainsFunc(row, func(v Term) bool { return v.Expression.PerRow() })})
+		shapes = append(shapes, ShapeOf(row, func(v Term) Expression { return v.Expression }))
 	}
 	return shapes
 }
@@ -2037,6 +2048,20 @@ type RowShape struct {
 	// PerRow reports whether a value of the row is one of [Expression.PerRow], a column among them,
 	// which SQLite does not take for a constant.
 	PerRow bool
+	// Cast reports whether a value of the row is a CAST, and not an expression with a CAST in it. SQLite
+	// joins no row to a part that begins with such a row.
+	Cast bool
+}
+
+// ShapeOf the row, whose values have the expressions that expression gives, or none.
+func ShapeOf[V any](row []V, expression func(v V) Expression) RowShape {
+	shape := RowShape{Width: len(row)}
+	for _, v := range row {
+		e := expression(v)
+		shape.PerRow = shape.PerRow || e.PerRow()
+		shape.Cast = shape.Cast || e.Kind == ExprCall && e.Function.Cast() != 0
+	}
+	return shape
 }
 
 // part of the rows of an insert, as SQLite reads them: the rows from first up to end, which are more
@@ -2046,12 +2071,12 @@ type part struct {
 }
 
 // partsOf the rows, as SQLite's parser reads the second row and those after it: a row without a value
-// for each row joins those before it that have none either, up to the last that has one, and every
-// other row is a select of its own in a compound of them all.
+// for each row joins those before it that have none either, up to the last that has one, unless the first
+// of them has a CAST, and every other row is a select of its own in a compound of them all.
 func partsOf(rows []RowShape) []part {
 	var parts []part
 	for i, row := range rows {
-		if n := len(parts) - 1; n >= 0 && !row.PerRow && !rows[parts[n].first].PerRow {
+		if n := len(parts) - 1; n >= 0 && !row.PerRow && !rows[parts[n].first].PerRow && !rows[parts[n].first].Cast {
 			parts[n].end = i + 1
 			continue
 		}
@@ -2072,11 +2097,10 @@ func rowsError(message string) *sqlerr.Error {
 }
 
 // RowsError of an insert of the rows: the error that SQLite gives for them while it parses, before it
-// looks for the table, or nil. SQLite checks the rows without a value for each row there, which it
-// computes in one coroutine, each such part of two rows or more on its own: it refuses a first row of
-// more than 2,000 values with `too many columns in result set`, and then a row of another number of
-// values than the first with `all VALUES must have the same number of terms`. For an insert of one row
-// it gives neither. The other rows come later, in [NamesError].
+// looks for the table, or nil. SQLite checks each part of two rows or more there, as [partsOf] splits
+// them: it refuses a first row of more than 2,000 values with `too many columns in result set`, and
+// then a row of another number of values than the first with `all VALUES must have the same number of
+// terms`. For an insert of one row it gives neither. The other rows come later, in [NamesError].
 func RowsError(rows []RowShape) *sqlerr.Error {
 	for _, p := range partsOf(rows) {
 		if p.end-p.first < 2 {
@@ -2224,6 +2248,9 @@ func (s *CreateIndex) Parameters() int { return 0 }
 // Parameters of the statement, which has none.
 func (s *DropIndex) Parameters() int { return 0 }
 
+// Parameters of the statement, which has none.
+func (s *DropColumn) Parameters() int { return 0 }
+
 func (s *CreateTable) setSpan(sp Span) { s.Span = sp }
 func (s *Insert) setSpan(sp Span)      { s.Span = sp }
 func (s *Select) setSpan(sp Span)      { s.Span = sp }
@@ -2233,3 +2260,4 @@ func (s *DropTable) setSpan(sp Span)   { s.Span = sp }
 func (s *CreateIndex) setSpan(sp Span) { s.Span = sp }
 func (s *DropIndex) setSpan(sp Span)   { s.Span = sp }
 func (s *AddColumn) setSpan(sp Span)   { s.Span = sp }
+func (s *DropColumn) setSpan(sp Span)  { s.Span = sp }

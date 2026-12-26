@@ -19,12 +19,12 @@ import (
 )
 
 // cacheVersion is the version of the layout of the cache that this package makes and reads: the
-// table s4ql_cache, the table s4ql_foreign_keys, which holds the action of each foreign key, one table
+// table s4ql_cache, which holds the position and what the log counts up to it, the table s4ql_foreign_keys, which holds the action of each foreign key, one table
 // for each table of the database, in which every column that does not take NULL is declared "not null", a
 // column with a default declares it in the form of [defaultSQL], a literal or the bytes of a tree, each
 // constraint of uniqueness is one of SQLite, and each foreign key is one of SQLite that is deferred and has
 // no action, and one index of SQLite for each index of the database, unique where that is.
-const cacheVersion = 7
+const cacheVersion = 8
 
 // maxLength is SQLite's default limit for the length of a text, a blob, and a row, in bytes, which
 // is also the largest that SQLite takes: SQLITE_MAX_LENGTH.
@@ -52,6 +52,10 @@ type conn struct {
 	// bugs planted in the instance of the connection: a copy of those of its [Options], which no
 	// instance changes after its start.
 	bugs bugs
+	// kept and lost are the state of the planted bugs dropKept and dropDefaultLost, by the folded names of
+	// the tables: the column whose values are kept, and the folded name of the one that lost its default.
+	kept map[string]keptColumn
+	lost map[string]string
 	// schemaReads counts the statements with which [conn.load] and [conn.loadIndexes] have read
 	// tables and their indexes from the schema of the cache, so that a test can pin what a call
 	// reads of it.
@@ -337,17 +341,7 @@ func (c *conn) setUp(syncOff bool, identity string) error {
 		return err
 	}
 	if !made {
-		if err := c.c.Exec("begin immediate"); err != nil {
-			return err
-		}
-		if err := c.make(identity); err != nil {
-			_ = c.c.Exec("rollback")
-			c.forget()
-			return err
-		}
-		c.forget()
-		if err := c.c.Exec("commit"); err != nil {
-			_ = c.c.Exec("rollback")
+		if err := c.makeOnce(identity); err != nil {
 			return err
 		}
 	}
@@ -364,6 +358,31 @@ func (c *conn) setUp(syncOff bool, identity string) error {
 		err = endErr
 	}
 	return err
+}
+
+// makeOnce makes the cache in a transaction of its own, for an instance that has found no cache at the
+// path, unless another instance has made it meanwhile.
+func (c *conn) makeOnce(identity string) error {
+	if err := c.c.Exec("begin immediate"); err != nil {
+		if classify(err) == kindBusy {
+			// The instance that holds the lock can have made the cache, and write to it already.
+			if made, madeErr := c.made(); madeErr == nil && made {
+				return nil
+			}
+		}
+		return err
+	}
+	if err := c.make(identity); err != nil {
+		_ = c.c.Exec("rollback")
+		c.forget()
+		return err
+	}
+	c.forget()
+	if err := c.c.Exec("commit"); err != nil {
+		_ = c.c.Exec("rollback")
+		return err
+	}
+	return nil
 }
 
 // checkCache checks the record of the cache, as [record.check] does, and its schema, as
@@ -547,7 +566,9 @@ const cacheTableSQL = `create table main.s4ql_cache (
 			id integer primary key check (id = 1),
 			version integer not null,
 			head text not null,
-			database text not null
+			database text not null,
+			commits integer not null,
+			log_bytes integer not null
 		) strict`
 
 // make the table s4ql_cache with its one row, which records the identity, and the table s4ql_foreign_keys,
@@ -571,7 +592,7 @@ func (c *conn) make(identity string) error {
 			return err
 		}
 	}
-	return c.exec("insert into main.s4ql_cache (id, version, head, database) values (1, ?, ?, ?)", int64(cacheVersion), format.EmptyLog.String(), identity)
+	return c.exec("insert into main.s4ql_cache (id, version, head, database, commits, log_bytes) values (1, ?, ?, ?, 0, 0)", int64(cacheVersion), format.EmptyLog.String(), identity)
 }
 
 // position that the cache records: the name of the last commit object that it has applied, or
@@ -615,7 +636,8 @@ func (c *conn) record() (record, error) {
 }
 
 // head is the record of the cache without the identity of its database: its version and its
-// position. It refuses a cache that records no row, or more than one, with [ErrCacheVersion].
+// position. It refuses a cache that records no row, or more than one, and one without the table of the
+// record, such as an empty file that has taken the place of the cache, with [ErrCacheVersion].
 func (c *conn) head() (record, error) {
 	var r record
 	var rows int
@@ -624,6 +646,11 @@ func (c *conn) head() (record, error) {
 		r = record{version: s.ColumnInt64(0), head: s.ColumnText(1)}
 		return nil
 	}); err != nil {
+		if classify(err) == kindOther {
+			if made, madeErr := c.made(); madeErr == nil && !made {
+				return record{}, fmt.Errorf("%w: it has no table s4ql_cache: %v", ErrCacheVersion, err)
+			}
+		}
 		return record{}, err
 	}
 	if rows != 1 {
@@ -663,9 +690,17 @@ func (r record) position() (format.Name, error) {
 	return name, nil
 }
 
-// setPosition that the cache records, inside the transaction that applies the commit object.
-func (c *conn) setPosition(name format.Name) error {
-	n, err := c.count("update main.s4ql_cache set head = ? where id = 1 returning 1", name.String())
+// setPosition that the cache records, inside the transaction that applies the commit object of that name
+// and size, and count the commit object: the cache holds how many commit objects the log has up to its
+// position, and the bytes of all of them. Both are facts of the log, so they are the same in every cache
+// at one position.
+func (c *conn) setPosition(name format.Name, size int64) error {
+	return c.movePosition("head = ?1, commits = commits + 1, log_bytes = log_bytes + ?2", name.String(), size)
+}
+
+// movePosition of the cache with the assignments of set.
+func (c *conn) movePosition(set string, args ...any) error {
+	n, err := c.count("update main.s4ql_cache set "+set+" where id = 1 returning 1", args...)
 	if err != nil {
 		return err
 	}

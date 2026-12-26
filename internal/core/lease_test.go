@@ -17,6 +17,7 @@ import (
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
@@ -825,6 +826,140 @@ func TestLease_unsure(t *testing.T) {
 	})
 }
 
+func TestLease_releaseUnsure(t *testing.T) {
+	t.Run("should release after a stop a lease that it holds without knowing it", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			// The create of the manifest that takes the lease is applied, and its answer is lost.
+			s := newScriptStore(w.client())
+			s.on("create", "manifest", lose, 1)
+			vfs, options := checkpointFaults(t, 1000)
+			d := w.openOn(t, "a", s, options)
+			synctest.Wait()
+			is.Equal(t, d.ID(), w.manifest(t).Lease.Holder)
+			stopLocally(t, vfs, d)
+			is.NotError(t, d.WaitLeaseTask(t.Context()))
+			is.True(t, w.manifest(t).Lease == nil, "the lease is not released")
+			// It reads the manifest once, and swaps it once.
+			is.Equal(t, 1, s.count("swap", "manifest"))
+		})
+	})
+
+	t.Run("should release after a stop the lease from the manifest of a renewal whose answer was lost", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s := newScriptStore(w.client())
+			vfs, options := checkpointFaults(t, 1000)
+			options.RenewAfter = 10 * time.Second
+			d := w.openOn(t, "a", s, options)
+			is.NotError(t, d.Wait(t.Context()))
+			s.on("swap", "manifest", lose, 1)
+			time.Sleep(10*time.Second + time.Millisecond)
+			is.Equal(t, 1, s.count("swap", "manifest"))
+			stopLocally(t, vfs, d)
+			is.NotError(t, d.WaitLeaseTask(t.Context()))
+			is.True(t, w.manifest(t).Lease == nil, "the lease is not released")
+		})
+	})
+
+	t.Run("should not release after a stop the lease of another instance, when it was unsure whether it held it", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s := newScriptStore(w.client())
+			s.on("create", "manifest", drop, 1)
+			s.on("get", "manifest", pass, 1)
+			s.on("get", "manifest", drop, -1)
+			vfs, options := checkpointFaults(t, 1000)
+			d := w.openOn(t, "a", s, options)
+			synctest.Wait()
+			b := w.serve(t, "b", core.Options{})
+			s.clear()
+			stopLocally(t, vfs, d)
+			is.NotError(t, d.WaitLeaseTask(t.Context()))
+			is.Equal(t, b.ID(), w.manifest(t).Lease.Holder)
+			is.Equal(t, 0, s.count("swap", "manifest"))
+		})
+	})
+}
+
+// stopLocally stops d with a local failure: the open of a reader's connection through vfs fails.
+func stopLocally(t *testing.T, vfs *faultvfs.VFS, d *core.DB) {
+	t.Helper()
+	vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
+	_, err := d.Reader(t.Context())
+	is.Error(t, core.ErrLocal, err)
+	is.Error(t, core.ErrLocal, d.Err())
+}
+
+func TestLease_clockSetBack(t *testing.T) {
+	// ahead sets the wall clock of h a minute ahead, which is longer than the lease lasts.
+	ahead := func(h *hookHost) { h.ahead.Store(int64(time.Minute)) }
+
+	t.Run("should refuse after it has found that the lease ran out by the clocks, also once the clock is set back, until the lease is renewed", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s, h := newScriptStore(w.client()), &hookHost{Host: w.host}
+			d := w.openWith(t, "a", h, s, core.Options{})
+			is.NotError(t, d.Wait(t.Context()))
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			s.on("swap", "", drop, -1)
+			s.on("get", "", drop, -1)
+
+			time.Sleep(time.Second)
+			ahead(h)
+			is.Error(t, core.ErrNoLease, tx.Serving(t.Context()))
+			h.ahead.Store(0)
+			err = tx.Serving(t.Context())
+			is.Error(t, core.ErrNoLease, err)
+			is.True(t, strings.Contains(fmt.Sprint(err), "lease_expired_wall"), fmt.Sprint(err))
+			is.Error(t, core.ErrNoLease, readErr(t, d))
+
+			s.clear()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			is.NotError(t, d.Wait(ctx))
+			is.NotError(t, tx.Serving(t.Context()))
+			is.NotError(t, tx.Rollback(t.Context()))
+		})
+	})
+
+	t.Run("should let Wait return soon after a clock that jumped ahead is set back", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			h := &hookHost{Host: w.host}
+			d := w.openWith(t, "a", h, w.client(), core.Options{})
+			is.NotError(t, d.Wait(t.Context()))
+			time.Sleep(time.Second)
+			ahead(h)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			waited := make(chan error, 1)
+			go func() { waited <- d.Wait(ctx) }()
+			synctest.Wait()
+			h.ahead.Store(0)
+			is.NotError(t, <-waited)
+		})
+	})
+
+	t.Run("should fail a begin that waits as soon as another call finds that the lease ran out by the wall clock", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s, h := newScriptStore(w.client()), &hookHost{Host: w.host}
+			d := w.openWith(t, "a", h, s, core.Options{})
+			is.NotError(t, d.Wait(t.Context()))
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			s.on("swap", "", drop, -1)
+			s.on("get", "", drop, -1)
+			waiter := make(chan error, 1)
+			go func() { waiter <- beginErr(t, d) }()
+			synctest.Wait()
+			ahead(h)
+			is.Equal(t, 0, len(waiter))
+			is.Error(t, core.ErrNoLease, readErr(t, d))
+			synctest.Wait()
+			is.Equal(t, 1, len(waiter))
+			is.Error(t, core.ErrNoLease, <-waiter)
+			is.NotError(t, tx.Rollback(t.Context()))
+		})
+	})
+}
+
 func TestLease_waiting(t *testing.T) {
 	// waiting starts a write transaction on d and a call that waits for it.
 	waiting := func(t *testing.T, d *core.DB) (*core.Tx, chan error) {
@@ -968,6 +1103,23 @@ func isLeaseEnded(t *testing.T, err error) {
 	is.Error(t, core.ErrNoLease, err)
 	is.Error(t, core.ErrTxLeaseLost, err)
 	is.True(t, strings.Contains(fmt.Sprint(err), "the transaction was ended because the instance lost its lease"), fmt.Sprint(err))
+}
+
+// leaveHost is a host on which a call of a write transaction that leaves in two critical sections,
+// under the planted bug leaveInTwoLooks, stands still between them until resume is closed.
+type leaveHost struct {
+	host.Host
+	resume chan struct{}
+	// held is closed once such a call stands still.
+	held chan struct{}
+}
+
+func (h *leaveHost) Yield(ctx context.Context, site string) {
+	if site == "core: a call of a write transaction between its two looks" {
+		close(h.held)
+		<-h.resume
+	}
+	h.Host.Yield(ctx, site)
 }
 
 func TestLease_openTx(t *testing.T) {
@@ -1393,6 +1545,51 @@ func TestLease_openTx(t *testing.T) {
 			is.Equal(t, "upsert t1 [0] 1, upsert t1 [0] 2, upsert t1 [0] 3", strings.Join(commits[1], ", "))
 		})
 	})
+
+	// Found by the review of 2026-12-25: an instance that lost its lease while a call of a write
+	// transaction returned never served again. Only the planted bug has a place at which the call can
+	// stand still as the lease goes, so it alone shows the fault, and the other subtest is its control.
+	for _, planted := range []bool{false, true} {
+		name := "should serve again after it lost the lease with a write transaction open whose call has returned, as the control of the planted bug"
+		if planted {
+			name = "should never serve again after a call that returns as the lease goes, under the planted bug"
+		}
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world) {
+				var o core.Options
+				if planted {
+					o.Plant("leaveInTwoLooks")
+				}
+				h := &leaveHost{Host: w.host, resume: make(chan struct{}), held: make(chan struct{})}
+				s := newScriptStore(w.client())
+				a := w.openWith(t, "a", h, s, o)
+				is.NotError(t, a.Wait(t.Context()))
+				tx, err := a.Begin(t.Context())
+				is.NotError(t, err)
+				left := make(chan error, 1)
+				go func() {
+					left <- tx.CreateTable(t.Context(), tableOf("t1", 1, "k"))
+				}()
+				if planted {
+					<-h.held
+				}
+				synctest.Wait()
+
+				s.on("swap", "", drop, -1)
+				s.on("get", "", drop, -1)
+				b := w.serve(t, "b", core.Options{})
+				s.clear()
+				time.Sleep(6 * time.Second)
+				isLeaseEnded(t, tx.Lost())
+				close(h.resume)
+				is.NotError(t, <-left)
+				is.NotError(t, tx.Rollback(t.Context()))
+				is.NotError(t, b.Close(t.Context()))
+				time.Sleep(time.Hour)
+				is.Equal(t, !planted, serves(t, a))
+			})
+		})
+	}
 
 	t.Run("should keep the transaction open under the planted bug, so that the instance does not serve again", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {

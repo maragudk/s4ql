@@ -169,7 +169,8 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 		d := w.serve(t, "a", core.Options{})
 		tables := all()
 		want := map[string][]string{}
-		var lines []string
+		// The commit object lists all tables, and then their rows.
+		var lines, rows []string
 		write(t, d, func(tx *core.Tx) {
 			for _, ct := range tables {
 				is.NotError(t, tx.CreateTable(t.Context(), ct), ct.GetTable())
@@ -190,10 +191,11 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 				}
 				is.NotError(t, tx.Upsert(t.Context(), ct.GetTable(), values))
 				want[describe(storedTable(ct))] = []string{text(values)}
-				lines = append(lines, "create "+describe(storedTable(ct)), fmt.Sprint("upsert ", ct.GetTable(), " ", columnPositions(len(values)), " ", text(values)))
+				lines = append(lines, "create "+describe(storedTable(ct)))
+				rows = append(rows, fmt.Sprint("upsert ", ct.GetTable(), " ", columnPositions(len(values)), " ", text(values)))
 			}
 		})
-		is.Equal(t, strings.Join(lines, "\n"), strings.Join(w.commits(t)[0], "\n"), "the commit object")
+		is.Equal(t, strings.Join(append(lines, rows...), "\n"), strings.Join(w.commits(t)[0], "\n"), "the commit object")
 		is.Equal(t, show(want), read(t, d), "what the instance serves")
 		r, err := startRead(t, d)
 		is.NotError(t, err)
@@ -519,9 +521,9 @@ func tableNamed(tables []*s4qlpb.CreateTable, name string) *s4qlpb.CreateTable {
 }
 
 func TestOpen_cache_defaults(t *testing.T) {
-	t.Run("should refuse a cache of version 3, made before defaults, one of version 4, made before defaults that are trees, one of version 5, made before constraints of uniqueness, and one of version 6, made before foreign keys, and leave it as it is", func(t *testing.T) {
-		is.Equal(t, 7, core.CacheVersion)
-		for _, version := range []int64{3, 4, 5, 6} {
+	t.Run("should refuse a cache of version 3, made before defaults, one of version 4, made before defaults that are trees, one of version 5, made before constraints of uniqueness, one of version 6, made before foreign keys, and one of version 7, made before the counts of the log, and leave it as it is", func(t *testing.T) {
+		is.Equal(t, 8, core.CacheVersion)
+		for _, version := range []int64{3, 4, 5, 6, 7} {
 			w := newWorld(t)
 			d := w.serve(t, "a", core.Options{})
 			transact(t, d, createWith(nullableTable(tableOf("t1", 1, "k", "v"), 1)), upsert("t1", 1, nil))
@@ -536,7 +538,7 @@ func TestOpen_cache_defaults(t *testing.T) {
 
 			_, err = core.Open(t.Context(), w.host, w.client(), path, "db", core.Options{})
 			is.Error(t, core.ErrCacheVersion, err)
-			is.True(t, strings.Contains(err.Error(), fmt.Sprint("it has version ", version, ", and this version of s4ql reads version 7")), err.Error())
+			is.True(t, strings.Contains(err.Error(), fmt.Sprint("it has version ", version, ", and this version of s4ql reads version 8")), err.Error())
 			is.Equal(t, version, cacheVersion(t, path))
 			after, err := os.ReadFile(path)
 			is.NotError(t, err)

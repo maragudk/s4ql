@@ -18,7 +18,9 @@ const excusedKey = "a statement refused for a foreign key, checked against s4ql'
 // advisedKeys matches the text of s4ql's error for a broken foreign key.
 var advisedKeys = func() *regexp.Regexp {
 	const (
-		key     = `\w+ \(\w+(, \w+)*\) REFERENCES \w+ \(\w+(, \w+)*\)`
+		// A name can hold a space and a quote, as `f "g`.
+		names   = `[\w "]+(, [\w "]+)*`
+		key     = `\w+ \(` + names + `\) REFERENCES \w+ \(` + names + `\)`
 		child   = `a row with the values must be in the table that is referenced when the statement ends: ` + key + `(, ` + key + `)*`
 		parent  = `before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: ` + key + `(, ` + key + `)*`
 		message = `FOREIGN KEY constraint failed; `
@@ -65,7 +67,16 @@ func (k keyed) Keys() (keys []stmttest.TableKey) {
 // a statement that it takes, as every statement in a profile of tables without foreign keys.
 func (p *pair) keyRefusal(s stmt.Statement, o runner) string {
 	p.tb.Helper()
-	if !p.foreigns || p.tx != nil && p.tx.readOnly && !addsKey(s) {
+	if p.drops {
+		switch s.(type) {
+		case *stmt.CreateTable, *stmt.DropTable, *stmt.DropIndex, *stmt.AddColumn:
+		default:
+			return ""
+		}
+	} else if !p.foreigns {
+		return ""
+	}
+	if p.tx != nil && p.tx.readOnly && !addsKey(s) {
 		return ""
 	}
 	return stmttest.KeyRefusal(s, keyed{p, o})
@@ -96,7 +107,7 @@ func (p *pair) keyRefused(src string, s stmt.Statement, got outcome, o runner) (
 	}
 	p.y.excused(excusedKey)
 	if p.y != nil {
-		p.y.reached("foreign keys: refused: " + rule)
+		p.y.reached(map[bool]string{true: "alterdrop: ", false: "foreign keys: "}[p.drops] + "refused: " + rule)
 	}
 	return "", true
 }

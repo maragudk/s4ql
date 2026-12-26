@@ -9,6 +9,8 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -166,6 +168,10 @@ func verify(t testing.TB, src string) (outcome, stmt.Statement) {
 	} else if v.Kind != oracle.Parses {
 		t.Fatalf("%q: is supported, SQLite gives %+v", src, v)
 	}
+	if schemaWord.MatchString(src) {
+		checkSchemaMeaning(t, src, s)
+		return supported, s
+	}
 	checkMeaning(t, src, s)
 	return supported, s
 }
@@ -267,7 +273,8 @@ var writtenPath = regexp.MustCompile(`(?s)( this path): '\$.*'$`)
 
 // inVocabulary reports whether the README has the name what of a refusal, or has it and, after it, what
 // it says that a refusal in VALUES adds. The README has the name of one that writes a statement without
-// its [besideParts], and of one that writes a path without the path.
+// its [besideParts], that of one that writes a path without the path, and that of one of the schema as
+// [schemaRefusal] gives it.
 func inVocabulary(t testing.TB, what string) bool {
 	t.Helper()
 	names := vocabulary(t)
@@ -275,7 +282,7 @@ func inVocabulary(t testing.TB, what string) bool {
 		what = besideParts.ReplaceAllString(what, "")
 	}
 	what = writtenPath.ReplaceAllString(what, "$1")
-	what, instead, _ := strings.Cut(what, "; ")
+	what, instead, _ := strings.Cut(schemaRefusal(what), "; ")
 	return names[what+"; "+instead] || names[what] && (instead == "" || names["; "+instead])
 }
 
@@ -579,7 +586,7 @@ var checkCases = []checkCase{
 	{name: "an empty table name in select", src: `select * from ""`, err: "s4ql: not supported: empty name (at offset 14)"},
 	{name: "an empty table name in drop table", src: `drop table ""`, err: "s4ql: not supported: empty name (at offset 11)"},
 	{name: "an empty table name after a schema name", src: `insert into main."" (v) values (1)`, err: "s4ql: not supported: schema name (at offset 12)"},
-	{name: "a table name that starts with sqlite_", src: "select * from sqlite_schema", err: "s4ql: not supported: reserved table name (at offset 14)"},
+	{name: "a table name that starts with sqlite_", src: "delete from sqlite_schema", err: "s4ql: not supported: reserved table name (at offset 12)"},
 	{name: "a table name that starts with sqlite_ in another case", src: `drop table "SQLite_x"`, err: "s4ql: not supported: reserved table name (at offset 11)"},
 	{name: "a table name that starts with s4ql_", src: "insert into S4QL_t (v) values (1)", err: "s4ql: not supported: reserved table name (at offset 12)"},
 	{name: "a table name that starts with s4ql_ in create table", src: "create table s4ql_t (v int primary key) strict, without rowid", err: "s4ql: not supported: reserved table name (at offset 13)"},
@@ -668,7 +675,7 @@ var checkCases = []checkCase{
 	{name: "rows and an order", src: "insert into t (v) values (1), (2) order by 1", err: `near "order": syntax error`},
 	{name: "insert or ignore", src: "insert or ignore into t (v) values (1)", err: "s4ql: not supported: INSERT OR IGNORE; write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column (at offset 7)"},
 	{name: "insert or abort", src: "insert or abort into t (v) values (1)", err: "s4ql: not supported: INSERT OR ABORT; leave OR ABORT out, which is what INSERT does (at offset 7)"},
-	{name: "insert or fail", src: "insert OR fail into t (v) values (1)", err: "s4ql: not supported: INSERT OR FAIL; insert each row in a statement of its own and stop at the first error, which keeps the rows before it (at offset 7)"},
+	{name: "insert or fail", src: "insert OR fail into t (v) values (1)", err: "s4ql: not supported: INSERT OR FAIL; if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit for a NOT NULL or a UNIQUE constraint, which keeps the rows before it, and roll back for any other error, such as that of a FOREIGN KEY, for which INSERT OR FAIL keeps no row either (at offset 7)"},
 	{name: "insert or rollback", src: "insert or Rollback into t (v) values (1)", err: "s4ql: not supported: INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails (at offset 7)"},
 	{name: "a select", src: "insert into t (v) select 1", err: "s4ql: not supported: INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows (at offset 18)"},
 	{name: "values with a compound", src: "insert into t (v) values (1) union select 2", err: "s4ql: not supported: compound SELECT (at offset 29)"},
@@ -1114,7 +1121,7 @@ var checkCases = []checkCase{
 	{name: "distinct and a column", src: "select distinct v from t",
 		want: &stmt.Select{Distinct: true, DistinctAt: 7, Span: stmt.Span{Start: 0, End: 24}, Table: name("t", "t", 23), Columns: []stmt.Name{name("v", "v", 16)}}},
 	{name: "no from and a semicolon", src: "select * ;", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 10}}},
-	{name: "a schema before a reserved name", src: "select * from main.sqlite_schema", err: "s4ql: not supported: schema name (at offset 14)"},
+	{name: "a schema before a reserved name", src: "insert into main.sqlite_schema (name) values (1)", err: "s4ql: not supported: schema name (at offset 12)"},
 	{name: "a schema before a name in brackets", src: "select * from main.[t]", err: "s4ql: not supported: schema name (at offset 14)"},
 	{name: "distinct", src: "select distinct * from t",
 		want: &stmt.Select{Distinct: true, DistinctAt: 7, Span: stmt.Span{Start: 0, End: 24}, Table: name("t", "t", 23)}},
@@ -1204,7 +1211,7 @@ var checkCases = []checkCase{
 	{name: "a unique constraint of a column with on conflict ignore", src: "create table t (k int primary key, a int unique on conflict ignore) strict, without rowid", err: "s4ql: not supported: ON CONFLICT IGNORE in a UNIQUE; leave it out, and write ON CONFLICT DO NOTHING in the INSERT, with the columns of the UNIQUE as its target (at offset 48)"},
 	{name: "a unique constraint with on conflict abort", src: "create table t (k int primary key, a int, unique (a) on conflict abort) strict, without rowid", err: "s4ql: not supported: ON CONFLICT ABORT in a UNIQUE; leave it out, since it changes nothing (at offset 53)"},
 	{name: "a unique constraint with on conflict replace", src: "create table t (k int primary key, a int, unique (a) on conflict replace) strict, without rowid", err: "s4ql: not supported: ON CONFLICT REPLACE in a UNIQUE; leave it out, and before the INSERT, for one row at a time and in the same transaction, delete the row with another key that has the values, unless it has other unique values of the new row too (at offset 53)"},
-	{name: "a unique constraint with on conflict fail", src: "create table t (k int primary key, a int, unique (a) on conflict fail) strict, without rowid", err: "s4ql: not supported: ON CONFLICT FAIL in a UNIQUE; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it (at offset 53)"},
+	{name: "a unique constraint with on conflict fail", src: "create table t (k int primary key, a int, unique (a) on conflict fail) strict, without rowid", err: "s4ql: not supported: ON CONFLICT FAIL in a UNIQUE; leave it out, and if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit if it is of the UNIQUE, which keeps the rows before it, and roll back for any other error (at offset 53)"},
 	{name: "a unique constraint with on conflict rollback", src: "create table t (k int primary key, a int, unique (a) on conflict rollback) strict, without rowid", err: "s4ql: not supported: ON CONFLICT ROLLBACK in a UNIQUE; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the constraint (at offset 53)"},
 	{name: "asc in a unique constraint", src: "create table t (k int primary key, a int, unique (a asc)) strict, without rowid", err: "s4ql: not supported: ASC in a UNIQUE; leave it out, since it changes nothing (at offset 52)"},
 	{name: "desc in a unique constraint", src: "create table t (k int primary key, a int, unique (a desc)) strict, without rowid", err: "s4ql: not supported: DESC in a UNIQUE; leave it out, since the same values are unique, and write CREATE UNIQUE INDEX for an index in that order (at offset 52)"},
@@ -1257,7 +1264,7 @@ var checkCases = []checkCase{
 	{name: "ON CONFLICT REPLACE after the primary key", src: "create table t (a int, b int, primary key (a, b) on conflict replace) strict, without rowid", err: "s4ql: not supported: ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL (at offset 49)"},
 	{name: "ON CONFLICT IGNORE after the primary key", src: "create table t (a int, b int, primary key (a, b) on conflict ignore) strict, without rowid", err: "s4ql: not supported: ON CONFLICT IGNORE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT (at offset 49)"},
 	{name: "ON CONFLICT ABORT after the primary key", src: "create table t (a int, b int, primary key (a, b) on conflict abort) strict, without rowid", err: "s4ql: not supported: ON CONFLICT ABORT in a PRIMARY KEY; leave it out, since it changes nothing (at offset 49)"},
-	{name: "ON CONFLICT FAIL after the primary key", src: "create table t (a int, b int, primary key (a, b) on conflict fail) strict, without rowid", err: "s4ql: not supported: ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it (at offset 49)"},
+	{name: "ON CONFLICT FAIL after the primary key", src: "create table t (a int, b int, primary key (a, b) on conflict fail) strict, without rowid", err: "s4ql: not supported: ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit if it is of the key, which keeps the rows before it, and roll back for any other error (at offset 49)"},
 	{name: "ON CONFLICT ROLLBACK after the primary key", src: "create table t (a int, b int, primary key (a, b) on conflict rollback) strict, without rowid", err: "s4ql: not supported: ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the key (at offset 49)"},
 	{name: "a column constraint before the primary key as a table constraint", src: "create table t (a int unique, b int, primary key (a, b)) strict, without rowid",
 		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 78}, Table: name("t", "t", 13), Columns: []stmt.Column{
@@ -1622,7 +1629,7 @@ var checkCases = []checkCase{
 	{name: "count with DISTINCT and OVER", src: "select count(distinct a) over () from t", err: "s4ql: not supported: aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY (at offset 7)"},
 	{name: "count with DISTINCT and a parenthesized argument", src: "select count(distinct (a)) from t", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 22)"},
 	{name: "count with DISTINCT in arithmetic of text", src: "select lower(count(distinct a)) from t", err: "s4ql: not supported: number as an argument (at offset 13)"},
-	{name: "count with DISTINCT in EXISTS", src: "select k from t where exists (select count(distinct a) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
+	{name: "count with DISTINCT in EXISTS", src: "select k from t where exists (select count(distinct a) from u)", err: "s4ql: not supported: aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
 	{name: "duplicate count with DISTINCT and randomblob", src: "select count(distinct randomblob(4)), count(distinct randomblob(4)) from t", err: "s4ql: not supported: duplicate aggregate with randomblob (at offset 38)"},
 	{name: "sum with DISTINCT", src: "select sum(distinct a) from t", err: "s4ql: not supported: DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application (at offset 11)"},
 	{name: "total with DISTINCT", src: "select total(distinct a) from t", err: "s4ql: not supported: DISTINCT in total; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add those that are not NULL in the application (at offset 7)"},
@@ -1702,9 +1709,9 @@ var checkCases = []checkCase{
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 50}, Table: name("t", "t", 14), Where: []stmt.Condition{{Tested: stmt.Term{Subquery: 1, Span: stmt.Span{Start: 22, End: 46}}, Operator: stmt.OpGreater, Value: lit(stmt.Integer(0), 49, 50)}}, Subqueries: []stmt.Select{{Span: stmt.Span{Start: 23, End: 45}, Table: name("u", "u", 44), Results: []stmt.ResultColumn{{Value: ex(ecount(name("count", "count", 30), 30, 38), 30, 38), Text: "count(*)"}}}}}},
 	{name: "a limit on an aggregate subquery", src: "select * from t where k = (select max(k) from u limit 1)", err: "s4ql: not supported: LIMIT with an aggregate (at offset 48)"},
 	{name: "an order on an aggregate subquery", src: "select * from t where k = (select min(k) from u order by k)", err: "s4ql: not supported: ORDER BY with an aggregate (at offset 48)"},
-	{name: "count(*) in EXISTS", src: "select k from t where exists (select count(*) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
-	{name: "min(a) in EXISTS", src: "select k from t where exists (select min(a) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
-	{name: "count(*) in EXISTS in select list", src: "select exists (select count(*) from u) from t", err: "s4ql: not supported: aggregate in a subquery (at offset 22)"},
+	{name: "count(*) in EXISTS", src: "select k from t where exists (select count(*) from u)", err: "s4ql: not supported: aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "min(a) in EXISTS", src: "select k from t where exists (select min(a) from u)", err: "s4ql: not supported: aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "count(*) in EXISTS in select list", src: "select exists (select count(*) from u) from t", err: "s4ql: not supported: aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 22)"},
 	{name: "count(*) in WHERE of a scalar subquery", src: "select k from t where a = (select k from u where count(*) > 1)", err: "s4ql: not supported: aggregate in a subquery (at offset 49)"},
 	{name: "min(a) in WHERE of a scalar subquery", src: "select k from t where a = (select k from u where min(a) > 1)", err: "s4ql: not supported: aggregate in a subquery (at offset 49)"},
 	{name: "count(*) in WHERE of EXISTS", src: "select k from t where exists (select k from u where count(*) > 1)", err: "s4ql: not supported: aggregate in a subquery (at offset 52)"},
@@ -1984,7 +1991,42 @@ var checkCases = []checkCase{
 	{name: "or in parentheses in set", src: "update t set v = (w = 1 or x = 2)", err: "s4ql: not supported: OR in SET; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction (at offset 17)"},
 	{name: "or in parentheses in the select list", src: "select (v = 1 or w = 2) from t", err: "s4ql: not supported: value of a condition in parentheses; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place (at offset 7)"},
 	{name: "exists in or in having", src: "select v from t group by v having v = 1 or exists (select k from u)", err: "s4ql: not supported: EXISTS in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE EXISTS (...) (at offset 43)"},
-	{name: "a value in parentheses in having", src: "select v from t group by v having (count(*))", err: "s4ql: not supported: HAVING other than a condition (at offset 34)"},
+	{name: "an aggregate with a group by in exists", src: "select k from t where exists (select max(a) from u group by b)", err: "s4ql: not supported: aggregate in a subquery; write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate with a group by and a having in exists", src: "select k from t where exists (select max(a) from u group by b having max(a) > 1)", err: "s4ql: not supported: aggregate in a subquery; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate with a having in exists", src: "select k from t where exists (select max(a) from u having max(a) > 1)", err: "s4ql: not supported: aggregate in a subquery; read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate with a limit of zero in exists", src: "select k from t where exists (select max(a) from u limit 0)", err: "s4ql: not supported: aggregate in a subquery; read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate with an offset in exists", src: "select k from t where exists (select max(a) from u limit 1 offset 1)", err: "s4ql: not supported: aggregate in a subquery; read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate with a limit above zero in exists", src: "select k from t where exists (select max(a) from u limit 1)", err: "s4ql: not supported: aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate in a compound in exists", src: "select k from t where exists (select max(a) from u union select 1)", err: "s4ql: not supported: aggregate in a subquery; read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate of columns outside alone in exists", src: "select k from t where exists (select max(t.k) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
+	{name: "an aggregate of columns outside alone with a group by in exists", src: "select k from t where exists (select max(t.k) from u group by u.a)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
+	{name: "an aggregate of columns outside alone beside the columns of a table in exists", src: "select k from t where exists (select u.*, max(t.k) from u group by u.a)", err: "s4ql: not supported: * of a table (at offset 37)"},
+	{name: "an aggregate of columns outside alone in not exists", src: "select k from t where not exists (select max(t.k) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 41)"},
+	{name: "the columns of a table that the subquery does not read in exists", src: "select k from t where exists (select t.* from u)", err: "s4ql: not supported: * of a table (at offset 37)"},
+	{name: "the columns of a table with a having alone in exists", src: "select k from t where exists (select u.* from u having count(*) > 1)", err: "s4ql: not supported: * of a table (at offset 37)"},
+	{name: "the columns of a table in exists", src: "select k from t where exists (select u.* from u)", err: "s4ql: not supported: * of a table; write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list (at offset 37)"},
+	{name: "the columns of a table in not exists", src: "select k from t where not exists (select u.* from u)", err: "s4ql: not supported: * of a table; write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list (at offset 41)"},
+	{name: "the columns of a table beside an aggregate in exists", src: "select k from t where exists (select u.*, count(*) from u)", err: "s4ql: not supported: * of a table; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "the columns of a table with a limit that is a parameter in exists", src: "select k from t where exists (select u.* from u limit ?)", err: "s4ql: not supported: * of a table; read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN (at offset 37)"},
+	{name: "the columns of a table with a group by and a having in exists", src: "select k from t where exists (select u.* from u group by u.a having count(*) > 1)", err: "s4ql: not supported: * of a table; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate as having", src: "select v, count(*) as c from t group by v having count(*)", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "a column as having", src: "select v, count(*) as c from t group by v having v", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "arithmetic as having", src: "select v, count(*) as c from t group by v having count(*) - 1", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "a number as having", src: "select v, count(*) as c from t group by v having 1", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "a signed aggregate as having", src: "select v, count(*) as c from t group by v having -count(*)", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "a case as having", src: "select v, count(*) as c from t group by v having case when v > 1 then 1 end", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "a cast as having", src: "select v, count(*) as c from t group by v having cast(v as int)", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "a name that is an alias as having", src: "select v, count(*) as c from t group by v having c", err: "s4ql: not supported: HAVING other than a condition; write a column of that name with its table before it, which GROUP BY has to have, or, where there is none, the expression that the alias names, and <> 0 after an integer, or <> 0.0 after a real, but nothing after a condition (at offset 49)"},
+	{name: "true as having", src: "select v, count(*) as c from t group by v having true", err: "s4ql: not supported: HAVING other than a condition; write 1 = 1 for TRUE and 1 = 0 for FALSE, or \"true\" <> 0 for a column of that name (at offset 49)"},
+	{name: "a text as having", src: "select v, count(*) as c from t group by v having 'a'", err: "s4ql: not supported: HAVING other than a condition (at offset 49)"},
+	{name: "a parameter as having", src: "select v, count(*) as c from t group by v having ?", err: "s4ql: not supported: HAVING other than a condition (at offset 49)"},
+	{name: "a concatenation as having", src: "select v, count(*) as c from t group by v having v || 'a'", err: "s4ql: not supported: HAVING other than a condition (at offset 49)"},
+	{name: "an expression of a grouping column in order by", src: "select v, count(*) as c, v + 1 as w from t group by v order by v is null, v", err: "s4ql: not supported: ORDER BY other than a GROUP BY column; add the expression to the end of GROUP BY too, which leaves the groups as they are (at offset 63)"},
+	{name: "an alias of an expression of a grouping column in order by", src: "select v, count(*) as c, v + 1 as w from t group by v order by w", err: "s4ql: not supported: ORDER BY other than a GROUP BY column; add the expression to the end of GROUP BY too, which leaves the groups as they are (at offset 63)"},
+	{name: "an expression of an alias of an aggregate in order by", src: "select v, count(*) as c, v + 1 as w from t group by v order by c + 1", err: "s4ql: not supported: ORDER BY other than a GROUP BY column (at offset 63)"},
+	{name: "an expression of a column outside group by in order by", src: "select v, count(*) as c, v + 1 as w from t group by v order by k + 1", err: "s4ql: not supported: ORDER BY other than a GROUP BY column (at offset 63)"},
+	{name: "an expression of a grouping column in the order by of a distinct", src: "select distinct v from t group by v order by v + 1", err: "s4ql: not supported: ORDER BY other than a GROUP BY column (at offset 45)"},
+	{name: "a value in parentheses in having", src: "select v from t group by v having (count(*))", err: "s4ql: not supported: HAVING other than a condition; leave out the parentheses, and write <> 0 after an integer, or <> 0.0 after a real (at offset 34)"},
 	{name: "not of and", src: "select * from t where v = 1 or not (v = 1 and w = 2)", err: "s4ql: not supported: NOT operator; write the opposite of each condition, with OR for AND and AND for OR (at offset 31)"},
 	{name: "not of not of a value", src: "select * from t where not not v", err: "s4ql: not supported: NOT operator; compare the value with 0, as in v <> 0 (at offset 22)"},
 	{name: "not of not of a value as a result column", src: "select not not v from t", err: "s4ql: not supported: NOT operator; compare the value with 0, as in v <> 0 (at offset 7)"},
@@ -2491,7 +2533,23 @@ var checkCases = []checkCase{
 	{name: "explain add column", src: "explain alter table t add c int", err: "s4ql: not supported: EXPLAIN (at offset 0)"},
 	{name: "rename a table", src: " alter table t rename to u", err: "s4ql: not supported: ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT (at offset 1)"},
 	{name: "rename a column", src: "alter table t rename column a to b", err: "s4ql: not supported: ALTER TABLE RENAME COLUMN; in one transaction, read all rows, drop the table, create it with the new name of the column, insert the rows, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT (at offset 0)"},
-	{name: "drop a column", src: "alter table t drop a", err: "s4ql: not supported: ALTER TABLE DROP COLUMN; in one transaction, read all rows, drop the table, create it without the column, insert the rows without its value, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT (at offset 0)"},
+	{name: "drop column, as the roadmap writes it", src: "alter table t drop column a",
+		want: &stmt.DropColumn{Span: stmt.Span{Start: 0, End: 27}, Table: name("t", "t", 12), Column: name("a", "a", 26)}},
+	{name: "drop column without COLUMN, in upper case, and a semicolon", src: "ALTER TABLE T DROP A;",
+		want: &stmt.DropColumn{Span: stmt.Span{Start: 0, End: 21}, Table: name("T", "T", 12), Column: name("A", "A", 19)}},
+	{name: "drop column of names in double quotes, after empty statements and before a comment", src: ` ;; alter table "a""b" drop column "c d" -- x`,
+		want: &stmt.DropColumn{Span: stmt.Span{Start: 4, End: 40}, Table: name(`"a""b"`, `a"b`, 16), Column: name(`"c d"`, "c d", 35)}},
+	{name: "drop column of the name column", src: "alter table t drop column column",
+		want: &stmt.DropColumn{Span: stmt.Span{Start: 0, End: 32}, Table: name("t", "t", 12), Column: name("column", "column", 26)}},
+	{name: "drop column of a table in main", src: "alter table main.t drop a", err: "s4ql: not supported: schema name (at offset 12)"},
+	{name: "drop column of a name in single quotes", src: "alter table t drop 'a'", err: "s4ql: not supported: single-quoted name (at offset 19)"},
+	{name: "drop column of a name in brackets", src: "alter table t drop [a]", err: "s4ql: not supported: name in brackets (at offset 19)"},
+	{name: "drop column of a table of SQLite", src: "alter table sqlite_schema drop a", err: "s4ql: not supported: reserved table name (at offset 12)"},
+	{name: "drop column if exists, which SQLite does not have", src: "alter table t drop column if exists a", err: `near "exists": syntax error`},
+	{name: "drop column cascade, which SQLite does not have", src: "alter table t drop column a cascade", err: `near "cascade": syntax error`},
+	{name: "drop column of two columns", src: "alter table t drop a, drop b", err: `near ",": syntax error`},
+	{name: "drop column of its table and its column", src: "alter table t drop t.a", err: `near ".": syntax error`},
+	{name: "explain drop column", src: "explain alter table t drop a", err: "s4ql: not supported: EXPLAIN (at offset 0)"},
 	{name: "set not null", src: "alter table t alter column a set not null", err: "s4ql: not supported: ALTER TABLE ALTER COLUMN SET NOT NULL; in one transaction, read all rows, drop the table, create it with NOT NULL on the column, insert the rows, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT (at offset 0)"},
 	{name: "drop not null", src: "alter table t alter a drop not null", err: "s4ql: not supported: ALTER TABLE ALTER COLUMN DROP NOT NULL; in one transaction, read all rows, drop the table, create it without NOT NULL on the column, insert the rows, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT (at offset 0)"},
 	{name: "add a check", src: "alter table t add constraint n check (a > 0)", err: "s4ql: not supported: ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write (at offset 0)"},
@@ -3928,9 +3986,15 @@ var checkCases = []checkCase{
 	{name: "a column named twice in DO UPDATE SET", src: "insert into t values (1) on conflict (k) do update set v = 1, v = 2", err: "s4ql: not supported: column named twice (at offset 62)"},
 	{name: "DO UPDATE SET of a list of columns", src: "insert into t values (1) on conflict (k) do update set (v, w) = (1, 2)", err: "s4ql: not supported: SET of a list of columns (at offset 55)"},
 	{name: "OR in the where of DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where v = 1 or v = 2", err: "s4ql: not supported: OR in DO UPDATE; for each row, write an INSERT of its own with DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition and with the values for excluded, all in one transaction (at offset 73)"},
-	{name: "INSERT OR with an upsert", src: "insert or replace into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out, since ON CONFLICT decides for a key that the table has, while OR REPLACE also gives a NOT NULL column its default in place of NULL (at offset 7)"},
-	{name: "INSERT OR IGNORE with an upsert", src: "insert or ignore into t values (1) on conflict (k) do update set v = 1", err: "s4ql: not supported: INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out, since ON CONFLICT decides for a key that the table has, while OR IGNORE also skips a row that has NULL in a NOT NULL column (at offset 7)"},
-	{name: "REPLACE with an upsert", src: "replace into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT decides for a key that the table has, while REPLACE also gives a NOT NULL column its default in place of NULL (at offset 0)"},
+	{name: "INSERT OR with an upsert", src: "insert or replace into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out if no row has unique values that another row has in other columns than those of ON CONFLICT, nor NULL in a NOT NULL column, since OR REPLACE then deletes the other row, or gives the column its default (at offset 7)"},
+	{name: "INSERT OR IGNORE with an upsert", src: "insert or ignore into t values (1) on conflict (k) do update set v = 1", err: "s4ql: not supported: INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out if no row has unique values that another row has in other columns than those of ON CONFLICT, nor NULL in a NOT NULL column, since OR IGNORE then skips the row (at offset 7)"},
+	{name: "INSERT OR REPLACE with an upsert without a target", src: "insert or replace into t values (1) on conflict do nothing", err: "s4ql: not supported: INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out if no row has NULL in a NOT NULL column, since OR REPLACE then gives the column its default (at offset 7)"},
+	{name: "INSERT OR IGNORE with an upsert that does nothing", src: "insert or ignore into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: INSERT OR IGNORE with ON CONFLICT; write ON CONFLICT DO NOTHING without columns and without OR IGNORE, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column (at offset 7)"},
+	{name: "INSERT OR FAIL with an upsert", src: "insert or fail into t values (1) on conflict (k) do update set v = 1", err: "s4ql: not supported: INSERT OR FAIL with ON CONFLICT DO UPDATE; leave OR FAIL out, which gives the same rows but where a row breaks a NOT NULL or a UNIQUE constraint that ON CONFLICT does not decide for, since OR FAIL then keeps the rows before it (at offset 7)"},
+	{name: "INSERT OR FAIL with an upsert before one that does nothing", src: "insert or fail into t values (1) on conflict (k) do update set v = 1 on conflict (v) do nothing", err: "s4ql: not supported: INSERT OR FAIL with ON CONFLICT DO UPDATE; leave OR FAIL out, which gives the same rows but where a row breaks a NOT NULL or a UNIQUE constraint that ON CONFLICT does not decide for, since OR FAIL then keeps the rows before it (at offset 7)"},
+	{name: "INSERT OR FAIL with an upsert that does nothing", src: "insert or fail into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: INSERT OR FAIL; if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit for a NOT NULL or a UNIQUE constraint, which keeps the rows before it, and roll back for any other error, such as that of a FOREIGN KEY, for which INSERT OR FAIL keeps no row either (at offset 7)"},
+	{name: "REPLACE with an upsert without a target", src: "replace into t values (1) on conflict do nothing", err: "s4ql: not supported: REPLACE with ON CONFLICT; write INSERT if no row has NULL in a NOT NULL column, since REPLACE then gives the column its default (at offset 0)"},
+	{name: "REPLACE with an upsert", src: "replace into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: REPLACE with ON CONFLICT; write INSERT if no row has unique values that another row has in other columns than those of ON CONFLICT, nor NULL in a NOT NULL column, since REPLACE then deletes the other row, or gives the column its default (at offset 0)"},
 	{name: "a second row of an upsert", src: "insert into t values (1), (2) on conflict (k) do nothing",
 		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 56}, Table: name("t", "t", 12), Values: []stmt.Term{{Value: stmt.Integer(1), Span: stmt.Span{Start: 22, End: 23}}}, More: [][]stmt.Term{{{Value: stmt.Integer(2), Span: stmt.Span{Start: 27, End: 28}}}}, Conflict: stmt.Conflict{Span: stmt.Span{Start: 30, End: 56}, Target: []stmt.Name{name("k", "k", 43)}, Action: stmt.DoNothing}}},
 	{name: "an upsert of a select", src: "insert into t select * from u where true on conflict (k) do nothing", err: "s4ql: not supported: INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows (at offset 14)"},
@@ -5335,6 +5399,80 @@ func TestCheck(t *testing.T) {
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len("and v = 1")), err.Error())
 			is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message)
 			verify(t, src)
+		}
+	})
+
+	t.Run("should refuse a chain of operators that is far too long in bounded stack", func(t *testing.T) {
+		// A stack that overflows ends the process, and SQLite gives an error of its own.
+		defer debug.SetMaxStack(debug.SetMaxStack(32 << 20))
+		chain := func(first, more string) string { return first + strings.Repeat(more, 30_000) }
+		plus, concat := chain("1", "+1"), chain("'a'", "||'a'")
+		const expression, where = "s4ql: not supported: expression deeper than SQLite's limit", "s4ql: not supported: WHERE deeper than SQLite's limit"
+		for _, c := range []struct{ src, err string }{
+			{"select " + plus, expression},
+			{"select " + concat, expression},
+			{"select " + plus + " from t", expression},
+			{"select -(" + plus + ") from t", expression},
+			{"select abs(" + plus + ") from t", expression},
+			{"select sum(" + chain("v", "+v") + ") from t", expression},
+			{"select k from t where v = " + plus, where},
+			{"select k from t where v = " + concat, where},
+			{"select k from t where " + chain("v = 1", " and v = 1"), where},
+			{"select k from t where " + chain("v = 1", " or v = 1"), where},
+			{"insert into t values (" + plus + ")", expression},
+			{"insert into t values (" + concat + ")", expression},
+			{"update t set v = " + plus, expression},
+			{"delete from t where v = " + plus, where},
+			{"select row_number() over (order by " + chain("v", "+v") + ") from t", expression},
+		} {
+			_, err := stmt.Check(c.src)
+			is.True(t, err != nil, c.src[:40])
+			is.True(t, strings.HasPrefix(err.Error(), c.err), fmt.Sprintf("%v: %v", c.src[:40], err))
+			judged := oracle.Judge(c.src)
+			is.Equal(t, "Expression tree is too large (maximum depth 1000)", judged.Message, c.src[:40])
+		}
+	})
+
+	t.Run("should choose the words of a refusal by a chain of conditions that is far too long in bounded stack", func(t *testing.T) {
+		defer debug.SetMaxStack(debug.SetMaxStack(8 << 20))
+		chain := func(first, more string) string { return first + strings.Repeat(more, 100_000) }
+		for _, c := range []struct{ src, err string }{
+			{"select v from t group by v having not (" + chain("w = 1", " or w = 1") + ")", "s4ql: not supported: NOT operator; write the opposite of each condition"},
+			{"select k from t where not exists (select count(*) from u where " + chain("k", " in (select 1)") + ")", "s4ql: not supported: NOT operator; write 1 = 0 in its place"},
+			{"select x.k from (select k from t) as x join u on u.k = x.k where " + chain("x.k = 1", " and x.k = 1"), "s4ql: not supported: CTE or subquery in FROM beside another table"},
+			{"select x.k from (select k from t) as x join u on " + chain("u.k = x.k", " and u.k = x.k"), "s4ql: not supported: CTE or subquery in FROM beside another table"},
+		} {
+			_, err := stmt.Check(c.src)
+			is.True(t, err != nil && strings.HasPrefix(err.Error(), c.err), fmt.Sprintf("%v: %v", c.src[:40], err))
+			is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(c.src).Message, c.src[:40])
+		}
+	})
+
+	t.Run("should allocate for a long statement in proportion to its text, and no more than a statement needs", func(t *testing.T) {
+		// The most bytes that each of the repeated parts may take, which is about a third more than it takes,
+		// and well below what it took with a map of the accepted nodes, a list of all tokens, and slices that grew.
+		const n = 20_000
+		for _, c := range []struct {
+			name, first, more, last string
+			n                       int
+			most                    uint64
+		}{
+			{"rows", "insert into t values (1)", ",(1)", "", n, 1450},
+			{"columns", "select 1", ",1", "", n, 1850},
+			{"values of an IN", "select k from t where k in (1", ",1", ")", n, 1300},
+			{"values of an IN in the select list", "select k in (1", ",1", ") from t", n, 1700},
+			// As deep as SQLite allows, almost. A walk of the whole statement for each takes ten times as much.
+			{"conditions of NOT EXISTS", "select k from t where k = 1", " and not exists (select 1 from u where u.k = t.k)", "", 900, 20_000},
+		} {
+			src := c.first + strings.Repeat(c.more, c.n) + c.last
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, err := stmt.Check(src)
+			runtime.ReadMemStats(&after)
+			is.NotError(t, err)
+			each := (after.TotalAlloc - before.TotalAlloc) / uint64(c.n)
+			t.Log(c.name, each)
+			is.True(t, each <= c.most, fmt.Sprintf("%v: %v bytes each, more than %v", c.name, each, c.most))
 		}
 	})
 

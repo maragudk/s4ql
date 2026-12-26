@@ -7,15 +7,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/store"
 )
 
@@ -44,10 +49,17 @@ const (
 	// hold the answer: the request is applied now, or the object is read now, and the caller gets
 	// the answer after a delay.
 	hold
+	// late: a write arrives after a delay, and is applied or refused then, and answered.
+	late
 	// corrupt the content of a get: one of its bytes is changed.
 	corrupt
 	// breakOff the content of a get after half of it, with an error.
 	breakOff
+	// trickle the content of a get: it comes in eight parts, each after the delay, or not at all once
+	// the context of the get has ended.
+	trickle
+	// stall the content of a get after half of it, until the context of the get ends.
+	stall
 	// missing: a get finds no object, and a swap finds none to replace.
 	missing
 	// mismatch: a write is not applied, and refused because its content does not have its checksum.
@@ -61,7 +73,7 @@ type rule struct {
 	key   string
 	what  what
 	times int
-	// delay of the answer, for hold.
+	// delay of the answer, for hold, of the request, for late, or of each part of the content, for trickle.
 	delay time.Duration
 	// find is what corrupt looks for in the content: it changes the first byte of it. If it is
 	// empty, corrupt changes the byte in the middle of the content.
@@ -92,7 +104,7 @@ func newScriptStore(s store.Store) *scriptStore {
 	return &scriptStore{Store: s}
 }
 
-// on the next times requests of op whose key contains key, do w, with the delay if w is hold. A
+// on the next times requests of op whose key contains key, do w, with the delay if w is hold, late, or trickle. A
 // negative times means every request from now on.
 func (s *scriptStore) on(op, key string, w what, times int, delay ...time.Duration) {
 	s.mu.Lock()
@@ -198,6 +210,12 @@ func (s *scriptStore) write(ctx context.Context, r rule, apply func(ctx context.
 		})
 		s.mu.Unlock()
 		return "", errScripted
+	case late:
+		select {
+		case <-time.After(r.delay):
+		case <-ctx.Done():
+			return "", fmt.Errorf("%w: %w", errScripted, ctx.Err())
+		}
 	case hold:
 		version, err := apply(ctx)
 		select {
@@ -257,7 +275,7 @@ func (s *scriptStore) Get(ctx context.Context, key string) (io.ReadCloser, store
 			return nil, "", fmt.Errorf("%w: %w", errScripted, ctx.Err())
 		}
 	}
-	if err != nil || (r.what != corrupt && r.what != breakOff) {
+	if err != nil || !slices.Contains([]what{corrupt, breakOff, trickle, stall}, r.what) {
 		return body, version, err
 	}
 	data, err := io.ReadAll(body)
@@ -273,7 +291,48 @@ func (s *scriptStore) Get(ctx context.Context, key string) (io.ReadCloser, store
 		data[at] ^= 0x01
 		return io.NopCloser(bytes.NewReader(data)), version, nil
 	}
+	switch r.what {
+	case trickle:
+		return &slowBody{ctx: ctx, data: data, part: len(data)/8 + 1, delay: r.delay}, version, nil
+	case stall:
+		return &slowBody{ctx: ctx, data: data[:len(data)/2+1], part: len(data)/2 + 1, stalls: true}, version, nil
+	}
 	return io.NopCloser(io.MultiReader(bytes.NewReader(data[:len(data)/2]), errReader{})), version, nil
+}
+
+// slowBody is the content of a get that comes in parts, each after a delay. It stalls after the last part,
+// if it is told so, and ends otherwise.
+type slowBody struct {
+	ctx    context.Context
+	data   []byte
+	part   int
+	delay  time.Duration
+	stalls bool
+}
+
+func (b *slowBody) Read(p []byte) (int, error) {
+	arrived := time.After(b.delay)
+	if len(b.data) == 0 {
+		if !b.stalls {
+			return 0, io.EOF
+		}
+		arrived = nil
+	}
+	if err := b.ctx.Err(); err != nil {
+		return 0, fmt.Errorf("%w: %w", errScripted, err)
+	}
+	select {
+	case <-arrived:
+	case <-b.ctx.Done():
+		return 0, fmt.Errorf("%w: %w", errScripted, b.ctx.Err())
+	}
+	n := copy(p[:min(len(p), b.part)], b.data)
+	b.data = b.data[n:]
+	return n, nil
+}
+
+func (b *slowBody) Close() error {
+	return nil
 }
 
 // errReader fails every read.
@@ -281,6 +340,46 @@ type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) {
 	return 0, errScripted
+}
+
+// hookHost is a host whose wall clock a test moves, and which calls yielding, if it is set, at each yield, with
+// its site.
+type hookHost struct {
+	host.Host
+	// ahead is how far the wall clock is ahead of the one behind it.
+	ahead    atomic.Int64
+	yielding func(site string)
+}
+
+func (h *hookHost) Wall() time.Time {
+	return h.Host.Wall().Add(time.Duration(h.ahead.Load()))
+}
+
+func (h *hookHost) Yield(ctx context.Context, site string) {
+	if h.yielding != nil {
+		h.yielding(site)
+	}
+	h.Host.Yield(ctx, site)
+}
+
+// lossHandler is a handler of a logger that stands still at the event of the loss of the lease, which closes
+// lost, until resume is closed.
+type lossHandler struct {
+	lost, resume chan struct{}
+}
+
+func (h *lossHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *lossHandler) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *lossHandler) WithGroup(string) slog.Handler            { return h }
+func (h *lossHandler) Handle(_ context.Context, r slog.Record) error {
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == core.AttrTransition && a.Value.String() == "lost" {
+			close(h.lost)
+			<-h.resume
+		}
+		return true
+	})
+	return nil
 }
 
 // bubble runs f in a bubble of testing/synctest, with a calm store and a host with real

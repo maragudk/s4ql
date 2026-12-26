@@ -361,7 +361,7 @@ type readTx interface {
 	leave(ctx context.Context)
 	fail(ctx context.Context, operation string, err error) error
 	open() bool
-	aborted() error
+	Aborted() error
 	rowsRead() *int64
 }
 
@@ -388,23 +388,17 @@ func (r *ReadTx) leave(_ context.Context) {
 	r.c.leaveBudget()
 	d := r.d
 	d.mu.Lock()
-	release := r.waitRelease && r.c.users == 1
-	if release {
+	if r.waitRelease && r.c.users == 1 {
 		r.waitRelease = false
-	}
-	d.mu.Unlock()
-	if release {
+		d.mu.Unlock()
 		r.c.forget()
 		d.mu.Lock()
 		r.rd.tx = nil
-		r.c.users--
-		if d.closing {
-			d.closeIdleLocked()
-		}
-		d.mu.Unlock()
-		return
 	}
-	d.unuse(r.c)
+	// A call that finds nothing to clean up gives back the connection in the critical section in
+	// which it looked, as [Tx.leave] does.
+	d.unuseLocked(r.c)
+	d.mu.Unlock()
 }
 
 // fail turns an error of the cache during the given operation into the error to return.
@@ -416,9 +410,9 @@ func (r *ReadTx) conn() *conn      { return r.c }
 func (r *ReadTx) open() bool       { return !r.done }
 func (r *ReadTx) rowsRead() *int64 { return &r.read }
 
-// aborted reports whether a scan must stop: because the transaction has ended, or because the
-// instance has stopped.
-func (r *ReadTx) aborted() error {
+// Aborted gives the error with which a scan stops at its next row: because the transaction has
+// ended, or because the instance has stopped. It is nil while a scan goes on.
+func (r *ReadTx) Aborted() error {
 	if r.done {
 		return ErrTxDone
 	}
@@ -463,7 +457,12 @@ func readTable(ctx context.Context, tx readTx, name string) (*s4qlpb.CreateTable
 	if err != nil {
 		return nil, err
 	}
-	return t.createTable(), nil
+	ct := t.createTable()
+	if at := t.position(tx.conn().lost[fold(name)]); at >= 0 {
+		// The planted bug dropDefaultLost.
+		ct.GetColumns()[at].ClearDefault()
+	}
+	return ct, nil
 }
 
 // readTables returns the tables of the database, in the order of their names as bytes.
@@ -478,6 +477,43 @@ func readTables(ctx context.Context, tx readTx) ([]*s4qlpb.CreateTable, error) {
 		return nil, tx.fail(ctx, operation, err)
 	}
 	return createTables(tables), nil
+}
+
+// Object of the schema: a table, or an index, of a create index or of a constraint of uniqueness.
+type Object struct {
+	// Index is whether the object is an index.
+	Index bool
+	// Name of the object, as it was created, or as SQLite names the index of a constraint.
+	Name string
+	// Table is the name of the table, or of the table of the index, as it was created.
+	Table string
+}
+
+// objects of the schema in the cache, as SQLite lists them, without those of the cache itself.
+func (c *conn) objects() ([]Object, error) {
+	var objects []Object
+	err := c.query("select type, name, tbl_name from main.sqlite_schema", func(s *sqlite.Stmt) error {
+		if o := (Object{Index: s.ColumnText(0) == "index", Name: s.ColumnText(1), Table: s.ColumnText(2)}); !reserved(o.Table) {
+			objects = append(objects, o)
+		}
+		return nil
+	})
+	return objects, err
+}
+
+// readObjects returns the objects of the schema, and counts each as a row that the transaction read.
+func readObjects(ctx context.Context, tx readTx) ([]Object, error) {
+	const operation = "objects"
+	if err := tx.check(ctx, operation); err != nil {
+		return nil, err
+	}
+	defer tx.leave(ctx)
+	objects, err := tx.conn().objects()
+	if err != nil {
+		return nil, tx.fail(ctx, operation, err)
+	}
+	*tx.rowsRead() += int64(len(objects))
+	return objects, nil
 }
 
 func createTables(tables []*table) []*s4qlpb.CreateTable {
@@ -519,6 +555,15 @@ func (r *ReadTx) Table(ctx context.Context, name string) (*s4qlpb.CreateTable, e
 // Tables of the database, in the order of their names as bytes.
 func (r *ReadTx) Tables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
 	return readTables(ctx, r)
+}
+
+// Objects of the schema: every table, and every index, those of the constraints of uniqueness among
+// them, under the names that SQLite gives the same schema. The index of a primary key is none of
+// them, as SQLite does not list it for a table WITHOUT ROWID. Their order is not specified. RowsRead
+// counts each of them. The slice holds all of them, so a loop over it goes on after the end of the
+// transaction, unless it asks [ReadTx.Aborted] itself.
+func (r *ReadTx) Objects(ctx context.Context) ([]Object, error) {
+	return readObjects(ctx, r)
 }
 
 // Get the row with the given primary key from the table with the given name, or nil if there is

@@ -465,7 +465,7 @@ func (r *returned) ended() error {
 	if r.tx == nil {
 		return nil
 	}
-	return first(r.db.stopped(), r.tx.lost())
+	return first(r.db.stopped(), r.tx.aborted())
 }
 
 // rows remain readable when the statement's context ends. The statement

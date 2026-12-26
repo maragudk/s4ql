@@ -90,6 +90,12 @@ func (c *conn) addColumn(t *table, col column, keys []foreignKey) (*table, error
 			return nil, err
 		}
 	}
+	if c.bugs.dropKept {
+		// The planted bug.
+		if err := c.restoreKept(t, col); err != nil {
+			return nil, err
+		}
+	}
 	added, err := c.lookUp(t.name)
 	if err != nil {
 		return nil, err
@@ -98,6 +104,109 @@ func (c *conn) addColumn(t *table, col column, keys []foreignKey) (*table, error
 		return nil, fmt.Errorf("%w: its table %q is gone after a column was added to it", ErrCacheVersion, t.name)
 	}
 	return added, nil
+}
+
+// holder of the column at position, which keeps it in the table, or "" for a column that can be dropped:
+// the primary key, a constraint of uniqueness, a foreign key that was not written with the column alone, or
+// an index. The table has its indexes, as [conn.lookUp] gives it.
+func (t *table) holder(position int) string {
+	if t.inKey[position] {
+		return "the primary key"
+	}
+	if slices.ContainsFunc(t.unique, func(columns []int) bool { return slices.Contains(columns, position) }) {
+		return "a constraint of uniqueness"
+	}
+	if slices.ContainsFunc(t.foreignKeys, func(k foreignKey) bool { return k.tableConstraint && slices.Contains(k.columns, position) }) {
+		return "a foreign key of the table"
+	}
+	for _, ix := range t.indexes {
+		if slices.ContainsFunc(ix.columns, func(c KeyColumn) bool { return c.Position == position }) {
+			return fmt.Sprintf("the index %q", ix.name)
+		}
+	}
+	return ""
+}
+
+// without the column at position, which nothing holds: the table with its other columns, whose positions
+// after it are one less everywhere, and without the foreign keys of the column.
+func (t *table) without(position int) *table {
+	shift := func(positions []int) []int {
+		shifted := slices.Clone(positions)
+		for i, p := range shifted {
+			if p > position {
+				shifted[i]--
+			}
+		}
+		return shifted
+	}
+	left := &table{name: t.name, columns: slices.Delete(slices.Clone(t.columns), position, position+1), key: shift(t.key), inKey: slices.Delete(slices.Clone(t.inKey), position, position+1), uniqueBefore: t.uniqueBefore}
+	for _, columns := range t.unique {
+		left.unique = append(left.unique, shift(columns))
+	}
+	for _, k := range t.foreignKeys {
+		if slices.Contains(k.columns, position) {
+			continue
+		}
+		k.columns = shift(k.columns)
+		left.foreignKeys = append(left.foreignKeys, k)
+	}
+	return left
+}
+
+// dropColumn at position from the table t in the cache, with its values and the foreign keys that were
+// written with it. Nothing may hold it, as [table.holder] says.
+//
+// SQLite takes the column out of the statement that it keeps for the table, and writes every row again
+// without its value, and with a value for every other column: a row that ended before an added column
+// then holds the default that it had there. So the row can be too long where it was not. SQLite refuses
+// that as too big under the length limit, and under its largest limit for a replay, where such a row is
+// one that a later change of the commit object deletes or writes again: the transaction that dropped the
+// column had no such row. dropColumn looks the table up again, which checks that its statement is what
+// [table.createSQL] writes for a table that never had the column.
+func (c *conn) dropColumn(t *table, position int, replay bool) error {
+	if c.bugs.dropKept {
+		// The planted bug.
+		if err := c.keepColumn(t, position); err != nil {
+			return err
+		}
+	}
+	sql := fmt.Sprint("alter table main.", quote(t.name), " drop column ", quote(t.columns[position].name))
+	left := t.without(position)
+	if replay {
+		if err := c.changeSchema(sql); err != nil {
+			return err
+		}
+	} else {
+		c.forget()
+		if err := c.c.Exec(sql); err != nil {
+			return err
+		}
+		c.forget()
+	}
+	if len(t.foreignKeys) > 0 {
+		// The numbers of the keys after those of the column change.
+		if c.bugs.dropActionsStale {
+			// The planted bug.
+			for i := range left.foreignKeys {
+				left.foreignKeys[i].onDelete = t.foreignKeys[i].onDelete
+			}
+		}
+		if err := c.recordForeignKeys(left); err != nil {
+			return err
+		}
+	}
+	if c.bugs.dropDefaultLost {
+		// The planted bug.
+		c.loseDefault(left, position)
+	}
+	dropped, err := c.lookUp(t.name)
+	if err != nil {
+		return err
+	}
+	if dropped == nil || len(dropped.columns) != len(left.columns) {
+		return fmt.Errorf("%w: its table %q is not without the column %q after it was dropped", ErrCacheVersion, t.name, t.columns[position].name)
+	}
+	return nil
 }
 
 // hasRows reports whether the table holds a row.
@@ -232,16 +341,11 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 	if refused != nil {
 		return refused
 	}
-	if e.created != nil {
-		e.created = added.createTable()
-		return nil
-	}
-	// A savepoint keeps the slice as it is now, so the next column goes into another array.
 	ac := s4qlpb.AddColumn_builder{Table: new(added.name), Column: added.columns[len(added.columns)-1].data()}
 	for _, k := range added.keysOf(len(added.columns) - 1) {
 		ac.ForeignKeys = append(ac.ForeignKeys, k.data(true))
 	}
-	e.added = append(slices.Clip(e.added), ac.Build())
+	tx.changedSchema(added.name, s4qlpb.Change_builder{AddColumn: ac.Build()}.Build())
 	return nil
 }
 
@@ -259,7 +363,7 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 func (tx *Tx) widen(e *txTable, t *table) error {
 	where := ""
 	switch {
-	case e.created != nil:
+	case e.created:
 	case e.touched != "":
 		where = fmt.Sprint("(", t.columnList(t.key), ") in (select ", keyColumns("", len(t.key)), " from temp.", quote(e.touched), ") and ")
 	default:
@@ -292,6 +396,80 @@ func (t *table) sizeSQL(positions []int) string {
 	}
 	half := len(positions) / 2
 	return fmt.Sprint("(", t.sizeSQL(positions[:half]), " + ", t.sizeSQL(positions[half:]), ")")
+}
+
+// DropColumn at position, from 0, in the columns of a table, with its values, its default, and the foreign
+// keys that were written with it. The position of every column after it is one less from then on.
+//
+// It fails with the first of these: an error that wraps [ErrNoTable] if there is no such table, [ErrInvalid]
+// for a position that the table does not have, [ErrColumnHeld] for a column that the primary key, a
+// constraint of uniqueness, an index, or a foreign key that was not written with the column holds, and
+// [ErrTooBig] if a row, which ended before an added column, is larger than SQLite takes with the default of that column. After each of these
+// the transaction goes on with the column.
+func (tx *Tx) DropColumn(ctx context.Context, name string, position int) error {
+	const operation, savepoint = "drop column", "s4ql_drop_column"
+	if err := tx.check(ctx, operation); err != nil {
+		return err
+	}
+	defer tx.leave(ctx)
+	t, err := tx.table(ctx, operation, name)
+	if err != nil {
+		return err
+	}
+	if position < 0 || position >= len(t.columns) {
+		return invalidf("the column at position %v of the table %q, which has %v columns", position, t.name, len(t.columns))
+	}
+	if holder := t.holder(position); holder != "" {
+		return fmt.Errorf("%w: the column %q of the table %q, by %v", ErrColumnHeld, t.columns[position].name, t.name, holder)
+	}
+	if err := tx.c.c.Exec("savepoint " + savepoint); err != nil {
+		return tx.fail(ctx, operation, err)
+	}
+	err = tx.c.dropColumn(t, position, false)
+	refused := refusedRow(err)
+	if err != nil && refused == nil {
+		return tx.fail(ctx, operation, err)
+	}
+	if refused != nil {
+		// The schema of the cache changes back, so nothing that was looked up or prepared stays.
+		tx.c.forget()
+		if err := tx.c.c.Exec("rollback to " + savepoint); err != nil {
+			return tx.fail(ctx, operation, err)
+		}
+	}
+	if err := tx.c.c.Exec("release " + savepoint); err != nil {
+		return tx.fail(ctx, operation, err)
+	}
+	if refused != nil {
+		return refused
+	}
+	tx.changed(t.name)
+	if tx.d.bugs.dropForgotten {
+		// The planted bug.
+		return nil
+	}
+	if tx.d.bugs.dropNeighbour {
+		// The planted bug.
+		position = t.neighbour(position)
+	}
+	tx.changedSchema(t.name, s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: new(t.name), Column: new(uint32(position))}.Build()}.Build())
+	return nil
+}
+
+// applyDropColumn to the cache, for [apply].
+func applyDropColumn(c *conn, dc *s4qlpb.DropColumn) (int, error) {
+	t, err := existingTable(c, dc.GetTable(), "drops a column of")
+	if err != nil {
+		return 0, err
+	}
+	if dc.GetColumn() >= uint32(len(t.columns)) {
+		return 0, brokenf("it drops column %v of the table %q, which has %v columns", dc.GetColumn(), t.name, len(t.columns))
+	}
+	position := int(dc.GetColumn())
+	if holder := t.holder(position); holder != "" {
+		return 0, brokenf("it drops the column %q of the table %q, which %v holds", t.columns[position].name, t.name, holder)
+	}
+	return 1, c.dropColumn(t, position, true)
 }
 
 // applyAddColumn to the cache, for [apply]. It computes nothing: the rows that the table holds read

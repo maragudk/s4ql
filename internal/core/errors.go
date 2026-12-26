@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"syscall"
 
 	"maragu.dev/s4ql/internal/sqlite"
 )
@@ -104,6 +105,10 @@ var (
 	// table references, and of [Tx.DropIndex] for a unique index that makes the parent columns of a foreign
 	// key unique and that no other index or key of the table does it with.
 	ErrReferenced = errors.New("a foreign key references it")
+
+	// ErrColumnHeld is wrapped by the error of [Tx.DropColumn] for a column of the primary key, of a
+	// constraint of uniqueness, of an index, or of a foreign key that was not written with the column alone.
+	ErrColumnHeld = errors.New("a key, a constraint, or an index holds the column")
 
 	// ErrNoTable is wrapped by the error of a call that names a table that does not exist.
 	ErrNoTable = errors.New("no such table")
@@ -276,6 +281,11 @@ func endedError(ctx context.Context) error {
 		return context.DeadlineExceeded
 	}
 	return err
+}
+
+// isDiskFull reports whether err, of an operation of a file, says that there is no room for it.
+func isDiskFull(err error) bool {
+	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
 }
 
 // isTooBig reports whether err is SQLite's SQLITE_TOOBIG, "string or blob too big".

@@ -833,6 +833,11 @@ func TestCommitReader(t *testing.T) {
 		}()), why: "add_column.foreign_keys[0] sets the column to NULL, which it does not take"},
 		{name: "should refuse an add column whose default is of another type", b: changeRecord(addColumn("t", "b", s4qlpb.Type_TYPE_INT, literal(text("x")))), why: "add_column.column.default"},
 		{name: "should refuse an add column whose default is -0.0", b: changeRecord(addColumn("t", "b", s4qlpb.Type_TYPE_REAL, literal(realValue(math.Copysign(0, -1))))), why: "add_column.column.default"},
+		{name: "should refuse an empty drop column", b: changeRecord(s4qlpb.Change_builder{DropColumn: &s4qlpb.DropColumn{}}.Build()), why: "drop_column.table is empty"},
+		{name: "should refuse a drop column whose table name holds NUL", b: changeRecord(dropColumn("a\x00", 1)), why: "holds the character NUL"},
+		{name: "should refuse a drop column without a position", b: changeRecord(s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: new("t")}.Build()}.Build()), why: "drop_column has no column"},
+		{name: "should refuse a drop column after an upserted row and a drop table", b: join(changeRecord(upsertRows("u", []uint32{0}, []*s4qlpb.Value{integer(1)})), record(2, dropTable("u")), record(2, dropColumn("t", 1))), why: "drop_column comes after a change of rows"},
+		{name: "should refuse a drop column after a deleted row", b: join(changeRecord(deleteRows("t", []*s4qlpb.Value{integer(1)})), record(2, dropColumn("t", 1))), why: "drop_column comes after a change of rows"},
 		{name: "should refuse an upsert rows without a table name", b: changeRecord(upsertRows("", []uint32{0}, []*s4qlpb.Value{integer(1)})), why: "upsert_rows.table is empty"},
 		{name: "should refuse an upsert rows without columns", b: changeRecord(upsertRows("t", nil, []*s4qlpb.Value{})), why: "upsert_rows.columns is empty"},
 		{name: "should refuse an upsert rows that lists a column twice", b: changeRecord(upsertRows("t", []uint32{0, 1, 0}, []*s4qlpb.Value{integer(1), integer(2), integer(3)})), why: "columns[2] lists column 0 twice"},
@@ -937,6 +942,10 @@ func FuzzCommitReader(f *testing.F) {
 	f.Add(changeRecord(withExpression(everyType(), 0, operation(add, literal(integer(1)), literal(text("1"))))))
 	f.Add(changeRecord(withExpression(everyType(), 3, call(hexOf, literal(null())))))
 	f.Add(changeRecord(withExpression(everyType(), 0, chain(format.MaxExpressionDepth+1))))
+	// The same for a column that a table gets later.
+	f.Add(changeRecord(addColumn("t", "c", s4qlpb.Type_TYPE_BLOB, call(randomblob, literal(integer(16))))))
+	f.Add(changeRecord(addColumn("t", "c", s4qlpb.Type_TYPE_INT, operation(add, literal(integer(1)), literal(integer(2))))))
+	f.Add(changeRecord(addColumn("t", "c", s4qlpb.Type_TYPE_TEXT, call(unknownFunction, literal(text("a"))))))
 
 	other := format.Name(sha256.Sum256([]byte("other")))
 
@@ -958,7 +967,11 @@ func FuzzCommitReader(f *testing.F) {
 				}
 				// A default that the reader accepts is one that is read back from its own bytes,
 				// for a column of its type, as the same default.
-				for _, column := range item.change.GetCreateTable().GetColumns() {
+				columns := item.change.GetCreateTable().GetColumns()
+				if item.change.HasAddColumn() {
+					columns = append(columns, item.change.GetAddColumn().GetColumn())
+				}
+				for _, column := range columns {
 					if !column.HasDefault() {
 						continue
 					}
@@ -1273,6 +1286,10 @@ func addColumn(table, name string, typ s4qlpb.Type, dflt *s4qlpb.Expression) *s4
 	return s4qlpb.Change_builder{AddColumn: s4qlpb.AddColumn_builder{Table: &table, Column: c}.Build()}.Build()
 }
 
+func dropColumn(table string, column uint32) *s4qlpb.Change {
+	return s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: &table, Column: &column}.Build()}.Build()
+}
+
 func upsertRows(table string, columns []uint32, rows ...[]*s4qlpb.Value) *s4qlpb.Change {
 	var rs []*s4qlpb.Row
 	for _, values := range rows {
@@ -1526,6 +1543,30 @@ func commitSamples() []commitSample {
 				{change: children()},
 				{change: addedKey(foreignKey("users", cascade, nil, "email"), foreignKey("t", setNull, nil, "id"))},
 				{annotation: statement("alter table t add column b int references users (email) on delete cascade references t (id) on delete set null")},
+			},
+		},
+		{
+			file:       "commit-v0-drop-column.bin",
+			parent:     format.Name(sha256.Sum256([]byte("commit-v0-foreign-keys.bin"))),
+			commitTime: time.Date(2026, 12, 25, 18, 30, 0, 0, time.UTC),
+			random:     format.Random{0x4b, 0x0c, 0xf2, 0x19, 0xd7, 0x63, 0x8a, 0x35, 0xe0, 0x5e, 0x71, 0x9b, 0x26, 0xad, 0x0f, 0xc4},
+			write: func(w *format.CommitWriter) error {
+				return errors.Join(
+					w.DropColumn("t", 1),
+					w.AddColumn(addColumn("t", "b", s4qlpb.Type_TYPE_TEXT, literal(text("new"))).GetAddColumn()),
+					w.DropColumn("users", 0),
+					w.DeleteRow("t", []*s4qlpb.Value{integer(1)}),
+					w.UpsertRow("t", []uint32{0, 1}, []*s4qlpb.Value{integer(2), text("two")}),
+					w.Annotate(statement("alter table t drop column b")),
+				)
+			},
+			want: []item{
+				{change: dropColumn("t", 1)},
+				{change: addColumn("t", "b", s4qlpb.Type_TYPE_TEXT, literal(text("new")))},
+				{change: dropColumn("users", 0)},
+				{change: deleteRows("t", []*s4qlpb.Value{integer(1)})},
+				{change: upsertRows("t", []uint32{0, 1}, []*s4qlpb.Value{integer(2), text("two")})},
+				{annotation: statement("alter table t drop column b")},
 			},
 		},
 	}

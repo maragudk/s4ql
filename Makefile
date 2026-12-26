@@ -134,8 +134,8 @@ fuzz-shards:
 		{ echo "fuzz-shards: the $$n shards do not hold every fuzz test of FUZZGROUP '$(FUZZGROUP)' exactly once" >&2; exit 1; }; \
 	echo "fuzz-shards: the $$n shards hold each of the" $$(echo "$$all" | wc -l) "fuzz tests of FUZZGROUP '$(FUZZGROUP)' exactly once"
 
-# generate the Go code for the schema of the commit object in proto/ into internal/s4qlpb, with the
-# Buf pinned above and the protoc-gen-go pinned as a tool in go.mod.
+# generate the Go code for the schemas of the commit object and the snapshot in proto/ into
+# internal/s4qlpb, with the Buf pinned above and the protoc-gen-go pinned as a tool in go.mod.
 .PHONY: generate
 generate:
 	$(BUF) generate

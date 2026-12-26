@@ -17,12 +17,13 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
-// batchSize is the size in bytes above which [CommitWriter] starts a new batch of rows or keys. A
-// batch is larger only if it holds a single row or key that is larger.
+// batchSize is the size in bytes above which [CommitWriter] and [SnapshotPartWriter] start a new batch of
+// rows or keys. A batch is larger only if it holds a single row or key that is larger. It decides the bytes of
+// every part of a snapshot, and so the names of the parts.
 const batchSize = 1 << 20
 
 // headroom is the room that a batch keeps before its bytes for the tag and length of its record and
-// of its change, which are known only when it is written: two tags of at most five bytes, and two
+// of what holds it, which are known only when it is written: two tags of at most five bytes, and two
 // lengths of at most ten.
 const headroom = 2 * (5 + binary.MaxVarintLen64)
 
@@ -55,13 +56,16 @@ type CommitWriter struct {
 	// annotating is true after the first annotation, after which no change can follow.
 	annotating bool
 
+	// rows is true after the first row or key, after which no change drops a column.
+	rows bool
+
 	// batch is the batch of rows or keys that is not written yet.
 	batch batch
 }
 
-// batch of rows to upsert or of keys to delete, which [CommitWriter] has not written yet.
+// batch of rows to upsert or of keys to delete, which its writer has not written yet.
 type batch struct {
-	// field of [s4qlpb.Change] that the batch is, or 0 if there is no batch.
+	// field of the [s4qlpb.Change] or the [s4qlpb.SnapshotPart] that the batch is, or 0 if there is no batch.
 	field   protowire.Number
 	table   string
 	columns []uint32
@@ -77,7 +81,8 @@ type batch struct {
 	buf []byte
 }
 
-// newBatch of the given field of [s4qlpb.Change], for m, the message without its rows or keys.
+// newBatch of the given field of a [s4qlpb.Change] or a [s4qlpb.SnapshotPart], for m, the message
+// without its rows or keys.
 func newBatch(field protowire.Number, m proto.Message) (batch, error) {
 	buf, err := marshalOptions.MarshalAppend(make([]byte, headroom, headroom+256), m)
 	if err != nil {
@@ -94,6 +99,23 @@ func (b batch) rowsSize() int {
 // changeSize of the batch as a [s4qlpb.Change], with extra bytes of rows or keys added.
 func (b batch) changeSize(extra int) int {
 	return protowire.SizeTag(b.field) + protowire.SizeBytes(len(b.buf)-headroom+extra)
+}
+
+// append the row or key m, which is the given field of the batch and marshals to size bytes.
+func (b *batch) append(field protowire.Number, m proto.Message, size int) error {
+	buf := slices.Grow(b.buf, protowire.SizeTag(field)+protowire.SizeBytes(size))
+	buf = protowire.AppendTag(buf, field, protowire.BytesType)
+	buf = protowire.AppendVarint(buf, uint64(size))
+	start := len(buf)
+	buf, err := marshalOptions.MarshalAppend(buf, m)
+	if err != nil {
+		return err
+	}
+	if len(buf)-start != size {
+		return fmt.Errorf("marshalled %v bytes, and the size was %v", len(buf)-start, size)
+	}
+	b.buf = buf
+	return nil
 }
 
 // NewCommitWriter that writes a commit object to w, and writes its header first: version 0, the name
@@ -116,6 +138,12 @@ func NewCommitWriter(w io.Writer, parent Name, commitTime time.Time, random Rand
 		return nil, err
 	}
 	return cw, nil
+}
+
+// Change of a table or an index as the next change, and no change of rows, which UpsertRow and DeleteRow
+// batch.
+func (w *CommitWriter) Change(c *s4qlpb.Change) error {
+	return w.change(c)
 }
 
 // CreateTable as the next change.
@@ -143,6 +171,11 @@ func (w *CommitWriter) AddColumn(ac *s4qlpb.AddColumn) error {
 	return w.change(s4qlpb.Change_builder{AddColumn: ac}.Build())
 }
 
+// DropColumn at the position in the columns of the table as the next change, which no row comes before.
+func (w *CommitWriter) DropColumn(table string, column uint32) error {
+	return w.change(s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: &table, Column: &column}.Build()}.Build())
+}
+
 // change that is not a batch: write the batch before it, then the change.
 func (w *CommitWriter) change(c *s4qlpb.Change) error {
 	if err := w.startChange(); err != nil {
@@ -151,6 +184,11 @@ func (w *CommitWriter) change(c *s4qlpb.Change) error {
 	if err := checkValidChange(c, w.maxRecordSize); err != nil {
 		return w.fail(err)
 	}
+	rows, err := checkOrder(c, w.rows)
+	if err != nil {
+		return w.fail(in(err, "change"))
+	}
+	w.rows = rows
 	if err := w.flush(); err != nil {
 		return err
 	}
@@ -233,21 +271,12 @@ func (w *CommitWriter) add(same bool, field protowire.Number, m proto.Message, m
 		if err := w.flush(); err != nil {
 			return err
 		}
-		w.batch = b
+		w.batch, w.rows = b, true
 	}
 
-	buf := slices.Grow(w.batch.buf, encodedSize)
-	buf = protowire.AppendTag(buf, field, protowire.BytesType)
-	buf = protowire.AppendVarint(buf, uint64(size))
-	start := len(buf)
-	buf, err := marshalOptions.MarshalAppend(buf, m)
-	if err != nil {
+	if err := w.batch.append(field, m, size); err != nil {
 		return w.fail(err)
 	}
-	if len(buf)-start != size {
-		return w.fail(fmt.Errorf("marshalled %v bytes, and the size was %v", len(buf)-start, size))
-	}
-	w.batch.buf = buf
 	return nil
 }
 

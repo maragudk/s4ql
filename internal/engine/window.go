@@ -168,12 +168,13 @@ func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.K
 			if e.Kind == stmt.ExprColumn {
 				return !slices.ContainsFunc(total, func(k core.KeyColumn) bool { return k.Position == of[e.Column.Fold()] })
 			}
+			e = resolvedExpression(e, of)
 			return !slices.ContainsFunc(o.Columns, func(c OrderColumn) bool {
 				if c.Result == 0 {
 					return false
 				}
 				a := r.items[r.starts[c.Result-1]].arithmetic
-				return a != nil && a.Expression.Equal(e)
+				return a != nil && resolvedExpression(a.Expression, of).Equal(e)
 			})
 		})
 	})

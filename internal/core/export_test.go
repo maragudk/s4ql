@@ -65,6 +65,15 @@ var plantable = map[string]func(b *bugs){
 	"addedNull":             func(b *bugs) { b.addedNull = true },
 	"addedRecomputed":       func(b *bugs) { b.addedRecomputed = true },
 	"emptiedTakes":          func(b *bugs) { b.emptiedTakes = true },
+	"dropKept":              func(b *bugs) { b.dropKept = true },
+	"dropForgotten":         func(b *bugs) { b.dropForgotten = true },
+	"dropNeighbour":         func(b *bugs) { b.dropNeighbour = true },
+	"dropAfterRows":         func(b *bugs) { b.dropAfterRows = true },
+	"dropActionsStale":      func(b *bugs) { b.dropActionsStale = true },
+	"dropDefaultLost":       func(b *bugs) { b.dropDefaultLost = true },
+	"dropIndexStale":        func(b *bugs) { b.dropIndexStale = true },
+	"dropNotRolledBack":     func(b *bugs) { b.dropNotRolledBack = true },
+	"dropsReversed":         func(b *bugs) { b.dropsReversed = true },
 	"skipUnreadable":        func(b *bugs) { b.skipUnreadable = true },
 	"spoolCut":              func(b *bugs) { b.spoolCut = true },
 	"spoolSkipped":          func(b *bugs) { b.spoolSkipped = true },
@@ -78,7 +87,19 @@ var plantable = map[string]func(b *bugs){
 	"walkKept":              func(b *bugs) { b.walkKept = true },
 	"resendTake":            func(b *bugs) { b.resendTake = true },
 	"renewWaitsForWriter":   func(b *bugs) { b.renewWaitsForWriter = true },
+	"walkWithoutRenewal":    func(b *bugs) { b.walkWithoutRenewal = true },
+	"lostWhileCaughtUp":     func(b *bugs) { b.lostWhileCaughtUp = true },
+	"staleHead":             func(b *bugs) { b.staleHead = true },
+	"commitNeverReads":      func(b *bugs) { b.commitNeverReads = true },
+	"unreadableRetried":     func(b *bugs) { b.unreadableRetried = true },
+	"releaseUnaware":        func(b *bugs) { b.releaseUnaware = true },
+	"expiryForgotten":       func(b *bugs) { b.expiryForgotten = true },
+	"rowsUntilMarked":       func(b *bugs) { b.rowsUntilMarked = true },
+	"servingInTwoLooks":     func(b *bugs) { b.servingInTwoLooks = true },
+	"beginStopsLate":        func(b *bugs) { b.beginStopsLate = true },
+	"checkpointStopsLate":   func(b *bugs) { b.checkpointStopsLate = true },
 	"keepIdleTx":            func(b *bugs) { b.keepIdleTx = true },
+	"leaveInTwoLooks":       func(b *bugs) { b.leaveInTwoLooks = true },
 	"turnDescBound":         func(b *bugs) { b.turnDescBound = true },
 	"prefixBounds":          func(b *bugs) { b.prefixBounds = true },
 	"prefixSkip":            func(b *bugs) { b.prefixSkip = true },
@@ -199,7 +220,7 @@ var ErrRollbackOpen = errRollbackOpen
 type SpoolFile = spoolFile
 
 // WrapSpools makes the instance wrap each of its spool files, of the kind "commit", "annotations",
-// or "walk", with wrap when it creates the file.
+// "walk", or "snapshot", with wrap when it creates the file.
 func (o *Options) WrapSpools(wrap func(kind string, f *os.File) SpoolFile) {
 	o.local.spool = &wrap
 }

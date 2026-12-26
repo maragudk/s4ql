@@ -167,15 +167,42 @@ type memTx struct {
 	read int64
 }
 
+// objects of the schema as [schemaTable] holds them, worked out from the definitions of the tables.
+func (x *memTx) objects() *memTable {
+	t := &memTable{ct: schemaTable, rows: map[string][]*s4qlpb.Value{}, indexes: schemaIndexes}
+	add := func(values ...string) {
+		var row []*s4qlpb.Value
+		for _, v := range values {
+			row = append(row, s4qlpb.Value_builder{Text: new(v)}.Build())
+		}
+		t.rows[memKeyOf(row[1:2])] = row
+	}
+	for _, of := range x.tables {
+		add("table", of.ct.GetTable(), of.ct.GetTable())
+		for _, ix := range of.indexes {
+			add("index", ix.GetIndex(), of.ct.GetTable())
+		}
+	}
+	return t
+}
+
+// named gives the table of the name, or [schemaTable] with its rows, or nil.
+func (x *memTx) named(name string) *memTable {
+	if isSchema(name) {
+		return x.objects()
+	}
+	return x.tables[fold(name)]
+}
+
 func (x *memTx) table(_ context.Context, name string) (*s4qlpb.CreateTable, error) {
-	if t, ok := x.tables[fold(name)]; ok {
+	if t := x.named(name); t != nil {
 		return t.ct, nil
 	}
 	return nil, nil
 }
 
 func (x *memTx) indexes(_ context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
-	return x.tables[fold(name)].indexes, nil
+	return x.named(name).indexes, nil
 }
 
 func (x *memTx) index(_ context.Context, name string) (*s4qlpb.CreateIndex, error) {
@@ -211,7 +238,7 @@ func compareNullable(a, b *s4qlpb.Value) int {
 // them as read before it gives the first, as the core does.
 func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		t := x.tables[fold(name)]
+		t := x.named(name)
 		var key []int
 		descending := map[int]bool{}
 		if scan.Index != "" {
@@ -311,7 +338,7 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.S
 }
 
 func (x *memTx) get(_ context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	row := x.tables[fold(name)].rows[memKeyOf(key)]
+	row := x.named(name).rows[memKeyOf(key)]
 	if row != nil {
 		x.read++
 	}
@@ -339,6 +366,43 @@ func (x *memTx) dropIndex(_ context.Context, name string) error {
 	for _, t := range x.tables {
 		t.indexes = slices.DeleteFunc(t.indexes, func(ix *s4qlpb.CreateIndex) bool { return fold(ix.GetIndex()) == fold(name) })
 	}
+	return nil
+}
+
+// dropColumn takes the column out of the table, its rows, and the positions of its key and its indexes.
+func (x *memTx) dropColumn(_ context.Context, name string, position int) error {
+	t := x.tables[fold(name)]
+	moved := func(positions []uint32) []uint32 {
+		var to []uint32
+		for _, p := range positions {
+			if int(p) != position {
+				to = append(to, p-uint32(min(1, max(0, int(p)-position))))
+			}
+		}
+		return to
+	}
+	ct := proto.CloneOf(t.ct)
+	ct.SetColumns(slices.Delete(ct.GetColumns(), position, position+1))
+	ct.SetPrimaryKey(moved(ct.GetPrimaryKey()))
+	for _, u := range ct.GetUnique() {
+		u.SetColumns(moved(u.GetColumns()))
+	}
+	ct.SetForeignKeys(slices.DeleteFunc(ct.GetForeignKeys(), func(k *s4qlpb.ForeignKey) bool { return slices.Contains(k.GetColumns(), uint32(position)) }))
+	for _, k := range ct.GetForeignKeys() {
+		k.SetColumns(moved(k.GetColumns()))
+	}
+	dropped := &memTable{ct: ct, rows: map[string][]*s4qlpb.Value{}}
+	for _, ix := range t.indexes {
+		ix = proto.CloneOf(ix)
+		for _, c := range ix.GetColumns() {
+			c.SetColumn(moved([]uint32{c.GetColumn()})[0])
+		}
+		dropped.indexes = append(dropped.indexes, ix)
+	}
+	for k, row := range t.rows {
+		dropped.rows[k] = slices.Delete(slices.Clone(row), position, position+1)
+	}
+	x.tables[fold(name)] = dropped
 	return nil
 }
 
@@ -562,6 +626,7 @@ func (x *memTx) rollback(context.Context) error         { return nil }
 func (x *memTx) end(context.Context) error              { return nil }
 func (x *memTx) serving(context.Context) error          { return nil }
 func (x *memTx) lost() error                            { return nil }
+func (x *memTx) aborted() error                         { return nil }
 func (x *memTx) release(context.Context) error          { x.saved = nil; return nil }
 
 func (x *memTx) savepoint(context.Context) error {

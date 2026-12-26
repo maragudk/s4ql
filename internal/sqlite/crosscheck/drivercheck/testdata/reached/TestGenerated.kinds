@@ -2681,6 +2681,158 @@
 8	reached: foreign keys: upsert of no column of a key
 5	reached: foreign keys: upsert of no column of a key of several rows
 4	reached: foreign keys: upsert of no column of a key of several rows that fails
+25	reached: schema: EXISTS in WHERE
+10	reached: schema: IN in WHERE
+37	reached: schema: NOT EXISTS in WHERE
+17	reached: schema: NOT IN in WHERE
+41	reached: schema: a plain subquery
+4	reached: schema: advice followed: another alias in a subquery
+5	reached: schema: advice followed: the columns that are kept
+7	reached: schema: advice followed: the columns that are kept, with their table
+3	reached: schema: advice followed: the indexes of a table
+1	reached: schema: advice followed: the indexes of each table
+4	reached: schema: advice followed: the name alone
+3	reached: schema: advice followed: the one name of the table
+5	reached: schema: advice followed: the position in a compound
+4	reached: schema: advice followed: the table of a column
+2	reached: schema: advice followed: the tables
+10	reached: schema: advice followed: whether a table exists
+3	reached: schema: advice followed: whether an index exists
+7	reached: schema: delete with in
+7	reached: schema: delete with in that changes no row
+18	reached: schema: delivered order
+9	reached: schema: escape as a literal: text
+101	reached: schema: first row of a join
+3	reached: schema: in beside or
+27	reached: schema: in in a select of one table
+55	reached: schema: inner join
+14	reached: schema: inner join of a table with itself
+14	reached: schema: inner join: lookup by an index
+41	reached: schema: inner join: lookup by the primary key
+10	reached: schema: inner join: several matches of one row
+48	reached: schema: left join
+13	reached: schema: left join of a table with itself
+13	reached: schema: left join: lookup by an index
+34	reached: schema: left join: lookup by the primary key
+10	reached: schema: left join: several matches of one row
+35	reached: schema: left row with a match
+33	reached: schema: left row without a match
+11	reached: schema: like below an aggregate or GROUP BY
+12	reached: schema: like beside the access full_scan
+18	reached: schema: like beside the access index
+6	reached: schema: like beside the access primary_key
+36	reached: schema: like in WHERE
+3	reached: schema: like in a select of a left join
+4	reached: schema: like in a select of an inner join
+30	reached: schema: like in a select of one table
+3	reached: schema: like in a subquery
+1	reached: schema: like in delivered order
+3	reached: schema: like read backward
+2	reached: schema: like read forward
+1	reached: schema: like with a LIMIT that ends it
+1005	reached: schema: listed after a statement that can change it
+27	reached: schema: lookup by a constant
+10	reached: schema: loops backward and backward
+9	reached: schema: loops backward and forward
+13	reached: schema: loops forward and backward
+15	reached: schema: loops forward and forward
+17	reached: schema: not like
+8	reached: schema: or below an aggregate or GROUP BY
+5	reached: schema: or beside the access full_scan
+10	reached: schema: or beside the access index
+8	reached: schema: or beside the access primary_key
+24	reached: schema: or in WHERE
+2	reached: schema: or in a select of a left join
+1	reached: schema: or in a select of an inner join
+23	reached: schema: or in a select of one table
+3	reached: schema: or in a subquery
+1	reached: schema: or read backward
+1	reached: schema: or read forward
+36	reached: schema: pattern as a literal: text
+32	reached: schema: read: CTE
+38	reached: schema: read: CTE of the name of the table
+31	reached: schema: read: DISTINCT
+40	reached: schema: read: EXISTS alone
+38	reached: schema: read: EXISTS for each row
+39	reached: schema: read: EXISTS of a table with the alias of the table
+36	reached: schema: read: GROUP BY
+31	reached: schema: read: IN of a subquery
+63	reached: schema: read: ORDER BY
+47	reached: schema: read: ORDER BY of an alias that is the name of a column that is not kept
+26	reached: schema: read: aggregate
+50	reached: schema: read: join with another table
+18	reached: schema: read: join with itself
+42	reached: schema: read: left join with another table
+18	reached: schema: read: left join with itself
+65	reached: schema: read: scalar subquery
+148	reached: schema: read: select
+37	reached: schema: read: subquery in FROM
+52	reached: schema: read: union
+3	reached: schema: refused: another alias in a subquery
+6	reached: schema: refused: no number of a row
+5	reached: schema: refused: no temporary table
+4	reached: schema: refused: no text of a statement
+6	reached: schema: refused: the columns that are kept
+8	reached: schema: refused: the columns that are kept, with their table
+4	reached: schema: refused: the indexes of a table
+1	reached: schema: refused: the indexes of each table
+4	reached: schema: refused: the name alone
+3	reached: schema: refused: the one name of the table
+5	reached: schema: refused: the position in a compound
+5	reached: schema: refused: the table of a column
+2	reached: schema: refused: the tables
+12	reached: schema: refused: whether a table exists
+4	reached: schema: refused: whether an index exists
+4	reached: schema: row that IN beside no value leaves out
+3	reached: schema: row that IN beside values leaves out
+3	reached: schema: row that IN beside values lets through
+7	reached: schema: row that NOT IN beside no value lets through
+4	reached: schema: row that NOT IN beside values leaves out
+7	reached: schema: row that NOT IN beside values lets through
+44	reached: schema: row that a correlated subquery leaves out
+3	reached: schema: row that a later side alone lets through
+9	reached: schema: row that like alone leaves out, in WHERE
+7	reached: schema: row that like lets through, in WHERE
+10	reached: schema: row that no side lets through, in WHERE
+7	reached: schema: row that not like alone leaves out, in WHERE
+9	reached: schema: row that not like lets through, in WHERE
+8	reached: schema: row that the first side lets through
+31	reached: schema: scalar subquery in the select list
+250	reached: schema: select beyond the model
+179	reached: schema: select by a key of one column
+86	reached: schema: select by an index
+2	reached: schema: select by an index and a range
+29	reached: schema: select in delivered order
+19	reached: schema: select in delivered order backward
+3	reached: schema: select in delivered order with LIMIT
+12	reached: schema: select in sorted order
+7	reached: schema: select in sorted order with LIMIT
+93	reached: schema: select of one table
+19	reached: schema: select with GROUP BY
+15	reached: schema: select with an aggregate
+78	reached: schema: select with rows
+81	reached: schema: select without a row
+10	reached: schema: subquery for a NULL of the statement
+31	reached: schema: subquery of the table of the statement
+62	reached: schema: subquery plain
+66	reached: schema: subquery that differs from row to row
+14	reached: schema: subquery that names two columns
+2	reached: schema: subquery with a value twice
+31	reached: schema: subquery with an aggregate
+15	reached: schema: subquery without a row
+53	reached: schema: subquery without a row for a row
+36	reached: schema: tested value of a column of text
+12	reached: schema: update with a subquery
+15	reached: schema: update with a subquery in SET
+2	reached: schema: update with a subquery that changes no row
+12	reached: schema: update with a subquery that computes a value
+1	reached: schema: update with like
+1	reached: schema: update with like in SET
+1	reached: schema: update with like that computes a value
+2	reached: schema: update with or
+2	reached: schema: update with or in SET
+2	reached: schema: update with or that computes a value
+4	reached: schema: write in a read-only transaction
 # -> and ->> of JSON, of the profile json: a third of what it reaches.
 408	reached: json: ->
 241	reached: json: ->> in a cast as INTEGER
@@ -2752,3 +2904,86 @@
 4	reached: json: refused: json_extract tested for NULL
 4	reached: json: refused: json_set
 5	reached: json: refused: json_type
+# Inserts with errors in their text, of the profile inserterrors: a third of what it reaches.
+109	reached: insert errors: NOT NULL constraint failed, of a text without an error
+19	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
+3	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong name in DO UPDATE
+99	reached: insert errors: UNIQUE constraint failed, of a text without an error
+24	reached: insert errors: advice followed: leave OR FAIL out beside DO UPDATE
+17	reached: insert errors: advice followed: leave OR IGNORE out beside DO UPDATE
+20	reached: insert errors: advice followed: leave OR IGNORE out for DO NOTHING without columns
+13	reached: insert errors: advice followed: leave OR REPLACE out
+17	reached: insert errors: advice followed: write INSERT for REPLACE
+3	reached: insert errors: all VALUES must have the same number of terms, of a text with a name in VALUES
+9	reached: insert errors: all VALUES must have the same number of terms, of a text with a table that is not there
+23	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong column in the list
+25	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong conflict target
+9	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in DO UPDATE
+18	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in RETURNING
+19	reached: insert errors: all VALUES must have the same number of terms, of a text with another number of values than columns
+188	reached: insert errors: all VALUES must have the same number of terms, of a text with rows of other numbers of values
+368	reached: insert errors: an insert without an error
+65	reached: insert errors: attempt to write a readonly database, of a text without an error
+2	reached: insert errors: has no column named, of a text with a first row of more than 2000 values
+37	reached: insert errors: has no column named, of a text with a name in VALUES
+222	reached: insert errors: has no column named, of a text with a wrong column in the list
+35	reached: insert errors: has no column named, of a text with a wrong conflict target
+14	reached: insert errors: has no column named, of a text with a wrong name in DO UPDATE
+24	reached: insert errors: has no column named, of a text with a wrong name in RETURNING
+26	reached: insert errors: has no column named, of a text with another number of values than columns
+17	reached: insert errors: has no column named, of a text with rows of other numbers of values
+173	reached: insert errors: no such column, of a text with a name in VALUES
+86	reached: insert errors: no such column, of a text with a wrong conflict target
+34	reached: insert errors: no such column, of a text with a wrong name in DO UPDATE
+88	reached: insert errors: no such column, of a text with a wrong name in RETURNING
+20	reached: insert errors: no such column, of a text with another number of values than columns
+30	reached: insert errors: no such column, of a text with rows of other numbers of values
+47	reached: insert errors: no such table, of a text with a name in VALUES
+157	reached: insert errors: no such table, of a text with a table that is not there
+52	reached: insert errors: no such table, of a text with a wrong column in the list
+29	reached: insert errors: no such table, of a text with a wrong conflict target
+13	reached: insert errors: no such table, of a text with a wrong name in DO UPDATE
+27	reached: insert errors: no such table, of a text with a wrong name in RETURNING
+29	reached: insert errors: no such table, of a text with another number of values than columns
+20	reached: insert errors: no such table, of a text with rows of other numbers of values
+52	reached: insert errors: no such table, of a text without an error
+28	reached: insert errors: refused: leave OR FAIL out beside DO UPDATE
+19	reached: insert errors: refused: leave OR IGNORE out beside DO UPDATE
+21	reached: insert errors: refused: leave OR IGNORE out for DO NOTHING without columns
+16	reached: insert errors: refused: leave OR REPLACE out
+19	reached: insert errors: refused: write INSERT for REPLACE
+19	reached: insert errors: too many columns in result set, of a text with a first row of more than 2000 values
+2	reached: insert errors: too many columns in result set, of a text with a table that is not there
+2	reached: insert errors: too many columns in result set, of a text with a wrong column in the list
+2	reached: insert errors: too many columns in result set, of a text with a wrong conflict target
+19	reached: insert errors: too many columns in result set, of a text with another number of values than columns
+9	reached: insert errors: too many columns in result set, of a text with rows of other numbers of values
+7	reached: insert errors: values for, of a text with a wrong conflict target
+4	reached: insert errors: values for, of a text with a wrong name in DO UPDATE
+6	reached: insert errors: values for, of a text with a wrong name in RETURNING
+56	reached: insert errors: values for, of a text with another number of values than columns
+3	reached: insert errors: values were supplied, of a text with a wrong conflict target
+2	reached: insert errors: values were supplied, of a text with a wrong name in RETURNING
+22	reached: insert errors: values were supplied, of a text with another number of values than columns
+# ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
+54	dropcolumn attempt to write a readonly database
+17	dropcolumn cannot drop PRIMARY KEY column
+80	dropcolumn no such column
+140	dropcolumn no such table
+86	dropcolumn not supported
+132	dropcolumn ok
+8	dropcolumn while rows are open
+16	reached: several statements: dropcolumn that ran
+54	read-only transaction: dropcolumn attempt to write a readonly database
+5	read-only transaction: dropcolumn cannot drop PRIMARY KEY column
+17	read-only transaction: dropcolumn no such column
+33	read-only transaction: dropcolumn no such table
+3	read-only transaction: dropcolumn not supported
+1	read-only transaction: dropcolumn while rows are open
+3	write transaction: dropcolumn cannot drop PRIMARY KEY column
+21	write transaction: dropcolumn no such column
+52	write transaction: dropcolumn no such table
+37	write transaction: dropcolumn not supported
+55	write transaction: dropcolumn ok
+7	write transaction: dropcolumn while rows are open
+5	write transaction: reached: several statements: dropcolumn that ran

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"hash/fnv"
+	"io"
 	"log/slog"
 	"maps"
 	"math"
@@ -979,18 +981,10 @@ func newInstanceDirected(t testing.TB, options engine.Options, limit int, seed u
 func (i *instance) open(empty bool, options engine.Options) {
 	i.t.Helper()
 	if empty || i.path == "" {
-		i.caches++
-		i.path = filepath.Join(i.dir, fmt.Sprint("cache", i.caches, ".db"))
+		i.newCache()
 	}
 	ctx := context.WithoutCancel(i.t.Context())
-	// A slow machine must not make the cache busy or the lease run out: the waits for both are far
-	// longer than any statement takes. No sync fails and no crash loses what the operating system
-	// holds, so syncs of the cache would check nothing.
-	coreOptions := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit, SpoolLimit: i.spoolLimit})
-	for _, bug := range i.coreBugs {
-		is.True(i.t, coretest.PlantHandover(&coreOptions, bug), bug)
-	}
-	d, err := core.Open(ctx, i.host, i.store.Client(fmt.Sprint("client-", i.host.Uint64()), nil), i.path, "db", coreOptions)
+	d, err := core.Open(ctx, i.host, i.store.Client(fmt.Sprint("client-", i.host.Uint64()), nil), i.path, "db", i.coreOptions())
 	is.NotError(i.t, err)
 	is.NotError(i.t, d.Wait(ctx))
 	// The connection of the instance that was closed before, if there was one, is closed after its
@@ -1002,6 +996,24 @@ func (i *instance) open(empty bool, options engine.Options) {
 	i.e.SetSortBuffer(engine.SortBufferOf(i.seed + i.opens))
 	i.e.SetReturningMemory(engine.ReturningMemoryOf(i.seed + i.opens))
 	i.c = i.e.Conn()
+}
+
+// newCache gives the instance the path of a cache that is not there, for its next open.
+func (i *instance) newCache() {
+	i.caches++
+	i.path = filepath.Join(i.dir, fmt.Sprint("cache", i.caches, ".db"))
+}
+
+// coreOptions of the core of the instance.
+func (i *instance) coreOptions() core.Options {
+	// A slow machine must not make the cache busy or the lease run out: the waits for both are far
+	// longer than any statement takes. No sync fails and no crash loses what the operating system
+	// holds, so syncs of the cache would check nothing.
+	options := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit, SpoolLimit: i.spoolLimit})
+	for _, bug := range i.coreBugs {
+		is.True(i.t, coretest.PlantHandover(&options, bug), bug)
+	}
+	return options
 }
 
 // close the instance, which releases the lease. Its connection stays, for the statements that a
@@ -1140,7 +1152,7 @@ func (i *instance) state() string {
 		}
 		fmt.Fprintf(&b, "%v (%v): %v\n", ct.GetTable(), strings.Join(columns, ", "), strings.Join(rows, " "))
 	}
-	indexes, err := indexesText(ctx, r, tables)
+	indexes, err := indexesText(tables, func(table string) ([]*s4qlpb.CreateIndex, error) { return r.Indexes(ctx, table) })
 	is.NotError(i.t, err)
 	b.WriteString(indexes)
 	for _, ct := range tables {
@@ -1375,8 +1387,15 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.returnings = q.Profile() == stmttest.ReturningExprs
 	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows
 	p.addsColumns(q.Profile())
+	p.dropsColumns(q.Profile())
 	// The other instance closes at the end of the sequence too, as [differential] closes i.
 	defer p.other.close()
+	// A sequence of the profile of snapshots writes them of its cache, and starts from one of the last at every
+	// second restart.
+	var snaps *snapshots
+	if q.Profile() == stmttest.Snapshots && i.memory == nil {
+		snaps = newSnapshots(r.Uint64())
+	}
 	var log []string
 	fail := func(format string, args ...any) string {
 		return fmt.Sprintf("seed %v, after\n%v\n%v", seed, strings.Join(log, "\n"), fmt.Sprintf(format, args...))
@@ -1387,6 +1406,23 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 		n = max(n, q.OpeningLen())
 	}
 	for range n {
+		if snaps != nil && r.IntN(12) == 0 {
+			log = append(log, "-- write a snapshot")
+			if _, failure := p.takeSnapshot(snaps, "the instance"); failure != "" {
+				return fail("%v", failure)
+			}
+		}
+		if snaps != nil && restarts && len(snaps.taken) > 0 && r.IntN(15) == 0 {
+			taken := snaps.taken[len(snaps.taken)-1-r.IntN(min(3, len(snaps.taken)))].name
+			log = append(log, fmt.Sprint("-- restart from the snapshot ", taken))
+			if failure := p.restartFromSnapshot(snaps, taken, options, r.Uint64()); failure != "" {
+				return fail("%v", failure)
+			}
+			p.count("snapshots: restart from a snapshot")
+			if got, want := i.state(), p.o.state(t); got != want {
+				return fail("after the restart from a snapshot the engine holds\n%v\nand SQLite\n%v", got, want)
+			}
+		}
 		if restarts && r.IntN(10) == 0 {
 			empty := r.IntN(2) == 0
 			log = append(log, fmt.Sprint("-- restart, with an empty cache: ", empty))
@@ -1413,6 +1449,11 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	}
 	if got := p.other.state(); got != want {
 		return fail("at the end the other engine, which reads the rows the other way, holds\n%v\nand SQLite\n%v", got, want)
+	}
+	if snaps != nil {
+		if failure := p.replaysAlike(snaps, options); failure != "" {
+			return fail("%v", failure)
+		}
 	}
 	return ""
 }
@@ -1547,7 +1588,7 @@ type pair struct {
 	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], each select of which a model
 	// judges, and uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite.
 	keys, uniques bool
-	// foreigns is set for a sequence of [stmttest.ForeignKeys], whose statements other than selects
+	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys], whose statements other than selects
 	// [pair.checkKeyed] judges.
 	foreigns bool
 	// fuzzed is set for the texts of [FuzzSQL], which meet tables with foreign keys in no profile.
@@ -1559,11 +1600,20 @@ type pair struct {
 	json bool
 	// exprs is set for a sequence of [stmttest.ValuesExprs].
 	exprs bool
+	// insertErrors is set for a sequence of [stmttest.InsertErrors].
+	insertErrors bool
 	// adds is set for a sequence of [stmttest.AddColumns], whose statements SQLite runs on a twin too, as
 	// [pair.addsColumns] sets it.
 	adds bool
+	// drops is set for a sequence of [stmttest.DropColumns]. freed holds the types of the columns that were
+	// dropped, as [pair.dropReached] says, and dropping that of the column of the statement.
+	drops    bool
+	freed    map[string]string
+	dropping string
 	// windows is set for a sequence of [stmttest.Windows], for [pair.checkWindowModel].
 	windows bool
+	// schemas is set for a sequence of [stmttest.Schema], for [pair.checkSchema].
+	schemas bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -1625,6 +1675,7 @@ func (p *pair) endTx(commit bool) {
 		is.Equal(p.t, "", p.o.run(p.t, src).err, src)
 	}
 	p.inTx, p.readOnly = false, false
+	is.Equal(p.t, "", p.sameSchema(map[bool]string{true: "commit", false: "rollback"}[commit]))
 }
 
 // runTxCommand runs src on the pair if it is "begin", "begin read only", "commit", or "rollback",
@@ -1651,15 +1702,45 @@ func atTime(c stmttest.Call) string {
 	return " at " + c.At.Format(time.RFC3339Nano)
 }
 
+// stepInsertError is [pair.step] for the call c of a sequence of [stmttest.InsertErrors]. It also requires an
+// event of the call, and that an error of the text has the offset of SQLite's: two names in one text can give
+// one message.
+func (p *pair) stepInsertError(c stmttest.Call) string {
+	p.t.Helper()
+	if p.i.events != nil {
+		p.i.events.start()
+	}
+	failure := p.step(c)
+	if p.i.events != nil {
+		if events := p.i.events.stop(); failure == "" && len(events) == 0 {
+			return fmt.Sprintf("%q: the statement logs no event", c.Src)
+		}
+	}
+	if failure != "" {
+		return failure
+	}
+	if se := p.o.prepare(p.t, c.Src); se != nil && p.last.err != "not supported" && p.last.offset != se.Offset {
+		return fmt.Sprintf("%q: the engine gives %v at the offset %v, and SQLite %v at %v", c.Src, p.last, p.last.offset, se.Message, se.Offset)
+	}
+	stmttest.InsertErrorKinds(c, p.last.err, func(kind string) { p.count("insert errors: " + kind) })
+	return ""
+}
+
 // stepAt is [pair.step] at the time of the call c, if it has one: SQLite's clock stands at it, and that of
 // each instance gives it at its first read by a statement and a later time at every other read, as
 // [clock] says. It counts what the call reached of the time.
 func (p *pair) stepAt(c stmttest.Call) string {
 	p.t.Helper()
 	if c.At.IsZero() {
+		if p.insertErrors {
+			return p.stepInsertError(c)
+		}
 		failure := p.step(c)
 		if failure == "" && p.adds {
 			addReached(c, p.last.err, func(kind string) { p.count("addcolumn: " + kind) })
+		}
+		if failure == "" && p.drops && p.last.err == "" {
+			p.dropReached(c, func(kind string) { p.count("alterdrop: " + kind) })
 		}
 		return failure
 	}
@@ -1717,10 +1798,12 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
-	p.foreigns = profile == stmttest.ForeignKeys
-	p.keys = profile == stmttest.Keys || p.uniques || p.foreigns
+	p.foreigns = profile.HasForeignKeys()
+	p.keys = profile == stmttest.Keys || p.uniques || profile == stmttest.ForeignKeys
 	p.unions = profile == stmttest.Union
+	p.schemas = profile == stmttest.Schema
 	p.json = profile == stmttest.JSON
+	p.insertErrors = profile == stmttest.InsertErrors
 }
 
 // adviceOf names the kind of a refusal with advice of the call c by its profile.
@@ -1742,8 +1825,14 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "windows: "
 	case p.exprs:
 		return "values: "
+	case p.insertErrors:
+		return "insert errors: "
 	case p.adds:
 		return "addcolumn: "
+	case p.schemas:
+		return "schema: "
+	case p.drops:
+		return "alterdrop: "
 	case !c.At.IsZero():
 		return "time: "
 	case p.filters != "":
@@ -1767,24 +1856,40 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 // several statements through Exec runs as [pair.several] says. step gives what differs, or "".
 //
 // What the refusal of a body beside another table says to do must give SQLite's rows, as [pair.besides] says.
-// An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says.
+// An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says. After a
+// statement that can change the schema, sqlite_master must hold what it does in SQLite, as [pair.sameSchema] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
+	compared := func(failure string) string {
+		if failure == "" && !p.walking && stmttest.ChangesSchema(c.Src) {
+			return p.sameSchema(c.Src)
+		}
+		return failure
+	}
 	if p.foreigns && (c.Query || c.Statements == 0) {
 		s, _ := stmt.Check(c.Src)
 		if _, ok := s.(*stmt.Select); !ok {
-			return p.checkKeyed(c)
+			return compared(p.checkKeyed(c))
+		}
+	}
+	if p.drops && (c.Query || c.Statements == 0) {
+		if s, _ := stmt.Check(c.Src); keyedSchema(s) {
+			return compared(p.checkKeyed(c))
 		}
 	}
 	if p.fuzzed {
 		if failure, held := p.fuzzKeyed(c); held {
-			return failure
+			return compared(failure)
 		}
 	}
 	if s, err := stmt.Check(c.Src); err == nil && stmttest.HasValueExpressions(s) {
 		return p.checkInsertValues(c, s.(*stmt.Insert))
 	}
-	walk := p.walkInsert(c)
+	var walk *insertWalk
+	if !p.drops {
+		// Rows that reference each other come in one statement, and one of them alone breaks its key.
+		walk = p.walkInsert(c)
+	}
 	step := p.stepAlone
 	if p.json {
 		step = p.stepJSON
@@ -1793,7 +1898,7 @@ func (p *pair) step(c stmttest.Call) string {
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
 	}
-	return failure
+	return compared(failure)
 }
 
 // besides does what the answer got, of the engine to a body beside another table in the call c, says to do, on
@@ -1828,6 +1933,15 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil {
 		if add, ok := s.(*stmt.AddColumn); ok {
 			return p.checkAddColumn(c, add)
+		}
+		if sel, ok := s.(*stmt.Select); ok && p.schemas {
+			return p.checkSchema(c, sel)
+		}
+		if p.schemas && isChange(s) && len(subqueriesIn(s)) > 0 {
+			return p.checkFilterWrite(c, s)
+		}
+		if drop, ok := s.(*stmt.DropColumn); ok {
+			return p.checkDropColumn(c, drop)
 		}
 	}
 	if s, err := stmt.Check(src); err == nil && bodies(s) {
@@ -3004,10 +3118,10 @@ func (p *pair) everyPath(s stmt.Statement, c stmttest.Call) string {
 // with the indexes cis: on the other instance of the pair, outside a transaction and on the core, the
 // plan of SQLite for the scan of a, as [core.ReadTx.ScanPlan] gives it, must be the row that
 // [wantPlan] gives, and then SQLite's sort exactly where a is sorted. An access that reads no row, or
-// one row by a get, has no scan. It gives what differs, or "".
+// one row by a get, has no scan, and nor has one of sqlite_master, which the engine computes. It gives what differs, or "".
 func (p *pair) checkPlan(src, table string, a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) string {
 	other := p.other
-	if other.d == nil || p.inTx || a.None || a.Point != nil {
+	if other.d == nil || p.inTx || a.None || a.Point != nil || table == stmttest.SchemaTable {
 		return ""
 	}
 	sql, plan := scanPlan(p.t, other, table, a)
@@ -3056,7 +3170,8 @@ func scanPlan(t testing.TB, i *instance, table string, a engine.Access) (string,
 // a on the table ct with the indexes cis: a search of the index of a, or of the primary key, with a
 // constraint for each pinned column and for each bound of the next, or a scan of the index or of the
 // table where a pins and bounds nothing, and no sort, since the statement orders by the key that the
-// index holds. An index whose key holds every column of the table covers it.
+// index holds. An index whose key holds every column of the table covers it, but SQLite does not see that of the
+// index of a UNIQUE constraint that has them only with the columns of the primary key behind its own.
 func wantPlan(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) string {
 	key := accessKey(a, ct, cis)
 	var constraints []string
@@ -3072,7 +3187,10 @@ func wantPlan(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex
 	by := "PRIMARY KEY"
 	if a.Index != "" {
 		by = "INDEX " + a.Index
-		if len(key) == len(ct.GetColumns()) {
+		appended := slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
+			return ci.GetIndex() == a.Index && strings.HasPrefix(a.Index, "sqlite_autoindex_") && len(ci.GetColumns()) < len(key)
+		})
+		if len(key) == len(ct.GetColumns()) && !appended {
 			by = "COVERING " + by
 		}
 	}
@@ -3089,6 +3207,9 @@ func wantPlan(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex
 // they were created: as the engine's definitions, and as those of [stmttest.ChosenAccess].
 func (o *oracle) tableIndexes(t testing.TB, table string, columns []stmttest.TableColumn) ([]*s4qlpb.CreateIndex, []stmttest.TableIndex) {
 	t.Helper()
+	if table == stmttest.SchemaTable {
+		return nil, stmttest.SchemaIndexes()
+	}
 	list := o.run(t, `select m.name from sqlite_schema m join pragma_index_list(?) l on l.name = m.name where l.origin <> 'pk' order by m.rowid`, table)
 	is.Equal(t, "", list.err)
 	var cis []*s4qlpb.CreateIndex
@@ -5217,6 +5338,10 @@ func keyType(t testing.TB, o *oracle, insert *stmt.Insert) string {
 // table.
 func (o *oracle) columns(t testing.TB, name string) (string, []stmttest.TableColumn) {
 	t.Helper()
+	if strings.EqualFold(name, stmttest.SchemaTable) {
+		// SQLite reports it with the columns that s4ql refuses, and without a key.
+		return stmttest.SchemaTable, stmttest.SchemaColumns()
+	}
 	s, err := o.c.Prepare(`select m.name, p.name, p.type, p.pk, p."notnull", p.dflt_value from sqlite_schema m, pragma_table_info(m.name) p where m.type = 'table' and m.name = ?1 collate nocase order by p.cid`)
 	is.NotError(t, err)
 	defer func() { is.NotError(t, s.Finalize()) }()
@@ -5309,11 +5434,11 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Aggregates:
 		// Include ungrouped counts for which every row passes WHERE.
 		n *= 8
-	case stmttest.AddColumns:
-		// Include each form of a column on each table, by each outcome.
+	case stmttest.AddColumns, stmttest.DropColumns:
+		// Include each form of a column on each table, by each outcome, and each refusal.
 		n *= 3
-	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries:
-		// Include each error of a join, a lookup by two columns, and each advice of VALUES that is followed.
+	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries, stmttest.InsertErrors:
+		// Include each error of a join, or each pair of errors of an insert, a lookup by two columns, and each advice of VALUES that is followed.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 		// Include each error, and each advice that is followed.
@@ -5327,8 +5452,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional, stmttest.TextFns, stmttest.JSON:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
-		// Include each advice that is followed.
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.Snapshots:
+		// Include each advice that is followed, and a snapshot of each form of a schema.
 		n *= 3
 	}
 	return uint64(n)
@@ -6302,7 +6427,8 @@ func FuzzSQL(f *testing.F) {
 	fuzzSQL(f, newMemoryInstance)
 }
 
-// FuzzSQL_core is [FuzzSQL] on the storage core, with a store in memory.
+// FuzzSQL_core is [FuzzSQL] on the storage core, with a store in memory. After the text it also writes a
+// snapshot, and starts from it again.
 func FuzzSQL_core(f *testing.F) {
 	fuzzSQL(f, func(t testing.TB) *instance { return newInstance(t, engine.Options{}) })
 }
@@ -6311,8 +6437,8 @@ func FuzzSQL_core(f *testing.F) {
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
 // and texts with arithmetic, with text, of ALTER TABLE, of upserts, of inserts of several rows, of
 // common table expressions, of functions and CAST, of compounds, of expressions in VALUES, of strftime, of the
-// current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, of foreign keys, and of JSON, and with
-// correlated subqueries. The clock of the instance moves
+// current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, of foreign keys, of
+// sqlite_master, and of JSON, and with correlated subqueries. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6383,6 +6509,11 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"alter table nope add n int not null default (null)",
 		"alter table ts rename to other",
 		"alter table ts drop column s",
+		"alter table ts drop s; -- c",
+		"alter table TS drop \"K\"",
+		"alter table ts drop column nope",
+		"alter table nope drop column s",
+		"alter table ts drop s; alter table ts add s int default 7; insert into ts (k) values (9)",
 		// IN of a subquery, which the pair judges as it does an OR.
 		"select * from ts where k in (select v1 from t1)",
 		"select k from ts where k not in (select v1 from t1 where v1 > 1) order by k desc limit 2",
@@ -6425,6 +6556,13 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"update ts set s = 'b' where s = 'a' or k = 2 returning *",
 		"delete from ts where 1 = '1' or 1 = 1",
 		"delete from ts where (k = 1 or (s = 'a' and k + 9223372036854775807 > 0))",
+		// Inserts with several errors in their text, whose order a row with a CAST changes.
+		"insert into nope (nope) values (cast(1 as int)), (2, 3)",
+		"insert into ts (k, nope) values (cast(1 as int), 'a'), (2)",
+		"insert into ts (k, s) values (8, 'a'), (9), (cast(1 as int), 'b')",
+		"insert into ts (k, s) values (8, zz), (cast(9 as int), yy) on conflict (nope) do nothing",
+		"insert into ts (k, s) values (cast(8 as int), 'a', 1), (9, 'b', 2) returning nope",
+		"insert or ignore into ts (k) values (8), (8) on conflict (k) do nothing",
 		// A primary key of several columns.
 		"create table m3 (a int, b int, c text, primary key (c, a)) strict, without rowid",
 		"create table m3 (a int, b int, primary key (a, z)) strict, without rowid",
@@ -6444,6 +6582,23 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.v, y.v from m2 as x join m2 as y on y.b = x.b and y.a = x.v",
 		"select a, b, row_number() over (partition by b order by a), count(*) over () from m2 order by a, b",
 		"select a, row_number() over (order by a) from m2",
+		// The table of the tables and the indexes, and what it refuses.
+		"select type, name, tbl_name from sqlite_master",
+		"select name from sqlite_master where type = 'table' order by name",
+		"select 1 from sqlite_master where type = ? and name = 't1'",
+		"select tbl_name, count(*) from sqlite_master where type = 'index' group by tbl_name having count(*) > 1 order by tbl_name desc",
+		"select a.name, b.name from sqlite_master a left join sqlite_master b on b.tbl_name = a.name and b.type = 'index' where a.type = 'table' order by a.name, b.name",
+		"select k from ts where s in (select name from sqlite_master where name like '%s')",
+		"select exists (select * from sqlite_master where name = 'ts' or tbl_name > 't')",
+		"with sqlite_master as (select k as name from ts) select name from sqlite_master order by name",
+		"delete from ts where k <= (select count(*) from sqlite_master where name >= 't')",
+		"select sql from sqlite_master where name = 'ts'",
+		"select * from sqlite_master",
+		"select name from sqlite_schema",
+		"delete from sqlite_master",
+		"pragma table_info(ts)",
+		"pragma table_list",
+		"select name from pragma_index_list('u2')",
 		// LIKE, which the pair judges by the same rules.
 		"select * from ts where s like 'A%' and k > 0",
 		`select k from ts where k like ? or s not like '%\_a' escape '\' order by k desc limit 2`,
@@ -7009,6 +7164,17 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		add(src, false)
 		add(src, true)
 	}
+	// The forms of a schema that a snapshot holds, which [FuzzSQL_core] writes after each text.
+	for _, src := range []string{
+		"create table d (a text default ('x' || 'y'), b int unique, c real default 0.5, e blob, k integer, unique (e, c), primary key (k, a), unique (c, b)) strict, without rowid",
+		"create table d (k int primary key, up int references d (k) on delete set null, v int, foreign key (v) references fp (u) on delete cascade) strict, without rowid",
+		"alter table ts add column x text not null default 'it''s'; create index b1 on ts (x desc, k); create unique index a1 on ts (k, x); insert into ts (k) values (77)",
+		"alter table m2 add column x real default 1e300; alter table m2 add column y blob default x''; delete from m2 where a = 1",
+		"drop index if exists u2k; create unique index u2k on u2 (e, k); drop table fc",
+	} {
+		add(src, false)
+		add(src, true)
+	}
 	f.Fuzz(func(t *testing.T, src string, exec bool) {
 		i := newInstance(t)
 		i.clock.moveWithin()
@@ -7024,6 +7190,22 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		}
 		if got, want := i.state(), p.o.state(t); got != want {
 			t.Fatalf("%q: the engine holds\n%v\nand SQLite\n%v", src, got, want)
+		}
+		if i.memory != nil {
+			return
+		}
+		draw := fnv.New64a()
+		_, _ = io.WriteString(draw, src)
+		snaps := newSnapshots(draw.Sum64())
+		name, failure := p.takeSnapshot(snaps, "the instance")
+		if failure == "" {
+			failure = p.restartFromSnapshot(snaps, name, engine.Options{}, draw.Sum64())
+		}
+		if failure != "" {
+			t.Fatalf("%q: %v", src, failure)
+		}
+		if got, want := i.state(), p.o.state(t); got != want {
+			t.Fatalf("%q: after a restart from a snapshot the engine holds\n%v\nand SQLite\n%v", src, got, want)
 		}
 	})
 }

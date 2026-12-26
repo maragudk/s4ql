@@ -371,14 +371,17 @@ func (r *recognizer) windowPlace(core *ast.SimpleSelect, exists bool, f WindowFu
 	case r.inReturning:
 		r.reject(windowInReturning)
 	case r.inner.Present() && exists:
-		const list = "window function in the list of EXISTS; "
+		const place = "window function in the list of EXISTS"
+		const list = place + "; "
 		switch {
+		case (r.inCompound || oneRow(core) || core.GroupBy != nil) && callsUnknown(r.existsOf), core.GroupBy != nil && namesOwnAlias(core, true):
+			r.reject(place)
 		case r.inCompound || limitsToNone(core.Limit) || oneRow(core) && core.Having != nil:
-			r.reject(list + decideFirst + "write ? = 1" + ifItGives)
+			r.reject(list + decideFirst + "write ? = 1" + ifItGives + unlessOutside(r.existsOf))
 		case oneRow(core):
-			r.reject(list + "write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row")
+			r.reject(list + "write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row" + unlessOutside(r.existsOf))
 		case core.GroupBy != nil:
-			r.reject(list + "write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN")
+			r.reject(list + "write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN" + unlessOutside(r.existsOf))
 		}
 		r.reject(list + "write 1 in place of it, since the list is not computed, and leave out any LIMIT")
 	case r.inSubquery():
@@ -497,13 +500,30 @@ func (r *recognizer) window(core *ast.SimpleSelect, exists bool, c *ast.FuncCall
 				r.take(term.Order)
 			}
 			if term.Nulls.Present() && r.isNext(term.Nulls) {
-				r.reject("NULLS FIRST or NULLS LAST in a window; put a term before this one, IS NULL of it for NULLS LAST and IS NOT NULL for NULLS FIRST")
+				r.reject(nullsInWindow(terms[len(terms)-1], term.Order.Kind == token.Desc, isWord(term.Which, "last")))
 			}
 			w.Descending = append(w.Descending, term.Order.Kind == token.Desc)
 		}
 	}
 	r.take(c.Over.RParen)
 	return Expression{Kind: ExprWindow, Window: w, Operands: terms, Span: spanOf(c)}
+}
+
+// nullsInWindow refuses NULLS FIRST, or NULLS LAST if last, after the term e of the ORDER BY of a window, with what
+// to write instead. No condition takes IS NULL after it.
+func nullsInWindow(e Expression, descending, last bool) string {
+	const name = "NULLS FIRST or NULLS LAST in a window; "
+	switch {
+	case descending == last:
+		return name + "leave it out, since NULL sorts first in ascending order and last in descending order without it"
+	case e.Kind == ExprIsNull:
+		return name + "leave it out, since IS NULL and IS NOT NULL never give NULL"
+	case e.Kind == ExprLike:
+		return name + "put a term before this one, (the text || the pattern) IS NULL for NULLS LAST and IS NOT NULL for NULLS FIRST, with the escape character, if there is one, after another ||, and CAST(... AS TEXT) around what is no text"
+	case e.Kind == ExprCompare || e.Kind == ExprIn:
+		return name + "put a term before this one, CASE WHEN the condition THEN 0 WHEN its opposite THEN 0 ELSE 1 END for NULLS LAST, and with ELSE -1 for NULLS FIRST"
+	}
+	return name + "put a term before this one, IS NULL of it for NULLS LAST and IS NOT NULL for NULLS FIRST"
 }
 
 // aggregateInWindow refuses a window with an aggregate in a select without GROUP BY, which can be its only one.

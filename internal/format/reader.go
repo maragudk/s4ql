@@ -19,9 +19,10 @@ import (
 
 // MaxRecordSize is the largest record of a commit object that [CommitReader] reads and
 // [CommitWriter] writes, in bytes: one header, one change, or one annotation, without its tag and
-// length. It is 2 GiB less one byte, the limit of Protocol Buffers for one message. It is above
-// SQLite's limit of 1,000,000,000 bytes for one value and for one row, plus what the encoding adds
-// to a row, so that any row SQLite can hold fits in one change.
+// length. It is also that of a batch of a part of a snapshot and of a table in the head of one, and
+// [WriteSnapshot] writes no larger head. It is 2 GiB less one byte, the limit of Protocol Buffers for
+// one message. It is above SQLite's limit of 1,000,000,000 bytes for one value and for one row, plus
+// what the encoding adds to a row, so that any row SQLite can hold fits in one change.
 //
 // A reader holds one record in memory at a time, and allocates memory as the bytes of a record
 // arrive, not by the length that the record claims. A writer refuses a row or key whose change alone
@@ -97,32 +98,17 @@ var unmarshalOptions = proto.UnmarshalOptions{RecursionLimit: 2*MaxExpressionDep
 //
 // After an error, the reader returns the same error from every call.
 type CommitReader struct {
-	r      *bufio.Reader
-	source *sourceReader
-	hash   hash.Hash
-	name   Name
+	recordReader
 
-	// maxRecordSize is [MaxRecordSize], and smaller in tests.
-	maxRecordSize uint64
-
-	header  *s4qlpb.Header
-	records int
-	err     error
+	header *s4qlpb.Header
+	// rows is whether a change that was read holds rows.
+	rows bool
 }
 
 // NewCommitReader of the commit object with the given name, from r. It reads nothing until the first
 // call of a method.
 func NewCommitReader(r io.Reader, name Name) *CommitReader {
-	h := sha256.New()
-	source := &sourceReader{r: r}
-	return &CommitReader{
-		r:      bufio.NewReaderSize(io.TeeReader(source, h), 64<<10),
-		source: source,
-		hash:   h,
-		name:   name,
-
-		maxRecordSize: MaxRecordSize,
-	}
+	return &CommitReader{recordReader: newRecordReader(r, name, "commit object", headerField, changesField, annotationField)}
 }
 
 // Header of the commit object, which is its first record. [CommitReader.Next] reads it if it has not
@@ -190,6 +176,10 @@ func (r *CommitReader) Next() (*s4qlpb.Change, *s4qlpb.Annotation, error) {
 			if err := checkChange(c); err != nil {
 				return nil, nil, r.fail(in(err, path))
 			}
+			var err error
+			if r.rows, err = checkOrder(c, r.rows); err != nil {
+				return nil, nil, r.fail(in(err, path))
+			}
 			return c, nil, nil
 
 		case annotationField:
@@ -206,10 +196,44 @@ func (r *CommitReader) Next() (*s4qlpb.Change, *s4qlpb.Annotation, error) {
 	}
 }
 
-// readRecord of [s4qlpb.CommitObject] from the stream: its field number and its bytes. It returns
-// [io.EOF] at the end of the stream, before a record. A field number that is not one of the three
-// fields is from a newer version, and is not read.
-func (r *CommitReader) readRecord() (protowire.Number, []byte, error) {
+// recordReader reads an object of the store as a stream of records, each a field of the message that
+// the object is, and checks its bytes against its name as it reads. It is the part of [CommitReader]
+// that knows nothing of what the records are.
+type recordReader struct {
+	r      *bufio.Reader
+	source *sourceReader
+	hash   hash.Hash
+	name   Name
+	// what the object is, as errors name it, and the fields of its message, each a message.
+	what   string
+	fields []protowire.Number
+
+	// maxRecordSize is [MaxRecordSize], and smaller in tests.
+	maxRecordSize uint64
+
+	records int
+	err     error
+}
+
+func newRecordReader(r io.Reader, name Name, what string, fields ...protowire.Number) recordReader {
+	h := sha256.New()
+	source := &sourceReader{r: r}
+	return recordReader{
+		r:      bufio.NewReaderSize(io.TeeReader(source, h), 64<<10),
+		source: source,
+		hash:   h,
+		name:   name,
+		what:   what,
+		fields: fields,
+
+		maxRecordSize: MaxRecordSize,
+	}
+}
+
+// readRecord from the stream: its field number and its bytes. It returns [io.EOF] at the end of the
+// stream, before a record. A field number that is not one of the fields of the message is from a newer
+// version, and is not read.
+func (r *recordReader) readRecord() (protowire.Number, []byte, error) {
 	tag, err := binary.ReadUvarint(r.r)
 	if err != nil {
 		if errors.Is(err, io.EOF) && r.source.err == nil {
@@ -224,8 +248,8 @@ func (r *CommitReader) readRecord() (protowire.Number, []byte, error) {
 	switch {
 	case !num.IsValid() || typ > protowire.Fixed32Type:
 		return 0, nil, fmt.Errorf("%w: %v has an invalid tag %v", ErrMalformed, path, tag)
-	case num != headerField && num != changesField && num != annotationField:
-		return 0, nil, fmt.Errorf("%w: %v is field %v of the commit object, which this version of s4ql does not know", ErrNewerVersion, path, num)
+	case !slices.Contains(r.fields, num):
+		return 0, nil, fmt.Errorf("%w: %v is field %v of the %v, which this version of s4ql does not know", ErrNewerVersion, path, num, r.what)
 	case typ != protowire.BytesType:
 		return 0, nil, fmt.Errorf("%w: %v is field %v with wire type %v, not a message", ErrMalformed, path, num, typ)
 	}
@@ -259,19 +283,19 @@ func (r *CommitReader) readRecord() (protowire.Number, []byte, error) {
 
 // readError for a failure to read part of a record: an error of the source, or the end of the
 // stream inside the record, which is malformed.
-func (r *CommitReader) readError(err error, what string) error {
+func (r *recordReader) readError(err error, what string) error {
 	if r.source.err != nil {
 		return r.source.err
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return fmt.Errorf("%w: commit object ends inside %v", ErrMalformed, what)
+		return fmt.Errorf("%w: %v ends inside %v", ErrMalformed, r.what, what)
 	}
 	return fmt.Errorf("%w: %v: %v", ErrMalformed, what, err)
 }
 
-// fail with err: read the rest of the commit object, and return a mismatch with the name instead
+// fail with err: read the rest of the object, and return a mismatch with the name instead
 // of err if there is one. An error of the source is returned as it is.
-func (r *CommitReader) fail(err error) error {
+func (r *recordReader) fail(err error) error {
 	if r.source.err != nil {
 		r.err = r.source.err
 		return r.err
@@ -282,30 +306,32 @@ func (r *CommitReader) fail(err error) error {
 		copyErr = r.source.err
 	}
 	if copyErr != nil {
-		r.err = fmt.Errorf("reading the rest of the commit object, after finding that it is %v: %w", err, copyErr)
+		r.err = fmt.Errorf("reading the rest of the %v, after finding that it is %v: %w", r.what, err, copyErr)
 		return r.err
 	}
 	if Name(r.hash.Sum(nil)) != r.name {
 		r.err = r.nameMismatch()
 		return r.err
 	}
-	r.err = fmt.Errorf("commit object %v: %w", r.name, err)
+	r.err = fmt.Errorf("%v %v: %w", r.what, r.name, err)
 	return r.err
 }
 
-func (r *CommitReader) nameMismatch() error {
-	return fmt.Errorf("%w: commit object %v has the checksum %v", ErrNameMismatch, r.name, Name(r.hash.Sum(nil)))
+func (r *recordReader) nameMismatch() error {
+	return fmt.Errorf("%w: %v %v has the checksum %v", ErrNameMismatch, r.what, r.name, Name(r.hash.Sum(nil)))
 }
 
-// sourceReader records the first error, other than [io.EOF], of the reader of a commit object, so
-// that the [CommitReader] can tell it from a commit object that ends too early.
+// sourceReader records the first error, other than [io.EOF], of the reader of an object, so that a
+// [recordReader] can tell it from an object that ends too early, and counts the bytes read.
 type sourceReader struct {
 	r   io.Reader
+	n   uint64
 	err error
 }
 
 func (s *sourceReader) Read(p []byte) (int, error) {
 	n, err := s.r.Read(p)
+	s.n += uint64(n)
 	if err != nil && !errors.Is(err, io.EOF) && s.err == nil {
 		s.err = err
 	}

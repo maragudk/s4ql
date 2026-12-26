@@ -337,7 +337,7 @@ func foreignKeys(ctx context.Context, w writer, t *s4qlpb.CreateTable, keys []st
 			return nil, err
 		}
 		if nulled != "" {
-			return nil, refuse(k.Parent, "FOREIGN KEY to the column %v, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before the DELETE, in the same transaction, set the column to NULL with an UPDATE", nulled)
+			return nil, refuse(k.Parent, "FOREIGN KEY to the column %v, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before a DELETE that does not read the columns of that FOREIGN KEY, in the same transaction, set them to NULL in the rows that reference a deleted row by that FOREIGN KEY, with an UPDATE", nulled)
 		}
 		made = append(made, data.Build())
 	}
@@ -418,41 +418,168 @@ func referencedByOthers(ctx context.Context, w writer, t *s4qlpb.CreateTable, na
 		return nil
 	}
 	advice := "; drop %[1]v first, and to make this table again and keep the rows, in one transaction read those of both, drop %[1]v and then this table, create this table with its indexes and then %[1]v, and insert the rows in that order"
-	cycle, err := reaches(ctx, w, t, children)
+	cycle, err := cycleOf(ctx, w, t)
 	if err != nil {
 		return err
 	}
-	if cycle {
-		advice = ", as %v does, while this table references that one too; tables that reference each other cannot be dropped"
+	if cycle != nil {
+		first, err := breaking(ctx, w, cycle)
+		if err != nil {
+			return err
+		}
+		advice = ", as %v " + map[bool]string{true: "does", false: "do"}[len(children) == 1] + ", while this table references that one too; first " + strings.ReplaceAll(first, "%", "%%")
 	}
 	return &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("DROP TABLE of a table that a FOREIGN KEY references"+advice, strings.Join(children, " and "))}
 }
 
-// reaches reports whether the foreign keys of the table t lead to one of the tables with the names, over any
-// number of tables.
-func reaches(ctx context.Context, w writer, t *s4qlpb.CreateTable, names []string) (bool, error) {
-	seen := map[string]bool{fold(t.GetTable()): true}
-	for next := []*s4qlpb.CreateTable{t}; len(next) > 0; next = next[1:] {
-		for _, k := range next[0].GetForeignKeys() {
+// tableKey is a foreign key of a table.
+type tableKey struct {
+	table *s4qlpb.CreateTable
+	key   *s4qlpb.ForeignKey
+}
+
+// cycleOf gives the foreign keys that lead from the table t over other tables, one or more, back to t, or nil
+// if none do.
+func cycleOf(ctx context.Context, w writer, t *s4qlpb.CreateTable) ([]tableKey, error) {
+	type step struct {
+		table *s4qlpb.CreateTable
+		path  []tableKey
+	}
+	seen := map[string]bool{}
+	for next := []step{{table: t}}; len(next) > 0; next = next[1:] {
+		at := next[0]
+		for _, k := range at.table.GetForeignKeys() {
 			name := fold(k.GetParent())
-			if seen[name] {
-				continue
+			path := append(slices.Clip(at.path), tableKey{at.table, k})
+			if name == fold(t.GetTable()) && len(at.path) > 0 {
+				return path, nil
 			}
-			if slices.ContainsFunc(names, func(n string) bool { return fold(n) == name }) {
-				return true, nil
+			if name == fold(t.GetTable()) || seen[name] {
+				continue
 			}
 			seen[name] = true
 			parent, err := w.table(ctx, k.GetParent())
 			if err != nil {
-				return false, err
+				return nil, err
 			}
 			if parent == nil {
-				return false, internalError("the table %v that %v references is gone", k.GetParent(), next[0].GetTable())
+				return nil, internalError("the table %v that %v references is gone", k.GetParent(), at.table.GetTable())
 			}
-			next = append(next, parent)
+			next = append(next, step{parent, path})
 		}
 	}
-	return false, nil
+	return nil, nil
+}
+
+// breaking says how to break a cycle of foreign keys: by the drop of the column of one of them. There is one,
+// since a CREATE TABLE references only tables that exist, so the last key of a cycle was written in an ALTER
+// TABLE ADD COLUMN, and neither the primary key nor a constraint of the table holds its column. Of the
+// keys that can go without the drop of a table, or of all where there is none, it takes the last, since it
+// references the table that the statement drops, or else the one that takes the fewest statements.
+func breaking(ctx context.Context, w writer, cycle []tableKey) (string, error) {
+	var best *drops
+	for i, k := range cycle {
+		d := &drops{w: w, gone: map[string]bool{}}
+		dropped, err := d.column(ctx, k.table, int(k.key.GetColumns()[0]))
+		if err != nil {
+			return "", err
+		}
+		if !dropped {
+			continue
+		}
+		switch {
+		case best == nil, best.tables && !d.tables:
+			best = d
+		case d.tables == best.tables && (i == len(cycle)-1 || len(d.statements) < len(best.statements)):
+			best = d
+		}
+	}
+	if best == nil {
+		return "", internalError("a cycle of foreign keys of which none is of a column that can be dropped")
+	}
+	return "break the cycle with " + strings.Join(best.statements, " and then "), nil
+}
+
+// drops are statements that drop columns, indexes, and tables with all that must go before, each once, for an
+// advice.
+type drops struct {
+	w          writer
+	statements []string
+	// gone holds the statements, so that each comes once, and no table or column is looked at again.
+	gone map[string]bool
+	// tables reports whether one of the statements drops a table.
+	tables bool
+}
+
+// add the statement, unless it is there.
+func (d *drops) add(statement string) {
+	if !d.gone[statement] {
+		d.gone[statement] = true
+		d.statements = append(d.statements, statement)
+	}
+}
+
+// column adds the drop of the column at the position of the table t, after that of every foreign key that
+// references it and of its indexes, and reports whether it did, which it does not where a constraint holds the
+// column. It ends, since a key is younger than the column that it references.
+func (d *drops) column(ctx context.Context, t *s4qlpb.CreateTable, position int) (bool, error) {
+	drop := fmt.Sprint("ALTER TABLE ", identifier(t.GetTable()), " DROP COLUMN ", identifier(t.GetColumns()[position].GetName()))
+	if d.gone[drop] {
+		return true, nil
+	}
+	held, err := columnHolders(ctx, d.w, t, position)
+	if err != nil || held.constraint != "" {
+		return false, err
+	}
+	keys, err := keysOn(ctx, d.w, t, position)
+	if err != nil {
+		return false, err
+	}
+	for _, k := range keys {
+		if err := d.key(ctx, t, k); err != nil {
+			return false, err
+		}
+	}
+	for _, index := range held.indexes {
+		d.add("DROP INDEX " + identifier(index))
+	}
+	d.add(drop)
+	return true, nil
+}
+
+// key adds the drop of the first column of the foreign key r, which references the table t, or that of its
+// table where a constraint holds the column, after that of every foreign key of another table that references
+// this one.
+func (d *drops) key(ctx context.Context, t *s4qlpb.CreateTable, r core.Reference) error {
+	child, err := d.w.table(ctx, r.Child)
+	if err != nil {
+		return err
+	}
+	if child == nil {
+		return internalError("the table %v that references %v is gone", r.Child, t.GetTable())
+	}
+	drop := "DROP TABLE " + identifier(child.GetTable())
+	if d.gone[drop] {
+		return nil
+	}
+	if dropped, err := d.column(ctx, child, r.Columns[0]); dropped || err != nil {
+		return err
+	}
+	references, err := d.w.references(ctx, child.GetTable())
+	if err != nil {
+		return err
+	}
+	for _, r := range references {
+		if fold(r.Child) != fold(child.GetTable()) {
+			if err := d.key(ctx, child, r); err != nil {
+				return err
+			}
+		}
+	}
+	// A column of the table that is dropped before stays in the list: what comes in between can need it.
+	d.add(drop)
+	d.tables = true
+	return nil
 }
 
 // indexReferenced is s4ql's "not supported" for a DROP INDEX of the unique index ix whose columns a foreign

@@ -1,6 +1,7 @@
 package stmt
 
 import (
+	"cmp"
 	"encoding/hex"
 	"fmt"
 	"math"
@@ -36,7 +37,7 @@ type recognizer struct {
 	next int
 	// accepted nodes, which the recognizer has read as part of a supported form, besides the root.
 	// The name of a token that stops it comes from them; see [recognizer.describe].
-	accepted map[ast.Node]bool
+	accepted []ast.Node
 	// parameters that the recognizer has taken so far. SQLite numbers a plain ? one more than the one
 	// before it in the text, and the recognizer takes the tokens in the order of the text, inside a
 	// subquery too.
@@ -97,6 +98,10 @@ type reading struct {
 	exists, inResult bool
 	// existsCondition reports whether the subquery of EXISTS that the recognizer is about to read is a condition.
 	existsCondition bool
+	// existsList is the select of EXISTS whose list the recognizer reads, or nil.
+	existsList *ast.SimpleSelect
+	// existsOf is the whole select of the last EXISTS.
+	existsOf *ast.Select
 	// inReturning reports whether it reads a result column of a RETURNING.
 	inReturning bool
 	// inGroupBy and inHaving report whether it reads a term of GROUP BY or a condition of HAVING, as the
@@ -138,7 +143,7 @@ type stop struct {
 
 // recognize the statement of tree, which the parser read from src, or say why it is not supported.
 func recognize(src string, tree *ast.Statement) (s Statement, err *NotSupportedError) {
-	r := &recognizer{src: src, tree: tree, tokens: parser.Tokens(src, tree), accepted: map[ast.Node]bool{}}
+	r := &recognizer{src: src, tree: tree, tokens: parser.Tokens(src, tree)}
 	defer func() {
 		if v := recover(); v != nil {
 			st, ok := v.(stop)
@@ -161,7 +166,7 @@ func recognize(src string, tree *ast.Statement) (s Statement, err *NotSupportedE
 
 // accept the node n as part of a supported form.
 func (r *recognizer) accept(n ast.Node) {
-	r.accepted[n] = true
+	r.accepted = append(r.accepted, n)
 }
 
 // isNext reports whether t is the next token of the statement. An absent token never is.
@@ -232,6 +237,8 @@ func (r *recognizer) statement() Statement {
 		s = r.createIndex(c)
 	case *ast.AlterTable:
 		s = r.alterTable(c)
+	case *ast.Pragma:
+		r.pragma(c)
 	}
 	if r.tree.Semi.Present() {
 		r.take(r.tree.Semi)
@@ -365,7 +372,7 @@ func (r *recognizer) tablePrimaryKey(k *ast.TablePrimaryKey, key bool) []Name {
 		case "replace":
 			r.reject("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL")
 		case "fail":
-			r.reject("ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
+			r.reject("ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit if it is of the key, which keeps the rows before it, and roll back for any other error")
 		}
 		r.reject("ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the key")
 	}
@@ -398,7 +405,7 @@ func (r *recognizer) uniqueConflict(c *ast.OnConflict) {
 	case "replace":
 		r.reject("ON CONFLICT REPLACE in a UNIQUE; leave it out, and before the INSERT, for one row at a time and in the same transaction, delete the row with another key that has the values, unless it has other unique values of the new row too")
 	case "fail":
-		r.reject("ON CONFLICT FAIL in a UNIQUE; leave it out, and insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
+		r.reject("ON CONFLICT FAIL in a UNIQUE; leave it out, and if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit if it is of the UNIQUE, which keeps the rows before it, and roll back for any other error")
 	}
 	r.reject("ON CONFLICT ROLLBACK in a UNIQUE; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the constraint")
 }
@@ -504,17 +511,20 @@ func (r *recognizer) keyColumns(terms []*ast.OrderingTerm, commas []ast.Token, w
 // namesColumn reports whether SQLite takes the expression e in a key for the name of a column: a name, or
 // a string, also in parentheses or with a collation.
 func namesColumn(e ast.Expr) bool {
-	switch e := e.(type) {
-	case *ast.ColumnRef:
-		return true
-	case *ast.Literal:
-		return e.Value.Kind == token.String
-	case *ast.Collate:
-		return namesColumn(e.X)
-	case *ast.Paren:
-		return namesColumn(e.X)
+	for {
+		switch x := e.(type) {
+		case *ast.ColumnRef:
+			return true
+		case *ast.Literal:
+			return x.Value.Kind == token.String
+		case *ast.Collate:
+			e = x.X
+		case *ast.Paren:
+			e = x.X
+		default:
+			return false
+		}
 	}
-	return false
 }
 
 // columnTypes are the types of a column, by their bare word in lower case.
@@ -879,9 +889,16 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 	// The row that an ON CONFLICT clause proposes has the default of each column that the statement
 	// leaves out, so setting every column from excluded gives the row that REPLACE gives.
 	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
+	// others is where a statement with ON CONFLICT differs from one without REPLACE or OR IGNORE: SQLite takes
+	// ON CONFLICT for the conflicts of its target, or for all without one, and the other for the rest.
+	others, then := "no row has NULL in a NOT NULL column", "gives the column its default"
+	if c.Upserts != nil && c.Upserts[0].LParen.Present() {
+		others = "no row has unique values that another row has in other columns than those of ON CONFLICT, nor NULL in a NOT NULL column"
+		then = "deletes the other row, or gives the column its default"
+	}
 	if r.isNext(c.Insert) && c.Insert.Kind == token.Replace {
 		if c.Upserts != nil {
-			r.reject("REPLACE with ON CONFLICT; write INSERT, since ON CONFLICT decides for a key that the table has, while REPLACE also gives a NOT NULL column its default in place of NULL")
+			r.reject("REPLACE with ON CONFLICT; write INSERT if " + others + ", since REPLACE then " + then)
 		}
 		r.reject(replace)
 	}
@@ -892,15 +909,20 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 		case word == "ABORT":
 			r.reject("INSERT OR ABORT; leave OR ABORT out, which is what INSERT does")
 		case word == "FAIL":
-			r.reject("INSERT OR FAIL; insert each row in a statement of its own and stop at the first error, which keeps the rows before it")
+			if slices.ContainsFunc(c.Upserts, func(u *ast.Upsert) bool { return !u.Nothing.Present() }) {
+				r.reject("INSERT OR FAIL with ON CONFLICT DO UPDATE; leave OR FAIL out, which gives the same rows but where a row breaks a NOT NULL or a UNIQUE constraint that ON CONFLICT does not decide for, since OR FAIL then keeps the rows before it")
+			}
+			r.reject("INSERT OR FAIL; if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit for a NOT NULL or a UNIQUE constraint, which keeps the rows before it, and roll back for any other error, such as that of a FOREIGN KEY, for which INSERT OR FAIL keeps no row either")
+		case word == "IGNORE" && c.Upserts != nil && len(c.Upserts) == 1 && c.Upserts[0].Nothing.Present():
+			r.reject("INSERT OR IGNORE with ON CONFLICT; write ON CONFLICT DO NOTHING without columns and without OR IGNORE, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column")
 		case word == "IGNORE" && c.Upserts != nil:
-			r.reject("INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out, since ON CONFLICT decides for a key that the table has, while OR IGNORE also skips a row that has NULL in a NOT NULL column")
+			r.reject("INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out if no row has unique values that another row has in other columns than those of ON CONFLICT, nor NULL in a NOT NULL column, since OR IGNORE then skips the row")
 		case word == "IGNORE":
 			r.reject("INSERT OR IGNORE; write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column")
 		case word == "ROLLBACK":
 			r.reject("INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails")
 		case c.Upserts != nil:
-			r.reject("INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out, since ON CONFLICT decides for a key that the table has, while OR REPLACE also gives a NOT NULL column its default in place of NULL")
+			r.reject("INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out if " + others + ", since OR REPLACE then " + then)
 		default:
 			r.reject("INSERT OR " + replace)
 		}
@@ -951,6 +973,9 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 			s.Values = terms
 			continue
 		}
+		if s.More == nil {
+			s.More = make([][]Term, 0, len(values.Rows)-1)
+		}
 		s.More = append(s.More, terms)
 	}
 	if c.Upserts != nil {
@@ -977,7 +1002,7 @@ func (r *recognizer) row(row *ast.ValuesRow) []Term {
 		}
 		panic(v)
 	}()
-	var terms []Term
+	terms := make([]Term, 0, len(row.Exprs))
 	for i, e := range row.Exprs {
 		if i > 0 {
 			r.take(row.Commas[i-1])
@@ -1669,6 +1694,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	height := 1
 	exists, existsCondition := r.exists, r.existsCondition
 	r.exists, r.existsCondition = false, false
+	r.checkSchemaColumns(core, exists)
 	outer := r.core
 	around := r.inCompound
 	r.core, r.inCompound = core, len(sel.Compounds) > 0
@@ -1702,7 +1728,11 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			columns = r.resultColumn(rc, sel, columns)
 		}
 	} else {
+		if exists {
+			r.existsList = core
+		}
 		columns, results, height = r.selectList(core, exists)
+		r.existsList = nil
 	}
 	if core.From == nil {
 		if r.inner.Present() {
@@ -1931,12 +1961,27 @@ func (r *recognizer) having(e ast.Expr, keys []Expression) ([]Expression, int) {
 
 // negatesKey reports whether e, or a condition that AND or OR joins in it, is a key of GROUP BY.
 func (r *recognizer) negatesKey(e ast.Expr) bool {
-	e = withoutParentheses(e)
-	if b, ok := e.(*ast.Binary); ok && (b.Op.Kind == token.And || b.Op.Kind == token.Or) {
-		return r.negatesKey(b.X) || r.negatesKey(b.Y)
+	return slices.ContainsFunc(joinedIn(e, token.And, token.Or), func(e ast.Expr) bool {
+		text := r.tokensOf(spanOf(e))
+		return slices.ContainsFunc(r.keys, func(k Expression) bool { return sameTokens(text, r.tokensOf(k.Span)) })
+	})
+}
+
+// joinedIn gives the expressions that the operators ops join in e, without the parentheses around them, in the
+// order of the text. It calls itself for none, since a chain of them can be longer than SQLite's limit before the
+// check of the depth.
+func joinedIn(e ast.Expr, ops ...token.Kind) []ast.Expr {
+	var joined []ast.Expr
+	for left := []ast.Expr{e}; len(left) > 0; {
+		e := withoutParentheses(left[len(left)-1])
+		left = left[:len(left)-1]
+		if b, ok := e.(*ast.Binary); ok && slices.Contains(ops, b.Op.Kind) {
+			left = append(left, b.Y, b.X)
+		} else {
+			joined = append(joined, e)
+		}
 	}
-	text := r.tokensOf(spanOf(e))
-	return slices.ContainsFunc(r.keys, func(k Expression) bool { return sameTokens(text, r.tokensOf(k.Span)) })
+	return joined
 }
 
 // sameTokens reports whether a and b, as [recognizer.tokensOf] gives them, are equal but for a column that
@@ -1962,9 +2007,11 @@ func sameTokens(a, b []string) bool {
 // tokensOf gives the tokens at s, a name and a keyword in lower case and without quotes.
 func (r *recognizer) tokensOf(s Span) []string {
 	var texts []string
-	for _, t := range r.tokens {
+	first, _ := slices.BinarySearchFunc(r.tokens, s.Start, func(t ast.Token, start int) int { return cmp.Compare(t.Offset, start) })
+	for _, t := range r.tokens[first:] {
 		switch {
-		case t.Offset < s.Start || t.End() > s.End:
+		case t.End() > s.End:
+			return texts
 		case t.Kind == token.String:
 			texts = append(texts, t.Text)
 		default:
@@ -2029,7 +2076,7 @@ func (r *recognizer) havingConditions(e ast.Expr) ([]Expression, int) {
 		c, height, ok := r.conditionValue(e)
 		if !ok {
 			r.jsonCondition(e)
-			r.reject("HAVING other than a condition")
+			r.reject(r.havingRefusal(e))
 		}
 		if height > maxDepth {
 			r.reject("expression deeper than SQLite's limit")
@@ -2058,6 +2105,47 @@ func (s *Select) namesOutside(n Name) bool {
 		}
 	}
 	return n.Qualifier != "" && !slices.ContainsFunc(tables, func(t Name) bool { return t.Fold() == asciiLower(n.Qualifier) })
+}
+
+// havingRefusal names the value e in HAVING, which SQLite reads as a number that is not zero, with the condition to
+// write instead where it is one that takes a comparison.
+func (r *recognizer) havingRefusal(e ast.Expr) string {
+	const (
+		name    = "HAVING other than a condition"
+		compare = "<> 0 after an integer, or <> 0.0 after a real"
+	)
+	x := withoutParentheses(e)
+	write := "; write " + compare
+	if x != e {
+		write = "; leave out the parentheses, and write " + compare
+	}
+	switch x := x.(type) {
+	case *ast.ColumnRef:
+		switch {
+		case !x.Table.Present() && slices.ContainsFunc(r.core.Columns, func(c *ast.ResultColumn) bool {
+			return c.Alias.Present() && asciiLower(dequote(c.Alias)) == asciiLower(dequote(x.Column))
+		}):
+			return name + "; write a column of that name with its table before it, which GROUP BY has to have, or, where there is none, the expression that the alias names, and " + compare + ", but nothing after a condition"
+		case isTrueOrFalse(x):
+			return name + `; write 1 = 1 for TRUE and 1 = 0 for FALSE, or "true" <> 0 for a column of that name`
+		}
+		return name + write
+	case *ast.FuncCall, *ast.Case, *ast.Cast:
+		return name + write
+	case *ast.Unary:
+		if x.Op.Kind == token.Minus {
+			return name + write
+		}
+	case *ast.Binary:
+		if arithmetic[x.Op.Kind] != 0 {
+			return name + write
+		}
+	case *ast.Literal:
+		if x.Value.Kind == token.Integer || x.Value.Kind == token.Float {
+			return name + write
+		}
+	}
+	return name
 }
 
 // checkGroupColumns checks references outside calls against GROUP BY and
@@ -2188,7 +2276,7 @@ func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int)
 	start := r.take(e.Exists).Offset
 	r.take(e.LParen)
 	inResult := r.inResult
-	r.inner, r.exists, r.inResult = e.RParen, true, false
+	r.inner, r.exists, r.existsOf, r.inResult = e.RParen, true, e.Select, false
 	s, height := r.selectOf(e.Select)
 	r.inner, r.inResult = ast.Token{}, inResult
 	r.rejectCompound(e.Select, true)
@@ -2207,7 +2295,7 @@ func (r *recognizer) nested(what string) {
 	r.refuseInLeftOn()
 	alone, unnamed := aggregatesOutside(r.tree.Cmd, nil)
 	if alone {
-		r.reject("aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application")
+		r.reject(aggregateOutside)
 	}
 	what += ", or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments"
 	if unnamed {
@@ -2230,55 +2318,74 @@ func (r *recognizer) refuseInLeftOn() {
 // nestedSubquery is what [recognizer.nested] refuses for a scalar subquery or EXISTS.
 const nestedSubquery = "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments"
 
+// aggregateOutside is what is refused for an aggregate of columns outside its subquery alone.
+const aggregateOutside = "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application"
+
 // aggregatesOutside reports whether a subquery in n has an aggregate whose columns all name a table that the
 // select of the aggregate does not read, which is then one of a select around it, and whether one has an
 // aggregate of columns without a table, of which the pass cannot tell. reads are the tables of the select that
-// holds n, or nil outside every subquery.
+// holds n, or nil outside every subquery. A select n is one of a subquery itself.
 func aggregatesOutside(n ast.Node, reads []string) (alone, unnamed bool) {
-	depth := 0
-	var walk func(n ast.Node, reads []string)
-	walk = func(n ast.Node, reads []string) {
-		ast.Walk(n, func(m ast.Node) bool {
+	// part of n that is still to walk. A subquery is a part of its own, and no walk is in another, since a chain of
+	// IN can be longer than SQLite's limit before the check of the depth.
+	type part struct {
+		n        ast.Node
+		reads    []string
+		subquery bool
+	}
+	_, is := n.(*ast.Select)
+	parts := []part{{n, reads, is}}
+	subqueries := map[*ast.Select]bool{}
+	for len(parts) > 0 {
+		p := parts[len(parts)-1]
+		parts = parts[:len(parts)-1]
+		ast.Walk(p.n, func(m ast.Node) bool {
 			switch m := m.(type) {
-			case *ast.Subquery, *ast.Exists, *ast.InSelect:
-				if m == n {
-					return true
+			case *ast.Subquery:
+				subqueries[m.Select] = true
+			case *ast.Exists:
+				subqueries[m.Select] = true
+			case *ast.InSelect:
+				subqueries[m.Select] = true
+			case *ast.Select:
+				if m != p.n {
+					parts = append(parts, part{m, p.reads, p.subquery || subqueries[m]})
+					return false
 				}
-				depth++
-				walk(m, reads)
-				depth--
-				return false
 			case *ast.SimpleSelect:
-				if m == n {
-					return true
+				if m != p.n {
+					parts = append(parts, part{m, tableNames(m), p.subquery})
+					return false
 				}
-				walk(m, tableNames(m))
-				return false
 			case *ast.FuncCall:
-				if depth == 0 || m.Over != nil || !isAggregateName(asciiLower(dequote(m.Name)), len(m.Args)) {
-					return true
+				if p.subquery && m.Over == nil && isAggregateName(asciiLower(dequote(m.Name)), len(m.Args)) {
+					a, u := columnsOutside(m, p.reads)
+					alone, unnamed = alone || a, unnamed || u
 				}
-				columns, outside, bare := 0, 0, 0
-				ast.Walk(m, func(c ast.Node) bool {
-					if ref, ok := c.(*ast.ColumnRef); ok {
-						columns++
-						if !ref.Table.Present() {
-							bare++
-						} else if !slices.Contains(reads, asciiLower(dequote(ref.Table))) {
-							outside++
-						}
-					}
-					_, inner := c.(*ast.Select)
-					return !inner
-				})
-				alone = alone || columns > 0 && outside == columns
-				unnamed = unnamed || bare > 0 && outside+bare == columns
 			}
 			return true
 		})
 	}
-	walk(n, reads)
 	return alone, unnamed
+}
+
+// columnsOutside reports whether the columns of the aggregate c all name a table that is not one of reads, and
+// whether they do but for those without a table.
+func columnsOutside(c *ast.FuncCall, reads []string) (alone, unnamed bool) {
+	columns, outside, bare := 0, 0, 0
+	ast.Walk(c, func(n ast.Node) bool {
+		if ref, ok := n.(*ast.ColumnRef); ok {
+			columns++
+			if !ref.Table.Present() {
+				bare++
+			} else if !slices.Contains(reads, asciiLower(dequote(ref.Table))) {
+				outside++
+			}
+		}
+		_, inner := n.(*ast.Select)
+		return !inner
+	})
+	return columns > 0 && outside == columns, bare > 0 && outside+bare == columns
 }
 
 // subquery sq, the value of a comparison, of a result column, or of an assignment: SELECT and its clauses
@@ -2889,9 +2996,24 @@ const decideFirst = "read the rows of the subquery, without DISTINCT, in a state
 // ifItGives says what to bind to the parameter of the condition after [decideFirst].
 const ifItGives = ", with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN"
 
+// unlessOutside is the case in which a rewrite of an EXISTS of s gives other rows, which the pass cannot tell for a
+// column without a table: an aggregate is then one of the statement around the subquery. It is "" without an aggregate.
+func unlessOutside(s *ast.Select) string {
+	aggregated := false
+	ast.Walk(s, func(n ast.Node) bool {
+		c, ok := n.(*ast.FuncCall)
+		aggregated = aggregated || ok && c.Over == nil && isAggregateName(asciiLower(dequote(c.Name)), len(c.Args))
+		return !aggregated
+	})
+	if aggregated {
+		return ", unless the argument of an aggregate has only columns of the statement around the subquery"
+	}
+	return ""
+}
+
 // notExistsRefusal names NOT of the EXISTS e where the select of e is one that no EXISTS takes, with what to write
 // instead, or is "".
-func notExistsRefusal(e *ast.Exists) string {
+func (r *recognizer) notExistsRefusal(e *ast.Exists) string {
 	const name = "NOT operator; "
 	core, ok := e.Select.First.(*ast.SimpleSelect)
 	if !ok {
@@ -2899,14 +3021,82 @@ func notExistsRefusal(e *ast.Exists) string {
 	}
 	one := oneRow(core)
 	switch {
-	case len(e.Select.Compounds) > 0, core.Limit != nil && core.Limit.Y != nil, (one || core.GroupBy != nil) && limitsToNone(core.Limit), one && core.Having != nil:
-		return name + decideFirst + "write ? = 0" + ifItGives
+	case !one && core.GroupBy == nil && len(e.Select.Compounds) == 0 && (core.Limit == nil || core.Limit.Y == nil):
+		return ""
+	case callsUnknown(e.Select):
+		return ""
+	case len(e.Select.Compounds) > 0, limitsToNone(core.Limit), one && core.Having != nil:
+		return name + decideFirst + "write ? = 0" + ifItGives + unlessOutside(e.Select)
 	case one:
-		return name + "write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row"
-	case core.GroupBy != nil:
-		return name + "write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL"
+		return name + "write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row" + unlessOutside(e.Select)
+	case core.GroupBy != nil && !namesOwnAlias(core, true):
+		return name + "write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL" + unlessOutside(e.Select)
 	}
 	return ""
+}
+
+// instead says what to write in place of the list of the select core of an EXISTS, or of the EXISTS, where the list
+// has an aggregate or the * of a table: SQLite does not compute the list, but an aggregate in it decides how many rows
+// there are. It is "" for nil, and where no list of 1 is known to give the same: for a HAVING without an aggregate or a
+// GROUP BY, which SQLite refuses, for an aggregate of [callsUnknown], and for a list that
+// [namesOwnAlias] finds another clause to need.
+func (r *recognizer) instead(core *ast.SimpleSelect) string {
+	if core == nil || callsUnknown(r.existsOf) || !oneRow(core) && (core.GroupBy == nil && core.Having != nil || namesOwnAlias(core, core.Having != nil)) {
+		return ""
+	}
+	const selectOne = "; write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list"
+	switch {
+	case r.inCompound || limitsToNone(core.Limit) || oneRow(core) && core.Having != nil:
+		return "; " + decideFirst + "write ? = 1" + ifItGives + unlessOutside(r.existsOf)
+	case oneRow(core):
+		return "; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row" + unlessOutside(r.existsOf)
+	case core.GroupBy != nil && core.Having != nil:
+		return "; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it" + unlessOutside(r.existsOf)
+	}
+	return selectOne + unlessOutside(r.existsOf)
+}
+
+// callsUnknown reports whether the select s of an EXISTS has an aggregate for which the pass does not tell how many rows
+// it leaves: one of columns outside its subquery alone, which can be one of any select around it, one that s4ql does not
+// have, one with a subquery in it, or one in ORDER BY alone. A name in brackets or backticks can be that of any.
+func callsUnknown(s *ast.Select) bool {
+	found, _ := aggregatesOutside(s, nil)
+	if core, ok := s.First.(*ast.SimpleSelect); ok && core.OrderBy != nil {
+		found = found || core.GroupBy == nil && !oneRow(core) && callsAggregate(core.OrderBy)
+	}
+	ast.Walk(s, func(n ast.Node) bool {
+		if c, ok := n.(*ast.FuncCall); ok && c.Over == nil {
+			switch name := asciiLower(dequote(c.Name)); name {
+			case "json_group_array", "json_group_object", "jsonb_group_array", "jsonb_group_object", "median", "percentile", "percentile_cont", "percentile_disc":
+				found = true
+			default:
+				found = found || quotingName(c.Name) != "" || isAggregateName(name, len(c.Args)) && hasSubquery(c)
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// namesOwnAlias reports whether FROM or WHERE of core, or, if grouped, GROUP BY or HAVING needs its select list: it has a column without a
+// table that has the name of an alias of the list, which without the list can be a column of the statement around the
+// subquery, or a term of GROUP BY is a position.
+func namesOwnAlias(core *ast.SimpleSelect, grouped bool) bool {
+	aliases := map[string]bool{}
+	for _, c := range core.Columns {
+		if c.Alias.Present() {
+			aliases[nameKey(c.Alias)] = true
+		}
+	}
+	names := func(n ast.Node) bool {
+		return len(aliases) > 0 && slices.ContainsFunc(columnRefs(n), func(ref *ast.ColumnRef) bool {
+			return !ref.Table.Present() && aliases[nameKey(ref.Column)]
+		})
+	}
+	if grouped && core.GroupBy != nil && (names(core.GroupBy) || slices.ContainsFunc(core.GroupBy.Exprs, positionInDisguise)) {
+		return true
+	}
+	return core.From != nil && names(core.From) || core.Where != nil && names(core.Where) || grouped && core.Having != nil && names(core.Having)
 }
 
 // notRefusal names NOT of the condition or the value x, and what to write in its place: a condition
@@ -3007,7 +3197,7 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	case *ast.Unary:
 		if e.Op.Kind == token.Not {
 			if x, ok := withoutParentheses(e.X).(*ast.Exists); ok && !r.doUpdate {
-				if what := notExistsRefusal(x); what != "" {
+				if what := r.notExistsRefusal(x); what != "" {
 					r.reject(what)
 				}
 				return r.notExists(e)
@@ -3237,8 +3427,7 @@ func (r *recognizer) inList(e *ast.InList, element func(ast.Expr) (Term, int)) (
 	if len(e.List) == 0 {
 		r.reject("empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1")
 	}
-	var list []Term
-	var heights []int
+	list, heights := make([]Term, 0, len(e.List)), make([]int, 0, len(e.List))
 	for i, x := range e.List {
 		if i > 0 {
 			r.take(e.Commas[i-1])
@@ -3628,16 +3817,7 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 	if r.inResult {
 		// In a result column, a condition that is no operand of anything is a value, which
 		// [recognizer.result] reads; here it is an operand.
-		switch x := e.(type) {
-		case *ast.Binary:
-			switch {
-			case comparisons[x.Op.Kind] != 0:
-				r.reject("comparison as an operand" + r.ownColumn())
-			case x.Op.Kind == token.And:
-				r.reject("AND as a value" + r.ownColumn())
-			case x.Op.Kind == token.Or:
-				r.reject("OR as a value" + r.insteadOfValue())
-			}
+		switch e.(type) {
 		case *ast.Is:
 			r.reject("comparison as an operand" + r.ownColumn())
 		case *ast.InList:
@@ -3688,47 +3868,7 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 			}
 			return r.json(x, deep)
 		}
-		kind := arithmetic[x.Op.Kind]
-		operands := inArithmetic
-		switch {
-		case kind != 0 && p.refusal("number") != "":
-			r.reject(p.refusal("number"))
-		case x.Op.Kind == token.Concat && p == inArithmetic:
-			// SQLite reads the text that || gives as a number.
-			r.reject("text in arithmetic")
-		case x.Op.Kind == token.Concat && (p == inLength || p.argument() != 0 && p.refusal("text") != ""):
-			r.reject(p.refusal("text"))
-		case x.Op.Kind == token.Concat:
-			kind, operands = ExprConcat, inConcat
-		case r.inDefault && comparisons[x.Op.Kind] != 0:
-			// SQLite takes a condition in a DEFAULT, and stores its 1 or 0.
-			r.reject("comparison in a DEFAULT")
-		case r.inDefault && x.Op.Kind == token.And:
-			r.reject("AND in a DEFAULT")
-		case r.inDefault && x.Op.Kind == token.Or:
-			r.reject("OR in a DEFAULT; write the value that it gives, 0, 1, or NULL")
-		case x.Op.Kind == token.Or && r.perValue != "":
-			r.reject(r.orInValue())
-		case x.Op.Kind == token.Or:
-			r.reject("OR as an operand" + asCondition)
-		case kind == 0:
-			r.unexpected()
-		}
-		r.accept(x)
-		left, hl := r.expression(x.X, deep, operands)
-		if hl+1 > maxDepth {
-			r.reject(deep)
-		}
-		r.take(x.Op)
-		right, hr := r.expression(x.Y, deep, operands)
-		if hr+1 > maxDepth {
-			r.reject(deep)
-		}
-		if kind == ExprDivide && isZero(right) {
-			// SQLite gives NULL for a division by zero, which s4ql refuses.
-			panic(stop{&NotSupportedError{What: "division by zero", Offset: right.Span.Start}})
-		}
-		return Expression{Kind: kind, Operands: []Expression{left, right}, Span: spanOf(e)}, max(hl, hr) + 1
+		return r.operators(x, deep, p)
 	case *ast.Unary:
 		return r.unary(x, deep, p)
 	case *ast.FuncCall:
@@ -3763,6 +3903,87 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 	}
 	r.unexpected()
 	return Expression{}, 0
+}
+
+// operators from b down its left operands, at the place p, as [recognizer.expression] reads each. Operators
+// of one precedence group to the left, so `a + b + c` is `(a + b) + c`, a tree as deep as the text has
+// operators: it is walked in a loop, since a call for each operator would overflow the stack before the
+// height of the expression is known.
+func (r *recognizer) operators(b *ast.Binary, deep string, p place) (Expression, int) {
+	type level struct {
+		b        *ast.Binary
+		kind     ExpressionKind
+		operands place
+	}
+	var levels []level
+	for left := b; left != nil && left.Op.Kind != token.Ptr; left, _ = left.X.(*ast.Binary) {
+		b = left
+		kind, operands := r.operator(b, p)
+		levels = append(levels, level{b, kind, operands})
+		p = operands
+	}
+	x, height := r.expression(b.X, deep, p)
+	for i := len(levels) - 1; i >= 0; i-- {
+		l := levels[i]
+		if height+1 > maxDepth {
+			r.reject(deep)
+		}
+		r.take(l.b.Op)
+		right, h := r.expression(l.b.Y, deep, l.operands)
+		if h+1 > maxDepth {
+			r.reject(deep)
+		}
+		if l.kind == ExprDivide && isZero(right) {
+			// SQLite gives NULL for a division by zero, which s4ql refuses.
+			panic(stop{&NotSupportedError{What: "division by zero", Offset: right.Span.Start}})
+		}
+		x = Expression{Kind: l.kind, Operands: []Expression{x, right}, Span: spanOf(l.b)}
+		height = max(height, h) + 1
+	}
+	return x, height
+}
+
+// operator of b at the place p, as an expression, and the place of its operands. One that gives no number
+// and no text, or not what p takes, is not supported.
+func (r *recognizer) operator(b *ast.Binary, p place) (ExpressionKind, place) {
+	if r.inResult {
+		switch {
+		case comparisons[b.Op.Kind] != 0:
+			r.reject("comparison as an operand" + r.ownColumn())
+		case b.Op.Kind == token.And:
+			r.reject("AND as a value" + r.ownColumn())
+		case b.Op.Kind == token.Or:
+			r.reject("OR as a value" + r.insteadOfValue())
+		}
+	}
+	kind := arithmetic[b.Op.Kind]
+	operands := inArithmetic
+	switch {
+	case kind != 0 && p.refusal("number") != "":
+		r.reject(p.refusal("number"))
+	case b.Op.Kind == token.Concat && p == inArithmetic:
+		// SQLite reads the text that || gives as a number.
+		r.reject("text in arithmetic")
+	case b.Op.Kind == token.Concat && (p == inLength || p.argument() != 0 && p.refusal("text") != ""):
+		r.reject(p.refusal("text"))
+	case b.Op.Kind == token.Concat:
+		kind, operands = ExprConcat, inConcat
+	case r.inDefault && comparisons[b.Op.Kind] != 0:
+		// SQLite takes a condition in a DEFAULT, and stores its 1 or 0.
+		r.reject("comparison in a DEFAULT")
+	case r.inDefault && b.Op.Kind == token.And:
+		r.reject("AND in a DEFAULT")
+	case r.inDefault && b.Op.Kind == token.Or:
+		r.reject("OR in a DEFAULT; write the value that it gives, 0, 1, or NULL")
+	case b.Op.Kind == token.Or && r.perValue != "":
+		r.reject(r.orInValue())
+	case b.Op.Kind == token.Or:
+		r.reject("OR as an operand" + asCondition)
+	case kind == 0:
+		r.unexpected()
+	}
+	r.accept(b)
+	return kind, operands
 }
 
 // operandLiteral l at the place p: not supported if p does not take it, by what the text shows of its
@@ -4756,7 +4977,7 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	plain := (!c.Distinct.Present() || distinct) && c.OrderBy == nil && c.Filter == nil && c.Over == nil && (lower == "count" && c.Star.Present() || len(c.Args) == 1 || distinct)
 	if plain {
 		if r.inner.Present() && !r.scalarAggregate {
-			r.reject("aggregate in a subquery")
+			r.reject("aggregate in a subquery" + r.instead(r.existsList))
 		}
 		if lower == "count" || numeric {
 			if what := p.refusal("number"); what != "" {
@@ -5270,7 +5491,7 @@ func takesFirst(l *ast.Limit) bool {
 // them, and any other list as [Select.Results] holds it, and the height of its deepest result column
 // as SQLite counts it.
 func (r *recognizer) selectList(core *ast.SimpleSelect, exists bool) ([]Name, []ResultColumn, int) {
-	var results []ResultColumn
+	results := make([]ResultColumn, 0, len(core.Columns))
 	height := 1
 	hasAgg := false
 	firstForbidden := ""
@@ -5451,7 +5672,11 @@ func (r *recognizer) result(core *ast.SimpleSelect, exists bool, rc *ast.ResultC
 				r.reject("* of a table in RETURNING; write *")
 			}
 			if !r.qualified || r.inner.Present() {
-				r.reject("* of a table")
+				if r.existsList != nil && !slices.Contains(tableNames(r.existsList), asciiLower(dequote(rc.Table))) {
+					// SQLite gives `no such table`.
+					r.reject("* of a table")
+				}
+				r.reject("* of a table" + r.instead(r.existsList))
 			}
 			table = r.name(rc.Table)
 			r.take(rc.Dot)
@@ -5616,7 +5841,7 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, int, bool) {
 			ex, height := r.comparisonOperand(e)
 			return Term{Expression: ex, Span: spanOf(e)}, height
 		})
-		operands := []Expression{left}
+		operands := append(make([]Expression, 0, 1+len(list)), left)
 		for _, t := range list {
 			operands = append(operands, t.Expression)
 		}
@@ -5683,13 +5908,13 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 	return nil
 }
 
-// alterTable: ALTER TABLE name ADD, an optional COLUMN, and a column, as CREATE TABLE declares one.
-// Every other action is not supported, by its own name and with what to write in its place, at the
-// first token of the statement.
+// alterTable: ALTER TABLE name ADD, an optional COLUMN, and a column, as CREATE TABLE declares one, or
+// ALTER TABLE name DROP, an optional COLUMN, and the name of a column. Every other action is not
+// supported, by its own name and with what to write in its place, at the first token of the statement.
 //
 // PRIMARY KEY and a default that is not constant are part of the form, since SQLite gives them an
 // error of its own once it has found the table: see [AddColumn.ColumnError].
-func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
+func (r *recognizer) alterTable(c *ast.AlterTable) Statement {
 	// The rows are read in full before the table is dropped, since the drop deletes them.
 	const rebuild = "; in one transaction, read all rows, drop the table, create it "
 	// A table that another references cannot be dropped.
@@ -5699,8 +5924,6 @@ func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one" + children)
 	case *ast.RenameColumn:
 		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again" + children)
-	case *ast.DropColumn:
-		r.reject("ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again" + children)
 	case *ast.AlterColumnNotNull:
 		if a.Set.Present() {
 			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again" + children)
@@ -5714,8 +5937,21 @@ func (r *recognizer) alterTable(c *ast.AlterTable) *AddColumn {
 	r.accept(c)
 	r.take(c.Alter)
 	r.take(c.Table)
-	s := &AddColumn{Table: r.tableName(c.Name)}
-	a := c.Action.(*ast.AddColumn)
+	table := r.tableName(c.Name)
+	if d, ok := c.Action.(*ast.DropColumn); ok {
+		r.accept(d)
+		r.take(d.Drop)
+		if d.Column.Present() {
+			r.take(d.Column)
+		}
+		return &DropColumn{Table: table, Column: r.name(d.Name)}
+	}
+	return r.addColumn(c.Action.(*ast.AddColumn), table)
+}
+
+// addColumn a to the table with the name, as [recognizer.alterTable] says.
+func (r *recognizer) addColumn(a *ast.AddColumn, name Name) *AddColumn {
+	s := &AddColumn{Table: name}
 	r.accept(a)
 	r.take(a.Add)
 	if a.Column.Present() {

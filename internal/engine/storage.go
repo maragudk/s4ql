@@ -13,7 +13,7 @@ import (
 // reader is what the operators read: the tables and rows of one transaction. A name of a table is
 // compared as SQLite compares names, without regard to the case of the ASCII letters.
 type reader interface {
-	// table with the name, or nil if there is none.
+	// table with the name, or nil if there is none. The name sqlite_master is that of [schemaTable].
 	table(ctx context.Context, name string) (*s4qlpb.CreateTable, error)
 	// indexes of the table with the name, which exists, in the order in which they were created,
 	// which is the same on every instance.
@@ -47,6 +47,11 @@ type writer interface {
 	// name of c, after its last column. It fails with withRows if the table has a row and c is a column that only a
 	// table without rows takes, and with "not supported" if the transaction deleted the rows.
 	addColumn(ctx context.Context, name string, c *s4qlpb.Column, keys []*s4qlpb.ForeignKey, withRows error) error
+	// dropColumn at the position, from 0, in the columns of the table with the name, which exists and has
+	// it, and which nothing else of the table or of another holds. It fails with SQLite's `string or blob
+	// too big` for a row whose record is too long once it holds the defaults of columns that were added
+	// after it.
+	dropColumn(ctx context.Context, name string, position int) error
 	// upsert the row into the table with the name: insert it, or replace the row with its key. It
 	// fails with SQLite's `string or blob too big` for a row whose record is too long, and with SQLite's
 	// `UNIQUE constraint failed` for one that has the unique values of another row.
@@ -143,6 +148,9 @@ type writeTx interface {
 	// error that every call of the transaction gives, which matches [core.ErrTxLeaseLost]. The roll
 	// back of such a transaction returns nil, unless the instance has stopped.
 	lost() error
+	// aborted is nil while the rows that a statement of the transaction read can still be given, and
+	// otherwise the error with which they end, as [core.Tx.Aborted] says.
+	aborted() error
 }
 
 // bound of a scan on a column of a key: value is the smallest value that a lower bound lets through
@@ -261,10 +269,16 @@ type coreReadTx struct {
 }
 
 func (c coreReadTx) table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
+	if isSchema(name) {
+		return schemaTable, nil
+	}
 	return lookUp(ctx, name, c.r.Table)
 }
 
 func (c coreReadTx) indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
+	if isSchema(name) {
+		return schemaIndexes, nil
+	}
 	cis, err := c.r.Indexes(ctx, name)
 	return cis, fromCore(err)
 }
@@ -274,10 +288,16 @@ func (c coreReadTx) index(ctx context.Context, name string) (*s4qlpb.CreateIndex
 }
 
 func (c coreReadTx) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+	if isSchema(name) {
+		return scanSchema(ctx, c.r, s)
+	}
 	return fromCoreSeq(c.r.ScanIndex(ctx, name, s))
 }
 
 func (c coreReadTx) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if isSchema(name) {
+		return getSchema(ctx, c.r, key)
+	}
 	row, err := c.r.Get(ctx, name, key)
 	return row, fromCore(err)
 }
@@ -304,10 +324,16 @@ type coreTx struct {
 }
 
 func (c coreTx) table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
+	if isSchema(name) {
+		return schemaTable, nil
+	}
 	return lookUp(ctx, name, c.tx.Table)
 }
 
 func (c coreTx) indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
+	if isSchema(name) {
+		return schemaIndexes, nil
+	}
 	cis, err := c.tx.Indexes(ctx, name)
 	return cis, fromCore(err)
 }
@@ -317,10 +343,16 @@ func (c coreTx) index(ctx context.Context, name string) (*s4qlpb.CreateIndex, er
 }
 
 func (c coreTx) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+	if isSchema(name) {
+		return scanSchema(ctx, c.tx, s)
+	}
 	return fromCoreSeq(c.tx.ScanIndex(ctx, name, s))
 }
 
 func (c coreTx) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if isSchema(name) {
+		return getSchema(ctx, c.tx, key)
+	}
 	row, err := c.tx.Get(ctx, name, key)
 	return row, fromCore(err)
 }
@@ -352,6 +384,10 @@ func (c coreTx) addColumn(ctx context.Context, name string, column *s4qlpb.Colum
 		return columnTooLong(name, column.GetName())
 	}
 	return fromCore(err)
+}
+
+func (c coreTx) dropColumn(ctx context.Context, name string, position int) error {
+	return fromCore(c.tx.DropColumn(ctx, name, position))
 }
 
 func (c coreTx) createTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
@@ -451,4 +487,8 @@ func (c coreTx) rollback(ctx context.Context) error {
 
 func (c coreTx) lost() error {
 	return c.tx.Lost()
+}
+
+func (c coreTx) aborted() error {
+	return c.tx.Aborted()
 }

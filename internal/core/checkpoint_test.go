@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -317,6 +318,51 @@ func TestDB_checkpoint(t *testing.T) {
 		is.Equal(t, 1, vfs.Failures())
 		is.NotError(t, b.Close(t.Context()))
 		is.Equal(t, want, read(t, w.serve(t, "b", core.Options{})))
+	})
+}
+
+// checkpointHandler is a handler of a logger that calls asked whenever it is asked for a level of warnings,
+// and failed at the event of a checkpoint that failed.
+type checkpointHandler struct {
+	asked, failed func()
+}
+
+func (h *checkpointHandler) Enabled(_ context.Context, level slog.Level) bool {
+	if level >= slog.LevelWarn {
+		h.asked()
+	}
+	return true
+}
+func (h *checkpointHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *checkpointHandler) WithGroup(string) slog.Handler      { return h }
+func (h *checkpointHandler) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == core.EventCheckpoint && r.Level >= slog.LevelWarn {
+		h.failed()
+	}
+	return nil
+}
+
+func TestDB_checkpoint_stop(t *testing.T) {
+	t.Run("should serve no read while the event of a checkpoint that failed is logged", func(t *testing.T) {
+		w := newWorld(t)
+		vfs, options := checkpointFaults(t, 8)
+		var d *core.DB
+		var asked, reads []error
+		options.Logger = slog.New(&checkpointHandler{
+			asked:  func() { asked = append(asked, readErr(t, d)) },
+			failed: func() { reads = append(reads, readErr(t, d)) },
+		})
+		d = w.serve(t, "a", options)
+		transact(t, d, create("t1", 1, "k", "v"))
+		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Sync, Files: faultvfs.MainDB, Times: 1})
+		transact(t, d, rows(0, 5000)...)
+		is.True(t, isDone(d))
+		is.Equal(t, 1, len(reads))
+		is.Error(t, core.ErrLocal, reads[0])
+		is.True(t, len(asked) > 0)
+		for _, err := range asked {
+			is.Error(t, core.ErrLocal, err)
+		}
 	})
 }
 

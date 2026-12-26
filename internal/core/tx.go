@@ -13,10 +13,8 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
-
-	"google.golang.org/protobuf/proto"
 
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -46,6 +44,10 @@ type Tx struct {
 	// first changed them.
 	tables map[string]*txTable
 	order  []*txTable
+	// schema holds the changes of the tables themselves, but not of their indexes, in the order in which
+	// the transaction made them, without those of a table that it created and dropped. It is never
+	// changed in place, so that a savepoint keeps the slice as it is.
+	schema []schemaChange
 	// temps counts the temporary tables that the transaction has made.
 	temps int
 	// notes holds the annotations, which a commit object holds after all its changes.
@@ -76,8 +78,6 @@ type Tx struct {
 	ending      bool
 	lease       *leaseEnd
 	waitRelease bool
-	// marked is set when lease is, so that a scan looks at each row without the mutex.
-	marked atomic.Bool
 }
 
 // leaseEnd is the end of a write transaction by the lease task, because the instance lost its
@@ -98,27 +98,30 @@ type leaseEnd struct {
 // savepoint is what [Tx.RollbackTo] restores of a transaction, beside the cache, which SQLite's
 // savepoint restores: what it had done to each table, and the number of its annotations.
 type savepoint struct {
-	// tables are copies of the entries of [Tx.order], in their order.
+	// tables are copies of the entries of [Tx.order], in their order, and schema is [Tx.schema].
 	tables      []txTable
+	schema      []schemaChange
 	annotations int
 	// droppedIndexes and createdIndexes are copies of those of the transaction.
 	droppedIndexes []string
 	createdIndexes map[string]bool
 }
 
-// txTable is what a transaction has done to the table of one name, which is all that it needs to
-// write the net effect of its changes to that table when it commits.
+// schemaChange is one change of a table that a transaction made: that it created or dropped the table, or
+// changed its columns.
+type schemaChange struct {
+	// table is the folded name of the table.
+	table  string
+	change *s4qlpb.Change
+}
+
+// txTable is what a transaction has done to the rows of the table of one name, which is all that it needs
+// to write the net effect of its changes to those rows when it commits.
 type txTable struct {
 	// folded is the folded name.
 	folded string
-	// dropped is the name of the table that existed when the transaction began, if the transaction
-	// dropped it, and empty otherwise.
-	dropped string
-	// created is the table that exists now, if the transaction created it. All its rows are new.
-	created *s4qlpb.CreateTable
-	// added are the columns that the transaction added to a table that existed when it began, in the
-	// order in which it added them. Those that it added to a table that it created are in created.
-	added []*s4qlpb.AddColumn
+	// created is whether the transaction created the table that exists now. All its rows are new.
+	created bool
 	// touched and existed are the names of the two temporary tables that hold primary keys of the
 	// rows that the transaction upserted or deleted in a table that existed when it began: touched
 	// all of them, and existed those of the rows that existed then. Both are empty if there are
@@ -141,19 +144,21 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 		return nil, err
 	}
 	if err := d.w.c.Exec("begin immediate"); err != nil {
-		d.unuse(d.w)
-		d.writerLock.Release(ctx)
-		return nil, d.cacheError(ctx, "begin", err)
+		if d.bugs.beginStopsLate {
+			// The planted bug.
+			d.unuse(d.w)
+			d.writerLock.Release(ctx)
+			d.host.Yield(ctx, "core: a begin between the writer lock and the stop")
+			return nil, d.cacheError(ctx, "begin", err)
+		}
+		return nil, d.beginError(ctx, err)
 	}
 	parent, err := d.w.position()
 	if err != nil {
 		if rollbackErr := d.w.rollback(); mustStop(rollbackErr) {
 			err = rollbackErr
 		}
-		err = d.cacheError(ctx, "begin", err)
-		d.unuse(d.w)
-		d.writerLock.Release(ctx)
-		return nil, err
+		return nil, d.beginError(ctx, err)
 	}
 
 	// The transaction is recorded, and the connection given back, in the critical section that finds
@@ -169,13 +174,29 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 	d.mu.Unlock()
 	if err != nil {
 		if rollbackErr := d.w.rollback(); mustStop(rollbackErr) {
-			err = d.cacheError(ctx, "begin", rollbackErr)
+			return nil, d.refused(ctx, "begin", d.beginError(ctx, rollbackErr))
 		}
 		d.unuse(d.w)
 		d.writerLock.Release(ctx)
 		return nil, d.refused(ctx, "begin", err)
 	}
 	return tx, nil
+}
+
+// beginError turns an error of the cache in [DB.Begin] into the error to return, gives back the write
+// connection, and frees the writer lock, also if the logger panics. The stop for a local failure comes
+// before the lock is free, so that no other writer begins, and commits, on a cache that has failed. An
+// error that says that the cache is busy stops nothing, so no other writer waits while it is logged.
+func (d *DB) beginError(ctx context.Context, err error) error {
+	free := sync.OnceFunc(func() {
+		d.unuse(d.w)
+		d.writerLock.Release(ctx)
+	})
+	defer free()
+	if classify(err) == kindBusy && !mustStop(err) {
+		free()
+	}
+	return d.cacheError(ctx, "begin", err)
 }
 
 // Position of the cache when the transaction began: the name of the commit object whose state the
@@ -205,12 +226,17 @@ func (tx *Tx) check(ctx context.Context, operation string) error {
 // or nil. The stop comes before the rest, so that every call after it carries its cause, but for the
 // error after which the transaction can only be rolled back if that error carries the stop itself.
 func (tx *Tx) state() error {
+	tx.d.mu.Lock()
+	defer tx.d.mu.Unlock()
+	return tx.stateLocked()
+}
+
+// stateLocked is [Tx.state] with [DB.mu] held.
+func (tx *Tx) stateLocked() error {
 	if tx.done {
 		return ErrTxDone
 	}
-	tx.d.mu.Lock()
 	stopped, lease := tx.d.stopped, tx.lease
-	tx.d.mu.Unlock()
 	switch {
 	case stopped != nil && errors.Is(tx.failed, stopped):
 		return tx.failed
@@ -266,33 +292,38 @@ func (tx *Tx) useToEnd() error {
 // leave a call of the transaction, which [Tx.check] began. If the lease task or the caller has
 // ended the transaction while the call ran, the last call to leave cleans up the connection and
 // gives back the writer lock.
+//
+// A call that finds nothing to clean up gives back the connection in the critical section in which
+// it looked. So the lease task and [Tx.end], which look under the same mutex whether a call uses the
+// connection, either are seen by the last call, which then cleans up, or see that no call is left,
+// and clean up themselves. Exactly one side gives back the writer lock.
 func (tx *Tx) leave(ctx context.Context) {
 	tx.c.leaveBudget()
 	d := tx.d
 	d.mu.Lock()
-	var lease, release bool
-	if tx.c.users == 1 {
-		switch {
-		case tx.lease != nil && !tx.lease.done:
-			tx.lease.done = true
-			lease = true
-		case tx.waitRelease:
-			tx.waitRelease = false
-			release = true
-		}
-	}
-	d.mu.Unlock()
-	if lease {
+	last := tx.c.users == 1
+	switch {
+	case last && tx.lease != nil && !tx.lease.done:
+		tx.lease.done = true
+		d.mu.Unlock()
 		tx.endForLease(ctx)
-		return
-	}
-	if release {
+	case last && tx.waitRelease:
+		tx.waitRelease = false
+		d.mu.Unlock()
 		tx.c.forget()
 		d.unuse(tx.c)
 		d.writerLock.Release(ctx)
-		return
+	default:
+		if d.bugs.leaveInTwoLooks {
+			// The planted bug. The goroutine can stand still for any time between the two.
+			d.mu.Unlock()
+			d.host.Yield(ctx, "core: a call of a write transaction between its two looks")
+			_ = d.host.Sleep(ctx, time.Duration(d.host.Uint64()%uint64(time.Second)))
+			d.mu.Lock()
+		}
+		d.unuseLocked(tx.c)
+		d.mu.Unlock()
 	}
-	d.unuse(tx.c)
 }
 
 // endForLease rolls back the transaction of the cache, gives back its connection, and frees the
@@ -333,13 +364,24 @@ func (tx *Tx) endForLease(ctx context.Context) {
 // calls of a transaction that is open do not look at the clocks, because its commit is judged by its
 // manifest swap. It also fails with [ErrTxDone] on a transaction that has ended, and with the error
 // after which the transaction can only be rolled back.
+//
+// It looks at the transaction and at the instance at one moment: an instance that has ended the
+// transaction can serve again by the next.
 func (tx *Tx) Serving(ctx context.Context) error {
-	if err := tx.state(); err != nil {
+	d := tx.d
+	d.mu.Lock()
+	if err := tx.stateLocked(); err != nil {
+		d.mu.Unlock()
 		return err
 	}
-	tx.d.mu.Lock()
-	err := tx.d.servingLocked()
-	tx.d.mu.Unlock()
+	if d.bugs.servingInTwoLooks {
+		// The planted bug.
+		d.mu.Unlock()
+		d.host.Yield(ctx, "core: the check of a statement between its two looks")
+		d.mu.Lock()
+	}
+	err := d.servingLocked()
+	d.mu.Unlock()
 	if err != nil {
 		return tx.d.refused(ctx, "statement", err)
 	}
@@ -362,7 +404,7 @@ func (tx *Tx) Savepoint(ctx context.Context) error {
 	if err := tx.c.c.Exec("savepoint s4ql_statement"); err != nil {
 		return tx.fail(ctx, operation, err)
 	}
-	sp := &savepoint{annotations: tx.annotations}
+	sp := &savepoint{annotations: tx.annotations, schema: tx.schema}
 	tx.saveIndexes(sp)
 	for _, e := range tx.order {
 		sp.tables = append(sp.tables, *e)
@@ -425,6 +467,10 @@ func (tx *Tx) RollbackTo(ctx context.Context) error {
 		e := sp.tables[i]
 		tx.tables[e.folded], tx.order[i] = &e, &e
 	}
+	if !tx.d.bugs.dropNotRolledBack || !hasDrop(tx.schema[min(len(sp.schema), len(tx.schema)):]) {
+		// The planted bug keeps the changes.
+		tx.schema = sp.schema
+	}
 	tx.restoreIndexes(sp)
 	return nil
 }
@@ -473,25 +519,35 @@ func (tx *Tx) conn() *conn      { return tx.c }
 func (tx *Tx) open() bool       { return !tx.done }
 func (tx *Tx) rowsRead() *int64 { return &tx.read }
 
-// aborted reports whether a scan must stop: because the transaction has ended, because the
-// instance has stopped, or because the lease task has ended the transaction. The stop comes before
-// the lease, as in [Tx.state].
-func (tx *Tx) aborted() error {
+// Aborted is nil while rows that a statement of the transaction read can still be given, those of a scan
+// and those that it holds outside the cache, such as those of a [ReadSpool]. Otherwise it is the error
+// with which they end at the next row: [ErrTxDone] once the transaction has ended, the error of the stop
+// once the instance has stopped, or an error that wraps [ErrTxLeaseLost] once the instance has lost its
+// lease and has ended the transaction or is about to. The stop comes before the lease, as in [Tx.state].
+// A lease that has only run out by the clocks ends no rows.
+func (tx *Tx) Aborted() error {
 	if tx.done {
 		return ErrTxDone
 	}
-	if tx.d.bugs.scanLeaseOverStop && tx.marked.Load() {
+	if tx.d.bugs.scanLeaseOverStop {
 		// The planted bug.
-		return tx.Lost()
+		if lost := tx.Lost(); lost != nil {
+			return lost
+		}
 	}
-	// A scan that is running when the instance stops is aborted, as one of a read is.
-	if err := tx.d.stoppedError(); err != nil {
-		return err
-	}
-	// A scan is a call that the caller can keep running for long, so it looks at each row
-	// whether the lease task has ended the transaction.
-	if tx.marked.Load() {
-		return tx.Lost()
+	// A scan is a call that the caller can keep running for long, so it looks at each row. One that is
+	// running when the instance stops is aborted, as one of a read is.
+	tx.d.mu.Lock()
+	defer tx.d.mu.Unlock()
+	switch {
+	case tx.d.stopped != nil:
+		return tx.d.stopped
+	case tx.lease != nil:
+		return tx.lease.err
+	case !tx.d.holder && !tx.d.bugs.rowsUntilMarked:
+		// (With rowsUntilMarked, the planted bug.) The lease task logs the loss before it ends the
+		// transaction, which takes as long as the logger does.
+		return fmt.Errorf("%w: %v", ErrTxLeaseLost, "not_holder")
 	}
 	return nil
 }
@@ -513,6 +569,12 @@ func (tx *Tx) changed(name string) *txTable {
 		tx.order = append(tx.order, e)
 	}
 	return e
+}
+
+// changedSchema records the change of the table with the given name, which the transaction has made.
+func (tx *Tx) changedSchema(name string, change *s4qlpb.Change) {
+	// A savepoint can hold the slice, so this appends to a copy.
+	tx.schema = append(slices.Clip(tx.schema), schemaChange{table: fold(name), change: change})
 }
 
 // maxKeyColumns is the largest number of columns of a primary key, and of a constraint of uniqueness: see
@@ -587,7 +649,8 @@ func (tx *Tx) CreateTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
 	}
 	// The commit object holds the table as the cache gives it back, without a field that is set to
 	// its zero value, such as a nullable of false, and with copies of the defaults.
-	tx.changed(ct.GetTable()).created = t.createTable()
+	tx.changed(t.name).created = true
+	tx.changedSchema(t.name, s4qlpb.Change_builder{CreateTable: t.createTable()}.Build())
 	return nil
 }
 
@@ -629,15 +692,18 @@ func (tx *Tx) DropTable(ctx context.Context, name string) error {
 	if err := tx.dropTouched(e); err != nil {
 		return tx.fail(ctx, operation, err)
 	}
-	if e.created != nil {
-		// The transaction created the table, so dropping it leaves what was there before: nothing,
-		// or the drop of the table that the transaction dropped first.
-		e.created = nil
-	} else {
-		e.dropped = t.name
-		// The columns that the transaction added are gone with the table.
-		e.added = nil
+	// What the transaction did to the table since it created it, or since it began, is gone with it.
+	from := 0
+	if e.created {
+		from = slices.IndexFunc(tx.schema, func(c schemaChange) bool { return c.table == e.folded && c.change.HasCreateTable() })
 	}
+	tx.schema = append(slices.Clone(tx.schema[:from]), slices.DeleteFunc(slices.Clone(tx.schema[from:]), func(c schemaChange) bool { return c.table == e.folded })...)
+	if !e.created {
+		tx.changedSchema(t.name, s4qlpb.Change_builder{DropTable: s4qlpb.DropTable_builder{Table: new(t.name)}.Build()}.Build())
+	}
+	// A table that the transaction created leaves what was there before: nothing, or the drop of the table
+	// that the transaction dropped first.
+	e.created = false
 	return nil
 }
 
@@ -645,7 +711,7 @@ func (tx *Tx) DropTable(ctx context.Context, name string) error {
 // it does for a table that existed when it began.
 func (tx *Tx) recording(t *table) bool {
 	e, ok := tx.tables[fold(t.name)]
-	return !ok || e.created == nil
+	return !ok || !e.created
 }
 
 // touch the row of the table t with the given primary key, after the transaction upserted or
@@ -660,7 +726,7 @@ func (tx *Tx) recording(t *table) bool {
 // took the change, and does not refuse it as too big where a row of SQLite's own table would fit.
 func (tx *Tx) touch(t *table, key []*s4qlpb.Value, existed bool) error {
 	e := tx.changed(t.name)
-	if e.created != nil {
+	if e.created {
 		return nil
 	}
 	if e.touched == "" {
@@ -1289,6 +1355,11 @@ func (tx *Tx) Tables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
 	return readTables(ctx, tx)
 }
 
+// Objects of the schema, as the transaction sees them: see [ReadTx.Objects].
+func (tx *Tx) Objects(ctx context.Context) ([]Object, error) {
+	return readObjects(ctx, tx)
+}
+
 // Get the row with the given primary key from the table with the given name, as the transaction
 // sees it, or nil if there is none. It fails as [Tx.Delete] does.
 func (tx *Tx) Get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
@@ -1382,7 +1453,7 @@ func (tx *Tx) end(ctx context.Context) {
 type spooled struct {
 	spool *spool
 	name  format.Name
-	// changes is the number of tables and indexes created and dropped, of columns added, and of rows
+	// changes is the number of tables and indexes created and dropped, of columns added and dropped, and of rows
 	// upserted and deleted.
 	changes int
 }
@@ -1394,14 +1465,16 @@ type spooled struct {
 // and that it dropped, in the order in which it dropped them. An index that went with its table,
 // which the transaction dropped, is not among them: the drop of the table drops it.
 //
-// Then, for each table name that the transaction changed, in the order in which it first changed
-// them, the net effect is: the drop of the table that was there when the transaction began, if the
-// transaction dropped it; then the table that is there now and all its rows, if the transaction
-// created it; and otherwise the columns that the transaction added to it, in the order in which it
-// added them, the keys of the rows that it changed, that were there when it began, and that are gone,
-// and then the rows that it changed and that are there now, with a value for every column. So a primary
-// key appears at most once for each table, a table that is created and dropped leaves nothing, and a
-// table that is dropped and created again is a drop, a create, and its rows.
+// Then come the changes of the tables themselves, across all tables, in the order in which the
+// transaction made them: each table that it created, as it was created, each that was there when the
+// transaction began and that it dropped, and each column that it added or dropped. A table that it
+// created and dropped leaves nothing, nor does what it did to a table that it dropped.
+//
+// Then come the rows, of each table that is there and that the transaction changed, in the order in which
+// it first changed the tables: all rows of a table that it created, and otherwise the keys of the rows that
+// it changed, that were there when it began, and that are gone, and then the rows that it changed and
+// that are there now. Each has a value for every column that the table has at the end of the transaction,
+// so a primary key appears at most once for each table.
 //
 // Last come the indexes that the transaction created and that are there now, in the order in which
 // it created them, which is the order that they have among the indexes of their table on every
@@ -1410,10 +1483,12 @@ type spooled struct {
 //
 // Applied in this order to the state before the transaction, every change finds what it needs: a
 // dropped index is there, because nothing before it has dropped its table; a name is free for a
-// table, because the index or the table that had it was dropped before; and the table and the
+// table, because the index or the table that had it was dropped before; a change of a table finds the
+// tables as the transaction left them before it, since replay makes the same changes in the same order; and the table and the
 // columns of a created index are there, with all their rows, so that the index is built once. An
 // added column finds the rows that its table held when the transaction began, and [Tx.AddColumn]
-// refuses one that such rows do not take. The deleted rows of a table come before its upserted ones,
+// refuses one that such rows do not take. A dropped column leaves those rows and the later ones with the
+// same columns. The deleted rows of a table come before its upserted ones,
 // since a new row can have the unique values of a deleted one. An upserted row can have those that
 // another row has until a later one changes it, which [displaced] takes care of.
 func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
@@ -1455,85 +1530,19 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 		out.changes++
 	}
 
-	for _, e := range tx.order {
-		if e.dropped != "" {
-			if err := w.DropTable(e.dropped); err != nil {
-				return nil, fail(err)
-			}
-			out.changes++
-		}
-		switch {
-		case e.created != nil:
-			created := e.created
-			if d.bugs.uniqueForgotten {
-				// The planted bug.
-				created = proto.CloneOf(created)
-				created.SetUnique(nil)
-				created.ClearUniqueBeforePrimaryKey()
-			}
-			if d.bugs.keysForgotten {
-				// The planted bug.
-				created = proto.CloneOf(created)
-				created.SetForeignKeys(nil)
-			}
-			if err := w.CreateTable(created); err != nil {
-				return nil, fail(err)
-			}
-			out.changes++
-			t, err := tx.c.lookUp(e.created.GetTable())
-			if err != nil {
-				return nil, fail(err)
-			}
-			if t == nil {
-				return nil, fail(fmt.Errorf("%w: the table %q that the transaction created is gone", ErrCacheVersion, e.created.GetTable()))
-			}
-			columns := positions(len(t.columns))
-			// The scan of a commit runs to its end, whatever the context.
-			for row, err := range tx.c.scan(context.WithoutCancel(ctx), t) {
-				if err != nil {
-					return nil, fail(err)
-				}
-				if err := w.UpsertRow(t.name, columns, tx.committed(t, row)); err != nil {
-					return nil, fail(err)
-				}
-				out.changes++
-			}
-
-		default:
-			columns := func() error {
-				added := e.added
-				if tx.d.bugs.addedReversed {
-					// The planted bug.
-					added = slices.Clone(added)
-					slices.Reverse(added)
-				}
-				for _, ac := range added {
-					if err := w.AddColumn(ac); err != nil {
-						return err
-					}
-					out.changes++
-				}
-				return nil
-			}
-			rows := func() error {
-				if e.touched == "" {
-					return nil
-				}
-				n, err := tx.spoolTouched(w, e)
-				out.changes += n
-				return err
-			}
-			order := []func() error{columns, rows}
-			if tx.d.bugs.addedAfterRows {
-				// The planted bug.
-				order = []func() error{rows, columns}
-			}
-			for _, spool := range order {
-				if err := spool(); err != nil {
-					return nil, fail(err)
-				}
-			}
-		}
+	schema, late := tx.schema, []schemaChange(nil)
+	if d.bugs.addedAfterRows {
+		// The planted bug.
+		schema, late = tx.addedLast()
+	}
+	if err := tx.spoolSchema(w, out, schema); err != nil {
+		return nil, fail(err)
+	}
+	if err := tx.spoolRows(ctx, w, out); err != nil {
+		return nil, fail(err)
+	}
+	if err := tx.spoolSchema(w, out, late); err != nil {
+		return nil, fail(err)
 	}
 
 	created, err := tx.spoolCreatedIndexes(w)
@@ -1554,6 +1563,64 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 		return nil, fail(err)
 	}
 	return out, nil
+}
+
+// spoolSchema writes changes of the tables themselves, in their order.
+func (tx *Tx) spoolSchema(w *format.CommitWriter, out *spooled, changes []schemaChange) error {
+	bugs := tx.d.bugs
+	if bugs.addedReversed {
+		// The planted bug.
+		changes = addedReversed(changes)
+	}
+	if bugs.dropsReversed {
+		// The planted bug.
+		changes = dropsReversed(changes)
+	}
+	for _, c := range changes {
+		if err := w.Change(bugs.forgetSchema(c.change)); err != nil {
+			return err
+		}
+		out.changes++
+	}
+	return nil
+}
+
+// spoolRows writes the net effect of the transaction on the rows of each table that it changed, in the order
+// in which it first changed the tables: every row of a table that it created, and the rows of any other that
+// it touched, as [Tx.spoolTouched] says.
+func (tx *Tx) spoolRows(ctx context.Context, w *format.CommitWriter, out *spooled) error {
+	for _, e := range tx.order {
+		if !e.created {
+			if e.touched == "" {
+				continue
+			}
+			n, err := tx.spoolTouched(w, e)
+			out.changes += n
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		t, err := tx.c.lookUp(e.folded)
+		if err != nil {
+			return err
+		}
+		if t == nil {
+			return fmt.Errorf("%w: a table that the transaction created is gone", ErrCacheVersion)
+		}
+		columns := positions(len(t.columns))
+		// The scan of a commit runs to its end, whatever the context.
+		for row, err := range tx.c.scan(context.WithoutCancel(ctx), t) {
+			if err != nil {
+				return err
+			}
+			if err := w.UpsertRow(t.name, columns, tx.committed(t, row)); err != nil {
+				return err
+			}
+			out.changes++
+		}
+	}
+	return nil
 }
 
 // commitRandom is a new random value for the header of a commit object, from the host's source of
@@ -1715,12 +1782,14 @@ func zeroValue(typ s4qlpb.Type) *s4qlpb.Value {
 // and commits if the lease is valid by the clocks, as a read does.
 //
 // If the swap ends without an answer, the instance asks the store until it knows: it sends the
-// same swap again, and after a refusal it reads the manifest, and looks for the commit object in
-// the log if another instance has taken the lease. It goes on with that when the instance stops
-// meanwhile. It returns an error that wraps [ErrOutcomeUnknown], and no other error, only if ctx
-// is done before it knows, or if it has to look for the commit object in a log that holds a commit
-// object that can never be read. The instance then serves nothing until it has found out, and
-// finds out without the caller: see [DB.resumeLocked]. Every other error means that the
+// same swap again, and after a refusal, or a second attempt without an answer, it reads the manifest,
+// and looks for the commit object in the log if another instance has taken the lease. While the store
+// answers no write and the manifest that it reads is the one from before the swap, it goes on: a swap
+// that is on its way can still be applied, and only another write rules that out. It goes on with all
+// that when the instance stops meanwhile. It returns an error that wraps [ErrOutcomeUnknown], and no
+// other error, only if ctx is done before it knows, or if it can never read what would tell: the
+// manifest, or a commit object of the log. The instance then serves nothing until it has found out,
+// and finds out without the caller: see [DB.resumeLocked]. Every other error means that the
 // transaction is not committed: it wraps [ErrNoLease] if the instance did not hold the lease any
 // more, [ErrStopped] if the instance has stopped, and [ErrTooLarge] if the store refuses the commit
 // object as too large, which it does at once, without trying again.
@@ -1809,7 +1878,7 @@ func (tx *Tx) Commit(ctx context.Context) (err error) {
 	// All that the cache still has to do after the swap is to commit.
 	cacheErr := tx.dropTemps()
 	if cacheErr == nil {
-		cacheErr = tx.c.setPosition(out.name)
+		cacheErr = tx.c.setPosition(out.name, out.spool.size)
 	}
 	if cacheErr != nil {
 		cacheErr = d.cacheError(ctx, "commit", cacheErr)
@@ -1896,8 +1965,8 @@ func (r *commitReport) attrs(outcome string, attempts int, total slog.Attr, err 
 	return append(attrs, slog.String(attrOutcome, outcome), slog.Int(attrAttempts, attempts), total, errAttr(err))
 }
 
-// spoolReader reads the spool file of a commit object for an upload, and keeps the first error of
-// the file, so that a failure of the file is told from a failure of the upload.
+// spoolReader reads the spool file of an object, and keeps the first error of the file, so that a
+// failure of the file is told from a failure of what the bytes go to, such as an upload.
 type spoolReader struct {
 	s   *spool
 	err error
@@ -1990,20 +2059,14 @@ func (tx *Tx) upload(ctx context.Context, out *spooled, attempts *int) error {
 // whether its content has the length of the spool file and the checksum that is the name. It reads
 // at most one byte more than the spool file holds.
 func (tx *Tx) uploaded(ctx context.Context, out *spooled) (bool, error) {
-	d := tx.d
-	rctx, cancel := d.host.WithTimeout(ctx, d.options.ObjectTimeout)
-	defer cancel()
-	body, _, err := d.store.Get(rctx, d.commitKey(out.name))
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = body.Close() }()
-	h := sha256.New()
-	n, err := io.Copy(h, io.LimitReader(body, out.spool.size+1))
-	if err != nil {
-		return false, err
-	}
-	return n == out.spool.size && store.Checksum(h.Sum(nil)) == store.Checksum(out.name), nil
+	var same bool
+	err := tx.d.fetchOnce(ctx, out.name, func(body io.Reader) error {
+		h := sha256.New()
+		n, err := io.Copy(h, io.LimitReader(body, out.spool.size+1))
+		same = n == out.spool.size && store.Checksum(h.Sum(nil)) == store.Checksum(out.name)
+		return err
+	})
+	return same && err == nil, err
 }
 
 // publishing is what became of the manifest swap of a commit.
@@ -2074,6 +2137,7 @@ func (tx *Tx) publish(ctx context.Context, name format.Name, attempts *int) (pub
 
 		*attempts++
 		result, err := d.send(ctx, f, nil)
+		read := false
 		switch result {
 		case sendApplied:
 			return published, nil
@@ -2081,15 +2145,29 @@ func (tx *Tx) publish(ctx context.Context, name format.Name, attempts *int) (pub
 			// The same swap is sent again. If that is applied, the transaction is committed,
 			// whether the first attempt arrived or not.
 			last = err
+			if f.attempts > 1 && !d.bugs.commitNeverReads {
+				// (With commitNeverReads, the planted bug.) The store may answer reads alone for as long
+				// as the caller waits, so the manifest is read too.
+				read = true
+			}
 		case sendRefused:
 			// A refusal does not say that an earlier attempt was applied: the store may refuse a
 			// swap from the right version while another write to the manifest is on its way. So
 			// the manifest is read.
+			read = true
+		}
+		if read {
 			*attempts++
 			o, landed, m, err := d.observe(ctx)
 			switch o {
 			case observedNothing:
 				last = err
+			case observedUnreadable:
+				last = err
+				if f.unknown && !d.bugs.unreadableRetried {
+					// (With unreadableRetried, the planted bug.) No later read can tell more.
+					return unknown, err
+				}
 			case observedUnchanged:
 				// Nothing was applied. The same swap is sent again.
 			case observedLanded:

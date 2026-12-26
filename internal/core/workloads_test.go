@@ -145,6 +145,10 @@ var (
 		"columns added":                        24,
 		"columns added after changed rows":     8,
 		"columns added with older rows":        12,
+		"columns dropped":                      7,
+		"columns dropped after changed rows":   2,
+		"columns dropped with rows":            4,
+		"drops refused of a held column":       8,
 		"columns refused for deleted rows":     4,
 		"columns refused for rows":             2,
 		"columns refused that the table has":   11,
@@ -189,10 +193,13 @@ var (
 		"writes stuck":                         21,
 	}
 
-	// fullReaches is what the 30 seeds of the default run of [fullWorkload] must reach. On 2026-11-29
-	// the random value in the header of each commit object moved the draws, and the 30 seeds reached
+	// fullReaches is what the 40 seeds of the default run of [fullWorkload] must reach. On 2026-11-29
+	// the random value in the header of each commit object moved the draws, and the 30 seeds of then reached
 	// 19 upserts with a blob key, whose minimum is a quarter of that since. Over 200 seeds the
-	// workload reached 313 of them, where it reached 354 before the change.
+	// workload reached 313 of them, where it reached 354 before the change. On 2026-12-25 the drops of
+	// columns, and the task that renews the lease during a catch-up, each moved the draws. With both, 30
+	// seeds reached 1 upsert with the key -0.0 and no catch-up with a part of its commit objects in its
+	// spool, so the run got 40 seeds. Over 200 seeds it reaches 39 and 17, where it reached 51 and 22 before.
 	fullReaches = map[string]int64{
 		"broken reads":                                21,
 		"buggify points that fired":                   19,
@@ -202,6 +209,10 @@ var (
 		"columns added":                               15,
 		"columns added after changed rows":            4,
 		"columns added with older rows":               4,
+		"columns dropped":                             7,
+		"columns dropped after changed rows":          2,
+		"columns dropped with rows":                   3,
+		"drops refused of a held column":              3,
 		"columns refused for deleted rows":            1,
 		"columns refused that the table has":          5,
 		"commits":                                     76,
@@ -216,7 +227,7 @@ var (
 		"damaged reads of a catch-up's spool":         1,
 		"event catch_up of 5 commits or more":         10,
 		"event catch_up from its spool":               10,
-		"event catch_up from its spool in part":       2,
+		"event catch_up from its spool in part":       1,
 		"event catch_up/caught_up":                    17,
 		"event commit/committed":                      71,
 		"event commit/committed_and_stopped":          4,
@@ -341,8 +352,10 @@ var (
 	// lease, which only this workload reaches often. On 2026-11-29 the random value in the header of
 	// each commit object moved the draws, and the 20 seeds reached no failed catch-up, which left the
 	// workload. Over 200 seeds the workload reached 16 of them, where it reached 20 before the change.
+	// On 2026-12-26, with the renewals during a catch-up and the drops of columns merged, the 20 seeds
+	// reached no bounded scan backward, which has no minimum here since: over 200 seeds they reached 11,
+	// and 17 before, and the seeds of [singleWorkload] and [hammerWorkload] still must reach them.
 	idleReaches = map[string]int64{
-		"bounded scans backward":                          1,
 		"bounded scans on a descending column":            1,
 		"broken reads":                                    7,
 		"callers that gave up":                            126,
@@ -519,6 +532,9 @@ var (
 	// so a kind that the 20 seeds reach a few times may be missing from them: on 2026-12-24, when the
 	// workload began to add columns, they reached 5 scans after both with the small page cache and none
 	// without it, where 400 seeds reached 68 and 66. So only a build with the PRAGMA checks that minimum.
+	// On 2026-12-25 the task that renews the lease during a catch-up moved the draws, and the seeds reached
+	// no failed write in a statement, which has no minimum here since: over 200 seeds they reached 10, and
+	// 14 before the change, and the seeds of [diskWorkload] still must reach one.
 	diskIdleReaches = map[string]int64{
 		"broken reads":                                         13,
 		"callers that gave up":                                 94,
@@ -567,7 +583,6 @@ var (
 		"failed spool writes":                                  1,
 		"failed syncs":                                         1,
 		"failed writes":                                        2,
-		"failed writes in a statement":                         1,
 		"faults of the disk that did not fire":                 31,
 		"idle commit after a stop":                             1,
 		"idle commit after its own stop":                       1,
@@ -734,6 +749,11 @@ var markers = map[string]string{
 	"columns refused for rows":           core.ErrTableHasRows.Error(),
 	"columns refused for deleted rows":   core.ErrTableEmptied.Error(),
 	"columns refused that the table has": core.ErrColumnExists.Error(),
+	// Those of a table with rows, and those on a table of which the transaction had changed rows.
+	"columns dropped":                    "dropped the column ",
+	"columns dropped with rows":          "[with rows]",
+	"columns dropped after changed rows": "[rows changed]",
+	"drops refused of a held column":     core.ErrColumnHeld.Error(),
 	"indexes dropped":                    "dropped the index ",
 	"indexes refused":                    "no index ",
 	"scans by an index":                  "by its index ",
@@ -950,7 +970,7 @@ func TestSimulation(t *testing.T) {
 		reaches map[string]int64
 	}{
 		{name: "should give the same trace when a seed is run twice, and no violations, with one instance", workload: singleWorkload, replay: "single", seeds: 40, reaches: singleReaches},
-		{name: "should give the same trace when a seed is run twice, and no violations, with instances that compete, clocks that move, crashes, and buggify", workload: fullWorkload, replay: "full", seeds: 30, reaches: fullReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with instances that compete, clocks that move, crashes, and buggify", workload: fullWorkload, replay: "full", seeds: 40, reaches: fullReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with callers that never pause", workload: hammerWorkload, replay: "hammer", seeds: 30, reaches: hammerReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with writes that land long after they were sent", workload: lateWrites(func(w *workload) {}), replay: "late", seeds: 10, reaches: lateReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while their instance is cut off", workload: idling(func(w *workload) {}), replay: "idle", seeds: 20, reaches: idleReaches},
@@ -1466,6 +1486,31 @@ var plantedBugs = []plantedBug{
 		symptoms: []string{"and the model: the transaction deleted rows"},
 	},
 	{
+		bug:      "dropForgotten",
+		name:     "a commit object that leaves out the drop of a column",
+		workload: plant(calm(singleWorkload), "dropForgotten"),
+		symptoms: []string{"with the changes", "a read saw at commit", "the cache of", "is no net effect", "was acknowledged, and the log does not have it"},
+	},
+	{
+		bug:      "dropNeighbour",
+		name:     "a commit object that names another column than the one that was dropped",
+		workload: plant(calm(singleWorkload), "dropNeighbour"),
+		symptoms: []string{"with the changes", "a read saw at commit", "the cache of", "is no net effect"},
+	},
+	{
+		bug:      "dropsReversed",
+		name:     "a commit object that lists the columns that were dropped from a table from the last to the first",
+		workload: plant(calm(singleWorkload), "dropsReversed"),
+		symptoms: []string{"with the changes", "a read saw at commit", "the cache of", "is no net effect"},
+	},
+	{
+		// Only a replay applies the changes of a commit object, after a crash or on another instance.
+		bug:      "dropAfterRows",
+		name:     "a replay that applies the rows of a commit object before it drops a column",
+		workload: plant(competing(func(w *workload) { w.crashes = 1 }), "dropAfterRows"),
+		symptoms: []string{"columns of rows of the table", ", which the index ", "a read saw at commit", "the cache of", "the replay of the whole log"},
+	},
+	{
 		// Only bytes that are damaged on their way give a commit object that cannot be read.
 		bug:  "skipUnreadable",
 		name: "a catch-up that skips a commit object that it cannot read",
@@ -1528,6 +1573,18 @@ var plantedBugs = []plantedBug{
 		control: new(plant(idling(func(w *workload) {
 			w.instances = 1
 		}), "keepIdleTx")),
+		symptoms: []string{"is open and idle, does not serve"},
+	},
+	{
+		// Found by the review of 2026-12-25.
+		bug:  "leaveInTwoLooks",
+		name: "a call of a write transaction that looks for the end by the lease task and gives back its connection in two critical sections",
+		workload: plant(idling(func(w *workload) {
+			w.busy = true
+		}), "leaveInTwoLooks"),
+		control: new(plant(idling(func(w *workload) {
+			w.instances, w.busy = 1, true
+		}), "leaveInTwoLooks")),
 		symptoms: []string{"is open and idle, does not serve"},
 	},
 	{
@@ -1597,7 +1654,7 @@ var plantedBugs = []plantedBug{
 		name:     "a full disk that is not taken for a local failure",
 		workload: plant(disking("full-disk write"), "fullNotLocal"),
 		control:  new(plant(disking("write"), "fullNotLocal")),
-		symptoms: []string{"the instance went on serving after a failed full-disk write", "full-disk writes, and the instance did not stop for it"},
+		symptoms: []string{"the instance went on serving after a failed full-disk write", "began a write transaction after its disk had failed a full-disk write", "full-disk writes, and the instance did not stop for it"},
 	},
 	{
 		// A scan of a write transaction reads the cache when its pages are not in SQLite's page cache,
@@ -1787,6 +1844,127 @@ var plantedBugs = []plantedBug{
 		workload: plant(prefixWorkload(false), "prefixSkip"),
 		symptoms: []string{"lower none upper none backward false reverse [1,2), as "},
 	},
+	{
+		// A download takes longer than the lease lasts, and nothing else is in the way of a renewal.
+		bug:      "walkWithoutRenewal",
+		name:     "a catch-up that does not renew the lease while it downloads",
+		workload: plant(slowDownloads(35*time.Second), "walkWithoutRenewal"),
+		control:  new(plant(slowDownloads(0), "walkWithoutRenewal")),
+		symptoms: []string{"with nothing in the way of a renewal"},
+	},
+	{
+		// The renewal that learns of the loss must be on its way when the catch-up ends, so an instance
+		// renews all the time, on a slow network, and gets no answer to its renewals while a download takes
+		// long. A read finds the bug only once the instance has taken the lease again, during its next
+		// catch-up.
+		bug:  "lostWhileCaughtUp",
+		name: "a catch-up that loses the lease at its end and serves",
+		workload: plant(walking(func(w *workload) {
+			*w = calm(*w)
+			w.faults.CutOff, w.faults.CutOffFor = 0.01, time.Minute
+			w.instances, w.callers, w.ops, w.writes, w.think, w.timeout = 2, 6, 60, 20, 10*time.Second, time.Minute
+			w.options.RenewAfter, w.latency, w.durations = 100*time.Millisecond, 500*time.Millisecond, []time.Duration{10 * time.Second}
+			w.options.ObjectTimeout, w.muting = 2*time.Minute, 15
+		}), "lostWhileCaughtUp"),
+		symptoms: []string{stale, unsettled},
+	},
+	{
+		bug:      "commitNeverReads",
+		name:     "a commit that never reads the manifest while its swaps get no answer",
+		workload: plant(lostAnswers(0.6), "commitNeverReads"),
+		control:  new(plant(lostAnswers(0), "commitNeverReads")),
+		symptoms: []string{"without a read of the manifest"},
+	},
+	{
+		// The instance must stop while the outcome of a request is unknown to it. The stop itself can cause
+		// that, since it ends a renewal that is on its way, so no fault of the store is needed, and the bug has
+		// no control.
+		bug:      "releaseUnaware",
+		name:     "a release after a stop that trusts the manifest that the instance knows",
+		workload: plant(unsureStops(0.2), "releaseUnaware"),
+		symptoms: []string{"left the lease in its name"},
+	},
+	{
+		bug:      "expiryForgotten",
+		name:     "a lease that has run out by a clock and holds again when the clock is set back",
+		workload: plant(correctedClocks(false), "expiryForgotten"),
+		control:  new(plant(correctedClocks(true), "expiryForgotten")),
+		symptoms: []string{"with no answer from the store since", stale},
+	},
+	{
+		bug:      "rowsUntilMarked",
+		name:     "a scan of a write transaction that goes on while the loss of the lease is logged",
+		workload: plant(scanning(time.Minute, nil), "rowsUntilMarked"),
+		control:  new(plant(scanning(0, nil), "rowsUntilMarked")),
+		symptoms: []string{"gave a row after the instance had lost the lease"},
+	},
+	{
+		// The check of a statement stalls between its two looks for long enough that the instance loses the
+		// lease and takes it back.
+		bug:      "servingInTwoLooks",
+		name:     "a check of a write transaction that looks at the transaction and at the instance apart",
+		workload: plant(scanning(0, map[string]time.Duration{"core: the check of a statement between its two looks": 3 * time.Minute}), "servingInTwoLooks"),
+		control:  new(plant(scanning(0, nil), "servingInTwoLooks")),
+		symptoms: []string{"had ended the transaction for the lease"},
+	},
+	{
+		bug:  "checkpointStopsLate",
+		name: "an instance that serves while it logs a checkpoint that failed",
+		workload: plant(func() workload {
+			w := disking("sync")
+			w.slowEvents = time.Minute
+			return w
+		}(), "checkpointStopsLate"),
+		control:  new(plant(disking("sync"), "checkpointStopsLate")),
+		symptoms: []string{"was served after a checkpoint had failed", "and the instance did not stop for it"},
+	},
+}
+
+// slowDownloads is a workload of two instances on a store without faults that are closed and opened again,
+// so that they take the lease from each other, with a download that takes the given time. Each stays closed
+// for long enough that the other one takes the lease.
+func slowDownloads(download time.Duration) workload {
+	w := calm(competing(func(w *workload) {}))
+	w.callers, w.ops, w.closes, w.writes, w.think = 2, 20, 12, 60, 60*time.Second
+	w.durations = []time.Duration{30 * time.Second}
+	w.timeout, w.options.ObjectTimeout = 5*time.Minute, time.Minute
+	w.steady, w.download, w.down = true, download, 10*time.Second
+	return w
+}
+
+// lostAnswers is a workload of one instance, whose store loses the given share of its answers, so that a
+// request waits until it times out.
+func lostAnswers(share float64) workload {
+	w := calm(singleWorkload)
+	w.faults.LostResponse, w.faults.Hang = share, 1
+	w.timeout = time.Minute
+	return w
+}
+
+// unsureStops is [disking] with a store whose only fault is that it loses the given share of its answers,
+// to an instance that renews the lease all the time.
+func unsureStops(share float64) workload {
+	w := calm(disking("write", "sync"))
+	w.faults.LostResponse = share
+	w.crashes, w.options.RenewAfter = 0, 100*time.Millisecond
+	return w
+}
+
+// correctedClocks is a workload of callers that often read, on instances whose wall clocks jump forward
+// and back, or stay as they are if unmoved.
+func correctedClocks(unmoved bool) workload {
+	return competing(func(w *workload) {
+		w.think, w.writes = time.Second, 10
+		w.clocks, w.unmoved = correctWall, unmoved
+	})
+}
+
+// scanning is a workload whose write transactions scan slowly while their instance is cut off, with the
+// given time of the events and stalls: see [run.scanner].
+func scanning(slowEvents time.Duration, stalls map[string]time.Duration) workload {
+	return competing(func(w *workload) {
+		w.scanners, w.slowEvents, w.stalls = 1, slowEvents, stalls
+	})
 }
 
 func prefixWorkload(bound bool) workload {

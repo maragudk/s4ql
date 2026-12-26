@@ -30,6 +30,8 @@ type lateral struct {
 	// the statement that it names, in the order of their parameters after those of the statement.
 	query   *Query
 	columns []int
+	// names of those columns, and of aliases of the statement, as the subquery writes them.
+	names []outsideName
 	// result is the position of the column of the statement that is the one result column of a scalar
 	// subquery, or -1. The query then gives a column of the key of its table in its place.
 	result int
@@ -182,7 +184,7 @@ func (l *lateral) refuse(what string, offset int) {
 // that only the statement has: it plans the subquery with parameters, and builds it with the values that
 // stand for any row.
 func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[string]int, names []outsideName) error {
-	l := &lateral{in: in, result: -1}
+	l := &lateral{in: in, result: -1, names: names}
 	in.lateral = l
 	outer := columnPositions(s.outer)
 	own, listed, numbers := in.aliases(), map[string]bool{}, map[int]int{}
@@ -246,7 +248,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	}
 	l.refused = alias
 	selected = selected.WithArguments(func(n stmt.Name) int {
-		if _, local := of[n.Fold()]; local && !s.bugs.outward(in, n, outer) || own[n.Fold()] && !listed[n.Fold()] {
+		if _, local := of[n.Fold()]; local && !s.bugs.outward(in, n, outer) || ambiguousColumn(of, n) || own[n.Fold()] && !listed[n.Fold()] {
 			return 0
 		}
 		position, ok := outer[n.Fold()]
@@ -279,6 +281,9 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	for _, position := range l.columns {
 		if position >= 0 {
 			values[position] = anyValue(s.outer.GetColumns()[position].GetType())
+			if b.level.onlyNull(position) {
+				values[position] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+			}
 		}
 	}
 	l.checked = l.build(b, values)
@@ -316,16 +321,48 @@ func (b build) refuseLaterals(refuse func(what string, offset int)) {
 		switch {
 		case it.subquery.lateral == nil:
 		case b.agg != nil:
+			if what, offset := b.ungrouped(it.subquery.lateral); what != "" {
+				refuse(what, offset)
+				continue
+			}
 			refuse("correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it, DISTINCT, ORDER BY, and LIMIT as a subquery in FROM, with those in the SELECT around it, as in SELECT x.g, x.n, (SELECT ... = x.g) FROM (SELECT g, count(*) AS n ... GROUP BY g) AS x", it.offset)
 		default:
 			refuse("correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT, ORDER BY, and LIMIT as a subquery in FROM, with an alias for the subquery, and those clauses in the SELECT around it, as in SELECT DISTINCT * FROM (SELECT ..., (SELECT ...) AS v FROM ...) AS x", it.offset)
 		}
 	}
 	b.list.sets(func(e stmt.Expression, _ bool) {
-		if b.subs.list[e.Subquery-1].lateral != nil {
+		l := b.subs.list[e.Subquery-1].lateral
+		if l != nil {
+			if what, offset := b.ungrouped(l); what != "" {
+				refuse(what, offset)
+				return
+			}
 			refuse("correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE x.v IN (SELECT ...)", e.Span.Start)
 		}
 	})
+}
+
+// ungrouped names the first column of the statement in the subquery of l that has no one value for a group, with its
+// offset, or gives "". SQLite takes its value from a row of the group that it chooses. A column in an expression of
+// GROUP BY passes, since the subquery can have the whole expression.
+func (b build) ungrouped(l *lateral) (what string, offset int) {
+	of := columnPositions(b.subs.outer)
+	grouped := func(position int) bool {
+		var has func(e stmt.Expression) bool
+		has = func(e stmt.Expression) bool {
+			return e.Kind == stmt.ExprColumn && of[e.Column.Fold()] == position || slices.ContainsFunc(e.Operands, has)
+		}
+		return slices.ContainsFunc(b.agg.GroupBy, has)
+	}
+	for _, n := range l.names {
+		if n.position >= 0 && !grouped(n.position) && (what == "" || n.name.Offset < offset) {
+			what, offset = "column outside GROUP BY in a correlated subquery", n.name.Offset
+			if len(b.agg.GroupBy) == 0 {
+				what = "column beside an aggregate in a correlated subquery"
+			}
+		}
+	}
+	return what, offset
 }
 
 // keep the refusal err of the checked subquery for its time, or give any other error, which its names have

@@ -514,6 +514,12 @@ func difference(a, b stmt.Statement) string {
 			diffs = append(diffs, "column")
 		}
 		foreignKeys(a.ForeignKeys, b.ForeignKeys)
+	case *stmt.DropColumn:
+		b := b.(*stmt.DropColumn)
+		if a.Table.Value != b.Table.Value {
+			diffs = append(diffs, "table name")
+		}
+		names([]stmt.Name{a.Column}, []stmt.Name{b.Column}, "column")
 	}
 	if diffs == nil {
 		return fmt.Sprintf("the same %T", a)
@@ -632,6 +638,16 @@ func TestDifference(t *testing.T) {
 			name: "AddColumn.Column default",
 			a:    "alter table t add v int default 1",
 			b:    "alter table t add v int default (1 + 0)",
+		},
+		{
+			name: "DropColumn.Table",
+			a:    "alter table t drop v",
+			b:    "alter table u drop v",
+		},
+		{
+			name: "DropColumn.Column",
+			a:    "alter table t drop v",
+			b:    "alter table t drop w",
 		},
 		{
 			name: "Insert.Conflict presence",
@@ -1491,8 +1507,6 @@ var nearMisses = map[string][]string{
 		"alter table %[1]v rename to %[1]v",
 		"alter table %[1]v rename column %[2]v to w",
 		"alter table %[1]v rename %[2]v to w",
-		"alter table %[1]v drop column %[2]v",
-		"alter table %[1]v drop %[2]v",
 		"alter table %[1]v drop constraint c",
 		"alter table %[1]v alter column %[2]v set not null",
 		"alter table %[1]v alter %[2]v drop not null",
