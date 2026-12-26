@@ -246,14 +246,18 @@ test-changes:
 # first. So n is 1, which runs every test, or one more than the number of groups; anything else
 # fails. A name in RACEGROUPS that the package does not have fails, and so does a name given twice,
 # so that a stale name can neither run nothing nor leave a test out of the first shard. The groups
-# were chosen by the times of the tests under the race detector on 2026-12-20 and 24, so that each shard
+# were chosen by the times of the tests under the race detector on 2026-12-26, so that each shard
 # takes about as long: see docs/todo/ci.md. A heavy new test may need to move into a group.
 ENGINE ?= ./internal/engine
 RACESHARD ?= 1/1
 RACEGROUPS ?= \
-	FuzzSQL_core|TestSimulation|TestEngine_paths|FuzzTypes|FuzzSQL|TestEngine_selectList \
-	TestDifferential_plantedBugs|TestConn_differential|TestPair_orderBy|TestHegel_series|TestEngine_where|TestEngine_indexes|TestEngine_valueFirst \
-	FuzzTypes_core|TestDifferential|FuzzChanges_core|TestEngine_update|FuzzWhere_core|TestEngine_orderBy_paths|TestEngine_namesOfTheCore
+	TestEngine_delete|TestEngine_foreignKeyReplay \
+	FuzzTypes|TestEngine_foreignKeyWrites|TestEngine_correlated|TestPair_orderBy \
+	FuzzSQL|TestSimulation|TestEngine_where|TestConn_ExecAll|TestEngine_paths|TestEngine_orderBy_paths|TestReturningMemory \
+	TestLeftJoinValues|TestEngine_besides|TestEngine_addColumn|TestEngine_wideSortLimit \
+	FuzzSQL_core|TestEngine_update|TestHegel_series|TestEngine_aggregateSubquery \
+	TestDifferential|FuzzTypes_core|TestEngine_valueSearch|TestConn_differential|TestEngine_namesOfTheCore|TestEngine_selectList|TestEngine_indexes \
+	TestDifferential_plantedBugs|TestPair_arithmetic|TestEngine_subquery|TestEngine_inSubqueryErrors|FuzzChanges_core
 .PHONY: test-engine-race
 test-engine-race:
 	shard='$(RACESHARD)'; i=$${shard%/*}; n=$${shard#*/}; \
@@ -564,7 +568,7 @@ LINKSCAWK = '$$1 == "cgo" { c[$$2] = 1 } $$1 ~ /\.test$$/ { n++; t[n] = $$0 } \
 # every test, and every subtest of a test in ASANSHARDED once: see internal/testshard.
 #
 # Only the engine has groups, ASANENGINEGROUPS. They were chosen by the times of the tests under the
-# sanitizer on 2026-12-22, and split further on 2026-12-24, beside each shard's part of ASANSHARDED,
+# race detector on 2026-12-26, beside each shard's part of ASANSHARDED,
 # so that each shard takes about as long: see docs/todo/ci.md. A heavy new test may need to move into a group.
 ASANTIMEOUT ?= 10m
 ASANPKGS ?=
@@ -572,11 +576,18 @@ ASANSKIPPKGS ?=
 ASANSHARD ?=
 ASANSHARDED ?= TestSimulation_plantedBugs|FuzzTypes|FuzzTypes_core|FuzzSQL_core
 ASANENGINEGROUPS := \
-	TestDifferential|TestCleanRuns|TestEngine_subquery|TestDifferential_defaults|TestEngine_aggregateSubquery|TestEngine_rowsRead \
-	TestDifferential_plantedBugs|TestEngine_update|TestEngine_where|TestEngine_delete|TestEngine_cancelChange \
-	TestPair_orderBy|FuzzChanges_core|FuzzSQL|TestEngine_namesOfTheCore|TestReturningMemory|TestEngine_valueFirst|FuzzIndexes_core \
-	TestConn_differential|TestEngine_indexes|TestEngine_orderBy_paths|FuzzWhere_core|TestPair_arithmetic|TestEngine_aliasSpoolWide \
-	TestSimulation|TestEngine_paths|TestEngine_selectList|TestEngine_wideSortLimit
+	TestPair_arithmetic|TestEngine_besides|TestEngine_correlated \
+	TestEngine_rowsRead \
+	TestDifferential|TestLeftJoinValues|TestEngine_subquery|TestEngine_addColumn|TestEngine_foreignKeyReplay|TestEngine_compoundAdvice \
+	FuzzSQL|TestEngine_where|TestEngine_paths|TestEngine_selectList|TestEngine_inSubqueryErrors|TestEngine_wideSortLimit|TestEngine_insertRows \
+	TestEngine_delete \
+	TestDefault_vectorsOfSQLite|TestReturningMemory|TestEngine_orWrites \
+	TestEngine_defaultExpressions|TestEngine_distinctAdvice_generated|TestCleanRuns \
+	TestDifferential_defaults \
+	TestSimulation|TestEngine_update|TestEngine_foreignKeyWrites|TestEngine_orderBy_paths|TestEngine_cancelChange|TestEngine_aliasSpoolWide \
+	TestEngine_valueFirst \
+	TestDifferential_plantedBugs|TestConn_ExecAll|TestEngine_namesOfTheCore|TestPair_orderBy|TestEngine_indexes|TestEngine_events \
+	TestEngine_valueSearch|TestConn_differential|TestHegel_series|TestHuntLog|TestEngine_aggregateSubquery|FuzzChanges_core|FuzzWhere_core
 ASANGROUPS ?= $(if $(filter %/internal/engine,$(ASANPKGS)),$(ASANENGINEGROUPS))
 .PHONY: asan-test
 asan-test:
