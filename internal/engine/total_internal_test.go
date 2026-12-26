@@ -59,17 +59,17 @@ func TestTotalOrder(t *testing.T) {
 			want string
 		}{
 			{name: "no ORDER BY", ct: table("t", 0), by: nil,
-				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key a (at offset 42)"},
+				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the primary key of t: a (at offset 42)"},
 			{name: "another column", ct: table("t", 0), by: by(1),
-				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key a (at offset 42)"},
+				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of t to the ORDER BY: a (at offset 42)"},
 			{name: "every other column", ct: table("u", 2), by: by(0, ^1, 3),
-				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of u to the ORDER BY, such as its primary key c (at offset 42)"},
+				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of u to the ORDER BY: c (at offset 42)"},
 			{name: "some columns of a composite key", ct: table("t", 1, 3), by: by(1, 2),
 				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add d to the ORDER BY, so that it holds the primary key b, d of t (at offset 42)"},
 			{name: "no column of a composite key", ct: table("t", 1, 3), by: by(2, 0),
-				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key b, d (at offset 42)"},
+				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of t to the ORDER BY: b, d (at offset 42)"},
 			{name: "no ORDER BY of a composite key", ct: table("t", 1, 3), by: nil,
-				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key b, d (at offset 42)"},
+				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the primary key of t: b, d (at offset 42)"},
 		} {
 			err := totalOrder(&scan{table: test.ct}, test.by, limit, nil)
 			is.Error(t, stmt.ErrNotSupported, err, test.name)
@@ -88,17 +88,17 @@ func TestTotalOrder(t *testing.T) {
 			{src: "select * from t where k = (select a from u order by a limit 1)"},
 			{src: "select * from t where k = (select a from u order by b)"},
 			{src: "select * from t where k = (select a from u order by b limit 1)",
-				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of u to the ORDER BY, such as its primary key a (at offset 60)"},
+				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of u to the ORDER BY: a (at offset 60)"},
 			{src: "select * from t where k = (select a from u limit 0) and w = (select a from u order by b limit 1) order by w limit 1",
-				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of u, such as its primary key a (at offset 49)"},
+				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the primary key of u: a (at offset 49)"},
 			{src: "select * from t where k = (select a from u order by a limit 0) and w = (select a from u order by b limit 1) order by w limit 1",
-				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of u to the ORDER BY, such as its primary key a (at offset 105)"},
+				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of u to the ORDER BY: a (at offset 105)"},
 			{src: "select * from t where k = (select a from u order by a limit 0) order by w limit 1",
-				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key k (at offset 80)"},
+				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of t to the ORDER BY: k (at offset 80)"},
 			{src: "update t set w = 1 where k = (select a from u order by b limit 1)",
-				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of u to the ORDER BY, such as its primary key a (at offset 63)"},
+				want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of u to the ORDER BY: a (at offset 63)"},
 			{src: "delete from t where k = (select a from u limit ?)",
-				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of u, such as its primary key a (at offset 47)"},
+				want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the primary key of u: a (at offset 47)"},
 		} {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err, test.src)

@@ -75,8 +75,9 @@ type answer struct {
 	// err is SQLite's error as "code/extended: message", "not supported", "no statement",
 	// [wrongArguments], or "".
 	err string
-	// message of the engine's error, which is not compared with SQLite.
-	message string
+	// message of the engine's error, which is not compared with SQLite: that of a refusal as [stmt.Plain] gives
+	// it, and says is the whole message.
+	message, says string
 	// offset of SQLite's error, or of the engine's, as [sqlerr.Error] has it, and 0 for another
 	// error. It is not in the text of the answer: SQLite does not give the same offset on every
 	// connection, so only the tests that know it compare it, such as pin, which compares the
@@ -695,7 +696,7 @@ const evaluationError = "evaluation error"
 // [stmttest.ErrSubqueryRows].
 func errAnswer(t testing.TB, src string, err error) answer {
 	t.Helper()
-	a := answer{err: errText(t, src, err), message: err.Error()}
+	a := answer{err: errText(t, src, err), message: stmt.Plain(err.Error()), says: err.Error()}
 	var se *sqlerr.Error
 	if errors.As(err, &se) {
 		a.offset = se.Offset
@@ -1102,7 +1103,7 @@ func (i *instance) execValues(src string, args []*s4qlpb.Value) answer {
 func (i *instance) errAnswer(src string, err error) answer {
 	i.t.Helper()
 	if i.planted && errors.Is(err, engine.ErrInternal) {
-		return answer{err: "internal error", message: err.Error()}
+		return answer{err: "internal error", message: err.Error(), says: err.Error()}
 	}
 	return errAnswer(i.t, src, err)
 }
@@ -1807,12 +1808,33 @@ func (p *pair) besides(c stmttest.Call, got answer) string {
 	computed := p.computed
 	defer func() { p.computed = computed }()
 	query := func(src string, args []any) answer { return p.i.queryValues(src, values(args)) }
-	named, failure := followRewrite(p.t, p.o, query, got.message, c.Src, c.Args, c.Besides.Ordered)
+	named, failure := followRewrite(p.t, p.o, query, got.says, c.Src, c.Args, c.Besides.Ordered)
 	if !named {
 		failure = followApart(p.t, p.o, query, *c.Besides)
 	}
 	if failure == "" {
 		p.count("cte: advice followed: " + c.Refusal)
+	}
+	return failure
+}
+
+// refused follows the message of the refusal of the call c, if it is one of [stmttest.Refusals]: it runs the
+// statement that the message says to write, a select on the engine too, and gives what differs from what SQLite
+// gives for the refused one, or "". The sequence gives the pair a write that the message says as a call of its own.
+func (p *pair) refused(c stmttest.Call, got answer) string {
+	p.t.Helper()
+	if c.Refused == nil || got.err != "not supported" {
+		return ""
+	}
+	computed := p.computed
+	defer func() { p.computed = computed }()
+	var query func(src string, args []any) answer
+	if c.Refused.Table == "" {
+		query = func(src string, args []any) answer { return p.i.queryValues(src, values(args)) }
+	}
+	named, again, failure := followStatement(p.t, p.o, query, got.says, *c.Refused)
+	if failure == "" {
+		countFollowed(c.Refused.Forms, named, again, p.count)
 	}
 	return failure
 }
@@ -1896,6 +1918,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	p.y.add(src, got)
 	p.reach(c, got)
 	if failure := p.besides(c, got); failure != "" {
+		return failure
+	}
+	if failure := p.refused(c, got); failure != "" {
 		return failure
 	}
 	// [pair.reachForms] judges the advice of the profiles of forms.
@@ -5330,6 +5355,9 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
 		// Include each advice that is followed.
 		n *= 3
+	case stmttest.Refusals:
+		// Include each form that is refused, with a statement that runs.
+		n *= 2
 	}
 	return uint64(n)
 }
@@ -6296,7 +6324,8 @@ func shardedAdd(f *testing.F) func(args ...any) {
 
 // FuzzSQL runs any SQL text on the engine on a database in memory, a test double of the core, with
 // the tables of [fuzzSetUp], and on SQLite with the same tables, and compares what each gives, as
-// [TestDifferential] does, and the tables after it. It runs the text through Query, or through Exec
+// [TestDifferential] does, and the tables after it, and what the message of a refused select says to write, as
+// [pair.followText] does. It runs the text through Query, or through Exec
 // if exec. [FuzzSQL_core] runs the same on the storage core, which is several tens of times slower.
 func FuzzSQL(f *testing.F) {
 	fuzzSQL(f, newMemoryInstance)
@@ -6988,6 +7017,31 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		add(src, false)
 		add(src, true)
 	}
+	// Refused forms, whose messages hold another statement, which [followText] runs.
+	for _, src := range []string{
+		"select k from ts where k between 1 and ? and s is not 'a' order by k",
+		"select k, k not between ? and 2 as n from ts",
+		"select k from ts where not (s like 'a%' or k in (1, null)) and s notnull",
+		"select k from ts where k is not ? or s is ?1",
+		"select k, s = 'a' and k > 1 from ts",
+		"select * from ts where k and not s is null",
+		"select [k], `s` n from ts where s = 'A' collate nocase",
+		"select k from ts order by s collate nocase desc nulls last, -k limit 2 offset 1",
+		"select a.*, b.k from ts a, ts b where a.k = b.k and b.s is distinct from :name",
+		"select k, s, v1 from ts right join t1 on v1 = k",
+		"select * from ts join m2 using (k)",
+		"select count(*) filter (where k > 1), sum(k = 1) from ts",
+		"select k from ts except select v1 from t1",
+		"with x as materialized (select k from ts) select +k from x where (k) = - -1",
+		"values (1, 'a'), (2, null)",
+		"select k from ts where (k, s) in ((1, 'a'), (?, 'b')) or true",
+		"update ts as t set s = 'x' where t.k between 1 and 2",
+		"insert or ignore into ts values (1, 'x'), (9, 'y')",
+		"insert or replace into ts (k, s) values (1, 'x')",
+		"delete from ts where not k = 1 returning k n",
+	} {
+		add(src, false)
+	}
 	// Correlated subqueries, at every place, and their refusals.
 	for _, src := range []string{
 		"select k from ts where exists (select 1 from t1 where t1.v1 = ts.k)",
@@ -7020,6 +7074,9 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		}
 		p.fuzzed = true
 		if failure := p.step(stmttest.Call{Src: src, Query: !exec}); failure != "" {
+			t.Fatal(failure)
+		}
+		if failure := p.followText(src); failure != "" {
 			t.Fatal(failure)
 		}
 		if got, want := i.state(), p.o.state(t); got != want {

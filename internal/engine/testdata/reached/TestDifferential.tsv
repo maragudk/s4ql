@@ -11675,6 +11675,242 @@ foreignkeys	114	38	reached: several statements: one commit of a text outside a t
 foreignkeys	45	15	reached: several statements: stopped at a middle statement: a constraint
 foreignkeys	117	39	reached: several statements: stopped at the first statement: a constraint
 foreignkeys	27	9	reached: several statements: stopped at the last statement: a constraint
+refusals	4	=	excused: a refusal of a select over a body outside its profile
+refusals	31	10	reached: != on another column ok
+refusals	16	5	reached: <= on another column ok
+refusals	39	13	reached: = on another column ok
+refusals	4	1	reached: = on the key ok
+refusals	16	5	reached: > on another column ok
+refusals	14	4	reached: >= on another column ok
+refusals	4	1	reached: IS NOT NULL on another column ok
+refusals	3	1	reached: LIMIT that cuts
+refusals	7	2	reached: LIMIT under an ORDER BY that holds the key ok
+refusals	16	5	reached: ORDER BY ascending ok
+refusals	5	1	reached: ORDER BY of 1 columns ok
+refusals	24	8	reached: ORDER BY of 2 columns ok
+refusals	46	15	reached: ORDER BY of a column of type INT ok
+refusals	7	2	reached: ORDER BY of a column of type TEXT ok
+refusals	24	8	reached: ORDER BY of a column that takes NULL ok
+refusals	13	4	reached: ORDER BY of mixed directions ok
+refusals	13	4	reached: ORDER BY over rows with NULL in its columns
+refusals	9	3	reached: ORDER BY without WHERE ok
+refusals	30	10	reached: SET with argument int64 ok, rows changed
+refusals	8	2	reached: SET with argument nil ok, rows changed
+refusals	51	17	reached: WHERE run by a sample of its paths
+refusals	63	21	reached: WHERE run by every path
+refusals	63	21	reached: WHERE run by every path on a table with an index
+refusals	3	1	reached: WHERE that gives every row of a table with rows
+refusals	35	11	reached: WHERE that gives no row of a table with rows
+refusals	71	23	reached: WHERE that gives some rows of a table
+refusals	4	1	reached: WHERE that reads a get of one key ok
+refusals	99	33	reached: WHERE that reads a scan of every row ok
+refusals	8	2	reached: WHERE that reads no row ok
+refusals	18	6	reached: WHERE that tests a column more than once ok
+refusals	8	2	reached: aggregates: count(x) all NULL
+refusals	5	1	reached: aggregates: count(x) integer
+refusals	6	2	reached: aggregates: count(x) no rows
+refusals	4	1	reached: aggregates: count(x) with NULL left out
+refusals	25	8	reached: aggregates: sum by full table scan
+refusals	21	7	reached: aggregates: sum integer
+refusals	6	2	reached: aggregates: sum no rows
+refusals	7	2	reached: aggregates: sum with NULL left out
+refusals	20	6	reached: arithmetic with a column in SET of a update, ok
+refusals	9	3	reached: arithmetic with a column in WHERE of a select, ok
+refusals	33	11	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+refusals	12	4	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+refusals	50	16	reached: arithmetic: expression compared with a plain value, ok
+refusals	3	1	reached: arithmetic: update that copies another column alone that changed rows
+refusals	7	2	reached: arithmetic: update that sets a column from itself that changed rows
+refusals	107	35	reached: changed both ways
+refusals	53	17	reached: chosen a get
+refusals	6	2	reached: chosen an index with 0 pinned and a range
+refusals	10	3	reached: chosen an index with 1 pinned
+refusals	82	27	reached: chosen every row
+refusals	6	2	reached: chosen every row, delivered forward
+refusals	11	3	reached: chosen every row, sorted
+refusals	8	2	reached: chosen no row
+refusals	3	1	reached: chosen the primary key with 0 pinned and a range
+refusals	16	5	reached: comparison with argument int64 ok
+refusals	8	2	reached: comparison with argument nil ok
+refusals	9	3	reached: comparison with argument string ok
+refusals	5	1	reached: comparison with literal empty text ok
+refusals	55	18	reached: comparison with literal integer ok
+refusals	31	10	reached: comparison with literal text ok
+refusals	37	12	reached: count(*): by full table scan
+refusals	3	1	reached: count(*): by primary key get
+refusals	37	12	reached: count(*): ok with alias
+refusals	25	8	reached: count(*): ok with multiple count(*) columns
+refusals	17	5	reached: count(*): ok without alias
+refusals	3	1	reached: count(*): ok, 0 rows with WHERE filtering all rows
+refusals	7	2	reached: count(*): ok, all rows without WHERE
+refusals	6	2	reached: count(*): ok, some rows
+refusals	160	53	reached: create index if not exists did its work
+refusals	106	35	reached: create index if not exists did nothing: an index of the name exists
+refusals	160	53	reached: create index of 1 columns ok
+refusals	160	53	reached: create index of a column of type INT ok
+refusals	160	53	reached: create index of a column that takes NULL ok
+refusals	160	53	reached: create index ok
+refusals	160	53	reached: create table if not exists did its work
+refusals	106	35	reached: create table if not exists did nothing: a table of the name exists
+refusals	160	53	reached: create table of mixed types ok
+refusals	80	26	reached: create table of which every column outside the key takes NULL ok
+refusals	80	26	reached: create table of which some columns outside the key take NULL ok
+refusals	160	53	reached: create table with the key at 0 ok
+refusals	160	53	reached: create table with two columns of a type ok
+refusals	12	4	reached: delete WHERE that reads a get of one key ok, rows changed
+refusals	8	2	reached: delete WHERE that reads a scan of every row ok, rows changed
+refusals	3	1	reached: delete WHERE that tests a column more than once ok, rows changed
+refusals	13	4	reached: delete that changes no row of a table with rows
+refusals	19	6	reached: delete that changes some rows of a table
+refusals	6	2	reached: delete with RETURNING of names ok
+refusals	6	2	reached: delete with RETURNING read by the access that the model chooses
+refusals	6	2	reached: delete with RETURNING through Exec ok
+refusals	13	4	reached: delete with WHERE ok, no row found
+refusals	21	7	reached: delete with WHERE ok, rows changed
+refusals	48	16	reached: exact write errors: an update or a delete judged by the rules of order
+refusals	9	3	reached: groups: HAVING keeps all
+refusals	3	1	reached: groups: HAVING keeps some
+refusals	11	3	reached: groups: NULL key
+refusals	3	1	reached: groups: ascending index backward
+refusals	4	1	reached: groups: no result
+refusals	3	1	reached: groups: one result
+refusals	17	5	reached: groups: result alias
+refusals	16	5	reached: groups: several results
+refusals	6	2	reached: groups: shared NULL key
+refusals	5	1	reached: groups: sort backward
+refusals	3	1	reached: groups: sort forward
+refusals	3	1	reached: groups: sort inside a group
+refusals	3	1	reached: groups: text keys differing only in case
+refusals	10	3	reached: like: NULL that like leaves out, in WHERE
+refusals	4	1	reached: like: NULL that not like leaves out, in WHERE
+refusals	5	1	reached: like: like below an aggregate or GROUP BY
+refusals	30	10	reached: like: like beside the access full_scan
+refusals	25	8	reached: like: like in WHERE
+refusals	5	1	reached: like: like in a select of a left join
+refusals	5	1	reached: like: like in a select of an inner join
+refusals	22	7	reached: like: like in a select of one table
+refusals	3	1	reached: like: like in sorted order
+refusals	5	1	reached: like: like in the select list
+refusals	12	4	reached: like: like read backward
+refusals	9	3	reached: like: like read forward
+refusals	8	2	reached: like: not like
+refusals	32	10	reached: like: pattern as a literal: text
+refusals	18	6	reached: like: row that like alone leaves out, in WHERE
+refusals	16	5	reached: like: row that like lets through, in WHERE
+refusals	5	1	reached: like: row that not like alone leaves out, in WHERE
+refusals	4	1	reached: like: row that not like lets through, in WHERE
+refusals	32	10	reached: like: tested value of a column of text
+refusals	20	6	reached: listed: a select sorted by an alias of an expression
+refusals	94	31	reached: listed: no row
+refusals	306	102	reached: listed: rows
+refusals	126	42	reached: path backward
+refusals	126	42	reached: path forward
+refusals	94	31	reached: path of an index with 0 pinned
+refusals	92	30	reached: path of every row
+refusals	63	21	reached: path of the primary key with 1 pinned
+refusals	76	25	reached: plan of the cache checked
+refusals	6	2	reached: read both ways
+refusals	332	110	reached: refusals: followed: BETWEEN
+refusals	104	34	reached: refusals: followed: CASE of a refused condition
+refusals	163	54	reached: refusals: followed: COLLATE
+refusals	33	11	reached: refusals: followed: COLLATE in ORDER BY
+refusals	101	33	reached: refusals: followed: FILTER
+refusals	64	21	reached: refusals: followed: INDEXED BY
+refusals	47	15	reached: refusals: followed: INSERT OR IGNORE
+refusals	19	6	reached: refusals: followed: INSERT OR REPLACE
+refusals	145	48	reached: refusals: followed: IS a value
+refusals	94	31	reached: refusals: followed: ISNULL
+refusals	30	10	reached: refusals: followed: LIMIT of one row
+refusals	150	50	reached: refusals: followed: NOT
+refusals	49	16	reached: refusals: followed: NULLS FIRST or NULLS LAST
+refusals	160	53	reached: refusals: followed: OFFSET
+refusals	24	8	reached: refusals: followed: REPLACE
+refusals	80	26	reached: refusals: followed: RIGHT JOIN
+refusals	15	5	reached: refusals: followed: SET of a list
+refusals	102	34	reached: refusals: followed: TRUE or FALSE
+refusals	51	17	reached: refusals: followed: USING
+refusals	321	107	reached: refusals: followed: a condition as a value
+refusals	97	32	reached: refusals: followed: a row
+refusals	83	27	reached: refusals: followed: a value as a condition
+refusals	13	4	reached: refusals: followed: alias in a write
+refusals	236	78	reached: refusals: followed: alias without AS
+refusals	72	24	reached: refusals: followed: comma join
+refusals	82	27	reached: refusals: followed: empty IN
+refusals	114	38	reached: refusals: followed: expression in ORDER BY
+refusals	50	16	reached: refusals: followed: function like
+refusals	57	19	reached: refusals: followed: hex literal
+refusals	124	41	reached: refusals: followed: iif of a refused condition
+refusals	73	24	reached: refusals: followed: join without ON
+refusals	118	39	reached: refusals: followed: named parameter
+refusals	121	40	reached: refusals: followed: numbered parameter
+refusals	74	24	reached: refusals: followed: parentheses
+refusals	49	16	reached: refusals: followed: qualified name in a write
+refusals	219	73	reached: refusals: followed: quoted name
+refusals	11	3	reached: refusals: followed: subquery with the name of its table
+refusals	187	62	reached: refusals: followed: unary plus
+refusals	12	4	reached: refusals: no statement: COLLATE
+refusals	18	6	reached: refusals: no statement: a condition as a value
+refusals	10	3	reached: refusals: no statement: iif of a refused condition
+refusals	17	5	reached: refusals: no statement: quoted name
+refusals	12	4	reached: refusals: no statement: subquery with the name of its table
+refusals	15	5	reached: refusals: no statement: unary plus
+refusals	25	8	reached: refusals: refused in turn: BETWEEN
+refusals	31	10	reached: refusals: refused in turn: CASE of a refused condition
+refusals	25	8	reached: refusals: refused in turn: COLLATE
+refusals	23	7	reached: refusals: refused in turn: FILTER
+refusals	10	3	reached: refusals: refused in turn: IS a value
+refusals	10	3	reached: refusals: refused in turn: LIMIT of one row
+refusals	23	7	reached: refusals: refused in turn: NOT
+refusals	15	5	reached: refusals: refused in turn: OFFSET
+refusals	15	5	reached: refusals: refused in turn: USING
+refusals	44	14	reached: refusals: refused in turn: a condition as a value
+refusals	9	3	reached: refusals: refused in turn: a row
+refusals	14	4	reached: refusals: refused in turn: a value as a condition
+refusals	13	4	reached: refusals: refused in turn: alias without AS
+refusals	9	3	reached: refusals: refused in turn: comma join
+refusals	42	14	reached: refusals: refused in turn: function like
+refusals	18	6	reached: refusals: refused in turn: iif of a refused condition
+refusals	9	3	reached: refusals: refused in turn: join without ON
+refusals	15	5	reached: refusals: refused in turn: numbered parameter
+refusals	26	8	reached: refusals: refused in turn: quoted name
+refusals	22	7	reached: refusals: refused in turn: unary plus
+refusals	87	29	reached: replay of indexes into an empty cache
+refusals	83	27	reached: restart with indexes in the cache
+refusals	10	3	reached: rows: do nothing that writes some of its rows
+refusals	5	1	reached: rows: do nothing with RETURNING that writes some of its rows
+refusals	11	3	reached: rows: do nothing with RETURNING with parameters
+refusals	11	3	reached: rows: do nothing with RETURNING: ok
+refusals	16	5	reached: rows: do nothing with parameters
+refusals	17	5	reached: rows: do nothing: ok
+refusals	60	20	reached: select * with NULL ok
+refusals	4	1	reached: select of names ok
+refusals	332	110	reached: select read by the access that the model chooses
+refusals	74	24	reached: select with arithmetic read by the access that the model chooses
+refusals	3	1	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+refusals	775	258	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+refusals	34	11	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+refusals	3	1	reached: several statements: one commit of a text outside a transaction
+refusals	6	2	reached: text with a column in SET of a update, ok
+refusals	4	1	reached: text with a column in WHERE of a delete, ok
+refusals	43	14	reached: text with a column in WHERE of a select, ok
+refusals	10	3	reached: text with a column in WHERE of a update, ok
+refusals	4	1	reached: text without a column in WHERE of a delete, ok
+refusals	26	8	reached: text without a column in WHERE of a select, ok
+refusals	6	2	reached: text without a column in WHERE of a update, ok
+refusals	23	7	reached: text: text beside arithmetic in one statement, ok
+refusals	4	1	reached: text: the empty text in a text, ok
+refusals	19	6	reached: update WHERE that reads a get of one key ok, rows changed
+refusals	6	2	reached: update that changes no row of a table with rows
+refusals	19	6	reached: update that changes some rows of a table
+refusals	6	2	reached: update with WHERE ok, no row found
+refusals	19	6	reached: update with WHERE ok, rows changed
+refusals	804	268	reached: upsert do nothing on a conflict ok
+refusals	1191	397	reached: upsert do nothing without a conflict ok
+refusals	24	8	reached: upsert do update on a conflict ok
+refusals	19	6	reached: upsert do update without a conflict ok
+refusals	17	5	reached: upsert with RETURNING on a conflict ok
+refusals	12	4	reached: upsert with RETURNING without a conflict ok
+refusals	24	8	reached: upsert with excluded.c in DO UPDATE ok
 json	220	=	excused: an error of s4ql's own of a statement with a condition between values
 json	214	=	excused: evaluation error that SQLite's result of its operator justifies
 json	137	45	reached: = on the key ok

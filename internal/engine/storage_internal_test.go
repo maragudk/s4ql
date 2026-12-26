@@ -48,12 +48,12 @@ func TestFromCore(t *testing.T) {
 
 		err = w.createTable(t.Context(), s4qlpb.CreateTable_builder{Table: new(long), Columns: []*s4qlpb.Column{column("k")}, PrimaryKey: []uint32{0}}.Build())
 		is.True(t, errors.Is(err, stmt.ErrNotSupported))
-		is.Equal(t, "s4ql: not supported: the table "+long+", whose statement in the cache is longer than the length limit", err.Error())
+		is.Equal(t, "s4ql: not supported: the table "+long+", whose statement in the cache is longer than the length limit", stmt.Plain(err.Error()))
 
 		is.NotError(t, w.createTable(t.Context(), s4qlpb.CreateTable_builder{Table: new("t"), Columns: []*s4qlpb.Column{column("k")}, PrimaryKey: []uint32{0}}.Build()))
 		err = w.createIndex(t.Context(), s4qlpb.CreateIndex_builder{Index: new(long), Table: new("t"), Columns: []*s4qlpb.IndexColumn{s4qlpb.IndexColumn_builder{Column: new(uint32(0))}.Build()}}.Build())
 		is.True(t, errors.Is(err, stmt.ErrNotSupported))
-		is.Equal(t, "s4ql: not supported: the index "+long+", whose statement in the cache is longer than the length limit", err.Error())
+		is.Equal(t, "s4ql: not supported: the index "+long+", whose statement in the cache is longer than the length limit", stmt.Plain(err.Error()))
 
 		// Any other refusal of the core is an internal error.
 		err = w.createIndex(t.Context(), s4qlpb.CreateIndex_builder{Index: new("i"), Table: new("nosuch"), Columns: []*s4qlpb.IndexColumn{s4qlpb.IndexColumn_builder{Column: new(uint32(0))}.Build()}}.Build())

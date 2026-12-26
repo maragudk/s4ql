@@ -707,7 +707,7 @@ func (s *windowSequence) refused(r Rand) Call {
 	case 13:
 		return refuse("drop the duplicates around a count", fmt.Sprintf("select distinct %v, count(*) over () from laps%v", x, where), "DISTINCT with a window function; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM", fmt.Sprintf("select distinct %v, total from (select %[1]v, count(*) over () as total from laps%v)", x, where))
 	case 14:
-		return refuse("end the ORDER BY of a LIMIT with the key", fmt.Sprintf("select k, row_number() over (order by %v, $key) from laps%v order by %[1]v limit 2", x, where), "LIMIT under an ORDER BY that can tie; add the columns of a unique key of laps to the ORDER BY, such as its primary key $key", fmt.Sprintf("select k, row_number() over (order by %v, $key) from laps%v order by %[1]v, $key limit 2", x, where))
+		return refuse("end the ORDER BY of a LIMIT with the key", fmt.Sprintf("select k, row_number() over (order by %v, $key) from laps%v order by %[1]v limit 2", x, where), "LIMIT under an ORDER BY that can tie; add the primary key of laps to the ORDER BY: $key", fmt.Sprintf("select k, row_number() over (order by %v, $key) from laps%v order by %[1]v, $key limit 2", x, where))
 	case 15, 16:
 		if s.pair {
 			// The ORDER BY has one column of the key.

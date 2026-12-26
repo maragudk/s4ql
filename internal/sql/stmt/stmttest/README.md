@@ -15,7 +15,7 @@ A sequence is a function of its seed alone. `NewSequence(seed)` takes nothing el
 
 The seed names the profile of the sequence. A `Profile` gives a weight to each kind of statement, and odds to each area of the generator. An area whose odds are 0 is off.
 
-- **`Profiles` is the list of the profiles,** in the order of their slots. The slot of a profile is the one after that of the profile before it, or the later one that it names in `Profile.slot`, which leaves gaps for profiles to come. Slot 38 is reserved.
+- **`Profiles` is the list of the profiles,** in the order of their slots. The slot of a profile is the one after that of the profile before it, or the later one that it names in `Profile.slot`, which leaves gaps for profiles to come. Slots 38, 42, 43, and 45 to 48 are reserved.
 - **`ProfileOf(seed)` gives the profile at the slot `seed % Slots`.** `Slots` is 32. A slot that no profile has gives `Mixed`.
 - **`Profile.Seed(k)` gives seed number `k` of a profile, from 0.** It is `k*Slots` plus the slot of the profile. A slot from 32 to 63 has no such seed. Its seeds are the same numbers from 2^62 on, less 32: `k*Slots + slot - Slots + 1<<62`. So the seeds of the slots below 32 stay what they are, and none of their counts moves.
 
@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, `correlated`, and `json` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, `correlated`, and `json` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, `keys`, `unique`, and `json` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, `union`, `correlated`, and `json` write an OR, only `returningexprs`, `like`, `union`, and `json` write a LIKE, only `cte`, `union`, `correlated`, and `json` generate a CTE or a subquery in FROM, only `union` and `json` generate a compound that runs, only `valuesexprs` and `json` write an expression in VALUES that runs, and only `insubquery`, `correlated`, and `json` write IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, `correlated`, `refusals`, and `json` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, `correlated`, `refusals`, and `json` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, `keys`, `unique`, `refusals`, and `json` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, `union`, `correlated`, `refusals`, and `json` write an OR, only `returningexprs`, `like`, `union`, `refusals`, and `json` write a LIKE, only `cte`, `union`, `correlated`, `refusals`, and `json` generate a CTE or a subquery in FROM, only `union`, `refusals`, and `json` generate a compound that runs, only `valuesexprs` and `json` write an expression in VALUES that runs, and only `insubquery`, `correlated`, and `json` write IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -69,10 +69,10 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 39 | `correlated` | [Correlated subqueries](#correlated-subqueries), scalar, of EXISTS, and of IN, in WHERE, ON, the select list, and SET, alone and inside an OR, on the tables of `joins`: selects of one table, of a join, and of a body in FROM, updates, and deletes. Its subqueries find no row, one, and several, meet NULL on either side, and some fail. Also the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `correlated` |
 | 40 | `union` | [UNION ALL and UNION](#compounds) between two to four selects of two tables of its own, with NULL and with rows that repeat within an arm and across arms. An arm is plain or has DISTINCT, GROUP BY, or an aggregate, and reads a table, a join, a body, or nothing. The compound is the statement, a CTE, or a subquery in FROM under a select of any form, with and without ORDER BY and LIMIT. Also errors of an arm behind the rows of another, the errors that SQLite gives for the columns and the ORDER BY, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `union` |
 | 41 | `foreignkeys` | [Foreign keys](#foreign-keys) of three tables that reference each other, themselves, and now and then in a circle, by one column and by several, to the primary key and to other unique columns, with each action of ON DELETE. Inserts, upserts, updates, and deletes that break a key and that do not, chains of rows, and joins of a child and its parent. Also the parents that s4ql refuses, and ten refusals with advice, each followed by the statement that the advice leads to. | `foreignkeys` |
+| 44 | `refusals` | [Refused forms](#refused-forms), one or several in each statement, over two tables with NULL and with texts that differ in case alone: a select with conditions, a join, ORDER BY and LIMIT, or GROUP BY, a compound, an insert, an update, and a delete. After a refusal whose message holds a statement comes that statement. | `selects`, `changes`, `arguments`, `refusals` |
 | 49 | `json` | [JSON](#json): `->`, and `->>` with a CAST or a test for NULL, in every place that takes an expression, on two tables of documents of its own, over one of them and over their joins, and over documents that are a literal, a parameter, or a string within another document. Some sequences have good documents alone, and the others now and then one that s4ql refuses, or a value of another type. Also texts that are no JSON, and twenty-seven refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `json` |
 
-No profile has the slot 38, which is kept for a branch to come, or one of the slots 42 to 48.
-
+No profile has one of the slots 38, 42, 43, and 45 to 48, which are kept for branches to come.
 ### The fields of a profile
 
 | Field | What it does |
@@ -125,6 +125,7 @@ No profile has the slot 38, which is kept for a branch to come, or one of the sl
 | `CTE` | With `true`, every call of the sequence comes from `cteSequence`, as [A CTE or a subquery in FROM](#a-cte-or-a-subquery-in-from) says, and the sequence draws from the area `cte` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Union` | With `true`, every call of the sequence comes from `unionSequence`, as [Compounds](#compounds) says, and the sequence draws from the area `union` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `ForeignKeys` | With `true`, every call of the sequence comes from `foreignSequence`, as [Foreign keys](#foreign-keys) says, and the sequence draws from the area `foreignkeys` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
+| `Refusals` | With `true`, every call of the sequence comes from `refusedSequence`, as [Refused forms](#refused-forms) says, and the sequence draws from the area `refusals` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
 | `Rows` | One insert in `Rows` has several rows, as [Inserts of several rows](#inserts-of-several-rows) says, and one call in `16*Rows` is a text of `InsertRefused`, which the statement pass refuses. The area `rows` is off with 0, as it is in every profile but `inserts`, `mixed` among them. |
 | `Ors` | With `true`, every call of the sequence comes from `orSequence`, as [OR](#or) says, and the sequence draws from the area `ors` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
 | `ReturningExprs` | With `true`, every call of the sequence comes from `returningSequence`, as [Expressions in RETURNING](#expressions-in-returning) says, and the sequence draws from the area `returningexprs` alone. As with `Joins`, the area is off without it and in `mixed`, and `Parameters` is 1. |
@@ -707,6 +708,18 @@ To add a shape, draw it in `likeDraw` from the stream that `next` is given. Only
 - **`likeKinds` and `likeShapes` count** what each LIKE reached and how it is written: the rows that it lets through, leaves out as NULL, or alone leaves out, its place, and the type of each operand.
 
 The same four tests use it. `HasLike`, `HasFilter`, and `FilterWord` are the helpers that tests outside the package need: a statement with an OR or a LIKE is one with a filter, and its kinds are counted under the word of its filter.
+
+### Refused forms
+
+A sequence of `refusals` does not go through the `Generator` either. `refusedSequence` in `refusals.go` writes each call as text, and `DrawRefused` in `refused.go` draws the statements.
+
+- **Tables.** `jobs`, with the key `k`, the integers `g`, `h`, and `done`, the text `s`, and the real `r`, and `people`, with the key `p`, the integers `k` and `"order"`, and the text `name`. Only `h` takes no NULL. The columns hold few values, NULL, and texts that differ in case or in a space at the end, so that a wrong rule for a form changes the rows of some statement.
+- **Calls.** After the setup, one call in 25 is the setup again in one text, and two are writes. The rest are refused statements. Each has its forms in `Refused.Forms`, for the counts, whether its ORDER BY leaves no two rows tied, and the table that it writes.
+- **What the message says.** `FollowStatement` reads the statement and the order of its arguments from the message alone, as an application would. The next call is that statement, where the statement pass takes it. `Refusal` has one of three words: `with a statement`, `with a statement that is refused in turn`, and `without a statement`, and `Advice` is what the message must hold.
+
+No model holds these statements, which mix the forms of every area, so the checks compare their rows with SQLite's alone. A rule of a rewrite cannot follow an error of evaluation, so the sequence divides by nothing and its numbers are small.
+
+`TestDrawRefused` checks that each of the 38 forms comes, and `TestSequence_refusals` the words and the calls after a refusal. To add a form, draw it in `refusedDraw` with `form`, which notes its name.
 
 ### Each profile runs on seeds of its own
 

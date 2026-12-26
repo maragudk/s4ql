@@ -24,6 +24,7 @@ import (
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
+	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
 // three rows in t1 on a new instance.
@@ -257,7 +258,7 @@ func TestRows(t *testing.T) {
 		closed := func(err error) {
 			t.Helper()
 			is.Error(t, s4ql.ErrStopped, failed(t, err))
-			is.Equal(t, "s4ql: the instance has stopped: closed", err.Error())
+			is.Equal(t, "s4ql: the instance has stopped: closed", stmt.Plain(err.Error()))
 		}
 		for _, rows := range all {
 			is.True(t, !rows.Next())

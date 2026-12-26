@@ -152,7 +152,7 @@ func (r *recognizer) checkPath(b *ast.Binary) {
 	case err.Instead != "" && len(err.Instead) <= maxWrittenPath:
 		r.reject("JSON " + err.Reason + "; write " + writtenPath(err.Instead))
 	case err.Reason == "path of more than 100 steps":
-		r.reject("JSON " + err.Reason)
+		r.reject("JSON " + err.Reason + "; read a part of the document with a shorter path, and the rest of the way in the application")
 	}
 	r.reject("JSON " + err.Reason + `; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element`)
 }

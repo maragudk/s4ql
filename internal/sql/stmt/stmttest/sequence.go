@@ -177,6 +177,8 @@ type Sequence struct {
 	cte *cteSequence
 	// union draws every call of a profile of compounds, or is nil.
 	union *unionSequence
+	// refusals draws every call of a profile of refused forms, or is nil.
+	refusals *refusedSequence
 	// times draws every call of a sequence of [Profile.Time], or is nil.
 	times *timeSequence
 	// ors draws every call of a profile of conditions with OR, on the tables of joins, or is nil.
@@ -517,6 +519,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaUnion) {
 		q.union = newUnionSequence(q.entity(areaUnion, "tables"))
+	}
+	if p.on(areaRefusals) {
+		q.refusals = newRefusedSequence(q.entity(areaRefusals, "tables"))
 	}
 	if p.on(areaTime) {
 		q.times = newTimeSequence(q.entity(areaTime, "tables"))
@@ -2620,6 +2625,9 @@ type Call struct {
 	Follows string
 	// Besides is the statement of the call as [DrawBesides] drew it, whose refusal says what to do instead, or nil.
 	Besides *Besides
+	// Refused is the statement of the call as [DrawRefused] drew it, whose refusal names a statement to write
+	// instead, or nil.
+	Refused *Refused
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
 	At time.Time
 	// Sound reports whether no value that the call reads can fail an expression of it.
@@ -2701,6 +2709,9 @@ func (q *Sequence) OpeningLen() int {
 	}
 	if q.union != nil {
 		return len(q.union.queue)
+	}
+	if q.refusals != nil {
+		return len(q.refusals.queue)
 	}
 	return len(q.aggregateCalls)
 }
@@ -2935,6 +2946,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.union != nil {
 		return q.union.next(q.stream(areaUnion))
+	}
+	if q.refusals != nil {
+		return q.refusals.next(q.stream(areaRefusals))
 	}
 	if q.times != nil {
 		return q.times.next(q.stream(areaTime))

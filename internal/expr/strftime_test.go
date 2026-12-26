@@ -13,6 +13,7 @@ import (
 
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 )
@@ -653,7 +654,7 @@ func TestBound_Eval_strftime(t *testing.T) {
 				_, err = x.Bind(c.args, 1000, expr.Env{Now: unread})
 			}
 			is.True(t, err != nil, c.src)
-			is.Equal(t, c.want, err.Error(), c.src)
+			is.Equal(t, c.want, stmt.Plain(err.Error()), c.src)
 		}
 	})
 

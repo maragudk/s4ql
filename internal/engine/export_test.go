@@ -758,6 +758,15 @@ var plantable = map[string]func(b *bugs){
 	"bodyUncharged":            func(b *bugs) { b.bodyUncharged = true },
 	"bodyStarts":               func(b *bugs) { b.bodyStarts = true },
 	"adviceComputes":           func(b *bugs) { b.adviceComputes = true },
+	"adviceBetweenOpen":        func(b *bugs) { b.rewrite = stmt.RewriteBetweenOpen },
+	"adviceNotKeepsAnd":        func(b *bugs) { b.rewrite = stmt.RewriteNotKeepsAnd },
+	"adviceIsWithoutNull":      func(b *bugs) { b.rewrite = stmt.RewriteIsWithoutNull },
+	"adviceArgumentsAsBefore":  func(b *bugs) { b.rewrite = stmt.RewriteArgumentsAsBefore },
+	"adviceOffsetShort":        func(b *bugs) { b.rewrite = stmt.RewriteOffsetShort },
+	"adviceConditionElse":      func(b *bugs) { b.rewrite = stmt.RewriteConditionElse },
+	"adviceCollateOnce":        func(b *bugs) { b.rewrite = stmt.RewriteCollateOnce },
+	"adviceRightInner":         func(b *bugs) { b.rewrite = stmt.RewriteRightInner },
+	"adviceNullsUsual":         func(b *bugs) { b.rewrite = stmt.RewriteNullsUsual },
 	"bodyTiesTaken":            func(b *bugs) { b.bodyTiesTaken = true },
 	"unionKeeps":               func(b *bugs) { b.unionKeeps = true },
 	"unionWithinArms":          func(b *bugs) { b.unionWithinArms = true },
@@ -866,25 +875,27 @@ var plantable = map[string]func(b *bugs){
 
 // The names of the event and of its attributes, for the tests of the telemetry.
 const (
-	EventStatement   = eventStatement
-	AttrKind         = attrKind
-	AttrTable        = attrTable
-	AttrSQL          = attrSQL
-	AttrRows         = attrRows
-	AttrFailedRow    = attrInsertFailedRow
-	AttrAccess       = attrAccess
-	AttrIndex        = attrIndex
-	AttrDirection    = attrDirection
-	AttrOrder        = attrOrder
-	AttrRowsRead     = attrRowsRead
-	AttrPosition     = attrPosition
-	AttrParent       = attrParent
-	AttrOutcome      = attrOutcome
-	AttrError        = attrError
-	AttrCode         = attrCode
-	AttrExtendedCode = attrExtendedCode
-	AttrDuration     = attrDuration
-	AttrNothing      = attrNothing
+	EventStatement     = eventStatement
+	AttrKind           = attrKind
+	AttrTable          = attrTable
+	AttrSQL            = attrSQL
+	AttrRows           = attrRows
+	AttrFailedRow      = attrInsertFailedRow
+	AttrAccess         = attrAccess
+	AttrIndex          = attrIndex
+	AttrDirection      = attrDirection
+	AttrOrder          = attrOrder
+	AttrRowsRead       = attrRowsRead
+	AttrPosition       = attrPosition
+	AttrParent         = attrParent
+	AttrOutcome        = attrOutcome
+	AttrError          = attrError
+	AttrCode           = attrCode
+	AttrExtendedCode   = attrExtendedCode
+	AttrDuration       = attrDuration
+	AttrNothing        = attrNothing
+	AttrRefused        = attrRefused
+	AttrRefusedRewrite = attrRefusedRewrite
 )
 
 // FromCore is [fromCore].

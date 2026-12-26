@@ -1663,6 +1663,19 @@ The rule for the name, in this order:
 
 A test checks that every name the pass gives in any test is in these tables.
 
+### What to write instead
+
+The name is followed by what to write instead, in one or both of two parts:
+
+- **Advice in words**, after `; `. It is part of the name where it depends on the statement, as the tables below have it. Otherwise `Refusals`, in `refusals.go`, holds it: the list has an entry for every form that the pass, the engine, or the driver refuses, with the clause, the advice, an example, and what to write for the example. An entry whose form has no rewrite as one statement says so, and what to do in its place. `NotSupported` builds every refusal without an offset, so that it has its advice too.
+- **The statement to write**, as `Rewrite`, after `; write this statement, which gives the same rows`, on a line of its own. `respell` derives it from the text alone, for a statement of up to 20,000 bytes: it writes every form that it has a rule for at once, and not only the one that the name says. The message says before the statement what must hold for it, the order of its arguments where that is another one, and, if the rewrite is refused too, for what. A name can have several rules, and a statement for which a rule could change a value gets no rewrite: an operand that calls `randomblob` and would be computed twice, or a name that could stand for something else after the change. Writing a condition out can double it at each level, so `respell` stops after a fixed number of steps and gives no rewrite.
+
+The refusals of the types and of the plan are the engine's, which knows the tables, so their messages have no statement and name the columns.
+
+`refusaltest.Scan` reads the source for every text that a refusal is built from, and a test fails for one without an entry, for an entry without advice whose messages have none of their own, and for an entry that nothing gives. The engine's `TestEngine_refusals` follows the messages of generated statements, `TestEngine_refusalExamples` those of the examples, and `docs/dialect.md` lists the entries.
+
+`Plain` gives a message without the advice of its entry and without the statement, and `KindOf` the name of its entry. The tests that compare the names use the first, and the event of a statement both.
+
 ### What a refusal in VALUES adds
 
 A refusal of a value in VALUES whose name does not say what to write instead gets one of these after its name. `insert into t values (7 % 4)` gives `binary operator; compute the value in the application and pass it as a ?`. `insteadInValues` picks it.
@@ -1679,7 +1692,7 @@ A refusal of a value in VALUES whose name does not say what to write instead get
 | `; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?` | `subquery`. |
 | `; run it as the result column of a SELECT of its own, in the same transaction, and pass the value as a ?` | `EXISTS`. |
 
-Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name`, `empty name`, `schema name`, and `column with the name of a table`, since SQLite finds no column in VALUES, whatever its name, nor after `infinite real number`, since s4ql stores no infinity, an argument neither.
+It adds nothing to `name in brackets`, `name in backticks`, `single-quoted name`, `empty name`, `schema name`, and `column with the name of a table`, since SQLite finds no column in VALUES, whatever its name, nor to `infinite real number`, since s4ql stores no infinity, an argument neither.
 
 ### Names of the checks
 
@@ -1849,6 +1862,12 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `NOT operator; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL` | The same of an EXISTS whose subquery has a GROUP BY, as in `not exists (select g from t group by g having count(*) > 1)`. |
 | `NOT operator; leave out both NOTs` | NOT stands before the NOT of a condition. |
 | `NOT operator; compare the value with 0, as in v = 0` | NOT stands before a value, as in `where not v`. |
+| `NOT operator; compare the number at the start of the value with 0, as in CAST(v AS REAL) = 0.0` | NOT stands before a value that is a text or a blob by its text alone, as in `where not trim(s)`, of which SQLite reads a number at the start. |
+| `NOT operator; write CAST(x ->> '$.a' AS INTEGER) = 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) = 0.0 for another number, or x ->> '$.a' IS NULL for whether there is no value` | NOT stands before a `->>` alone, as in `where not d ->> '$.done'`. |
+| `NOT operator; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value` | NOT stands before the NOT of a `->>` alone. |
+| `NOT operator before ->, whose text SQLite reads as a number, 0 also for 'true'; write CAST(x ->> '$.a' AS INTEGER) = 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) = 0.0 for another number, or x ->> '$.a' IS NULL for whether there is no value` | NOT stands before a `->` alone, as in `where not d -> '$.done'`, which is true for a `true` too. |
+| `NOT operator before ->, whose text SQLite reads as a number, 0 also for 'true'; write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value` | NOT stands before the NOT of a `->` alone. |
+| `NOT operator; compare the number at the start of the value with 0, as in CAST(v AS REAL) <> 0.0` | NOT stands before the NOT of a value that is a text or a blob by its text alone, as in `where not not trim(s)`. |
 | `NOT operator; compare the value with 0, as in v <> 0` | NOT stands before the NOT of a value, as in `where not not v`. |
 | `NOT operator; select each condition as a result column of its own` | A result column is NOT of conditions joined by AND or OR. |
 | `NOT operator; group by each condition as a key of its own, and combine the groups` | A term of GROUP BY is NOT of conditions joined by AND or OR. |
@@ -2064,7 +2083,7 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `JSON path with a name that needs quotes; write this path` | A name without quotes has another character than ASCII letters, digits, `_`, and `$`, or starts with a digit. |
 | `JSON path with an index with zeros before it; write this path` | `$[01]`. |
 | `JSON path that is no string in the statement; write the path in its text, such as '$.a', and where the application chooses the name, a statement for each name` | The path is a parameter, a column, an expression, or a literal that is neither a string nor an integer. |
-| `JSON path of more than 100 steps` | SQLite has a limit of its own, 1,000. |
+| `JSON path of more than 100 steps; read a part of the document with a shorter path, and the rest of the way in the application` | SQLite has a limit of its own, 1,000. |
 | `JSON path without $; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | The path has no `$`, and no full path gives the same. |
 | `JSON path with a name that needs quotes; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | The same as above where the name has a `"` or a `\`. |
 | `JSON path with an index with zeros before it; write a path such as '$.a', '$."a b"', '$.a[0]', or '$.a[#-1]' for the last element` | The same as above where another step has no other form. |
@@ -2235,7 +2254,7 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING` | The same without an aggregate in the list. |
 | `value in GROUP BY; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments` | The same in a subquery used as a value. |
 | `value in GROUP BY; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments` | The same in a subquery of IN. |
-| `EXISTS in a sort key` | An EXISTS subquery in GROUP BY or in the ORDER BY of an aggregate query. |
+| `EXISTS in a sort key; give it an alias as a result column of a subquery in FROM, and name the alias in its place` | An EXISTS subquery in GROUP BY, in the ORDER BY of an aggregate query, or in the PARTITION BY or the ORDER BY of a window. |
 | `column outside GROUP BY` | A column in the select list, HAVING, or a sort expression lies outside every aggregate and every matching grouping expression. |
 | `column outside GROUP BY; write a column that is outside the subquery with its table before it, as in t.c` | The same for a column without its table in a subquery. |
 | `column outside GROUP BY; where no column of its tables has the name, write the expression that the alias names in its place` | The same for an alias of a subquery in its HAVING, as in `(select max(u.k) as m from u having m > 7)`. |

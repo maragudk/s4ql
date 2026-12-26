@@ -9,6 +9,7 @@ import (
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
 // tx is a transaction that spans statements, open on the connection of the engine of its
@@ -93,7 +94,7 @@ func (t *tx) Commit() error {
 	if errors.Is(err, engine.ErrRowsOpen) {
 		// database/sql closes the rows of a transaction before its commit, so only a call of the
 		// driver's own interfaces meets this.
-		return &failure{is: ErrNotSupported, message: "s4ql: not supported: a commit while the rows of a query of the transaction are read, so the transaction is rolled back and not committed", cause: err}
+		return &failure{is: ErrNotSupported, message: "s4ql: not supported: " + stmt.Advised("a commit while the rows of a query of the transaction are read, so the transaction is rolled back and not committed"), cause: err}
 	}
 	return c.c.public(t.ctx, err)
 }

@@ -1456,7 +1456,7 @@ func TestCheck_returning(t *testing.T) {
 		}
 		err := engine.Check("delete from t returning (select v from t)", 0)
 		is.Error(t, stmt.ErrNotSupported, err)
-		is.Equal(t, "s4ql: not supported: subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row (at offset 24)", err.Error())
+		is.Equal(t, "s4ql: not supported: subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row (at offset 24)", stmt.Plain(err.Error()))
 	})
 }
 

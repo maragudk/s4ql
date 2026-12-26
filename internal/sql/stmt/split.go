@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode"
 
+	"maragu.dev/s4ql/internal/sql/parser"
 	"maragu.dev/s4ql/internal/sql/token"
 )
 
@@ -54,6 +55,11 @@ func Split(src string) ([]Part, error) {
 	at := 0
 	for {
 		s, tail, err := statementAt(view, at)
+		if refused, ok := err.(*NotSupportedError); ok {
+			if _, end, err := parser.ParseAt(view, at, len(view)); err == nil {
+				refused.Rewrite = respell(view[at:end], refused)
+			}
+		}
 		if err != nil {
 			return parts, err
 		}

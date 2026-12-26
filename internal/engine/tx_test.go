@@ -531,6 +531,9 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.ValuesExprs:
 			// Include each error, and each advice that is followed.
 			times = 6
+		case stmttest.Refusals:
+			// Include each form that is refused, with a statement that runs, in both kinds of transactions.
+			times = 6
 		case stmttest.Time, stmttest.ReturningExprs:
 			// Include each form in each place in both kinds of transactions, or each error of each statement.
 			times = 4

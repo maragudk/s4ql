@@ -51,7 +51,7 @@ func TestError(t *testing.T) {
 				got, ok := errors.AsType[*s4ql.Error](failed(t, err))
 				is.True(t, ok, c.name+", "+how+": "+err.Error())
 				is.Equal(t, c.want, *got, c.name+", "+how)
-				is.Equal(t, c.want.Message, err.Error(), c.name+", "+how)
+				is.Equal(t, c.want.Message, stmt.Plain(err.Error()), c.name+", "+how)
 				for _, sentinel := range []error{s4ql.ErrNotSupported, s4ql.ErrNotServing, s4ql.ErrOutcomeUnknown, s4ql.ErrStopped, s4ql.ErrTooLarge} {
 					is.True(t, !errors.Is(err, sentinel), c.name+", "+how+": "+sentinel.Error())
 				}
@@ -102,21 +102,21 @@ func TestError(t *testing.T) {
 	t.Run("should give the engine's errors of arguments with their messages, an argument it does not support as not supported", func(t *testing.T) {
 		for _, n := range []int{0, 2} {
 			err := s4ql.PublicError(engine.Check("insert into t1 (v1) values (?)", n))
-			is.Equal(t, engine.Check("insert into t1 (v1) values (?)", n).Error(), err.Error())
+			is.Equal(t, engine.Check("insert into t1 (v1) values (?)", n).Error(), stmt.Plain(err.Error()))
 			for _, sentinel := range []error{s4ql.ErrNotSupported, s4ql.ErrNotServing, s4ql.ErrOutcomeUnknown, s4ql.ErrStopped, s4ql.ErrTooLarge} {
 				is.True(t, !errors.Is(err, sentinel), sentinel.Error())
 			}
 		}
 		err := s4ql.PublicError(fmt.Errorf("%w: argument 1, which is a real that is not a number", stmt.ErrNotSupported))
 		is.Error(t, s4ql.ErrNotSupported, err)
-		is.Equal(t, "s4ql: not supported: argument 1, which is a real that is not a number", err.Error())
+		is.Equal(t, "s4ql: not supported: argument 1, which is a real that is not a number", stmt.Plain(err.Error()))
 	})
 
 	t.Run("should give a commit object that is too large and rows that are open in a transaction their public errors", func(t *testing.T) {
 		tooLarge := fmt.Errorf("%w: %w", engine.ErrTooLarge, fmt.Errorf("commit: %w", core.ErrTooLarge))
 		err := s4ql.PublicError(tooLarge)
 		is.Error(t, s4ql.ErrTooLarge, err)
-		is.Equal(t, "s4ql: the transaction is too large to commit: commit: the commit object is too large for the store", err.Error())
+		is.Equal(t, "s4ql: the transaction is too large to commit: commit: the commit object is too large for the store", stmt.Plain(err.Error()))
 		for _, sentinel := range []error{s4ql.ErrNotSupported, s4ql.ErrNotServing, s4ql.ErrOutcomeUnknown, s4ql.ErrStopped} {
 			is.True(t, !errors.Is(err, sentinel), sentinel.Error())
 		}
@@ -136,7 +136,7 @@ func TestError(t *testing.T) {
 			got, ok := errors.AsType[*s4ql.Error](failed(t, err))
 			is.True(t, ok)
 			is.Equal(t, "19/2067: "+message, fmt.Sprint(got.Code, "/", got.ExtendedCode, ": ", got.Message))
-			is.Equal(t, text, err.Error())
+			is.Equal(t, text, stmt.Plain(err.Error()))
 		}
 		const failed = "UNIQUE constraint failed: t2.n"
 		check(db, "insert into t2 values (3, 1)", failed, failed)

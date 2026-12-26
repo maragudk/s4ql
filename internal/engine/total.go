@@ -69,14 +69,14 @@ func totalOrder(s *scan, by []core.KeyColumn, l *Limit, results []ResultColumn) 
 	}
 	if by == nil {
 		return &stmt.NotSupportedError{Offset: l.Offset,
-			What: fmt.Sprintf("LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v", t.GetTable(), named)}
+			What: fmt.Sprintf("LIMIT without ORDER BY; add an ORDER BY that holds the primary key of %v: %v", t.GetTable(), named)}
 	}
 	if len(missing) < len(key) {
 		return &stmt.NotSupportedError{Offset: l.Offset,
 			What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key %v of %v", strings.Join(missing, ", "), named, t.GetTable())}
 	}
 	return &stmt.NotSupportedError{Offset: l.Offset,
-		What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v", t.GetTable(), named)}
+		What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add the primary key of %v to the ORDER BY: %v", t.GetTable(), named)}
 }
 
 // hides reports whether the bare name of the column is an alias of the select list that ORDER BY does not

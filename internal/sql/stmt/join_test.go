@@ -168,7 +168,7 @@ func TestJoinRefusals(t *testing.T) {
 		checkNotSupported(t, tc.sql, err, refused)
 	}
 	_, err := stmt.Check("delete from a join b on a.k=b.k")
-	is.Equal(t, `near "join": syntax error`, err.Error())
+	is.Equal(t, `near "join": syntax error`, stmt.Plain(err.Error()))
 }
 
 func TestJoinDepth(t *testing.T) {

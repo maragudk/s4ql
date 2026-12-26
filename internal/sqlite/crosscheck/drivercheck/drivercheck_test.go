@@ -128,8 +128,11 @@ type outcome struct {
 	// "begin", "commit", or "rollback", or "" if none failed.
 	failed string
 	// err is the error of the failed step: "code/extended: message" for SQLite's, "no rows" for
-	// [sql.ErrNoRows], and the message for s4ql's own errors.
+	// [sql.ErrNoRows], and the message for s4ql's own errors, that of a refusal without the statement that it
+	// says to write, as [stmt.Plain] gives it.
 	err string
+	// says is the whole message, which the text of the outcome does not hold.
+	says string
 	// affected and lastID are of the [sql.Result] of an exec, or "" where there is none or it is not
 	// compared.
 	affected, lastID string
@@ -250,7 +253,7 @@ func run(tb testing.TB, r runner, c call, src string, runs [][]any, errText func
 	o := outcome{call: c}
 	ctx := eventContext(tb.Context(), src, &o.event)
 	failed := func(step string, err error) outcome {
-		o.failed, o.err = step, errText(tb, err)
+		o.failed, o.err, o.says = step, errText(tb, err), err.Error()
 		return o
 	}
 	var args []any
@@ -301,7 +304,7 @@ func run(tb testing.TB, r runner, c call, src string, runs [][]any, errText func
 			for i, args := range runs {
 				var r outcome
 				if res, err := s.ExecContext(eventContext(tb.Context(), src, &r.event), args...); err != nil {
-					r.failed, r.err = "exec", errText(tb, err)
+					r.failed, r.err, r.says = "exec", errText(tb, err), err.Error()
 				} else {
 					r = result(tb, r, res)
 				}
@@ -336,7 +339,7 @@ func queryRow(tb testing.TB, r runner, src string, args []any, width int, errTex
 	ctx := tb.Context()
 	o := outcome{call: callQueryRow}
 	failed := func(step string, err error) outcome {
-		o.failed, o.err = step, errText(tb, err)
+		o.failed, o.err, o.says = step, errText(tb, err), err.Error()
 		return o
 	}
 	{
@@ -583,10 +586,10 @@ func s4qlText(tb testing.TB, err error) string {
 		return fmt.Sprint(e.Code, "/", e.ExtendedCode, ": ", e.Message)
 	}
 	if errors.Is(err, s4ql.ErrNotSupported) {
-		if !strings.HasPrefix(err.Error(), "s4ql: not supported: ") {
+		if !strings.HasPrefix(stmt.Plain(err.Error()), "s4ql: not supported: ") {
 			tb.Fatalf("s4ql gives %q, which matches ErrNotSupported", err)
 		}
-		return err.Error()
+		return stmt.Plain(err.Error())
 	}
 	if errors.Is(err, s4ql.ErrEvaluation) {
 		// An evaluation error of arithmetic matches the kind that its message names, which is the kind
@@ -806,6 +809,10 @@ func statementKind(src string) string {
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
+	if p.refusals {
+		// The counts of what a statement reaches know no two forms of several features at once.
+		return
+	}
 	if forms := stmttest.FormsOf(p.advice); forms != nil {
 		// The models of what a statement reaches do not know a CASE or these functions.
 		if s, _ := stmt.Check(src); p.y != nil && s != nil && got.failed == "" {
@@ -1776,6 +1783,8 @@ type pair struct {
 	exprs bool
 	// windows is set for a sequence of [stmttest.Windows].
 	windows bool
+	// refusals is set for a sequence of [stmttest.Refusals], whose statements [pair.direct] judges.
+	refusals bool
 	// filters is the word before the kinds of the profile of OR, of that of LIKE, or of that of IN of a
 	// subquery, if it generates the calls, or "", and sets reports whether the last does.
 	filters string
@@ -2170,7 +2179,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	}
 	var want string
 	var wanted bool
-	if sel, ok := st.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || modelled(sel) || p.lateral(sel, inTx{Tx: t.o, outer: p.o})) {
+	if sel, ok := st.(*stmt.Select); ok && !p.refusals && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel) || modelled(sel) || p.lateral(sel, inTx{Tx: t.o, outer: p.o})) {
 		// The ordered comparison already established whether there is a row.
 		// Stepping SQLite's original text can change or overflow a sum.
 		// [pair.closeRows] checks the reopened result with [pair.listedRun].
@@ -2391,7 +2400,7 @@ func (p *pair) closeRows() string {
 	}
 	is.NotError(tb, t.sRows.Close())
 	t.sRows, t.oRows, t.oAll = nil, nil, nil
-	if s, err := stmt.Check(t.opened); err == nil && (listedStatement(s) || p.valued(s) || p.lateral(s, inTx{Tx: t.o, outer: p.o})) && !write {
+	if s, err := stmt.Check(t.opened); err == nil && !p.refusals && (listedStatement(s) || p.valued(s) || p.lateral(s, inTx{Tx: t.o, outer: p.o})) && !write {
 		// The rows of a select that s4ql's rules judge, read again on the state of the call that left
 		// them open, in a direction that s4ql draws again.
 		if sErr != nil {
@@ -2419,7 +2428,17 @@ func (p *pair) closeRows() string {
 		}
 		return p.compareChanged(t.opened, outcome{}, inTx{Tx: t.s, outer: p.s}, inTx{Tx: t.o, outer: p.o})
 	}
-	if sel := orderedSelect(t.opened); sel != nil {
+	if sel := orderedSelect(t.opened); p.refusals {
+		// An ORDER BY of the profile is total.
+		if sel == nil || sel.OrderBy == nil {
+			slices.Sort(got)
+			slices.Sort(want)
+		}
+		if !slices.Equal(got, want) {
+			return fmt.Sprintf("%q: s4ql's rows that were left open, the first and then the rest, are\n%v\nand SQLite's\n%v", t.opened, strings.Join(got, " "), strings.Join(want, " "))
+		}
+		return ""
+	} else if sel != nil {
 		if failure := p.orderedDiffers(sel, t.openedArgs, got, want, true, inTx{Tx: t.o, outer: p.o}); failure != "" {
 			return fmt.Sprintf("%q: s4ql's rows that were left open, the first and then the rest: %v", t.opened, failure)
 		}
@@ -2498,13 +2517,13 @@ func (p *pair) begin(src string, c call) (outcome, string) {
 	sTx, err := p.s.BeginTx(ctx, opts)
 	if level != sql.LevelDefault && level != sql.LevelSerializable {
 		// mattn ignores the level, and is not asked.
-		if want := "s4ql: not supported: the isolation level " + level.String(); err == nil || err.Error() != want || !errors.Is(err, s4ql.ErrNotSupported) {
+		if want := "s4ql: not supported: the isolation level " + level.String(); err == nil || stmt.Plain(err.Error()) != want || !errors.Is(err, s4ql.ErrNotSupported) {
 			if err == nil {
 				_ = sTx.Rollback()
 			}
 			return got, fmt.Sprintf("BeginTx with %+v: s4ql gives %v, where the rule gives %q", opts, err, want)
 		}
-		got.failed, got.err = "begin", err.Error()
+		got.failed, got.err, got.says = "begin", stmt.Plain(err.Error()), err.Error()
 		p.y.excused(excusedLevel)
 		return got, ""
 	}
@@ -2545,9 +2564,9 @@ func (p *pair) beginAgain(c call, opts *sql.TxOptions) (outcome, string) {
 	if err == nil {
 		return got, fmt.Sprintf("BeginTx with %+v in a transaction: s4ql begins", opts)
 	}
-	got.failed, got.err = "begin", err.Error()
+	got.failed, got.err, got.says = "begin", stmt.Plain(err.Error()), err.Error()
 	if opts.Isolation != sql.LevelDefault && opts.Isolation != sql.LevelSerializable {
-		if want := "s4ql: not supported: the isolation level " + opts.Isolation.String(); err.Error() != want || !errors.Is(err, s4ql.ErrNotSupported) {
+		if want := "s4ql: not supported: the isolation level " + opts.Isolation.String(); stmt.Plain(err.Error()) != want || !errors.Is(err, s4ql.ErrNotSupported) {
 			return got, fmt.Sprintf("BeginTx with %+v in a transaction: s4ql gives %v, where the rule gives %q", opts, err, want)
 		}
 		p.y.excused(excusedLevel)
@@ -2655,6 +2674,11 @@ func (p *pair) finish() string {
 func (p *pair) compare(src string, c call, supported bool, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
+	if p.refusals {
+		if failure, judged := p.direct(src, c, runs, got, o); judged || failure != "" {
+			return failure
+		}
+	}
 	if s, err := stmt.Check(src); err == nil && s != nil {
 		if failure, decided := p.keyRefused(src, s, got, o); decided {
 			return failure
@@ -3285,10 +3309,17 @@ func (p *pair) checkNotSupported(src string, c call, supported bool, runs [][]an
 	// check, and Prepare checks the text.
 	want := "s4ql: not supported: a text that holds no statement"
 	if err != nil {
-		want = err.Error()
+		want = stmt.Plain(err.Error())
 	}
 	if got.err != want {
 		return fmt.Sprintf("%q: s4ql gives %v, where its check of the text gives %v", src, got, want)
+	}
+	// The message of a statement of a text of several has another offset, and Exec, which takes such a text, says for
+	// its first statement what to write for that alone.
+	_, first := stmt.Split(src)
+	alone := (c == callExec || c == callExecArgument) && first != nil && got.says == first.Error()
+	if err != nil && stmt.Plain(got.says) == got.err && got.says != err.Error() && !alone {
+		return fmt.Sprintf("%q: s4ql says %q, where its check of the text says %q", src, got.says, err)
 	}
 	if (c == callPrepareExec || c == callPrepareQuery || c == callPrepareExecRuns || c == callStmtExec || c == callStmtQuery) && got.failed != "prepare" {
 		return fmt.Sprintf("%q: s4ql gives %v, after the statement was prepared", src, got)
@@ -6972,9 +7003,9 @@ func TestPair(t *testing.T) {
 				{src: `select v1 from t4 where v1 = (select v1 from t1 where "nope" = 1)`, want: `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, kind: excusedQuotedSubquery},
 				{src: `delete from t4 where "nope" = 1 and v1 = (select v1 from nope)`, want: `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, kind: excusedQuotedSubquery},
 				// A LIMIT of a subquery whose ORDER BY does not hold the key of its table, which SQLite runs.
-				{src: "select v1 from t4 where v1 = (select v1 from t1 limit 1)", want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t1, such as its primary key v1 (at offset " + at("select v1 from t4 where v1 = (select v1 from t1 limit 1)", "1)") + ")", kind: excusedOrder},
-				{src: "delete from t4 where v1 = (select v1 from t3 order by v2 limit 1)", want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t3 to the ORDER BY, such as its primary key v1 (at offset " + at("delete from t4 where v1 = (select v1 from t3 order by v2 limit 1)", "1)") + ")", kind: excusedOrder},
-				{src: "update t4 set v2 = 'z' where v1 = (select v1 from t3 order by v3 desc limit 1)", want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t3 to the ORDER BY, such as its primary key v1 (at offset " + at("update t4 set v2 = 'z' where v1 = (select v1 from t3 order by v3 desc limit 1)", "1)") + ")", kind: excusedOrder},
+				{src: "select v1 from t4 where v1 = (select v1 from t1 limit 1)", want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the primary key of t1: v1 (at offset " + at("select v1 from t4 where v1 = (select v1 from t1 limit 1)", "1)") + ")", kind: excusedOrder},
+				{src: "delete from t4 where v1 = (select v1 from t3 order by v2 limit 1)", want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of t3 to the ORDER BY: v1 (at offset " + at("delete from t4 where v1 = (select v1 from t3 order by v2 limit 1)", "1)") + ")", kind: excusedOrder},
+				{src: "update t4 set v2 = 'z' where v1 = (select v1 from t3 order by v3 desc limit 1)", want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of t3 to the ORDER BY: v1 (at offset " + at("update t4 set v2 = 'z' where v1 = (select v1 from t3 order by v3 desc limit 1)", "1)") + ")", kind: excusedOrder},
 				// The errors of the names come first, and are compared with SQLite's; a decided subquery runs.
 				{src: "select v1 from t4 where nope = (select v2 from t1)", want: "1/1: no such column: nope"},
 				{src: "select v1 from t4 where v1 = (select v1 from t1 order by v1) and v2 = (select v2 from t3 order by v1 limit 1)"},
@@ -8174,7 +8205,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
 	p.countDistinct, p.windows = q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.Windows
-	p.uniques = q.Profile() == stmttest.Unique
+	p.uniques, p.refusals = q.Profile() == stmttest.Unique, q.Profile() == stmttest.Refusals
 	p.keys = q.Profile() == stmttest.Keys || p.uniques
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
 	p.foreigns = q.Profile() == stmttest.ForeignKeys
@@ -8487,6 +8518,9 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys:
 		// Include each advice that is followed.
 		return 150
+	case stmttest.Refusals:
+		// Include each form that is refused, with a statement that runs.
+		return 60
 	case stmttest.CTE, stmttest.Union:
 		// Include each error, and each advice that is followed.
 		return 150
@@ -9081,7 +9115,7 @@ func (p *pair) refusedAlone(src string, args []any, o runner) string {
 	s, err := stmt.Check(src)
 	switch {
 	case err != nil:
-		return err.Error()
+		return stmt.Plain(err.Error())
 	case s == nil:
 		return ""
 	case argumentRefusal(args) != "":

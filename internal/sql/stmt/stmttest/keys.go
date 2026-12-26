@@ -606,7 +606,7 @@ func (d *keyDraw) refused() Call {
 	case 5:
 		const why = "order by the whole key"
 		then(why, true, "select * from "+t.name+" order by "+key+" limit 2")
-		return refuse(why, "such as its primary key "+key, "select * from "+t.name+" limit 2", true, true)
+		return refuse(why, "add an ORDER BY that holds the primary key of "+t.name+": "+key, "select * from "+t.name+" limit 2", true, true)
 	case 6:
 		const why = "add the rest of the key to the ORDER BY"
 		rest := strings.Join(t.key[1:], ", ")

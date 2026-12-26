@@ -8,8 +8,9 @@ The background is his remark of the same day that s4ql does not need to run ever
 
 It would draw on the refusals of the statement pass and the engine with their advice ([refusals.md](refusals.md), [roadmap.md](../roadmap.md)), which are the interface an agent sees when the skill missed something.
 
+[docs/dialect.md](../dialect.md), built on 2026-12-25, holds the content: what runs, by clause, and what to write for each refused form. Its lists are generated from `stmt.Refusals`, and tests run every statement in it ([refusals.md](refusals.md#rewrites-in-the-messages)). The skill can be that page with a description in front.
+
 **Open**, to decide when it is built:
 
 - Where the skill lives, and how it is distributed.
-- How it stays true to the code, for example generated from, or tested against, the list of refusals, so that every rewrite it names runs.
 - Whether refusal messages get a stable, machine-readable form.

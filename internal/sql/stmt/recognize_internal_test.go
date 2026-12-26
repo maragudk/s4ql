@@ -31,7 +31,7 @@ func TestRecognize(t *testing.T) {
 		span(tree, 0, 14)
 		s, err := recognize(src, tree)
 		is.True(t, s == nil)
-		is.Equal(t, "s4ql: not supported: statement (at offset 14)", err.Error())
+		is.Equal(t, "s4ql: not supported: statement (at offset 14)", Plain(err.Error()))
 	})
 
 	t.Run("should not support a statement with a token that no node holds", func(t *testing.T) {
@@ -43,7 +43,7 @@ func TestRecognize(t *testing.T) {
 		span(tree, 0, 14)
 		s, err := recognize(src, tree)
 		is.True(t, s == nil)
-		is.Equal(t, "s4ql: not supported: statement (at offset 13)", err.Error())
+		is.Equal(t, "s4ql: not supported: statement (at offset 13)", Plain(err.Error()))
 	})
 
 	t.Run("should not support a statement with a token that the text does not have", func(t *testing.T) {
@@ -55,7 +55,7 @@ func TestRecognize(t *testing.T) {
 		span(tree, 0, 13)
 		s, err := recognize(src, tree)
 		is.True(t, s == nil)
-		is.Equal(t, "s4ql: not supported: DROP (at offset 12)", err.Error())
+		is.Equal(t, "s4ql: not supported: DROP (at offset 12)", Plain(err.Error()))
 	})
 
 	t.Run("should not support a parameter whose name is not the next token, before it looks at the name", func(t *testing.T) {
@@ -82,7 +82,7 @@ func TestRecognize(t *testing.T) {
 		v.Name.Offset--
 		s, nse := recognize(src, tree)
 		is.True(t, s == nil)
-		is.Equal(t, "s4ql: not supported: parameter (at offset 27)", nse.Error())
+		is.Equal(t, "s4ql: not supported: parameter (at offset 27)", Plain(nse.Error()))
 	})
 
 	t.Run("should not support a parameter beyond SQLite's limit whose name is not the next token, before it counts it", func(t *testing.T) {
@@ -96,7 +96,7 @@ func TestRecognize(t *testing.T) {
 		v.Name.Offset--
 		s, nse := recognize(src, tree)
 		is.True(t, s == nil)
-		is.Equal(t, fmt.Sprint("s4ql: not supported: parameter (at offset ", v.Name.Offset+1, ")"), nse.Error())
+		is.Equal(t, fmt.Sprint("s4ql: not supported: parameter (at offset ", v.Name.Offset+1, ")"), Plain(nse.Error()))
 	})
 
 	t.Run("should not support a column of the list of an insert whose name is not the next token, before it looks whether the list names it twice", func(t *testing.T) {
@@ -108,7 +108,7 @@ func TestRecognize(t *testing.T) {
 		tree.Cmd.(*ast.Insert).Columns.Names[1].Offset--
 		s, nse := recognize(src, tree)
 		is.True(t, s == nil)
-		is.Equal(t, "s4ql: not supported: column list (at offset 19)", nse.Error())
+		is.Equal(t, "s4ql: not supported: column list (at offset 19)", Plain(nse.Error()))
 	})
 
 	t.Run("should not support a column of the SET of an update whose name is not the next token, before it looks whether SET names it twice", func(t *testing.T) {
@@ -120,7 +120,7 @@ func TestRecognize(t *testing.T) {
 		tree.Cmd.(*ast.Update).Assignments[1].Column.Offset--
 		s, nse := recognize(src, tree)
 		is.True(t, s == nil)
-		is.Equal(t, "s4ql: not supported: assignment (at offset 21)", nse.Error())
+		is.Equal(t, "s4ql: not supported: assignment (at offset 21)", Plain(nse.Error()))
 	})
 
 	t.Run("should not support a column of ORDER BY whose name is not the next token, before it looks whether ORDER BY names it twice", func(t *testing.T) {
@@ -132,7 +132,7 @@ func TestRecognize(t *testing.T) {
 		tree.Cmd.(*ast.SelectCmd).Select.First.(*ast.SimpleSelect).OrderBy.Terms[1].X.(*ast.ColumnRef).Column.Offset--
 		s, nse := recognize(src, tree)
 		is.True(t, s == nil)
-		is.Equal(t, "s4ql: not supported: column reference (at offset 29)", nse.Error())
+		is.Equal(t, "s4ql: not supported: column reference (at offset 29)", Plain(nse.Error()))
 	})
 
 	t.Run("should not support an assignment beyond SQLite's limit that does not start at the next token, before it counts it", func(t *testing.T) {
@@ -153,7 +153,7 @@ func TestRecognize(t *testing.T) {
 		span(a, a.Bounds().Start-1, a.Bounds().End)
 		s, nse := recognize(src, tree)
 		is.True(t, s == nil)
-		is.Equal(t, fmt.Sprint("s4ql: not supported: assignment (at offset ", a.Column.Offset+1, ")"), nse.Error())
+		is.Equal(t, fmt.Sprint("s4ql: not supported: assignment (at offset ", a.Column.Offset+1, ")"), Plain(nse.Error()))
 	})
 
 	t.Run("should not support a column of a create index whose name is not the next token, before it looks whether the index names it twice", func(t *testing.T) {
@@ -168,7 +168,7 @@ func TestRecognize(t *testing.T) {
 		span(c, 24, 25)
 		s, nse := recognize(src, tree)
 		is.True(t, s == nil)
-		is.Equal(t, "s4ql: not supported: CREATE INDEX (at offset 25)", nse.Error())
+		is.Equal(t, "s4ql: not supported: CREATE INDEX (at offset 25)", Plain(nse.Error()))
 	})
 
 	t.Run("should not support a WHERE of a create index that is not the next token, before it names it a partial index", func(t *testing.T) {
@@ -182,7 +182,7 @@ func TestRecognize(t *testing.T) {
 		span(w, 24, w.Bounds().End)
 		s, nse := recognize(src, tree)
 		is.True(t, s == nil)
-		is.Equal(t, "s4ql: not supported: WHERE clause (at offset 25)", nse.Error())
+		is.Equal(t, "s4ql: not supported: WHERE clause (at offset 25)", Plain(nse.Error()))
 	})
 
 	t.Run("should take a create index named by the bare word IF without IF NOT EXISTS, which the grammar reads as the clause", func(t *testing.T) {
@@ -281,10 +281,10 @@ func TestRecognize_defaultFunctions(t *testing.T) {
 		defer func() { defaultFunctions[FuncHex] = true }()
 
 		_, err := check("create table t (k int primary key, v text default (lower('A') || hex(x'00'))) strict, without rowid")
-		is.Equal(t, "s4ql: not supported: function that a DEFAULT does not take (at offset 65)", err.Error())
+		is.Equal(t, "s4ql: not supported: function that a DEFAULT does not take (at offset 65)", Plain(err.Error()))
 		// A column makes the default one that is not constant only after its functions are read.
 		_, err = check("create table t (k int primary key, v text default (hex(k))) strict, without rowid")
-		is.Equal(t, "s4ql: not supported: function that a DEFAULT does not take (at offset 51)", err.Error())
+		is.Equal(t, "s4ql: not supported: function that a DEFAULT does not take (at offset 51)", Plain(err.Error()))
 
 		s, err := check("create table t (k int primary key, v text default (lower('A'))) strict, without rowid")
 		is.True(t, err == nil)

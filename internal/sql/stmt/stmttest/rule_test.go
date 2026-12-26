@@ -927,8 +927,8 @@ func TestOrderRule(t *testing.T) {
 		return "", nil
 	}
 	const (
-		unordered = "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v (at offset %v)"
-		ties      = "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v (at offset %v)"
+		unordered = "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the primary key of %v: %v (at offset %v)"
+		ties      = "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the primary key of %v to the ORDER BY: %v (at offset %v)"
 	)
 	for _, c := range []struct{ src, want string }{
 		{"select * from t", ""},

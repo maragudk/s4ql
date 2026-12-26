@@ -353,7 +353,7 @@ func unmet(what string, a, b class) error {
 	if a.several() || b.several() {
 		what += expr.OneType
 	}
-	return fmt.Errorf("%w: %v", stmt.ErrNotSupported, what)
+	return stmt.NotSupported("%v", what)
 }
 
 // String of the class c, as a message names it: an expression of the class classNumber is "of type

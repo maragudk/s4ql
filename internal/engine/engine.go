@@ -581,6 +581,9 @@ func prepare(r *report, src string, args []*s4qlpb.Value) (Plan, string, error) 
 		if r.e.bugs.adviceComputes {
 			err = stmt.PlantBodyAdvice(src, err)
 		}
+		if bug := r.e.bugs.rewrite; bug != 0 {
+			err = stmt.PlantRewrite(src, err, bug)
+		}
 		return nil, "", err
 	}
 	r.of(s)

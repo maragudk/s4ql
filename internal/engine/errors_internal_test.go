@@ -46,7 +46,7 @@ func TestLimitCount(t *testing.T) {
 	t.Run("should give no number with the refusal of an argument", func(t *testing.T) {
 		n, err := limitCount(&Parameter{Number: 2}, s4qlpb.Value_builder{Real: new(2.0)}.Build())
 		is.Equal(t, int64(0), n)
-		is.Equal(t, "s4ql: not supported: argument 2, which is a real, for LIMIT, which takes an integer from 0", err.Error())
+		is.Equal(t, "s4ql: not supported: argument 2, which is a real, for LIMIT, which takes an integer from 0", stmt.Plain(err.Error()))
 	})
 }
 

@@ -207,7 +207,7 @@ func TestConn_ExecAll(t *testing.T) {
 		is.Equal(t, "t1 (v1 INT): 1\n", i.state())
 
 		res, err := i.execAll("insert into t1 (v1) values (2); select * from t1 group by v1; insert into t1 (v1) values (3)")
-		is.Equal(t, "s4ql: not supported: GROUP BY clause (at offset 49)", err.Error())
+		is.Equal(t, "s4ql: not supported: GROUP BY clause (at offset 49)", stmt.Plain(err.Error()))
 		is.Equal(t, engine.Result{Changes: 1, SetsChanges: true}, res)
 		is.Equal(t, "t1 (v1 INT): 1 2\n", i.state())
 	})
@@ -241,13 +241,13 @@ func TestConn_ExecAll(t *testing.T) {
 		two := t1 + "; insert into t1 (v1) values (?); insert into t1 (v1) values (?)"
 		_, err := i.c.ExecAll(t.Context(), two, one, nan)
 		is.True(t, errors.Is(err, stmt.ErrNotSupported))
-		is.Equal(t, "s4ql: not supported: argument 1, which is a real that is not a number", err.Error())
+		is.Equal(t, "s4ql: not supported: argument 1, which is a real that is not a number", stmt.Plain(err.Error()))
 		is.Equal(t, "t1 (v1 INT): 1\n", i.state())
 
 		_, err = i.c.ExecAll(t.Context(), "insert into t1 (v1) values (?); select * from t1 where v1 = ? limit ?", integers([]int64{2})[0], one, text)
-		is.Equal(t, "s4ql: not supported: argument 2, which is text, for LIMIT, which takes an integer from 0", err.Error())
+		is.Equal(t, "s4ql: not supported: argument 2, which is text, for LIMIT, which takes an integer from 0", stmt.Plain(err.Error()))
 		_, err = i.c.ExecAll(t.Context(), "insert into t1 (v1) values (?); insert into t1 (v1) values (?)", integers([]int64{3})[0], text)
-		is.Equal(t, "s4ql: not supported: argument 1, which is text, for the column t1.v1 of type INT", err.Error())
+		is.Equal(t, "s4ql: not supported: argument 1, which is text, for the column t1.v1 of type INT", stmt.Plain(err.Error()))
 		is.Equal(t, "t1 (v1 INT): 1 2 3\n", i.state())
 	})
 
@@ -292,7 +292,7 @@ func TestConn_ExecAll(t *testing.T) {
 		} {
 			_, err := i.execAll(src)
 			is.True(t, errors.Is(err, stmt.ErrNotSupported), src)
-			is.Equal(t, want, err.Error(), src)
+			is.Equal(t, want, stmt.Plain(err.Error()), src)
 		}
 		_, err := i.execAll(" ; -- c")
 		is.Error(t, engine.ErrNoStatement, err)
@@ -523,7 +523,7 @@ func TestSpaceRule(t *testing.T) {
 			}
 			got := ""
 			if err != nil && len(parts) == 0 && strings.Contains(err.Error(), "SQLite reads as part of a token") {
-				got = err.Error()
+				got = stmt.Plain(err.Error())
 			}
 			is.Equal(t, want, got, fmt.Sprintf("%q", src))
 		}

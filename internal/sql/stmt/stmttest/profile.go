@@ -199,6 +199,10 @@ type Profile struct {
 	// Union makes every call one of [unionSequence]: a compound of selects with UNION ALL and UNION, alone and in
 	// a common table expression or a subquery in FROM, and what stands around it.
 	Union bool
+	// Refusals makes every call one of [refusedSequence]: a statement with forms that s4ql refuses, the
+	// statement that its message says to write, or a write to its tables. The area of the refusals is off
+	// without it.
+	Refusals bool
 	// CTE makes every call one of [cteSequence]: a select over a common table expression or a subquery in
 	// FROM, or a write to its tables. The area of the two is off without it.
 	CTE bool
@@ -547,6 +551,12 @@ var (
 	// the list; and the forms that s4ql refuses with advice, each followed by the statement that the advice
 	// leads to.
 	Windows = &Profile{Name: "windows", slot: 35, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Windows: true}
+	// Refusals writes statements with the forms that s4ql refuses and names a statement for, several in one, over
+	// two tables of its own: in WHERE, the select list, aggregates, GROUP BY, HAVING, ORDER BY with LIMIT and
+	// OFFSET, joins, compounds, updates, deletes, and inserts, with NULL, with texts that differ in case and in
+	// spaces, and with parameters by name, by number, and by position; each followed by the statement that its
+	// message holds.
+	Refusals = &Profile{Name: "refusals", slot: 44, Weights: weights(1, 4, 16, 0, 3, 2, 0, 0), Transactions: 4, Parameters: 1, Refusals: true}
 	// CorrelatedSubqueries writes EXISTS, NOT EXISTS, IN, NOT IN, and scalar subqueries that name columns of the
 	// row around them, in WHERE of a select, an update, and a delete, in ON of an inner and of a left join, in
 	// the select list, and in SET, alone, beside other conditions, and in the sides of an OR, of one table, of
@@ -597,6 +607,8 @@ func (p *Profile) AdviceKind() string {
 		return "unique: "
 	case p.ForeignKeys:
 		return "foreign keys: "
+	case p.Refusals:
+		return "refusals: "
 	}
 	return "joins: "
 }
@@ -623,7 +635,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, JSON}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, Refusals, JSON}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -748,6 +760,8 @@ const (
 	areaCTE = "cte"
 	// areaUnion draws the tables and the calls of [unionSequence].
 	areaUnion = "union"
+	// areaRefusals draws the tables and the calls of [refusedSequence].
+	areaRefusals = "refusals"
 	// areaSets draws the tables and the calls of [setSequence].
 	areaSets = "sets"
 	// areaCorrelated draws the tables and the calls of [correlatedSequence].
@@ -828,6 +842,8 @@ func (p *Profile) on(area string) bool {
 		return p.CTE
 	case areaUnion:
 		return p.Union
+	case areaRefusals:
+		return p.Refusals
 	case areaTime:
 		return p.Time
 	case areaRows:

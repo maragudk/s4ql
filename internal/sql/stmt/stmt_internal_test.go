@@ -12,7 +12,7 @@ func TestNotSupportedError(t *testing.T) {
 		err := &NotSupportedError{What: "x", Offset: 3}
 		is.True(t, err.Is(ErrNotSupported))
 		is.True(t, !err.Is(os.ErrNotExist))
-		is.Equal(t, "s4ql: not supported: x (at offset 3)", err.Error())
+		is.Equal(t, "s4ql: not supported: x (at offset 3)", Plain(err.Error()))
 	})
 }
 

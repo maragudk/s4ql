@@ -156,7 +156,7 @@ func (f *failure) Unwrap() error {
 
 // notSupported error of what, which names what is not supported.
 func notSupported(what string) error {
-	return &failure{is: ErrNotSupported, message: "s4ql: not supported: " + what}
+	return &failure{is: ErrNotSupported, message: "s4ql: not supported: " + stmt.Advised(what)}
 }
 
 // publicError of err, an error of the engine or of the storage core, or nil: SQLite's error as an
@@ -202,7 +202,7 @@ func publicError(err error) error {
 		return f
 	}
 	if errors.Is(err, engine.ErrNoStatement) {
-		return &failure{is: ErrNotSupported, message: "s4ql: not supported: a text that holds no statement", cause: err}
+		return &failure{is: ErrNotSupported, message: "s4ql: not supported: " + stmt.Advised("a text that holds no statement"), cause: err}
 	}
 	if errors.Is(err, engine.ErrRowsOpen) {
 		// A statement in a transaction runs on the connection of the transaction, where the rows hold
@@ -212,7 +212,7 @@ func publicError(err error) error {
 	}
 	if errors.Is(err, core.ErrReaderBusy) {
 		// A connection runs one read at a time, on its one reader.
-		return &failure{is: ErrNotSupported, message: "s4ql: not supported: a statement that reads on a connection whose rows of an earlier query are open", cause: err}
+		return &failure{is: ErrNotSupported, message: "s4ql: not supported: " + stmt.Advised("a statement that reads on a connection whose rows of an earlier query are open"), cause: err}
 	}
 
 	f := &failure{message: err.Error(), cause: err}

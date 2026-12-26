@@ -63,5 +63,11 @@ func NodeTypes(t testing.TB) []string {
 	return names
 }
 
+// RespellError is why the text that the rules of the rewrites give for the refused src is no statement, or nil.
+func RespellError(src string, refused *NotSupportedError) error {
+	_, err := respellWith(src, refused, 0)
+	return err
+}
+
 // TextError is the error of the statement that SQLite gives while it reads the column, or nil.
 func (s *AddColumn) TextError() *sqlerr.Error { return s.textError() }

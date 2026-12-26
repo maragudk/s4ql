@@ -35,7 +35,7 @@ func TestSelect_ResolveGroups(t *testing.T) {
 			var refused *stmt.NotSupportedError
 			is.True(t, errors.As(err, &refused), src)
 			is.True(t, vocabulary(t)[refused.What], refused.What)
-			return err.Error()
+			return stmt.Plain(err.Error())
 		}
 		is.True(t, !resolved.AliasedGroups(), src)
 		return canonical(resolved)
@@ -114,7 +114,7 @@ func TestCheck_positions(t *testing.T) {
 		} {
 			_, err := stmt.Check(c.src)
 			is.True(t, err != nil, c.src)
-			is.Equal(t, "s4ql: not supported: "+c.want, err.Error(), c.src)
+			is.Equal(t, "s4ql: not supported: "+c.want, stmt.Plain(err.Error()), c.src)
 			var refused *stmt.NotSupportedError
 			is.True(t, errors.As(err, &refused))
 			is.True(t, vocabulary(t)[refused.What], refused.What)

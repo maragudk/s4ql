@@ -28,7 +28,7 @@ The span has each attribute of its event under the event's key, but for these:
 | --- | --- |
 | `statement.sql` | none: `db.query.text` instead |
 | `duration.total` | the span's start and end |
-| `error` | the event `exception` of `span.RecordError`, only for a failure |
+| `error` | the event `exception` of `span.RecordError`, only for a failure, which a refusal is not: a refused statement has `statement.refused` |
 
 The span of a statement adds, from `go.opentelemetry.io/otel/semconv/v1.43.0`: `db.system.name`, `s4ql`; `db.operation.name`, the value of `statement.kind`, for a statement whose kind is known; `db.collection.name`, the value of `statement.table`, where it is not empty; and `db.query.text`, as below. The span of a transaction adds `db.system.name`. The span leaves out the error of an event at Debug, such as SQLite's, which is no failure: SQLite's syntax errors quote a token of the text, such as `near "'hunter2'": syntax error`, so the error can hold a literal, which the event has only at Debug, beside the text. `outcome`, `sqlite.code`, and `sqlite.extended_code` say what failed. The error of a failure, at Warn or Error, comes from the core or is a fault of s4ql, and holds no text of the statement.
 

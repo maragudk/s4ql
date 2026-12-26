@@ -618,9 +618,9 @@ func TestEngine_windowOrder(t *testing.T) {
 		{"select row_number() over (order by m.b, p.k) from p join m on m.a = p.k", "row_number under an ORDER BY that can tie; add m.a to the ORDER BY of its window", "row_number"},
 		{"select a, b, row_number() over (partition by a order by b) as rn from m order by rn, b limit 2", "LIMIT under an ORDER BY that can tie; add a to the ORDER BY, so that it holds the primary key a, b of m", "2"},
 		{"select k, row_number() over (order by k), row_number() over (order by n) from p where k = 1", "row_number under an ORDER BY that can tie; add k to the ORDER BY of its window", "row_number() over (order by n)"},
-		{"select k, count(*) over () from p limit 2", "LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of p, such as its primary key k", "2"},
-		{"select k, row_number() over (order by k) from p order by n limit 2", "LIMIT under an ORDER BY that can tie; add the columns of a unique key of p to the ORDER BY, such as its primary key k", "2"},
-		{"select k, row_number() over (partition by g order by k) as rn from p order by rn limit 2", "LIMIT under an ORDER BY that can tie; add the columns of a unique key of p to the ORDER BY, such as its primary key k", "2"},
+		{"select k, count(*) over () from p limit 2", "LIMIT without ORDER BY; add an ORDER BY that holds the primary key of p: k", "2"},
+		{"select k, row_number() over (order by k) from p order by n limit 2", "LIMIT under an ORDER BY that can tie; add the primary key of p to the ORDER BY: k", "2"},
+		{"select k, row_number() over (partition by g order by k) as rn from p order by rn limit 2", "LIMIT under an ORDER BY that can tie; add the primary key of p to the ORDER BY: k", "2"},
 		{"select k, row_number() over (order by case when n = 1 then 1 else 'x' end, k) from p", "values of several types in ORDER BY" + expr.OneType, "case"},
 		{"select k, row_number() over (partition by case when n = 1 then 1 else 'x' end order by k) from p", "values of several types in PARTITION BY" + expr.OneType, "case"},
 	} {
