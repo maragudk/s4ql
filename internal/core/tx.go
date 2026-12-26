@@ -1995,20 +1995,14 @@ func (tx *Tx) upload(ctx context.Context, out *spooled, attempts *int) error {
 // whether its content has the length of the spool file and the checksum that is the name. It reads
 // at most one byte more than the spool file holds.
 func (tx *Tx) uploaded(ctx context.Context, out *spooled) (bool, error) {
-	d := tx.d
-	rctx, cancel := d.host.WithTimeout(ctx, d.options.ObjectTimeout)
-	defer cancel()
-	body, _, err := d.store.Get(rctx, d.commitKey(out.name))
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = body.Close() }()
-	h := sha256.New()
-	n, err := io.Copy(h, io.LimitReader(body, out.spool.size+1))
-	if err != nil {
-		return false, err
-	}
-	return n == out.spool.size && store.Checksum(h.Sum(nil)) == store.Checksum(out.name), nil
+	var same bool
+	err := tx.d.fetchOnce(ctx, out.name, func(body io.Reader) error {
+		h := sha256.New()
+		n, err := io.Copy(h, io.LimitReader(body, out.spool.size+1))
+		same = n == out.spool.size && store.Checksum(h.Sum(nil)) == store.Checksum(out.name)
+		return err
+	})
+	return same && err == nil, err
 }
 
 // publishing is what became of the manifest swap of a commit.

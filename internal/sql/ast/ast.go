@@ -156,9 +156,14 @@ func planOf(t reflect.Type) []field {
 	return fs
 }
 
-// visit the tokens and children held in the struct v, in the order of its fields.
+// visit the tokens and children held in the struct v, in the order of its fields, with tok, if it is not
+// nil, and child.
 func visit(v reflect.Value, plan []field, tok func(Token), child func(Node)) {
 	for _, f := range plan {
+		if tok == nil && (f.kind == fieldToken || f.kind == fieldTokens) {
+			// Reading a token through reflection allocates.
+			continue
+		}
 		fv := v.FieldByIndex(f.index)
 		switch f.kind {
 		case fieldToken:
@@ -193,10 +198,14 @@ func structOf(n Node) reflect.Value {
 
 // Children of n that are present, in the order of its fields.
 func Children(n Node) []Node {
-	var children []Node
+	return appendChildren(nil, n)
+}
+
+// appendChildren of n, as [Children] gives them, to nodes.
+func appendChildren(nodes []Node, n Node) []Node {
 	v := structOf(n)
-	visit(v, planOf(v.Type()), func(Token) {}, func(c Node) { children = append(children, c) })
-	return children
+	visit(v, planOf(v.Type()), nil, func(c Node) { nodes = append(nodes, c) })
+	return nodes
 }
 
 // Tokens that n owns directly, not those of its children, sorted by offset.
@@ -209,13 +218,22 @@ func Tokens(n Node) []Token {
 }
 
 // Walk the tree from n in depth-first order: f is called for n and then, if it returns true, for
-// each of its children in turn.
+// each of its children in turn. It keeps the nodes to visit in a slice and not on the stack, since a
+// chain of operators, such as a + b + c, is a tree as deep as the chain is long.
 func Walk(n Node, f func(Node) bool) {
-	if n == nil || !f(n) {
+	if n == nil {
 		return
 	}
-	for _, c := range Children(n) {
-		Walk(c, f)
+	next := []Node{n}
+	for len(next) > 0 {
+		last := len(next) - 1
+		n := next[last]
+		next = next[:last]
+		if !f(n) {
+			continue
+		}
+		next = appendChildren(next, n)
+		slices.Reverse(next[last:])
 	}
 }
 

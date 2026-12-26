@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -223,5 +225,34 @@ func TestSpool(t *testing.T) {
 		is.EqualSlice(t, nil, names())
 		is.NotError(t, tx.Commit(t.Context()))
 		is.EqualSlice(t, nil, names())
+	})
+
+	t.Run("should remove an empty spool file that a crash left when it opens the cache, and no other file", func(t *testing.T) {
+		w := newWorld(t)
+		write := func(name, content string) {
+			t.Helper()
+			is.NotError(t, os.WriteFile(filepath.Join(w.dir, name), []byte(content), 0o600))
+		}
+		write("a.db-spool-123456789", "")
+		write("a.db-spool-0", "")
+		others := []string{"a.db-spool-", "a.db-spool-12x", "a.db-spool-1.txt", "a.db-spools", "b.db-spool-123456789"}
+		for _, name := range others {
+			write(name, "")
+		}
+		write("a.db-spool-77", "mine")
+		is.NotError(t, os.Mkdir(filepath.Join(w.dir, "a.db-spool-88"), 0o700))
+		others = append(others, "a.db-spool-77", "a.db-spool-88")
+
+		is.NotError(t, w.serve(t, "a", core.Options{}).Close(t.Context()))
+		entries, err := os.ReadDir(w.dir)
+		is.NotError(t, err)
+		var names []string
+		for _, e := range entries {
+			if strings.Contains(e.Name(), "spool") {
+				names = append(names, e.Name())
+			}
+		}
+		slices.Sort(others)
+		is.EqualSlice(t, others, names)
 	})
 }

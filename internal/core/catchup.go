@@ -8,6 +8,7 @@ import (
 	"log/slog"
 
 	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/store"
 )
 
@@ -275,15 +276,31 @@ func (d *DB) download(ctx context.Context, name format.Name, downloads *int, use
 	return err
 }
 
-// fetchOnce downloads the commit object with the given name and hands its content to use.
+// fetchOnce downloads the commit object with the given name and hands its content to use. The store has
+// [Options.ObjectTimeout] to answer, and as long again for each part of the content. How long use takes
+// has no limit but that of ctx: a commit object that takes long to apply would otherwise be downloaded
+// and applied from its start again, for ever.
 func (d *DB) fetchOnce(ctx context.Context, name format.Name, use func(body io.Reader) error) error {
-	rctx, cancel := d.host.WithTimeout(ctx, d.options.ObjectTimeout)
+	rctx, timer, cancel := d.host.WithIdleTimeout(ctx, d.options.ObjectTimeout)
 	defer cancel()
 	body, _, err := d.store.Get(rctx, d.commitKey(name))
 	if err != nil {
 		return err
 	}
-	err = use(body)
+	timer.Stop()
+	err = use(&timedReader{r: body, timer: timer})
 	_ = body.Close()
 	return err
+}
+
+// timedReader reads from r with the timer running during each read, and stopped between them.
+type timedReader struct {
+	r     io.Reader
+	timer host.Timer
+}
+
+func (t *timedReader) Read(p []byte) (int, error) {
+	t.timer.Start()
+	defer t.timer.Stop()
+	return t.r.Read(p)
 }

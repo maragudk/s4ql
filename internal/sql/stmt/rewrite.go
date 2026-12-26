@@ -349,22 +349,21 @@ func plainCondition(e ast.Expr, column func(ref *ast.ColumnRef) bool) bool {
 		ref, ok := e.(*ast.ColumnRef)
 		return ok && column(ref)
 	}
-	switch e := e.(type) {
-	case *ast.Paren:
-		return plainCondition(e.X, column)
-	case *ast.Binary:
-		switch e.Op.Kind {
-		case token.And, token.Or:
-			return plainCondition(e.X, column) && plainCondition(e.Y, column)
-		case token.EQ, token.NE, token.LT, token.LE, token.GT, token.GE:
-			return is(e.X) && (is(e.Y) || isLiteral(e.Y)) || isLiteral(e.X) && is(e.Y)
+	plain := func(e ast.Expr) bool {
+		switch e := e.(type) {
+		case *ast.Binary:
+			switch e.Op.Kind {
+			case token.EQ, token.NE, token.LT, token.LE, token.GT, token.GE:
+				return is(e.X) && (is(e.Y) || isLiteral(e.Y)) || isLiteral(e.X) && is(e.Y)
+			}
+		case *ast.Is:
+			return is(e.X) && isNull(e.Y) && !e.Distinct.Present()
+		case *ast.InList:
+			return is(e.X) && !slices.ContainsFunc(e.List, func(e ast.Expr) bool { return !isLiteral(e) })
 		}
-	case *ast.Is:
-		return is(e.X) && isNull(e.Y) && !e.Distinct.Present()
-	case *ast.InList:
-		return is(e.X) && !slices.ContainsFunc(e.List, func(e ast.Expr) bool { return !isLiteral(e) })
+		return false
 	}
-	return false
+	return !slices.ContainsFunc(joinedIn(e, token.And, token.Or), func(e ast.Expr) bool { return !plain(e) })
 }
 
 // withOnlyBodies reports whether each common table expression of WITH is a body of an item of FROM. They are
@@ -665,14 +664,10 @@ func (w *rewriter) finds(i int, on ast.Expr) bool {
 	if !plainCondition(on, earlier) {
 		return false
 	}
-	var equal func(e ast.Expr) bool
-	equal = func(e ast.Expr) bool {
-		x, ok := withoutParentheses(e).(*ast.Binary)
+	return slices.ContainsFunc(joinedIn(on, token.And), func(e ast.Expr) bool {
+		x, ok := e.(*ast.Binary)
 		if !ok {
 			return false
-		}
-		if x.Op.Kind == token.And {
-			return equal(x.X) || equal(x.Y)
 		}
 		by := func(x, y ast.Expr) bool {
 			ref, ok := x.(*ast.ColumnRef)
@@ -690,8 +685,7 @@ func (w *rewriter) finds(i int, on ast.Expr) bool {
 			return of < i
 		}
 		return x.Op.Kind == token.EQ && (by(x.X, x.Y) || by(x.Y, x.X))
-	}
-	return equal(on)
+	})
 }
 
 // moveConditions of each body: behind the ON of one after LEFT JOIN, and before the WHERE for any other.

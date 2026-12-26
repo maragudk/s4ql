@@ -1284,7 +1284,7 @@ internal/engine/tx.go Conn.writeIn operator: err != nil => err == nil #5
 
 stmt/recognize.go recognizer.condition swap arguments: max(left.height, right.height) => max(right.height, left.height)
 	max is commutative.
-stmt/recognize.go recognizer.expression swap arguments: max(hl, hr) => max(hr, hl)
+stmt/recognize.go recognizer.operators swap arguments: max(height, h) => max(h, height)
 	max is commutative.
 stmt/recognize.go recognizer.operand constant: height := 1 => height := 0
 	The other side of a comparison with a plain value has a column, which is at least 1 deep, so the comparison is as deep with a value of 0 levels as with one of 1. A sign makes the value 2 deep, which is read.
@@ -1294,7 +1294,7 @@ stmt/recognize.go plainValue remove statement: return true => #3
 	As the mutant above: recognizer.unary refuses a sign other than - by the name that recognizer.term gives it, at its token.
 stmt/recognize.go plainValue boolean: true => false #2
 	As the mutants above: recognizer.unary refuses a sign other than - by the name that recognizer.term gives it, at its token.
-stmt/recognize.go recognizer.expression remove statement: r.accept(x) => #2
+stmt/recognize.go recognizer.expression remove statement: r.accept(x) =>
 	The only token of a column without a table is taken at once by recognizer.name, or refused by a name of its own, so describe never looks inside the node.
 stmt/recognize.go recognizer.expression constant: return Expression{}, 0 => return Expression{}, 1
 	r.unexpected panics, so the return after it is never reached.

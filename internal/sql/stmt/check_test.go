@@ -9,6 +9,8 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -1627,7 +1629,7 @@ var checkCases = []checkCase{
 	{name: "count with DISTINCT and OVER", src: "select count(distinct a) over () from t", err: "s4ql: not supported: aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY (at offset 7)"},
 	{name: "count with DISTINCT and a parenthesized argument", src: "select count(distinct (a)) from t", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 22)"},
 	{name: "count with DISTINCT in arithmetic of text", src: "select lower(count(distinct a)) from t", err: "s4ql: not supported: number as an argument (at offset 13)"},
-	{name: "count with DISTINCT in EXISTS", src: "select k from t where exists (select count(distinct a) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
+	{name: "count with DISTINCT in EXISTS", src: "select k from t where exists (select count(distinct a) from u)", err: "s4ql: not supported: aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
 	{name: "duplicate count with DISTINCT and randomblob", src: "select count(distinct randomblob(4)), count(distinct randomblob(4)) from t", err: "s4ql: not supported: duplicate aggregate with randomblob (at offset 38)"},
 	{name: "sum with DISTINCT", src: "select sum(distinct a) from t", err: "s4ql: not supported: DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application (at offset 11)"},
 	{name: "total with DISTINCT", src: "select total(distinct a) from t", err: "s4ql: not supported: DISTINCT in total; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add those that are not NULL in the application (at offset 7)"},
@@ -1707,9 +1709,9 @@ var checkCases = []checkCase{
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 50}, Table: name("t", "t", 14), Where: []stmt.Condition{{Tested: stmt.Term{Subquery: 1, Span: stmt.Span{Start: 22, End: 46}}, Operator: stmt.OpGreater, Value: lit(stmt.Integer(0), 49, 50)}}, Subqueries: []stmt.Select{{Span: stmt.Span{Start: 23, End: 45}, Table: name("u", "u", 44), Results: []stmt.ResultColumn{{Value: ex(ecount(name("count", "count", 30), 30, 38), 30, 38), Text: "count(*)"}}}}}},
 	{name: "a limit on an aggregate subquery", src: "select * from t where k = (select max(k) from u limit 1)", err: "s4ql: not supported: LIMIT with an aggregate (at offset 48)"},
 	{name: "an order on an aggregate subquery", src: "select * from t where k = (select min(k) from u order by k)", err: "s4ql: not supported: ORDER BY with an aggregate (at offset 48)"},
-	{name: "count(*) in EXISTS", src: "select k from t where exists (select count(*) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
-	{name: "min(a) in EXISTS", src: "select k from t where exists (select min(a) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
-	{name: "count(*) in EXISTS in select list", src: "select exists (select count(*) from u) from t", err: "s4ql: not supported: aggregate in a subquery (at offset 22)"},
+	{name: "count(*) in EXISTS", src: "select k from t where exists (select count(*) from u)", err: "s4ql: not supported: aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "min(a) in EXISTS", src: "select k from t where exists (select min(a) from u)", err: "s4ql: not supported: aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "count(*) in EXISTS in select list", src: "select exists (select count(*) from u) from t", err: "s4ql: not supported: aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 22)"},
 	{name: "count(*) in WHERE of a scalar subquery", src: "select k from t where a = (select k from u where count(*) > 1)", err: "s4ql: not supported: aggregate in a subquery (at offset 49)"},
 	{name: "min(a) in WHERE of a scalar subquery", src: "select k from t where a = (select k from u where min(a) > 1)", err: "s4ql: not supported: aggregate in a subquery (at offset 49)"},
 	{name: "count(*) in WHERE of EXISTS", src: "select k from t where exists (select k from u where count(*) > 1)", err: "s4ql: not supported: aggregate in a subquery (at offset 52)"},
@@ -1989,7 +1991,42 @@ var checkCases = []checkCase{
 	{name: "or in parentheses in set", src: "update t set v = (w = 1 or x = 2)", err: "s4ql: not supported: OR in SET; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction (at offset 17)"},
 	{name: "or in parentheses in the select list", src: "select (v = 1 or w = 2) from t", err: "s4ql: not supported: value of a condition in parentheses; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place (at offset 7)"},
 	{name: "exists in or in having", src: "select v from t group by v having v = 1 or exists (select k from u)", err: "s4ql: not supported: EXISTS in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE EXISTS (...) (at offset 43)"},
-	{name: "a value in parentheses in having", src: "select v from t group by v having (count(*))", err: "s4ql: not supported: HAVING other than a condition (at offset 34)"},
+	{name: "an aggregate with a group by in exists", src: "select k from t where exists (select max(a) from u group by b)", err: "s4ql: not supported: aggregate in a subquery; write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate with a group by and a having in exists", src: "select k from t where exists (select max(a) from u group by b having max(a) > 1)", err: "s4ql: not supported: aggregate in a subquery; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate with a having in exists", src: "select k from t where exists (select max(a) from u having max(a) > 1)", err: "s4ql: not supported: aggregate in a subquery; read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate with a limit of zero in exists", src: "select k from t where exists (select max(a) from u limit 0)", err: "s4ql: not supported: aggregate in a subquery; read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate with an offset in exists", src: "select k from t where exists (select max(a) from u limit 1 offset 1)", err: "s4ql: not supported: aggregate in a subquery; read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate with a limit above zero in exists", src: "select k from t where exists (select max(a) from u limit 1)", err: "s4ql: not supported: aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate in a compound in exists", src: "select k from t where exists (select max(a) from u union select 1)", err: "s4ql: not supported: aggregate in a subquery; read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate of columns outside alone in exists", src: "select k from t where exists (select max(t.k) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
+	{name: "an aggregate of columns outside alone with a group by in exists", src: "select k from t where exists (select max(t.k) from u group by u.a)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
+	{name: "an aggregate of columns outside alone beside the columns of a table in exists", src: "select k from t where exists (select u.*, max(t.k) from u group by u.a)", err: "s4ql: not supported: * of a table (at offset 37)"},
+	{name: "an aggregate of columns outside alone in not exists", src: "select k from t where not exists (select max(t.k) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 41)"},
+	{name: "the columns of a table that the subquery does not read in exists", src: "select k from t where exists (select t.* from u)", err: "s4ql: not supported: * of a table (at offset 37)"},
+	{name: "the columns of a table with a having alone in exists", src: "select k from t where exists (select u.* from u having count(*) > 1)", err: "s4ql: not supported: * of a table (at offset 37)"},
+	{name: "the columns of a table in exists", src: "select k from t where exists (select u.* from u)", err: "s4ql: not supported: * of a table; write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list (at offset 37)"},
+	{name: "the columns of a table in not exists", src: "select k from t where not exists (select u.* from u)", err: "s4ql: not supported: * of a table; write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list (at offset 41)"},
+	{name: "the columns of a table beside an aggregate in exists", src: "select k from t where exists (select u.*, count(*) from u)", err: "s4ql: not supported: * of a table; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "the columns of a table with a limit that is a parameter in exists", src: "select k from t where exists (select u.* from u limit ?)", err: "s4ql: not supported: * of a table; read the rows of the subquery, without DISTINCT, in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN (at offset 37)"},
+	{name: "the columns of a table with a group by and a having in exists", src: "select k from t where exists (select u.* from u group by u.a having count(*) > 1)", err: "s4ql: not supported: * of a table; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 37)"},
+	{name: "an aggregate as having", src: "select v, count(*) as c from t group by v having count(*)", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "a column as having", src: "select v, count(*) as c from t group by v having v", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "arithmetic as having", src: "select v, count(*) as c from t group by v having count(*) - 1", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "a number as having", src: "select v, count(*) as c from t group by v having 1", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "a signed aggregate as having", src: "select v, count(*) as c from t group by v having -count(*)", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "a case as having", src: "select v, count(*) as c from t group by v having case when v > 1 then 1 end", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "a cast as having", src: "select v, count(*) as c from t group by v having cast(v as int)", err: "s4ql: not supported: HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real (at offset 49)"},
+	{name: "a name that is an alias as having", src: "select v, count(*) as c from t group by v having c", err: "s4ql: not supported: HAVING other than a condition; write a column of that name with its table before it, which GROUP BY has to have, or, where there is none, the expression that the alias names, and <> 0 after an integer, or <> 0.0 after a real, but nothing after a condition (at offset 49)"},
+	{name: "true as having", src: "select v, count(*) as c from t group by v having true", err: "s4ql: not supported: HAVING other than a condition; write 1 = 1 for TRUE and 1 = 0 for FALSE, or \"true\" <> 0 for a column of that name (at offset 49)"},
+	{name: "a text as having", src: "select v, count(*) as c from t group by v having 'a'", err: "s4ql: not supported: HAVING other than a condition (at offset 49)"},
+	{name: "a parameter as having", src: "select v, count(*) as c from t group by v having ?", err: "s4ql: not supported: HAVING other than a condition (at offset 49)"},
+	{name: "a concatenation as having", src: "select v, count(*) as c from t group by v having v || 'a'", err: "s4ql: not supported: HAVING other than a condition (at offset 49)"},
+	{name: "an expression of a grouping column in order by", src: "select v, count(*) as c, v + 1 as w from t group by v order by v is null, v", err: "s4ql: not supported: ORDER BY other than a GROUP BY column; add the expression to the end of GROUP BY too, which leaves the groups as they are (at offset 63)"},
+	{name: "an alias of an expression of a grouping column in order by", src: "select v, count(*) as c, v + 1 as w from t group by v order by w", err: "s4ql: not supported: ORDER BY other than a GROUP BY column; add the expression to the end of GROUP BY too, which leaves the groups as they are (at offset 63)"},
+	{name: "an expression of an alias of an aggregate in order by", src: "select v, count(*) as c, v + 1 as w from t group by v order by c + 1", err: "s4ql: not supported: ORDER BY other than a GROUP BY column (at offset 63)"},
+	{name: "an expression of a column outside group by in order by", src: "select v, count(*) as c, v + 1 as w from t group by v order by k + 1", err: "s4ql: not supported: ORDER BY other than a GROUP BY column (at offset 63)"},
+	{name: "an expression of a grouping column in the order by of a distinct", src: "select distinct v from t group by v order by v + 1", err: "s4ql: not supported: ORDER BY other than a GROUP BY column (at offset 45)"},
+	{name: "a value in parentheses in having", src: "select v from t group by v having (count(*))", err: "s4ql: not supported: HAVING other than a condition; leave out the parentheses, and write <> 0 after an integer, or <> 0.0 after a real (at offset 34)"},
 	{name: "not of and", src: "select * from t where v = 1 or not (v = 1 and w = 2)", err: "s4ql: not supported: NOT operator; write the opposite of each condition, with OR for AND and AND for OR (at offset 31)"},
 	{name: "not of not of a value", src: "select * from t where not not v", err: "s4ql: not supported: NOT operator; compare the value with 0, as in v <> 0 (at offset 22)"},
 	{name: "not of not of a value as a result column", src: "select not not v from t", err: "s4ql: not supported: NOT operator; compare the value with 0, as in v <> 0 (at offset 7)"},
@@ -5340,6 +5377,80 @@ func TestCheck(t *testing.T) {
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: WHERE deeper than SQLite's limit (at offset %v)", len(src)-len("and v = 1")), err.Error())
 			is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message)
 			verify(t, src)
+		}
+	})
+
+	t.Run("should refuse a chain of operators that is far too long in bounded stack", func(t *testing.T) {
+		// A stack that overflows ends the process, and SQLite gives an error of its own.
+		defer debug.SetMaxStack(debug.SetMaxStack(32 << 20))
+		chain := func(first, more string) string { return first + strings.Repeat(more, 30_000) }
+		plus, concat := chain("1", "+1"), chain("'a'", "||'a'")
+		const expression, where = "s4ql: not supported: expression deeper than SQLite's limit", "s4ql: not supported: WHERE deeper than SQLite's limit"
+		for _, c := range []struct{ src, err string }{
+			{"select " + plus, expression},
+			{"select " + concat, expression},
+			{"select " + plus + " from t", expression},
+			{"select -(" + plus + ") from t", expression},
+			{"select abs(" + plus + ") from t", expression},
+			{"select sum(" + chain("v", "+v") + ") from t", expression},
+			{"select k from t where v = " + plus, where},
+			{"select k from t where v = " + concat, where},
+			{"select k from t where " + chain("v = 1", " and v = 1"), where},
+			{"select k from t where " + chain("v = 1", " or v = 1"), where},
+			{"insert into t values (" + plus + ")", expression},
+			{"insert into t values (" + concat + ")", expression},
+			{"update t set v = " + plus, expression},
+			{"delete from t where v = " + plus, where},
+			{"select row_number() over (order by " + chain("v", "+v") + ") from t", expression},
+		} {
+			_, err := stmt.Check(c.src)
+			is.True(t, err != nil, c.src[:40])
+			is.True(t, strings.HasPrefix(err.Error(), c.err), fmt.Sprintf("%v: %v", c.src[:40], err))
+			judged := oracle.Judge(c.src)
+			is.Equal(t, "Expression tree is too large (maximum depth 1000)", judged.Message, c.src[:40])
+		}
+	})
+
+	t.Run("should choose the words of a refusal by a chain of conditions that is far too long in bounded stack", func(t *testing.T) {
+		defer debug.SetMaxStack(debug.SetMaxStack(8 << 20))
+		chain := func(first, more string) string { return first + strings.Repeat(more, 100_000) }
+		for _, c := range []struct{ src, err string }{
+			{"select v from t group by v having not (" + chain("w = 1", " or w = 1") + ")", "s4ql: not supported: NOT operator; write the opposite of each condition"},
+			{"select k from t where not exists (select count(*) from u where " + chain("k", " in (select 1)") + ")", "s4ql: not supported: NOT operator; write 1 = 0 in its place"},
+			{"select x.k from (select k from t) as x join u on u.k = x.k where " + chain("x.k = 1", " and x.k = 1"), "s4ql: not supported: CTE or subquery in FROM beside another table"},
+			{"select x.k from (select k from t) as x join u on " + chain("u.k = x.k", " and u.k = x.k"), "s4ql: not supported: CTE or subquery in FROM beside another table"},
+		} {
+			_, err := stmt.Check(c.src)
+			is.True(t, err != nil && strings.HasPrefix(err.Error(), c.err), fmt.Sprintf("%v: %v", c.src[:40], err))
+			is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(c.src).Message, c.src[:40])
+		}
+	})
+
+	t.Run("should allocate for a long statement in proportion to its text, and no more than a statement needs", func(t *testing.T) {
+		// The most bytes that each of the repeated parts may take, which is about a third more than it takes,
+		// and well below what it took with a map of the accepted nodes, a list of all tokens, and slices that grew.
+		const n = 20_000
+		for _, c := range []struct {
+			name, first, more, last string
+			n                       int
+			most                    uint64
+		}{
+			{"rows", "insert into t values (1)", ",(1)", "", n, 1450},
+			{"columns", "select 1", ",1", "", n, 1850},
+			{"values of an IN", "select k from t where k in (1", ",1", ")", n, 1300},
+			{"values of an IN in the select list", "select k in (1", ",1", ") from t", n, 1700},
+			// As deep as SQLite allows, almost. A walk of the whole statement for each takes ten times as much.
+			{"conditions of NOT EXISTS", "select k from t where k = 1", " and not exists (select 1 from u where u.k = t.k)", "", 900, 20_000},
+		} {
+			src := c.first + strings.Repeat(c.more, c.n) + c.last
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, err := stmt.Check(src)
+			runtime.ReadMemStats(&after)
+			is.NotError(t, err)
+			each := (after.TotalAlloc - before.TotalAlloc) / uint64(c.n)
+			t.Log(c.name, each)
+			is.True(t, each <= c.most, fmt.Sprintf("%v: %v bytes each, more than %v", c.name, each, c.most))
 		}
 	})
 

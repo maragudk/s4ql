@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 	"maragu.dev/s4ql/internal/store"
@@ -806,6 +808,67 @@ func TestReplay(t *testing.T) {
 		})
 	})
 
+	t.Run("should not give up a download that goes on for longer than the timeout", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			l := newHandLog(t, w)
+			l.base()
+			l.publish()
+			s := newScriptStore(w.client())
+			// Eight parts, each 20 seconds after the one before it, of every commit object.
+			s.on("get", "commits/", trickle, -1, 20*time.Second)
+			d := w.openOn(t, "a", s, core.Options{ObjectTimeout: 30 * time.Second, CatchUpSpoolLimit: 1})
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			defer cancel()
+			is.NotError(t, d.Wait(ctx))
+			is.Equal(t, baseState, read(t, d))
+			// The walk back and the replay read each of the two once.
+			is.Equal(t, 4, s.count("get", "commits/"))
+		})
+	})
+
+	t.Run("should give a download that stalls in its content a timeout, and try it again", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			l := newHandLog(t, w)
+			l.base()
+			l.publish()
+			s := newScriptStore(w.client())
+			s.on("get", "commits/", stall, 1)
+			s.on("get", "commits/", pass, 2)
+			s.on("get", "commits/", stall, 1)
+			d := w.openOn(t, "a", s, core.Options{ObjectTimeout: 30 * time.Second, CatchUpSpoolLimit: 1})
+			start := time.Now()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			defer cancel()
+			is.NotError(t, d.Wait(ctx))
+			is.True(t, time.Since(start) >= time.Minute && time.Since(start) < 2*time.Minute, fmt.Sprint(time.Since(start)))
+			is.Equal(t, baseState, read(t, d))
+			is.Equal(t, 6, s.count("get", "commits/"))
+		})
+	})
+
+	t.Run("should apply a commit object that takes longer than the timeout to apply", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			l := newHandLog(t, w)
+			l.base()
+			l.commit(func(cw *format.CommitWriter) {
+				for i := range 20 {
+					is.NotError(t, cw.CreateTable(tableOf(fmt.Sprint("u", i), 1, "k", "v")))
+				}
+			})
+			l.publish()
+			s := newScriptStore(w.client())
+			// The content comes in parts, so that the replay reads some of it after changes that it has applied.
+			s.on("get", "commits/", trickle, -1)
+			d := w.openWith(t, "a", slowReplay{Host: w.host}, s, core.Options{ObjectTimeout: 30 * time.Second, CatchUpSpoolLimit: 1})
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			defer cancel()
+			start := time.Now()
+			is.NotError(t, d.Wait(ctx))
+			is.True(t, time.Since(start) >= 200*time.Second, fmt.Sprint(time.Since(start)))
+			is.Equal(t, 6, s.count("get", "commits/"))
+		})
+	})
+
 	t.Run("should catch up from the position of its cache, and not from the start", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			a := w.serve(t, "a", core.Options{})
@@ -828,4 +891,26 @@ func TestReplay(t *testing.T) {
 			is.Equal(t, fmt.Sprint(5), at(events.named(core.EventCatchUp)[0], "catch_up.commits"))
 		})
 	})
+}
+
+// slowReplay is a host on which each change that a replay applies takes 10 seconds: a replay looks at the
+// monotonic clock before each change, to see whether a renewal of the lease is due.
+type slowReplay struct {
+	host.Host
+}
+
+func (h slowReplay) Monotonic() time.Duration {
+	pc := make([]uintptr, 16)
+	frames := runtime.CallersFrames(pc[:runtime.Callers(1, pc)])
+	for {
+		frame, more := frames.Next()
+		if strings.HasSuffix(frame.Function, "internal/core.replay") {
+			time.Sleep(10 * time.Second)
+			break
+		}
+		if !more {
+			break
+		}
+	}
+	return h.Host.Monotonic()
 }

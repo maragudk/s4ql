@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -37,7 +39,8 @@ func (d *DB) newSpool(kind string) (*spool, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Remove(f.Name()); err != nil {
+	// The sweep of another instance that opens the same cache may remove the file first.
+	if err := os.Remove(f.Name()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		_ = f.Close()
 		return nil, err
 	}
@@ -46,6 +49,40 @@ func (d *DB) newSpool(kind string) (*spool, error) {
 		file = (*wrap)(kind, f)
 	}
 	return &spool{f: file, w: bufio.NewWriterSize(file, 64<<10)}, nil
+}
+
+// removeSpools left by a crash between the creation of a spool file and its removal from the directory. Only an
+// empty file can be left then.
+func (d *DB) removeSpools() error {
+	dir, err := os.Open(d.spoolDir())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	prefix := strings.TrimSuffix(d.spoolPattern(), "*")
+	for {
+		names, err := dir.Readdirnames(128)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			suffix, ok := strings.CutPrefix(name, prefix)
+			if !ok || suffix == "" || strings.Trim(suffix, "0123456789") != "" {
+				continue
+			}
+			path := filepath.Join(dir.Name(), name)
+			info, err := os.Lstat(path)
+			if err == nil && info.Mode().IsRegular() && info.Size() == 0 {
+				err = os.Remove(path)
+			}
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
 }
 
 // Write to the file, through a buffer.

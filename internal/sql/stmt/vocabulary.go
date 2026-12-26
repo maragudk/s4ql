@@ -14,6 +14,10 @@ import (
 // recognizer did not accept, the name is that of the child, from [nodeNames]. So the name is that of
 // the outermost construct around t that the recognizer did not accept.
 func (r *recognizer) describe(t ast.Token) string {
+	accepted := make(map[ast.Node]bool, len(r.accepted))
+	for _, n := range r.accepted {
+		accepted[n] = true
+	}
 	var n ast.Node = r.tree
 	for {
 		if keys := fieldKeys(n, t); keys != nil {
@@ -24,7 +28,7 @@ func (r *recognizer) describe(t ast.Token) string {
 			// A token that the text has and no node of the tree holds.
 			return nodeName(n)
 		}
-		if !r.accepted[child] {
+		if !accepted[child] {
 			return nodeName(child)
 		}
 		n = child

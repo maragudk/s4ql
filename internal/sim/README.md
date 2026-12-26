@@ -26,6 +26,7 @@ The research behind it is in three notes: [foundationdb.md](../../docs/research/
 - **`NewSemaphore`,** because the writer lock and the manifest lock are locks (each a semaphore of one permit).
 - **`Sleep`,** for the renewal and for backoff.
 - **`WithTimeout`,** because `context.WithTimeout` is a timer of the bubble's clock, which stands still.
+- **`WithIdleTimeout`,** for the download of a commit object, whose timeout is on each wait for the store and not on the replay between them.
 - **`Yield`,** for the windows between waits.
 - **`Wall` and `Monotonic`,** because the lease is checked against both, separately.
 - **`Uint64`,** for the lease holder ID and every random choice.

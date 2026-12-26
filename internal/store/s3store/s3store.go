@@ -418,7 +418,8 @@ func (c *Client) put(ctx context.Context, op, key string, from store.Version, co
 }
 
 // ended is err, the failure of a call with the context ctx, and if ctx has ended, an error with the
-// text of err that wraps the error of the end, ctx.Err, and nothing else: net/http takes an answer
+// text of err that wraps the error of the end, ctx.Err, and nothing else, or [context.DeadlineExceeded]
+// if that is the cause of the end, which is how a timeout can cancel a context: net/http takes an answer
 // that comes in as the context ends, and the end may be what made the answer one that the client
 // cannot use, so the call is reported as one whose context ended, and not as one that the store
 // failed alone. And the read of an answer that the end broke off fails with the cause of the end,
@@ -430,6 +431,9 @@ func ended(ctx context.Context, err error) error {
 		return err
 	}
 	text := err.Error()
+	if context.Cause(ctx) == context.DeadlineExceeded {
+		done = context.DeadlineExceeded
+	}
 	if cause := context.Cause(ctx); cause != done && cause.Error() != "" && errors.Is(err, cause) {
 		text = strings.ReplaceAll(text, cause.Error(), "the end of the context")
 	}

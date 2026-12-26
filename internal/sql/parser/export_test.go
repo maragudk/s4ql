@@ -29,6 +29,7 @@ type Trace struct {
 // TraceParse parses the first statement of src and gives the tokens that the parser read.
 func TraceParse(src string) Trace {
 	p := newParser(src, 0, textEnd(src))
+	p.keep = true
 	_, _, _ = p.run()
 	tr := Trace{OK: p.err == nil, ErrAt: p.errAt, MaxDepth: p.maxDepth}
 	n := p.i

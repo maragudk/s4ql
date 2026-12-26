@@ -109,6 +109,48 @@ func TestNew(t *testing.T) {
 		})
 	})
 
+	t.Run("should end a context once its idle timer has run for the timeout without a stop", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			h := host.New()
+			ctx, timer, cancel := h.WithIdleTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			// The timer runs from the call on, a stop and a start begin the timeout again, and so does a
+			// start alone.
+			is.NotError(t, h.Sleep(ctx, 2*time.Second))
+			timer.Stop()
+			is.NotError(t, h.Sleep(ctx, time.Hour))
+			timer.Start()
+			is.NotError(t, h.Sleep(ctx, 2*time.Second))
+			timer.Start()
+			is.NotError(t, h.Sleep(ctx, 2*time.Second))
+			start := h.Monotonic()
+			is.True(t, h.Sleep(ctx, time.Hour) != nil)
+			is.Equal(t, time.Second, h.Monotonic()-start)
+			is.Error(t, context.DeadlineExceeded, context.Cause(ctx))
+
+			timer.Start()
+			is.True(t, ctx.Err() != nil, "a start brought the context back")
+		})
+	})
+
+	t.Run("should cancel a context with an idle timer when its function is called or its parent is done, also with the timer stopped", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			h := host.New()
+			ctx, timer, cancel := h.WithIdleTimeout(t.Context(), time.Second)
+			timer.Stop()
+			cancel()
+			is.Error(t, context.Canceled, ctx.Err())
+			is.Error(t, context.Canceled, context.Cause(ctx))
+
+			parent, cancelParent := context.WithCancel(t.Context())
+			ctx, timer, cancel = h.WithIdleTimeout(parent, time.Second)
+			defer cancel()
+			timer.Stop()
+			cancelParent()
+			is.Error(t, context.Canceled, ctx.Err())
+		})
+	})
+
 	t.Run("should let in only as many as there are permits, and the next when a permit is released", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			h := host.New()

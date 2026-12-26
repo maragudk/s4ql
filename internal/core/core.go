@@ -58,8 +58,9 @@ type Options struct {
 	// StoreTimeout is the timeout of each request to the store for the manifest. The default is 5
 	// seconds.
 	StoreTimeout time.Duration
-	// ObjectTimeout is the timeout of each upload and each download of a commit object, which
-	// includes applying a commit object that is downloaded. The default is 5 minutes.
+	// ObjectTimeout is the timeout of each upload of a commit object. For a download, it is how long the
+	// store may take to answer, and then how long it may give no byte. Applying a commit object has no
+	// timeout. The default is 5 minutes.
 	ObjectTimeout time.Duration
 	// Watch is how often an instance that does not hold the lease reads the manifest, to see whether
 	// the holder still writes it. The default is 5 seconds, and it is a year at the most.
@@ -414,6 +415,9 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 		return nil, openError(err)
 	}
 	if err := d.w.c.RemoveTempFiles(); err != nil {
+		return nil, openError(err)
+	}
+	if err := d.removeSpools(); err != nil {
 		return nil, openError(err)
 	}
 

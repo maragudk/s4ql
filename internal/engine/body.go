@@ -550,7 +550,7 @@ func mergeLevels(l *level, bugs bugs) *level {
 	q := queryOf(s)
 	q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
 	// The merged level has the table of the level that it holds, by whose names it is written.
-	return &level{query: q, from: inner.from, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden}
+	return &level{query: q, from: inner.from, within: inner.within, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden}
 }
 
 // stream the rows of the segment l, which reads those of the segments in it as they come.
@@ -918,6 +918,12 @@ func keyNameOf(name string) keyName {
 // at gives the position of the column n in the table of the level.
 func (l *level) at(n stmt.Name) int {
 	return columnPositions(l.table)[n.Fold()]
+}
+
+// onlyNull reports whether the column at position of the body that the level reads has no value but NULL, so that
+// it has no type. It is false for a nil level, and for one without a body.
+func (l *level) onlyNull(position int) bool {
+	return l != nil && l.within != nil && l.within[position] == 0
 }
 
 // typesOf the values of the item it of the select list of the level, over the table t, which is nil where the
