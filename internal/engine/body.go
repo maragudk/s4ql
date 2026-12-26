@@ -1375,10 +1375,12 @@ type written struct {
 	selects   map[*level]*stmt.Select
 	positions map[*level]map[string]int
 	numbers   map[*level]int
+	// lefts are what [written.leftJoins] reports.
+	lefts map[*level]bool
 }
 
 func newWritten() *written {
-	return &written{selects: map[*level]*stmt.Select{}, positions: map[*level]map[string]int{}, numbers: map[*level]int{}}
+	return &written{selects: map[*level]*stmt.Select{}, positions: map[*level]map[string]int{}, numbers: map[*level]int{}, lefts: map[*level]bool{}}
 }
 
 // position of the column n of the level l.
@@ -1478,6 +1480,9 @@ func (w *written) nullRow(l *level, e stmt.Expression) (join string, inner bool)
 // nullRows gives what [written.nullRow] does for each part of the expression e of the level l with the values of the
 // bodies in place of the columns, and "many" for each once it has looked at the number left of them.
 func (w *written) nullRows(l *level, e stmt.Expression, left *int) string {
+	if !w.leftJoins(l) {
+		return ""
+	}
 	if *left--; *left < 0 {
 		return "many"
 	}
@@ -1490,6 +1495,16 @@ func (w *written) nullRows(l *level, e stmt.Expression, left *int) string {
 		}
 	}
 	return join
+}
+
+// leftJoins reports whether the level l, or one in it, joins a body on the right of a left join.
+func (w *written) leftJoins(l *level) bool {
+	joins, ok := w.lefts[l]
+	if !ok {
+		joins = l.items != nil && slices.ContainsFunc(l.query.Select.Joins, func(j stmt.Join) bool { return j.Left }) || slices.ContainsFunc(l.in, w.leftJoins)
+		w.lefts[l] = joins
+	}
+	return joins
 }
 
 // text is one for two expressions, e of the level l and another, that are the same but for the text of a literal,
