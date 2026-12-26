@@ -37,9 +37,11 @@ func TestRaised_Text(t *testing.T) {
 		{"should raise nothing of a part without a column in a select list without a row", "select s || ('aaaaaa' || 'aaaaaa') from t where k = 99", ""},
 		{"should raise the reason of a document that s4ql refuses", "select j -> '$.a' from d where k = 0", "s4ql: document that is JSON5 and no JSON in -> (at offset 7)"},
 		{"should raise SQLite's error of a text that is no JSON", "select j ->> '$.a' is null from d where k = 1", "1/1: malformed JSON"},
-		{"should raise the type of a value that its CAST does not take", "select cast(j ->> '$.a' as int) from d where k = 2", "s4ql: JSON value of another type than its CAST in cast (at offset 7)"},
+		{"should raise the type of a value that its CAST does not take", "select cast(j ->> '$.a' as int) from d where k = 2", "s4ql: a string at $.a in a CAST to INTEGER, which takes a number of 64 bits without a fraction or an exponent, or a boolean (at offset 7)"},
 		{"should raise nothing for a value of the type of its CAST", "select cast(j ->> '$.a' as text) from d where k = 2", ""},
 		{"should raise the error of JSON beside a NULL", "select k from d where null = j -> '$.a'", "s4ql: document that is JSON5 and no JSON in -> (at offset 29)"},
+		{"should raise an error beside a number that is one of a kind", "select case when k = 1 then 13 else 1 end / k from t", "s4ql: division by zero in / (at offset 7)"},
+		{"should raise the error of an operator in a document that is no JSON", "select ('{' || (a / k)) -> '$.a' from t", "s4ql: division by zero in / (at offset 16)"},
 		{"should raise the error of a WHERE for a row whose group a HAVING leaves out", "select k from t where a / k = 1 group by k having k = 1", "s4ql: division by zero in / (at offset 22)"},
 		{"should raise an error over a column whose name starts a CTE", "select with / 0, w.with from w", "s4ql: division by zero in / (at offset 7)"},
 		{"should leave a statement without an operator alone", "select k from t order by k limit 1", ""},
@@ -67,6 +69,31 @@ func TestRaised_Text(t *testing.T) {
 	}
 }
 
+func TestRaisedForm_Failing(t *testing.T) {
+	c, err := sqlite.Open(":memory:")
+	is.NotError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+	for _, src := range []string{"create table t (k int primary key, a int) strict, without rowid", "insert into t values (1, 0), (2, 1), (3, 9)"} {
+		is.NotError(t, c.Exec(src))
+	}
+	for _, test := range []struct {
+		name, src string
+		want      string
+	}{
+		{"should keep a row that a condition fails for", "select k from t where 6 / a > 1 order by k", "1,1,1;2,2,0;"},
+		{"should leave out a row that the condition before the one that fails is not true for", "select k from t where k > 1 and 6 / a > 1 order by k", "2,2,0;"},
+		{"should leave out a row that fails for a body", "select k from (select k, a from t) where 6 / a > 1 order by k", "2,2,0;"},
+		{"should leave out a row that fails beside a window", "select row_number() over (order by k) from t where 6 / a > 1 order by k", "1,2,0;"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r, err := stmttest.Raise(test.src, 0)
+			is.NotError(t, err)
+			text, _ := r.Keyed(stmttest.RaisedForm{Hard: []int{}, Failing: true})
+			is.Equal(t, test.want, rowsOf(t, c, text))
+		})
+	}
+}
+
 func TestRaised_Only(t *testing.T) {
 	c, err := sqlite.Open(":memory:")
 	is.NotError(t, err)
@@ -76,6 +103,14 @@ func TestRaised_Only(t *testing.T) {
 	}
 	r, err := stmttest.Raise("select j -> '$.b' from d order by k", 0)
 	is.NotError(t, err)
+	t.Run("should take a number after a THEN of the statement for no kind of an error", func(t *testing.T) {
+		r, err := stmttest.Raise("select case when k = 1 then 13 else 1 end / k from d", 0)
+		is.NotError(t, err)
+		const message = "s4ql: division by zero in / (at offset 7)"
+		only := r.Only(message)
+		err = c.Exec(only.Text(stmttest.RaisedForm{}))
+		is.True(t, err != nil && only.Raises(err.Error()), fmt.Sprint(err))
+	})
 	for _, test := range []struct {
 		name, message string
 		raises        bool
@@ -263,23 +298,7 @@ func TestRaised_Keyed(t *testing.T) {
 			is.NotError(t, err)
 			text, columns := r.Keyed(stmttest.RaisedForm{Hard: []int{}})
 			is.Equal(t, test.columns, columns)
-			s, err := c.Prepare(text)
-			is.NotError(t, err, text)
-			defer func() { _ = s.Finalize() }()
-			got := ""
-			for {
-				ok, err := s.Step()
-				is.NotError(t, err, text)
-				if !ok {
-					break
-				}
-				var row []string
-				for i := range s.ColumnCount() {
-					row = append(row, s.ColumnText(i))
-				}
-				got += strings.Join(row, ",") + ";"
-			}
-			is.Equal(t, test.want, got, text)
+			is.Equal(t, test.want, rowsOf(t, c, text), text)
 		})
 	}
 
@@ -299,6 +318,27 @@ func TestRaised_Keyed(t *testing.T) {
 			is.Equal(t, "", text)
 		}
 	})
+}
+
+// rowsOf gives the rows of the query of the text, each with a semicolon behind it and commas between its values.
+func rowsOf(t *testing.T, c *sqlite.Conn, text string) string {
+	t.Helper()
+	s, err := c.Prepare(text)
+	is.NotError(t, err, text)
+	defer func() { _ = s.Finalize() }()
+	got := ""
+	for {
+		ok, err := s.Step()
+		is.NotError(t, err, text)
+		if !ok {
+			return got
+		}
+		var row []string
+		for i := range s.ColumnCount() {
+			row = append(row, s.ColumnText(i))
+		}
+		got += strings.Join(row, ",") + ";"
+	}
 }
 
 func TestRaised_Alone(t *testing.T) {
@@ -358,7 +398,8 @@ func TestRaised_Demands(t *testing.T) {
 		{"should fail for a value of SET", "update t set a = 6 / a", 1, true},
 		{"should fail for a condition of a row of a join", "select x.k from t x join t y on y.k = x.k where 6 / x.a > 1", 1, true},
 		{"should fail for a condition of a row of a join in groups", "select x.k, count(*) from t x join t y on y.k = x.k where 6 / x.a > 1 group by x.k", 1, true},
-		{"should not fail for a row that a join leaves out", "select x.k from t x join t y on y.k = x.k + 1 and y.k = 3 where 6 / x.a > 1", 2, false},
+		{"should not fail for a row that a join leaves out", "select x.k from t x join t y on y.k = x.k + 1 and y.k = 3 where 6 / x.a > 1", 3, false},
+		{"should fail for a condition of a row that the ON leaves out after the WHERE", "select x.k from t x join t y on y.k = x.k and y.a > 9 where 6 / x.a > 1", 2, true},
 		{"should fail for a condition of an ON", "select x.k from t x join t y on y.k = x.k and 6 / x.a > 1", 1, true},
 		{"should give nothing for the ON of a left join", "select x.k from t x left join t y on y.k = x.k and 6 / x.a > 1", 0, false},
 		{"should not fail for a condition without a column, which stands before every row", "select x.k from t x join t y on y.k = 9 where 6 / 0 > 1", 0, false},

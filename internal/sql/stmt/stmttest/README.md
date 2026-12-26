@@ -801,7 +801,7 @@ A call that s4ql must refuse has the start of the message in `Call.Refusal`, or 
 - **`Raised.Dues`** gives the texts that each fail where one operator does for a row that s4ql can come to, in any order of reading, and `Raised.Alone` that of an operator without a column, which s4ql computes before any row.
 - **`Raised.Only`** gives a statement whose texts raise one error alone, where an operator can have several: `->` fails for a document that is JSON5 in one row and for one with a name twice in the next.
 - **`Raised.Demands`** gives the texts that each fail only where s4ql must fail, in whatever order it reads: each condition that can fail for the rows for which the others are true, and the result columns for the rows that the statement gives.
-- **`Raised.Keyed`** puts the terms of the ORDER BY behind the result columns, and a mark on each row that s4ql fails to compute. `Strays` compares the rows of s4ql with that, in order, where ties can come in any.
+- **`Raised.Keyed`** puts the terms of the ORDER BY behind the result columns, and a mark on each row that s4ql fails to compute. With `RaisedForm.Failing`, a row that a condition of the WHERE fails for is there too, so that a row behind it in the order is seen to come too late. `Strays` compares the rows of s4ql with that, in order, where ties can come in any.
 - **It says that an error is due, and not that it is due first.** The models of the other profiles know the access and its direction, and say that too.
 
 ### CASE and its functions

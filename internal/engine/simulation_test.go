@@ -8100,7 +8100,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"tooLongIsFalse", defaultWorkload, "default", stmttest.Crossed, []string{lost, ", and SQLite ", noDifference}},
 		{"failedRowGiven", defaultWorkload, "default", stmttest.Crossed, []string{" before its error, and SQLite no row like that", noDifference,
 			// A result column of the row that fails its WHERE can fail too.
-			invented}},
+			invented,
+			// The row can be the last that a LIMIT takes, so that no error comes.
+			"] in order, and SQLite ["}},
 		{"longDropsLast", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite "}},
 		{"divisionOverflows", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
 		{"failureEnds", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost, noDifference}},

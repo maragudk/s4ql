@@ -158,6 +158,21 @@ func computesFirst(parts ...string) func(o Observed) bool {
 	}
 }
 
+// computesAlone reports whether the statement of src has an operator in an expression without a column or in a select in
+// parentheses, which s4ql computes before it reads a row.
+func computesAlone(src string) bool {
+	r, err := Raise(src, 0)
+	if err != nil {
+		return false
+	}
+	for i := range r.Operators {
+		if r.Alone(i) != "" || r.Subqueries(i) != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // rowsForTooBig reports whether SQLite has `string or blob too big`, and s4ql the rows that SQLite gives without the
 // limit, but for the sign of a zero, or any where SQLite fails without it too.
 func rowsForTooBig(o Observed) bool {
@@ -177,14 +192,19 @@ func otherZero(o Observed) bool {
 	return o.Ours.Err == "" && o.Theirs.Err == "" && !sameRows(o.Ours.Rows, o.Theirs.Rows) && sameRows(unsigned(o.Ours.Rows), unsigned(o.Theirs.Rows))
 }
 
-// negativeZero matches the value of a row that is a zero with a sign, with what comes after it.
-var negativeZero = regexp.MustCompile(`real -0([,"]|$)`)
+// textOrZero matches a TEXT of a row, which has quotes, and a REAL that is a zero with a sign.
+var textOrZero = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|real -0(?:,|$)`)
 
 // unsigned gives rows without the signs of their zeros.
 func unsigned(rows []string) []string {
 	all := make([]string, len(rows))
 	for i, r := range rows {
-		all[i] = negativeZero.ReplaceAllString(r, "real 0$1")
+		all[i] = textOrZero.ReplaceAllStringFunc(r, func(v string) string {
+			if strings.HasPrefix(v, `"`) {
+				return v
+			}
+			return strings.Replace(v, "-0", "0", 1)
+		})
 	}
 	return all
 }
@@ -561,6 +581,26 @@ func Differences() []Difference {
 			Planted: "failedRowGiven",
 		},
 		{
+			ID: "not-finite", Class: ErrorForAnswer,
+			When:   "an operator or an aggregate has a real value that is infinite",
+			Record: "todo/arithmetic.md", Words: "A real result that is infinite is an error",
+			Excuses: []string{
+				"evaluation error that SQLite's result of its operator justifies",
+				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
+			},
+			Driver: []string{
+				"an evaluation error of arithmetic, which SQLite's result of its operator justifies",
+			},
+			Holds: failsWith("real result that is not finite in "),
+			Shown: Shown{
+				Setup:  shownTables,
+				Src:    "select r * 1e308 from t where k = 2",
+				Ours:   "s4ql: real result that is not finite in * (at offset 7)",
+				Theirs: "[real +Inf]",
+				Near:   "select r * 1e307 from t where k = 2",
+			},
+		},
+		{
 			ID: "division-by-zero", Class: ErrorForAnswer,
 			When:   "a divisor is 0",
 			Record: "todo/arithmetic.md", Words: "A division by zero gives NULL",
@@ -605,7 +645,7 @@ func Differences() []Difference {
 				"part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule",
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
-			Holds: computesFirst("+", "-", "*", "/", "%", "|", "("),
+			Holds: func(o Observed) bool { return computesFirst("")(o) && computesAlone(o.Src) },
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select k from t where k = 99 and 1 / (1 - 1) = 1",
@@ -655,7 +695,7 @@ func Differences() []Difference {
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
 			Holds: func(o Observed) bool {
-				return strings.HasPrefix(o.Ours.Err, "1/1: sub-select returns ") && o.Theirs.Err == ""
+				return strings.HasPrefix(o.Ours.Err, "1/1: sub-select returns ") && o.Theirs.Err == "" && strings.Contains(strings.ToLower(o.Src), " in (select ")
 			},
 			Shown: Shown{
 				Setup:  shownTables,
@@ -712,14 +752,12 @@ func Differences() []Difference {
 		},
 		{
 			ID: "text-that-is-none", Class: ErrorForAnswer,
-			When:   "a CAST or char gives bytes that are no UTF-8, a NUL, or an infinity",
+			When:   "a CAST or char gives bytes that are no UTF-8, or a NUL",
 			Record: "todo/text-functions.md", Words: "that is not valid UTF-8 or has the character NUL",
 			Excuses: []string{
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
-			Holds: func(o Observed) bool {
-				return failsWith("text that is not valid UTF-8")(o) || failsWith("real result that is not finite")(o) && strings.Contains(strings.ToLower(o.Src), "cast")
-			},
+			Holds: failsWith("text that is not valid UTF-8"),
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select cast(x'ff' as text)",
@@ -779,7 +817,7 @@ func Differences() []Difference {
 				"a select that fails for a text that is no JSON, in a row that SQLite's plan leaves out",
 				"a write that fails for an argument that is no JSON, where SQLite finds no row",
 			},
-			Holds: func(o Observed) bool { return o.Ours.Err == givenMalformed && o.Theirs.Err != givenMalformed },
+			Holds: func(o Observed) bool { return o.Ours.Err == givenMalformed && computesFirst("->")(o) },
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "update t set s = '{' -> '$.a' where k = 99",
