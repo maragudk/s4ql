@@ -721,6 +721,9 @@ func TestJudgeValues_like(t *testing.T) {
 			s, err := stmt.Check(c.src)
 			is.NotError(t, err)
 			got := answer{err: c.err}
+			if c.err != "" {
+				got.offset = -1
+			}
 			query := strings.HasPrefix(c.src, "select")
 			if query && c.err == "" {
 				got = d.i.query(c.src)

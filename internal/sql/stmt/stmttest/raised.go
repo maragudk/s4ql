@@ -43,6 +43,8 @@ type Raised struct {
 	// WHERE by each of those ONs.
 	joined  map[*ast.Where][]ast.Expr
 	whereOf map[*ast.JoinOn]*ast.Where
+	// returning is set while collect is in a RETURNING.
+	returning bool
 	// only is the message of the one error that a text raises, or "" for every one.
 	only string
 }
@@ -203,8 +205,13 @@ func (r *Raised) tested(x ast.Expr, around [][]*source) {
 
 // collect the operators below n, those of its operands first, and the parameters. whole is the largest
 // expression without a column that holds n, inside is set where n is an operand of an expression with one, and or is
-// the largest OR that holds n in its select, or nil.
+// the largest OR that holds n in its select, or nil. In a RETURNING, s4ql computes a part without a column before the
+// first row, so there no expression with one holds n.
 func (r *Raised) collect(n ast.Node, whole ast.Node, inside bool, or ast.Expr) {
+	if _, ok := n.(*ast.Returning); ok {
+		r.returning = true
+		defer func() { r.returning = false }()
+	}
 	if _, ok := n.(*ast.Select); ok {
 		or = nil
 	}
@@ -222,7 +229,7 @@ func (r *Raised) collect(n ast.Node, whole ast.Node, inside bool, or ast.Expr) {
 	}
 	for _, c := range ast.Children(n) {
 		x, ok := n.(ast.Expr)
-		r.collect(c, whole, inside || ok && whole == nil && !tests(x), or)
+		r.collect(c, whole, !r.returning && (inside || ok && whole == nil && !tests(x)), or)
 	}
 	if op, ok := operatorOf(n); ok {
 		r.number[n] = len(r.Operators)

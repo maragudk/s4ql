@@ -336,6 +336,8 @@ func TestRaised_Alone(t *testing.T) {
 		{"should give an expression without a column", "select k from t where 1 / 2 = k", true},
 		{"should give nothing for one in an OR, which waits for a row", "select k from t where k > 1 or 1 / 2 = k", false},
 		{"should give an OR without a column", "select k from t where 1 = 2 or 1 / 2 = 3", true},
+		{"should give a part of an expression with a column in a RETURNING", "delete from t returning k + 1 / 2", true},
+		{"should give nothing for a part of an expression with a column elsewhere", "delete from t where k + 1 / 2 = 1", false},
 		{"should give a concatenation in an OR, which does not wait", "select k from t where k > 1 or s = 'a' || 'b'", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

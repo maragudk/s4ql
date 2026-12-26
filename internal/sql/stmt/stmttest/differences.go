@@ -838,7 +838,7 @@ func Differences() []Difference {
 				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
 			},
 			Holds: func(o Observed) bool {
-				return (o.Ours.Err == givenEscape || o.Ours.Err == givenPattern) && o.Theirs.Err == ""
+				return (o.Ours.Err == givenEscape || o.Ours.Err == givenPattern) && o.Theirs.Err != o.Ours.Err
 			},
 			Shown: Shown{
 				Setup:  shownTables,
