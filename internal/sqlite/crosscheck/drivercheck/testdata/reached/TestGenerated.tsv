@@ -5943,10 +5943,10 @@ distinct	16	5	reached: distinct: advice followed: order by the whole list
 distinct	36	12	reached: distinct: delivered backward
 distinct	34	11	reached: distinct: delivered forward
 distinct	198	66	reached: distinct: delivered order
-distinct	31	10	reached: distinct: delivered order with LIMIT
-distinct	346	115	reached: distinct: duplicate apart from its first row
+distinct	30	10	reached: distinct: delivered order with LIMIT
+distinct	343	114	reached: distinct: duplicate apart from its first row
 distinct	96	32	reached: distinct: duplicate in sorted order after as many rows as the LIMIT
-distinct	693	231	reached: distinct: duplicate next to its first row
+distinct	692	230	reached: distinct: duplicate next to its first row
 distinct	209	69	reached: distinct: duplicate with a NULL
 distinct	117	39	reached: distinct: duplicate with a NULL beside a value
 distinct	95	31	reached: distinct: duplicate with a zero of the other sign
@@ -5966,11 +5966,11 @@ distinct	24	8	reached: distinct: refused: leave out DISTINCT beside an aggregate
 distinct	21	7	reached: distinct: refused: leave out DISTINCT beside randomblob
 distinct	14	4	reached: distinct: refused: order by the whole list
 distinct	23	7	reached: distinct: row of a left join without a match equal to one with a match
-distinct	13	4	reached: distinct: rows before the error of a DISTINCT
+distinct	12	4	reached: distinct: rows before the error of a DISTINCT
 distinct	264	88	reached: distinct: rows that differ in the last column alone
 distinct	120	40	reached: distinct: scalar subquery with one row by its DISTINCT alone
 distinct	366	122	reached: distinct: sorted order
-distinct	126	42	reached: distinct: sorted order with LIMIT
+distinct	127	42	reached: distinct: sorted order with LIMIT
 distinct	13	4	reached: distinct: ties backward
 distinct	10	3	reached: distinct: ties forward
 distinct	10	3	reached: groups: NULL key
@@ -6121,10 +6121,10 @@ time	154	51	reached: WHERE that gives no row of a table with rows
 time	112	37	reached: WHERE that gives some rows of a table
 time	21	7	reached: WHERE that reads a get of one key ok
 time	9	3	reached: aggregates: avg after own writes
-time	46	15	reached: aggregates: avg by full table scan
-time	14	4	reached: aggregates: avg by index range
+time	43	14	reached: aggregates: avg by full table scan
+time	15	5	reached: aggregates: avg by index range
 time	10	3	reached: aggregates: avg by no-row access
-time	15	5	reached: aggregates: avg by primary key range
+time	13	4	reached: aggregates: avg by primary key range
 time	35	11	reached: aggregates: avg no rows
 time	50	16	reached: aggregates: avg real
 time	35	11	reached: aggregates: max(x) no rows
@@ -6141,10 +6141,10 @@ time	24	8	reached: aggregates: subquery in a write transaction after its own wri
 time	55	18	reached: aggregates: subquery with empty inner result
 time	4	1	reached: aggregates: subquery with index used by outer access
 time	9	3	reached: aggregates: sum after own writes
-time	46	15	reached: aggregates: sum by full table scan
-time	14	4	reached: aggregates: sum by index range
+time	43	14	reached: aggregates: sum by full table scan
+time	15	5	reached: aggregates: sum by index range
 time	10	3	reached: aggregates: sum by no-row access
-time	15	5	reached: aggregates: sum by primary key range
+time	13	4	reached: aggregates: sum by primary key range
 time	50	16	reached: aggregates: sum integer
 time	35	11	reached: aggregates: sum no rows
 time	4	1	reached: aggregates: sum with NULL left out
@@ -6152,10 +6152,10 @@ time	110	36	reached: argument empty string
 time	940	313	reached: argument int64
 time	251	83	reached: argument string
 time	21	7	reached: comparison with literal integer ok
-time	46	15	reached: count(*): by full table scan
-time	14	4	reached: count(*): by index range
+time	43	14	reached: count(*): by full table scan
+time	15	5	reached: count(*): by index range
 time	10	3	reached: count(*): by no-row access
-time	15	5	reached: count(*): by primary key range
+time	13	4	reached: count(*): by primary key range
 time	15	5	reached: count(*): ok in a read-only transaction
 time	9	3	reached: count(*): ok in a write transaction after its own writes
 time	13	4	reached: count(*): ok in a write transaction before writes
@@ -6738,18 +6738,18 @@ or	18	6	reached: or: delete with or and RETURNING
 or	174	58	reached: or: delete with or that changes no row
 or	15	5	reached: or: delete with or that fails
 or	59	19	reached: or: error before any row: s4ql: division by zero
-or	106	35	reached: or: error of a later side that a true one hides
+or	107	35	reached: or: error of a later side that a true one hides
 or	499	166	reached: or: first row of a join
 or	39	13	reached: or: inner join
 or	39	13	reached: or: inner join: lookup by the primary key
 or	348	116	reached: or: or below an aggregate or GROUP BY
-or	52	17	reached: or: or beside an error: s4ql: division by zero
+or	50	16	reached: or: or beside an error: s4ql: division by zero
 or	15	5	reached: or: or beside an error: s4ql: integer overflow
 or	30	10	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
-or	900	300	reached: or: or beside the access full_scan
-or	528	176	reached: or: or beside the access index
+or	825	275	reached: or: or beside the access full_scan
+or	612	204	reached: or: or beside the access index
 or	83	27	reached: or: or beside the access none
-or	355	118	reached: or: or beside the access primary_key
+or	348	116	reached: or: or beside the access primary_key
 or	150	50	reached: or: or between values that is not true
 or	157	52	reached: or: or between values that is true
 or	241	80	reached: or: or in HAVING
@@ -6761,10 +6761,10 @@ or	240	80	reached: or: or in a select of an inner join
 or	1515	505	reached: or: or in a select of one table
 or	415	138	reached: or: or in a subquery
 or	677	225	reached: or: or in an and in an or
-or	132	44	reached: or: or in delivered order
-or	162	54	reached: or: or in sorted order
+or	126	42	reached: or: or in delivered order
+or	169	56	reached: or: or in sorted order
 or	441	147	reached: or: or over both tables
-or	147	49	reached: or: or read backward
+or	148	49	reached: or: or read backward
 or	137	45	reached: or: or read forward
 or	74	24	reached: or: or with a LIMIT that ends it
 or	80	26	reached: or: refused by the rules: join without a lookup
@@ -6773,12 +6773,12 @@ or	32	10	reached: or: refused: write OR as a condition of its own
 or	19	6	reached: or: refused: write one join for each side of the OR
 or	39	13	reached: or: refused: write the opposite of each condition
 or	30	10	reached: or: refused: write the opposite operator
-or	513	171	reached: or: row that a later side alone lets through
+or	514	171	reached: or: row that a later side alone lets through
 or	146	48	reached: or: row that a later side lets through beside a NULL of the first
 or	78	26	reached: or: row that no side lets through, in ON of a left join
 or	35	11	reached: or: row that no side lets through, in ON of an inner join
 or	675	225	reached: or: row that no side lets through, in WHERE
-or	590	196	reached: or: row that the first side lets through
+or	592	197	reached: or: row that the first side lets through
 or	24	8	reached: or: rows before the error of a select with or
 or	1050	350	reached: or: side between values
 or	1355	451	reached: or: side that computes a value
@@ -7489,7 +7489,7 @@ countdistinct	33	11	reached: countdistinct: count(distinct x) over groups of an 
 countdistinct	74	24	reached: countdistinct: count(distinct x) that fails: s4ql: division by zero
 countdistinct	17	5	reached: countdistinct: count(distinct x) that fails: s4ql: integer overflow
 countdistinct	68	22	reached: countdistinct: duplicate after more than five values
-countdistinct	313	104	reached: countdistinct: duplicate apart from its like
+countdistinct	311	103	reached: countdistinct: duplicate apart from its like
 countdistinct	114	38	reached: countdistinct: duplicate with a zero of the other sign
 countdistinct	286	95	reached: countdistinct: first row of a count(distinct x)
 countdistinct	124	41	reached: countdistinct: groups in delivered order
@@ -7712,10 +7712,10 @@ cte	17	5	reached: cte: bodies of both kinds under an aggregate
 cte	40	13	reached: cte: bodies of both kinds under no clause
 cte	681	227	reached: cte: body merged
 cte	1848	616	reached: cte: body streamed
-cte	73	24	reached: cte: condition over a merged body: full scan
-cte	27	9	reached: cte: condition over a merged body: index
+cte	67	22	reached: cte: condition over a merged body: full scan
+cte	30	10	reached: cte: condition over a merged body: index
 cte	32	10	reached: cte: condition over a merged body: none
-cte	27	9	reached: cte: condition over a merged body: primary key
+cte	30	10	reached: cte: condition over a merged body: primary key
 cte	5	1	reached: cte: condition that drops rows of a streamed body with DISTINCT
 cte	3	1	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
 cte	10	3	reached: cte: condition that drops rows of a streamed body with GROUP BY
@@ -7751,7 +7751,7 @@ cte	14	4	reached: cte: rows that tie in the order of a streamed body
 cte	884	294	reached: cte: selects in a chain: 2
 cte	566	188	reached: cte: selects in a chain: 3
 cte	171	57	reached: cte: selects in a chain: 4
-cte	225	75	reached: cte: streamed body in a drawn direction
+cte	226	75	reached: cte: streamed body in a drawn direction
 cte	188	62	reached: cte: streamed body that is not run
 cte	135	45	reached: cte: streamed body with DISTINCT
 cte	122	40	reached: cte: streamed body with DISTINCT and LIMIT
@@ -8405,7 +8405,7 @@ returningexprs	22	7	reached: table read back after an evaluation error of an upd
 returningexprs	83	27	reached: table read back after an evaluation error of an update or a delete, outside a transaction
 returningexprs	1452	484	reached: table read back after an update or a delete
 returningexprs	61	20	reached: update WHERE that reads a get of one key ok, rows changed
-returningexprs	99	33	reached: update WHERE that reads a scan of every row ok, rows changed
+returningexprs	76	25	reached: update WHERE that reads a scan of every row ok, rows changed
 returningexprs	8	2	reached: update with RETURNING with a subquery through prepare, query ok
 returningexprs	13	4	reached: update with RETURNING with a subquery through query ok
 returningexprs	91	30	reached: update with WHERE attempt to write a readonly database
@@ -8557,7 +8557,7 @@ like	328	109	reached: insert without a list attempt to write a readonly database
 like	3212	1070	reached: insert without a list ok
 like	17	5	reached: like: NULL that like leaves out, in ON of a left join
 like	25	8	reached: like: NULL that like leaves out, in ON of an inner join
-like	246	82	reached: like: NULL that like leaves out, in WHERE
+like	247	82	reached: like: NULL that like leaves out, in WHERE
 like	7	2	reached: like: NULL that not like leaves out, in ON of a left join
 like	12	4	reached: like: NULL that not like leaves out, in ON of an inner join
 like	103	34	reached: like: NULL that not like leaves out, in WHERE
@@ -8578,11 +8578,11 @@ like	75	25	reached: like: escape as an argument: text
 like	197	65	reached: like: escape of a column of text
 like	493	164	reached: like: first row of a join
 like	562	187	reached: like: like below an aggregate or GROUP BY
-like	20	6	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
-like	963	321	reached: like: like beside the access full_scan
-like	580	193	reached: like: like beside the access index
+like	19	6	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
+like	924	308	reached: like: like beside the access full_scan
+like	629	209	reached: like: like beside the access index
 like	156	52	reached: like: like beside the access none
-like	299	99	reached: like: like beside the access primary_key
+like	290	96	reached: like: like beside the access primary_key
 like	7	2	reached: like: like between values that is NULL
 like	119	39	reached: like: like between values that is false
 like	103	34	reached: like: like between values that is true
@@ -8597,7 +8597,7 @@ like	1490	496	reached: like: like in a select of one table
 like	251	83	reached: like: like in a subquery
 like	470	156	reached: like: like in an or
 like	108	36	reached: like: like in delivered order
-like	163	54	reached: like: like in sorted order
+like	164	54	reached: like: like in sorted order
 like	330	110	reached: like: like in the select list
 like	51	17	reached: like: like over both tables
 like	108	36	reached: like: like read backward
@@ -8627,17 +8627,17 @@ like	16	5	reached: like: refused: write the operator for the function
 like	17	5	reached: like: refused: write the range of a prefix
 like	34	11	reached: like: row that like alone leaves out, in ON of a left join
 like	40	13	reached: like: row that like alone leaves out, in ON of an inner join
-like	414	138	reached: like: row that like alone leaves out, in WHERE
+like	415	138	reached: like: row that like alone leaves out, in WHERE
 like	11	3	reached: like: row that like lets through, in ON of a left join
 like	17	5	reached: like: row that like lets through, in ON of an inner join
-like	203	67	reached: like: row that like lets through, in WHERE
+like	204	68	reached: like: row that like lets through, in WHERE
 like	8	2	reached: like: row that not like alone leaves out, in ON of a left join
 like	16	5	reached: like: row that not like alone leaves out, in ON of an inner join
 like	135	45	reached: like: row that not like alone leaves out, in WHERE
 like	6	2	reached: like: row that not like lets through, in ON of a left join
 like	14	4	reached: like: row that not like lets through, in ON of an inner join
 like	148	49	reached: like: row that not like lets through, in WHERE
-like	5	1	reached: like: rows before the error of a select with like
+like	4	1	reached: like: rows before the error of a select with like
 like	41	13	reached: like: tested value as a literal: number
 like	246	82	reached: like: tested value as a literal: text
 like	6	2	reached: like: tested value as an argument: number
@@ -8702,8 +8702,8 @@ like	45	15	read-only transaction: rows left open
 like	72	24	read-only transaction: select ok with rows
 like	163	54	select no rows
 like	207	69	select no such table
-like	1508	502	select ok
-like	693	231	select ok with rows
+like	1509	503	select ok
+like	694	231	select ok with rows
 like	363	121	write transaction begin ok
 like	27	9	write transaction commit ok after a create table
 like	75	25	write transaction commit ok after a failed call
@@ -8858,8 +8858,8 @@ insubquery	89	29	reached: in: in in WHERE of a join of three tables
 insubquery	234	78	reached: in: in in a select of a left join
 insubquery	174	58	reached: in: in in a select of an inner join
 insubquery	1448	482	reached: in: in in a select of one table
-insubquery	86	28	reached: in: in in delivered order
-insubquery	102	34	reached: in: in in sorted order
+insubquery	83	27	reached: in: in in delivered order
+insubquery	105	35	reached: in: in in sorted order
 insubquery	27	9	reached: in: in under LIMIT 0
 insubquery	61	20	reached: in: in with a LIMIT that ends it
 insubquery	377	125	reached: in: in with an aggregate or GROUP BY
@@ -11728,7 +11728,7 @@ params	71	23	reached: WHERE that gives no row of a table with rows
 params	147	49	reached: WHERE that gives some rows of a table
 params	7	2	reached: WHERE that reads a get of one key ok
 params	7	2	reached: WHERE that reads a scan from a lower bound ok
-params	421	140	reached: WHERE that reads a scan of every row ok
+params	405	135	reached: WHERE that reads a scan of every row ok
 params	10	3	reached: WHERE that reads a scan to an upper bound ok
 params	4	1	reached: WHERE that reads no row ok
 params	11	3	reached: WHERE that tests a column more than once ok
@@ -11793,8 +11793,8 @@ params	77	25	reached: joins: lookup by two columns
 params	7	2	reached: joins: refused by the rules: join without a lookup
 params	10	3	reached: joins: refused by the rules: left join without a lookup
 params	17	5	reached: like: first row of a join
-params	30	10	reached: like: like beside the access full_scan
-params	6	2	reached: like: like beside the access index
+params	29	9	reached: like: like beside the access full_scan
+params	7	2	reached: like: like beside the access index
 params	5	1	reached: like: like beside the access primary_key
 params	43	14	reached: like: like in WHERE
 params	4	1	reached: like: like in a select of an inner join
@@ -11817,9 +11817,9 @@ params	423	141	reached: listed: rows
 params	38	12	reached: or: delete with or
 params	24	8	reached: or: delete with or that changes no row
 params	11	3	reached: or: first row of a join
-params	43	14	reached: or: or beside the access full_scan
+params	42	14	reached: or: or beside the access full_scan
 params	4	1	reached: or: or beside the access index
-params	4	1	reached: or: or beside the access primary_key
+params	5	1	reached: or: or beside the access primary_key
 params	51	17	reached: or: or in WHERE
 params	7	2	reached: or: or in a select of an inner join
 params	44	14	reached: or: or in a select of one table
@@ -12400,9 +12400,9 @@ schema	31	10	reached: schema: left join: several matches of one row
 schema	105	35	reached: schema: left row with a match
 schema	100	33	reached: schema: left row without a match
 schema	33	11	reached: schema: like below an aggregate or GROUP BY
-schema	38	12	reached: schema: like beside the access full_scan
-schema	55	18	reached: schema: like beside the access index
-schema	20	6	reached: schema: like beside the access primary_key
+schema	35	11	reached: schema: like beside the access full_scan
+schema	49	16	reached: schema: like beside the access index
+schema	29	9	reached: schema: like beside the access primary_key
 schema	108	36	reached: schema: like in WHERE
 schema	11	3	reached: schema: like in a select of a left join
 schema	12	4	reached: schema: like in a select of an inner join
@@ -12420,9 +12420,9 @@ schema	40	13	reached: schema: loops forward and backward
 schema	47	15	reached: schema: loops forward and forward
 schema	53	17	reached: schema: not like
 schema	26	8	reached: schema: or below an aggregate or GROUP BY
-schema	16	5	reached: schema: or beside the access full_scan
-schema	30	10	reached: schema: or beside the access index
-schema	25	8	reached: schema: or beside the access primary_key
+schema	13	4	reached: schema: or beside the access full_scan
+schema	29	9	reached: schema: or beside the access index
+schema	29	9	reached: schema: or beside the access primary_key
 schema	74	24	reached: schema: or in WHERE
 schema	6	2	reached: schema: or in a select of a left join
 schema	5	1	reached: schema: or in a select of an inner join
@@ -12481,8 +12481,8 @@ schema	28	9	reached: schema: row that not like lets through, in WHERE
 schema	25	8	reached: schema: row that the first side lets through
 schema	93	31	reached: schema: scalar subquery in the select list
 schema	751	250	reached: schema: select beyond the model
-schema	537	179	reached: schema: select by a key of one column
-schema	260	86	reached: schema: select by an index
+schema	558	186	reached: schema: select by a key of one column
+schema	239	79	reached: schema: select by an index
 schema	7	2	reached: schema: select by an index and a range
 schema	88	29	reached: schema: select in delivered order
 schema	58	19	reached: schema: select in delivered order backward
@@ -12780,7 +12780,7 @@ inlookup	361	=	excused: SQLite's error at prepare, s4ql's at the run of the stat
 inlookup	30	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 inlookup	18	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 inlookup	35	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-inlookup	5	=	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+inlookup	5	1	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 inlookup	72	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 inlookup	868	289	insert no such table
 inlookup	4333	1444	insert ok

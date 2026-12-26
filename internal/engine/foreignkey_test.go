@@ -1661,7 +1661,13 @@ func (p *pair) keyPrefix() string {
 		return stmttest.DropColumns.KeyKind()
 	case p.foreigns && p.renames:
 		return stmttest.AlterRename.KeyKind()
-	case p.foreigns && p.advice == stmttest.KeyUpdates.KeyKind():
+	}
+	return p.excusePrefix()
+}
+
+// excusePrefix is the start of the kinds of the excuses of the pair for foreign keys.
+func (p *pair) excusePrefix() string {
+	if p.foreigns && p.advice == stmttest.KeyUpdates.KeyKind() {
 		return p.advice
 	}
 	return stmttest.ForeignKeys.KeyKind()
@@ -1778,9 +1784,9 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 		p.y.excused("a statement that s4ql refuses for a foreign key, checked against its rule")
 		return ""
 	case k.miscount != "":
-		p.y.excused(strings.Replace(k.miscount, "foreign keys: ", p.keyPrefix(), 1))
+		p.y.excused(strings.Replace(k.miscount, "foreign keys: ", p.excusePrefix(), 1))
 	case k.recounted:
-		p.y.excused(strings.Replace(recounting, "foreign keys: ", p.keyPrefix(), 1))
+		p.y.excused(strings.Replace(recounting, "foreign keys: ", p.excusePrefix(), 1))
 	}
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)

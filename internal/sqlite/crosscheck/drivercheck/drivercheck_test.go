@@ -1807,8 +1807,9 @@ type pair struct {
 	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys], and renames for one of
 	// [stmttest.AlterRename].
 	foreigns, renames bool
-	// keyPrefix is the start of the kinds of what the foreign keys reach.
-	keyPrefix string
+	// keyPrefix is the start of the kinds of what the foreign keys reach, and refusedPrefix of what their rules
+	// refuse.
+	keyPrefix, refusedPrefix string
 	// schemas is set for a sequence of [stmttest.Schema].
 	schemas bool
 	// drops is set for a sequence of [stmttest.DropColumns].
@@ -8307,7 +8308,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
 	p.retypes = true
 	p.foreigns, p.drops = q.Profile().HasForeignKeys(), q.Profile() == stmttest.DropColumns
-	p.keyPrefix = q.Profile().KeyKind()
+	p.keyPrefix, p.refusedPrefix = q.Profile().KeyExcuseKind(), q.Profile().KeyRefusalKind()
 	p.renames = q.Profile() == stmttest.AlterRename
 	p.schemas = q.Profile() == stmttest.Schema
 	p.insertErrors = q.Profile() == stmttest.InsertErrors

@@ -1,6 +1,6 @@
 # The schema
 
-**Agreed** with Markus on 2026-12-23. Primary keys of several columns, `unique` constraints, `alter table ... add column`, `rename column`, and `rename to`, `alter table ... drop column`, and foreign keys are built, and so is reading the schema, agreed on 2026-12-25. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). Formats still break freely (see [AGENTS.md](../../AGENTS.md)).
+**Agreed** with Markus on 2026-12-23. Primary keys of several columns, `unique` constraints, `alter table ... add column`, `drop column`, `rename column`, and `rename to`, and foreign keys are built, and so is reading the schema, agreed on 2026-12-25. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). Formats still break freely (see [AGENTS.md](../../AGENTS.md)).
 
 ## `unique` constraints
 

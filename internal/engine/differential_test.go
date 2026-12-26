@@ -1856,7 +1856,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
 	p.lookups, p.uniqueOrders = profile == stmttest.InLookups, profile == stmttest.UniqueOrder
 	p.foreigns, p.renames = profile.HasForeignKeys(), profile == stmttest.AlterRename
-	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile == stmttest.ForeignKeys || p.renames || p.uniqueOrders
+	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile.OfForeignKeys() || p.renames || p.uniqueOrders
 	p.unions = profile == stmttest.Union
 	p.schemas = profile == stmttest.Schema
 	p.params = profile == stmttest.Params

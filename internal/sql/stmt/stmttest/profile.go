@@ -729,6 +729,23 @@ func (p *Profile) KeyKind() string {
 	case p.Renames, p.KeyUpdates:
 		return p.AdviceKind()
 	}
+	return p.KeyExcuseKind()
+}
+
+// KeyRefusalKind is the start of the kinds of the statements of p that the rules of foreign keys refuse.
+func (p *Profile) KeyRefusalKind() string {
+	if p.DropColumns {
+		return p.KeyKind()
+	}
+	return p.KeyExcuseKind()
+}
+
+// KeyExcuseKind is the start of the kinds of where SQLite's answer to a statement of p on tables with foreign keys
+// is not the one to compare with.
+func (p *Profile) KeyExcuseKind() string {
+	if p.KeyUpdates {
+		return p.AdviceKind()
+	}
 	return ForeignKeys.AdviceKind()
 }
 

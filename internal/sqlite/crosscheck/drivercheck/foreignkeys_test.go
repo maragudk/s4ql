@@ -113,7 +113,7 @@ func (p *pair) keyRefused(src string, c call, s stmt.Statement, runs [][]any, go
 	}
 	p.y.excused(excusedKey)
 	if p.y != nil {
-		p.y.reached(p.keyPrefix + "refused: " + rule)
+		p.y.reached(p.refusedPrefix + "refused: " + rule)
 	}
 	return "", true
 }

@@ -7290,8 +7290,8 @@ distinct	17	5	reached: distinct: advice followed: order by the whole list
 distinct	41	13	reached: distinct: delivered backward
 distinct	34	11	reached: distinct: delivered forward
 distinct	235	78	reached: distinct: delivered order
-distinct	43	14	reached: distinct: delivered order with LIMIT
-distinct	450	150	reached: distinct: duplicate apart from its first row
+distinct	42	14	reached: distinct: delivered order with LIMIT
+distinct	448	149	reached: distinct: duplicate apart from its first row
 distinct	115	38	reached: distinct: duplicate in sorted order after as many rows as the LIMIT
 distinct	902	300	reached: distinct: duplicate next to its first row
 distinct	281	93	reached: distinct: duplicate with a NULL
@@ -7310,11 +7310,11 @@ distinct	29	9	reached: distinct: refused: leave out DISTINCT beside an aggregate
 distinct	18	6	reached: distinct: refused: leave out DISTINCT beside randomblob
 distinct	17	5	reached: distinct: refused: order by the whole list
 distinct	39	13	reached: distinct: row of a left join without a match equal to one with a match
-distinct	21	7	reached: distinct: rows before the error of a DISTINCT
+distinct	20	6	reached: distinct: rows before the error of a DISTINCT
 distinct	345	115	reached: distinct: rows that differ in the last column alone
 distinct	133	44	reached: distinct: scalar subquery with one row by its DISTINCT alone
 distinct	442	147	reached: distinct: sorted order
-distinct	157	52	reached: distinct: sorted order with LIMIT
+distinct	158	52	reached: distinct: sorted order with LIMIT
 distinct	15	5	reached: distinct: ties backward
 distinct	10	3	reached: distinct: ties forward
 distinct	8	2	reached: groups: NULL key
@@ -7397,11 +7397,11 @@ time	26	8	reached: WHERE run by every path
 time	26	8	reached: WHERE run by every path on a table with an index
 time	30	10	reached: WHERE that gives some rows of a table
 time	30	10	reached: WHERE that reads a get of one key ok
-time	46	15	reached: aggregates: avg by full table scan
+time	43	14	reached: aggregates: avg by full table scan
 time	4	1	reached: aggregates: avg by index equality
-time	20	6	reached: aggregates: avg by index range
+time	22	7	reached: aggregates: avg by index range
 time	4	1	reached: aggregates: avg by no-row access
-time	17	5	reached: aggregates: avg by primary key range
+time	14	4	reached: aggregates: avg by primary key range
 time	33	11	reached: aggregates: avg no rows
 time	58	19	reached: aggregates: avg real
 time	33	11	reached: aggregates: max(x) no rows
@@ -7415,11 +7415,11 @@ time	192	64	reached: aggregates: subquery in SELECT
 time	102	34	reached: aggregates: subquery in UPDATE
 time	24	8	reached: aggregates: subquery with empty inner result
 time	62	20	reached: aggregates: subquery with index used by outer access
-time	46	15	reached: aggregates: sum by full table scan
+time	43	14	reached: aggregates: sum by full table scan
 time	4	1	reached: aggregates: sum by index equality
-time	20	6	reached: aggregates: sum by index range
+time	22	7	reached: aggregates: sum by index range
 time	4	1	reached: aggregates: sum by no-row access
-time	17	5	reached: aggregates: sum by primary key range
+time	14	4	reached: aggregates: sum by primary key range
 time	58	19	reached: aggregates: sum integer
 time	33	11	reached: aggregates: sum no rows
 time	4	1	reached: aggregates: sum with NULL left out
@@ -7442,11 +7442,11 @@ time	56	18	reached: chosen a get of a table of several indexes
 time	9	3	reached: chosen an index with 0 pinned of a table of several indexes, delivered forward
 time	9	3	reached: chosen every row of a table of several indexes, sorted
 time	30	10	reached: comparison with literal integer ok
-time	46	15	reached: count(*): by full table scan
+time	43	14	reached: count(*): by full table scan
 time	4	1	reached: count(*): by index equality
-time	20	6	reached: count(*): by index range
+time	22	7	reached: count(*): by index range
 time	4	1	reached: count(*): by no-row access
-time	17	5	reached: count(*): by primary key range
+time	14	4	reached: count(*): by primary key range
 time	5	1	reached: count(*): ok with EXISTS in WHERE
 time	91	30	reached: count(*): ok with multiple count(*) columns
 time	21	7	reached: count(*): ok with scalar subquery in WHERE
@@ -7564,7 +7564,7 @@ time	387	129	reached: text without a column in WHERE of a select, ok
 time	139	46	reached: text without a column in WHERE of a update, ok
 time	56	18	reached: text without a column in a subquery of a select, ok
 time	32	10	reached: text without a column in a subquery of a update, ok
-time	155	51	reached: text: constant text that serves a bound of an index
+time	162	54	reached: text: constant text that serves a bound of an index
 time	288	96	reached: text: text beside arithmetic in one statement, ok
 time	28	9	reached: text: the key compared with a text, ok
 time	11	3	reached: time: advice followed: leave the column out of an insert
@@ -8025,16 +8025,16 @@ or	20	6	reached: or: delete with or and RETURNING
 or	131	43	reached: or: delete with or that changes no row
 or	10	3	reached: or: delete with or that fails
 or	51	17	reached: or: error before any row: s4ql: division by zero
-or	114	38	reached: or: error of a later side that a true one hides
+or	115	38	reached: or: error of a later side that a true one hides
 or	323	107	reached: or: or below an aggregate or GROUP BY
 or	8	2	reached: or: or beside an error: 18/18: string or blob too big
-or	58	19	reached: or: or beside an error: s4ql: division by zero
+or	56	18	reached: or: or beside an error: s4ql: division by zero
 or	15	5	reached: or: or beside an error: s4ql: integer overflow
 or	23	7	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
-or	783	261	reached: or: or beside the access full_scan
-or	544	181	reached: or: or beside the access index
+or	714	238	reached: or: or beside the access full_scan
+or	622	207	reached: or: or beside the access index
 or	97	32	reached: or: or beside the access none
-or	300	100	reached: or: or beside the access primary_key
+or	293	97	reached: or: or beside the access primary_key
 or	147	49	reached: or: or between values that is not true
 or	161	53	reached: or: or between values that is true
 or	214	71	reached: or: or in HAVING
@@ -8046,10 +8046,10 @@ or	246	82	reached: or: or in a select of an inner join
 or	1348	449	reached: or: or in a select of one table
 or	389	129	reached: or: or in a subquery
 or	682	227	reached: or: or in an and in an or
-or	128	42	reached: or: or in delivered order
-or	167	55	reached: or: or in sorted order
+or	125	41	reached: or: or in delivered order
+or	171	57	reached: or: or in sorted order
 or	455	151	reached: or: or over both tables
-or	157	52	reached: or: or read backward
+or	158	52	reached: or: or read backward
 or	152	50	reached: or: or read forward
 or	76	25	reached: or: or with a LIMIT that ends it
 or	49	16	reached: or: refused by the rules: join without a lookup
@@ -8059,12 +8059,12 @@ or	18	6	reached: or: refused: write one join for each side of the OR
 or	27	9	reached: or: refused: write the opposite of each condition
 or	20	6	reached: or: refused: write the opposite operator
 or	529	176	reached: or: row that a later side alone lets through
-or	147	49	reached: or: row that a later side lets through beside a NULL of the first
+or	148	49	reached: or: row that a later side lets through beside a NULL of the first
 or	82	27	reached: or: row that no side lets through, in ON of a left join
 or	47	15	reached: or: row that no side lets through, in ON of an inner join
-or	675	225	reached: or: row that no side lets through, in WHERE
-or	583	194	reached: or: row that the first side lets through
-or	30	10	reached: or: rows before the error of a select with or
+or	673	224	reached: or: row that no side lets through, in WHERE
+or	584	194	reached: or: row that the first side lets through
+or	28	9	reached: or: rows before the error of a select with or
 or	1054	351	reached: or: side between values
 or	1308	436	reached: or: side that computes a value
 or	629	209	reached: or: side with EXISTS
@@ -8073,11 +8073,11 @@ or	168	56	reached: or: side with IS NOT NULL
 or	321	107	reached: or: side with IS NULL
 or	197	65	reached: or: side with NOT IN
 or	767	255	reached: or: side with a scalar subquery
-or	176	58	reached: or: update with or
+or	177	59	reached: or: update with or
 or	64	21	reached: or: update with or and RETURNING
 or	139	46	reached: or: update with or that changes no row
 or	28	9	reached: or: update with or that computes a value
-or	53	17	reached: or: update with or that fails
+or	52	17	reached: or: update with or that fails
 or	531	177	reached: path backward
 or	511	170	reached: path forward
 or	216	72	reached: path of an index of a descending column
@@ -8618,7 +8618,7 @@ countdistinct	40	13	reached: countdistinct: count(distinct x) over groups of an 
 countdistinct	88	29	reached: countdistinct: count(distinct x) that fails: s4ql: division by zero
 countdistinct	27	9	reached: countdistinct: count(distinct x) that fails: s4ql: integer overflow
 countdistinct	145	48	reached: countdistinct: duplicate after more than five values
-countdistinct	471	157	reached: countdistinct: duplicate apart from its like
+countdistinct	470	156	reached: countdistinct: duplicate apart from its like
 countdistinct	144	48	reached: countdistinct: duplicate with a zero of the other sign
 countdistinct	165	55	reached: countdistinct: groups in delivered order
 countdistinct	165	55	reached: countdistinct: groups in sorted order
@@ -8767,10 +8767,10 @@ cte	18	6	reached: cte: bodies of both kinds under an aggregate
 cte	47	15	reached: cte: bodies of both kinds under no clause
 cte	830	276	reached: cte: body merged
 cte	2355	785	reached: cte: body streamed
-cte	95	31	reached: cte: condition over a merged body: full scan
-cte	33	11	reached: cte: condition over a merged body: index
+cte	88	29	reached: cte: condition over a merged body: full scan
+cte	37	12	reached: cte: condition over a merged body: index
 cte	42	14	reached: cte: condition over a merged body: none
-cte	30	10	reached: cte: condition over a merged body: primary key
+cte	33	11	reached: cte: condition over a merged body: primary key
 cte	5	1	reached: cte: condition that drops rows of a streamed body with DISTINCT
 cte	9	3	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
 cte	12	4	reached: cte: condition that drops rows of a streamed body with GROUP BY
@@ -8808,7 +8808,7 @@ cte	24	8	reached: cte: rows that tie in the order of a streamed body
 cte	1065	355	reached: cte: selects in a chain: 2
 cte	694	231	reached: cte: selects in a chain: 3
 cte	244	81	reached: cte: selects in a chain: 4
-cte	298	99	reached: cte: streamed body in a drawn direction
+cte	302	100	reached: cte: streamed body in a drawn direction
 cte	273	91	reached: cte: streamed body that is not run
 cte	170	56	reached: cte: streamed body with DISTINCT
 cte	169	56	reached: cte: streamed body with DISTINCT and LIMIT
@@ -9341,7 +9341,7 @@ like	30	10	reached: delete with WHERE ok, no row found
 like	58	19	reached: delete with WHERE ok, rows changed
 like	31	10	reached: like: NULL that like leaves out, in ON of a left join
 like	30	10	reached: like: NULL that like leaves out, in ON of an inner join
-like	272	90	reached: like: NULL that like leaves out, in WHERE
+like	273	91	reached: like: NULL that like leaves out, in WHERE
 like	14	4	reached: like: NULL that not like leaves out, in ON of a left join
 like	11	3	reached: like: NULL that not like leaves out, in ON of an inner join
 like	108	36	reached: like: NULL that not like leaves out, in WHERE
@@ -9361,11 +9361,11 @@ like	558	186	reached: like: escape as a literal: text
 like	77	25	reached: like: escape as an argument: text
 like	196	65	reached: like: escape of a column of text
 like	549	183	reached: like: like below an aggregate or GROUP BY
-like	34	11	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
-like	924	308	reached: like: like beside the access full_scan
-like	558	186	reached: like: like beside the access index
+like	33	11	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
+like	869	289	reached: like: like beside the access full_scan
+like	628	209	reached: like: like beside the access index
 like	146	48	reached: like: like beside the access none
-like	295	98	reached: like: like beside the access primary_key
+like	281	93	reached: like: like beside the access primary_key
 like	124	41	reached: like: like between values that is false
 like	112	37	reached: like: like between values that is true
 like	88	29	reached: like: like in GROUP BY
@@ -9379,7 +9379,7 @@ like	1402	467	reached: like: like in a select of one table
 like	234	78	reached: like: like in a subquery
 like	466	155	reached: like: like in an or
 like	119	39	reached: like: like in delivered order
-like	163	54	reached: like: like in sorted order
+like	164	54	reached: like: like in sorted order
 like	308	102	reached: like: like in the select list
 like	58	19	reached: like: like over both tables
 like	103	34	reached: like: like read backward
@@ -9407,17 +9407,17 @@ like	12	4	reached: like: refused: write the operator for the function
 like	12	4	reached: like: refused: write the range of a prefix
 like	40	13	reached: like: row that like alone leaves out, in ON of a left join
 like	43	14	reached: like: row that like alone leaves out, in ON of an inner join
-like	436	145	reached: like: row that like alone leaves out, in WHERE
+like	437	145	reached: like: row that like alone leaves out, in WHERE
 like	15	5	reached: like: row that like lets through, in ON of a left join
 like	17	5	reached: like: row that like lets through, in ON of an inner join
-like	190	63	reached: like: row that like lets through, in WHERE
+like	191	63	reached: like: row that like lets through, in WHERE
 like	16	5	reached: like: row that not like alone leaves out, in ON of a left join
 like	13	4	reached: like: row that not like alone leaves out, in ON of an inner join
 like	136	45	reached: like: row that not like alone leaves out, in WHERE
 like	20	6	reached: like: row that not like lets through, in ON of a left join
 like	11	3	reached: like: row that not like lets through, in ON of an inner join
 like	152	50	reached: like: row that not like lets through, in WHERE
-like	12	4	reached: like: rows before the error of a select with like
+like	11	3	reached: like: rows before the error of a select with like
 like	45	15	reached: like: tested value as a literal: number
 like	245	81	reached: like: tested value as a literal: text
 like	74	24	reached: like: tested value as an argument: text
@@ -9551,8 +9551,8 @@ insubquery	83	27	reached: in: in in WHERE of a join of three tables
 insubquery	229	76	reached: in: in in a select of a left join
 insubquery	181	60	reached: in: in in a select of an inner join
 insubquery	1321	440	reached: in: in in a select of one table
-insubquery	66	22	reached: in: in in delivered order
-insubquery	84	28	reached: in: in in sorted order
+insubquery	63	21	reached: in: in in delivered order
+insubquery	87	29	reached: in: in in sorted order
 insubquery	34	11	reached: in: in under LIMIT 0
 insubquery	61	20	reached: in: in with a LIMIT that ends it
 insubquery	349	116	reached: in: in with an aggregate or GROUP BY
@@ -9631,7 +9631,7 @@ keys	16	5	reached: SET of the key ok, rows changed
 keys	9	3	reached: SET with argument int64 ok, rows changed
 keys	30	10	reached: SET with literal integer ok, rows changed
 keys	17	5	reached: SET with literal null ok, rows changed
-keys	140	46	reached: WHERE run by a sample of its paths
+keys	158	52	reached: WHERE run by a sample of its paths
 keys	230	76	reached: WHERE run by every path
 keys	118	39	reached: WHERE run by every path on a table with an index
 keys	68	22	reached: WHERE with a value on the left run by every path
@@ -9648,9 +9648,8 @@ keys	317	105	reached: changed both ways
 keys	50	16	reached: chosen a get
 keys	28	9	reached: chosen a get by a value on the left
 keys	6	2	reached: chosen a get of a table of several indexes
-keys	6	2	reached: chosen an index with 1 pinned
-keys	44	14	reached: chosen every row
-keys	3	1	reached: chosen every row of a table of several indexes
+keys	5	1	reached: chosen an index with 1 pinned
+keys	19	6	reached: chosen every row
 keys	15	5	reached: chosen the primary key with 0 pinned and a range
 keys	10	3	reached: countdistinct: NULL that does not count
 keys	52	17	reached: countdistinct: count(distinct x) over a table
@@ -9818,10 +9817,10 @@ keys	19	6	reached: keys: select by 1 of 3 columns of the key and a range
 keys	11	3	reached: keys: select by 2 of 3 columns of the key
 keys	25	8	reached: keys: select by 2 of 3 columns of the key and a range
 keys	28	9	reached: keys: select by a range of the first column of the key
-keys	26	8	reached: keys: select by an index
+keys	24	8	reached: keys: select by an index
 keys	4	1	reached: keys: select by an index and a range
 keys	72	24	reached: keys: select by every column of the key
-keys	170	56	reached: keys: select by every row
+keys	172	57	reached: keys: select by every row
 keys	63	21	reached: keys: select in delivered order
 keys	24	8	reached: keys: select in delivered order backward
 keys	7	2	reached: keys: select in delivered order backward with LIMIT
@@ -9857,21 +9856,21 @@ keys	7	2	reached: literal empty text
 keys	67	22	reached: literal integer
 keys	14	4	reached: literal null
 keys	31	10	reached: literal text
-keys	426	142	reached: path backward
-keys	436	145	reached: path forward
-keys	59	19	reached: path of an index of a descending column
-keys	26	8	reached: path of an index that holds every column
-keys	138	46	reached: path of an index with 0 pinned
+keys	440	146	reached: path backward
+keys	450	150	reached: path forward
+keys	55	18	reached: path of an index of a descending column
+keys	27	9	reached: path of an index that holds every column
+keys	129	43	reached: path of an index with 0 pinned
 keys	15	5	reached: path of an index with 0 pinned and a range
-keys	25	8	reached: path of an index with 1 pinned
+keys	19	6	reached: path of an index with 1 pinned
 keys	3	1	reached: path of an index with 1 pinned and a range
-keys	7	2	reached: path of an index with 2 pinned
-keys	334	111	reached: path of every row
-keys	24	8	reached: path of the primary key with 0 pinned and a range
-keys	144	48	reached: path of the primary key with 1 pinned
-keys	11	3	reached: path with a pin of NULL
+keys	6	2	reached: path of an index with 2 pinned
+keys	322	107	reached: path of every row
+keys	25	8	reached: path of the primary key with 0 pinned and a range
+keys	143	47	reached: path of the primary key with 1 pinned
+keys	7	2	reached: path with a pin of NULL
 keys	3	1	reached: path with a range on a descending column
-keys	273	91	reached: plan of the cache checked
+keys	275	91	reached: plan of the cache checked
 keys	109	36	reached: replay of indexes into an empty cache
 keys	109	36	reached: restart with indexes in the cache
 keys	13	4	reached: rows: RETURNING in the order of the text
@@ -11151,8 +11150,8 @@ unique	8	2	reached: unique: loops backward and backward
 unique	12	4	reached: unique: loops backward and forward
 unique	4	1	reached: unique: loops forward and backward
 unique	3	1	reached: unique: loops forward and forward
-unique	12	4	reached: unique: refused by the rules: LIMIT under an ORDER BY that can tie
-unique	12	4	reached: unique: refused: add the key to the ORDER BY of a unique column
+unique	11	3	reached: unique: refused by the rules: LIMIT under an ORDER BY that can tie
+unique	11	3	reached: unique: refused: add the key to the ORDER BY of a unique column
 unique	10	3	reached: unique: refused: leave DESC out of a UNIQUE
 unique	10	3	reached: unique: refused: leave UNIQUE out on the key
 unique	15	5	reached: unique: refused: leave a second UNIQUE out
@@ -11162,14 +11161,14 @@ unique	14	4	reached: unique: refused: write one ON CONFLICT DO NOTHING
 unique	4	1	reached: unique: select by 1 of 2 columns of the key and a range
 unique	147	49	reached: unique: select by a key of one column
 unique	9	3	reached: unique: select by a range of the first column of the key
-unique	170	56	reached: unique: select by an index
+unique	171	57	reached: unique: select by an index
 unique	51	17	reached: unique: select by an index and a range
 unique	7	2	reached: unique: select by every column of the key
 unique	59	19	reached: unique: select by every row
 unique	38	12	reached: unique: select in delivered order
 unique	4	1	reached: unique: select in delivered order backward
 unique	5	1	reached: unique: select in delivered order backward with LIMIT
-unique	27	9	reached: unique: select in delivered order with LIMIT
+unique	28	9	reached: unique: select in delivered order with LIMIT
 unique	36	12	reached: unique: select in sorted order
 unique	24	8	reached: unique: select in sorted order with LIMIT
 unique	101	33	reached: unique: select with GROUP BY
@@ -11951,7 +11950,7 @@ params	210	70	reached: ORDER BY run by every path
 params	210	70	reached: ORDER BY without WHERE ok
 params	24	8	reached: SET with argument int64 ok, rows changed
 params	19	6	reached: SET with argument string ok, rows changed
-params	31	10	reached: WHERE run by a sample of its paths
+params	42	14	reached: WHERE run by a sample of its paths
 params	62	20	reached: WHERE run by every path
 params	62	20	reached: WHERE run by every path on a table with an index
 params	161	53	reached: WHERE that gives every row of a table with rows
@@ -11959,7 +11958,7 @@ params	84	28	reached: WHERE that gives no row of a table with rows
 params	253	84	reached: WHERE that gives some rows of a table
 params	9	3	reached: WHERE that reads a get of one key ok
 params	12	4	reached: WHERE that reads a scan from a lower bound ok
-params	479	159	reached: WHERE that reads a scan of every row ok
+params	456	152	reached: WHERE that reads a scan of every row ok
 params	16	5	reached: WHERE that reads a scan to an upper bound ok
 params	7	2	reached: WHERE that reads no row ok
 params	20	6	reached: WHERE that tests a column more than once ok
@@ -11975,7 +11974,7 @@ params	61	20	reached: arithmetic without a column in WHERE of a select, ok
 params	11	3	reached: arithmetic without a column in WHERE of a update, ok
 params	35	11	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 params	12	4	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
-params	53	17	reached: arithmetic: constant expression that serves a bound of the key
+params	49	16	reached: arithmetic: constant expression that serves a bound of the key
 params	86	28	reached: arithmetic: expression compared with a plain value, ok
 params	13	4	reached: arithmetic: s4ql: integer overflow in SET
 params	13	4	reached: arithmetic: s4ql: integer overflow in SET of an expression with a column
@@ -11983,16 +11982,16 @@ params	53	17	reached: arithmetic: update that sets a column from itself that cha
 params	91	30	reached: changed both ways
 params	3	1	reached: chosen a get
 params	6	2	reached: chosen a get, delivered forward
-params	19	6	reached: chosen an index with 0 pinned and a range
-params	27	9	reached: chosen an index with 1 pinned
+params	17	5	reached: chosen an index with 0 pinned and a range
+params	24	8	reached: chosen an index with 1 pinned
 params	5	1	reached: chosen an index with 1 pinned and a range
 params	8	2	reached: chosen an index with 1 pinned, delivered forward
-params	30	10	reached: chosen every row
-params	37	12	reached: chosen every row, delivered backward
-params	228	76	reached: chosen every row, delivered forward
+params	13	4	reached: chosen every row
+params	22	7	reached: chosen every row, delivered backward
+params	218	72	reached: chosen every row, delivered forward
 params	5	1	reached: chosen no row
 params	3	1	reached: chosen no row, delivered forward
-params	16	5	reached: chosen the primary key with 0 pinned and a range
+params	12	4	reached: chosen the primary key with 0 pinned and a range
 params	5	1	reached: chosen the primary key with 0 pinned and a range, delivered backward
 params	10	3	reached: chosen the primary key with 0 pinned and a range, delivered forward
 params	18	6	reached: comparison with argument empty string ok
@@ -12041,8 +12040,8 @@ params	211	70	reached: joins: lookup by a constant
 params	125	41	reached: joins: lookup by two columns
 params	5	1	reached: joins: sorted order
 params	5	1	reached: joins: sorted order with LIMIT
-params	51	17	reached: like: like beside the access full_scan
-params	7	2	reached: like: like beside the access index
+params	50	16	reached: like: like beside the access full_scan
+params	8	2	reached: like: like beside the access index
 params	7	2	reached: like: like beside the access primary_key
 params	66	22	reached: like: like in WHERE
 params	12	4	reached: like: like in a select of an inner join
@@ -12058,9 +12057,9 @@ params	6	2	reached: listed: a failure at the first row
 params	18	6	reached: listed: a select of LIMIT 0
 params	130	43	reached: listed: no row
 params	880	293	reached: listed: rows
-params	54	18	reached: or: or beside the access full_scan
-params	4	1	reached: or: or beside the access index
-params	6	2	reached: or: or beside the access primary_key
+params	50	16	reached: or: or beside the access full_scan
+params	7	2	reached: or: or beside the access index
+params	7	2	reached: or: or beside the access primary_key
 params	66	22	reached: or: or in WHERE
 params	10	3	reached: or: or in a select of an inner join
 params	55	18	reached: or: or in a select of one table
@@ -12134,18 +12133,18 @@ params	51	17	reached: params: wrong arguments: named arguments for numbers
 params	48	16	reached: params: wrong arguments: no argument of a name
 params	99	33	reached: params: wrong arguments: one argument too many
 params	180	60	reached: params: wrong arguments: too few arguments
-params	455	151	reached: path backward
-params	633	211	reached: path forward
-params	412	137	reached: path of an index with 0 pinned
-params	24	8	reached: path of an index with 0 pinned and a range
-params	20	6	reached: path of an index with 1 pinned
-params	606	202	reached: path of every row
-params	14	4	reached: path of the primary key with 0 pinned and a range
-params	5	1	reached: path of the primary key with 1 pinned
-params	171	57	reached: path that delivers the order
+params	457	152	reached: path backward
+params	631	210	reached: path forward
+params	402	134	reached: path of an index with 0 pinned
+params	22	7	reached: path of an index with 0 pinned and a range
+params	19	6	reached: path of an index with 1 pinned
+params	599	199	reached: path of every row
+params	12	4	reached: path of the primary key with 0 pinned and a range
+params	4	1	reached: path of the primary key with 1 pinned
+params	172	57	reached: path that delivers the order
 params	6	2	reached: path that reads no row
-params	669	223	reached: path that sorts
-params	302	100	reached: plan of the cache checked
+params	668	222	reached: path that sorts
+params	299	99	reached: plan of the cache checked
 params	124	41	reached: read both ways
 params	130	43	reached: replay of indexes into an empty cache
 params	107	35	reached: restart with indexes in the cache
@@ -12209,7 +12208,7 @@ params	18	6	reached: several statements: stopped at the last statement: SQLite's
 params	3	1	reached: several statements: stopped at the last statement: a constraint
 params	3	1	reached: several statements: stopped at the last statement: not supported
 params	3	1	reached: update WHERE that reads a scan from a lower bound ok, rows changed
-params	21	7	reached: update WHERE that reads a scan of every row ok, rows changed
+params	18	6	reached: update WHERE that reads a scan of every row ok, rows changed
 params	18	6	reached: update that changes no row of a table with rows
 params	23	7	reached: update that changes some rows of a table
 params	14	4	reached: update with RETURNING * ok
@@ -12483,8 +12482,8 @@ schema	128	42	reached: schema: compound of 2 arms
 schema	58	19	reached: schema: compound whose rows can come in several orders
 schema	70	23	reached: schema: compound with ORDER BY
 schema	58	19	reached: schema: compound with no ORDER BY
-schema	38	12	reached: schema: condition over a merged body: index
-schema	104	34	reached: schema: condition over a merged body: primary key
+schema	32	10	reached: schema: condition over a merged body: index
+schema	110	36	reached: schema: condition over a merged body: primary key
 schema	32	10	reached: schema: delete with in
 schema	22	7	reached: schema: delete with in that changes no row
 schema	84	28	reached: schema: delivered order
@@ -12509,9 +12508,9 @@ schema	31	10	reached: schema: left join: several matches of one row
 schema	139	46	reached: schema: left row with a match
 schema	120	40	reached: schema: left row without a match
 schema	31	10	reached: schema: like below an aggregate or GROUP BY
-schema	41	13	reached: schema: like beside the access full_scan
-schema	50	16	reached: schema: like beside the access index
-schema	30	10	reached: schema: like beside the access primary_key
+schema	36	12	reached: schema: like beside the access full_scan
+schema	46	15	reached: schema: like beside the access index
+schema	39	13	reached: schema: like beside the access primary_key
 schema	109	36	reached: schema: like in WHERE
 schema	16	5	reached: schema: like in a select of a left join
 schema	11	3	reached: schema: like in a select of an inner join
@@ -12528,9 +12527,9 @@ schema	42	14	reached: schema: loops forward and backward
 schema	48	16	reached: schema: loops forward and forward
 schema	51	17	reached: schema: not like
 schema	26	8	reached: schema: or below an aggregate or GROUP BY
-schema	18	6	reached: schema: or beside the access full_scan
-schema	46	15	reached: schema: or beside the access index
-schema	24	8	reached: schema: or beside the access primary_key
+schema	13	4	reached: schema: or beside the access full_scan
+schema	44	14	reached: schema: or beside the access index
+schema	31	10	reached: schema: or beside the access primary_key
 schema	92	30	reached: schema: or in WHERE
 schema	10	3	reached: schema: or in a select of a left join
 schema	9	3	reached: schema: or in a select of an inner join
@@ -12605,8 +12604,8 @@ schema	23	7	reached: schema: row that not like lets through, in WHERE
 schema	33	11	reached: schema: row that the first side lets through
 schema	96	32	reached: schema: scalar subquery in the select list
 schema	113	37	reached: schema: select beyond the models
-schema	614	204	reached: schema: select by a key of one column
-schema	303	101	reached: schema: select by an index
+schema	641	213	reached: schema: select by a key of one column
+schema	276	92	reached: schema: select by an index
 schema	5	1	reached: schema: select by an index and a range
 schema	96	32	reached: schema: select in delivered order
 schema	56	18	reached: schema: select in delivered order backward
@@ -12662,7 +12661,7 @@ json	3	1	reached: ORDER BY of the key of an index with a gap, over rows that the
 json	40	13	reached: ORDER BY over rows with NULL in its columns
 json	166	55	reached: ORDER BY without WHERE ok
 json	17	5	reached: SET with literal text ok, rows changed
-json	7	2	reached: WHERE run by a sample of its paths
+json	15	5	reached: WHERE run by a sample of its paths
 json	38	12	reached: WHERE run by every path
 json	15	5	reached: WHERE run by every path on a table with an index
 json	32	10	reached: WHERE that gives no row of a table with rows
@@ -12698,7 +12697,7 @@ json	437	145	reached: changed both ways
 json	167	55	reached: chosen a get
 json	4	1	reached: chosen an index with 0 pinned, delivered backward
 json	10	3	reached: chosen an index with 0 pinned, delivered forward
-json	18	6	reached: chosen every row
+json	10	3	reached: chosen every row
 json	41	13	reached: chosen every row, delivered backward
 json	100	33	reached: chosen every row, delivered forward
 json	77	25	reached: chosen every row, sorted
@@ -12831,11 +12830,11 @@ json	428	142	reached: listed: no row
 json	1664	554	reached: listed: rows
 json	66	22	reached: path backward
 json	66	22	reached: path forward
-json	9	3	reached: path of an index of a descending column
-json	26	8	reached: path of an index with 0 pinned
-json	72	24	reached: path of every row
-json	34	11	reached: path of the primary key with 1 pinned
-json	37	12	reached: plan of the cache checked
+json	12	4	reached: path of an index of a descending column
+json	23	7	reached: path of an index with 0 pinned
+json	65	21	reached: path of every row
+json	33	11	reached: path of the primary key with 1 pinned
+json	35	11	reached: plan of the cache checked
 json	599	199	reached: read both ways
 json	138	46	reached: replay of indexes into an empty cache
 json	127	42	reached: restart with indexes in the cache

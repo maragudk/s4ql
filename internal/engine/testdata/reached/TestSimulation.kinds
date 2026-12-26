@@ -3154,6 +3154,9 @@
 8	uniqueorder: write of the log
 52	uniqueorder: write of the log before a transaction
 # Lookups by IN of a list, of the profile inlookup: a third of what it reaches.
+# Left out on 2026-12-26, when six branches were merged together, which moves the draws of the profile. The hammer
+# environment reached it three times before, and reaches it twice now, also in 60 seeds in place of 40:
+#   inlookup: join of 3 tables with rows before its error
 6	inlookup: groups that a key gives
 2	inlookup: groups that are sorted
 3	inlookup: inner join in delivered order
@@ -3196,7 +3199,6 @@
 4	inlookup: join of 3 tables with GROUP BY
 6	inlookup: join of 3 tables with an aggregate
 4	inlookup: join of 3 tables with rows
-1	inlookup: join of 3 tables with rows before its error
 30	inlookup: join of 3 tables without a row
 9	inlookup: join of 3 tables: earlier rows without a match
 125	inlookup: join whose IN looks nothing up
