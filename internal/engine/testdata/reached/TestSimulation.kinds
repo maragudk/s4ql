@@ -1431,7 +1431,6 @@
 3	keys: join of 3 tables in delivered order
 3	keys: join of 3 tables in delivered order backward
 8	keys: join of 3 tables in sorted order
-1	keys: join of 3 tables in sorted order with LIMIT
 1	keys: join of 3 tables that is empty before it reads
 26	keys: join of 3 tables that looks up by 1 of 2 columns of the key
 28	keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
@@ -1451,13 +1450,11 @@
 1	keys: left join in delivered order with LIMIT
 4	keys: left join in sorted order
 2	keys: left join in sorted order with LIMIT
-1	keys: left join that is empty before it reads
 7	keys: left join that looks up by 1 of 2 columns of the key
 10	keys: left join that looks up by 1 of 2 columns of the key and a range
 2	keys: left join that looks up by 1 of 3 columns of the key
 2	keys: left join that looks up by 1 of 3 columns of the key and a range
 2	keys: left join that looks up by 2 of 3 columns of the key
-1	keys: left join that looks up by 2 of 3 columns of the key and a range
 7	keys: left join that looks up by a key of one column
 18	keys: left join that looks up by every column of the key
 6	keys: left join with GROUP BY
@@ -2106,7 +2103,6 @@
 10	unique: left join with rows
 11	unique: left join: a NULL that supplies the lookup
 13	unique: left join: lookup by an index
-1	unique: left join: lookup by the primary key
 1	unique: left join: several matches of one row by an index
 5	unique: left row with a match
 33	unique: left row without a match
@@ -2287,7 +2283,6 @@
 2	windows: advice followed: leave out the frame
 7	windows: advice followed: leave the count out of ORDER BY
 4	windows: advice followed: list the key of a body for a window over it
-1	windows: advice followed: number the groups around them
 4	windows: advice followed: order by the alias of the number
 4	windows: advice followed: put NULL last with a term
 3	windows: advice followed: run a subquery of IN with a number first
@@ -2926,3 +2921,11 @@
 72	insert errors: values for, of a text with another number of values than columns
 4	insert errors: values were supplied, of a text with a wrong conflict target
 30	insert errors: values were supplied, of a text with another number of values than columns
+# Left out later on 2026-12-25, when a task of its own came to renew the lease during a catch-up,
+# which moves the draws in the same way. Each was reached three times by one environment before, and
+# is still reached, but by none three times:
+#   keys: join of 3 tables in sorted order with LIMIT
+#   keys: left join that is empty before it reads
+#   keys: left join that looks up by 2 of 3 columns of the key and a range
+#   unique: left join: lookup by the primary key
+#   windows: advice followed: number the groups around them

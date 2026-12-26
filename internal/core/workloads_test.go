@@ -192,7 +192,10 @@ var (
 	// fullReaches is what the 30 seeds of the default run of [fullWorkload] must reach. On 2026-11-29
 	// the random value in the header of each commit object moved the draws, and the 30 seeds reached
 	// 19 upserts with a blob key, whose minimum is a quarter of that since. Over 200 seeds the
-	// workload reached 313 of them, where it reached 354 before the change.
+	// workload reached 313 of them, where it reached 354 before the change. On 2026-12-25 the task that
+	// renews the lease during a catch-up moved the draws again, and the 30 seeds reached 1 catch-up from
+	// its spool in part, which has the minimum of 1 since, where over 200 seeds they reached 12, and 22
+	// before the change.
 	fullReaches = map[string]int64{
 		"broken reads":                                21,
 		"buggify points that fired":                   19,
@@ -216,7 +219,7 @@ var (
 		"damaged reads of a catch-up's spool":         1,
 		"event catch_up of 5 commits or more":         10,
 		"event catch_up from its spool":               10,
-		"event catch_up from its spool in part":       2,
+		"event catch_up from its spool in part":       1,
 		"event catch_up/caught_up":                    17,
 		"event commit/committed":                      71,
 		"event commit/committed_and_stopped":          4,
@@ -519,6 +522,9 @@ var (
 	// so a kind that the 20 seeds reach a few times may be missing from them: on 2026-12-24, when the
 	// workload began to add columns, they reached 5 scans after both with the small page cache and none
 	// without it, where 400 seeds reached 68 and 66. So only a build with the PRAGMA checks that minimum.
+	// On 2026-12-25 the task that renews the lease during a catch-up moved the draws, and the seeds reached
+	// no failed write in a statement, which has no minimum here since: over 200 seeds they reached 10, and
+	// 14 before the change, and the seeds of [diskWorkload] still must reach one.
 	diskIdleReaches = map[string]int64{
 		"broken reads":                                         13,
 		"callers that gave up":                                 94,
@@ -567,7 +573,6 @@ var (
 		"failed spool writes":                                  1,
 		"failed syncs":                                         1,
 		"failed writes":                                        2,
-		"failed writes in a statement":                         1,
 		"faults of the disk that did not fire":                 31,
 		"idle commit after a stop":                             1,
 		"idle commit after its own stop":                       1,
@@ -1799,6 +1804,127 @@ var plantedBugs = []plantedBug{
 		workload: plant(prefixWorkload(false), "prefixSkip"),
 		symptoms: []string{"lower none upper none backward false reverse [1,2), as "},
 	},
+	{
+		// A download takes longer than the lease lasts, and nothing else is in the way of a renewal.
+		bug:      "walkWithoutRenewal",
+		name:     "a catch-up that does not renew the lease while it downloads",
+		workload: plant(slowDownloads(35*time.Second), "walkWithoutRenewal"),
+		control:  new(plant(slowDownloads(0), "walkWithoutRenewal")),
+		symptoms: []string{"with nothing in the way of a renewal"},
+	},
+	{
+		// The renewal that learns of the loss must be on its way when the catch-up ends, so an instance
+		// renews all the time, on a slow network, and gets no answer to its renewals while a download takes
+		// long. A read finds the bug only once the instance has taken the lease again, during its next
+		// catch-up.
+		bug:  "lostWhileCaughtUp",
+		name: "a catch-up that loses the lease at its end and serves",
+		workload: plant(walking(func(w *workload) {
+			*w = calm(*w)
+			w.faults.CutOff, w.faults.CutOffFor = 0.01, time.Minute
+			w.instances, w.callers, w.ops, w.writes, w.think, w.timeout = 2, 6, 60, 20, 10*time.Second, time.Minute
+			w.options.RenewAfter, w.latency, w.durations = 100*time.Millisecond, 500*time.Millisecond, []time.Duration{10 * time.Second}
+			w.options.ObjectTimeout, w.muting = 2*time.Minute, 15
+		}), "lostWhileCaughtUp"),
+		symptoms: []string{stale, unsettled},
+	},
+	{
+		bug:      "commitNeverReads",
+		name:     "a commit that never reads the manifest while its swaps get no answer",
+		workload: plant(lostAnswers(0.6), "commitNeverReads"),
+		control:  new(plant(lostAnswers(0), "commitNeverReads")),
+		symptoms: []string{"without a read of the manifest"},
+	},
+	{
+		// The instance must stop while the outcome of a request is unknown to it. The stop itself can cause
+		// that, since it ends a renewal that is on its way, so no fault of the store is needed, and the bug has
+		// no control.
+		bug:      "releaseUnaware",
+		name:     "a release after a stop that trusts the manifest that the instance knows",
+		workload: plant(unsureStops(0.2), "releaseUnaware"),
+		symptoms: []string{"left the lease in its name"},
+	},
+	{
+		bug:      "expiryForgotten",
+		name:     "a lease that has run out by a clock and holds again when the clock is set back",
+		workload: plant(correctedClocks(false), "expiryForgotten"),
+		control:  new(plant(correctedClocks(true), "expiryForgotten")),
+		symptoms: []string{"with no answer from the store since", stale},
+	},
+	{
+		bug:      "rowsUntilMarked",
+		name:     "a scan of a write transaction that goes on while the loss of the lease is logged",
+		workload: plant(scanning(time.Minute, nil), "rowsUntilMarked"),
+		control:  new(plant(scanning(0, nil), "rowsUntilMarked")),
+		symptoms: []string{"gave a row after the instance had lost the lease"},
+	},
+	{
+		// The check of a statement stalls between its two looks for long enough that the instance loses the
+		// lease and takes it back.
+		bug:      "servingInTwoLooks",
+		name:     "a check of a write transaction that looks at the transaction and at the instance apart",
+		workload: plant(scanning(0, map[string]time.Duration{"core: the check of a statement between its two looks": 3 * time.Minute}), "servingInTwoLooks"),
+		control:  new(plant(scanning(0, nil), "servingInTwoLooks")),
+		symptoms: []string{"had ended the transaction for the lease"},
+	},
+	{
+		bug:  "checkpointStopsLate",
+		name: "an instance that serves while it logs a checkpoint that failed",
+		workload: plant(func() workload {
+			w := disking("sync")
+			w.slowEvents = time.Minute
+			return w
+		}(), "checkpointStopsLate"),
+		control:  new(plant(disking("sync"), "checkpointStopsLate")),
+		symptoms: []string{"was served after a checkpoint had failed", "and the instance did not stop for it"},
+	},
+}
+
+// slowDownloads is a workload of two instances on a store without faults that are closed and opened again,
+// so that they take the lease from each other, with a download that takes the given time. Each stays closed
+// for long enough that the other one takes the lease.
+func slowDownloads(download time.Duration) workload {
+	w := calm(competing(func(w *workload) {}))
+	w.callers, w.ops, w.closes, w.writes, w.think = 2, 20, 12, 60, 60*time.Second
+	w.durations = []time.Duration{30 * time.Second}
+	w.timeout, w.options.ObjectTimeout = 5*time.Minute, time.Minute
+	w.steady, w.download, w.down = true, download, 10*time.Second
+	return w
+}
+
+// lostAnswers is a workload of one instance, whose store loses the given share of its answers, so that a
+// request waits until it times out.
+func lostAnswers(share float64) workload {
+	w := calm(singleWorkload)
+	w.faults.LostResponse, w.faults.Hang = share, 1
+	w.timeout = time.Minute
+	return w
+}
+
+// unsureStops is [disking] with a store whose only fault is that it loses the given share of its answers,
+// to an instance that renews the lease all the time.
+func unsureStops(share float64) workload {
+	w := calm(disking("write", "sync"))
+	w.faults.LostResponse = share
+	w.crashes, w.options.RenewAfter = 0, 100*time.Millisecond
+	return w
+}
+
+// correctedClocks is a workload of callers that often read, on instances whose wall clocks jump forward
+// and back, or stay as they are if unmoved.
+func correctedClocks(unmoved bool) workload {
+	return competing(func(w *workload) {
+		w.think, w.writes = time.Second, 10
+		w.clocks, w.unmoved = correctWall, unmoved
+	})
+}
+
+// scanning is a workload whose write transactions scan slowly while their instance is cut off, with the
+// given time of the events and stalls: see [run.scanner].
+func scanning(slowEvents time.Duration, stalls map[string]time.Duration) workload {
+	return competing(func(w *workload) {
+		w.scanners, w.slowEvents, w.stalls = 1, slowEvents, stalls
+	})
 }
 
 func prefixWorkload(bound bool) workload {

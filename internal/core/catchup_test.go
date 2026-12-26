@@ -323,3 +323,101 @@ func BenchmarkDB_catchUp(b *testing.B) {
 	}
 	b.ReportMetric(float64(commits)*float64(b.N)/b.Elapsed().Seconds(), "commits/s")
 }
+
+func TestDB_catchUp_renewals(t *testing.T) {
+	// logged is the database of a log with one commit object, which no instance serves.
+	logged := func(t *testing.T, w *world) {
+		t.Helper()
+		first := w.serve(t, "first", core.Options{})
+		transact(t, first, create("t1", 1, "k"))
+		is.NotError(t, first.Close(t.Context()))
+	}
+
+	t.Run("should keep the lease while a download takes longer than the lease lasts, so that a spare does not take it, and serve", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			logged(t, w)
+			// Each download takes 35 seconds, and the lease lasts 30.
+			s := newScriptStore(w.client())
+			s.on("get", "commits/", hold, -1, 35*time.Second)
+			a := w.openOn(t, "a", s, core.Options{})
+			time.Sleep(time.Second)
+			b := w.open(t, "b", core.Options{})
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+			defer cancel()
+			is.NotError(t, a.Wait(ctx))
+			is.True(t, !serves(t, b))
+			is.Equal(t, a.ID(), w.manifest(t).Lease.Holder)
+			is.Equal(t, 1, s.count("get", "commits/"))
+			is.Equal(t, "t1(k*0): ", read(t, a))
+		})
+	})
+
+	t.Run("should not serve after a catch-up at whose end a renewal finds that the lease is lost, and catch up again once it has the lease back", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			logged(t, w)
+			s := newScriptStore(w.client())
+			// The download and the replay end after six seconds. The renewal is sent after five and arrives after nine, when
+			// another instance has taken the lease, committed, and left it.
+			s.on("get", "commits/", hold, 1, 6*time.Second)
+			s.on("swap", "manifest", pass, 1)
+			s.on("swap", "manifest", late, 1, 4*time.Second)
+			a := w.openOn(t, "a", s, core.Options{RenewAfter: 5 * time.Second})
+			time.Sleep(8 * time.Second)
+			is.Equal(t, 2, s.count("swap", "manifest"))
+			l := newHandLog(t, w)
+			l.head = w.manifest(t).Head
+			l.commit(func(cw *format.CommitWriter) { is.NotError(t, cw.CreateTable(tableOf("t2", 1, "k"))) })
+			l.publish()
+
+			// The next catch-up takes a while, and the instance serves only after it.
+			s.on("get", "commits/", hold, -1, 5*time.Second)
+			for i := 0; !serves(t, a); i++ {
+				is.True(t, i < 3000, "the instance does not serve again within five minutes")
+				time.Sleep(100 * time.Millisecond)
+			}
+			is.Equal(t, "t1(k*0): \nt2(k*0): ", read(t, a))
+		})
+	})
+
+	t.Run("should catch up again, and not stop, when the position of the cache is not in a log that another instance has moved on", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			// The answer to the create of the manifest takes 45 seconds, which a timeout of a minute allows, and
+			// another instance on the same cache takes the lease meanwhile, commits, and is closed.
+			s := newScriptStore(w.client())
+			s.on("create", "manifest", hold, 1, 45*time.Second)
+			s.on("swap", "manifest", drop, 1)
+			a := w.openOn(t, "shared", s, core.Options{StoreTimeout: time.Minute})
+			time.Sleep(time.Second)
+			b := w.serve(t, "shared", core.Options{})
+			transact(t, b, create("t1", 1, "k"))
+			is.NotError(t, b.Close(t.Context()))
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			defer cancel()
+			is.NotError(t, a.Wait(ctx))
+			is.Equal(t, "t1(k*0): ", read(t, a))
+		})
+	})
+
+	t.Run("should log the loss of the lease once when a renewal finds it during the walk of a log that does not hold the position of the cache", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			// As above, and a has a commit object to download, during which its renewal finds that the lease
+			// is lost.
+			logged(t, w)
+			s := newScriptStore(w.client())
+			s.on("swap", "manifest", hold, 1, 45*time.Second)
+			s.on("swap", "manifest", drop, 1)
+			s.on("get", "commits/", hold, 1, 5*time.Second)
+			rec := &recorder{}
+			a := w.openOn(t, "shared", s, core.Options{StoreTimeout: time.Minute, Logger: rec.logger()})
+			time.Sleep(time.Second)
+			b := w.serve(t, "shared", core.Options{})
+			transact(t, b, create("t2", 1, "k"))
+			is.NotError(t, b.Close(t.Context()))
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			defer cancel()
+			is.NotError(t, a.Wait(ctx))
+			is.Equal(t, 1, len(rec.with(core.EventLease, core.AttrTransition, "lost")))
+			is.Equal(t, "t1(k*0): \nt2(k*0): ", read(t, a))
+		})
+	})
+}

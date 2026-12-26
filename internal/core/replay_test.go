@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -821,8 +820,7 @@ func TestReplay(t *testing.T) {
 			defer cancel()
 			is.NotError(t, d.Wait(ctx))
 			is.Equal(t, baseState, read(t, d))
-			// The walk back and the replay read each of the two once.
-			is.Equal(t, 4, s.count("get", "commits/"))
+			is.Equal(t, 2, s.count("get", "commits/"))
 		})
 	})
 
@@ -833,7 +831,7 @@ func TestReplay(t *testing.T) {
 			l.publish()
 			s := newScriptStore(w.client())
 			s.on("get", "commits/", stall, 1)
-			s.on("get", "commits/", pass, 2)
+			s.on("get", "commits/", pass, 1)
 			s.on("get", "commits/", stall, 1)
 			d := w.openOn(t, "a", s, core.Options{ObjectTimeout: 30 * time.Second, CatchUpSpoolLimit: 1})
 			start := time.Now()
@@ -842,7 +840,7 @@ func TestReplay(t *testing.T) {
 			is.NotError(t, d.Wait(ctx))
 			is.True(t, time.Since(start) >= time.Minute && time.Since(start) < 2*time.Minute, fmt.Sprint(time.Since(start)))
 			is.Equal(t, baseState, read(t, d))
-			is.Equal(t, 6, s.count("get", "commits/"))
+			is.Equal(t, 4, s.count("get", "commits/"))
 		})
 	})
 
@@ -857,7 +855,8 @@ func TestReplay(t *testing.T) {
 			})
 			l.publish()
 			s := newScriptStore(w.client())
-			// The content comes in parts, so that the replay reads some of it after changes that it has applied.
+			// Each is applied from a second download, since the spool of the walk holds none. The content comes
+			// in parts, so that the replay reads some of it after changes that it has applied.
 			s.on("get", "commits/", trickle, -1)
 			d := w.openWith(t, "a", slowReplay{Host: w.host}, s, core.Options{ObjectTimeout: 30 * time.Second, CatchUpSpoolLimit: 1})
 			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
@@ -893,24 +892,15 @@ func TestReplay(t *testing.T) {
 	})
 }
 
-// slowReplay is a host on which each change that a replay applies takes 10 seconds: a replay looks at the
-// monotonic clock before each change, to see whether a renewal of the lease is due.
+// slowReplay is a host on which each change that a replay applies takes 10 seconds: a replay yields
+// before each change, so that a renewal of the lease can run.
 type slowReplay struct {
 	host.Host
 }
 
-func (h slowReplay) Monotonic() time.Duration {
-	pc := make([]uintptr, 16)
-	frames := runtime.CallersFrames(pc[:runtime.Callers(1, pc)])
-	for {
-		frame, more := frames.Next()
-		if strings.HasSuffix(frame.Function, "internal/core.replay") {
-			time.Sleep(10 * time.Second)
-			break
-		}
-		if !more {
-			break
-		}
+func (h slowReplay) Yield(ctx context.Context, site string) {
+	if site == "core: a replay between two changes" {
+		time.Sleep(10 * time.Second)
 	}
-	return h.Host.Monotonic()
+	h.Host.Yield(ctx, site)
 }

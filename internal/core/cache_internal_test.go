@@ -82,3 +82,35 @@ func TestConn_setUp(t *testing.T) {
 		})
 	}
 }
+
+func TestConn_makeOnce(t *testing.T) {
+	t.Run("should go on with a cache that another connection has made since, and writes to", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "cache.db")
+		opts := Options{BusyTimeout: time.Millisecond, LengthLimit: 1000}
+		first, err := openConn(sqlite.OpenVFS, path, opts)
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, first.close(false)) })
+		second, err := openConn(sqlite.OpenVFS, path, opts)
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, second.close(false)) })
+		is.NotError(t, first.setUp(true, "db-id"))
+		is.NotError(t, first.c.Exec("begin immediate"))
+		is.NotError(t, second.makeOnce("db-id"))
+		is.NotError(t, first.c.Exec("rollback"))
+	})
+
+	t.Run("should be busy while another connection writes to a file that holds no cache yet", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "cache.db")
+		opts := Options{BusyTimeout: time.Millisecond, LengthLimit: 1000}
+		first, err := openConn(sqlite.OpenVFS, path, opts)
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, first.close(false)) })
+		second, err := openConn(sqlite.OpenVFS, path, opts)
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, second.close(false)) })
+		is.NotError(t, first.c.Exec("pragma journal_mode = wal"))
+		is.NotError(t, first.c.Exec("begin immediate"))
+		is.Equal(t, kindBusy, classify(second.makeOnce("db-id")))
+		is.NotError(t, first.c.Exec("rollback"))
+	})
+}

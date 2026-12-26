@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
+	"time"
 
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/host"
@@ -17,12 +19,14 @@ import (
 // finds them by walking the log back from the head, because a commit object names only the one
 // before it. The walk keeps what it downloads in a [walkSpool], from which the commit objects are
 // applied, so that each is downloaded once; one that does not fit is downloaded again. It renews the
-// lease on the way when a renewal is due. It requires the writer lock and the manifest lock, and that
-// the instance holds the lease. After each commit object, the writer checkpoints the cache when the
-// write-ahead log has grown large enough, as after a commit.
+// lease on the way whenever a renewal is due, also during a download, as [DB.keepRenewing] says. It
+// requires the writer lock and the manifest lock, and that the instance holds the lease. After each
+// commit object, the writer checkpoints the cache when the write-ahead log has grown large enough, as
+// after a commit.
 //
 // It stops the instance for what can never be right by trying again: a cache whose position is not
-// in the log, with [ErrCacheNotInLog]; a commit object that needs a newer version of s4ql, is
+// in the log, with [ErrCacheNotInLog], once another read of the manifest has shown that the log still
+// ends where the walk began; a commit object that needs a newer version of s4ql, is
 // malformed, or whose bytes do not match its name after a second download, with the error of the
 // reader; a commit object that is not in the store or does not fit the cache, with [ErrLogBroken];
 // and a failure of the cache or of the file of the spool, with [ErrLocal], but for a full disk, on
@@ -76,6 +80,10 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 		return d.fetchAgain(ctx, name, &downloads, use)
 	}
 
+	// From here until the end of the catch-up, the renewals have what the manifest lock guards.
+	endRenewals := d.keepRenewing(ctx)
+	defer endRenewals()
+
 	// Each commit object is read to its end here, so that its parent is known to be what its
 	// writer wrote. The whole chain from the head to the position of the cache is known before the
 	// first commit object is applied: one that has the position as its parent can also be left over
@@ -83,9 +91,23 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 	missing, stale := d.keptWalk(from)
 	for name := head; name != from && !stale; {
 		if name == format.EmptyLog {
+			// The head can be an old one: where no renewal got an answer for a while, another instance
+			// can have taken the lease and committed to the log, and to this cache if both share it.
+			endRenewals()
+			if err := d.stillHolds(); err != nil {
+				return err
+			}
+			if !d.bugs.staleHead {
+				switch o, _, _, err := d.observe(ctx); o {
+				case observedNothing, observedUnreadable:
+					return err
+				case observedLost:
+					return errLeaseLost
+				}
+			}
 			return d.stop(ctx, fmt.Errorf("%w: the cache is at %v, and the log that ends at %v does not hold it", ErrCacheNotInLog, from, head))
 		}
-		if err := d.keepLease(ctx); err != nil {
+		if err := d.stillHolds(); err != nil {
 			return err
 		}
 		var parent format.Name
@@ -117,10 +139,15 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 	// The walk hands replay each commit object after the one before it, the first after from, so an
 	// error of replay that wraps errCacheMoved means that another instance has committed to the
 	// cache since its position was read.
+	// A renewal can run between two changes of a commit object.
+	tick := func() error {
+		d.host.Yield(ctx, "core: a replay between two changes")
+		return d.stillHolds()
+	}
 	for i := len(missing) - 1; i >= 0; i-- {
 		name := missing[i].name
 		apply := func(body io.Reader, bugs bugs) error {
-			done, err := replay(d.w, name, body, func() error { return d.keepLease(ctx) }, bugs, wrapRollback)
+			done, err := replay(d.w, name, body, tick, bugs, wrapRollback)
 			bytes += done.bytes
 			return err
 		}
@@ -140,8 +167,64 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 			return err
 		}
 	}
+	// The last renewal can have lost the lease after the last look at it.
+	endRenewals()
+	if err := d.stillHolds(); err != nil && !d.bugs.lostWhileCaughtUp {
+		// (With lostWhileCaughtUp, the planted bug.)
+		return err
+	}
 	d.caughtUp(head)
 	return nil
+}
+
+// keepRenewing renews the lease in a task of its own whenever a renewal is due, until the returned
+// function is called, the instance loses the lease, or ctx is done. So the lease is kept however long
+// the caller waits for the store or for the cache in between. The returned function returns once the
+// task has ended, after the answer to a renewal that is on its way, and does nothing when it is called
+// again.
+//
+// It requires the manifest lock, and that the instance holds the lease. The task has the fields that the
+// lock guards until the returned function has returned: the caller reads and changes none of them
+// meanwhile, and looks with [DB.stillHolds] whether the instance still holds the lease.
+func (d *DB) keepRenewing(ctx context.Context) (end func()) {
+	if d.bugs.walkWithoutRenewal {
+		// The planted bug.
+		return func() {}
+	}
+	var mu sync.Mutex
+	var ended bool
+	var endSleep context.CancelFunc
+	task := d.host.Go(ctx, "renewals during a catch-up of "+d.id, func(ctx context.Context) {
+		// Only the sleep ends when the caller ends the task, so that no renewal is cut off and left with an
+		// unknown outcome.
+		sctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		mu.Lock()
+		endSleep = cancel
+		if ended {
+			cancel()
+		}
+		mu.Unlock()
+		var wait time.Duration
+		for d.stillHolds() == nil {
+			if d.host.Sleep(sctx, max(wait, d.renewalDue()-d.host.Monotonic())) != nil {
+				return
+			}
+			if wait = d.renewLocked(ctx, nil); wait == backOff {
+				wait = retryAfter
+			}
+		}
+	})
+	return func() {
+		mu.Lock()
+		ended = true
+		if endSleep != nil {
+			endSleep()
+		}
+		mu.Unlock()
+		// The task ends soon when ctx is done, and the caller must not go on before it has.
+		_ = task.Wait(context.WithoutCancel(ctx))
+	}
 }
 
 // applyWalked applies the commit object w from the spool through apply, and reports whether that
@@ -150,7 +233,7 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 // disk gave back others than were written, which damaged counts; or the cache failed in a way that
 // another try can cure.
 func (d *DB) applyWalked(ctx context.Context, spool *walkSpool, w walked, damaged *int, apply func(body io.Reader) error) (bool, error) {
-	if err := d.keepLease(ctx); err != nil {
+	if err := d.stillHolds(); err != nil {
 		return true, err
 	}
 	body, ok, err := spool.read(w)
@@ -203,10 +286,10 @@ func parentOf(name format.Name, body io.Reader, unchecked bool) (format.Name, er
 }
 
 // fetchAgain fetches the commit object with the given name as [DB.fetch] does, and again for as
-// long as it fails for a reason that another try can cure, with a longer wait after each failure
-// and a renewal of the lease when one is due. An error that wraps [errCacheMoved] it returns at
-// once, since another try would apply the commit object to a cache that is elsewhere. It counts the
-// downloads in downloads. It requires the manifest lock.
+// long as it fails for a reason that another try can cure, with a longer wait after each failure,
+// while the instance holds the lease. An error that wraps [errCacheMoved] it returns at once, since
+// another try would apply the commit object to a cache that is elsewhere. It counts the downloads in
+// downloads. It requires the manifest lock.
 func (d *DB) fetchAgain(ctx context.Context, name format.Name, downloads *int, use func(body io.Reader) error) error {
 	wait := retrySoon
 	for {
@@ -218,7 +301,7 @@ func (d *DB) fetchAgain(ctx context.Context, name format.Name, downloads *int, u
 			return after(sleepErr, err)
 		}
 		wait = min(2*wait, max(retryAfter, d.options.Watch))
-		if err := d.keepLease(ctx); err != nil {
+		if err := d.stillHolds(); err != nil {
 			return err
 		}
 	}

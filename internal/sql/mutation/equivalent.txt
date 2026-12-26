@@ -468,7 +468,7 @@ internal/engine/telemetry.go report.attrs swap arguments: append(attrs, slog.Int
 # The storage core, internal/core: the savepoints and the checks of serving, which slice 3 added.
 internal/core/read.go ReadTx.Serving condition: err != nil => true
 	DB.refused gives back the error that it is given, so it gives nil for nil, and logs a refusal only for an error that wraps ErrNoLease.
-internal/core/tx.go Tx.Serving condition: err != nil => true
+internal/core/tx.go Tx.Serving condition: err != nil => true #2
 	DB.refused gives back the error that it is given, so it gives nil for nil, and logs a refusal only for an error that wraps ErrNoLease.
 internal/core/tx.go Tx.RollbackTo remove statement: tx.c.forget() =>
 	The forget after the rollback and the release does the same, nothing looks up or prepares between the two, and the statements that the connection keeps are reset after each use, so none of them holds up the rollback to the savepoint.
@@ -580,19 +580,17 @@ internal/core/cache.go conn.setUp remove statement: synchronous = "pragma synchr
 	How hard SQLite syncs the cache shows only after a power loss, which no test makes: synchronous off and normal give the same cache otherwise.
 internal/core/cache.go conn.setUp condition: err != nil => false #2
 	pragma synchronous only sets a flag of the connection and reads and writes no file, so it fails only for want of memory, which no test makes.
-internal/core/cache.go conn.setUp remove statement: return err => #2
+internal/core/cache.go conn.setUp remove statement: return err => #3
 	pragma synchronous only sets a flag of the connection and reads and writes no file, so it fails only for want of memory, which no test makes.
-internal/core/cache.go conn.setUp remove statement: c.forget() =>
+internal/core/cache.go conn.makeOnce remove statement: c.forget() =>
 	The statements that the connection keeps are reset after each use, so none of them holds up the commit, SQLite prepares a kept statement again after the change of the schema, and make looks up no table.
-internal/core/cache.go conn.setUp condition: err != nil => false #4
-	In the journal mode wal, begin immediate touches no file that a fault fails, and fails only with busy, when another connection holds the write lock; the first write of make then waits for the same lock and fails with busy too.
-internal/core/cache.go conn.setUp remove statement: return err => #4
-	In the journal mode wal, begin immediate touches no file that a fault fails, and fails only with busy, when another connection holds the write lock; the first write of make then waits for the same lock and fails with busy too.
-internal/core/cache.go conn.setUp remove statement: _ = c.c.Exec("rollback") =>
+internal/core/cache.go conn.makeOnce remove statement: return err =>
+	In the journal mode wal, begin immediate touches no file that a fault fails, and fails only with busy, when another connection holds the write lock. Without the return, for a cache that is not made, the first write of make waits for the same lock and fails with busy too.
+internal/core/cache.go conn.makeOnce remove statement: _ = c.c.Exec("rollback") =>
 	Open closes the write connection after setUp fails, and the close rolls back the transaction that is open.
-internal/core/cache.go conn.setUp remove statement: _ = c.c.Exec("rollback") => #2
+internal/core/cache.go conn.makeOnce remove statement: _ = c.c.Exec("rollback") => #2
 	Open closes the write connection after setUp fails, and the close rolls back the transaction that is open.
-internal/core/cache.go conn.setUp remove statement: c.forget() => #2
+internal/core/cache.go conn.makeOnce remove statement: c.forget() => #2
 	Open closes the write connection after setUp fails, and the close finalizes the statements that it keeps.
 internal/core/cache.go newTable remove statement: t.inKey[position] = true =>
 	The table of newTable serves only to declare the table in the cache and to give it back: its key columns are then declared not null, which a primary key of a table without rowid is anyway, and the core reads the key from the schema when it looks the table up.

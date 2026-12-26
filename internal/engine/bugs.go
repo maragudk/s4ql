@@ -41,6 +41,9 @@ type bugs struct {
 	// argsNext makes a statement of its own that changes the database run with each integer argument
 	// plus one, while its caller gave the argument.
 	argsNext bool
+	// heldRowsGoOn makes the rows that a query of a write transaction holds outside the cache, such as
+	// those of an ORDER BY, go on after the instance has ended the transaction.
+	heldRowsGoOn bool
 	// keepFailed makes a statement that fails in a write transaction after its savepoint annotate
 	// the transaction and release the savepoint, so that the statement is kept as if it had
 	// succeeded.

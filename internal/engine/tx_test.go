@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1467,6 +1468,26 @@ func leaseLost(t *testing.T, f func(t *testing.T, ca *simstore.Client, a, b func
 	})
 }
 
+// lossHandler is a handler of a logger that closes lost at the event of the loss of the lease, and then
+// waits for resume.
+type lossHandler struct {
+	slog.Handler
+	lost, resume chan struct{}
+}
+
+func (h *lossHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *lossHandler) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *lossHandler) Handle(_ context.Context, r slog.Record) error {
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "lease.transition" && a.Value.String() == "lost" {
+			close(h.lost)
+			<-h.resume
+		}
+		return true
+	})
+	return nil
+}
+
 // isLeaseLost checks that err is the error of a write transaction that the instance ended because it
 // lost its lease.
 func isLeaseLost(t *testing.T, err error) {
@@ -1575,6 +1596,150 @@ func TestConn_leaseLost(t *testing.T) {
 				{t1},
 				{insert1, insert2},
 			}), fmt.Sprint(logAnnotations(t, s)))
+		})
+	})
+
+	// Each of these reads all its rows before it gives the first, and holds them outside the cache.
+	for _, test := range []struct{ name, sql, outcome string }{
+		{"an ORDER BY", "select v1, v1 + 1 as n from t1 order by n", "lease_lost"},
+		{"a UNION", "select v1 from t1 union select v1 from t1", "lease_lost"},
+		{"a DISTINCT of an ORDER BY", "select distinct v1 + 1 as n from t1 order by n", "lease_lost"},
+		{"a GROUP BY", "select v1 + 1 as n, count(*) as c from t1 group by n order by c, n", "lease_lost"},
+		{"a window function", "select v1, row_number() over (order by v1 desc) as n from t1 order by v1", "lease_lost"},
+		{"a WITH", "with a as (select v1 + 1 as n from t1) select n from a order by n desc", "lease_lost"},
+		{"a join", "select a.v1, b.v1 as w from t1 as a join t1 as b on b.v1 = a.v1 order by w desc", "lease_lost"},
+		{"a RETURNING", "update t1 set v1 = v1 + 10 where v1 > 0 returning v1", "ok"},
+	} {
+		t.Run("should end the rows of "+test.name+" in the transaction at their next row when the lease is lost", func(t *testing.T) {
+			leaseLost(t, func(t *testing.T, ca *simstore.Client, openA, openB func() (*core.DB, *engine.Conn), h *events) {
+				a, c := openA()
+				is.Equal(t, "", do(t, c, t1))
+				is.NotError(t, c.Begin(t.Context()))
+				is.Equal(t, "", do(t, c, "insert into t1 (v1) values (1), (2), (3)"))
+				rows, err := c.Query(t.Context(), test.sql)
+				is.NotError(t, err)
+				next, stop := iter.Pull2(rows.All())
+				defer stop()
+				_, err, ok := next()
+				is.True(t, ok)
+				is.NotError(t, err)
+
+				ca.CutOff(t.Context(), 5*time.Minute)
+				b, _ := openB()
+				time.Sleep(10 * time.Minute)
+				is.NotError(t, b.Close(t.Context()))
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				is.NotError(t, a.Wait(ctx))
+
+				_, err, ok = next()
+				is.True(t, ok)
+				isLeaseLost(t, err)
+				_, _, ok = next()
+				is.True(t, !ok)
+				e, _ := h.last(t)
+				is.Equal(t, engine.EventStatement, e["msg"])
+				// The event of a RETURNING is that of its statement, which ran.
+				is.Equal(t, test.outcome, e[engine.AttrOutcome])
+				is.NotError(t, rows.Close())
+				is.NotError(t, c.Rollback(t.Context()))
+			})
+		})
+	}
+
+	for _, test := range []struct{ name, sql string }{
+		{"a scan", "select v1 from t1"},
+		{"an ORDER BY", "select v1, v1 + 1 as n from t1 order by n"},
+		{"a RETURNING", "update t1 set v1 = v1 + 10 where v1 > 0 returning v1"},
+	} {
+		t.Run("should give no row of "+test.name+" in the transaction while the loss of the lease is logged", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := sim.NewFree(sim.Buggify{})
+				s := simstore.New(h, simstore.Options{})
+				ca := s.Client("a", nil)
+				dir := t.TempDir()
+				loss := &lossHandler{Handler: slog.DiscardHandler, lost: make(chan struct{}), resume: make(chan struct{})}
+				a, err := core.Open(t.Context(), h, ca, filepath.Join(dir, "a.db"), "db", coretest.SyncOff(core.Options{Logger: slog.New(loss)}))
+				is.NotError(t, err)
+				defer func() { is.NotError(t, a.Close(t.Context())) }()
+				is.NotError(t, a.Wait(t.Context()))
+				options, logged := forward(), &events{}
+				options.Logger = slog.New(logged)
+				c := engine.New(a, h, options).Conn()
+				defer func() { is.NotError(t, c.Close(t.Context())) }()
+				is.Equal(t, "", do(t, c, t1))
+				is.NotError(t, c.Begin(t.Context()))
+				is.Equal(t, "", do(t, c, "insert into t1 (v1) values (1), (2), (3)"))
+				rows, err := c.Query(t.Context(), test.sql)
+				is.NotError(t, err)
+				next, stop := iter.Pull2(rows.All())
+				defer stop()
+				_, err, ok := next()
+				is.True(t, ok)
+				is.NotError(t, err)
+
+				ca.CutOff(t.Context(), 5*time.Minute)
+				b, err := core.Open(t.Context(), h, s.Client("b", nil), filepath.Join(dir, "b.db"), "db", coretest.SyncOff(core.Options{}))
+				is.NotError(t, err)
+				defer func() { is.NotError(t, b.Close(t.Context())) }()
+				resume := sync.OnceFunc(func() { close(loss.resume) })
+				defer resume()
+				<-loss.lost
+				_, err, ok = next()
+				is.True(t, ok)
+				isLeaseLost(t, err)
+				_, _, ok = next()
+				is.True(t, !ok)
+				is.NotError(t, rows.Close())
+				is.NotError(t, c.Rollback(t.Context()))
+				e, _ := logged.last(t)
+				is.Equal(t, engine.EventTransaction, e["msg"])
+				is.Equal(t, "lease_lost", e[engine.AttrOutcome])
+			})
+		})
+	}
+
+	t.Run("should end the rows of an ORDER BY in the transaction with an error also when the lease is lost after their last row", func(t *testing.T) {
+		leaseLost(t, func(t *testing.T, ca *simstore.Client, openA, openB func() (*core.DB, *engine.Conn), h *events) {
+			_, c := openA()
+			is.Equal(t, "", do(t, c, t1))
+			is.NotError(t, c.Begin(t.Context()))
+			is.Equal(t, "", do(t, c, insert1))
+			rows, err := c.Query(t.Context(), "select v1, v1 + 1 as n from t1 order by n")
+			is.NotError(t, err)
+			next, stop := iter.Pull2(rows.All())
+			defer stop()
+			_, err, ok := next()
+			is.True(t, ok)
+			is.NotError(t, err)
+			ca.CutOff(t.Context(), 5*time.Minute)
+			openB()
+			time.Sleep(10 * time.Minute)
+			_, err, ok = next()
+			is.True(t, ok)
+			isLeaseLost(t, err)
+			is.NotError(t, c.Rollback(t.Context()))
+		})
+	})
+
+	t.Run("should give every row of an ORDER BY in the transaction while the lease has only run out by the clocks", func(t *testing.T) {
+		leaseLost(t, func(t *testing.T, ca *simstore.Client, openA, _ func() (*core.DB, *engine.Conn), h *events) {
+			_, c := openA()
+			is.Equal(t, "", do(t, c, t1))
+			is.NotError(t, c.Begin(t.Context()))
+			is.Equal(t, "", do(t, c, "insert into t1 (v1) values (1), (2)"))
+			rows, err := c.Query(t.Context(), "select v1, v1 + 1 as n from t1 order by n")
+			is.NotError(t, err)
+			ca.CutOff(t.Context(), 5*time.Minute)
+			time.Sleep(2 * time.Minute)
+			var got []int64
+			for row, err := range rows.All() {
+				is.NotError(t, err)
+				got = append(got, row[0].GetInteger())
+			}
+			is.EqualSlice(t, []int64{1, 2}, got)
+			is.Equal(t, "no lease", do(t, c, selectT))
+			is.NotError(t, c.Rollback(t.Context()))
 		})
 	})
 

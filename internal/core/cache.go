@@ -337,17 +337,7 @@ func (c *conn) setUp(syncOff bool, identity string) error {
 		return err
 	}
 	if !made {
-		if err := c.c.Exec("begin immediate"); err != nil {
-			return err
-		}
-		if err := c.make(identity); err != nil {
-			_ = c.c.Exec("rollback")
-			c.forget()
-			return err
-		}
-		c.forget()
-		if err := c.c.Exec("commit"); err != nil {
-			_ = c.c.Exec("rollback")
+		if err := c.makeOnce(identity); err != nil {
 			return err
 		}
 	}
@@ -364,6 +354,31 @@ func (c *conn) setUp(syncOff bool, identity string) error {
 		err = endErr
 	}
 	return err
+}
+
+// makeOnce makes the cache in a transaction of its own, for an instance that has found no cache at the
+// path, unless another instance has made it meanwhile.
+func (c *conn) makeOnce(identity string) error {
+	if err := c.c.Exec("begin immediate"); err != nil {
+		if classify(err) == kindBusy {
+			// The instance that holds the lock can have made the cache, and write to it already.
+			if made, madeErr := c.made(); madeErr == nil && made {
+				return nil
+			}
+		}
+		return err
+	}
+	if err := c.make(identity); err != nil {
+		_ = c.c.Exec("rollback")
+		c.forget()
+		return err
+	}
+	c.forget()
+	if err := c.c.Exec("commit"); err != nil {
+		_ = c.c.Exec("rollback")
+		return err
+	}
+	return nil
 }
 
 // checkCache checks the record of the cache, as [record.check] does, and its schema, as
@@ -615,7 +630,8 @@ func (c *conn) record() (record, error) {
 }
 
 // head is the record of the cache without the identity of its database: its version and its
-// position. It refuses a cache that records no row, or more than one, with [ErrCacheVersion].
+// position. It refuses a cache that records no row, or more than one, and one without the table of the
+// record, such as an empty file that has taken the place of the cache, with [ErrCacheVersion].
 func (c *conn) head() (record, error) {
 	var r record
 	var rows int
@@ -624,6 +640,11 @@ func (c *conn) head() (record, error) {
 		r = record{version: s.ColumnInt64(0), head: s.ColumnText(1)}
 		return nil
 	}); err != nil {
+		if classify(err) == kindOther {
+			if made, madeErr := c.made(); madeErr == nil && !made {
+				return record{}, fmt.Errorf("%w: it has no table s4ql_cache: %v", ErrCacheVersion, err)
+			}
+		}
 		return record{}, err
 	}
 	if rows != 1 {

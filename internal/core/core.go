@@ -3,9 +3,10 @@
 // database as the local cache that serves reads, and a lease in the manifest that lets one instance
 // at a time read and write.
 //
-// A [DB] is one instance of one database. [Open] opens its cache and starts the one goroutine of
-// the package, which takes the lease, catches the cache up from the log, renews the lease, and
-// finds out what became of a manifest swap whose outcome is unknown. [DB.Begin] starts a write
+// A [DB] is one instance of one database. [Open] opens its cache and starts the lease task, a
+// goroutine that takes the lease, catches the cache up from the log, renews the lease, and finds out
+// what became of a manifest swap whose outcome is unknown. During a catch-up it has a second goroutine
+// renew the lease. [DB.Begin] starts a write
 // transaction, of which one runs at a time. [DB.Reader] opens a [Reader], a connection to the cache
 // that runs one read transaction at a time, and the read transactions of the readers run in
 // parallel. A transaction changes and reads tables and rows; the package knows no SQL but what it
@@ -317,11 +318,14 @@ type DB struct {
 	writing *Tx
 	// sent is when the last renewal that is known to have happened was first sent.
 	sent sentAt
+	// expired is why the lease was found to have run out by a clock since that renewal, in a word, or
+	// empty: see [DB.refusalLocked].
+	expired string
 	// cache is what the write connection has made of the position of the cache, which [Reader.Read]
 	// checks the state that a read fixes against.
 	cache cachePosition
 	// waiters are the waits that a change of stopped, holder, or serving ends, and a lease that is
-	// valid again by the clocks, by a number. changes counts those changes.
+	// found to have run out by a clock or is valid again, by a number. changes counts those changes.
 	waiters map[uint64]context.CancelFunc
 	waiter  uint64
 	changes uint64
@@ -337,7 +341,7 @@ type DB struct {
 	// racy is the counter of the planted data race.
 	racy int
 
-	// leaseTask is the one goroutine of the instance.
+	// leaseTask is the goroutine that runs for as long as the instance does: see [DB.leaseLoop].
 	leaseTask host.Task
 }
 
@@ -656,6 +660,11 @@ func (d *DB) endError(err error) error {
 
 // refusalLocked is why the instance serves nothing now, in a word, or empty if it serves. It
 // requires mu.
+//
+// A lease that a call has found to have run out by a clock counts as run out until a renewal is known to
+// have happened, also if the clock is set back meanwhile: only a renewal shows that no other instance has
+// taken the lease. The call that finds it wakes every wait, so that each looks again, and the lease task
+// renews the lease at once.
 func (d *DB) refusalLocked() string {
 	switch {
 	case !d.holder:
@@ -664,6 +673,9 @@ func (d *DB) refusalLocked() string {
 		return "outcome_unknown"
 	case !d.serving:
 		return "not_caught_up"
+	case d.expired != "" && !d.bugs.expiryForgotten:
+		// (With expiryForgotten, the planted bug.)
+		return d.expired
 	}
 	// Each clock is compared only with itself. The wall clock catches a monotonic clock that stood
 	// still, as Go's does on Linux while the machine is suspended, and the monotonic clock catches a
@@ -679,13 +691,18 @@ func (d *DB) refusalLocked() string {
 		// The planted bug.
 		wall = true
 	}
+	reason := ""
 	switch {
 	case !monotonic:
-		return "lease_expired_monotonic"
+		reason = "lease_expired_monotonic"
 	case !wall:
-		return "lease_expired_wall"
+		reason = "lease_expired_wall"
 	}
-	return ""
+	if reason != "" && !d.bugs.expiryForgotten {
+		d.expired = reason
+		d.wakeLocked()
+	}
+	return reason
 }
 
 // servingLocked returns nil if the instance serves and less than the duration of its lease has
@@ -743,7 +760,8 @@ func (d *DB) wakeLocked() {
 }
 
 // waitLocked registers a wait and returns its context, which is done when ctx is, when stopped,
-// holder, or serving changes, and when the lease is valid again after it had run out by a clock.
+// holder, or serving changes, when a call finds that the lease has run out by a clock, and when it is
+// valid again after that.
 // The caller registers under mu, in the same critical section in which it found that it has to
 // wait, or after it has checked there that changes is what it was when it found that, so that no
 // change is missed. It calls the returned function after the wait, without mu. It requires mu.

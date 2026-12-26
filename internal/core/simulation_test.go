@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -82,6 +83,9 @@ const (
 	// stopWall holds an instance's wall clock still for a while, and it goes on from where it stood.
 	// A holder whose wall clock stands still writes the same wall-clock time at every renewal.
 	stopWall
+	// correctWall sets an instance's wall clock forward by more than a lease, and back by as much a few
+	// seconds later, as a correction of a wrong one does.
+	correctWall
 )
 
 // workload that callers run against instances of one database.
@@ -125,6 +129,8 @@ type workload struct {
 	// closes of a random instance while its callers run, each followed by opening it again, as an
 	// application that shuts down cleanly and starts again.
 	closes int
+	// down is how long an instance stays closed before it is opened again.
+	down time.Duration
 	// buggify for the run.
 	buggify bool
 	// steady says that nothing in the workload can keep an instance from renewing its lease in
@@ -175,6 +181,27 @@ type workload struct {
 	damagedSpool, fullSpool int
 	// prefixes aims index scans at a forward prefix with a reversed suffix.
 	prefixes, boundPrefix bool
+	// download is how long the store takes to answer a download of a commit object, until the end of the
+	// workload, in which the lease does not depend on it.
+	download time.Duration
+	// muting is the share of the downloads of a commit object, in percent, that take 20 to 60 seconds, in
+	// which the store gives the instance no answer to a swap of the manifest either.
+	muting int
+	// slowEvents is how long the logger of an instance takes for the event of the loss of the lease, and
+	// for that of a checkpoint that failed.
+	slowEvents time.Duration
+	// stalls are the sites, as [host.Host.Yield] names them, at which a goroutine of an instance stalls,
+	// and for how long.
+	stalls map[string]time.Duration
+	// scanners is the number of callers of each instance whose write transactions scan slowly while the
+	// instance is cut off from the store: see [run.scanner].
+	scanners int
+}
+
+// steadyRelease reports whether nothing in the workload keeps a release of the lease from the manifest
+// that the instance has just read from being applied, if the store answers it.
+func (w workload) steadyRelease() bool {
+	return w.faults.Late == 0 && w.faults.AfterCrash == 0 && w.faults.Conflict == 0
 }
 
 // liveness is how long after the end of the workload some instance must serve. The store is calm
@@ -192,7 +219,7 @@ func (w workload) liveness() time.Duration {
 	}
 	quiet := 2*f.SlowBy + late + max(f.CutOffFor, f.OutageFor) + w.timeout
 	lease := slices.Max(w.durations)
-	return quiet + 2*(lease+core.Margin(lease)+w.options.Watch) + 10*time.Second
+	return quiet + 2*(lease+core.Margin(lease)+w.options.Watch) + 10*time.Second + 2*w.download
 }
 
 // attempt of a commit, as the caller that made it saw it.
@@ -325,6 +352,9 @@ type traceHandler struct {
 	releases *atomic.Int64
 	// spoolLimit of the instance, which no catch-up may keep more bytes than.
 	spoolLimit int64
+	// n is the node of the instance, or nil, whose workload says how long an event takes.
+	n    *node
+	slow time.Duration
 }
 
 func (t traceHandler) Enabled(context.Context, slog.Level) bool { return true }
@@ -380,6 +410,18 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 	}
 	t.o.mu.Unlock()
 	t.h.Trace(ctx, "%v", b.String())
+	if t.n != nil {
+		switch kind {
+		case core.EventLease + "/taken/taken":
+			t.n.lost.Store(false)
+		case core.EventLease + "/lost/lost":
+			t.n.lost.Store(true)
+			_ = t.n.host.Sleep(ctx, t.slow)
+		case core.EventCheckpoint + "/failed":
+			t.n.checkpointFailed.Store(true)
+			_ = t.n.host.Sleep(ctx, t.slow)
+		}
+	}
 	if spooled := ints["catch_up.spooled_bytes"]; t.spoolLimit > 0 && spooled > t.spoolLimit {
 		t.o.violate(ctx, t.h, "a catch-up kept %v bytes in its spool, and the limit is %v", spooled, t.spoolLimit)
 	}
@@ -429,6 +471,111 @@ func (d *damagingStore) Get(ctx context.Context, key string) (io.ReadCloser, sto
 	return io.NopCloser(bytes.NewReader(data)), version, nil
 }
 
+// watchedStore is the store of a node, which counts the requests of the node for the manifest, as the
+// checks of [run] need them, and makes the downloads of commit objects slow.
+type watchedStore struct {
+	store.Store
+	h host.Host
+	// download is how long a download of a commit object takes to begin, until calm.
+	download time.Duration
+	calm     *atomic.Bool
+	// muting is that of the workload, until calm, and muteUntil is until when the store answers no swap of
+	// the manifest, by the clock of h.
+	muting    int
+	muteUntil atomic.Int64
+	// answered counts the requests for the manifest that the store has answered, with a refusal too.
+	answered atomic.Int64
+
+	mu sync.Mutex
+	// swap is the last swap of the manifest that was sent, and unanswered how often in a row it was sent
+	// without an answer, with no read of the manifest since.
+	swap       store.Checksum
+	unanswered int
+	// refused is whether the last request for the manifest was a swap that the store refused.
+	refused bool
+}
+
+// wait is how long a download of a commit object takes to begin.
+func (s *watchedStore) wait() time.Duration {
+	if s.calm.Load() {
+		return 0
+	}
+	if s.muting > 0 && intn(s.h, 100) < s.muting {
+		mute := time.Duration(20_000+intn(s.h, 40_000)) * time.Millisecond
+		s.muteUntil.Store(int64(s.h.Monotonic() + mute))
+		return mute
+	}
+	return s.download
+}
+
+func (s *watchedStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
+	if key != prefix+"/manifest.json" {
+		if wait := s.wait(); wait > 0 {
+			if err := s.h.Sleep(ctx, wait); err != nil {
+				return nil, "", err
+			}
+		}
+		return s.Store.Get(ctx, key)
+	}
+	s.mu.Lock()
+	s.unanswered, s.refused = 0, false
+	s.mu.Unlock()
+	body, version, err := s.Store.Get(ctx, key)
+	if err == nil {
+		s.answered.Add(1)
+	}
+	return body, version, err
+}
+
+func (s *watchedStore) Swap(ctx context.Context, key string, from store.Version, content io.ReadSeeker, sum *store.Checksum) (store.Version, error) {
+	if key != prefix+"/manifest.json" {
+		return s.Store.Swap(ctx, key, from, content, sum)
+	}
+	s.mu.Lock()
+	if *sum != s.swap {
+		s.swap, s.unanswered = *sum, 0
+	}
+	s.unanswered++
+	s.refused = false
+	s.mu.Unlock()
+	if wait := time.Duration(s.muteUntil.Load()) - s.h.Monotonic(); wait > 0 {
+		if err := s.h.Sleep(ctx, wait); err != nil {
+			return "", err
+		}
+		return "", simstore.ErrFault
+	}
+	version, err := s.Store.Swap(ctx, key, from, content, sum)
+	refused := errors.Is(err, store.ErrChanged) || errors.Is(err, store.ErrNotFound)
+	if err == nil || refused {
+		s.answered.Add(1)
+		s.mu.Lock()
+		s.unanswered, s.refused = 0, refused
+		s.mu.Unlock()
+	}
+	return version, err
+}
+
+// lastSwap is how often in a row the last swap of the manifest was sent without an answer and without a
+// read of the manifest since, and whether the store refused it, with no request for the manifest since.
+func (s *watchedStore) lastSwap() (unanswered int, refused bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.unanswered, s.refused
+}
+
+// stallingHost is the host of an instance, some of whose goroutines stall: see [workload.stalls].
+type stallingHost struct {
+	host.Host
+	stalls map[string]time.Duration
+}
+
+func (h *stallingHost) Yield(ctx context.Context, site string) {
+	h.Host.Yield(ctx, site)
+	if d := h.stalls[site]; d > 0 {
+		_ = h.Sleep(ctx, d)
+	}
+}
+
 // cluster is where a workload runs: the host of the test itself, and a way to start the host of an
 // instance.
 type cluster struct {
@@ -445,8 +592,10 @@ type node struct {
 	host   tracer
 	client store.Store
 	// cut is the client of the store under client, which the idlers cut off.
-	cut  *simstore.Client
-	path string
+	cut *simstore.Client
+	// watched is the client that the core uses, over client.
+	watched *watchedStore
+	path    string
 	// options that the node opens its database with.
 	options core.Options
 	// callers that have not returned.
@@ -470,8 +619,16 @@ type node struct {
 	// releases counts the events of the tries to release the lease of the database that is current,
 	// under the scheduler.
 	releases atomic.Int64
+	// lost is whether the instance has logged that it lost the lease, and not since that it took it, and
+	// checkpointFailed whether it has logged a checkpoint that failed. Under the scheduler only.
+	lost, checkpointFailed atomic.Bool
 
 	mu sync.Mutex
+	// expired is the database whose lease a clock found to have run out at a read that was refused, before
+	// the count expiredBy of the run, and answered what [watchedStore.answered] was when that read began.
+	expired   *core.DB
+	expiredBy int64
+	answered  int64
 	// armed is the kind of the last fault that a task armed on the vfs or the spools, as
 	// [diskFaultKinds] names it.
 	armed string
@@ -539,6 +696,22 @@ func (n *node) arm(kind string) {
 	}
 }
 
+// refusedByClock notes that a read of d was refused because the lease had run out by a clock, at the count
+// at of the run, with answered as it was when the read began.
+func (n *node) refusedByClock(d *core.DB, at, answered int64) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.expired, n.expiredBy, n.answered = d, at, answered
+}
+
+// revived reports whether a read of d that started after the count started of the run, and is served, was
+// served with a lease that had run out before, and with no answer from the store since.
+func (n *node) revived(d *core.DB, started int64) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.expired == d && n.expiredBy < started && n.watched.answered.Load() == n.answered
+}
+
 // disarm every fault of the disk of n that has not fired.
 func (n *node) disarm() {
 	if n.vfs != nil {
@@ -585,6 +758,8 @@ type run struct {
 	holders map[string]bool
 	// closedAt is when each instance that was closed was closed, by the clock of the store.
 	closedAt map[string]time.Duration
+	// calm is set at the end of the workload.
+	calm atomic.Bool
 }
 
 // The tables that the callers of a workload use: three names, each in two spellings that SQLite
@@ -1129,6 +1304,10 @@ func (r *run) addColumn(ctx context.Context, n *node, tx *core.Tx, m *mtx, t *mt
 func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 	o, world := r.o, r.c.world
 	tx, err := d.Begin(ctx)
+	if _, ok := world.(*sim.Scheduler); ok && err == nil && d == n.current() && int64(n.faults()) > n.faultsAtOpen.Load() {
+		// Under the scheduler, no other task runs between a failure of the disk and the stop for it.
+		o.violate(ctx, world, "%v began a write transaction after its disk had failed a %v", n.name, n.armedKind())
+	}
 	if err != nil {
 		o.refusedWrites.Add(1)
 		world.Trace(ctx, "begin: %v", err)
@@ -1225,6 +1404,9 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		}
 	case unknownState:
 		o.unknownCommits.Add(1)
+		if unanswered, _ := n.watched.lastSwap(); unanswered >= 3 {
+			o.violate(ctx, world, "the commit of transaction %v has an unknown outcome after %v swaps without an answer and without a read of the manifest", id, unanswered)
+		}
 	default:
 		o.failedCommits.Add(1)
 		if !r.wentOn(ctx, n, "commit", err) && !expected(err) {
@@ -1280,6 +1462,7 @@ func (r *run) read(ctx context.Context, n *node, c *caller, d *core.DB) bool {
 	o, world := r.o, r.c.world
 	before := o.acked.Load()
 	started := o.count.Add(1)
+	answered, checkpointFailed := n.watched.answered.Load(), n.checkpointFailed.Load()
 	reader, err := c.reader(ctx, r, d)
 	var rd *core.ReadTx
 	if err == nil {
@@ -1289,6 +1472,7 @@ func (r *run) read(ctx context.Context, n *node, c *caller, d *core.DB) bool {
 		o.refusedReads.Add(1)
 		if errors.Is(err, core.ErrNoLease) && strings.Contains(err.Error(), "lease_expired") {
 			o.expiredReads.Add(1)
+			n.refusedByClock(d, o.count.Add(1), answered)
 		}
 		world.Trace(ctx, "read: %v", err)
 		if !expected(err) {
@@ -1300,6 +1484,12 @@ func (r *run) read(ctx context.Context, n *node, c *caller, d *core.DB) bool {
 		return false
 	}
 	position := rd.Position()
+	if n.revived(d, started) {
+		o.violate(ctx, world, "a read was served after the lease had run out by a clock, with no answer from the store since")
+	}
+	if checkpointFailed && d == n.current() {
+		o.violate(ctx, world, "a read was served after a checkpoint had failed")
+	}
 	n.host.Yield(ctx, "caller: inside a read")
 	state, err := dump(ctx, rd)
 	cause := d.Err()
@@ -1342,10 +1532,16 @@ func (r *run) open(ctx context.Context, n *node) (*core.DB, error) {
 	options := n.options
 	n.releases.Store(0)
 	if _, ok := r.c.world.(*sim.Scheduler); ok {
-		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o, releases: &n.releases, spoolLimit: options.CatchUpSpoolLimit})
+		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o, releases: &n.releases, spoolLimit: options.CatchUpSpoolLimit, n: n, slow: r.w.slowEvents})
+	}
+	n.lost.Store(false)
+	n.checkpointFailed.Store(false)
+	var h host.Host = n.host
+	if r.w.stalls != nil {
+		h = &stallingHost{Host: n.host, stalls: r.w.stalls}
 	}
 	n.faultsAtOpen.Store(int64(n.faults()))
-	d, err := core.Open(ctx, n.host, n.client, n.path, prefix, options)
+	d, err := core.Open(ctx, h, n.watched, n.path, prefix, options)
 	if err != nil {
 		return nil, err
 	}
@@ -1447,6 +1643,9 @@ func (r *run) stopped(ctx context.Context, n *node, d *core.DB) {
 			case d.Holder():
 				r.o.violate(ctx, r.c.world, "%v stopped for the failed %v and holds the lease, and did not try to release it", n.name, kind)
 			}
+			if _, refused := n.watched.lastSwap(); err == nil && r.w.steadyRelease() && r.leaseOf(ctx) == d.ID() && (refused || n.releases.Load() == 0) {
+				r.o.violate(ctx, r.c.world, "%v stopped for the failed %v and left the lease in its name, with a store that answers", n.name, kind)
+			}
 		}
 	}
 	// A local failure is never a commit object that does not fit the cache: the log is not broken
@@ -1464,6 +1663,22 @@ func (r *run) stopped(ctx context.Context, n *node, d *core.DB) {
 	if r.reopen(ctx, n) && kind != "" {
 		r.c.world.Trace(ctx, "%v is open again after the failed %v", n.name, kind)
 	}
+}
+
+// leaseOf is the ID of the instance that the manifest names as the holder of the lease now, or empty.
+func (r *run) leaseOf(ctx context.Context) string {
+	data, _, ok := r.store.Object(prefix + "/manifest.json")
+	if !ok {
+		return ""
+	}
+	man, err := format.ParseManifest(data)
+	if err != nil {
+		r.o.violate(ctx, r.c.world, "the manifest: %v", err)
+	}
+	if err != nil || man.Lease == nil {
+		return ""
+	}
+	return man.Lease.Holder
 }
 
 // reopen the database of n after its close, as an application does, and again, after a second, as
@@ -1581,6 +1796,7 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 	if w.damaged > 0 {
 		n.client = &damagingStore{Store: n.client, h: c.world, share: w.damaged, damaged: map[string]int{}, twice: &n.damagedTwice}
 	}
+	n.watched = &watchedStore{Store: n.client, h: h, download: w.download, muting: w.muting, calm: &r.calm}
 	n.options.Lease = w.durations[intn(c.world, len(w.durations))]
 	if w.syncs {
 		vfs, err := faultvfs.New()
@@ -1682,6 +1898,13 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 			r.idler(ctx, n)
 		}))
 	}
+	for i := range w.scanners {
+		n.callers.Add(1)
+		tasks = append(tasks, n.host.Go(ctx, fmt.Sprint("scanner-", i), func(ctx context.Context) {
+			defer n.callers.Add(-1)
+			r.scanner(ctx, n)
+		}))
+	}
 	for i := range w.diskIdlers {
 		n.callers.Add(1)
 		tasks = append(tasks, n.host.Go(ctx, fmt.Sprint("disk idler-", i), func(ctx context.Context) {
@@ -1733,6 +1956,9 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 				c.world.Trace(ctx, "%v is closed and opened again", n.name)
 				r.close(ctx, n, n.current())
 				r.o.reopens.Add(1)
+				if w.down > 0 {
+					_ = n.host.Sleep(ctx, w.down)
+				}
 				r.reopen(ctx, n)
 				n.reopening.Store(false)
 			}
@@ -1887,6 +2113,7 @@ func (w workload) run(ctx context.Context, c cluster, o *outcome) {
 		}
 	}
 	st.Calm(ctx)
+	r.calm.Store(true)
 
 	var live, crashed []*node
 	for _, n := range r.nodes {
@@ -2022,6 +2249,89 @@ func (r *run) idler(ctx context.Context, n *node) {
 			o.endedTxs.Add(1)
 		}
 		rollback()
+	}
+}
+
+// scanner is a caller of n whose write transactions make a few changes and then scan a table slowly,
+// while n is cut off from the store, often for long enough that another instance takes the lease, and look
+// at the end whether the transaction may still go on. No row comes once the instance has logged that it
+// lost the lease, and no check of a transaction that the instance has ended for that passes.
+func (r *run) scanner(ctx context.Context, n *node) {
+	o, world, h := r.o, r.c.world, n.host
+	for range r.w.ops / 4 {
+		_ = h.Sleep(ctx, time.Duration(intn(h, int(r.w.think/time.Millisecond)))*time.Millisecond)
+		d := n.current()
+		wctx, cancel := h.WithTimeout(ctx, 2*time.Minute)
+		err := d.Wait(wctx)
+		cancel()
+		if err != nil {
+			continue
+		}
+		bctx, cancel := h.WithTimeout(ctx, r.w.timeout)
+		tx, err := d.Begin(bctx)
+		cancel()
+		if err != nil {
+			if !expected(err) {
+				o.violate(ctx, world, "begin: %v", err)
+			}
+			continue
+		}
+		if _, before, ok := r.model.at(tx.Position()); !ok {
+			o.violate(ctx, world, "a write transaction began at the position %v, which the log does not hold", tx.Position())
+		} else {
+			r.slowScan(ctx, n, tx, newTx(before))
+		}
+		cause := d.Err()
+		err = tx.Rollback(ctx)
+		if err != nil && !expected(err) {
+			o.violate(ctx, world, "rollback: %v", err)
+		}
+		r.endsWithStop(ctx, "a rollback", cause, err)
+	}
+}
+
+// slowScan is what a transaction tx of [run.scanner] does.
+func (r *run) slowScan(ctx context.Context, n *node, tx *core.Tx, m *mtx) {
+	o, world, h := r.o, r.c.world, n.host
+	for range 8 {
+		if err := r.statement(ctx, n, tx, m); err != nil {
+			return
+		}
+	}
+	var longest *mtable
+	for _, folded := range slices.Sorted(maps.Keys(m.now.tables)) {
+		if t := m.now.tables[folded]; longest == nil || len(t.rows) > len(longest.rows) {
+			longest = t
+		}
+	}
+	if longest == nil {
+		return
+	}
+	cut := time.Duration(30_000+intn(h, 30_000)) * time.Millisecond
+	world.Trace(ctx, "%v is cut off for %v while a write transaction scans", n.name, cut)
+	n.cut.CutOff(ctx, cut)
+	var lost bool
+	for _, err := range tx.Scan(ctx, longest.create.GetTable()) {
+		if err != nil {
+			if !expected(err) {
+				o.violate(ctx, world, "a slow scan: %v", err)
+			}
+			if errors.Is(err, core.ErrTxLeaseLost) {
+				world.Trace(ctx, "the slow scan of %v ends for the lease", n.name)
+			}
+			break
+		}
+		if lost {
+			o.violate(ctx, world, "a scan of a write transaction of %v gave a row after the instance had lost the lease", n.name)
+			break
+		}
+		_ = h.Sleep(ctx, time.Duration(10_000+intn(h, 30_000))*time.Millisecond)
+		lost = n.lost.Load()
+	}
+	if err := tx.Serving(ctx); err == nil && tx.Lost() != nil {
+		o.violate(ctx, world, "a check of a write transaction of %v passed, and the instance had ended the transaction for the lease", n.name)
+	} else if err != nil && !expected(err) {
+		o.violate(ctx, world, "the check of a write transaction: %v", err)
 	}
 }
 
@@ -2359,7 +2669,7 @@ func (w workload) moveClocks(ctx context.Context, h tracer, inst *sim.Instance) 
 			monotonicKinds = append(monotonicKinds, wallForward)
 		}
 	}
-	for _, kind := range []clockFaults{wallForward, wallBackward, stopWall} {
+	for _, kind := range []clockFaults{wallForward, wallBackward, stopWall, correctWall} {
 		if w.clocks&kind != 0 {
 			wallKinds = append(wallKinds, kind)
 		}
@@ -2405,6 +2715,11 @@ func (w workload) moveClocks(ctx context.Context, h tracer, inst *sim.Instance) 
 			inst.StopWall()
 			_ = h.Sleep(ctx, wallSpan)
 			inst.StartWall()
+		case correctWall:
+			forward := 2 * slices.Max(w.durations)
+			inst.ShiftWall(forward)
+			_ = h.Sleep(ctx, time.Duration(1_000+intn(h, 5_000))*time.Millisecond)
+			inst.ShiftWall(-forward)
 		default:
 			// The control sleeps as the faults that stop a clock do, so that a seed draws the same
 			// numbers at the same times.
@@ -2413,6 +2728,8 @@ func (w workload) moveClocks(ctx context.Context, h tracer, inst *sim.Instance) 
 				_ = h.Sleep(ctx, span)
 			case stopWall:
 				_ = h.Sleep(ctx, wallSpan)
+			case correctWall:
+				_ = h.Sleep(ctx, time.Duration(1_000+intn(h, 5_000))*time.Millisecond)
 			}
 		}
 	}
@@ -2570,6 +2887,9 @@ func (r *run) verify(ctx context.Context, live, crashed []*node) {
 	if lost > 0 && r.w.instances == 1 {
 		o.violate(ctx, h, "an instance lost the lease %v times, with no other instance", lost)
 	}
+	if lost > 0 && r.w.steady {
+		o.violate(ctx, h, "an instance lost the lease %v times, with nothing in the way of a renewal", lost)
+	}
 	if expired := o.expiredReads.Load(); expired > 0 && r.w.steady {
 		o.violate(ctx, h, "%v reads were refused because the lease had run out by a clock, with nothing in the way of a renewal", expired)
 	}
@@ -2615,6 +2935,7 @@ func (r *run) verifyReplay(ctx context.Context) {
 		sender = inst
 	}
 	n.client = r.store.Client(n.name, sender)
+	n.watched = &watchedStore{Store: n.client, h: n.host, calm: &r.calm}
 	n.options.Lease = r.w.durations[0]
 	n.spools = failSpools(&n.options)
 	n.do(ctx, "replay", func(ctx context.Context) {

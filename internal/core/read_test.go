@@ -829,3 +829,22 @@ func TestReader_Close(t *testing.T) {
 		is.Equal(t, 0, d.Readers())
 	})
 }
+
+func TestReader_Read_replaced(t *testing.T) {
+	t.Run("should stop with a local failure when an empty file has taken the place of the cache", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, create("t1", 1, "k"), upsert("t1", 1))
+		path := filepath.Join(w.dir, "a.db")
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			if err := os.Remove(path + suffix); !errors.Is(err, os.ErrNotExist) {
+				is.NotError(t, err)
+			}
+		}
+		is.NotError(t, os.WriteFile(path, nil, 0o600))
+		err := readErr(t, d)
+		is.Error(t, core.ErrStopped, err)
+		is.Error(t, core.ErrLocal, err)
+		is.Error(t, core.ErrLocal, beginErr(t, d))
+	})
+}

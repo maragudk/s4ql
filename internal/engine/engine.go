@@ -512,7 +512,7 @@ func (c *Conn) queryText(ctx context.Context, r *report, src string, args []*s4q
 	// as those of a query do. A standalone write is already committed.
 	rows := &Rows{ctx: ctx, tx: ret, src: ret, columns: ret.columns(), report: r, result: res, free: c.tx == nil}
 	if c.tx != nil {
-		ret.tx, ret.db = c.tx.write, c.e.db
+		ret.tx, ret.db, rows.write = c.tx.write, c.e.db, c.tx.write
 		c.rows = rows
 	}
 	ret = nil
@@ -1050,6 +1050,9 @@ type Rows struct {
 	cut error
 	// result of a statement that is not a query.
 	result Result
+	// write is the write transaction that spans statements and in which the query reads, or in which the
+	// statement of a RETURNING ran, or nil.
+	write writeTx
 	// free is set for the rows of a RETURNING or of a statement that is no query outside a
 	// transaction, whose statement is committed.
 	free bool
@@ -1119,6 +1122,11 @@ func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 			yield(nil, err)
 			return
 		}
+		if err := r.aborted(); err != nil {
+			*failed = err
+			yield(nil, err)
+			return
+		}
 		r.report.rows++
 		if !yield(row, nil) {
 			return
@@ -1134,9 +1142,24 @@ func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 		r.report.e.host.Yield(r.ctx, "engine: between two rows of a query")
 	}
 	stop := r.stopped()
+	if err := r.aborted(); stop == nil && !errors.Is(err, core.ErrClosed) {
+		stop = err
+	}
 	if err := first(r.end(stop), stop); err != nil {
 		yield(nil, err)
 	}
+}
+
+// aborted is the error with which the rows of a statement in a write transaction that spans statements end,
+// once the instance has ended the transaction or has stopped, and nil otherwise. A scan of the cache looks
+// at it itself, but not a source that has read all its rows before its first one and holds them in memory
+// or in a spool, such as an ORDER BY or a DISTINCT.
+func (r *Rows) aborted() error {
+	if r.write == nil || r.report.e.bugs.heldRowsGoOn {
+		// (With heldRowsGoOn, the planted bug.)
+		return nil
+	}
+	return r.write.aborted()
 }
 
 // Close the rows, and end the read transaction of the query, unless it has ended; see [Rows]. It
