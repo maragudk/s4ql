@@ -797,6 +797,14 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 	t.Run("should tell the columns of two tables apart that a body joins, for the call that decides on the zero of a group", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key, p int, r real) strict, without rowid", "insert into t values (1, 2, -0.0), (2, 1, 0.0), (3, 3, -0.0)")
 		d.draws(false, "select x.r, min(x.a), max(x.a), min(x.b) from (select p.k as a, q.k as b, p.r from t as p join t as q on q.k = p.p) as x join t as z on z.k = x.a group by x.r")
+		// The body that joins them can be in another.
+		d.draws(false, "select x.r, min(x.a), max(x.a), min(x.b) from (select a, b, r from (select p.k as a, q.k as b, p.r from t as p join t as q on q.k = p.p)) as x join t as z on z.k = x.a group by x.r")
+	})
+
+	t.Run("should take the calls of one value of two bodies for one where a left join has nothing to do with it", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, g int, v int) strict, without rowid", "insert into t values (1, 1, 7), (2, 1, -9223372036854775808)")
+		src := "select coalesce(d.g, d.bad) as c, min(x.a), max(d.k), min(y.b), count(*) over () from (select k, g, abs(v) as bad from t) as d join (select k, abs(abs(1)) as a from t) as x on x.k = d.k join (select p.k, abs(abs(1)) as b from t as p left join (select k from t) as q on q.k = p.k) as y on y.k = d.k group by c"
+		is.True(t, d.run(src).got.err != "", "SQLite computes the value of the second row of the group")
 	})
 
 	t.Run("should plan a group over a chain of bodies that each name the one before twice", func(t *testing.T) {

@@ -1157,7 +1157,7 @@ func (l *level) written(results []stmt.ResultColumn) (*stmt.Select, bool) {
 		}
 		// The names of a join in a join keep those of its tables.
 		s, _ = s.MergeItem(in.item, body.Renamed(func(n stmt.Name) stmt.Name {
-			if in.items != nil || in.query.Select.Joins != nil {
+			if body.Joins != nil {
 				n.Value = n.Qualifier + "\x00" + n.Value
 			}
 			return n
@@ -1488,8 +1488,11 @@ func (w *written) nullRows(l *level, e stmt.Expression, left *int) string {
 	}
 	join, _ := w.nullRow(l, e)
 	l, e = w.value(l, e)
-	for _, o := range e.Operands {
-		join += "(" + w.nullRows(l, o, left) + ")"
+	for i, o := range e.Operands {
+		// A part without a join says nothing, so that two values are one whatever else their bodies join.
+		if in := w.nullRows(l, o, left); in != "" {
+			join += fmt.Sprintf("%v(%v)", i, in)
+		}
 		if *left < 0 {
 			break
 		}

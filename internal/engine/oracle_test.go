@@ -527,11 +527,23 @@ func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []str
 	var sums []int
 	if summed != nil {
 		sums = sumsOf(summed)
-		if slices.ContainsFunc(summed.OrderBy, func(c stmt.OrderColumn) bool {
-			return sums == nil || c.Result > 0 && slices.Contains(sums, c.Result-1) || c.Position > 0 && slices.Contains(sums, c.Position-1) || addsIn(c.Expression)
-		}) {
-			// The rows can come in the order of another sum.
-			return ""
+		// The columns of the terms of the ORDER BY are behind those of the select, with one more behind them. Only a sum
+		// of reals has another value in another order.
+		moves := func(key int) bool {
+			c := summed.OrderBy[key]
+			if sums != nil && !slices.Contains(sums, c.Result-1) && !slices.Contains(sums, c.Position-1) && !addsIn(c.Expression) {
+				return false
+			}
+			return slices.ContainsFunc(all.rows, func(row string) bool {
+				values := rowValue.FindAllString(row, -1)
+				return strings.HasPrefix(values[len(values)-keys+key], "real ")
+			})
+		}
+		for key := range keys - 1 {
+			if moves(key) {
+				// The rows can come in the order of another sum.
+				return ""
+			}
 		}
 	}
 	valuesOf := func(rows []string) [][]string {

@@ -1414,6 +1414,24 @@ func TestJudgeText_sum(t *testing.T) {
 		got.rows = []string{strings.Replace(good[0], "real 1", "real 0.5", 1), good[1]}
 		is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find another real beside a sum")
 	}
+
+	for _, src := range []string{
+		"select g, s from (select g, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g) order by g",
+		"select g, sum(x) as s, sum(g) as sg from (select g, x, row_number() over (order by k desc) as n from f) group by g order by 3 desc",
+		"select g, max(x) as m from (select a.g, a.x, row_number() over (order by a.k desc, b.k) as n from f as a join f as b on b.k = a.k) group by g having sum(n) > 0 order by g",
+	} {
+		got := d.i.query(src)
+		is.Equal(t, 2, len(got.rows), src)
+		c := stmttest.Call{Src: src, Query: true}
+		is.Equal(t, "", judgeText(t, d.o, c, stmtOf(src), got))
+		good := got.rows
+		got.rows = []string{good[1], good[0]}
+		is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find rows in another order of an integer, wherever the sum is: "+src)
+		if strings.Contains(src, "max(x)") {
+			got.rows = []string{strings.Replace(good[0], "real 1", "real 7", 1), good[1]}
+			is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find another real where the list has no sum")
+		}
+	}
 }
 
 // The group of a body shows a column of its GROUP BY as the row of its last min or max has it.
@@ -1584,7 +1602,7 @@ func sumsOf(s *stmt.Select) []int {
 	if s.Compound || bodies {
 		return nil
 	}
-	var sums []int
+	sums := []int{}
 	for i, r := range s.Results {
 		if r.Star || r.Value.Expression.Kind == stmt.ExprSubquery {
 			return nil
