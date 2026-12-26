@@ -33,6 +33,10 @@ func (t scoped) column(c TableColumn) string {
 	return scopedColumn + strings.ToLower(t.name) + scopedColumn + shown + c.Name
 }
 
+// mergedTable stands for the table of a statement whose columns are those of all its tables, each with the name
+// of its own before it. No name of a statement holds a NUL.
+const mergedTable = "\x00merged"
+
 // scopedAlias matches what [scoped.column] puts before the name that is shown.
 var scopedAlias = regexp.MustCompile(scopedColumn + "[^" + scopedColumn + "]*" + scopedColumn)
 
@@ -50,9 +54,6 @@ func MergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 // mergedRefusals is [MergedRefusals] of a statement that can be the body of one with the arguments args.
 func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(name string) (string, []TableColumn)) []string {
 	var tables [][]TableColumn
-	// mergedTable stands for the table of a statement whose columns are those of all its tables, each with the name
-	// of its own before it. No name of a statement holds a NUL.
-	const mergedTable = "\x00merged"
 	subquery := func(name string) (string, []TableColumn) {
 		var i int
 		if _, err := fmt.Sscanf(name, mergedTable+"%d", &i); err != nil {
@@ -63,13 +64,20 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 	// asExpression has the name of each subquery of IN that gives a column of a table around it, and behind it the one of
 	// an expression, which a refusal has there. That of a comparison names the column.
 	var asExpression []string
+	// outside has the column that each name of a subquery means in a table around it, by the offset of the name.
+	outside := map[int]TableColumn{}
 	// merge gives q with its names resolved in its tables, and then in those around it.
 	var merge func(q stmt.Select, around []scoped) stmt.Select
-	resolved := func(v any, scopes []scoped) {
+	resolved := func(v any, scopes []scoped, own int) {
 		eachColumnName(reflect.ValueOf(v).Elem(), func(n *stmt.Name) {
-			for _, t := range scopes {
+			for i, t := range scopes {
 				if t.has(*n) {
-					n.Qualifier, n.Value = "", t.column(t.columns[ColumnOf(t.columns, *n)])
+					c := t.columns[ColumnOf(t.columns, *n)]
+					c.Name = t.column(c)
+					n.Qualifier, n.Value = "", c.Name
+					if i >= own {
+						outside[n.Offset] = c
+					}
 					return
 				}
 			}
@@ -147,7 +155,7 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 		q.Subqueries = nil
 		copied := q
 		deepen(reflect.ValueOf(&copied).Elem())
-		resolved(&copied, scopes)
+		resolved(&copied, scopes, len(own))
 		copied.Subqueries = subs
 		copied.Table = stmt.Name{Value: fmt.Sprint(mergedTable, len(tables)), Raw: "merged"}
 		tables = append(tables, columnsIn(scopes))
@@ -195,7 +203,7 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 				}
 			}
 			deepen(reflect.ValueOf(&a).Elem())
-			resolved(&a, []scoped{{name: table, shown: table, columns: own}})
+			resolved(&a, []scoped{{name: table, shown: table, columns: own}}, 1)
 			u.Set = append(u.Set, a)
 		}
 		u.Table, u.Where, u.Subqueries, name = q.Table, q.Where, q.Subqueries, q.Table.Value
@@ -212,13 +220,37 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 	refusals = append(append(refusals, typeRefusals(mergedTable, columns, all, args, readOnly, subquery)...), selectListRefusals(mergedTable, columns, all, args, subquery)...)
 	named := strings.NewReplacer(asExpression...)
 	for i := range refusals {
-		refusals[i] = named.Replace(refusals[i])
+		refusals[i] = named.Replace(asOutside(refusals[i], outside))
 		refusals[i] = scopedAlias.ReplaceAllString(strings.ReplaceAll(refusals[i], mergedTable+".", ""), "")
 	}
 	// The conditions of ON stand in the WHERE here.
 	return slices.DeleteFunc(slices.Compact(refusals), func(r string) bool {
 		return slices.Contains(refusals, strings.Replace(r, "alias in WHERE", "alias in ON", 1)) && strings.Contains(r, "alias in WHERE")
 	})
+}
+
+// operandRefusal matches the refusal of a column as an operand: its type, its place, what to write instead, and its
+// offset.
+var operandRefusal = regexp.MustCompile(`^s4ql: not supported: column of type [A-Z]+ ([^;]*)(;.*)? \(at offset ([0-9]+)\)$`)
+
+// asOutside gives the refusal as s4ql has it for an operand that is one of the columns outside, by their offsets, of a
+// table around its subquery: that has the value of the row as an argument, so the refusal names the column and the
+// kind of its value.
+func asOutside(refusal string, outside map[int]TableColumn) string {
+	m := operandRefusal.FindStringSubmatch(refusal)
+	if m == nil {
+		return refusal
+	}
+	var at int
+	if _, err := fmt.Sscan(m[3], &at); err != nil {
+		return refusal
+	}
+	c, ok := outside[at]
+	if !ok {
+		return refusal
+	}
+	kind := map[string]string{"integer": "an integer", "real": "a real", "text": "text", "blob": "a blob"}[ColumnClass(c.Type)]
+	return fmt.Sprintf("s4ql: not supported: %v %v, which is %v%v (at offset %v)", columnNamed(mergedTable, c), m[1], kind, m[2], at)
 }
 
 // onlyColumn gives the name of the column that is the select list of the select q of one table.

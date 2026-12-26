@@ -8319,14 +8319,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A stale default changes a row in the log. A stale lease admits a
 		// spare read, and a stale cache position stops the new holder.
 		// A peer can also recreate a generated table with a new default.
-		// In seed 27314 an integer expression survives a change to REAL.
-		{"defaultKept", turnsWorkload, "turns", stmttest.Computed, []string{"of the table relay, and SQLite holds", "insert computing a default: it upserts the row", "s4ql: internal error: the default of the column ", "and the rules compute no default that fails"}},
+		// In seed 27314 an integer expression survives a change to REAL. In seed 3730 the stale default has a value
+		// where the new one fails, so the row gets as far as its NOT NULL.
+		{"defaultKept", turnsWorkload, "turns", stmttest.Computed, []string{"of the table relay, and SQLite holds", "insert computing a default: it upserts the row", "s4ql: internal error: the default of the column ", "and the rules compute no default that fails", ", and by the rules the default of the column "}},
 		{"leaseKept", turnsWorkload, "turns", stmttest.Computed, []string{"spare read after another instance committed: succeeded", "spare read after another instance committed: SQLite's error () 1/1: no such table: relay"}},
 		{"positionKept", turnsWorkload, "turns", stmttest.Computed, []string{"so the file at its path is not the one that the instance writes to"}},
+		// In seed 1106 a refusal names the table and the column as they were before a peer created them again in other
+		// case.
 		{"tableKept", turnsWorkload, "turns", stmttest.Computed, []string{
 			"table relay has no column named ", "NOT NULL constraint failed: ", "of the table relay, and SQLite holds",
 			"the storage core refused a call that the engine had checked: invalid:",
 			"and the rule for the type of a value", "different spelling in RETURNING: ", "different spelling in UNIQUE: ", "different spelling in DEFAULT: ",
+			`, and the rules ["s4ql: not supported: an expression of type `,
 		}},
 		{"accessKept", turnsWorkload, "turns", stmttest.Computed, []string{"missed the peer's default by equality"}},
 		{"indexesKept", turnsWorkload, "turns", stmttest.Computed, []string{"no such index: \"relay_v\"", "wrong access to relay", "s4ql: internal error: the storage core refused a call that the engine had checked: no such index: "}},
@@ -8344,7 +8348,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// aggregate, which counts as another row, and comes before an error or hides it.
 		{"joinUnmatchedLost", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), moved)},
 		{"joinNullsAlways", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "with rows too many", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
-		{"joinOnFilters", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), unmatched, "the event of the join has statement.access")},
+		// In seed 13460 the IN of the ON on the left table gives its scan the lookups of the list.
+		{"joinOnFilters", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), unmatched, "the event of the join has statement.access", "the event of the join has statement.in.lookups")},
 		{"joinWhereMatches", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "with rows too many", "with other rows", "with other rows before its error", "with another error"), unmatched, moved)},
 		{"joinFalseEmpties", defaultWorkload, "default", stmttest.Joins, append(joinFinds(left, "without some rows", "with another error"), `the event of the join has statement.access "none"`, "left join with aggregates with other rows: the engine gives")},
 		{"joinInnerBackward", defaultWorkload, "default", stmttest.Joins, append(slices.Clip(turned), "join with aggregates with another error: the engine gives")},
