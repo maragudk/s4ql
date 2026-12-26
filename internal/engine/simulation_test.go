@@ -7467,10 +7467,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// The groups of a REAL column have no model, and SQLite shows the other value: in seed 26 of ifnullTurned and of
 	// caseFirstType, and in seed 154 of nullifSecond.
 	chosen = append([]string{"and the rules, in their order", ", and SQLite columns "}, chosen...)
-	// The rules and SQLite both show another value of a -> or ->>, and the rules alone an error that is lost.
-	readJSON := []string{"and the rules, in their order", " before its failure, and the rules ", "\nand SQLite\n", ", and SQLite columns ", ", and in SQLite ", "by the rules of order", ", and by the rules ", "the replay of the log holds",
-		"for its key after the statements of the commit", "for it after the statements of the commit", "gives the rows of RETURNING", "is in no commit, and changes", "rows in SQLite, and its caller was told", "fails in SQLite", "justifies it for no row that the rule may evaluate"}
-	lostJSON := []string{"by the rules of order", " before its failure, and the rules ", ", and by the rules ", "which is an answer without an error, where SQLite shows "}
 	// countFinds are the differences of a count(distinct x) from its model, as [stmttest.CountDistinctModel]
 	// names them, over each source. Another count can change what HAVING takes, the order of the groups,
 	// and where an expression over it fails.
@@ -7700,6 +7696,16 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// writesOrder is the order of the rows of RETURNING.
 	const writesOrder = ", and SQLite, in the order of its writes,"
 	const noDifference = ", which is no known difference of "
+	// operatorJSON is what the text of a select shows of a -> or ->> with another value or error, whichever it is: rows
+	// before an error that SQLite does not have, an error of the engine or of the text alone, or one that only DO
+	// UPDATE could hide.
+	operatorJSON := []string{" before its error, and SQLite no row like that", invented, lost, ", and an expression without a column has the error ",
+		"which is an error that SQLite's result of its operator shows for no pair of rows", "justifies it for no row that the rule may evaluate",
+		"which is an answer without an error, where SQLite shows ", "and SQLite shows the quirk of an operator of DO UPDATE where the rule evaluates it",
+		"by the rules of order", " before its failure, and the rules ", ", and by the rules "}
+	// The rules and SQLite both show another value of a -> or ->>.
+	readJSON := append([]string{"and the rules, in their order", "\nand SQLite\n", ", and SQLite columns ", ", and in SQLite ", "the replay of the log holds",
+		"for its key after the statements of the commit", "for it after the statements of the commit", "gives the rows of RETURNING", "is in no commit, and changes", "rows in SQLite, and its caller was told", "fails in SQLite"}, operatorJSON...)
 	bugs := []struct {
 		name string
 		w    *workload
@@ -8770,35 +8776,35 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In seed 4611686018427393457 the document with the comma is read, so its value fails in the CAST around the operator.
 		// In seed 4611686018427388401 it is a literal, and in seed 4611686018427391217 it is read in a WHERE that no
 		// row passes.
-		{"jsonComma", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(lostJSON), invented, lost, ", and an expression without a column has the error ")},
+		{"jsonComma", defaultWorkload, "default", stmttest.JSON, operatorJSON},
 		// In the seed 1137 after the first, the document with a name twice is a constant.
 		// DO UPDATE can read a document that it must refuse, and the upsert then succeeds.
 		// In seed 4611686018427399569 the document stands in a WHERE that no row passes, in seed 4611686018427402865 rows
 		// come where it fails, and in seed 4611686018427401617 its first name has a value of another type.
-		{"jsonFirstName", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(lostJSON), lost, " before its error, and SQLite no row like that", "which is an error that SQLite's result of its operator shows for no pair of rows", ", and an expression without a column has the error ", "and SQLite shows the quirk of an operator of DO UPDATE where the rule evaluates it")},
+		{"jsonFirstName", defaultWorkload, "default", stmttest.JSON, operatorJSON},
 		{"jsonMalformedNull", defaultWorkload, "default", stmttest.JSON, readJSON},
 		// In seed 4611686018427392945 the last element is NULL, so the WHERE reaches a document that it must refuse.
 		// In seed 4611686018427398673 the rows before an error have the value of another element.
-		{"jsonLastOff", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(readJSON), invented, " before its error, and SQLite no row like that")},
+		{"jsonLastOff", defaultWorkload, "default", stmttest.JSON, readJSON},
 		// In seed 4611686018427410033 the CAST gets no value in place of one of another type, and its error is lost.
 		// In the seed 113 after the first, a CAST of a value at $."a.b" in a join takes nothing, and not the value of another type.
 		// In seed 4611686018427395729 a row before an error has the NULL too, and in seed 4611686018427391665 a
 		// condition on the value lets a row through whose other operator fails.
-		{"jsonSplitName", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(readJSON), "which is an answer without an error, where SQLite shows ", " before its error, and SQLite no row like that", invented)},
+		{"jsonSplitName", defaultWorkload, "default", stmttest.JSON, readJSON},
 		{"jsonMissingNull", defaultWorkload, "default", stmttest.JSON, readJSON},
 		{"jsonSpace", defaultWorkload, "default", stmttest.JSON, readJSON},
 		{"jsonCanonical", defaultWorkload, "default", stmttest.JSON, readJSON},
 		// In the seed 337 after the first, a -> reads the text of a ->> with its escapes, which is no JSON.
 		// In seed 4611686018427418673 the text of a NUL comes as its escape, without the error for it.
-		{"jsonEscaped", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(readJSON), invented, "which is an answer without an error, where SQLite shows ")},
+		{"jsonEscaped", defaultWorkload, "default", stmttest.JSON, readJSON},
 		// In the seed 113 after the first, a coalesce of a left join takes the text null of a row before one that fails.
-		{"jsonNullText", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(readJSON), " before its error, and SQLite no row like that")},
+		{"jsonNullText", defaultWorkload, "default", stmttest.JSON, readJSON},
 		// In the seed 369 after the first, the CAST of a boolean of a constant document lets rows through to a LIMIT.
 		// In seed 4611686018427410001 a CAST to REAL in DO UPDATE takes a boolean, and the upsert succeeds.
 		// In seed 4611686018427390769 it is an expression without a column, and in seed 4611686018427394705 one of a
-		// WHERE that no row passes.
-		{"jsonTrueAny", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(lostJSON), lost, ", and an expression without a column has the error ", "] in order, and SQLite [", "and SQLite shows the quirk of an operator of DO UPDATE where the rule evaluates it")},
-		{"jsonWide", defaultWorkload, "default", stmttest.JSON, lostJSON},
+		// WHERE that no row passes. In seed 4611686018427397521 the rows before an error have the number of a boolean.
+		{"jsonTrueAny", defaultWorkload, "default", stmttest.JSON, append([]string{"] in order, and SQLite ["}, operatorJSON...)},
+		{"jsonWide", defaultWorkload, "default", stmttest.JSON, operatorJSON},
 		// The bugs of ALTER TABLE ADD COLUMN. A wrong value of a row that is older than the column shows in
 		// a read first, and then in the rows that a later write takes, changes, and gives back.
 		{"addedNull", defaultWorkload, "default", stmttest.AddColumns, append([]string{differs}, olderRow...)},
