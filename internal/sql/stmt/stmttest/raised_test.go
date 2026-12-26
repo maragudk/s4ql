@@ -286,6 +286,7 @@ func TestRaised_Keyed(t *testing.T) {
 		{"should mark no row for an operator that a CASE can leave out", "select k, case when a > 0 then 6 / a end as n from t where k < 3", "1,,0;2,3,0;", 1},
 		{"should mark a row that a condition fails for", "select k from t where 6 / a is null", "1,1;3,0;", 1},
 		{"should give the result column of a position, and not that of its name as an alias", "select k as a, a as k from t where k < 3 order by 1", "1,0,1,0;2,2,2,0;", 2},
+		{"should read a FROM that follows a * without a space", "select *from t where k = 2", "2,2,b,0;", 1},
 		{"should mark the error of an aggregate", "select sum(k * 1e308), count(*) from t", "Inf,3,1;", 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -826,7 +826,8 @@ func (r *Raised) write(n ast.Node, f RaisedForm) string {
 		if f.behind != "" && n == r.lastColumn() {
 			behind := f.behind
 			f.behind = ""
-			return r.splice(n, f) + behind
+			// A FROM can follow a * without a space.
+			return r.splice(n, f) + behind + " "
 		}
 	case *ast.Limit:
 		if f.Sorted && n == r.last() {
