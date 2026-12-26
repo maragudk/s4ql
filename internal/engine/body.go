@@ -452,7 +452,7 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 			case last > 0 && l.query.Select.HasWindow() && slices.ContainsFunc(l.query.Select.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }):
 				// The columns of the body in an expression of the GROUP BY are computed from the row that the call decides
 				// on, and one can fail for one row of the group and not for another.
-				return nil, &stmt.NotSupportedError{What: "min or max of a value with more than 1,000 parts beside another, with an expression in GROUP BY and a window function; leave out one", Offset: calls[last].Span.Start}
+				return nil, &stmt.NotSupportedError{What: "min or max of a value with more than 1,000 parts beside another, with an expression in GROUP BY and a window function", Offset: calls[last].Span.Start}
 			}
 		}
 	}
