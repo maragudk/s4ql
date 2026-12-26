@@ -950,6 +950,7 @@ func TestEngine_groupZeros(t *testing.T) {
 		{"select case k when 10 then 0.0" + strings.Repeat(" when 11 then 1.0", 600) + " else q end as r, w from (select k, w, (select t2.r from t as t2 where t2.k = t.k) as q from t)", "select r, min(w) from x group by r order by r", true},
 		{"select r, w from t", "select r * 1.0, min(w), count(*) over () from x group by r * 1.0", false},
 		{"select r * 1.0 as a, w from t", "select a * 1.0, min(w), count(*) over () from x group by a * 1.0", false},
+		{"select r, r * 1.0 as a, w from t", "select r * 1.0, a * 1.0, min(w), count(*) over () from x group by r * 1.0, a * 1.0", false},
 		{"select distinct r, w from t", "select r * 1.0, min(w), count(*) over () from x group by r * 1.0", false},
 		// The keys show nothing of the row.
 		{"select r, s, k, k as a, k as b from t", "select s || s, min(a), max(k), min(b) from x group by s || s", false},
