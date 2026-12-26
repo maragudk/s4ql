@@ -287,7 +287,7 @@ func TestTx_Commit(t *testing.T) {
 			state:  "T1(K*0): 4\nt2(a*0,b*1,c): 1,1,100",
 		},
 		{
-			name:   "should list the created tables first, and the rows of the changes of tables before all rows, and the rows by table in the order in which the transaction first changed them",
+			name:   "should list the changes of tables before all rows, and the rows by table in the order in which the transaction first changed them",
 			steps:  []step{upsert("t2", 2, 2, 200), create("t0", 1, "k"), upsert("t1", 3, 30), upsert("t2", 0, 0, 0)},
 			commit: []string{"create t0(k*0)", "upsert t2 [0 1 2] 0,0,0", "upsert t2 [0 1 2] 2,2,200", "upsert t1 [0 1] 3,30"},
 			state:  "t0(k*0): \nt1(k*0,v): 1,10 | 2,20 | 3,30\nt2(a*0,b*1,c): 0,0,0 | 1,1,100 | 2,2,200",

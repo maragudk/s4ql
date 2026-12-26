@@ -707,6 +707,7 @@ type bugs struct {
 	orderedBugs
 	jsonBugs
 	nestedBugs
+	orderBugs
 }
 
 // selectedBugs are the planted bugs of an insert of the rows of a select, which change nothing for another statement.
@@ -865,7 +866,6 @@ type jsonBugs struct {
 	jsonTrueAny bool
 	// jsonWide makes ->> of a number that is no integer of 64 bits give SQLite's integer for it in a cast to one.
 	jsonWide bool
-	orderBugs
 }
 
 // orderBugs are the planted bugs of the rule of total orders by a unique set in place of the primary key, in

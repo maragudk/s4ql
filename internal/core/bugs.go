@@ -577,8 +577,8 @@ func (tx *Tx) keepChanged(changed []*txTable) {
 	}
 }
 
-// PlantColumn sets a fault of [Tx.AddColumn] or [Tx.DropColumn], [Tx.RenameColumn], or [Tx.RenameTable], of its commit, or of its
-// replay, for tests with the package key.
+// PlantColumn sets a fault of [Tx.AddColumn], [Tx.DropColumn], [Tx.RenameColumn], or [Tx.RenameTable], of its
+// commit, or of its replay, for tests with the package key.
 func PlantColumn(o *Options, name string, _ testonly.Key) bool {
 	switch name {
 	case "addedAfterRows":

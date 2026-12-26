@@ -60,7 +60,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		return nil, err
 	}
 	if missing != nil {
-		// Only the planted bugs of the errors of inserts leave it to the caller.
+		// insertListLast and insertListLate give the error of a missing column late.
 		return nil, missing
 	}
 	if p.Query.WithError != nil {
@@ -75,7 +75,8 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 	reads := how
 	if how.e != nil && !lookups {
 		reads = how.e.queryReading(q)
-		reads.usage, reads.sets, reads.outside, reads.aggSubOutside = how.usage, how.sets, how.outside, how.aggSubOutside
+		reads.usage, reads.sets, reads.ordered = how.usage, how.sets, how.ordered
+		reads.outside, reads.aggSubOutside = how.outside, how.aggSubOutside
 	}
 	from := build{r: r, args: args, limit: limit, env: env, how: reads, unread: q.Unread}
 	root, err := from.prepareLevels(ctx, q)

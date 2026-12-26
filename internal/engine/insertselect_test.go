@@ -504,6 +504,25 @@ func TestEngine_insertSelect(t *testing.T) {
 		}
 	})
 
+	t.Run("should log the unique index that the order under the LIMIT of the select needs, in a transaction and outside one", func(t *testing.T) {
+		d, _ := joinedEvents(t)
+		h := &events{}
+		d.i.close()
+		d.i.open(false, engine.Options{Logger: slog.New(h)})
+		d.run("create table o (k int primary key, u int not null) strict, without rowid").ok()
+		d.run("create unique index o_u on o (u)").ok()
+		for _, tx := range []bool{false, true} {
+			if tx {
+				is.NotError(t, d.i.c.Begin(t.Context()))
+			}
+			got := d.i.exec("insert into g (k) select k from o order by u limit 1")
+			is.Equal(t, "", got.err, got.message)
+			event, _ := h.last(t)
+			is.Equal(t, "o_u", event["statement.order.unique"])
+		}
+		is.NotError(t, d.i.c.Rollback(t.Context()))
+	})
+
 	t.Run("should log the direction of RETURNING beside that of the select", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})

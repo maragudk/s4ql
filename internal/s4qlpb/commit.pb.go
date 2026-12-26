@@ -2690,8 +2690,9 @@ func (b0 DropTable_builder) Build() *DropTable {
 // that adds one to a table with rows does not fit its log.
 //
 // Within a commit object, the changes of tables, CreateTable, DropTable,
-// AddColumn, and DropColumn, come before all rows, in the order in which the transaction made
-// them, so that each batch of rows is of its table as the commit leaves it.
+// AddColumn, DropColumn, RenameColumn, and RenameTable, come before all rows,
+// in the order in which the transaction made them, so that each batch of rows
+// is of its table as the commit leaves it.
 type AddColumn struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Table       *string                `protobuf:"bytes,1,opt,name=table"`
@@ -2952,11 +2953,12 @@ func (b0 DropColumn_builder) Build() *DropColumn {
 // its name, of this table or of another, references the new name from here on.
 //
 // The changes of the schema of the tables of a commit object, those that
-// create, drop, and rename a table and those that add and rename a column, are
-// in the order in which the transaction made them, over all tables: a name
-// means what it means at that point. A RenameColumn or a RenameTable never
-// comes after a change of a row in its commit object, and a reader refuses one
-// that does, since the rows are those of the tables by their last names.
+// create, drop, and rename a table and those that add, drop, and rename a
+// column, are in the order in which the transaction made them, over all tables:
+// a name means what it means at that point. A RenameColumn or a RenameTable
+// never comes after a change of a row in its commit object, and a reader
+// refuses one that does, since the rows are those of the tables by their last
+// names.
 type RenameColumn struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Table       *string                `protobuf:"bytes,1,opt,name=table"`
