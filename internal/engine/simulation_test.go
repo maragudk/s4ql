@@ -7698,11 +7698,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const noDifference = ", which is no known difference of "
 	// operatorJSON is what the text of a select shows of a -> or ->> with another value or error, whichever it is: rows
 	// that SQLite does not have, before an error or without one, an error of the engine or of the text alone, or one
-	// that only DO UPDATE could hide.
-	operatorJSON := []string{"] in order, and SQLite [", " before its error, and SQLite no row like that", invented, lost, ", and an expression without a column has the error ",
+	// that only DO UPDATE could hide. The first is the one that the bugs must show in two seeds.
+	operatorJSON := []string{"by the rules of order", "] in order, and SQLite [", " before its error, and SQLite no row like that", invented, lost, ", and an expression without a column has the error ",
 		"which is an error that SQLite's result of its operator shows for no pair of rows", "justifies it for no row that the rule may evaluate",
 		"which is an answer without an error, where SQLite shows ", "and SQLite shows the quirk of an operator of DO UPDATE where the rule evaluates it",
-		"by the rules of order", " before its failure, and the rules ", ", and by the rules "}
+		" before its failure, and the rules ", ", and by the rules "}
 	// The rules and SQLite both show another value of a -> or ->>.
 	readJSON := append([]string{"and the rules, in their order", "\nand SQLite\n", ", and SQLite columns ", ", and in SQLite ", "the replay of the log holds",
 		"for its key after the statements of the commit", "for it after the statements of the commit", "gives the rows of RETURNING", "is in no commit, and changes", "rows in SQLite, and its caller was told", "fails in SQLite"}, operatorJSON...)
@@ -8660,7 +8660,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"unionLastNames", defaultWorkload, "default", stmttest.Union, append([]string{"the engine gives columns "}, compoundFinds("with another error")...)},
 		{"unionTurned", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with its rows in another order", "with other rows before its error", "with another error"), armRows)},
 		// The rows of every arm come after the last one has ended, so the zero of a UNION is that of its first arm.
-		{"unionReadAhead", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with other rows", "with other rows before its error", "with another error"), armRows)},
+		{"unionReadAhead", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with other rows before its error", "with other rows", "with another error"), armRows)},
 		{"unionErrorLost", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with another error"), compoundRows...)},
 		{"unionLimitPerArm", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionOrderFirst", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with its rows in another order"), compoundRows...)},

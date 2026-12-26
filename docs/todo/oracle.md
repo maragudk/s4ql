@@ -41,6 +41,8 @@ SQLite 3.55.0, stable answers, joins of bodies, and answers beside windows were 
 
 A search of 120,000 statements over joins of bodies with subqueries, `union all`, `distinct`, shared common table expressions, groups, and windows then found no other value than SQLite's, but for the sign of 17 zeros that another path of SQLite's gives. One of 60,000 statements over groups of bodies that join tables, wrapped in up to two more, found none at all.
 
+- **Two `min` or `max` of one value from the right of a left join** are one call for SQLite where it writes the body into the query, and two where it keeps the body apart, and the last new one decides on the row that stands for the group. Beside a window function and a computed `group by`, the wrong one lost an `integer overflow`. s4ql refuses the two where they decide (`written.outer`). A search of 150,000 statements then lost none.
+
 What the checks needed:
 
 - **A refusal is compared as a whole** by a form in `refusals.go` or a line in `advice.txt`, also for the refusals that came in with that work. `stmttest.SameRefusal` compares the ones of a foreign key, and leaves advice behind them unread.
@@ -63,7 +65,7 @@ It has slot 50, and draws two features in one statement: a body, a join, a left 
 - **The offset of a refusal** that a model of a join or a body gives is taken as it is where the model gives no offset itself (`refusedWith`).
 - **The columns that a window function carries out of the bodies of a join** (`stmt.Select.CarryItems`) have tests of their own in `TestEngine_windowCarried`, and no generated check draws them: with none carried, 440 sequences of `bodyjoins`, `bodyanswers`, `crossed`, and `windows` pass.
 - **Two `union all` in one inner join** give rows that tie in another order than SQLite's, which writes the join once for each arm of the right one. s4ql runs one loop within the other, in the order of the text. The rows are equal but for the sign of a zero, so a `row_number()` or a `limit` over them can show `0.0` where SQLite shows `-0.0`: `select p.z, row_number() over (order by p.a, p.z, x.a, x.z) as n from u as p cross join u as x on x.a = p.a order by n`, with `u` as `select 1 as a, r as z from t union all select 1, r from t`.
-- **The sign of a zero** passes where SQLite gives the same rows, to the bit, when it reads the tables by another path (`otherZero`), and so does a sum of reals (`ordersOtherwise`). A sum over a body with a `row_number` that no path orders is compared up to its reals.
+- **The sign of a zero** passes where SQLite gives the same rows, to the bit, when it reads the tables by another path (`otherZero`), and so does a sum of reals (`ordersOtherwise`). Beside a body with a sum, any real of the select can differ so, one that is not of the sum too. A sum over a body with a `row_number` that no path orders is compared up to its reals.
 - **The offset of SQLite's error is compared where the text judges.** The models of the older profiles compare code and message.
 - **`groupTooBig`** takes `string or blob too big` of a grouped `select` by an upper bound on the record of a group, and not by the exact length that SQLite's sorter builds.
 - **The driver's check draws no lowered length limit.** Mattn's driver cannot set it for a statement, so its two sides would not be atomic alike.

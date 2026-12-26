@@ -807,6 +807,17 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		is.True(t, d.run(src).got.err != "", "SQLite computes the value of the second row of the group")
 	})
 
+	t.Run("should refuse calls of one value that SQLite takes for two by the left join that it comes from, or for one, where the group is computed for a window", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, g int, v int) strict, without rowid", "insert into t values (1, 1, -9223372036854775808), (2, 1, 7)")
+		for _, src := range []string{
+			"select coalesce(d.g, d.bad) as c, min(y.a + d.k), max(d.k), min(y.b + d.k), count(*) over () from (select k, g, abs(v) as bad from t) as d left join (select z.k, abs(abs(1)) as a, z.b from (select k, abs(abs(1)) as b from t) as z left join t as q on q.k = z.k) as y on y.k = d.k group by c",
+			"select coalesce(d.g, d.bad) as c, max(x.a + d.k), min(d.k), max(y.b + d.k), count(*) over () from (select k, g, abs(v) as bad from t) as d join (select k, abs(abs(1)) as a from t) as x on x.k = d.k left join (select k, abs(abs(1)) as b from t) as y on y.k = d.k where y.k > 0 group by c",
+			"select coalesce(d.g, d.bad) as c, min(x.a + d.k), max(d.k), min(x.b + d.k), count(*) over () from (select k, g, abs(v) as bad from t) as d left join (select z.k, z.b as a, z.b from (select k, k as b from t) as z join t as q on q.k = z.k) as x on x.k = d.k group by c",
+		} {
+			is.True(t, d.run(src).got.err != "", "SQLite computes the value of the first row of the group: "+src)
+		}
+	})
+
 	t.Run("should plan a group over a chain of bodies that each name the one before twice", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key, r real) strict, without rowid", "insert into t values (1, 0.0), (2, -0.0)")
 		src := "with x0 as (select k as a, r from t)"

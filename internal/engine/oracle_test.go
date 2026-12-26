@@ -541,8 +541,14 @@ func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []str
 		}
 		for key := range keys - 1 {
 			if moves(key) {
-				// The rows can come in the order of another sum.
-				return ""
+				// The rows can come in the order of another sum among those that tie in the keys before it. The last
+				// column says which rows fail.
+				for i, row := range all.rows {
+					values := rowValue.FindAllString(row, -1)
+					all.rows[i] = strings.Join(append(values[:len(values)-keys+key], values[len(values)-1]), ",")
+				}
+				keys = key + 1
+				break
 			}
 		}
 	}

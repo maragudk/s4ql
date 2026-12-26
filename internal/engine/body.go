@@ -675,23 +675,46 @@ func (l *level) checkWritten() error {
 	case small && calls != nil:
 		w := newWritten()
 		var nulls []string
+		// apart and one are the calls that decide if SQLite takes values from the right of a left join that are written
+		// alike for two or for one.
+		var apart, one int
+		var outer []bool
 		for i, c := range calls {
 			left := 10_000
 			nulls = append(nulls, w.nullRows(l, c, &left))
-			earlier := false
+			outer = append(outer, w.outer(l, c, &left))
+			earlier, same, alike := false, false, false
 			for j := range i {
-				earlier = earlier || written[j].Same(written[i]) && nulls[j] == nulls[i]
+				if !written[j].Same(written[i]) {
+					continue
+				}
+				alike = true
+				earlier = earlier || nulls[j] == nulls[i]
+				same = same || !outer[j] && !outer[i] || calls[j].Same(c)
 			}
 			if !earlier {
 				l.stands = c
 			}
+			if !same {
+				apart = i
+			}
+			if !alike {
+				one = i
+			}
 		}
-	case last > 0 && l.query.Select.HasWindow() && slices.ContainsFunc(l.query.Select.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }):
-		// The columns of the body in an expression of the GROUP BY are computed from the row that the call decides
-		// on, and one can fail for one row of the group and not for another.
+		if apart != one && l.computesGroups() {
+			return &stmt.NotSupportedError{What: "min or max of two values that differ only in the join that they come from, with an expression in GROUP BY and a window function", Offset: calls[apart].Span.Start}
+		}
+	case last > 0 && l.computesGroups():
 		return &stmt.NotSupportedError{What: "min or max of a value with more than 1,000 parts beside another, with an expression in GROUP BY and a window function", Offset: calls[last].Span.Start}
 	}
 	return nil
+}
+
+// computesGroups reports whether the columns of a body in an expression of the GROUP BY are computed from the row that
+// stands for a group, for a window function. One can fail for one row of the group and not for another.
+func (l *level) computesGroups() bool {
+	return l.query.Select.HasWindow() && slices.ContainsFunc(l.query.Select.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn })
 }
 
 // streamLevels merges the levels in root and builds the source of the rows, once every level is checked.
@@ -1498,6 +1521,29 @@ func (w *written) nullRows(l *level, e stmt.Expression, left *int) string {
 		}
 	}
 	return join
+}
+
+// outer reports whether a part of the expression e of the level l comes from a body on the right of a left join, a column
+// too, or whether it has not looked at each part once it has looked at the number left of them. SQLite can keep such a
+// body apart, whose columns are two then, whatever they hold.
+func (w *written) outer(l *level, e stmt.Expression, left *int) bool {
+	if !w.leftJoins(l) {
+		return false
+	}
+	if *left--; *left < 0 {
+		return true
+	}
+	for e.Kind == stmt.ExprColumn {
+		in, value, ok := w.inside(l, e)
+		if !ok {
+			return false
+		}
+		if l.items != nil && in.item > 0 && l.query.Select.Joins[in.item-1].Left {
+			return true
+		}
+		l, e = in, value
+	}
+	return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.outer(l, o, left) })
 }
 
 // leftJoins reports whether the level l, or one in it, joins a body on the right of a left join.

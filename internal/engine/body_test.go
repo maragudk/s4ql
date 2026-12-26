@@ -1415,6 +1415,16 @@ func TestJudgeText_sum(t *testing.T) {
 		is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find another real beside a sum")
 	}
 
+	t.Run("should find rows in another order of a key before a sum", func(t *testing.T) {
+		const src = "select g, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g order by g, s"
+		got := d.i.query(src)
+		is.Equal(t, 2, len(got.rows))
+		c := stmttest.Call{Src: src, Query: true}
+		is.Equal(t, "", judgeText(t, d.o, c, stmtOf(src), got))
+		got.rows = []string{got.rows[1], got.rows[0]}
+		is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "")
+	})
+
 	for _, src := range []string{
 		"select g, s from (select g, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g) order by g",
 		"select g, sum(x) as s, sum(g) as sg from (select g, x, row_number() over (order by k desc) as n from f) group by g order by 3 desc",

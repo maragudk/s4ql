@@ -48,6 +48,10 @@ Of the other 490 or so I ran a random sample of 40, in 49 minutes, and five lack
 
 One of those runs ended in a panic after 591 s: the model of window functions met an `in` of a subquery that the bug `refusalShifted` keeps the engine from refusing. A panic takes every other bug of the shard with it, so the model leaves such a statement to the text.
 
+The last review, of the fixes to the fixes, found two more lost overflows in the same place: which of two `min` calls of one value decides on the row that stands for a group, when the value comes from the right of a left join. SQLite keeps such a body apart in one statement and writes it into the query in another. I stopped following it, and s4ql refuses these where it matters, beside a window function over a computed key. A search of 150,000 statements then lost none, after one of 60,000 had lost one.
+
+I broke CI once: the shared list of symptoms put a rare one first, and a planted bug must show the first in two of 100 seeds. The runs with 1,000 seeds did not show it.
+
 ### What I learned
 
 SQLite takes a value from the right of a left join for another expression than the same text on the left, since it carries the table whose row can be missing. So `min(x.b)` and `min(p.a)` over two constants `1` are two calls. It also turns a left join into an inner one where a condition refuses its NULL, and then they are one.
