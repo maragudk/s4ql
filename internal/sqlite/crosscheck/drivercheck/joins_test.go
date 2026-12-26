@@ -684,8 +684,10 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			stmttest.CountAnswer(s, failure, reached)
 		}
 	}
-	if r.failed == "" && !p.forward {
-		// The sums of the profile Forward depend on the order of the rows, which its models follow.
+	lower := strings.ToLower(src)
+	// The sums of the profile Forward depend on the order of the rows, which its models follow.
+	followed := p.forward && (strings.Contains(lower, "sum(") || strings.Contains(lower, "avg("))
+	if r.failed == "" && !followed {
 		if why := p.textRows(src, c, args, r, o); why != "" {
 			return why
 		}
@@ -791,14 +793,17 @@ func reals(rows []string) []string {
 	return texts
 }
 
-// negativeZero matches a negative zero in a row of [joinTexts].
-var negativeZero = regexp.MustCompile(`\breal -0(,|$)`)
-
 // unsigned gives the rows, each of [joinTexts], with every zero positive.
 func unsigned(rows []string) []string {
+	value := regexp.MustCompile(`"([^"\\]|\\.)*"|[^,]+`)
 	var texts []string
 	for _, row := range rows {
-		texts = append(texts, negativeZero.ReplaceAllString(row, "real 0$1"))
+		texts = append(texts, value.ReplaceAllStringFunc(row, func(value string) string {
+			if value == "real -0" {
+				return "real 0"
+			}
+			return value
+		}))
 	}
 	return texts
 }

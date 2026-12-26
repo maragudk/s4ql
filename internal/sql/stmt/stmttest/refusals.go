@@ -134,8 +134,9 @@ func refusedWith(got, start string) bool {
 	got, start = strings.TrimPrefix(got, "s4ql: not supported: "), strings.TrimPrefix(start, "s4ql: not supported: ")
 	if strings.HasSuffix(start, " (at offset ") {
 		// The rules give the whole message.
-		_, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(plain(got), plain(start)), ")"))
-		return err == nil && strings.HasSuffix(got, ")")
+		offset, ok := strings.CutPrefix(plain(got), plain(start))
+		_, err := strconv.ParseUint(strings.TrimSuffix(offset, ")"), 10, 64)
+		return ok && err == nil && strings.HasSuffix(offset, ")")
 	}
 	if strings.HasSuffix(start, "; ") && strings.Contains(start, refusedLookup) && strings.Contains(got, "; create an index on ") {
 		return false

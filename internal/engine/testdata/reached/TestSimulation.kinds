@@ -4020,7 +4020,7 @@
 6	answers: computed columns: one in the ORDER BY of each row: no error
 5	answers: computed columns: one in the ORDER BY of each row: not supported
 # Left out on 2026-12-26, when four branches were merged together, which moves the draws of the profile: default and
-# hammer reach it once each, where default reached it three times. The three other generated checks require it.
+# hammer reach it once each, where default reached it three times. The three other generated checks require SQLite's error there, not s4ql's.
 #   answers: computed columns: one in the ORDER BY of each row: s4ql: integer overflow
 3	answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
 45	answers: computed columns: one inside an expression of each group without a window function: no error

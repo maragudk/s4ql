@@ -313,7 +313,8 @@ func reads(q stmt.Select, table stmt.Name) bool {
 	return q.Table.Fold() == table.Fold() || slices.ContainsFunc(q.Joins, func(j stmt.Join) bool { return j.Table.Fold() == table.Fold() })
 }
 
-// outsideNames gives the names of the subquery q that none of its tables has.
+// outsideNames gives the names of the subquery q that none of its tables has, and that are no alias of its list where
+// one can stand.
 func outsideNames(q stmt.Select, columnsOf func(name string) (string, []TableColumn)) []stmt.Name {
 	own := []scoped{scopeOf(q.Table, q.Alias, columnsOf)}
 	for _, j := range q.Joins {
@@ -321,7 +322,11 @@ func outsideNames(q stmt.Select, columnsOf func(name string) (string, []TableCol
 	}
 	var outside []stmt.Name
 	q.Subqueries = nil
+	aliases := aliasesOf(&q)
 	eachColumnName(reflect.ValueOf(&q).Elem(), func(n *stmt.Name) {
+		if n.Qualifier == "" && aliases[n.Fold()] {
+			return
+		}
 		if !slices.ContainsFunc(own, func(t scoped) bool { return t.has(*n) }) {
 			outside = append(outside, *n)
 		}

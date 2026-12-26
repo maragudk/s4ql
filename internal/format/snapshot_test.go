@@ -394,7 +394,7 @@ func TestSnapshotPartWriter_negativeZero(t *testing.T) {
 	is.NotError(t, err)
 	row := batches[0].GetRows()[0].GetValues()
 	is.True(t, row[0].HasReal() && row[0].GetReal() == 0 && math.Signbit(row[0].GetReal()), "-0.0 lost its sign")
-	is.True(t, row[1].HasReal() && !math.Signbit(row[1].GetReal()), "0.0 got a sign")
+	is.True(t, row[1].HasReal() && row[1].GetReal() == 0 && !math.Signbit(row[1].GetReal()), "0.0 got a sign")
 }
 
 // FuzzSnapshotPartWriter writes rows that the input chooses in parts of a size that it chooses, and checks that

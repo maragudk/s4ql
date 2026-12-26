@@ -1445,9 +1445,9 @@ func (w *written) computed(l *level, e stmt.Expression) bool {
 }
 
 // nullRow gives the left join whose right side the value of the column e of the level l comes from, or "" for none, and
-// whether SQLite can run that join as an inner one. It does so where a condition of the WHERE, or of the ON of
-// an inner join, is true for no row of NULL, of the select or of one around it, which this does not look at: any
-// such condition counts. In a left join a value other than a column is NULL where no row matches, and SQLite takes it
+// whether SQLite can run that join as an inner one. It does so where a condition of the select or of one around it, in
+// the WHERE or in the ON of an inner join, is never true of NULL. This does not look at what a condition says: any
+// one counts. In a left join a value other than a column is NULL where no row matches, and SQLite takes it
 // for another value than the same text elsewhere, a constant too.
 func (w *written) nullRow(l *level, e stmt.Expression) (join string, inner bool) {
 	filtered := false

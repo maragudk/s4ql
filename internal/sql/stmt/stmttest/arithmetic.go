@@ -144,7 +144,7 @@ func typeRefusals(table string, columns []TableColumn, s stmt.Statement, args []
 // IsCorrelatedRefusal reports whether message is one of [CorrelatedRefusals] or [OuterAggregateRefusals].
 func IsCorrelatedRefusal(message string) bool {
 	return strings.Contains(message, ": alias of the select list in a subquery; ") || strings.Contains(message, "olumn outside a subquery ") || strings.Contains(message, "olumn outside a subquery; ") ||
-		strings.Contains(message, ": aggregate of columns outside a subquery alone, ")
+		strings.Contains(message, ": aggregate of columns outside a subquery alone, ") || strings.Contains(message, " in a correlated subquery (at offset ")
 }
 
 // nameRefusal is what s4ql refuses a name for, and the offset of the name.

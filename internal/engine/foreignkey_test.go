@@ -1642,7 +1642,7 @@ func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 	}
 	if insertsSelect(s) && p.o.prepare(t, c.Src) == nil && !p.readOnly {
 		plan, err := selectedPlan(t, p.o, c.Src, s.(*stmt.Insert), oracleArgs(c.Args), 0, nil, nil)
-		if errors.Is(err, stmttest.ErrSelectNotHeld) || errors.Is(err, stmttest.ErrNotHeld) || slices.ContainsFunc(plan.Outcomes, func(o stmttest.SelectedOutcome) bool { return len(o.Rows) > 1 }) {
+		if errors.Is(err, stmttest.ErrSelectNotHeld) || errors.Is(err, stmttest.ErrNotHeld) || err == nil && slices.ContainsFunc(plan.Outcomes, func(o stmttest.SelectedOutcome) bool { return len(o.Rows) > 1 }) {
 			return "", false
 		}
 		if err != nil {

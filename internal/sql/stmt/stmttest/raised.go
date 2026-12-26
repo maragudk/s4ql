@@ -306,10 +306,13 @@ func joinsTexts(n ast.Node) bool {
 
 // bodiesIn finds the body in the FROM of each select.
 func (r *Raised) bodiesIn() {
-	ctes := map[string]*ast.CTE{}
+	ctes, places := map[string]*ast.CTE{}, map[string]int{}
 	ast.Walk(r.root, func(n ast.Node) bool {
-		if c, ok := n.(*ast.CTE); ok {
-			ctes[strings.ToLower(c.Name.Text)] = c
+		switch n := n.(type) {
+		case *ast.CTE:
+			ctes[strings.ToLower(n.Name.Text)] = n
+		case *ast.TableSource:
+			places[strings.ToLower(n.Name.Name.Text)]++
 		}
 		return true
 	})
@@ -320,12 +323,15 @@ func (r *Raised) bodiesIn() {
 		}
 		if len(sel.From.Items) > 1 {
 			for _, item := range sel.From.Items {
+				// The rows on the right of a left join come before its ON, so an error in them does too.
+				left := item.Join != nil && slices.ContainsFunc(item.Join.Words, func(w ast.Token) bool { return strings.EqualFold(w.Text, "left") })
 				switch from := item.Source.(type) {
 				case *ast.SubquerySource:
-					r.runs[from.Select] = true
+					r.runs[from.Select] = left || apart(from.Select)
 				case *ast.TableSource:
-					if c := ctes[strings.ToLower(from.Name.Name.Text)]; c != nil {
-						r.runs[c.Select] = true
+					name := strings.ToLower(from.Name.Name.Text)
+					if c := ctes[name]; c != nil {
+						r.runs[c.Select] = left || places[name] > 1 || apart(c.Select)
 					}
 				}
 			}
@@ -379,6 +385,30 @@ func (r *Raised) bodiesIn() {
 			r.around[inner.Where] = a
 		}
 		return true
+	})
+}
+
+// apart reports whether s4ql runs the body of a join by itself, and so computes what nothing names. It writes a body
+// of one table into the join otherwise.
+func apart(body *ast.Select) bool {
+	s, ok := body.First.(*ast.SimpleSelect)
+	if !ok || body.With != nil || body.Compounds != nil || s.From == nil || len(s.From.Items) > 1 ||
+		s.Distinct.Present() || s.GroupBy != nil || s.Having != nil || s.Limit != nil {
+		return true
+	}
+	if _, table := s.From.Items[0].Source.(*ast.TableSource); !table {
+		return true
+	}
+	return slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool {
+		found := false
+		ast.Walk(c, func(n ast.Node) bool {
+			if f, ok := n.(*ast.FuncCall); ok {
+				_, aggregate := aggregateOf(f)
+				found = found || aggregate || f.Over != nil
+			}
+			return !found
+		})
+		return found
 	})
 }
 

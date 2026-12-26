@@ -247,7 +247,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 			// A row that fails, and whose place in the order is before that of a row that the engine gave, fails first.
 			r, err := stmttest.Raise(c.Src, o.limit)
 			is.NotError(t, err, c.Src)
-			if stray := o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel), false); stray != "" {
+			if stray := o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel), nil); stray != "" {
 				return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, stray)
 			}
 		}

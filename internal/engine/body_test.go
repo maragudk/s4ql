@@ -1396,8 +1396,24 @@ func TestJudgeText_sum(t *testing.T) {
 	is.Equal(t, 2, len(got.rows))
 	c := stmttest.Call{Src: src, Query: true}
 	is.Equal(t, "", judgeText(t, d.o, c, stmtOf(src), got))
-	got.rows = []string{got.rows[1], got.rows[0]}
+	good := got.rows
+	got.rows = []string{good[1], good[0]}
 	is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find rows in another order than that of ORDER BY beside a sum of another path")
+
+	for _, src := range []string{
+		"select g * 1.0 as h, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by 1 order by 1",
+		"select g * 1.0 as h, sum(x) as s from (select a.g, a.x, row_number() over (order by a.k desc, b.k) as n from f as a join f as b on b.k = a.k) group by 1 order by 1",
+	} {
+		got := d.i.query(src)
+		is.Equal(t, 2, len(got.rows))
+		c := stmttest.Call{Src: src, Query: true}
+		is.Equal(t, "", judgeText(t, d.o, c, stmtOf(src), got))
+		good := got.rows
+		got.rows = []string{good[1], good[0]}
+		is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find rows in another order of a real beside a sum")
+		got.rows = []string{strings.Replace(good[0], "real 1", "real 0.5", 1), good[1]}
+		is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find another real beside a sum")
+	}
 }
 
 // The group of a body shows a column of its GROUP BY as the row of its last min or max has it.
@@ -1531,7 +1547,7 @@ func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Se
 		return "a sum that SQLite gives on another path"
 	}
 	const overflow = "1/1: integer overflow"
-	if got.err != overflow && text.err != overflow && withoutReals(got) != withoutReals(text) {
+	if got.err != overflow && text.err != overflow && withoutReals(got, sumsOf(s)) != withoutReals(text, sumsOf(s)) {
 		return ""
 	}
 	for _, arm := range stmttest.Arms(s) {
@@ -1561,12 +1577,49 @@ func numbered(s *stmt.Select) bool {
 	})
 }
 
-// withoutReals gives the text of the answer a with one word for every real.
-func withoutReals(a answer) string {
-	b, value := a, regexp.MustCompile(`(^|,)real [^,]*`)
+// sumsOf gives the columns of the rows of s that have a sum, by their positions, or nil where any can: a body has it, or
+// the text does not say which.
+func sumsOf(s *stmt.Select) []int {
+	bodies := s.Body != nil && adds(s.Body.Select) || slices.ContainsFunc(s.Joins, func(j stmt.Join) bool { return j.Body != nil && adds(j.Body.Select) })
+	if s.Compound || bodies {
+		return nil
+	}
+	var sums []int
+	for i, r := range s.Results {
+		if r.Star || r.Value.Expression.Kind == stmt.ExprSubquery {
+			return nil
+		}
+		if addsIn(r.Value.Expression) {
+			sums = append(sums, i)
+		}
+	}
+	return sums
+}
+
+// adds reports whether the select s, or what it reads, has a sum.
+func adds(s *stmt.Select) bool {
+	return s.Compound || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
+		return addsIn(r.Value.Expression) || r.Value.Expression.Kind == stmt.ExprSubquery
+	}) || s.Body != nil && adds(s.Body.Select) || slices.ContainsFunc(s.Joins, func(j stmt.Join) bool { return j.Body != nil && adds(j.Body.Select) })
+}
+
+func addsIn(e stmt.Expression) bool {
+	return e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg || slices.ContainsFunc(e.Operands, addsIn)
+}
+
+// withoutReals gives the text of the answer a with one word for every real in the columns at the positions, or in every
+// column if they are nil.
+func withoutReals(a answer, columns []int) string {
+	b := a
 	b.rows = nil
 	for _, row := range a.rows {
-		b.rows = append(b.rows, value.ReplaceAllString(row, "${1}real"))
+		values := rowValue.FindAllString(row, -1)
+		for i, v := range values {
+			if strings.HasPrefix(v, "real ") && (columns == nil || slices.Contains(columns, i)) {
+				values[i] = "real"
+			}
+		}
+		b.rows = append(b.rows, strings.Join(values, ","))
 	}
 	return b.String()
 }
