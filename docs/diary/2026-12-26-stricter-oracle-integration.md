@@ -42,6 +42,12 @@ The last review found that two of my fixes were too narrow. I kept the tables of
 
 At the nightly's size, four sequences of the profile `inlookup` failed with `the engine gives columns "k INT, v INT", rows [] by its rules, and evaluation error by a scan of every row`. The check allowed such an error of the scan only before an `in`, and here an `is null` leaves the row out.
 
+The planted bugs at the nightly's 1,000 seeds took most of the time. All 67 of the core ran, and seven symptoms were missing over two runs. Of the 607 of the engine I first ran the 76 whose entries this branch changes or that failed in the last nightly, and 13 showed something that their entries do not name. Every one was a consequence of the bug: the seeds I replayed without it pass. Adding one symptom a time to the bugs of `->` and `->>` only brought the next one up in the next run, so they share a list now, `operatorJSON` in `/internal/engine/simulation_test.go`, of all that the text of a select can show of a wrong operator.
+
+Of the other 490 or so I ran a random sample of 40, in 49 minutes, and five lacked a symptom: a new profile shifts the seeds of every profile, so each bug meets statements that it has not met. All of them take about ten hours here, so I left the rest to the nightly.
+
+One of those runs ended in a panic after 591 s: the model of window functions met an `in` of a subquery that the bug `refusalShifted` keeps the engine from refusing. A panic takes every other bug of the shard with it, so the model leaves such a statement to the text.
+
 ### What I learned
 
 SQLite takes a value from the right of a left join for another expression than the same text on the left, since it carries the table whose row can be missing. So `min(x.b)` and `min(p.a)` over two constants `1` are two calls. It also turns a left join into an inner one where a condition refuses its NULL, and then they are one.
