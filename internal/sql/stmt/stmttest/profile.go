@@ -240,6 +240,8 @@ type Profile struct {
 	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
 	// RETURNING is off without it.
 	ReturningExprs bool
+	// Params makes every call one of [paramSequence]: a statement whose parameters are numbers or names.
+	Params bool
 	// ValuesExprs makes every call one of [valuesSequence]: an insert with expressions in VALUES, or a
 	// statement on its tables. The area of VALUES is off without it.
 	ValuesExprs bool
@@ -588,6 +590,14 @@ var (
 	// ORDER BY, and LIMIT; the errors of its names; and the forms that s4ql refuses with advice, each followed
 	// by the statement that the advice leads to.
 	Schema = &Profile{Name: "schema", slot: 48, Weights: weights(8, 3, 20, 3, 1, 1, 5, 3), Indexes: 1, Transactions: 3, Parameters: 1, Schema: true}
+	// Params writes every kind of statement on two tables of its own with parameters as numbers and as names,
+	// by position and by name: a parameter in several places, in the clauses, the subqueries that read the row
+	// around them, the bodies, and the arms of a compound, numbers in any order and with one that no parameter
+	// has, names that differ only in their case, terms that are the same because their parameter is one, texts
+	// of several statements, errors of SQLite and of the evaluation, arguments that are not one for each
+	// parameter, and the parameters that s4ql refuses with advice, each followed by the statement that the
+	// advice leads to.
+	Params = &Profile{Name: "params", slot: 46, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Params: true}
 	// JSON writes -> and ->> with a CAST or a test for NULL on two tables of documents: in the select list, WHERE,
 	// ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates and functions, SET, VALUES, an upsert, RETURNING,
 	// subqueries, CTEs, compounds, and windows, over documents of a column, a literal, a parameter, and a string
@@ -659,6 +669,8 @@ func (p *Profile) AdviceKind() string {
 		return "json: "
 	case p.Uniques:
 		return "unique: "
+	case p.Params:
+		return "params: "
 	case p.ForeignKeys:
 		return "foreign keys: "
 	case p.Schema:
@@ -690,10 +702,10 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
 // that it names, which leaves the slots before it to profiles to come:
-// slots 38, 42, 44 to 47, 50 to 52, 54 to 56, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// slots 38, 42, 44, 45, 47, 50 to 52, 54 to 56, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Schema, JSON, InLookups, DropColumns, InsertErrors, Snapshots}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Params, Schema, JSON, InLookups, DropColumns, InsertErrors, Snapshots}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -832,6 +844,8 @@ const (
 	areaSnapshots = "snapshots"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
+	// areaParams draws the tables and the calls of [paramSequence].
+	areaParams = "params"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
 	areaValuesExprs = "valuesexprs"
 	// areaInsertErrors draws the tables and the calls of [insertErrorSequence].
@@ -936,6 +950,8 @@ func (p *Profile) on(area string) bool {
 		return p.Snapshots
 	case areaReturningExprs:
 		return p.ReturningExprs
+	case areaParams:
+		return p.Params
 	case areaValuesExprs:
 		return p.ValuesExprs
 	case areaInsertErrors:

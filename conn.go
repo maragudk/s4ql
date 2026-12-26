@@ -404,28 +404,29 @@ func (c *conn) Ping(ctx context.Context) error {
 }
 
 // ExecContext runs the statements of the text query one after another, with args for their
-// parameters, by position, as [engine.Conn.ExecAll] runs them: each statement takes as many of the
-// arguments as it has parameters, in order, and runs as a transaction of its own, or in the
+// parameters, as [engine.Conn.ExecAllNamed] runs them: each statement takes as many of the
+// arguments as it has parameters, in order, or of arguments made with [database/sql.Named] those whose names
+// its parameters have, and runs as a transaction of its own, or in the
 // transaction of the connection, if one is open. A statement that fails ends the call with its
 // error, and keeps those before it. What comes before any statement runs is judged first, as
-// [engine.CheckAll] judges it, then whether each argument is one that s4ql supports, as [arguments]
+// [engine.CheckAllNamed] judges it, then whether each argument is one that s4ql supports, as [arguments]
 // says, and then the instance runs the statements; an argument that s4ql does not support runs none
 // of them. The result is SQLite's count of changes on the connection after the last statement that
 // ran.
 func (c *conn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	return c.exec(ctx, query, args, engine.CheckAll, c.e.ExecAll)
+	return c.exec(ctx, query, args, engine.CheckAllNamed, c.e.ExecAllNamed)
 }
 
 // exec the text query with args: judge it with judge, as [arguments] says, and run it with run.
-func (c *conn) exec(ctx context.Context, query string, args []driver.NamedValue, judge func(string, int) error,
-	run func(context.Context, string, ...*s4qlpb.Value) (engine.Result, error)) (driver.Result, error) {
-	values, err := arguments(query, args, judge)
+func (c *conn) exec(ctx context.Context, query string, args []driver.NamedValue, judge func(string, []string, int) error,
+	run func(context.Context, string, []string, ...*s4qlpb.Value) (engine.Result, error)) (driver.Result, error) {
+	names, values, err := arguments(query, args, judge)
 	if err != nil {
 		return nil, err
 	}
 	c.enter(ctx)
 	defer c.leave(ctx)
-	res, err := run(ctx, query, values...)
+	res, err := run(ctx, query, names, values...)
 	// The engine gives the result with an error too: an insert that fails sets the count to 0.
 	c.count(res)
 	if err != nil {
@@ -440,13 +441,13 @@ func (c *conn) exec(ctx context.Context, query string, args []driver.NamedValue,
 // query gives no columns and no rows. Outside a transaction, a statement with RETURNING gives its
 // rows once it is committed. A later error in reading them leaves that commit intact.
 func (c *conn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	values, err := arguments(query, args, engine.Check)
+	names, values, err := arguments(query, args, engine.CheckNamed)
 	if err != nil {
 		return nil, err
 	}
 	c.enter(ctx)
 	defer c.leave(ctx)
-	r, err := c.e.Query(ctx, query, values...)
+	r, err := c.e.QueryNamed(ctx, query, names, values...)
 	if r != nil {
 		c.count(r.Result())
 	}
@@ -515,44 +516,54 @@ func check(query string) error {
 	return publicError(err)
 }
 
-// arguments of the text query: the value of each of args, in order, as [argument] gives it, after
-// the conversion of [conn.CheckNamedValue]. judge gives the errors of the text with a number of
-// arguments that the engine gives, when it runs the text, before it runs any statement of it, such
-// as [engine.Check] and [engine.CheckAll].
+// arguments of the text query: the name of each of args, or nil if none has one, and the value of each, in
+// order, as [argument] gives it, after the conversion of [conn.CheckNamedValue]. judge gives the errors of the
+// text with a number of arguments of the names that the engine gives, when it runs the text, before it runs any
+// statement of it, such as [engine.CheckNamed] and [engine.CheckAllNamed].
 //
 // The errors come in this order, the first that holds, so that such an error of the text never
-// depends on the arguments: the error that judge gives, of the text and of the number of arguments;
-// and "not supported" for the first argument with a name or of a type that no column holds, which
+// depends on the arguments: the error that judge gives, of the text and of the number and the names
+// of the arguments; and "not supported" for the first argument of a type that no column holds, which
 // says which type. The engine makes the checks of judge again when it runs the text, so they are
 // made here only for arguments that are not supported, and the text is parsed once on the path where
 // every argument is. The engine then refuses an argument whose value no column holds, such as a NaN
 // or text with the character NUL, and, once it has found the table, a value of another type than
 // its column.
-func arguments(query string, args []driver.NamedValue, judge func(string, int) error) ([]*s4qlpb.Value, error) {
+func arguments(query string, args []driver.NamedValue, judge func(string, []string, int) error) ([]string, []*s4qlpb.Value, error) {
+	var names []string
+	for i, a := range args {
+		if a.Name != "" && names == nil {
+			names = make([]string, len(args))
+		}
+		if a.Name != "" {
+			names[i] = a.Name
+		}
+	}
 	values := make([]*s4qlpb.Value, 0, len(args))
 	for _, a := range args {
 		v, err := argument(a)
 		if err != nil {
-			if err := publicError(judge(query, len(args))); err != nil {
-				return nil, err
+			if err := publicError(judge(query, names, len(args))); err != nil {
+				return nil, nil, err
 			}
-			return nil, err
+			return nil, nil, err
 		}
 		values = append(values, v)
 	}
-	return values, nil
+	return names, values, nil
 }
 
 // argument a as a value: an int64 as an integer, a float64 as a real, a string as text, a []byte
 // that is not nil as a blob, which an empty one is too, and nil as NULL. nil is what
 // [conn.CheckNamedValue] gives for a nil pointer and for a [driver.Valuer] that gives nil, such as
-// a [database/sql.NullString] that is not valid. A blob is a copy of the bytes. It gives "not supported" for an argument with a
-// name, for a []byte that is nil, which does not say whether it means NULL or the empty blob, and
-// for one of another type, such as a bool or a time.Time. The message names the argument by its
-// position, and the type, never the value.
+// a [database/sql.NullString] that is not valid. A blob is a copy of the bytes. It gives "not supported" for a []byte
+// that is nil, which does not say whether it means NULL or the empty blob, and for one of another type, such
+// as a bool or a time.Time. The message names the argument by its name or, without one, by its position, and
+// the type, never the value.
 func argument(a driver.NamedValue) (*s4qlpb.Value, error) {
+	which := fmt.Sprint("argument ", a.Ordinal)
 	if a.Name != "" {
-		return nil, notSupported(fmt.Sprintf("the named argument %q", a.Name))
+		which = fmt.Sprintf("the argument named %q", a.Name)
 	}
 	switch v := a.Value.(type) {
 	case int64:
@@ -563,7 +574,7 @@ func argument(a driver.NamedValue) (*s4qlpb.Value, error) {
 		return s4qlpb.Value_builder{Text: new(v)}.Build(), nil
 	case []byte:
 		if v == nil {
-			return nil, notSupported(fmt.Sprintf("argument %v of type []byte, which is nil", a.Ordinal))
+			return nil, notSupported(which + " of type []byte, which is nil")
 		}
 		// The bytes are the caller's again once the call returns, and the engine can read the value
 		// later, such as the rows of a query or of a RETURNING when they are read, so the value
@@ -574,13 +585,13 @@ func argument(a driver.NamedValue) (*s4qlpb.Value, error) {
 	case unconverted:
 		// The error of the conversion is the cause, and not in the message: the error of a
 		// [driver.Valuer] is the application's, and can hold a value.
-		what := fmt.Sprintf("argument %v of type %T, which database/sql cannot convert", a.Ordinal, v.value)
+		what := fmt.Sprintf("%v of type %T, which database/sql cannot convert", which, v.value)
 		if v.err == errOverflow {
-			what = fmt.Sprintf("argument %v of type %T, whose value does not fit a signed 64-bit integer", a.Ordinal, v.value)
+			what = fmt.Sprintf("%v of type %T, whose value does not fit a signed 64-bit integer", which, v.value)
 		}
 		return nil, &failure{is: ErrNotSupported, message: "s4ql: not supported: " + what, cause: v.err}
 	default:
-		return nil, notSupported(fmt.Sprintf("argument %v of type %T", a.Ordinal, v))
+		return nil, notSupported(fmt.Sprintf("%v of type %T", which, v))
 	}
 }
 
@@ -698,14 +709,14 @@ var (
 )
 
 // NumInput is -1, so that database/sql does not count the arguments itself: the driver counts them,
-// with the same error for a prepared statement as for a direct call.
+// with the same error for a prepared statement as for a direct call, which says which parameter has none.
 func (p *prepared) NumInput() int {
 	return -1
 }
 
 // ExecContext runs the statement with args, as [conn.ExecContext] runs a text of one statement.
 func (p *prepared) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
-	return p.conn.exec(ctx, p.query, args, engine.Check, p.conn.e.Exec)
+	return p.conn.exec(ctx, p.query, args, engine.CheckNamed, p.conn.e.ExecNamed)
 }
 
 // QueryContext runs the statement with args, and gives its rows, as [conn.QueryContext] runs its text.

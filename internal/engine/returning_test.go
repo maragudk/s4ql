@@ -1288,8 +1288,8 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 	}
 	if got.err == "not supported" && answers[len(answers)-1].message == got.message {
 		refusals := returningRefusals(t, o, c.Src, s, args, p.readOnly)
-		if p.returnings {
-			// The profile writes no value of a type that its place does not take.
+		if p.returnings && len(c.Mistyped) == 0 {
+			// The profile writes no other value of a type that its place does not take.
 			refusals = []string{wholeRealRule(t, o, s)}
 		}
 		if !slices.Contains(refusals, got.message) {

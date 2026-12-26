@@ -203,6 +203,8 @@ type Sequence struct {
 	schemas *schemaSequence
 	// insertErrors draws the calls of [Profile.InsertErrors], or is nil.
 	insertErrors *insertErrorSequence
+	// params draws every call of a sequence of [Profile.Params], or is nil.
+	params *paramSequence
 	// adds draws every call of a sequence of [Profile.AddColumns], or is nil.
 	adds *addSequence
 	// drops draws every call of a sequence of [Profile.DropColumns], or is nil.
@@ -302,6 +304,9 @@ func (q *Sequence) IndexNames() []string {
 		for _, ix := range SchemaIndexes() {
 			names = append(names, ix.Name)
 		}
+	}
+	if q.params != nil {
+		names = append(names, "p_n", "q_p")
 	}
 	return names
 }
@@ -569,6 +574,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaUniques) {
 		q.uniques = newUniqueSequence(q.entity(areaUniques, "tables"))
+	}
+	if p.on(areaParams) {
+		q.params = newParamSequence(q.entity(areaParams, "tables"))
 	}
 	if p.on(areaForeignKeys) {
 		q.foreigns = newForeignSequence(q.entity(areaForeignKeys, "tables"))
@@ -2589,10 +2597,10 @@ var Others = []string{
 	`create table %[1]v ("" int primary key) strict, without rowid`,
 	"insert into %[1]v (%[2]v) values (%[3]v), (%[3]v)",
 	"insert into %[1]v (%[2]v) values (?), (?)",
-	"insert into %[1]v (%[2]v) values (?1)",
-	"insert into %[1]v (%[2]v) values (:a)",
-	"insert into %[1]v (%[2]v) values (@a)",
-	"insert into %[1]v (%[2]v) values ($a)",
+	"insert into %[1]v (%[2]v) values (?01)",
+	"insert into %[1]v (%[2]v) values (:é)",
+	"insert into %[1]v (%[2]v) values (#a)",
+	"insert into %[1]v (%[2]v) values ($a::b)",
 	"insert into %[1]v (%[2]v) values (+?)",
 	"insert into %[1]v (%[2]v) values (? ?)",
 	"select * from %[1]v where %[2]v = ?",
@@ -2659,6 +2667,18 @@ type Call struct {
 	Besides *Besides
 	// Errors names the errors that the text of an insert of [Profile.InsertErrors] has, of which SQLite gives one.
 	Errors []string
+	// Typed is Src with its parameters as numbers or names, or nil for a call that [Retype] can write anew.
+	Typed *Typed
+	// Ordered reports whether the ORDER BY of a query of [Params] leaves no two rows tied.
+	Ordered bool
+	// Mistyped are the arguments of a call of [Params], by their number from 1, that their place refuses for
+	// their type, or as a NULL for a LIMIT.
+	Mistyped []int
+	// Wrong is the error of s4ql for the arguments of a call of [Params], which are not one for each parameter,
+	// or "", Fault says what is wrong with them, and Named are their names, "" for one without, or nil for
+	// arguments by position.
+	Wrong, Fault string
+	Named        []string
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
 	At time.Time
 	// Sound reports whether no value that the call reads can fail an expression of it.
@@ -2957,6 +2977,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.likes != nil {
 		return q.likes.next(q.stream(areaLikes))
+	}
+	if q.params != nil {
+		return q.params.next(q.stream(areaParams))
 	}
 	if q.values != nil {
 		return q.values.next(q.stream(areaValuesExprs))

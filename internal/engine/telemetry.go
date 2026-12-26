@@ -346,6 +346,8 @@ type report struct {
 	windows   *windowCounts
 	functions int
 	seen      int64
+	// names of the parameters, for [ofNames].
+	names []string
 	// bodies says how each body of a select ran, as [attrBodies] says, and source is the scan of the
 	// select that gives the rows, once the access is chosen, which leads to those of the bodies.
 	bodies []string
@@ -424,6 +426,7 @@ func (e *Engine) newReportFrom(sql string, start time.Duration) *report {
 
 // of the statement s, whose kind and table it records.
 func (r *report) of(s stmt.Statement) {
+	r.names = s.ParameterNames()
 	switch s := s.(type) {
 	case *stmt.CreateTable:
 		r.kind, r.table, r.clause = "create_table", s.Table.Value, s.IfNotExists

@@ -193,13 +193,11 @@ func (r *recognizer) with(w *ast.With) {
 			r.cte(c, body)
 			continue
 		}
-		from, outer := r.parameters, len(r.unreadParameters)
+		from, outer := len(r.numbering.taken), len(r.unreadParameters)
 		r.unread(c)
 		// Those of a WITH inside it are among them.
 		r.unreadParameters = r.unreadParameters[:outer]
-		for n := from + 1; n <= r.parameters; n++ {
-			r.unreadParameters = append(r.unreadParameters, n)
-		}
+		r.unreadParameters = append(r.unreadParameters, r.numbering.taken[from:]...)
 	}
 }
 

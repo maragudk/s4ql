@@ -1563,7 +1563,7 @@ internal/engine/bugs.go Conn.inOneCommit constant: len(parts) < 2 => len(parts) 
 	As for <= 2: its tests find it by the texts of three statements or more.
 internal/engine/bugs.go Conn.inOneCommit constant: len(parts) < 2 => len(parts) < 1
 	oneCommit then wraps a text of one statement too, and its tests find it by the texts of several as before.
-internal/engine/bugs.go Conn.inOneCommit remove statement: return c.execAll(ctx, src, args) =>
+internal/engine/bugs.go Conn.inOneCommit remove statement: return c.execAll(ctx, src, names, args) =>
 	Without the return, the code after it runs the text with c.execAll and, with no transaction open, since none was begun or the begin failed, returns its result and its error, which is what the return gave.
 internal/engine/bugs.go Conn.inOneCommit condition: c.tx == nil => false
 	The transaction that it began is open after the text: s4ql refuses BEGIN, COMMIT, and ROLLBACK, and a statement that fails in a transaction leaves it open, so c.tx is never nil here.
@@ -1586,7 +1586,7 @@ internal/engine/engine.go Conn.write remove statement: t.later = func(ctx contex
 	commitLater then never commits a write that another statement follows, which loses it, another wrong answer that its tests find.
 internal/engine/engine.go Conn.write remove statement: _ = tx.commit(ctx) =>
 	As for the removal of t.later: commitLater never commits a write that another statement follows, which its tests find.
-internal/engine/several.go Conn.ExecAll condition: c.tx == nil => true
+internal/engine/several.go Conn.ExecAllNamed condition: c.tx == nil => true
 	In a transaction, oneCommit's begin fails with ErrTxOpen, and inOneCommit then runs the text as without the bug, so the bug stays outside a transaction.
 
 # Conn.execAll: the text of the planted bugs, and their hooks in the loop.
@@ -1646,10 +1646,6 @@ internal/engine/several.go Conn.execAll remove statement: return res, first => #
 	As for the condition false: first is set only with goOn planted, whose tests find the other error.
 internal/engine/several.go Conn.split remove statement: defer r.panicked(ctx) =>
 	It logs an event only if stmt.Split panics, which it does on no text: FuzzSplit, TestSplit_differential, and every check of the engine and the driver give it texts. The guard is kept so that a fault of Split is logged as a panic of the check of Exec is.
-internal/engine/several.go before swap cases: case len(parts) == 1 && failed == nil: return nil case failed != nil: // The statements before one that failed to check leave the arguments after theirs to i... => case len(parts) == 1 && failed == nil: // The statements before one that failed to check leave the arguments after theirs to it. return nil case failed != ni...
-	The two cases swap their bodies, which are both return nil; only the comment moves.
-internal/engine/several.go before condition: failed == nil => true
-	A text of one statement that Split refused after it then returns nil at that case, which the next case returns for it anyway.
 
 # The split of a text into its statements, internal/sql/stmt.
 stmt/check.go Check operator: err != nil || s == nil => err != nil && s == nil

@@ -15,7 +15,7 @@ A sequence is a function of its seed alone. `NewSequence(seed)` takes nothing el
 
 The seed names the profile of the sequence. A `Profile` gives a weight to each kind of statement, and odds to each area of the generator. An area whose odds are 0 is off.
 
-- **`Profiles` is the list of the profiles,** in the order of their slots. The slot of a profile is the one after that of the profile before it, or the later one that it names in `Profile.slot`, which leaves gaps for profiles to come. Slots 38, 42, 44 to 47, 50 to 52, 54 to 56, 58, 60, and 61 are reserved.
+- **`Profiles` is the list of the profiles,** in the order of their slots. The slot of a profile is the one after that of the profile before it, or the later one that it names in `Profile.slot`, which leaves gaps for profiles to come. Slots 38, 42, 44, 45, 47, 50 to 52, 54 to 56, 58, 60, and 61 are reserved.
 - **`ProfileOf(seed)` gives the profile at the slot `seed % Slots`.** `Slots` is 32. A slot that no profile has gives `Mixed`.
 - **`Profile.Seed(k)` gives seed number `k` of a profile, from 0.** It is `k*Slots` plus the slot of the profile. A slot from 32 to 63 has no such seed. Its seeds are the same numbers from 2^62 on, less 32: `k*Slots + slot - Slots + 1<<62`. So the seeds of the slots below 32 stay what they are, and none of their counts moves.
 
@@ -23,7 +23,7 @@ So one number replays a run. The flags `-seed` and `-replay` of the engine's tes
 
 ### The profiles by slot
 
-`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, `correlated`, `json`, and `inlookup` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, `correlated`, `json`, `uniqueorder`, and `inlookup` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, `keys`, `unique`, `json`, and `inlookup` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, `union`, `correlated`, and `json` write an OR, only `returningexprs`, `like`, `union`, and `json` write a LIKE, only `cte`, `union`, `correlated`, `json`, and `uniqueorder` generate a CTE or a subquery in FROM, only `union`, `json`, and `uniqueorder` generate a compound that runs, only `valuesexprs` and `json` write an expression in VALUES that runs, and only `insubquery`, `correlated`, `json`, and `uniqueorder` write IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`. A read of `sqlite_master` in `schema` can be of any of these forms.
+`mixed` combines areas. Only the `aggregates`, `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, `correlated`, `json`, `inlookup`, and `params` profiles generate aggregate queries, only `joins`, `distinct`, `time`, `or`, `joins3`, `conditional`, `countdistinct`, `cte`, `insubquery`, `like`, `keys`, `textfns`, `unique`, `windows`, `union`, `correlated`, `json`, `uniqueorder`, `inlookup`, and `params` generate joins, only `inserts`, `valuesexprs`, `returningexprs`, `keys`, `unique`, `json`, `inlookup`, and `params` generate inserts of several rows, only `or`, `cte`, `returningexprs`, `insubquery`, `like`, `union`, `correlated`, `params`, and `json` write an OR, only `returningexprs`, `like`, `union`, `params`, and `json` write a LIKE, only `cte`, `union`, `correlated`, `json`, `uniqueorder`, and `params` generate a CTE or a subquery in FROM, only `union`, `json`, `uniqueorder`, and `params` generate a compound that runs, only `valuesexprs`, `params`, and `json` write an expression in VALUES that runs, and only `insubquery`, `correlated`, `json`, `uniqueorder`, and `params` write IN of a subquery that runs, but for the rewrites of INTERSECT and EXCEPT in `union`. A read of `sqlite_master` in `schema` can be of any of these forms.
 
 Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `text`. The table gives the other areas that each profile has on. `Profile.on` decides it from the fields of the profile.
 
@@ -70,6 +70,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 40 | `union` | [UNION ALL and UNION](#compounds) between two to four selects of two tables of its own, with NULL and with rows that repeat within an arm and across arms. An arm is plain or has DISTINCT, GROUP BY, or an aggregate, and reads a table, a join, a body, or nothing. The compound is the statement, a CTE, or a subquery in FROM under a select of any form, with and without ORDER BY and LIMIT. Also errors of an arm behind the rows of another, the errors that SQLite gives for the columns and the ORDER BY, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `union` |
 | 41 | `foreignkeys` | [Foreign keys](#foreign-keys) of three tables that reference each other, themselves, and now and then in a circle, by one column and by several, to the primary key and to other unique columns, with each action of ON DELETE. Inserts, upserts, updates, and deletes that break a key and that do not, chains of rows, and joins of a child and its parent. Also the parents that s4ql refuses, and ten refusals with advice, each followed by the statement that the advice leads to. | `foreignkeys` |
 | 43 | `uniqueorder` | [Orders that must tie no two rows](#orders-by-a-unique-set), on a table with unique constraints and unique indexes of columns that take NULL and of others, and on its joins: a LIMIT of a select, a subquery, a body, a DISTINCT, and an arm of a UNION, and `row_number()`. Each order holds a whole unique set, a part of one, the key, or neither. Also unique indexes that are dropped and made again, and the refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `uniqueorders` |
+| 46 | `params` | [Numbered and named parameters](#parameters), by position and by name, on two tables of its own, in selects, joins, correlated subqueries, a CTE, compounds, groups, inserts, upserts, updates, deletes, RETURNING, and texts of several statements. A parameter stands in several places, numbers come in any order and with gaps, and terms are the same only because their parameter is one. Also wrong arguments, and the parameters that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `params` |
 | 48 | `schema` | [Reads of `sqlite_master`](#reading-the-schema) in every form of a select that runs, beside statements that create, drop, index, and alter four tables, whose constraints are drawn anew for each creation. Also writes that choose their rows by the schema, names that are not there, and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `schema` |
 | 49 | `json` | [JSON](#json): `->`, and `->>` with a CAST or a test for NULL, in every place that takes an expression, on two tables of documents of its own, over one of them and over their joins, and over documents that are a literal, a parameter, or a string within another document. Some sequences have good documents alone, and the others now and then one that s4ql refuses, or a value of another type. Also texts that are no JSON, and twenty-seven refusals with advice, each followed by the statement that the advice leads to. | `selects`, `changes`, `arguments`, `json` |
 | 53 | `inlookup` | [Lookups by IN of a list](#lookups-by-in-of-a-list), on the tables of `keys`: selects, joins, subqueries, updates, and deletes whose WHERE has an IN on a column of a key or of an index, with what the choice of the access depends on beside it. The lists have one value and many, twice, in any order, with NULL, and with values that no row has. Also updates that move a row to another value of the list, and errors of the rows that are read. | `selects`, `changes`, `arguments`, `lookups` |
@@ -77,7 +78,7 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 | 59 | `inserterrors` | [Errors of inserts](#errors-of-inserts) of one row and of several on two tables, with up to several errors in one text: rows of other numbers of values, a table, a column, a conflict target, or a name that is not there, in rows with a CAST and without. Also the forms of REPLACE, OR IGNORE, and OR FAIL that s4ql refuses, each followed by the statement that the advice leads to. | `inserterrors` |
 | 62 | `snapshots` | [Every form of a schema at once](#snapshots), for the snapshots of a database: keys of several columns, constraints of uniqueness before and after the key, indexes whose order is not that of their names, constant and computed defaults, columns added to tables with rows, foreign keys on a column and after the columns, a table without rows, and one with many. Inserts, upserts, updates, deletes, drops, and queries of these. |
 
-No profile has the slots 38, 42, 44 to 47, 50 to 52, 54 to 56, 58, 60, and 61, which are kept for branches to come.
+No profile has the slots 38, 42, 44, 45, 47, 50 to 52, 54 to 56, 58, 60, and 61, which are kept for branches to come.
 
 ### The fields of a profile
 
@@ -94,7 +95,7 @@ No profile has the slots 38, 42, 44 to 47, 50 to 52, 54 to 56, 58, 60, and 61, w
 | `DefaultFirst` | With `Defaults`, one table in `DefaultFirst` of two columns or more has a default on its first column and none on its last, and one on each other column one time in two. So a column with a default comes before one without, where `*` of a RETURNING shows the order of the columns of the table. The other tables draw their defaults as `Defaults` says. |
 | `DefaultExpressions` | With `Defaults`, one default in `DefaultExpressions` is an expression in parentheses, as `Sequence.defaultExpression` draws it for the type of its column, of literals alone: arithmetic, `\|\|`, `lower`, `hex`, `strftime`, and `randomblob`, also one that fails, gives NULL, or is longer than the length limit. An insert that leaves out its column computes it. |
 | `ValueFirst` | One comparison in `ValueFirst` has its value on the left. |
-| `Parameters` | One value in `Parameters` is a plain `?`. |
+| `Parameters` | One value in `Parameters` is a plain `?`, which the tests [write as a number or a name](#other-parameters-in-every-profile) in three texts of four. |
 | `Around` | One call in `Around[0]` of a statement with a parameter has arguments around those that s4ql supports. So has one call in `Around[1]` of a statement without a parameter. |
 | `Others` | One text in `Others` is one of the texts of the list `Others`, in place of a statement. |
 | `Mistyped` | One insert in `Mistyped` gives an integer of a column of INT or INTEGER as the real of the same value. |
@@ -150,6 +151,7 @@ No profile has the slots 38, 42, 44 to 47, 50 to 52, 54 to 56, 58, 60, and 61, w
 | `DropColumns` | With `true`, every call of the sequence comes from `dropSequence`, and the sequence draws from the area `alterdrop` alone. The area is off without it, and it is off in `mixed`. |
 | `Uniques` | With `true`, every call of the sequence comes from `uniqueSequence`, and the sequence draws from the area `uniques` alone. The area is off without it, and it is off in `mixed`. |
 | `UniqueOrders` | With `true`, every call of the sequence comes from `uniqueOrderSequence`, and the sequence draws from the area `uniqueorders` alone. The area is off without it, and it is off in `mixed`. |
+| `Params` | With `true`, every call of the sequence comes from `paramSequence`, as [Parameters](#parameters) says, and the sequence draws from the area `params` alone. The area is off without it, and it is off in `mixed`. `Parameters` is 1 for the reason that `Joins` has. |
 
 `Aim` and `Faults` are what make a focused profile work. Without them, many statements of a sequence meet a table that is not there, or fail for a fault. Focus alone then does not make a rare kind of outcome more frequent. To aim, the sequence keeps a model of its own statements: the tables that are live (`live`), the indexes that it keeps (`indexed`), and the values that it gave each column (`stored`). The model follows the statements as the sequence wrote them, whether SQLite takes them or not.
 
@@ -735,7 +737,7 @@ The same four tests use it. `HasLike`, `HasFilter`, and `FilterWord` are the hel
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
 
-A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, `TextFns`, `Windows`, `AddColumns`, `Unique`, `CorrelatedSubqueries`, `Union`, `ForeignKeys`, `UniqueOrder`, `Schema`, `JSON`, `InLookups`, `DropColumns`, `InsertErrors`, and `Snapshots` set their own, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40, 41, 43, 48, 49, 53, 57, 59, and 62, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
+A profile is only added at the end of `Profiles`, or at its place among the others for a slot that none has. No profile is removed or moved. The slot of a profile is its place in the list, but `CTE`, `ValuesExprs`, `ReturningExprs`, `Like`, `InSubquery`, `Keys`, `TextFns`, `Windows`, `AddColumns`, `Unique`, `CorrelatedSubqueries`, `Union`, `ForeignKeys`, `UniqueOrder`, `Params`, `Schema`, `JSON`, `InLookups`, `DropColumns`, `InsertErrors`, and `Snapshots` set their own, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40, 41, 43, 46, 48, 49, 53, 57, 59, and 62, since they were built side by side. The seeds of a profile are those of its slot. If a profile moves, it gets other seeds, and every number that is pinned for it moves. There are twice `Slots` slots, more than the profiles, so a new profile takes a slot that is free. Pieces of work that are built side by side each name a slot of their own, so that none takes the slot of another when they are merged in another order.
 
 A seed whose slot is free writes a sequence of `mixed`. When a profile takes the slot, the seed writes a sequence of that profile. The tests that pin numbers take their seeds from `Profile.Seed`, so they run no such seed.
 
@@ -846,6 +848,41 @@ A sequence of `inlookup` has the tables of [`keys`](#keys-of-several-columns), w
 
 `ChosenAccess` and `JoinModel` judge each query, and `LookupKinds` names what a statement and its event reach. `TestDifferential` and `TestConn_differential` also compare each query with the same one by a scan of every row in the engine.
 
+### Parameters
+
+A sequence of `params` does not go through the `Generator` either. `paramSequence` in `params.go` writes each call as text, on the tables `p` and `q` of five rows each. The profile has what no other sequence can say with a plain `?`.
+
+- **Of 20 calls, twelve are one statement,** one a text of two or three statements, three have wrong arguments, two are refused with advice, one runs a statement of the setup again, and one reads the table `p`.
+- **`paramDraw.statement` draws the statement with a place for each parameter.** Two times in three an integer is a parameter that the statement has already, so one parameter stands in several clauses, in a subquery that reads the row around it, and in both arms of a compound. Some statements give an error of SQLite, or of the evaluation, or for the type of an argument (`Call.Mistyped`).
+- **The text has two forms.** `Call.Src` has a plain `?` at each place, which the rules and SQLite judge, and `Call.Typed` is the same statement with numbers or names, which the engine runs.
+- **`paramDraw.group` draws terms that are the same only because their parameter is one,** as in `select n + ?1, count(*) from p group by n + ?1`. No statement of plain `?` says this, so `Typed.Direct` is set, and the checks compare with SQLite's answer to the text itself.
+- **`paramDraw.wrong` draws wrong arguments:** too few or one too many, no argument of a name, an argument of another name or of a name in another case, a name twice, arguments with and without names, and names for numbers. `Call.Wrong` is the exact error, `Call.Fault` says what is wrong, and `Call.Named` has the names.
+- **`paramDraw.refused` draws a parameter that s4ql refuses** and queues the statement that the message says to write.
+
+| `Refusal` | The parameter |
+| --- | --- |
+| `write one kind` | A parameter of another kind than the others |
+| `write the number without 0` | `?01` |
+| `write : for #` | `#a` |
+| `write a name of ASCII letters` | A name with another character |
+| `write numbers for names of digits` | `$2` before `$1` |
+
+To add a form, draw it in `statement`, or for a refusal in `refused`. Only the digest of `params` changes.
+
+### Other parameters in every profile
+
+Every other sequence writes a plain `?`. `Retype` in `typed.go` writes such a text with numbers or names, so that every profile also checks those, and no rule or model has to know them.
+
+- **Three texts in four are rewritten,** by a hash of the text and a salt, so no draw of a sequence moves. The two instances of a pair have different salts, and so can run one statement with other parameters.
+- **`Typed` is what `Retype` gives:** the text `Src`, the order of the arguments (`Takes`), and their names. The kinds, `TypedKinds`, are `numbered`, `named by name`, and `named by position`.
+- **Numbers come in any order,** and one text in three with numbers has one that no parameter has. Names differ in their case alone, and one is the start of another. Some are names of digits, in the order of the text.
+- **Two parameters become one** where their arguments are the same value and one query compares both with the same column, or they are values of one column of the rows of an insert, so that a refusal of the argument for its type says the same of both. They stay two everywhere else, and where SQLite compares terms, as in the select list and GROUP BY, and in a text with a CTE or a subquery in FROM.
+- **A statement with refused or miscounted arguments** gets each parameter once, in order and by position (`strict`).
+- **`Typed.Message`, `Typed.Text`, and `Typed.Offset` turn an answer back** into that of the plain text: an error, its offset, and an annotation. So every rule judges the plain text. What a message says wrong of the parameters stays in it, so the rule fails: an argument by its number where it has a name, another first parameter without an argument, another order of the arguments of a statement to write, or an advice with a `?` that does not say what to write for it. `TestTypedOf` in the engine checks this.
+- **The oracle also prepares the typed text,** and compares the count and the names of its parameters with SQLite's (`oracle.checkTyped`).
+
+The differential tests and the simulation of the engine rewrite the calls through `typedOf`, and the driver check through `pair.typed`.
+
 ### CASE and its functions
 
 A sequence of `conditional` does not go through the `Generator` either. `conditionalSequence` in `conditional.go` writes each call as text. `goods` has columns of three types whose values are often 0 and NULL, `parts` and `owners` are the tables of a join and have no REAL, and the setup comes again now and then.
@@ -934,6 +971,7 @@ Each area draws its random numbers from a stream of its own. The areas are const
 | `lookups` | Every call of a profile of [lookups by IN of a list](#lookups-by-in-of-a-list): the tables, their rows and indexes, and each query and write. |
 | `uniques` | Every call of a profile of [uniqueness](#uniqueness): the tables, their rows and unique indexes, and each query, write, and refusal. |
 | `uniqueorders` | Every call of the profile of [orders by a unique set](#orders-by-a-unique-set): the tables, their rows and unique indexes, and each query, write, and refusal. |
+| `params` | Every call of the profile of [parameters](#parameters): the rows of its two tables, and each statement, its arguments, and each refusal. |
 | `several` | Whether a call is a text of several statements, how many, which, and what stands before, between, and after them. |
 | `others` | The texts of `Others`. |
 | `text` | How a statement is written: its gaps, the case of its keywords, the spelling of its literals and operators, and its semicolons. |
@@ -1092,6 +1130,8 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 | `setSequence.next`, `setDraw` | `stream(areaSets)`, also for the writes of the `joinSequence` that it holds |
 | `newLikeSequence` | `entity(areaLikes, "tables")` |
 | `likeSequence.next`, `likeSequence.write`, `likeDraw` | `stream(areaLikes)`, which `Sequence.next` gives `likeSequence.next` |
+| `newParamSequence` | `entity(areaParams, "tables")` |
+| `paramSequence.next`, `paramDraw` | `stream(areaParams)`, which `Sequence.next` gives `paramSequence.next` |
 | `aggregateHooks`, `aggregateResults`, `aggregateAlias`, `aggregateWhere`, `aggregateExists`, `misusedAggregateWhere` | `rAggregates`. `aggregateHooks` wraps `Results`, `Where`, `Update`, `Delete`, and `Order` after `existsHooks` has wrapped them. `newSequence` calls it if the profile has the area on. |
 | `defaultFor`, `defaultExpression` | The stream that the caller gives: `rDefaults`, or `entity(areaDefaults, name)` for a shape |
 | `shapeOf` | `entity(areaTables, name)`, also for the draws of `Profile.TextShapes`, and `entity(areaDefaults, name)` for the defaults, also for the draw of `Profile.DefaultFirst` |
@@ -1125,6 +1165,8 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 - **LIKE** is counted by the same model, in `JoinModel.likeKinds` and `JoinModel.likeShapes` and, for a write, in `OrWrite.Kinds`, under `like: ` in the tally.
 - **JSON** is counted by `CountJSON`: each form of an operator, each place that it stands in, and the form that gave an error. The checks count each kind of error, each refusal, and each advice that is followed beside it. All are under `json: ` in the tally.
 
+- **Parameters** are counted by `ParamKinds`, under `params: ` in the tally: how the parameters are written, what stands twice, each fault of the arguments, and each refusal whose advice is followed. The driver check also counts the texts of every profile that `Retype` writes, under `typed: `, by their kind.
+
 To see what a run reaches, run the test with `-v`. Each test logs the tally of each run.
 
 ## Add a feature area
@@ -1138,8 +1180,8 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Add a field to `Profile` for the odds of the area. Slice 13 added two, `Order` and `Limit`.
    3. Add a case to `Profile.on`: the area is on if a field of it is not 0. Without a case, the area is on in every profile, and its stream never panics.
    4. If the statements of the area have faults, add the area to `allFaults`.
-   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `cte` slot 28, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `insubquery` has slot 32, the first of the later seeds, and `union` has slot 40. `keys` has slot 33, `textfns` slot 34, `windows` slot 35, `addcolumn` slot 36, `unique` slot 37, `correlated` slot 39, `foreignkeys` slot 41, `uniqueorder` slot 43, `schema` slot 48, `json` slot 49, `inlookup` slot 53, `alterdrop` slot 57, `inserterrors` slot 59, and `snapshots` slot 62. Slots 38, 42, 44 to 47, 50 to 52, 54 to 56, 58, 60, and 61 are reserved. No seed of another profile changes.
-   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `cte`, `valuesexprs`, `returningexprs`, `insubquery`, `like`, `keys`, `textfns`, `addcolumn`, `unique`, `windows`, `union`, `correlated`, `foreignkeys`, `schema`, `json`, `alterdrop`, `inserterrors`, `snapshots`, `uniqueorder`, and `inlookup` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
+   5. Add the new profile to `Profiles` in the order of the slots. It takes the slot after that of the profile before it, or the later one that `Profile.slot` names, so that no seed moves whichever branch is merged first. `order` took slot 10, `returning` slot 11, `subquery` slot 12, `arithmetic` slot 13, `several` slot 14, `textfunctions` slot 15, and `upserts` slot 16. `selectlist`, `computed`, `aggregates`, `joins`, `distinct`, `time`, `inserts`, `or`, `joins3`, `conditional`, and `countdistinct` took slots 17 to 27, `cte` slot 28, `valuesexprs` slot 29, `returningexprs` slot 30, and `like` slot 31. `insubquery` has slot 32, the first of the later seeds, and `union` has slot 40. `keys` has slot 33, `textfns` slot 34, `windows` slot 35, `addcolumn` slot 36, `unique` slot 37, `correlated` slot 39, `foreignkeys` slot 41, `uniqueorder` slot 43, `params` slot 46, `schema` slot 48, `json` slot 49, `inlookup` slot 53, `alterdrop` slot 57, `inserterrors` slot 59, and `snapshots` slot 62. Slots 38, 42, 44, 45, 47, 50 to 52, 54 to 56, 58, 60, and 61 are reserved. No seed of another profile changes.
+   6. Turn the area on in `Mixed`, and add the area to the list of `TestProfileOf`. The test requires that `Mixed` has every area of that list on. An area whose profile writes every call itself, as `joins`, `chains`, `distinct`, `time`, `or`, `conditional`, `countdistinct`, `cte`, `valuesexprs`, `returningexprs`, `insubquery`, `like`, `keys`, `textfns`, `addcolumn`, `unique`, `windows`, `union`, `correlated`, `foreignkeys`, `schema`, `json`, `alterdrop`, `inserterrors`, `snapshots`, `uniqueorder`, `inlookup`, and `params` do, stays off in `Mixed`. The area `rows` is off there too, so that no digest of `mixed` moved.
 2. **Add the stream and the hook in `sequence.go`.**
    1. Give `Sequence` a stream for the area, as `rOrder` is one. Set it in `newSequence`, as `q.stream(areaOrder)` sets that one.
    2. Write the hook. It draws from that stream only, and gives what the hook of the `Generator` asks for. `Sequence.order` gives `Generator.Order` the columns of the ORDER BY, and the LIMIT.

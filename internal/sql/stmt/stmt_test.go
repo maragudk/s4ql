@@ -1185,6 +1185,11 @@ func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 	if len(s.GroupBy) > 0 {
 		var keys []string
 		for _, key := range s.GroupBy {
+			if key.Kind == 0 {
+				// The position of a literal or a parameter, beside a term that SQLite refuses.
+				keys = append(keys, fmt.Sprint(1+slices.IndexFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Column == (stmt.Name{}) && !r.Value.Expression.Present() })))
+				continue
+			}
 			keys = append(keys, expression(key))
 		}
 		text = " group by " + strings.Join(keys, ", ")
@@ -1276,6 +1281,12 @@ func sqliteError(t testing.TB, src string, err error, code sqlite.ResultCode, me
 // prints in the errors that s can cause.
 func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 	t.Helper()
+	if s.ParameterNames() != nil {
+		// What the statement does is what it does with a plain ? for each parameter.
+		if src, s = checkParameters(t, src, s); s == nil {
+			return
+		}
+	}
 	// The databases of one check are closed when it ends, since a test checks many statements.
 	var opened []*db
 	defer func() {
@@ -3393,7 +3404,7 @@ func checkWhere(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Sel
 		is.Equal(t, d.parameters(sql), len(args), sql)
 		d.resultBudget = resultBudget
 		names, got, err := d.run(sql, args)
-		if err != nil && !errors.Is(err, errBudgetExceeded) {
+		if err != nil && !errors.Is(err, errBudgetExceeded) && !isStepError(err) {
 			t.Fatalf("%q: %v", sql, err)
 		}
 		return names, got, err

@@ -814,7 +814,10 @@ func (p *pair) several(c stmttest.Call) string {
 	if recorded {
 		other.events.start()
 	}
-	res, err := other.c.ExecAll(t.Context(), src, values(c.Args)...)
+	call := other.typed(src, values(c.Args))
+	res, err := other.c.ExecAllNamed(t.Context(), call.src, call.names, call.args...)
+	call.failedIn(stopped)
+	err = call.err(err)
 	var execAllEvents []string
 	if recorded {
 		execAllEvents = other.events.stop()
@@ -870,7 +873,7 @@ func (p *pair) several(c stmttest.Call) string {
 	}
 	if logged {
 		iCommits, otherCommits := logChanges(t, i.store)[iLog:], logChanges(t, other.store)[otherLog:]
-		iNotes, otherNotes := logAnnotations(t, i.store)[iLog:], logAnnotations(t, other.store)[otherLog:]
+		iNotes, otherNotes := plainNotes(logAnnotations(t, i.store)[iLog:]), plainNotes(logAnnotations(t, other.store)[otherLog:])
 		switch {
 		case p.inTx && len(otherCommits) > 0:
 			return fail("ExecAll in a transaction writes the commits %v", otherCommits)
@@ -1026,10 +1029,24 @@ func (p *pair) sameLog() string {
 	if got, want := fmt.Sprint(logChanges(t, other.store)), fmt.Sprint(logChanges(t, i.store)); got != want {
 		return fmt.Sprintf("the other instance has the commits\n%v\nand the instance\n%v", got, want)
 	}
-	if got, want := fmt.Sprint(logAnnotations(t, other.store)), fmt.Sprint(logAnnotations(t, i.store)); got != want {
+	if got, want := fmt.Sprint(plainNotes(logAnnotations(t, other.store))), fmt.Sprint(plainNotes(logAnnotations(t, i.store))); got != want {
 		return fmt.Sprintf("the other instance has the annotations\n%v\nand the instance\n%v", got, want)
 	}
 	return ""
+}
+
+// plainNotes are the annotations of commits with a plain ? for each parameter, since the instances of a pair
+// run a statement with kinds of parameters of their own, as [typedOf] says.
+func plainNotes(commits [][]string) [][]string {
+	var plain [][]string
+	for _, notes := range commits {
+		var texts []string
+		for _, note := range notes {
+			texts = append(texts, stmttest.PlainParameters(note))
+		}
+		plain = append(plain, texts)
+	}
+	return plain
 }
 
 // tablesAfter the text src of several statements, whose statements are those of parts: every table

@@ -24,8 +24,9 @@ var (
 	// is never SQLite's error.
 	ErrInternal = errors.New("s4ql: internal error")
 
-	// ErrArguments is matched by the error of a statement that is given another number of arguments
-	// than it has parameters. Its message says both numbers. SQLite binds NULL to a parameter that is
+	// ErrArguments is matched by the error of a statement whose arguments are not one for each of its
+	// parameters: another number of them, or a name that no parameter has, that two arguments have, or that
+	// no argument has. Its message says both numbers, or the name. SQLite binds NULL to a parameter that is
 	// given no argument, and refuses an argument for a parameter that the statement does not have;
 	// s4ql refuses both, and runs nothing. It is not SQLite's error, and not "not supported".
 	ErrArguments = errors.New("s4ql: wrong number of arguments")
@@ -65,18 +66,10 @@ var (
 	errTxPanicked = fmt.Errorf("%w: the transaction panicked", ErrInternal)
 )
 
-// checkArguments of a statement with the given number of parameters: the error of [countArguments],
-// and then "not supported" for the first argument that is not a value that a column can hold, as
-// [checkArgument] says. Whether it is of the type of its column is checked when the statement runs,
-// after SQLite's errors of the names. No value of an argument is in an error.
-func checkArguments(parameters int, args []*s4qlpb.Value) error {
-	if err := countArguments(parameters, len(args)); err != nil {
-		return err
-	}
-	return checkValues(args)
-}
-
-// checkValues args, the arguments of a statement, as [checkArgument] checks each, by its number.
+// checkValues args, the arguments of a statement in the order of its parameters: "not supported" for the first
+// one that is not a value that a column can hold, as [checkArgument] says, by its number. Whether it is of the
+// type of its column is checked when the statement runs, after SQLite's errors of the names. No value of an
+// argument is in an error.
 func checkValues(args []*s4qlpb.Value) error {
 	for i, a := range args {
 		if err := checkArgument(i+1, a); err != nil {
@@ -238,15 +231,6 @@ func kindName(v *s4qlpb.Value) string {
 		return "NULL"
 	}
 	return fmt.Sprint("a value of kind ", v.WhichKind())
-}
-
-// countArguments: [ErrArguments] if n arguments are not one for each of the given number of
-// parameters, with both numbers in its message, and nil otherwise.
-func countArguments(parameters, n int) error {
-	if n == parameters {
-		return nil
-	}
-	return fmt.Errorf("%w: %v for a statement with %v %v", ErrArguments, n, parameters, parameterNoun(parameters))
 }
 
 // internalError that matches [ErrInternal], and wraps nothing else.

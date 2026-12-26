@@ -78,7 +78,7 @@ Of the 13 statements in [the study](../research/json-2026-12-25.md#the-sample-st
 - **8 run after the rewrites that the messages name:** Signal `:5700` and `:9125`, actual `api.ts:141`, `cleanup-template-notes.ts:163`, and `statements.ts:96`, navidrome `plugin_cleanup.go:39` and `:78`, and karakeep `0084`, whose rewrite is exact only if every document is valid.
 - **4 are left for `json_each`:** Signal `:9916`, actual `cleanup-groups.ts:48`, memos `user_setting.go:90`, and crush `stats.sql.go:117`.
 
-Outside JSON, five of the nine also needed other rewrites of forms that s4ql refuses: Signal `:6213`, `:5700`, and `:9125`, and both of navidrome. The forms are named parameters, `is` with a value, a `limit` without a total `order by` or with `offset`, and `true` and `false`.
+Outside JSON, five of the nine also needed other rewrites of forms that s4ql refuses: Signal `:6213`, `:5700`, and `:9125`, and both of navidrome. The forms are named parameters, which run by now, `is` with a value, a `limit` without a total `order by` or with `offset`, and `true` and `false`.
 
 ### Open
 

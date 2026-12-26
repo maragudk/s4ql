@@ -260,10 +260,8 @@ func (r *recognizer) failedCompound(sel *ast.Select) *Select {
 		}
 		end++
 		if t.Kind == token.Variable {
-			if t.Text != "?" {
-				return nil
-			}
-			s.Unread = append(s.Unread, len(s.Unread)+1)
+			r.next = end - 1
+			s.Unread = append(s.Unread, r.number(t.Text))
 		}
 	}
 	r.next = end

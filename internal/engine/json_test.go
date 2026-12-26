@@ -480,7 +480,7 @@ func (p *pair) stepJSON(c stmttest.Call) string {
 	}()
 	p.i.events.follow(true)
 	failure := p.stepAlone(c)
-	event := p.i.events.follow(false)[c.Src]
+	event := p.i.events.follow(false)[p.i.typed(c.Src, values(c.Args)).src]
 	if failure == "" && event == nil {
 		failure = fmt.Sprintf("%q logs no event", c.Src)
 	}

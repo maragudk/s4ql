@@ -266,7 +266,19 @@ func vocabulary(t testing.TB) map[string]bool {
 
 // besideParts of the name of a refusal that writes a statement: what it can say of the arguments and of LIMIT,
 // and the statement.
-var besideParts = regexp.MustCompile(`(?s)(, with the arguments in the order [0-9, ]+|; LIMIT needs the primary key, or the columns of a unique index that are all NOT NULL, of each table in ORDER BY|:\n.*)`)
+var besideParts = regexp.MustCompile(`(?s)(, with the arguments (?:by name, or by position )?in the order [^;]+|; LIMIT needs the primary key, or the columns of a unique index that are all NOT NULL, of each table in ORDER BY|:\n.*)`)
+
+// parameterParts of the names of refusals of parameters: what they take from the text, and what the README has
+// in its place.
+var parameterParts = []struct {
+	parts *regexp.Regexp
+	name  string
+}{
+	{regexp.MustCompile(`^parameters of two kinds, \S+ and \S+;`), "parameters of two kinds, ? and :a;"},
+	{regexp.MustCompile(`^parameter \S+, which is number \d+ (.*)$`), "parameter $$2, which is number 1 $1"},
+	{regexp.MustCompile(`(starts with 0; write \?)\d+$`), "${1}1"},
+	{regexp.MustCompile(`write one such as [@$]name`), "write one such as :name"},
+}
 
 // writtenPath ends the name of a refusal that writes a path of a JSON document.
 var writtenPath = regexp.MustCompile(`(?s)( this path): '\$.*'$`)
@@ -280,6 +292,10 @@ func inVocabulary(t testing.TB, what string) bool {
 	names := vocabulary(t)
 	if strings.Contains(what, "beside another table; write this statement") {
 		what = besideParts.ReplaceAllString(what, "")
+	}
+	what, _, _ = strings.Cut(what, "; a statement has parameters of one kind, so where ")
+	for _, p := range parameterParts {
+		what = p.parts.ReplaceAllString(what, p.name)
 	}
 	what = writtenPath.ReplaceAllString(what, "$1")
 	what, instead, _ := strings.Cut(schemaRefusal(what), "; ")
@@ -457,6 +473,12 @@ func FuzzCheck(f *testing.F) {
 		"select max(k) from t where a = (select max(b) + min(c) as m from u where k > ?)",
 		"update t set k = ? where a = (select min(lower(s)) from u where b = ?)",
 		"delete from t where k < (select count(k) from t where b = ?)",
+		"insert into t (a, b, c) values (?3, ?1, ?3) on conflict (a) do update set b = ?2 + excluded.b",
+		"select :x, a + :x from t where a = :y and b like :z escape :e order by a limit :n",
+		"with x as (select a from t where b = @b), y as (select @c, @b) select a from x where a = @d",
+		"select a + $1, count(*) from t group by a + $1 having count(*) > $2",
+		"select a from t where b in (:a, @a) or c = $2",
+		"select ? as n from t group by 0, 1",
 		"select * from t where k = (select count(*) from u where max(b) = 1)",
 		"select * from t where k = (select min(count(*)) from u)",
 		"alter table t add n int default (cast('12' as int)) not null", "alter table t add n int default (-cast(cast(1.9 as int) as int))", "alter table t add n int default (cast(null as int)) not null", "alter table t add s text default (cast(upper('a') as text))",
@@ -774,19 +796,14 @@ var checkCases = []checkCase{
 		want: insertOf(39, []stmt.Name{name("v", "v", 15)}, ex(ecurrent(stmt.FuncTime, 26, 38), 26, 38))},
 	{name: "parentheses", src: "insert into t (v) values ((1))", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 26)"},
 	{name: "a sign before parentheses", src: "insert into t (v) values (-(1))", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 27)"},
-	{name: "a numbered parameter", src: "insert into t (v) values (?1)", err: "s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 26)"},
-	{name: "the parameter ?0, which SQLite refuses", src: "insert into t (v) values (?0)", err: "s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 26)"},
-	{name: "a parameter with a number beyond SQLite's limit", src: "insert into t (v) values (?32767)", err: "s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 26)"},
-	{name: "a parameter with a colon", src: "insert into t (v) values (:a)", err: "s4ql: not supported: named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 26)"},
-	{name: "a parameter with an at sign", src: "insert into t (v) values (@a)", err: "s4ql: not supported: named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 26)"},
-	{name: "a parameter with a dollar sign", src: "insert into t (v) values ($a)", err: "s4ql: not supported: named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 26)"},
-	{name: "a parameter with a dollar sign and a suffix of Tcl", src: "insert into t (v) values ($a::b(c))", err: "s4ql: not supported: named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 26)"},
-	{name: "a parameter with a hash and a letter", src: "insert into t (v) values (#a)", err: "s4ql: not supported: named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 26)"},
+	{name: "the parameter ?0, which SQLite refuses", src: "insert into t (v) values (?0)", err: "s4ql: not supported: parameter with a number outside 1 to 32766; number the parameters from ?1 (at offset 26)"},
+	{name: "a parameter with a number beyond SQLite's limit", src: "insert into t (v) values (?32767)", err: "s4ql: not supported: parameter with a number outside 1 to 32766; number the parameters from ?1 (at offset 26)"},
+	{name: "a parameter with a dollar sign and a suffix of Tcl", src: "insert into t (v) values ($a::b(c))", err: "s4ql: not supported: parameter with another name than ASCII letters, digits, and _; write one such as $name, which no other parameter has (at offset 26)"},
+	{name: "a parameter with a hash and a letter", src: "insert into t (v) values (#a)", err: "s4ql: not supported: parameter that starts with #; write : in its place, before a name that no other parameter has (at offset 26)"},
 	{name: "a parameter with a hash and a digit", src: "insert into t (v) values (#1)", err: `near "#1": syntax error`},
 	{name: "two parameters without a comma", src: "insert into t (v) values (? ?)", err: `near "?": syntax error`},
 	{name: "a parameter after a minus", src: "insert into t (v) values (-?)",
 		want: insertOf(29, []stmt.Name{name("v", "v", 15)}, ex(eneg(26, 28, ep(1, 27)), 26, 28))},
-	{name: "a numbered parameter after a minus", src: "insert into t (v) values (- ?1)", err: "s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)"},
 	{name: "a parameter after a plus", src: "insert into t (v) values (+?)", err: "s4ql: not supported: + sign; leave it out, which gives the same value (at offset 26)"},
 	{name: "a parameter after two minus signs", src: "insert into t (v) values (- - ?)", err: "s4ql: not supported: second sign; compute the value in the application and pass it as a ? (at offset 28)"},
 	{name: "a sign before parentheses with a sign, which would start a comment", src: "insert into t (v) values (-(-1))", err: "s4ql: not supported: parentheses; compute the value in the application and pass it as a ? (at offset 27)"},
@@ -1020,8 +1037,6 @@ var checkCases = []checkCase{
 	{name: "a default of a hex literal in parentheses", src: "create table t (k int primary key, v int default (0x10)) strict, without rowid", err: "s4ql: not supported: hex literal (at offset 50)"},
 	{name: "a default that divides by the literal zero", src: "create table t (k int primary key, v int default (1/0)) strict, without rowid", err: "s4ql: not supported: division by zero (at offset 52)"},
 	{name: "a default of TRUE in parentheses", src: "create table t (k int primary key, v int default (true)) strict, without rowid", err: "s4ql: not supported: TRUE or FALSE (at offset 50)"},
-	{name: "a default of a numbered parameter", src: "create table t (k int primary key, v int default (?1)) strict, without rowid", err: "s4ql: not supported: numbered parameter (at offset 50)"},
-	{name: "a default of a named parameter", src: "create table t (k int primary key, v int default (:a)) strict, without rowid", err: "s4ql: not supported: named parameter (at offset 50)"},
 	{name: "a default of a column with the name of its table", src: "create table t (k int primary key, v int default (t.k)) strict, without rowid", err: "s4ql: not supported: column with the name of a table (at offset 50)"},
 	{name: "a default of a column in parentheses of its own", src: "create table t (k int primary key, v int default ((k))) strict, without rowid", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 50)"},
 	{name: "a default with a subquery as an operand", src: "create table t (k int primary key, v int default (1 + (select v from u))) strict, without rowid", err: "s4ql: not supported: subquery (at offset 54)"},
@@ -1304,7 +1319,7 @@ var checkCases = []checkCase{
 		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 29}, Table: name("t", "t", 12), Values: []stmt.Term{{Value: stmt.Integer(1), Span: stmt.Span{Start: 22, End: 23}}}, More: [][]stmt.Term{{{Value: stmt.Integer(2), Span: stmt.Span{Start: 27, End: 28}}}}}},
 	{name: "null as a second value", src: "insert into t values (1, null)",
 		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 30}, Table: name("t", "t", 12), Values: []stmt.Term{lit(stmt.Integer(1), 22, 23), lit(stmt.Null{}, 25, 29)}}},
-	{name: "a numbered parameter after a plain one", src: "insert into t (a, b) values (?, ?1)", err: "s4ql: not supported: numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 32)"},
+	{name: "a numbered parameter after a plain one", src: "insert into t (a, b) values (?, ?1)", err: "s4ql: not supported: parameters of two kinds, ? and ?1; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name (at offset 32)"},
 	{name: "a second column in brackets", src: "insert into t (a, [b]) values (1, 2)", err: "s4ql: not supported: name in brackets (at offset 18)"},
 	{name: "a second column in single quotes", src: "insert into t (a, '') values (1, 2)", err: "s4ql: not supported: single-quoted name (at offset 18)"},
 
@@ -2167,8 +2182,6 @@ var checkCases = []checkCase{
 	{name: "group by after where", src: "select * from t where v = 1 group by v", err: "s4ql: not supported: GROUP BY clause (at offset 28)"},
 	{name: "a window after where", src: "select * from t where v = 1 window w as ()", err: "s4ql: not supported: WINDOW clause; leave it out, and write the window in the parentheses of OVER (at offset 28)"},
 	{name: "a plus sign in where", src: "select * from t where v = +1", err: "s4ql: not supported: + sign (at offset 26)"},
-	{name: "a numbered parameter in where", src: "select * from t where v = ?1", err: "s4ql: not supported: numbered parameter (at offset 26)"},
-	{name: "a named parameter in where", src: "select * from t where v = :a", err: "s4ql: not supported: named parameter (at offset 26)"},
 	{name: "two signs in where", src: "select * from t where v = - -1", err: "s4ql: not supported: second sign (at offset 28)"},
 	{name: "a hex literal in where", src: "select * from t where v = 0x10", err: "s4ql: not supported: hex literal (at offset 26)"},
 	{name: "an infinite real in where", src: "select * from t where v = 1e999", err: "s4ql: not supported: infinite real number (at offset 26)"},
@@ -2446,8 +2459,6 @@ var checkCases = []checkCase{
 	{name: "a function in set", src: "update t set v = sign(1)", err: "s4ql: not supported: function that s4ql does not have; compute the value in the application and pass it as a ? (at offset 17)"},
 	{name: "a subquery in set", src: "update t set v = (select 1)", err: "s4ql: not supported: result column other than a column or *; write the value in place of the subquery (at offset 25)"},
 	{name: "a plus sign in set", src: "update t set v = +1", err: "s4ql: not supported: + sign (at offset 17)"},
-	{name: "a numbered parameter in set", src: "update t set v = ?1", err: "s4ql: not supported: numbered parameter (at offset 17)"},
-	{name: "a named parameter in set", src: "update t set v = :a", err: "s4ql: not supported: named parameter (at offset 17)"},
 	{name: "true in set", src: "update t set v = true", err: "s4ql: not supported: TRUE or FALSE (at offset 17)"},
 	{name: "a hex literal in set", src: "update t set v = 0x10", err: "s4ql: not supported: hex literal (at offset 17)"},
 	{name: "an infinite real in set", src: "update t set v = -1e999", err: "s4ql: not supported: infinite real number (at offset 18)"},
@@ -2489,7 +2500,7 @@ var checkCases = []checkCase{
 		want: &stmt.Update{Span: stmt.Span{Start: 0, End: 43}, Table: name("t", "t", 7), Set: []stmt.Assignment{set(name("v", "v", 13), lit(stmt.Integer(1), 17, 18))},
 			Where: []stmt.Condition{cond(name("v", "v", 25), stmt.OpEqual, lit(stmt.Integer(1), 29, 30)), condIn(name("w", "w", 35), stmt.OpIn, lit(stmt.Integer(1), 41, 42))}}},
 	{name: "a column with its table in the where of a delete", src: "delete from t where t.v = 1", err: "s4ql: not supported: column with the name of a table; write the name of the column alone (at offset 20)"},
-	{name: "a numbered parameter in the where of an update", src: "update t set v = ? where w = ?2", err: "s4ql: not supported: numbered parameter (at offset 29)"},
+	{name: "a numbered parameter in the where of an update", src: "update t set v = ? where w = ?2", err: "s4ql: not supported: parameters of two kinds, ? and ?2; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name (at offset 29)"},
 	{name: "a second statement after an update", src: "update t set v = 1; select 1", err: "s4ql: not supported: second statement (at offset 20)"},
 	{name: "a second statement after a delete", src: "delete from t;delete from t", err: "s4ql: not supported: second statement (at offset 14)"},
 	{name: "limit on an update", src: "update t set v = 1 limit 1", err: `near "limit": syntax error`},
@@ -2878,8 +2889,6 @@ var checkCases = []checkCase{
 	{name: "a number with a digit separator on the left", src: "select * from t where 1_000 = v", err: "s4ql: not supported: number with a digit separator (at offset 22)"},
 	{name: "an infinite real on the left", src: "select * from t where 1e999 = v", err: "s4ql: not supported: infinite real number (at offset 22)"},
 	{name: "an integer outside 64 bits on the left", src: "select * from t where 9223372036854775808 > v", err: "s4ql: not supported: integer outside 64 bits (at offset 22)"},
-	{name: "a numbered parameter on the left", src: "select * from t where ?1 = v", err: "s4ql: not supported: numbered parameter (at offset 22)"},
-	{name: "a named parameter on the left", src: "select * from t where :a = v", err: "s4ql: not supported: named parameter (at offset 22)"},
 	{name: "a value on the left in parentheses", src: "select * from t where (5) < v", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 22)"},
 	{name: "a column on the right in parentheses", src: "select * from t where 5 < (v)", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 26)"},
 	{name: "a column with its schema and table on the right of a value", src: "select * from t where 5 < main.t.v", err: "s4ql: not supported: column with the name of a table (at offset 26)"},
@@ -3070,8 +3079,6 @@ var checkCases = []checkCase{
 	{name: "a ~ in limit", src: "select * from t limit ~1", err: "s4ql: not supported: LIMIT of an expression (at offset 22)"},
 	{name: "a function in limit", src: "select * from t limit abs(1)", err: "s4ql: not supported: LIMIT of an expression (at offset 22)"},
 	{name: "a limit in parentheses", src: "select * from t limit (1)", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 22)"},
-	{name: "a numbered parameter in limit", src: "select * from t limit ?1", err: "s4ql: not supported: numbered parameter (at offset 22)"},
-	{name: "a named parameter in limit", src: "select * from t limit :n", err: "s4ql: not supported: named parameter (at offset 22)"},
 	{name: "limit with offset", src: "select * from t limit 1 offset 2", err: "s4ql: not supported: OFFSET (at offset 24)"},
 	{name: "limit with an offset and a comma", src: "select * from t limit 2, 1", err: "s4ql: not supported: OFFSET (at offset 23)"},
 	{name: "limit with an offset and a comma, the offset a string", src: "select * from t limit 'a', 1", err: "s4ql: not supported: LIMIT other than an integer (at offset 22)"},
@@ -3399,7 +3406,6 @@ var checkCases = []checkCase{
 			Where: []stmt.Condition{cond(name("k", "k", 22), stmt.OpEqual, stmt.Term{Subquery: 1, Span: stmt.Span{Start: 26, End: 57}})},
 			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 27, End: 56}, Table: name("u", "u", 41), Columns: []stmt.Name{name("k", "k", 34)}, Qualified: true,
 				Where: []stmt.Condition{cond(stmt.Name{Raw: "t.v", Value: "v", Offset: 49, Qualifier: "t"}, stmt.OpEqual, stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprColumn, Column: name("x", "x", 55), Span: stmt.Span{Start: 55, End: 56}}, Span: stmt.Span{Start: 55, End: 56}})}}}}},
-	{name: "a subquery with a numbered parameter", src: "select * from t where k = (select k from u where x = ?1)", err: "s4ql: not supported: numbered parameter (at offset 53)"},
 	{name: "a subquery without its closing parenthesis", src: "select * from t where k = (select k from u", err: "incomplete input"},
 	{name: "a subquery with a closing parenthesis too many", src: "select * from t where k = (select k from u))", err: `near ")": syntax error`},
 	{name: "empty parentheses as a value", src: "select * from t where k = ()", err: `near ")": syntax error`},
@@ -3526,8 +3532,6 @@ var checkCases = []checkCase{
 	{name: "an integer outside 64 bits after a sign in arithmetic", src: "update t set v = -9223372036854775809 * v", err: "s4ql: not supported: integer outside 64 bits (at offset 18)"},
 	{name: "an infinite real in arithmetic", src: "update t set v = v + 1e999", err: "s4ql: not supported: infinite real number (at offset 21)"},
 	{name: "a hex literal in arithmetic", src: "update t set v = v + 0x10", err: "s4ql: not supported: hex literal (at offset 21)"},
-	{name: "a numbered parameter in arithmetic", src: "update t set v = v + ?1", err: "s4ql: not supported: numbered parameter (at offset 21)"},
-	{name: "a named parameter in arithmetic", src: "update t set v = v + :a", err: "s4ql: not supported: named parameter (at offset 21)"},
 	{name: "TRUE in arithmetic", src: "update t set v = v + true", err: "s4ql: not supported: TRUE or FALSE (at offset 21)"},
 	{name: "a column with the name of its table in arithmetic", src: "update t set v = t.v + 1", err: "s4ql: not supported: column with the name of a table; write the name of the column alone (at offset 17)"},
 	{name: "a negative literal in parentheses", src: "update t set v = (-1)", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 17)"},
@@ -3869,7 +3873,6 @@ var checkCases = []checkCase{
 	{name: "a subquery in a concatenation", src: "update t set v = w || (select k from u)", err: "s4ql: not supported: subquery in an expression; compute the value in the list of the subquery, as in (SELECT coalesce(max(c), 0) + 1 FROM ...), where max(c) is the c of its only row, or, if it has GROUP BY, HAVING, or LIMIT, select the primary keys and its value first, in the same transaction, compute in the application, and write the rows by their keys (at offset 22)"},
 	{name: "TRUE as the argument of lower", src: "update t set v = lower(true)", err: "s4ql: not supported: TRUE or FALSE (at offset 23)"},
 	{name: "a column with the name of a table in a call", src: "update t set v = hex(t.w)", err: "s4ql: not supported: column with the name of a table; write the name of the column alone (at offset 21)"},
-	{name: "a numbered parameter in a concatenation", src: "update t set v = w || ?1", err: "s4ql: not supported: numbered parameter (at offset 22)"},
 	{name: "a number with a digit separator in a concatenation", src: "update t set v = w || 1_000", err: "s4ql: not supported: number in a concatenation (at offset 22)"},
 	{name: "the remainder in a concatenation", src: "update t set v = 'a' || (w % 2)", err: "s4ql: not supported: binary operator (at offset 25)"},
 	{name: "lower with ORDER BY and no argument", src: "update t set v = lower(order by w)", err: "s4ql: not supported: wrong number of arguments (at offset 23)"},

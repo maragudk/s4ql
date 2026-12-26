@@ -455,6 +455,9 @@ func (l *lateral) build(b build, row []*s4qlpb.Value) build {
 		}
 		args = append(args, row[position])
 	}
+	if own := len(b.args); b.how.bugs.paramOuterCollides && own >= len(l.columns) {
+		copy(args[own-len(l.columns):own], args[own:])
+	}
 	query := l.query
 	if b.how.bugs.lateralNullMatches {
 		query = nullMatched(query, args)

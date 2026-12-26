@@ -174,6 +174,9 @@ type attempt struct {
 	id   uint64
 	node string
 	src  string
+	// ran is the text that ran in place of src, with its parameters written with numbers or names, as
+	// [typedOf] says, or "" for src itself.
+	ran string
 	// args are the arguments that the caller gave, as values of the engine.
 	args  []*s4qlpb.Value
 	query bool
@@ -622,7 +625,7 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 	var ev severalEvent
 	var event map[string]string
 	logged := map[string]string{}
-	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.DropColumns || p == stmttest.InsertErrors || p == stmttest.AddColumns || p == stmttest.Windows || p == stmttest.Schema {
+	if p := h.r.q.Profile(); p.DrawsJoins() || p == stmttest.Distinct || p == stmttest.Inserts || p == stmttest.CountDistinct || p == stmttest.CTE || p == stmttest.Union || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs || p == stmttest.DropColumns || p == stmttest.InsertErrors || p == stmttest.AddColumns || p == stmttest.Windows || p == stmttest.Schema || p == stmttest.Params {
 		event = logged
 	}
 	rec.Attrs(func(a slog.Attr) bool {
@@ -663,6 +666,9 @@ func (h handler) Handle(ctx context.Context, rec slog.Record) error {
 		if k := len(text.events); k < len(text.attempts) && h.r.q.Profile() == stmttest.DropColumns {
 			// An ALTER TABLE of a text is judged with its event, as one alone.
 			text.attempts[k].event = event
+		}
+		if k := len(text.events); k < len(text.attempts) && k < len(text.calls) && h.r.q.Profile() == stmttest.Params {
+			text.attempts[k].event, text.attempts[k].call = event, text.calls[k]
 		}
 		h.r.logged(text, ev, position, access, index, nothing)
 		h.r.mu.Unlock()
@@ -815,16 +821,27 @@ var idPattern = regexp.MustCompile(`/\* id (\d+) \*/`)
 // withID puts the comment of the ID into the text of a statement that the pass supports, after its
 // first token, where the annotation keeps it.
 func withID(src string, id uint64) string {
+	at := idPlace(src)
+	if at < 0 {
+		return src
+	}
+	return src[:at] + idComment(id) + src[at:]
+}
+
+// idPlace is the offset at which [withID] puts the comment of the ID into the text src, or -1 for none.
+func idPlace(src string) int {
 	s, err := stmt.Check(src)
 	if err != nil || s == nil {
-		return src
+		return -1
 	}
 	at := s.Bounds().Start
 	for at < len(src) && ('a' <= src[at]|0x20 && src[at]|0x20 <= 'z') {
 		at++
 	}
-	return src[:at] + fmt.Sprint(" /* id ", id, " */ ") + src[at:]
+	return at
 }
+
+func idComment(id uint64) string { return fmt.Sprint(" /* id ", id, " */ ") }
 
 // statement runs the call, of the sequence of the run or of the workload, on the connection c of a
 // caller of n, whose engine has the generation gen, records it, and gives it. It runs in the
@@ -838,6 +855,16 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 	a := r.newAttempt(n, gen, call.Src, values(call.Args), query, tx)
 	call.Src = a.src
 	a.call = call
+	typed := typedOf(a.src, a.args, 0)
+	switch y := call.Typed; {
+	case call.Wrong != "":
+		typed = typedCall{src: a.src, names: call.Named, args: a.args}
+	case y != nil && y.Arguments() == len(a.args) && idPlace(y.Plain) >= 0:
+		typed = forcedCall(y.Insert(idPlace(y.Plain), idComment(a.id)), a.args)
+	}
+	if typed.typed != nil {
+		a.ran = typed.src
+	}
 	if !call.At.IsZero() {
 		defer r.timing(a)()
 	}
@@ -851,7 +878,7 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 	var res engine.Result
 	if query {
 		var rows *engine.Rows
-		rows, err = c.Query(ctx, a.src, a.args...)
+		rows, err = c.QueryNamed(ctx, typed.src, typed.names, typed.args...)
 		if rows != nil {
 			res = rows.Result()
 		}
@@ -895,7 +922,11 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 			}
 		}
 	} else {
-		res, err = c.Exec(ctx, a.src, a.args...)
+		res, err = c.ExecNamed(ctx, typed.src, typed.names, typed.args...)
+	}
+	err = typed.err(err)
+	if typed.typed != nil {
+		got.columns = typed.typed.Text(got.columns)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -991,7 +1022,13 @@ func (r *run) several(ctx context.Context, n *node, c *engine.Conn, gen int, cal
 			a := r.newAttempt(n, gen, piece, values(take), false, tx)
 			supported := j < len(call.Supports) && call.Supports[j]
 			text.attempts, text.base, text.few = append(text.attempts, a), append(text.base, b.Len()), append(text.few, few)
-			text.calls = append(text.calls, stmttest.Call{Src: a.src, Args: take, Supported: supported})
+			var mistyped []int
+			for _, i := range call.Mistyped {
+				if i > used && i <= used+len(take) {
+					mistyped = append(mistyped, i-used)
+				}
+			}
+			text.calls = append(text.calls, stmttest.Call{Src: a.src, Args: take, Supported: supported, Mistyped: mistyped})
 			used += len(take)
 			b.WriteString(a.src)
 		}
@@ -1017,9 +1054,22 @@ func (r *run) several(ctx context.Context, n *node, c *engine.Conn, gen int, cal
 	ctx = context.WithValue(ctx, severalKey{}, text)
 	n.running.Add(1)
 	defer n.running.Add(-1)
-	res, err := c.ExecAll(ctx, src, values(call.Args)...)
+	typed := typedOf(src, values(call.Args), 0)
+	if typed.typed != nil && !text.refused {
+		r.mu.Lock()
+		for j, part := range sqliteParts(typed.src) {
+			text.attempts[j].ran = typed.src[part.span.Start:part.span.End]
+		}
+		r.mu.Unlock()
+	}
+	res, err := c.ExecAllNamed(ctx, typed.src, typed.names, typed.args...)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.q.Profile() == stmttest.Params && typed.typed != nil && err == nil {
+		r.events["params: several statements, "+typed.typed.Kind+": ok"]++
+	}
+	typed.failedIn(text.failedAt)
+	err = typed.err(err)
 	text.returned, text.err = true, err
 	if text.between {
 		n.between.Add(-1)
@@ -1048,6 +1098,8 @@ func (r *run) logged(text *severalText, ev severalEvent, position, access, index
 	a.state = succeeded
 	if s, _ := stmt.Check(a.src); isChange(s) || isUpsert(s) {
 		a.changes, a.unchanged = ev.rows, ev.rows == 0
+	} else if severalRows(s) || stmttest.HasValueExpressions(s) {
+		a.changes = ev.rows
 	}
 	if a.write && !a.nothing && a.tx == nil {
 		r.committed = append(r.committed, a.id)
@@ -1206,6 +1258,13 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 	tx := a.tx
 	var se *sqlerr.Error
 	switch {
+	case call.Wrong != "" && (err == nil || errors.Is(err, engine.ErrArguments) || errors.Is(err, stmt.ErrNotSupported) || errors.As(err, &se)):
+		a.state, a.answer = skipped, answer{err: wrongArguments, message: fmt.Sprint(err)}
+		if failure := judgeWrong(call, err); failure != "" {
+			r.mu.Unlock()
+			r.violate(ctx, "the statement %v: %v", a.id, failure)
+			r.mu.Lock()
+		}
 	case err == nil:
 		a.state, a.answer = succeeded, got
 		if s, _ := stmt.Check(a.src); res.SetsChanges && (isChange(s) || isUpsert(s)) {
@@ -3175,6 +3234,20 @@ func (r *run) noteOf(note string) (*attempt, []*s4qlpb.Value) {
 	return a, a.args
 }
 
+// readLog gives the log of the store of the run, each annotation that is the text that an attempt ran in
+// place of its own, as [attempt.ran] says, as its own.
+func (r *run) readLog() []logCommit {
+	log := readLog(r.store)
+	for _, c := range log {
+		for i, note := range c.notes {
+			if a, _ := r.noteOf(note); a != nil && a.ran != "" && note == ownText(a.ran) {
+				c.notes[i] = ownText(a.src)
+			}
+		}
+	}
+	return log
+}
+
 // ownText of the statement of the text src, from its first token to its end, which is the text of its
 // annotation, or src if [stmt.Check] refuses it.
 func ownText(src string) string {
@@ -3478,7 +3551,7 @@ func fold(name string) string {
 //     indexes included, and SQLite's integrity check of its cache finds no fault, as it finds none in
 //     the cache of a node after its crash or at the end of the workload: see [run.checkCache].
 func (r *run) verify(ctx context.Context) {
-	log := readLog(r.store)
+	log := r.readLog()
 	r.verifyRows(ctx, log)
 	index := map[string]int{format.EmptyLog.String(): 0}
 	inLog := map[uint64]int{}
@@ -3852,6 +3925,10 @@ func (r *run) verify(ctx context.Context) {
 			for _, note := range log[k].notes {
 				of, given := r.noteOf(note)
 				o.at(of)
+				if of != nil && of.call.Wrong != "" {
+					// It is there only by a fault, which its own check reports, and has no value for each parameter.
+					continue
+				}
 				if s, _ := stmt.Check(note); r.stray(o, of, s) {
 					own := of
 					if of != nil && of.tx != nil {
@@ -3982,6 +4059,9 @@ func (r *run) verify(ctx context.Context) {
 		}
 	}
 	for _, a := range r.order {
+		if a.call.Refusal != "" && r.q.Profile() == stmttest.Params && (a.state == succeeded || a.state == sqliteFailed || a.state == skipped) && !strings.Contains(a.answer.message, a.call.Advice) {
+			r.violate(ctx, "the statement %v, %q, whose parameters the rule refuses with %q: the engine gives %v (%q)", a.id, a.src, a.call.Advice, a.answer, a.answer.message)
+		}
 		// The advice holds for any rows, so also for those of the newest state.
 		if a.call.Besides == nil || a.answer.err != "not supported" {
 			continue
@@ -4207,6 +4287,10 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				// [run.verify] checks the values of the subqueries of the log on the same states.
 				of, given := r.noteOf(note)
 				o.at(of)
+				if of != nil && of.call.Wrong != "" {
+					// As in [run.verify].
+					continue
+				}
 				src, args := note, oracleValues(given)
 				if s, _ := stmt.Check(note); r.returnsMore(s) {
 					_ = r.returningWrite(o, nil, s, src, args, false, "of the log before a transaction")
@@ -4868,7 +4952,7 @@ func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
 // DISTINCT, a count(distinct x) of its own or a SELECT DISTINCT beside those, a select over a body or a join
 // of that of common table expressions, a select with a window function of its own or a SELECT DISTINCT beside
 // those, any select of that of the orders by unique sets, a join or a select with a condition between values of that of the time, or a select of a table of
-// those of keys of several columns, of uniqueness, of lookups by IN, and of correlated subqueries, or any select of that of the
+// those of keys of several columns, of uniqueness, of lookups by IN, of correlated subqueries, and of parameters, or any select of that of the
 // schema, which [run.model] judges.
 func (r *run) modelled(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
@@ -4893,8 +4977,8 @@ func (r *run) modelled(s stmt.Statement) bool {
 	case stmttest.JSON:
 		// The rules of the select list judge the others, and require an error where one is due.
 		return ok && (joins(s) || sel.Body != nil || sel.Distinct || hasWindow(s) || len(sel.GroupBy) > 0 || testsValue(s) || stmttest.FormOf(sel) != "")
-	case stmttest.Keys, stmttest.Unique, stmttest.CorrelatedSubqueries, stmttest.ForeignKeys, stmttest.InLookups:
-		return ok && sel.HasTable()
+	case stmttest.Keys, stmttest.Unique, stmttest.CorrelatedSubqueries, stmttest.ForeignKeys, stmttest.InLookups, stmttest.Params:
+		return ok && (sel.HasTable() || sel.Body != nil)
 	case stmttest.CTE:
 		return ok && (sel.Body != nil || joins(s))
 	case stmttest.Schema:
@@ -4907,10 +4991,14 @@ func (r *run) modelled(s stmt.Statement) bool {
 }
 
 // filterChange reports whether s is an update or a delete with an OR, a LIKE, or IN of a subquery, of the profiles of
-// those or of that of the orders by unique sets, or one with a subquery of that of correlated ones or of the schema, which [run.filterWrite] judges.
+// those or of that of the orders by unique sets, or one with a subquery of that of correlated ones or of the schema, or either of that of parameters, which
+// [run.filterWrite] judges.
 func (r *run) filterChange(s stmt.Statement) bool {
-	if p := r.q.Profile(); p == stmttest.CorrelatedSubqueries || p == stmttest.Schema {
+	switch r.q.Profile() {
+	case stmttest.CorrelatedSubqueries, stmttest.Schema:
 		return isChange(s) && s != nil && len(subqueriesIn(s)) > 0
+	case stmttest.Params:
+		return isChange(s) && s != nil && (stmttest.FormOf(s) != "" || len(subqueriesIn(s)) > 0)
 	}
 	return isChange(s) && (filtersOf(r.q.Profile()) != "" && stmttest.FormOf(s) != "" || r.q.Profile() == stmttest.UniqueOrder && stmttest.HasSet(s))
 }
@@ -5037,6 +5125,9 @@ func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 	// The refusal of a subquery of IN comes before the error of a write in a read-only transaction.
 	correlated := r.q.Profile() == stmttest.CorrelatedSubqueries
 	refused := known && a.answer.err == "not supported" && (stmttest.HasSet(s) || correlated)
+	if known && a.answer.err == "not supported" && r.q.Profile() == stmttest.Params {
+		return judgeRefusal(stmttest.Call{Src: src, Args: args, Mistyped: a.call.Mistyped}, a.answer.message)
+	}
 	if err := o.prepare(r.t, src); err != nil || readOnly && !refused {
 		if want := o.run(r.t, src, args...); !known || a.answer.err != want.err {
 			return fmt.Sprintf("the engine does not give the error of SQLite, %v", want)
@@ -5052,7 +5143,8 @@ func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 	if err != nil && refused && correlated {
 		return ""
 	}
-	if err != nil {
+	params := r.q.Profile() == stmttest.Params
+	if err != nil && !params {
 		return fmt.Sprintf("the model of joins does not hold the write: %v", err)
 	}
 	var got answer
@@ -5061,6 +5153,9 @@ func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 		r.mu.Lock()
 		got, event = a.answer, a.event
 		r.mu.Unlock()
+	}
+	if err != nil {
+		return r.unmodelledWrite(o, a, src, args, got, event, known)
 	}
 	if failure := judgeOrWrite(w, got, event); failure != "" {
 		return failure
@@ -5096,6 +5191,35 @@ func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 	return ""
 }
 
+// unmodelledWrite is [run.filterWrite] for a write of the profile of parameters that no model holds: the
+// answer got, with the event of the statement, must be SQLite's, its rows in any order, and an evaluation error
+// one that an operator of the text can give.
+func (r *run) unmodelledWrite(o *oracle, a *attempt, src string, args []any, got answer, event map[string]string, known bool) string {
+	r.t.Helper()
+	if known && event == nil {
+		return "the write logs no event"
+	}
+	if got.err == evaluationError {
+		return (&pair{t: r.t, o: o}).unmodelled(a.call, got, false)
+	}
+	want := o.run(r.t, src, args...)
+	if got.err != want.err {
+		return fmt.Sprintf("the engine gives %v, and SQLite %v", got, want)
+	}
+	if !known || got.err != "" {
+		return ""
+	}
+	changes, _ := o.changes(r.t)
+	rows, wants := slices.Sorted(slices.Values(got.rows)), slices.Sorted(slices.Values(want.rows))
+	switch {
+	case a.query && !a.partial && (got.columns != want.columns || !slices.Equal(rows, wants)):
+		return fmt.Sprintf("the engine gives %v, and SQLite %v", got, want)
+	case a.changes != changes:
+		return fmt.Sprintf("the engine counts %v changes, and SQLite %v", a.changes, changes)
+	}
+	return ""
+}
+
 // returnsMore reports whether [run.returningWrite] judges the write s: not one with a -> or ->>, which its model
 // does not hold, and which is compared with SQLite as a write without RETURNING is.
 func (r *run) returnsMore(s stmt.Statement) bool {
@@ -5109,6 +5233,9 @@ func (r *run) returnsMore(s stmt.Statement) bool {
 // failed changes nothing in SQLite either. It gives what is wrong, or "".
 func (r *run) returningWrite(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool, where string) string {
 	r.t.Helper()
+	if !stmttest.HoldsReturning(s) && r.q.Profile() == stmttest.Params {
+		return r.filterWrite(o, a, s, src, args, readOnly, where)
+	}
 	if !stmttest.HoldsReturning(s) {
 		return "the model of RETURNING does not hold the write"
 	}
@@ -5323,11 +5450,29 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 // [judgeCountDistinct], [judgeBody], and [judgeWindow] say, by the path that its engine is forced to. A select of the
 // profile of the time, whose functions and types the model of joins does not hold, is compared with
 // SQLite's answer to its text, as [judgeValues] and [pair.unmodelled] say, and so is one of the profile of
-// correlated subqueries that [holdsLateral] says the model does not hold. It gives what is wrong, or "".
+// parameters, which must log an event, and one of the profile of correlated subqueries that [holdsLateral] says
+// the model does not hold. It gives what is wrong, or "".
 func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	r.t.Helper()
-	correlated := r.q.Profile() == stmttest.CorrelatedSubqueries
-	if beyond := correlated && !holdsLateral(r.t, o, a.call, s); beyond || r.q.Profile() == stmttest.Time || r.q.Profile() == stmttest.JSON {
+	correlated, params := r.q.Profile() == stmttest.CorrelatedSubqueries, r.q.Profile() == stmttest.Params
+	if beyond := correlated && !holdsLateral(r.t, o, a.call, s); beyond || params || r.q.Profile() == stmttest.Time || r.q.Profile() == stmttest.JSON {
+		if params {
+			r.mu.Lock()
+			event := a.event
+			r.mu.Unlock()
+			if event == nil {
+				return "the statement logs no event"
+			}
+			if a.answer.err == "not supported" {
+				if y := a.call.Typed; y != nil && y.Direct {
+					return judgeDirect(a.call, a.answer, answer{})
+				}
+				if o.lacksLookup(r.t, a.answer.message) {
+					return ""
+				}
+				return judgeRefusal(stmttest.Call{Src: a.src, Args: oracleValues(a.args), Mistyped: a.call.Mistyped}, a.answer.message)
+			}
+		}
 		if beyond && a.answer.err == "not supported" {
 			return judgeLateralAdvice(a.call, a.answer, func(kind string) { r.event("correlated: " + kind) })
 		}
@@ -5354,7 +5499,7 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 				return failure
 			}
 		}
-		return p.unmodelled(a.call, a.answer, s.OrderBy != nil)
+		return p.unmodelled(a.call, a.answer, s.OrderBy != nil && (!params || a.call.Ordered))
 	}
 	r.mu.Lock()
 	call, event := a.call, a.event
@@ -6036,6 +6181,15 @@ func tallyOf(s simulation) map[string]int {
 				counts["statements with RETURNING of their own through Query whose outcome is unknown"]++
 			}
 		}
+		if r.q.Profile() == stmttest.Params {
+			outcome := outcomeKind(a.answer)
+			switch {
+			case a.state == skipped && a.call.Refusal != "":
+				counts["params: refused: "+a.call.Refusal]++
+			case a.state == skipped || a.state == succeeded || a.state == sqliteFailed:
+				stmttest.ParamKinds(a.call, outcome, func(kind string) { counts["params: "+kind]++ })
+			}
+		}
 		if s != nil && subqueried(s) {
 			for _, what := range subqueryKinds(a, s, kind) {
 				counts[what]++
@@ -6112,7 +6266,7 @@ func tallyOf(s simulation) map[string]int {
 		}
 		counts["statements in a transaction"] += len(tx.stmts)
 	}
-	log := readLog(r.store)
+	log := r.readLog()
 	counts["commits"] = len(log)
 	if r.w.turns {
 		r.countTurns(log, counts)
@@ -6371,11 +6525,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}, {stmttest.Schema, 20}}, 0.25},
 }
 
@@ -7244,6 +7398,16 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		refused  = "gives 19/2067: UNIQUE constraint failed: "
 	)
 	collided := slices.Concat([]string{"the replay of the log holds", "UNIQUE constraint failed: ", "that an update found is gone", "for which an upsert did not insert its row is gone", " as the one that failed, and by its rows it is "}, miswritten, misread)
+	// given are what a parameter with the argument of another one, or the value of a column, can show: the
+	// refusal of its type, which the rules give no argument there or another one, or other rows, which later
+	// statements and the replay show too. misnamedArgument is of a call that s4ql must refuse for the names of
+	// its arguments, and twoKinds of a statement that it must refuse for its parameters.
+	given := []string{"s4ql: not supported: argument ", ", and by the rules it is not", ", and the rule for the type of a value ", " of the table p, and SQLite holds columns ", ": the engine gives\n",
+		"the replay of the log holds", " rows in SQLite, and its caller was told ", `: the engine gives columns "`, ": the engine gives the rows\n", ": its event has the row "}
+	const (
+		misnamedArgument = ", and the rule is s4ql: wrong arguments: "
+		twoKinds         = `, whose parameters the rule refuses with "parameters of two kinds, `
+	)
 	const (
 		childAccepted = "SQLite 19/787: FOREIGN KEY constraint failed"
 		childRefused  = "gives 19/787: FOREIGN KEY constraint failed"
@@ -8195,6 +8359,20 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"unionLimitPerArm", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionOrderFirst", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with its rows in another order"), compoundRows...)},
 		{"unionUncharged", hammerWorkload, "hammer", stmttest.Union, []string{"spools of an arm and around it exceeded "}},
+		// The bugs of parameters and arguments, on their profile. A write with other values can also change no row
+		// where SQLite changes one, or insert a key that is there. One that must fail for its arguments, and whose
+		// outcome its caller did not learn, shows only in the log.
+		{"paramRepeated", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), "the engine changes no row, and SQLite ")},
+		{"paramAppearance", defaultWorkload, "default", stmttest.Params, given},
+		{"paramFolded", defaultWorkload, "default", stmttest.Params, append([]string{misnamedArgument + "the argument named ", misnamedArgument + "no argument named ", "the engine changes no row, and SQLite "}, given...)},
+		{"paramPacked", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), "s4ql: not supported: an integer compared with text ", "s4ql: not supported: values of several types in ")},
+		{"paramNamesUnread", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), misnamedArgument, "gives 19/1555: UNIQUE constraint failed: ")},
+		{"paramMissingNull", defaultWorkload, "default", stmttest.Params, []string{misnamedArgument + "no argument named "}},
+		{"paramUnknownTaken", defaultWorkload, "default", stmttest.Params, []string{misnamedArgument + "the argument named ", "it deletes the key [", "the replay of the log holds"}},
+		{"paramTwiceLast", defaultWorkload, "default", stmttest.Params, []string{misnamedArgument + "two arguments named ", "it deletes the key [", "the replay of the log holds"}},
+		{"paramMixed", defaultWorkload, "default", stmttest.Params, []string{twoKinds}},
+		{"paramPrefixes", defaultWorkload, "default", stmttest.Params, []string{twoKinds}},
+		{"paramOuterCollides", defaultWorkload, "default", stmttest.Params, given},
 		// The bugs of the expressions of VALUES, on the profile whose inserts have them. Each is found by
 		// the insert itself first, and then by what a later statement or the replay of the log makes of its
 		// rows. The first two shift a time, as [shiftOf] says: a value of the shift can also be a key or

@@ -138,6 +138,9 @@ type Insert struct {
 	Source    Node
 	Conflict  *Conflict
 	Returning *Returning
+	// Unread holds the numbers below the largest that no parameter has, whose arguments SQLite binds as any
+	// other.
+	Unread []int
 }
 
 // Conflict is the ON CONFLICT clause of an upsert, an [Insert]: the columns of its Target, as the
@@ -166,6 +169,8 @@ type Update struct {
 	Source     Node
 	Returning  *Returning
 	Subqueries []*Query
+	// Unread is that of an [Insert].
+	Unread []int
 }
 
 // Returning of an [Insert], an [Update], or a [Delete]: the columns of each row that the statement
@@ -194,6 +199,8 @@ type Delete struct {
 	Source     Node
 	Returning  *Returning
 	Subqueries []*Query
+	// Unread is that of an [Insert].
+	Unread []int
 }
 
 // Query gives the rows of Root: a [*Project], over a [*Limit] if the select has a LIMIT, over an
@@ -223,7 +230,8 @@ type Query struct {
 	// query with one, and a subquery have the Select that they are planned from.
 	Body   *Body
 	Select *stmt.Select
-	// Unread holds the numbers of the parameters of the common table expressions that nothing reads,
+	// Unread holds the numbers of the parameters of the common table expressions that nothing reads and those
+	// below the largest that no parameter has, whose arguments SQLite binds as any other,
 	// and WithError is SQLite's error for the names of those of the statement, or nil.
 	Unread    []int
 	WithError *sqlerr.Error
@@ -591,18 +599,18 @@ func NewPlan(s stmt.Statement) Plan {
 			}
 			v.Rows = append(v.Rows, row)
 		}
-		p := &Insert{Table: s.Table, Columns: s.Columns, Source: v, Returning: returningOf(s.Returning)}
+		p := &Insert{Table: s.Table, Columns: s.Columns, Source: v, Returning: returningOf(s.Returning), Unread: gaps(s.ParameterNames())}
 		if c := s.Conflict; c.Present() {
 			p.Conflict = &Conflict{Target: c.Target, Action: c.Action, Set: assignmentsOf(c.Set), Where: conditionsOf(c.Where)}
 		}
 		return p
 	case *stmt.Update:
-		return &Update{Table: s.Table, Set: assignmentsOf(s.Set), Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries)}
+		return &Update{Table: s.Table, Set: assignmentsOf(s.Set), Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries), Unread: gaps(s.ParameterNames())}
 	case *stmt.Delete:
-		return &Delete{Table: s.Table, Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries)}
+		return &Delete{Table: s.Table, Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries), Unread: gaps(s.ParameterNames())}
 	case *stmt.Select:
 		q := selectOf(s)
-		q.Unread, q.WithError = s.Unread, s.WithError()
+		q.Unread, q.WithError = append(gaps(s.ParameterNames()), s.Unread...), s.WithError()
 		return q
 	}
 	panic(fmt.Sprintf("engine: a statement of type %T", s))

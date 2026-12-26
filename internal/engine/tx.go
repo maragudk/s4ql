@@ -621,6 +621,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 	c.plantTime(r)
 	src, err := buildQuery(ctx, c.e.bugs.schemaReader(c.e, c.e.bugs.reader(rd), t.write != nil), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
+		err = ofNames(err, r.names)
 		r.end(ctx, err)
 		return nil, err
 	}

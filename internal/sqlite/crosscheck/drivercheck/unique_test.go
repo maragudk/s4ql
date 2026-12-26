@@ -62,6 +62,9 @@ func (p *pair) inOrder(s stmt.Statement, first string, runs [][]any, o runner) s
 type orderedText struct {
 	src   string
 	parts []stmt.Part
+	// failedAt gives the outcome of s4ql as that of the statement of a number, from 0, by which the error of a
+	// text with numbers or names in place of a plain ? says which argument it is of. It is nil for a plain text.
+	failedAt func(i int) outcome
 }
 
 // replace the text of the part at i, and move the spans of the parts after it.

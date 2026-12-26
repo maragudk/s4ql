@@ -535,7 +535,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Time, stmttest.ReturningExprs:
 			// Include each form in each place in both kinds of transactions, or each error of each statement.
 			times = 4
-		case stmttest.Conditional, stmttest.Keys, stmttest.TextFns, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.JSON, stmttest.Snapshots, stmttest.InLookups:
+		case stmttest.Conditional, stmttest.Keys, stmttest.TextFns, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.JSON, stmttest.Snapshots, stmttest.InLookups, stmttest.Params:
 			// Include an upsert that chooses, and each advice that is followed.
 			times = 6
 		}
@@ -915,6 +915,7 @@ func TestConn_isolation(t *testing.T) {
 func TestConn_Commit(t *testing.T) {
 	t.Run("should write one commit object for a transaction, annotated in order with each statement that succeeded and wrote, by its text", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
+		i.asWritten = true
 		is.Equal(t, "", i.exec(t1).err)
 		is.NotError(t, i.c.Begin(t.Context()))
 		for _, s := range []txStep{

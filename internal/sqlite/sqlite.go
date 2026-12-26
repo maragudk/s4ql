@@ -1071,3 +1071,18 @@ func CompileOptions() []string {
 		options = append(options, C.GoString(o))
 	}
 }
+
+// BindParameterCount of the statement, as sqlite3_bind_parameter_count gives it: the largest number of a
+// parameter, or 0 for a statement without one. It panics on a finalized statement.
+func (s *Stmt) BindParameterCount() int {
+	s.mustNotBeFinalized()
+	return int(C.sqlite3_bind_parameter_count(s.stmt))
+}
+
+// BindParameterName of the parameter at index i, which counts from 1, as sqlite3_bind_parameter_name gives
+// it: with its first character, such as `?2` or `:a`, or "" for a plain ? and for a number that no parameter
+// has. It panics on a finalized statement.
+func (s *Stmt) BindParameterName(i int) string {
+	s.mustNotBeFinalized()
+	return C.GoString(C.sqlite3_bind_parameter_name(s.stmt, C.int(i)))
+}

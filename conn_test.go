@@ -281,11 +281,11 @@ func TestExec(t *testing.T) {
 			is.Equal(t, "a text that holds no statement", notSupported(t, err))
 		}
 
-		// The text of a parameter of another form than ?, which SQLite's parser accepts.
-		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (?1)", 1)
-		is.Equal(t, "numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)", notSupported(t, err))
-		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (:v)", sql.Named("v", 1))
-		is.Equal(t, "named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)", notSupported(t, err))
+		// The text of a parameter of a form that s4ql does not read, which SQLite's parser accepts.
+		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (?01)", 1)
+		is.Equal(t, "parameter with a number that starts with 0; write ?1 (at offset 28)", notSupported(t, err))
+		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (#v)", sql.Named("v", 1))
+		is.Equal(t, "parameter that starts with #; write : in its place, before a name that no other parameter has (at offset 28)", notSupported(t, err))
 		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (-(-1))")
 		is.Equal(t, "parentheses; compute the value in the application and pass it as a ? (at offset 29)", notSupported(t, err))
 
@@ -350,7 +350,7 @@ func TestExec(t *testing.T) {
 				}
 
 				// A text that s4ql does not support gets the "not supported" that it gets without arguments.
-				for _, src := range []string{"select * from t1 where v1 between ? and 2", "select * from t1 group by v1", "insert into t1 (v1) values (?1)", "insert into t1 (v1) select ?", "begin", "", " ; -- nothing"} {
+				for _, src := range []string{"select * from t1 where v1 between ? and 2", "select * from t1 group by v1", "insert into t1 (v1) values (?1), (:a)", "insert into t1 (v1) select ?", "begin", "", " ; -- nothing"} {
 					err := call(src, args...)
 					is.Equal(t, notSupported(t, call(src)), notSupported(t, err), name, src)
 				}
@@ -361,8 +361,8 @@ func TestExec(t *testing.T) {
 		// "not supported", and its arguments when it is run.
 		_, err := db.PrepareContext(t.Context(), "insert into t1 (v1) values (? ?)")
 		is.Equal(t, `near "?": syntax error`, failed(t, err).Error())
-		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (?1)")
-		is.Equal(t, "numbered parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)", notSupported(t, err))
+		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (?1), (?)")
+		is.Equal(t, "parameters of two kinds, ?1 and ?; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name (at offset 34)", notSupported(t, err))
 
 		// Nothing was committed after the create table of t1, which still holds no row.
 		is.EqualSlice(t, []int64{}, values(t, db, select1))
@@ -591,8 +591,8 @@ func TestPrepare(t *testing.T) {
 		is.NotError(t, p.Close())
 		_, err = db.PrepareContext(t.Context(), "delete from t1 where v1 = (select v1, v1 from t1)")
 		is.Equal(t, "subquery of more than one column (at offset 38)", notSupported(t, err))
-		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values ($v)")
-		is.Equal(t, "named parameter; write ? for each place that it stands in, and pass the values in the order of the text (at offset 28)", notSupported(t, err))
+		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values ($v::w)")
+		is.Equal(t, "parameter with another name than ASCII letters, digits, and _; write one such as $name, which no other parameter has (at offset 28)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "create table t2 (v2 int(10) primary key) strict, without rowid")
 		is.Equal(t, "column type other than INT, INTEGER, REAL, TEXT, or BLOB (at offset 23)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (1e999)")
@@ -878,7 +878,7 @@ func TestParameters(t *testing.T) {
 		is.Equal(t, 1, len(commits(t, w)))
 	})
 
-	t.Run("should refuse an argument that no column holds, and a named argument, as not supported, and run nothing", func(t *testing.T) {
+	t.Run("should refuse an argument that no column holds, as not supported, and run nothing", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		exec(t, db, t1)
@@ -915,7 +915,6 @@ func TestParameters(t *testing.T) {
 			{arg: new(sql.Null[uint]{V: 1 << 63, Valid: true}), want: "argument 1 of type *sql.Null[uint], whose value does not fit a signed 64-bit integer"},
 			{arg: struct{}{}, want: "argument 1 of type struct {}, which database/sql cannot convert"},
 			{arg: failingValuer{}, want: "argument 1 of type s4ql_test.failingValuer, which database/sql cannot convert"},
-			{arg: sql.Named("v", 1), want: `the named argument "v"`},
 		}
 		for _, c := range cases {
 			_, err := db.ExecContext(t.Context(), insertParameter, c.arg)
@@ -2869,7 +2868,6 @@ func TestOrderBy(t *testing.T) {
 			{arg: uint(1 << 63), want: "argument %v of type uint, whose value does not fit a signed 64-bit integer", driver: true},
 			{arg: failingValuer{}, want: "argument %v of type s4ql_test.failingValuer, which database/sql cannot convert", driver: true},
 			{arg: struct{}{}, want: "argument %v of type struct {}, which database/sql cannot convert", driver: true},
-			{arg: sql.Named("n", 2), want: `the named argument "n"`, driver: true},
 		} {
 			what := fmt.Sprintf("%T %v", c.arg, c.arg)
 			for _, src := range []string{"select k from o order by k limit ?", "select * from o limit ?", "select k from o where k = ? order by n desc limit ?"} {
@@ -3803,6 +3801,203 @@ func typeRefused(t *testing.T, err error) string {
 	t.Helper()
 	is.Error(t, s4ql.ErrNotSupported, err)
 	return strings.TrimPrefix(err.Error(), "s4ql: not supported: ")
+}
+
+func TestConn_parameters(t *testing.T) {
+	// ways to run a statement for its rows, and the error of each.
+	ways := func(t *testing.T, db *sql.DB, src string, args ...any) map[string]error {
+		t.Helper()
+		errs := map[string]error{}
+		_, errs["exec"] = db.ExecContext(t.Context(), src, args...)
+		rows, err := db.QueryContext(t.Context(), src, args...)
+		if errs["query"] = err; err == nil {
+			for rows.Next() {
+			}
+			is.NotError(t, rows.Close())
+		}
+		p, err := db.PrepareContext(t.Context(), src)
+		if errs["prepared"] = err; err == nil {
+			_, errs["prepared"] = p.ExecContext(t.Context(), args...)
+			is.NotError(t, p.Close())
+		}
+		return errs
+	}
+	setUp := func(t *testing.T) *sql.DB {
+		t.Helper()
+		db := newWorld(t).serve(t, "a")
+		exec(t, db, "create table p (k int primary key, n int, s text) strict, without rowid")
+		exec(t, db, "insert into p values (1, 10, 'a'), (2, 20, 'b'), (3, 30, 'c')")
+		return db
+	}
+
+	t.Run("should bind numbered and named parameters by position and by name, each to every place that it stands in", func(t *testing.T) {
+		db := setUp(t)
+		for _, tc := range []struct {
+			src  string
+			args []any
+			want []int64
+		}{
+			{"select k from p where k > ?2 and n < ?1 order by k", []any{30, 1}, []int64{2}},
+			{"select k from p where k >= ?1 and (k > ?1 or n = ?2) order by k", []any{2, 20}, []int64{2, 3}},
+			{"select k from p where k = ?1 or k = ?3 order by k", []any{1, 99, 3}, []int64{1, 3}},
+			{"select k from p where k >= :k and s <> :s and n >= :k order by k", []any{2, "b"}, []int64{3}},
+			{"select k from p where k >= :k and s <> :s and n >= :k order by k", []any{sql.Named("s", "b"), sql.Named("k", 2)}, []int64{3}},
+			{"select k from p where k = @K or k = @k order by k", []any{sql.Named("k", 1), sql.Named("K", 3)}, []int64{1, 3}},
+			{"select k from p where k = $1 or k = $2 order by k", []any{1, 3}, []int64{1, 3}},
+			{"select k from p where s = :s and k in (select k from p where n = :n or s = :s) order by k limit :l", []any{sql.Named("l", 1), sql.Named("n", 5), sql.Named("s", "c")}, []int64{3}},
+			// A correlated subquery reads a column of the row between two parameters.
+			{"select k from p as x where n = (select max(n) from p as y where y.k <= x.k and y.k > :low) and k <= :high order by k", []any{sql.Named("high", 2), sql.Named("low", 1)}, []int64{2}},
+		} {
+			is.Equal(t, fmt.Sprint(tc.want), fmt.Sprint(listRows(t, db, tc.src, tc.args...)), tc.src)
+			p, err := db.PrepareContext(t.Context(), tc.src)
+			is.NotError(t, err)
+			rows, err := p.QueryContext(t.Context(), tc.args...)
+			is.NotError(t, err)
+			var got []int64
+			for rows.Next() {
+				var k int64
+				is.NotError(t, rows.Scan(&k))
+				got = append(got, k)
+			}
+			is.NotError(t, rows.Err())
+			is.EqualSlice(t, tc.want, got, tc.src)
+			is.NotError(t, p.Close())
+		}
+	})
+
+	t.Run("should write with numbered and named parameters", func(t *testing.T) {
+		db := setUp(t)
+		for _, tc := range []struct {
+			src  string
+			args []any
+		}{
+			{"insert into p (k, n, s) values (?2, ?2, ?1), (?3, ?2, ?1)", []any{"x", 4, 5}},
+			{"insert into p (k, n) values (:k, :n) on conflict (k) do update set n = :n + excluded.k, s = :s where n <> :n", []any{sql.Named("s", "y"), sql.Named("n", 7), sql.Named("k", 4)}},
+			{"update p set n = @n, s = coalesce(@s, s) where k = @k", []any{sql.Named("k", 5), sql.Named("n", nil), sql.Named("s", nil)}},
+			{"delete from p where k <= $k or n = $k", []any{sql.Named("k", 2)}},
+		} {
+			_, err := db.ExecContext(t.Context(), tc.src, tc.args...)
+			is.NotError(t, err, tc.src)
+		}
+		is.EqualSlice(t, []string{"3 30 c", "4 11 y", "5 <nil> x"}, listRows(t, db, "select k, n, s from p order by k"))
+	})
+
+	t.Run("should refuse arguments that are not one for each parameter, name the parameter or the argument, and run nothing", func(t *testing.T) {
+		db := setUp(t)
+		a, b, c := sql.Named("a", 1), sql.Named("b", 2), sql.Named("c", 3)
+		const plain, numbered, name = "delete from p where k = ? or n = ?", "delete from p where k = ?1 or n = ?2", "delete from p where k = :a or n = :b"
+		for _, tc := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{plain, []any{1}, "wrong number of arguments: 1 for a statement with 2 parameters"},
+			{numbered, []any{1}, "wrong number of arguments: 1 for a statement with 2 parameters, none for ?2"},
+			{numbered, []any{1, 2, 3}, "wrong number of arguments: 3 for a statement with 2 parameters"},
+			{"delete from p where k = ?1 or n = ?4", []any{1, 2}, "wrong number of arguments: 2 for a statement with 4 parameters, none for ?4; SQLite counts every number up to the largest, also 2, which no parameter has"},
+			{name, []any{1}, "wrong number of arguments: 1 for a statement with 2 parameters, none for :b"},
+			{name, nil, "wrong number of arguments: 0 for a statement with 2 parameters, none for :a"},
+			{name, []any{1, 2, 3}, "wrong number of arguments: 3 for a statement with 2 parameters"},
+			{name, []any{a}, `wrong arguments: no argument named "b" for the parameter :b`},
+			{name, []any{b}, `wrong arguments: no argument named "a" for the parameter :a`},
+			{name, []any{a, b, c}, `wrong arguments: the argument named "c", and no parameter of that name; the names, whose case counts, are :a, :b`},
+			{name, []any{a, sql.Named("B", 2)}, `wrong arguments: the argument named "B", and no parameter of that name; the names, whose case counts, are :a, :b`},
+			{name, []any{a, b, a}, `wrong arguments: two arguments named "a"`},
+			{name, []any{a, 2}, `wrong arguments: argument 2 has no name, and argument 1 is named "a"; pass every argument by name, or every one by position`},
+			{name, []any{1, b}, `wrong arguments: argument 1 has no name, and argument 2 is named "b"; pass every argument by name, or every one by position`},
+			{plain, []any{a, b}, `wrong arguments: the argument named "a" for parameters without names; pass the arguments by position, or write :name for each ? of the statement`},
+			{numbered, []any{a, b}, `wrong arguments: the argument named "a" for parameters without names; pass the arguments by position, or write :name for each ? of the statement`},
+			{"delete from p", []any{a}, `wrong arguments: the argument named "a", and no parameter`},
+			// An argument that no column holds is judged after the names.
+			{name, []any{a, sql.Named("c", true)}, `wrong arguments: the argument named "c", and no parameter of that name; the names, whose case counts, are :a, :b`},
+		} {
+			for way, err := range ways(t, db, tc.src, tc.args...) {
+				is.Equal(t, "s4ql: "+tc.want, failed(t, err).Error(), way, tc.src)
+				is.True(t, !errors.Is(err, s4ql.ErrNotSupported), way, tc.src)
+			}
+		}
+		is.Equal(t, 3, len(listRows(t, db, "select k from p")))
+	})
+
+	t.Run("should name a parameter with a name in the message of its argument, and the argument by its name", func(t *testing.T) {
+		db := setUp(t)
+		for _, tc := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{"select k from p where k = :a and s = :b", []any{sql.Named("b", 2), sql.Named("a", 1)}, "argument :b, which is an integer, compared with the column p.s of type TEXT"},
+			{"select k from p where k = :a limit :b", []any{sql.Named("b", "x"), sql.Named("a", 1)}, "argument :b, which is text, for LIMIT, which takes an integer from 0"},
+			{"select k from p where k = :a limit :b", []any{1, "x"}, "argument :b, which is text, for LIMIT, which takes an integer from 0"},
+			{"select k from p where k = ?2 limit ?1", []any{"x", 1}, "argument 1, which is text, for LIMIT, which takes an integer from 0"},
+			{"select k + @b from p where k = @a", []any{sql.Named("a", 1), sql.Named("b", "x")}, "argument @b in arithmetic, which is text (at offset 11)"},
+			{"insert into p (k, n) values (:k, :n)", []any{sql.Named("n", "x"), sql.Named("k", 9)}, "argument :n, which is text, for the column p.n of type INT"},
+			{"update p set n = :n where k = :k", []any{sql.Named("k", 9), sql.Named("n", 1.5)}, "argument :n, which is a real, for the column p.n of type INT"},
+			{"update p set n = :n where k = :k", []any{sql.Named("k", math.NaN()), sql.Named("n", 1)}, "argument :k, which is a real that is not a number"},
+			{"update p set n = :n where k = :k", []any{sql.Named("k", true), sql.Named("n", 1)}, `the argument named "k" of type bool`},
+			{"update p set n = :n where k = :k", []any{sql.Named("n", 1), sql.Named("k", []byte(nil))}, `the argument named "k" of type []byte, which is nil`},
+			{"update p set n = :n where k = :k", []any{sql.Named("n", uint64(1<<63)), sql.Named("k", 1)}, `the argument named "n" of type uint64, whose value does not fit a signed 64-bit integer`},
+		} {
+			for way, err := range ways(t, db, tc.src, tc.args...) {
+				is.Equal(t, tc.want, notSupported(t, err), way, tc.src)
+			}
+		}
+	})
+
+	t.Run("should give every statement of a text the arguments that it has the names of, and by position those after the ones before it", func(t *testing.T) {
+		db := setUp(t)
+		_, err := db.ExecContext(t.Context(), "insert into p (k, n) values (:k, :n); update p set s = :s where k = :k; delete from p where k = 1", sql.Named("s", "z"), sql.Named("k", 9), sql.Named("n", 90))
+		is.NotError(t, err)
+		_, err = db.ExecContext(t.Context(), "insert into p (k, n) values (:k, :n); insert into p (k, n) values (?2, ?1); delete from p where k = ?", 7, 70, 80, 8, 2)
+		is.NotError(t, err)
+		is.EqualSlice(t, []string{"3 30 c", "7 70 <nil>", "8 80 <nil>", "9 90 z"}, listRows(t, db, "select k, n, s from p order by k"))
+
+		// A name that no statement has, and one that is given twice, run none of them; a name that a statement lacks
+		// ends the text there.
+		const text = "delete from p where k = :a; delete from p where k = :b"
+		for _, tc := range []struct {
+			src  string
+			args []any
+			want string
+			rows int
+		}{
+			{text, []any{sql.Named("a", 3), sql.Named("b", 7), sql.Named("c", 1)}, `s4ql: wrong arguments: the argument named "c", and no parameter of that name; the names, whose case counts, are :a, :b`, 4},
+			{text, []any{sql.Named("a", 3), sql.Named("b", 7), sql.Named("a", 1)}, `s4ql: wrong arguments: two arguments named "a"`, 4},
+			{text, []any{sql.Named("a", 3), 7}, `s4ql: wrong arguments: argument 2 has no name, and argument 1 is named "a"; pass every argument by name, or every one by position`, 4},
+			{text, []any{3, 7, 8}, "s4ql: wrong number of arguments: 3 for a text whose 2 statements have 2 parameters", 4},
+			{text, []any{sql.Named("a", 3)}, `s4ql: wrong arguments: no argument named "b" for the parameter :b`, 3},
+			{text, []any{7}, "s4ql: wrong number of arguments: 1 for a text whose statements up to the one at offset 28 have 2 parameters, none for :b", 2},
+			{"delete from p where k = :a; delete from p where k = ?", []any{sql.Named("a", 8)}, `s4ql: wrong arguments: the argument named "a" for parameters without names; pass the arguments by position, or write :name for each ? of the statement`, 1},
+			{"delete from p where k = 9; delete from p where k = 1", []any{sql.Named("a", 8)}, `s4ql: wrong arguments: the argument named "a", and no parameter`, 1},
+			{"delete from p where k = :a; vacuum", []any{sql.Named("a", 9), sql.Named("other", 1)}, "s4ql: not supported: VACUUM (at offset 28)", 0},
+		} {
+			_, err := db.ExecContext(t.Context(), tc.src, tc.args...)
+			is.Equal(t, tc.want, failed(t, err).Error(), tc.src)
+			is.Equal(t, tc.rows, len(listRows(t, db, "select k from p")), tc.src)
+		}
+	})
+}
+
+// listRows of the query src, each as its values with a space between them.
+func listRows(t *testing.T, db *sql.DB, src string, args ...any) []string {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), src, args...)
+	is.NotError(t, err)
+	defer func() { is.NotError(t, rows.Close()) }()
+	columns, err := rows.Columns()
+	is.NotError(t, err)
+	var list []string
+	for rows.Next() {
+		row := make([]any, len(columns))
+		to := make([]any, len(columns))
+		for i := range row {
+			to[i] = &row[i]
+		}
+		is.NotError(t, rows.Scan(to...))
+		list = append(list, strings.TrimSuffix(fmt.Sprintln(row...), "\n"))
+	}
+	is.NotError(t, rows.Err())
+	return list
 }
 
 func TestConn_Raw(t *testing.T) {
