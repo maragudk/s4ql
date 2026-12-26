@@ -6,7 +6,7 @@
 //
 //	go run ./internal/sql/mutation -out DIR
 //	go run ./internal/sql/mutation -out DIR -pkgs internal/sql/parser -run 'expr.go'
-//	go run ./internal/sql/mutation -plan -pkgs internal/sql/stmt -sample 0.05 -j 3
+//	go run ./internal/sql/mutation -plan -pkgs internal/sql/stmt -sample 100 -j 3
 //	go run ./internal/sql/mutation -list
 //	go run ./internal/sql/mutation -out DIR -report
 //
@@ -63,10 +63,12 @@ func start() error {
 	jobs := flag.Int("j", runtime.NumCPU(), "mutants to run at once")
 	match := flag.String("run", "", "run only the mutants whose key or file:line matches this regular expression")
 	list := flag.Bool("list", false, "list the mutants and exit")
-	planOnly := flag.Bool("plan", false, "measure baselines and estimate runner-minutes without running mutants")
+	planOnly := flag.Bool("plan", false, "measure the tests on the code as it is and estimate runner-minutes without running mutants")
+	baselinesPath := flag.String("baselines", "", "file of the times of the tests on the code as it is: -plan writes it, and a run reads it instead of measuring")
+	budget := flag.Duration("budget", 0, "stop after this time and report what has a result, or 0 to run every mutant")
 	planShards := flag.Int("plan-shards", 1, "number of shards to estimate with -plan")
 	baselineTime := flag.Duration("baseline-time", 30*time.Minute, "time limit of each baseline stage")
-	maxTime := flag.Duration("max-time", 45*time.Minute, "largest time limit of a mutant stage")
+	maxTime := flag.Duration("max-time", 2*time.Hour, "largest time limit of a mutant stage")
 	reportOnly := flag.Bool("report", false, "write the report of the results in -out and exit")
 	factor := flag.Float64("factor", 20, "time limit of each stage, as a multiple of its time on the code as it is")
 	minTime := flag.Duration("min-time", time.Minute, "smallest time limit of a stage")
@@ -78,9 +80,12 @@ func start() error {
 	since := flag.String("since", "", "run only the mutants of the declarations that changed since this commit, or since that of "+roundFile+" with round")
 	shard := flag.String("shard", "", "run only the share i/n of the mutants, the i-th of n shards")
 	merge := flag.String("merge", "", "a pattern of the directories of the results of shards to merge into -out, which then gets the report")
-	sample := flag.Float64("sample", 1, "run only this fraction of the mutants, drawn by -seed")
+	skip := flag.String("skip", "", "leave out the mutants whose key matches this regular expression")
+	listed := flag.Bool("listed", true, "run the mutants in the list of equivalent mutants too, which survive every stage")
+	sample := flag.Float64("sample", 1, "run only this many of the mutants, drawn by -seed: a fraction up to 1, or a number from 2")
 	seed := flag.Uint64("seed", 1, "the seed of the draw of -sample")
 	flag.Parse()
+	began := time.Now()
 
 	if err := validateFlags(*jobs, *factor, *minTime, *memory, *baselineTime, *maxTime); err != nil {
 		return err
@@ -138,7 +143,13 @@ func start() error {
 		return err
 	}
 	var sel selection
-	if mutants, sel, err = narrow(root, mutants, eq, *since, *shard, *sample, *seed); err != nil {
+	c := choice{since: *since, listed: *listed, sample: *sample, seed: *seed, shard: *shard}
+	if *skip != "" {
+		if c.skip, err = regexp.Compile(*skip); err != nil {
+			return err
+		}
+	}
+	if mutants, sel, err = narrow(root, mutants, eq, c); err != nil {
 		return err
 	}
 	if *list {
@@ -148,7 +159,7 @@ func start() error {
 		fmt.Fprintf(os.Stderr, "%v mutants\n", len(mutants))
 		return nil
 	}
-	r := &runner{root: root, factor: *factor, minTime: *minTime, maxTime: *maxTime, baselineTime: *baselineTime, memory: *memory, procs: *procs, gocache: *gocache}
+	r := &runner{root: root, factor: *factor, minTime: *minTime, maxTime: *maxTime, baselineTime: *baselineTime, memory: *memory, procs: *procs, gocache: *gocache, quick: quickTest}
 	if *first != "" {
 		if r.first, err = regexp.Compile(*first); err != nil {
 			return err
@@ -160,11 +171,20 @@ func start() error {
 			return err
 		}
 		defer func() { _ = os.RemoveAll(r.out) }()
-		began := time.Now()
-		if err := r.plan(pkgsOf(mutants)); err != nil {
+		sum, err := fingerprint(root)
+		if err != nil {
 			return err
 		}
-		r.writePlan(os.Stdout, mutants, eq, *jobs, *planShards, time.Since(began))
+		if err := r.plan(pkgsOf(mutants), *jobs); err != nil {
+			return err
+		}
+		if *baselinesPath != "" {
+			r.baselines.Fingerprint = sum
+			if err := r.baselines.write(*baselinesPath); err != nil {
+				return err
+			}
+		}
+		r.writePlan(os.Stdout, mutants, eq, *jobs, *planShards)
 		return nil
 	}
 	if *out == "" {
@@ -214,8 +234,15 @@ func start() error {
 	fmt.Fprintf(os.Stderr, "%v mutants, %v with a result already, %v to run with %v at once\n",
 		len(mutants), len(mutants)-len(todo), len(todo), *jobs)
 	r.out = *out
-	began := time.Now()
-	if err := r.plan(pkgsOf(todo)); err != nil {
+	if *baselinesPath != "" {
+		if r.baselines, err = readBaselines(*baselinesPath); err != nil {
+			return err
+		}
+		if err := checkBaselines(r.baselines, root); err != nil {
+			return err
+		}
+	}
+	if err := r.plan(pkgsOf(todo), *jobs); err != nil {
 		return err
 	}
 	planned := time.Since(began)
@@ -227,7 +254,13 @@ func start() error {
 	}
 	defer func() { _ = rf.Close() }()
 	n := 0
-	err = runMutants(context.Background(), todo, *jobs, filepath.Join(*out, "work"), r.run, func(res result) error {
+	ctx := context.Background()
+	if *budget > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, began.Add(*budget))
+		defer cancel()
+	}
+	err = runMutants(ctx, todo, *jobs, filepath.Join(*out, "work"), r.run, func(res result) error {
 		n++
 		results[res.Key] = res
 		line, err := json.Marshal(res)
@@ -243,13 +276,15 @@ func start() error {
 		}
 		return nil
 	})
-	if err != nil {
+	if errors.Is(err, context.DeadlineExceeded) && *budget > 0 {
+		fmt.Fprintf(os.Stderr, "stopped after the budget of %v, with %v mutants without a result\n", *budget, len(todo)-n)
+	} else if err != nil {
 		return err
 	}
 	if err := rf.Close(); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "ran %v mutants in %v\n", len(todo), time.Since(began).Round(time.Second))
+	fmt.Fprintf(os.Stderr, "ran %v mutants in %v\n", n, time.Since(began).Round(time.Second))
 	timing := fmt.Sprintf("plan=%.0f\nrun=%.0f\nworkers=%v\n", planned.Seconds(), (time.Since(began) - planned).Seconds(), *jobs)
 	if err := os.WriteFile(filepath.Join(*out, "timing"), []byte(timing), 0o644); err != nil {
 		return err
@@ -305,8 +340,9 @@ func parsePkgs(raw string) ([]string, error) {
 }
 
 // runMutants across jobs workers using per-worker directories under workRoot, calling onResult for
-// each completed mutant. On any statusError result or onResult error, it cancels in-flight workers
-// and waits for all workers to exit before returning.
+// each completed mutant. On any statusError result or onResult error, or when ctx ends, it cancels
+// in-flight workers and waits for all workers to exit before returning. A mutant whose run was
+// cancelled has no result.
 func runMutants(ctx context.Context, todo []mutant, jobs int, workRoot string, run func(context.Context, mutant, string) result, onResult func(result) error) error {
 	dirs := make([]string, jobs)
 	for w := range jobs {
@@ -329,6 +365,9 @@ func runMutants(ctx context.Context, todo []mutant, jobs int, workRoot string, r
 					return
 				}
 				res := run(runCtx, m, dir)
+				if res.Status == statusStopped {
+					return
+				}
 				select {
 				case done <- res:
 				case <-runCtx.Done():
@@ -379,15 +418,14 @@ func moduleRoot() (string, error) {
 	return filepath.Dir(gomod), nil
 }
 
-// checkFingerprint of what the results in out depend on against the one that they were made with,
-// and record it if out has none, so that results of other code are never reused: the .go files at
-// the root, the files under internal but this command, among them the binding of SQLite in
-// internal/sqlite, which judges, go.mod, go.sum, and the version of Go.
-func checkFingerprint(root, out string) error {
+// fingerprint of what the results of the module in root depend on: the .go files at the root, the
+// files under internal but this command, among them the binding of SQLite in internal/sqlite, which
+// judges, go.mod, go.sum, and the version of Go.
+func fingerprint(root string) (string, error) {
 	h := sha256.New()
 	version, err := exec.Command("go", "env", "GOVERSION").Output()
 	if err != nil {
-		return err
+		return "", err
 	}
 	_, _ = h.Write(version)
 	add := func(path string) error {
@@ -402,19 +440,19 @@ func checkFingerprint(root, out string) error {
 	}
 	for _, name := range []string{"go.mod", "go.sum"} {
 		if err := add(filepath.Join(root, name)); err != nil {
-			return err
+			return "", err
 		}
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
 			continue
 		}
 		if err := add(filepath.Join(root, e.Name())); err != nil {
-			return err
+			return "", err
 		}
 	}
 	err = filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d fs.DirEntry, err error) error {
@@ -429,9 +467,18 @@ func checkFingerprint(root, out string) error {
 		return add(path)
 	})
 	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// checkFingerprint of the module in root against the one that the results in out were made with, and
+// record it if out has none, so that results of other code are never reused.
+func checkFingerprint(root, out string) error {
+	sum, err := fingerprint(root)
+	if err != nil {
 		return err
 	}
-	sum := hex.EncodeToString(h.Sum(nil))
 	path := filepath.Join(out, "fingerprint")
 	old, err := os.ReadFile(path)
 	switch {

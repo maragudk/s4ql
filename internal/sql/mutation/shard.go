@@ -1,11 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,9 +42,9 @@ func parseShard(s string) (i, n int, err error) {
 // stage of its package. A shard measures the time of each stage on its own machine, and machines
 // differ, so a split by measured times would not be the same in every shard.
 //
-// The shard's mutants come in the order of the deal, the listed ones first, so that the longest
-// start first and the end of a shard does not wait on one of them.
-func shardOf(ms []mutant, eq map[string]string, i, n int) []mutant {
+// The shard's mutants come in the order of [drawOf] by seed, so that those that a shard with a budget
+// has run when it stops are spread over its whole share, and not only of its first files.
+func shardOf(ms []mutant, eq map[string]string, i, n int, seed uint64) []mutant {
 	order := slices.Clone(ms)
 	slices.SortFunc(order, func(a, b mutant) int {
 		_, aEq := eq[a.Key]
@@ -60,33 +63,49 @@ func shardOf(ms []mutant, eq map[string]string, i, n int) []mutant {
 			share = append(share, m)
 		}
 	}
+	sortByDraw(share, seed)
 	return share
 }
 
-// selection of a run, for the report: the fraction of the sample, and the mutants that the sample
-// was drawn from.
+// choice of the mutants of a run among those of its packages.
+type choice struct {
+	since  string
+	skip   *regexp.Regexp
+	listed bool
+	sample float64
+	seed   uint64
+	shard  string
+}
+
+// selection of a run, for the report: the sample, as a fraction up to 1 or a number of mutants above
+// it, the mutants that it was drawn from, and those that were left out before the draw.
 type selection struct {
 	sample float64
 	seed   uint64
 	of     int
+	// skipped are the mutants that skip matches, and listed the other ones that the list of
+	// equivalent mutants explains.
+	skip            string
+	skipped, listed int
 }
 
 // narrow the selection ms to the mutants of the files that the build of the tests compiles, then,
-// if since is not empty, to those of the declarations that changed since that commit, or since the
-// commit of [roundFile] if it is round, then to the sample of the fraction sample drawn by seed,
-// and then, if shard is not empty, to the share of that shard.
-func narrow(root string, ms []mutant, eq map[string]string, since, shard string, sample float64, seed uint64) ([]mutant, selection, error) {
-	sel := selection{sample: sample, seed: seed}
-	if !(sample > 0 && sample <= 1) {
-		return nil, sel, fmt.Errorf("the sample %v is not a fraction above 0 and at most 1", sample)
+// if c.since is not empty, to those of the declarations that changed since that commit, or since the
+// commit of [roundFile] if it is round, then to those that c.skip does not match, and, without
+// c.listed, that eq does not list, then to the sample c.sample drawn by c.seed, and then, if c.shard is
+// not empty, to the share of that shard.
+func narrow(root string, ms []mutant, eq map[string]string, c choice) ([]mutant, selection, error) {
+	sel := selection{sample: c.sample, seed: c.seed}
+	if !(c.sample > 0 && c.sample <= 1) && !(c.sample > 1 && c.sample <= 1<<30 && c.sample == math.Trunc(c.sample)) {
+		return nil, sel, fmt.Errorf("the sample %v is neither a fraction above 0 and at most 1 nor a number of mutants", c.sample)
 	}
 	ms, err := built(root, ms)
 	if err != nil {
 		return nil, sel, err
 	}
-	if since != "" {
-		rev := since
-		if since == "round" {
+	if c.since != "" {
+		rev := c.since
+		if rev == "round" {
 			if rev, err = readRound(filepath.Join(root, roundFile)); err != nil {
 				return nil, sel, err
 			}
@@ -96,29 +115,70 @@ func narrow(root string, ms []mutant, eq map[string]string, since, shard string,
 		}
 		fmt.Fprintf(os.Stderr, "%v mutants in the declarations that changed since %v\n", len(ms), rev)
 	}
-	sel.of = len(ms)
-	if sample < 1 {
-		ms = sampleOf(ms, sample, seed)
-		fmt.Fprintf(os.Stderr, "%v mutants in the sample of %v of them\n", len(ms), sample)
+	var kept []mutant
+	for _, m := range ms {
+		_, isEq := eq[m.Key]
+		switch {
+		case c.skip != nil && c.skip.MatchString(m.Key):
+			sel.skipped++
+		case !c.listed && isEq:
+			sel.listed++
+		default:
+			kept = append(kept, m)
+		}
 	}
-	if shard != "" {
-		i, n, err := parseShard(shard)
+	ms = kept
+	if c.skip != nil {
+		sel.skip = c.skip.String()
+	}
+	if sel.skipped+sel.listed > 0 {
+		fmt.Fprintf(os.Stderr, "%v mutants after %v that match -skip and %v listed ones\n", len(ms), sel.skipped, sel.listed)
+	}
+	sel.of = len(ms)
+	if c.sample != 1 {
+		ms = sampleOf(ms, c.sample, c.seed)
+		fmt.Fprintf(os.Stderr, "%v mutants in the sample %v\n", len(ms), c.sample)
+	}
+	if c.shard != "" {
+		i, n, err := parseShard(c.shard)
 		if err != nil {
 			return nil, sel, err
 		}
-		ms = shardOf(ms, eq, i, n)
+		ms = shardOf(ms, eq, i, n, c.seed)
 	}
 	return ms, sel, nil
 }
 
-// sampleOf gives the mutants of ms that a draw keeps with the probability fraction: each is kept by
-// a hash of seed and its key, so the draw is the same in every shard and on every machine, and a
-// mutant that is in the sample of a fraction is in the sample of every larger one of the same seed.
-func sampleOf(ms []mutant, fraction float64, seed uint64) []mutant {
+// drawOf the mutant with the key by seed, a number from 0 up to 1 that is the same in every shard and
+// on every machine.
+func drawOf(key string, seed uint64) float64 {
+	h := sha256.Sum256(fmt.Appendf(nil, "%v\x00%v", seed, key))
+	return float64(binary.BigEndian.Uint64(h[:])>>11) / (1 << 53)
+}
+
+// sortByDraw sorts ms by [drawOf].
+func sortByDraw(ms []mutant, seed uint64) {
+	draws := map[string]float64{}
+	for _, m := range ms {
+		draws[m.Key] = drawOf(m.Key, seed)
+	}
+	slices.SortFunc(ms, func(a, b mutant) int {
+		return cmp.Or(cmp.Compare(draws[a.Key], draws[b.Key]), strings.Compare(a.Key, b.Key))
+	})
+}
+
+// sampleOf gives the mutants of ms with the lowest draws by seed: those below sample if it is a
+// fraction, or sample of them if it is more than 1. A mutant that is in a sample is in every larger one
+// of the same seed.
+func sampleOf(ms []mutant, sample float64, seed uint64) []mutant {
+	if sample > 1 {
+		kept := slices.Clone(ms)
+		sortByDraw(kept, seed)
+		return kept[:min(len(kept), int(sample))]
+	}
 	var kept []mutant
 	for _, m := range ms {
-		h := sha256.Sum256(fmt.Appendf(nil, "%v\x00%v", seed, m.Key))
-		if float64(binary.BigEndian.Uint64(h[:])>>11)/(1<<53) < fraction {
+		if drawOf(m.Key, seed) < sample {
 			kept = append(kept, m)
 		}
 	}

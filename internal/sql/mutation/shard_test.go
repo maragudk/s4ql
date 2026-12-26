@@ -1,10 +1,15 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -83,18 +88,65 @@ func TestSampleOf(t *testing.T) {
 		}
 	})
 
+	t.Run("should draw as many as a number above 1 says, or all of fewer, the same whatever the order, and within every larger sample", func(t *testing.T) {
+		shuffled := slices.Clone(ms)
+		rand.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
+		a, b, more, share := keys(sampleOf(ms, 300, 1)), keys(sampleOf(shuffled, 300, 1)), keys(sampleOf(ms, 400, 1)), keys(sampleOf(ms, 0.2, 1))
+		is.Equal(t, 300, len(a))
+		is.Equal(t, 400, len(more))
+		for k := range a {
+			is.True(t, b[k] && more[k] && share[k], k)
+		}
+		is.Equal(t, 5000, len(sampleOf(ms, 5001, 1)))
+	})
+
 	t.Run("should keep every mutant with the fraction 1", func(t *testing.T) {
 		is.Equal(t, len(ms), len(sampleOf(ms, 1, 3)))
 	})
 }
 
 func TestNarrow(t *testing.T) {
-	for _, f := range []float64{0, -0.5, 1.5, math.NaN(), math.Inf(1), math.Inf(-1)} {
+	for _, f := range []float64{0, -0.5, 1.5, 200.5, math.NaN(), math.Inf(1), math.Inf(-1)} {
 		t.Run(fmt.Sprintf("should refuse the sample %v", f), func(t *testing.T) {
-			_, _, err := narrow(t.TempDir(), nil, nil, "", "", f, 1)
+			_, _, err := narrow(t.TempDir(), nil, nil, choice{sample: f, seed: 1})
 			is.True(t, err != nil, "no error")
 		})
 	}
+
+	root := t.TempDir()
+	is.NotError(t, os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n"), 0o644))
+	var ms []mutant
+	eq := map[string]string{}
+	for i := range 100 {
+		m := mutant{File: "a.go", Key: fmt.Sprintf("a.go f constant: %v", i)}
+		if i < 30 {
+			m.Key = fmt.Sprintf("a.go f condition: c.bugs.b%v => false", i)
+		}
+		if i >= 20 && i < 45 {
+			eq[m.Key] = "equivalent"
+		}
+		ms = append(ms, m)
+	}
+
+	t.Run("should leave out the mutants to skip and the listed ones before it draws, and count both", func(t *testing.T) {
+		got, sel, err := narrow(root, ms, eq, choice{skip: regexp.MustCompile(`bugs\.`), sample: 40, seed: 1})
+		is.NotError(t, err)
+		is.Equal(t, 40, len(got))
+		for _, m := range got {
+			is.True(t, !strings.Contains(m.Key, "bugs.") && eq[m.Key] == "", m.Key)
+		}
+		is.Equal(t, 30, sel.skipped)
+		is.Equal(t, 15, sel.listed)
+		is.Equal(t, 55, sel.of)
+		is.Equal(t, `bugs\.`, sel.skip)
+	})
+
+	t.Run("should keep the listed ones when they are to run", func(t *testing.T) {
+		got, sel, err := narrow(root, ms, eq, choice{listed: true, sample: 1})
+		is.NotError(t, err)
+		is.Equal(t, 100, len(got))
+		is.Equal(t, 0, sel.skipped+sel.listed)
+	})
 }
 
 func TestShardOf(t *testing.T) {
@@ -115,7 +167,7 @@ func TestShardOf(t *testing.T) {
 	for _, n := range []int{1, 2, 3, 4, 7, 20, 300} {
 		shards := make([][]mutant, n)
 		for i := range n {
-			shards[i] = shardOf(ms, eq, i+1, n)
+			shards[i] = shardOf(ms, eq, i+1, n, 1)
 		}
 
 		t.Run(fmt.Sprintf("should split into %v disjoint shards that together hold every mutant", n), func(t *testing.T) {
@@ -161,7 +213,7 @@ func TestShardOf(t *testing.T) {
 				for _, m := range shards[i] {
 					want = append(want, m.Key)
 				}
-				for _, m := range shardOf(shuffled, eq, i+1, n) {
+				for _, m := range shardOf(shuffled, eq, i+1, n, 1) {
 					got = append(got, m.Key)
 				}
 				is.EqualSlice(t, want, got)
@@ -169,15 +221,8 @@ func TestShardOf(t *testing.T) {
 		})
 	}
 
-	t.Run("should put the listed equivalent mutants, which run every stage, first", func(t *testing.T) {
-		s := shardOf(ms, eq, 2, 3)
-		first := true
-		for _, m := range s {
-			_, isEq := eq[m.Key]
-			if !isEq {
-				first = false
-			}
-			is.True(t, first || !isEq, "a listed mutant after one that is not: "+m.Key)
-		}
+	t.Run("should run a shard in the order of the draw, so that the ones before any point are spread over its files", func(t *testing.T) {
+		s := shardOf(ms, eq, 2, 3, 7)
+		is.True(t, slices.IsSortedFunc(s, func(a, b mutant) int { return cmp.Compare(drawOf(a.Key, 7), drawOf(b.Key, 7)) }))
 	})
 }

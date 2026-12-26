@@ -2,22 +2,22 @@ name: Mutation
 
 # A round of mutation testing, in shards that run at the same time: see
 # internal/sql/mutation/README.md. It starts by hand only, when a piece of work is complete, so that
-# its compute goes to finished code and not to a schedule. By default a round mutates every
-# declaration of the packages that the runner knows that changed since the last recorded round: the
-# commit in internal/sql/mutation/round.txt, which a builder writes when it has worked through a
-# round, or a later run whose whole round left no work, which records itself as the artifact
-# mutation-round. Its inputs can narrow it to a package, a file, or a seeded sample, or widen it to
-# everything. With plan=true it only measures and estimates. Otherwise the job plan selects the mutants,
-# and each shard runs its share of them, which the runner deals out by their keys, so that every
-# shard agrees on it without talking to the others. Each shard plans its packages on its own runner:
-# it builds the tests of the code as it is and times each stage, from which come the time limits of
-# its mutants. The job report merges the results and writes the report into the summary of the run.
-# When the round leaves work, an unexplained survivor, a stale entry of the list of equivalent
-# mutants, a mutant without a result, or a failed shard with a usable merge, it opens an issue with the
-# label mutation, or updates the one that is open: until a builder records a round, every run counts
-# from the same commit and reports the same survivors again, with what changed since. A run for
-# which no declaration changed runs no shard and opens nothing. The summary says what the round cost:
-# its runner-minutes, the setup of its shards, the mutants per runner-minute, and the survivors.
+# its compute goes to finished code and not to a schedule. By default it runs a sample of the mutants
+# of the declarations that changed since the last recorded round, in every package that the runner
+# knows: the round is the commit in internal/sql/mutation/round.txt, which a builder writes when it has
+# worked through one, or a later run whose whole round left no work, which records itself as the
+# artifact mutation-round. Its inputs can narrow it to a package or a file, or widen it to everything.
+#
+# The job plan selects the mutants, measures the tests of the code as it is once for every shard, from
+# which come the order of the stages and the time limits of the mutants, and estimates the cost. With
+# plan=true that is all. Each shard then runs its share, which the runner deals out by the mutants'
+# keys, so that every shard agrees on it without talking to the others. A shard that has not ended after
+# its budget stops, succeeds, and leaves the rest of its mutants without a result, so that a round always
+# ends with a report. The job report merges the results and writes the report into the summary of the
+# run: how many mutants were drawn, ran, were killed, survived, and timed out, each survivor by its file
+# and line, and what the round cost. When the round leaves work, an unexplained survivor, a stale entry
+# of the list of equivalent mutants, a mutant without a result, or a failed shard with a usable merge, it
+# opens an issue with the label mutation, or updates the one that is open.
 #
 # Nothing else waits on this workflow, and no other workflow or branch protection needs it.
 on:
@@ -33,22 +33,32 @@ on:
         description: "A regular expression: only the mutants whose key or file:line matches it, such as ^internal/engine/several\\.go for a file. Empty selects all."
         default: ""
       sample:
-        description: "Run only this fraction of the mutants, such as 0.2, drawn by the seed: a first pass that shows whether the code has survivors at all. A sample completes no round."
-        default: "1"
+        description: "Run only this many of the mutants, drawn by the seed: a number from 2, a fraction such as 0.2, or 1 for all of them. A sample completes no round."
+        default: "300"
       seed:
         description: "The seed of the draw of the sample."
         default: "1"
+      skip:
+        description: "A regular expression: the mutants whose key matches it are left out. The default leaves out the planted bugs, which run in tests only. Empty leaves out none."
+        default: 'bugs\.'
+      listed:
+        description: "Run the mutants in the list of equivalent mutants too, which survive every stage, to find entries that no longer hold."
+        type: boolean
+        default: false
       shards:
-        description: "A ceiling for the number of shards, from 1 to 256, not the number itself: the job plan takes one shard for each 150 mutants or part of them, so 251 mutants run in 2, whether this is 2 or 6. Each shard repeats the setup and the planning."
-        default: "6"
+        description: "A ceiling for the number of shards, from 1 to 256, not the number itself: the job plan takes one shard for each 20 mutants or part of them."
+        default: "20"
+      budget:
+        description: "Time after which a shard stops and reports what it has, as a Go duration below 5h."
+        default: "2h"
       baseline_time:
-        description: "Time limit for each stage on the unmodified code, as a Go duration."
-        default: "30m"
+        description: "Time limit for the tests of the unmodified code, as a Go duration."
+        default: "1h"
       max_time:
         description: "Maximum time for each stage of a mutant, as a Go duration."
-        default: "45m"
+        default: "2h"
       plan:
-        description: "Measure the baselines and estimate runner-minutes without running mutants or updating the issue."
+        description: "Measure the tests and estimate runner-minutes without running mutants or updating the issue."
         type: boolean
         default: false
       issue:
@@ -64,24 +74,28 @@ permissions:
   contents: read
 
 # The inputs reach the shell through the environment only. The account's plan, GitHub Team, runs at
-# most 60 jobs at once across the organization, and CI of one pull request runs up to 52, so
-# the default of at most 6 shards leaves room for one, but not for the nightly beside it.
+# most 60 jobs at once across the organization, and CI of one pull request runs as many, so a round is
+# started when no CI run waits, and its shards make a later one wait for at most their budget.
 env:
   SINCE: ${{ inputs.since }}
   PKGS: ${{ inputs.pkgs }}
   RUN: ${{ inputs.run }}
   SAMPLE: ${{ inputs.sample }}
   SEED: ${{ inputs.seed }}
+  SKIP: ${{ inputs.skip }}
+  LISTED: ${{ inputs.listed }}
+  BUDGET: ${{ inputs.budget }}
   BASELINE_TIME: ${{ inputs.baseline_time }}
   MAX_TIME: ${{ inputs.max_time }}
   MOST_SHARDS: ${{ inputs.shards }}
 
 jobs:
-  # Selects the mutants and decides the shards. The whole history is fetched, for the diff since the
-  # last round and to check that a recorded round is on the way to this commit.
+  # Selects the mutants, decides the shards, and measures the tests of the code as it is. The whole
+  # history is fetched, for the diff since the last round and to check that a recorded round is on the
+  # way to this commit.
   plan:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.plan && 300 || 15 }}
+    timeout-minutes: 150
     permissions:
       contents: read
       actions: read
@@ -132,9 +146,9 @@ jobs:
             ;;
           *) base=$(git rev-parse --verify "$SINCE^{commit}") ;;
           esac
-          go run ./internal/sql/mutation -list -pkgs "$PKGS" -run "$RUN" -since "$base" -sample "$SAMPLE" -seed "$SEED" >"$RUNNER_TEMP/mutants"
+          go run ./internal/sql/mutation -list -pkgs "$PKGS" -run "$RUN" -since "$base" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" >"$RUNNER_TEMP/mutants"
           mutants=$(wc -l <"$RUNNER_TEMP/mutants" | tr -d ' ')
-          shards=$(( (mutants + 149) / 150 ))
+          shards=$(( (mutants + 19) / 20 ))
           if [ "$shards" -gt "$MOST_SHARDS" ]; then
             shards=$MOST_SHARDS
           fi
@@ -149,21 +163,28 @@ jobs:
           } | tee -a "$GITHUB_OUTPUT"
           cut -f 1 "$RUNNER_TEMP/mutants" | cut -d : -f 1 | sort | uniq -c
 
-      - name: Measure the baselines and estimate the round
-        if: ${{ inputs.plan }}
+      - name: Measure the tests and estimate the round
+        if: ${{ steps.select.outputs.mutants != '0' }}
         env:
           BASE: ${{ steps.select.outputs.base }}
           SHARDS: ${{ steps.select.outputs.shards }}
         run: |
-          go run ./internal/sql/mutation -plan -plan-shards "$SHARDS" -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" \
+          go run ./internal/sql/mutation -plan -baselines "$RUNNER_TEMP/baselines.json" -plan-shards "$SHARDS" -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" \
             -baseline-time "$BASELINE_TIME" -max-time "$MAX_TIME" -j 3 -memory 3221225472 >"$RUNNER_TEMP/estimate"
           sed 's/^/    /' "$RUNNER_TEMP/estimate" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - uses: actions/upload-artifact@v7
+        if: ${{ steps.select.outputs.mutants != '0' }}
+        with:
+          name: mutation-baselines
+          path: ${{ runner.temp }}/baselines.json
+          retention-days: 30
+
   # Runs the share of one shard, with three mutants at once on the four cores and 16 GB of a runner,
   # and a limit of 3 GiB on the memory of each test binary, so that three at their limit and the
-  # builds beside them fit; the planning fails if a stage needs more on the code as it is. It uploads
-  # its results, also those of a shard that failed or ran out of time, whose other mutants then have
-  # no result. The run's own limit comes before the job's, so that the upload still runs. The cache
+  # builds beside them fit; the planning fails if a test needs more on the code as it is. It uploads
+  # its results, also those of a shard that failed or used up its budget, whose other mutants then have
+  # no result. The step's own limit comes before the job's, so that the upload still runs. The cache
   # is that of CI's job sql, which builds without the race detector too, so SQLite is
   # not compiled again; the builds of the mutants are never saved.
   shard:
@@ -186,6 +207,11 @@ jobs:
         with:
           cache: sql
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: mutation-baselines
+          path: ${{ runner.temp }}/baselines
+
       - name: Run the mutants of the shard
         timeout-minutes: 300
         env:
@@ -194,8 +220,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/mutation"
-          go run ./internal/sql/mutation -out "$RUNNER_TEMP/mutation" -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" -shard "$SHARD" \
-            -baseline-time "$BASELINE_TIME" -max-time "$MAX_TIME" -j 3 -memory 3221225472 2>&1 | tee "$RUNNER_TEMP/mutation/log"
+          go run ./internal/sql/mutation -out "$RUNNER_TEMP/mutation" -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" -shard "$SHARD" \
+            -baselines "$RUNNER_TEMP/baselines/baselines.json" -budget "$BUDGET" -max-time "$MAX_TIME" -j 3 -memory 3221225472 2>&1 | tee "$RUNNER_TEMP/mutation/log"
 
       - uses: actions/upload-artifact@v7
         if: ${{ always() }}
@@ -210,10 +236,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Merges the results of the shards, writes the report into the summary of the run, and on main
-  # opens or updates the issue of the round, as the nightly does for its failures, or records the
-  # round when it left no work. A run that is cancelled reports nothing; a shard that runs out of
-  # time fails, or ends as cancelled, and is reported.
+  # Merges the results of the shards, writes the report into the summary of the run, and opens or
+  # updates the issue of the round, as the nightly does for its failures, or, on main, records the
+  # round when it left no work. A run that is cancelled reports nothing; a shard that fails is
+  # reported.
   report:
     needs: [plan, shard]
     if: ${{ !cancelled() && !inputs.plan && needs.plan.result == 'success' }}
@@ -253,7 +279,7 @@ jobs:
             mkdir shards/mutation-shard-1
             find shards -maxdepth 1 -type f -exec mv {} shards/mutation-shard-1/ \;
           fi
-          go run ./internal/sql/mutation -out merged -merge 'shards/*' -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" 2>&1 | tee "$RUNNER_TEMP/merge.log"
+          go run ./internal/sql/mutation -out merged -merge 'shards/*' -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" 2>&1 | tee "$RUNNER_TEMP/merge.log"
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.merge.outcome != 'skipped' }}
@@ -311,7 +337,7 @@ jobs:
       # the run and in the artifact mutation-report. The body of the one open issue is the report of
       # the latest run, and a comment marks each run.
       - name: Open or update the issue of mutation testing
-        if: ${{ !cancelled() && steps.report.outputs.issue == 'true' && github.ref == 'refs/heads/main' && inputs.issue }}
+        if: ${{ !cancelled() && steps.report.outputs.issue == 'true' && inputs.issue }}
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}

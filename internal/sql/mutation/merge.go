@@ -144,6 +144,9 @@ func writeSummary(w io.Writer, mutants []mutant, all map[string]bool, results ma
 	p := func(format string, args ...any) {
 		_, _ = fmt.Fprintf(w, format, args...)
 	}
+	n := t.total
+	p("%v mutants drawn, %v with a result: %v not compiled, %v killed, %v timed out, and %v survived, %v of which the list of equivalent mutants explains. %v have no result.\n\n",
+		c.mutants, n.generated, n.uncompiled, n.killed, n.timeout, n.equivalent+n.unexplained, n.equivalent, c.pending)
 	p("| Package | Generated | Not compiled | Killed | Timed out | Equivalent | Unexplained | Score w/o equivalent |\n")
 	p("| --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	row := func(name string, g counts) {
@@ -164,7 +167,7 @@ func writeSummary(w io.Writer, mutants []mutant, all map[string]bool, results ma
 		p("\nThe layers that killed them first: %v.\n", strings.Join(killedBy, ", "))
 	}
 	if c.pending > 0 {
-		p("\n%v mutants have no result: a shard failed or stopped before it ran them.\n", c.pending)
+		p("\n%v mutants have no result: the shard's budget of time ended, or the shard failed, before they had one. A mutant that survives takes the longest, so the ones without a result hold more survivors than their share.\n", c.pending)
 	}
 
 	p("\n### %v unexplained survivors\n", len(t.unexplained))
@@ -197,8 +200,12 @@ func writeSummary(w io.Writer, mutants []mutant, all map[string]bool, results ma
 		p("```\n")
 	}
 
-	if sel.sample < 1 {
-		p("\n### The sample\n\nThe run drew %v of the %v mutants of the selection, a fraction of %v by the seed %v. ", len(mutants), sel.of, sel.sample, sel.seed)
+	if sel.skipped+sel.listed > 0 {
+		p("\n### Left out\n\nBefore the draw, the run left out %v mutants whose key matches `%v`, and %v that the list of equivalent mutants explains.\n", sel.skipped, sel.skip, sel.listed)
+	}
+
+	if sel.sample != 1 {
+		p("\n### The sample\n\nThe run drew %v of the %v mutants of the selection, by the sample %v and the seed %v. ", len(mutants), sel.of, sel.sample, sel.seed)
 		if run := len(mutants) - c.pending; run > 0 {
 			if c.unexplained > 0 {
 				p("Its %v unexplained survivors among %v mutants with a result extrapolate to about %.0f in the whole selection. ", c.unexplained, run, float64(c.unexplained)*float64(sel.of)/float64(run))

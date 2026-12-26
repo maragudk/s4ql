@@ -134,8 +134,8 @@ func tally(mutants []mutant, all map[string]bool, results map[string]result, eq 
 
 // writeReport of the results of the mutants to w: the counts per package and per file, the
 // survivors that the list of equivalent mutants does not explain, and the entries of that list that
-// match no surviving mutant: an entry whose mutant was run and was not a survivor, or whose key is
-// not in all, the keys of every mutant that the generator makes.
+// match no surviving mutant, as [staleEntries] gives them by all, the keys of every mutant that the
+// generator makes.
 func writeReport(w io.Writer, mutants []mutant, all map[string]bool, results map[string]result, eq map[string]string) {
 	t := tally(mutants, all, results, eq)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
@@ -180,8 +180,9 @@ func writeReport(w io.Writer, mutants []mutant, all map[string]bool, results map
 	}
 }
 
-// staleEntries of the list of equivalent mutants eq, sorted: those whose mutant is among mutants,
-// has a result, and did not survive, and those whose key is not in all.
+// staleEntries of the list of equivalent mutants eq, sorted: those whose mutant is among mutants and
+// was killed or did not compile, and those whose key is not in all. One that timed out is not stale: a
+// slow machine stops an equivalent mutant too, and the report lists it among the timeouts.
 func staleEntries(mutants []mutant, all map[string]bool, results map[string]result, eq map[string]string) []string {
 	selected := map[string]bool{}
 	for _, m := range mutants {
@@ -190,7 +191,7 @@ func staleEntries(mutants []mutant, all map[string]bool, results map[string]resu
 	var stale []string
 	for k := range eq {
 		res, ok := results[k]
-		if !all[k] || selected[k] && ok && res.Status != statusSurvived {
+		if !all[k] || selected[k] && ok && res.Status != statusSurvived && res.Status != statusTimeout {
 			stale = append(stale, k)
 		}
 	}
@@ -215,9 +216,9 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// writePlan estimates two scenarios at baseline speed. The first assumes that
-// only listed equivalents reach every stage. Both charge planning once per shard.
-func (r *runner) writePlan(w io.Writer, ms []mutant, eq map[string]string, jobs, shards int, planned time.Duration) {
+// writePlan estimates two scenarios by the times of the tests on the code as it is, which were measured
+// once for every shard. The first assumes that only listed equivalents reach every stage.
+func (r *runner) writePlan(w io.Writer, ms []mutant, eq map[string]string, jobs, shards int) {
 	_, _ = fmt.Fprintf(w, "%v mutants (shards=%v, workers per shard=%v)\n", len(ms), shards, jobs)
 	count := map[string]int{}
 	for _, m := range ms {
@@ -227,28 +228,31 @@ func (r *runner) writePlan(w io.Writer, ms []mutant, eq map[string]string, jobs,
 	for _, pkg := range pkgsOf(ms) {
 		_, _ = fmt.Fprintf(w, "%v (%v mutants)\n", pkg, count[pkg])
 		for _, s := range r.stages[pkg] {
+			if s.rank == rankDeclared {
+				_, _ = fmt.Fprintf(w, "  %v, of %v\n", s.name(), len(s.bugs))
+				continue
+			}
 			_, _ = fmt.Fprintf(w, "  %v, tests=%v, baseline %v, limit %v\n", s.name(), len(s.tests), s.baseline.Round(time.Millisecond), s.timeout.Round(time.Millisecond))
 			times[pkg] += s.baseline
 		}
 	}
-	// Deal the sorted mutants once, in the same order as shardOf.
-	order := shardOf(ms, eq, 1, 1)
+	// Deal the sorted mutants as shardOf does.
 	estimate := func(full bool) float64 {
 		var minutes float64
-		for i := range min(shards, len(order)) {
-			workers := make([]time.Duration, min(jobs, len(order)))
-			for j := i; j < len(order); j += shards {
-				m := order[j]
+		for i := range min(shards, len(ms)) {
+			workers := make([]time.Duration, min(jobs, len(ms)))
+			for _, m := range shardOf(ms, eq, i+1, shards, 1) {
 				d := times[m.Pkg]
 				if _, listed := eq[m.Key]; !full && !listed {
 					d = r.stages[m.Pkg][0].baseline
 				}
 				workers[slices.Index(workers, slices.Min(workers))] += d
 			}
-			minutes += (planned + slices.Max(workers)).Minutes()
+			minutes += slices.Max(workers).Minutes()
 		}
 		return minutes
 	}
-	_, _ = fmt.Fprintf(w, "Assuming each shard plans the whole selection (%v). Estimates at baseline speed exclude mutant builds and job setup.\n", planned.Round(time.Millisecond))
+	measured := time.Duration(r.baselines.Seconds * float64(time.Second))
+	_, _ = fmt.Fprintf(w, "Measuring took %v, once for every shard. The estimates exclude it, the builds of the mutants, and the setup of the jobs.\n", measured.Round(time.Second))
 	_, _ = fmt.Fprintf(w, "First stage only except listed equivalents: %.1f runner-minutes\nAll stages for every mutant: %.1f runner-minutes\n", estimate(false), estimate(true))
 }

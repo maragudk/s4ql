@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -117,18 +118,45 @@ var exprLayers = map[string]string{
 	"FuzzExpr":         layerFuzzSeeds,
 }
 
-// stage of the run of a mutant: the tests of one layer in one test binary.
+// stage of the run of a mutant: tests of one layer in one test binary.
 type stage struct {
 	layer string
 	// pkg is the directory of the package of the tests, relative to the root of the module.
-	pkg      string
-	tests    []string
+	pkg   string
+	tests []string
+	// bugs are the subtests of [plantedTest] that a stage of [rankDeclared] runs. In the plan they are
+	// all of them, and [runner.declared] narrows them for a mutant.
+	bugs     []string
 	baseline time.Duration
 	timeout  time.Duration
-	// first reports whether the stage holds the hand-written tests of the mutated package that
-	// -first names, which run before its other hand-written tests.
-	first   bool
-	planted bool
+	// rank is the place of the stage among the others.
+	rank int
+	// verbose gets the output of the tests with -test.v, if it is not nil.
+	verbose io.Writer
+}
+
+func (s stage) name() string {
+	name := s.layer + " in " + s.pkg
+	switch s.rank {
+	case rankFirst:
+		name += " (first)"
+	case rankOwn, rankQuick:
+		name += " (quick)"
+	case rankDeclared:
+		name += " (the planted bugs that the declaration names)"
+	case rankLong, rankPlanted:
+		name += " (" + strings.Join(s.tests, ", ") + ")"
+	}
+	return name
+}
+
+// pattern of -test.run.
+func (s stage) pattern() string {
+	p := "^(" + strings.Join(s.tests, "|") + ")$"
+	if s.rank == rankDeclared {
+		p += "/^(" + strings.Join(s.bugs, "|") + ")$"
+	}
+	return p
 }
 
 // result of a mutant.
@@ -169,6 +197,8 @@ const (
 	// statusError is a failure of the run itself, such as a test binary that does not start, or a
 	// file that changed since its mutants were made. It is not a result: the run stops.
 	statusError = "error"
+	// statusStopped is of a mutant whose run was cancelled. It is not a result either.
+	statusStopped = "stopped"
 )
 
 // runner of the mutants.
@@ -184,6 +214,10 @@ type runner struct {
 	gocache      string
 	// first names the hand-written tests of the mutated package that run first, or is nil.
 	first *regexp.Regexp
+	// quick is the most that a test takes that runs in the first stages, [quickTest] but in tests.
+	quick time.Duration
+	// baselines of the tests, measured by plan if nil.
+	baselines *baselines
 	// stages of the tests for each mutated package, in order.
 	stages map[string][]stage
 }
@@ -236,171 +270,6 @@ func (r *runner) testPackages(pkg string) ([]string, error) {
 	}
 	slices.Sort(dirs)
 	return slices.Compact(dirs), nil
-}
-
-// plan the stages for the mutants of each package in pkgs: build the test binaries of the code as it
-// is, list their tests, and time each stage, which must pass.
-func (r *runner) plan(pkgs []string) error {
-	r.stages = map[string][]stage{}
-	dir := filepath.Join(r.out, "baseline")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	built := map[string][]string{}
-	// A test binary and the exact same set of tests have the same baseline
-	// for every package they depend on. Measure them once per plan.
-	measured := map[string]time.Duration{}
-	for _, pkg := range pkgs {
-		tps, err := r.testPackages(pkg)
-		if err != nil {
-			return err
-		}
-		var stages []stage
-		for _, tp := range tps {
-			tests, ok := built[tp]
-			if !ok {
-				bin := filepath.Join(dir, binName(tp))
-				if msg, err := r.build(context.Background(), tp, "", bin); err != nil {
-					return fmt.Errorf("building the tests of %v: %w\n%v", tp, err, msg)
-				}
-				out, err := exec.Command(bin, "-test.list", ".*").Output()
-				if err != nil {
-					return fmt.Errorf("listing the tests of %v: %w", tp, err)
-				}
-				for _, t := range strings.Fields(string(out)) {
-					if (strings.HasPrefix(t, "Test") || strings.HasPrefix(t, "Fuzz")) && !outside[t] {
-						tests = append(tests, t)
-					}
-				}
-				built[tp] = tests
-			}
-			byLayer := map[string][]string{}
-			var first []string
-			for _, t := range tests {
-				// This test also checks each detecting seed without the planted bug.
-				// Keep it for survivors, after the cheaper checks of dependencies.
-				if tp == enginePkg && pkg != tp && t == "TestSimulation_plantedBugs" {
-					stages = append(stages, stage{layer: layerOther, pkg: tp, tests: []string{t}, planted: true})
-					continue
-				}
-				l := layerOther
-				switch {
-				case tp == parserPkg:
-					l = layerHand
-					if pl, ok := parserLayers[t]; ok {
-						l = pl
-					}
-				case tp == shapePkg:
-					l = layerShape
-				case tp == pkg && pkg == stmtPkg:
-					l = layerHand
-					if sl, ok := stmtLayers[t]; ok {
-						l = sl
-					}
-				case tp == pkg && pkg == enginePkg:
-					l = layerHand
-					if el, ok := engineLayers[t]; ok {
-						l = el
-					}
-				case tp == pkg && pkg == exprPkg:
-					l = layerHand
-					if xl, ok := exprLayers[t]; ok {
-						l = xl
-					}
-				case tp == driverCheckPkg:
-					if dl, ok := driverCheckLayers[t]; ok {
-						l = dl
-					}
-				case tp == pkg:
-					l = layerHand
-				}
-				if tp == pkg && l == layerHand && r.first != nil && r.first.MatchString(t) {
-					first = append(first, t)
-					continue
-				}
-				byLayer[l] = append(byLayer[l], t)
-			}
-			for l, ts := range byLayer {
-				stages = append(stages, stage{layer: l, pkg: tp, tests: ts})
-			}
-			if first != nil {
-				stages = append(stages, stage{layer: layerHand, pkg: tp, tests: first, first: true})
-			}
-		}
-		if len(stages) == 0 {
-			return fmt.Errorf("no test stages found for %v", pkg)
-		}
-		slices.SortFunc(stages, func(a, b stage) int {
-			if d := slices.Index(layers, a.layer) - slices.Index(layers, b.layer); d != 0 {
-				return d
-			}
-			// Among the hand-written tests, those of the mutated package run first, and among them those
-			// that -first names.
-			if (a.pkg == pkg) != (b.pkg == pkg) {
-				if a.pkg == pkg {
-					return -1
-				}
-				return 1
-			}
-			if a.first != b.first {
-				if a.first {
-					return -1
-				}
-				return 1
-			}
-			if a.planted != b.planted {
-				if a.planted {
-					return 1
-				}
-				return -1
-			}
-			return strings.Compare(a.pkg, b.pkg)
-		})
-		for i := range stages {
-			s := &stages[i]
-			key := s.pkg + "\x00" + strings.Join(s.tests, "|")
-			if d, ok := measured[key]; ok {
-				s.baseline = d
-			} else {
-				start := time.Now()
-				res := r.runStage(context.Background(), filepath.Join(dir, binName(s.pkg)), *s, r.baselineTime)
-				if res.Status != statusSurvived {
-					return fmt.Errorf("the tests of %v fail on the code as it is: %v %v", s.name(), res.Status, res.Detail)
-				}
-				s.baseline = time.Since(start)
-				measured[key] = s.baseline
-			}
-			s.timeout, err = r.stageLimit(s.baseline)
-			if err != nil {
-				return fmt.Errorf("%v: %w", s.name(), err)
-			}
-			fmt.Fprintf(os.Stderr, "%v: stage %v, tests=%v, %v, time limit %v\n", pkg, s.name(), len(s.tests),
-				s.baseline.Round(time.Millisecond), s.timeout.Round(time.Second))
-		}
-		r.stages[pkg] = stages
-	}
-	return nil
-}
-
-func (s stage) name() string {
-	name := s.layer + " in " + s.pkg
-	if s.planted {
-		name += " (" + s.tests[0] + ")"
-	}
-	return name
-}
-
-// stageLimit caps the product before it can overflow a duration.
-func (r *runner) stageLimit(baseline time.Duration) (time.Duration, error) {
-	// Timeouts count as kills. The unchanged code must fit under the ceiling.
-	if baseline > r.maxTime {
-		return 0, fmt.Errorf("baseline %v exceeds -max-time %v", baseline, r.maxTime)
-	}
-	scaled := r.factor * float64(baseline)
-	if scaled >= float64(r.maxTime) {
-		return r.maxTime, nil
-	}
-	return max(time.Nanosecond, r.minTime, time.Duration(scaled)), nil
 }
 
 // outside are the tests that need something from outside the machine, which a run of the mutants
@@ -493,12 +362,23 @@ func (r *runner) runIn(ctx context.Context, m mutant, dir string) result {
 		}
 	}()
 	for _, s := range r.stages[m.Pkg] {
+		if s.rank == rankDeclared {
+			var any bool
+			if s, any, err = r.declared(s, m, src); err != nil {
+				return result{Status: statusError, Detail: err.Error()}
+			} else if !any {
+				continue
+			}
+		}
 		bin, ok := built[s.pkg]
 		if !ok {
 			bin = filepath.Join(dir, binName(s.pkg))
 			start := time.Now()
 			msg, err := r.build(ctx, s.pkg, overlay, bin)
 			cost.Build += time.Since(start).Seconds()
+			if ctx.Err() != nil {
+				return result{Status: statusStopped}
+			}
 			if err != nil {
 				return result{Status: statusUncompiled, Detail: firstLines(msg, 3), Build: cost.Build, Stages: cost.Stages}
 			}
@@ -524,18 +404,28 @@ var (
 func (r *runner) runStage(ctx context.Context, bin string, s stage, timeout time.Duration) result {
 	// Allow the test binary to print its timeout panic before killing it.
 	grace := min(30*time.Second, time.Duration(math.MaxInt64)-timeout)
+	run := ctx
 	ctx, cancel := context.WithTimeout(ctx, timeout+grace)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-test.run", "^("+strings.Join(s.tests, "|")+")$", "-test.failfast",
-		"-test.timeout", timeout.String())
+	cmd := exec.CommandContext(ctx, bin, "-test.run", s.pattern(), "-test.failfast", "-test.timeout", timeout.String())
+	if s.verbose != nil {
+		cmd.Args = append(cmd.Args, "-test.v")
+	}
 	cmd.Dir = filepath.Join(r.root, s.pkg)
 	cmd.WaitDelay = 5 * time.Second
 	if r.procs > 0 {
 		cmd.Env = append(os.Environ(), fmt.Sprint("GOMAXPROCS=", r.procs))
 	}
 	var out head
-	cmd.Stdout, cmd.Stderr = &out, &out
+	var w io.Writer = &out
+	if s.verbose != nil {
+		w = io.MultiWriter(&out, s.verbose)
+	}
+	cmd.Stdout, cmd.Stderr = w, w
 	if err := cmd.Start(); err != nil {
+		if run.Err() != nil {
+			return result{Status: statusStopped}
+		}
 		return result{Status: statusError, Detail: err.Error()}
 	}
 	var overMemory chan bool
@@ -556,6 +446,9 @@ func (r *runner) runStage(ctx context.Context, bin string, s stage, timeout time
 	}
 	if err == nil {
 		return result{Status: statusSurvived}
+	}
+	if run.Err() != nil {
+		return result{Status: statusStopped}
 	}
 	text := out.String()
 	tail := out.Tail()

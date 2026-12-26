@@ -3,17 +3,18 @@
 # in Markdown, for the summary of the run and its issue, and prints two lines for $GITHUB_OUTPUT:
 # issue=true when the round leaves work for a builder, which is an unexplained survivor, a stale
 # entry of the list of equivalent mutants, a mutant without a result, a shard that failed, or a
-# merge that failed; and complete=true when the round is of the default selection, whole, and left
-# no work, so that it records itself.
+# merge that failed; and complete=true when the round is of everything that changed since the last one,
+# with no sample and nothing left out, and left no work, so that it records itself.
 #
-# It reads the merged results in merged/, written by the runner's -merge, the timing of each shard
-# in shards/*/timing, the jobs of the run from GitHub's API, and these variables:
+# It reads the merged results in merged/, written by the runner's -merge, the jobs
+# of the run from GitHub's API, and these variables:
 #
 #	SHA            the commit of the round
 #	SINCE          the input since: round, all, or a commit
 #	BASE           the commit that the round diffs against, empty for all
 #	PKGS, RUN      the inputs pkgs and run
 #	SAMPLE, SEED   the inputs sample and seed
+#	SKIP, LISTED   the inputs skip and listed
 #	MUTANTS        the number of mutants of the selection
 #	SHARDS         the number of shards that ran them
 #	SHARD_RESULT   the result of the job shard: success, failure, cancelled, or skipped
@@ -25,7 +26,7 @@ set -u
 out=$1
 work=false
 default=false
-if [ "$SINCE" = round ] && [ -z "$RUN" ] && [ "$PKGS" = all ] && [ "$SAMPLE" = 1 ]; then
+if [ "$SINCE" = round ] && [ -z "$RUN" ] && [ "$PKGS" = all ] && [ "$SAMPLE" = 1 ] && [ -z "$SKIP" ] && [ "$LISTED" = true ]; then
 	default=true
 fi
 
@@ -48,7 +49,7 @@ seconds() {
 		selection="$selection, whose key or \`file:line\` matches \`${RUN}\`"
 	fi
 	if [ "$SAMPLE" != 1 ]; then
-		selection="$selection, in a sample of ${SAMPLE} by the seed ${SEED}"
+		selection="$selection, in a sample (${SAMPLE}) by the seed ${SEED}"
 	fi
 	echo "The run ${RUN_URL} mutated ${selection}: ${MUTANTS} mutants, in ${SHARDS} shards."
 	echo
@@ -80,10 +81,14 @@ seconds() {
 	total=0
 	setup=0
 	n=0
+	planned=0
 	tab=$(printf '\t')
 	while IFS="$tab" read -r name start end step; do
 		[ -n "$name" ] || continue
 		s=$(seconds "$start")
+		if [ "$name" = plan ]; then
+			planned=$(($(seconds "$end") - s))
+		fi
 		total=$((total + $(seconds "$end") - s))
 		if [ "$step" != - ]; then
 			setup=$((setup + $(seconds "$step") - s))
@@ -92,15 +97,16 @@ seconds() {
 	done <<EOF
 $jobs
 EOF
-	plan=$(sed -n 's/^plan=//p' shards/*/timing 2>/dev/null | awk '{s += $1} END {print s + 0}')
+	ran=$(awk -F = '$1 == "mutants" {m = $2} $1 == "pending" {p = $2} END {print m - p}' merged/counts 2>/dev/null)
+	ran=${ran:-0}
 	unexplained=$(sed -n 's/^unexplained=//p' merged/counts 2>/dev/null)
 	echo
 	echo "### The cost of the round"
 	echo
 	if [ "$total" -gt 0 ]; then
-		echo "The jobs plan and shard used $(awk -v t="$total" 'BEGIN {printf "%.0f", t / 60}') runner-minutes, $(awk -v m="$MUTANTS" -v t="$total" 'BEGIN {printf "%.1f", m / (t / 60)}') mutants a runner-minute, and found ${unexplained:-no count of} unexplained survivors."
+		echo "The jobs plan and shard used $(awk -v t="$total" 'BEGIN {printf "%.0f", t / 60}') runner-minutes, $(awk -v m="$ran" -v t="$total" 'BEGIN {printf "%.2f", m / (t / 60)}') mutants with a result a runner-minute, and found ${unexplained:-no count of} unexplained survivors."
 		if [ "$n" -gt 0 ]; then
-			echo "Each of the ${n} shards spent on average $(awk -v s="$setup" -v n="$n" 'BEGIN {printf "%.1f", s / n / 60}') minutes on its checkout and Go before its run, and $(awk -v s="$plan" -v n="$n" 'BEGIN {printf "%.1f", s / n / 60}') minutes on the planning of its stages; a round with fewer shards repeats that less."
+			echo "The job plan took $(awk -v s="$planned" 'BEGIN {printf "%.1f", s / 60}') of them, once for every shard, and each of the ${n} shards spent on average $(awk -v s="$setup" -v n="$n" 'BEGIN {printf "%.1f", s / n / 60}') minutes on its checkout and Go before its run."
 		fi
 	else
 		echo "The runner-minutes of the run could not be read from GitHub's API."
@@ -114,7 +120,7 @@ EOF
 	elif [ "$default" = true ]; then
 		echo "The round counts from ${BASE}, the last recorded round, and until a new one is recorded, every round reports again what it lists here, with what changed since. Work through it: kill each unexplained survivor with a test, remove the code that nothing needs, or list it in \`internal/sql/mutation/equivalent.txt\` with its reason, and remove the stale entries, as the runner's README says. Then write ${SHA} into \`internal/sql/mutation/round.txt\` in the same pull request, and close the issue of the round."
 	else
-		echo "This run ran a selection of its own, or a sample, so it does not complete a round: the last recorded round stays as it is."
+		echo "This run ran a selection of its own or a sample, or left mutants out, so it does not complete a round: the last recorded round stays as it is."
 	fi
 } >"$out"
 
