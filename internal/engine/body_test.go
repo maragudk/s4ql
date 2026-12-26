@@ -914,6 +914,7 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			"select min(randomblob(a)) = min(randomblob(b)) from (select cast(k as int) as a, cast(k as integer) as b from p)",
 			"select min(randomblob(a)) = min(randomblob(b)) from (select 16 as a, 17 as b from p)",
 			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(k)) = max(randomblob(k + 1)) from z",
+			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(16)) = min(randomblob(17)) from z",
 		} {
 			want := d.o.runAsWritten(t, src)
 			is.EqualSlice(t, []string{"0"}, want.rows, src)

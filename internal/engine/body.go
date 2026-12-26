@@ -320,6 +320,9 @@ type level struct {
 	last   bool
 	hidden int
 	bugs   bugs
+	// stands is where the text has the min or max that decides on the row that stands for a group, once SQLite has
+	// written the bodies into the level, or the zero Span if the level has none or no body.
+	stands stmt.Span
 	// planted are the arms with a planted bug of a compound, or nil.
 	planted *plantedArms
 	// taken is the LIMIT of its body that the planted bugs move to the level, or nil.
@@ -440,6 +443,10 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 		if err := l.randomTwice(); err != nil {
 			return nil, err
 		}
+		if l.in != nil && !l.compound() && l.query.Select.GroupExtremum.Present() {
+			s, _ := l.written()
+			l.stands = s.GroupExtremum.Span
+		}
 	}
 	bodies := root.bodies()
 	segments := mergeLevels(root, b.how.bugs)
@@ -556,7 +563,20 @@ func mergeLevels(l *level, bugs bugs) *level {
 	q := queryOf(s)
 	q.Joins, q.Subqueries, q.Select = len(s.Joins), subqueriesOf(s.Subqueries), s
 	// The merged level has the table of the level that it holds, by whose names it is written.
-	return &level{query: q, from: inner.from, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden}
+	return &level{query: q, from: inner.from, unkeyed: inner.unkeyed, bugs: inner.bugs, table: inner.table, in: inner.in, last: l.last, hidden: hidden, stands: l.stands}
+}
+
+// extremum is the number, from 1, of the term of a that decides on the row that stands for a group of the level, or 0.
+func (l *level) extremum(a *Aggregate) int {
+	if l == nil || l.stands == (stmt.Span{}) || l.bugs.carriedGroupWritten {
+		return a.Extremum
+	}
+	for _, e := range aggregateCalls(l.query.Select) {
+		if e.Span == l.stands {
+			return aggregateTermIndex(a.Aggregates, aggregateTermOf(e)) + 1
+		}
+	}
+	return a.Extremum
 }
 
 // stream the rows of the segment l, which reads those of the segments in it as they come.
@@ -637,26 +657,7 @@ func flattened(s *stmt.Select) bool {
 // aggregate for both, as it does for one that the text repeats, which the statement pass refuses.
 func (l *level) randomTwice() error {
 	random := func(s *stmt.Select) []stmt.Expression {
-		var calls []stmt.Expression
-		var walk func(stmt.Expression)
-		walk = func(e stmt.Expression) {
-			if e.Kind == stmt.ExprAggregate && e.Random() && !slices.ContainsFunc(calls, func(c stmt.Expression) bool { return c.Span == e.Span }) {
-				calls = append(calls, e)
-			}
-			for _, o := range e.Operands {
-				walk(o)
-			}
-		}
-		for _, r := range s.Results {
-			walk(r.Value.Expression)
-		}
-		for _, e := range s.Having {
-			walk(e)
-		}
-		for _, c := range s.OrderBy {
-			walk(c.Expression)
-		}
-		return calls
+		return slices.DeleteFunc(aggregateCalls(s), func(e stmt.Expression) bool { return !e.Random() })
 	}
 	if l.query.Body == nil || l.compound() || len(random(l.query.Select)) < 2 || l.bugs.bodyRandomTwice {
 		return nil
@@ -666,7 +667,7 @@ func (l *level) randomTwice() error {
 	for i, e := range calls {
 		if slices.ContainsFunc(calls[:i], func(c stmt.Expression) bool {
 			// The planted bug forgets which of the two the body gives.
-			return c.Same(e) || (!small || l.bugs.bodyRandomWritten && c.Operands[0].Equal(e.Operands[0])) && c.Aggregate == e.Aggregate
+			return c.Same(e) || (!small && c.HasColumn() && e.HasColumn() || l.bugs.bodyRandomWritten && c.Operands[0].Equal(e.Operands[0])) && c.Aggregate == e.Aggregate
 		}) {
 			return &stmt.NotSupportedError{What: "duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names", Offset: e.Span.Start}
 		}
@@ -674,10 +675,39 @@ func (l *level) randomTwice() error {
 	return nil
 }
 
+// aggregateCalls gives the calls of aggregates in the select list, the HAVING, and the ORDER BY of s, each place in the
+// text once.
+func aggregateCalls(s *stmt.Select) []stmt.Expression {
+	var calls []stmt.Expression
+	var walk func(stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAggregate && !slices.ContainsFunc(calls, func(c stmt.Expression) bool { return c.Span == e.Span }) {
+			calls = append(calls, e)
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range s.Results {
+		walk(r.Value.Expression)
+	}
+	for _, e := range s.Having {
+		walk(e)
+	}
+	for _, c := range s.OrderBy {
+		walk(c.Expression)
+	}
+	return calls
+}
+
 // written is the select of the level with the values of its body in place of their names, and so on inward, as
-// SQLite writes it, and whether each of its values has at most 1,000 parts, without which it is not written further.
+// SQLite writes it, without its conditions, and whether each of its values has at most 1,000 parts, without which it is not written further.
 func (l *level) written() (*stmt.Select, bool) {
 	s := l.expanded(l.bugs.nameBugs)
+	s.Where, s.Joins = nil, slices.Clone(s.Joins)
+	for i := range s.Joins {
+		s.Joins[i].On = nil
+	}
 	if l.in == nil || l.compound() || !flattened(l.in[0].query.Select) {
 		return s, true
 	}

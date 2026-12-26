@@ -13,7 +13,7 @@ SQLite computes a window function over a select of its own, whose result columns
 - **The terms of a window count, unless it is the innermost.** Each window but the innermost has the terms that it sorts by as columns of the next select. The first of the list is the outermost. A window whose number the `order by` names is one more, further in.
 - **With `group by`, the row that stands for the group decides,** and only a group that passes `having` is computed.
 - **A value under two names is computed once,** and its error has the offset of the first in the text. The length of SQLite's row has it twice, and s4ql counts it so.
-- **SQLite's own comparison decides what is one expression,** in `stmt.Expression.Same`: which of two windows is the same, which `min` or `max` decides the row of a group, and which aggregates share a draw. SQLite compares the type of a `cast` and most literals by their text. It also marks a value of a body that is no plain column, so `min(k + 1)` and a `min(b)` of a body with `k + 1 as b` are two aggregates, and `min(a)` and `min(b)` of a body with `k + 1` for both are one.
+- **SQLite's own comparison decides what is one expression,** in `stmt.Expression.Same`: which of two windows is the same, which `min` or `max` decides the row of a group, and which aggregates share a draw. SQLite compares the type of a `cast` and most literals by their text. It also marks a value of a body that is no plain column, so `min(k + 1)` and a `min(b)` of a body with `k + 1 as b` are two aggregates, and `min(a)` and `min(b)` of a body with `k + 1` for both are one. This holds through every body that SQLite writes into the select, also one that s4ql runs by itself since it has a constant or a test.
 - **Two aggregates that are one in SQLite are refused where they draw random bytes.** In `select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from t)`, both read `k`, and SQLite computes one aggregate, whose draw both share. s4ql gives `duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names`. The message names no rewrite. SQLite shares the draw because of how it happens to run the body, and no other text asks for that.
 - **Telemetry:** `statement.windows.carried` counts the columns, since each costs an evaluation for every row, also under a `limit`.
 
@@ -30,7 +30,7 @@ In each, a written rule of the order decides, or s4ql fails where SQLite answers
 | `select k from (select k, v from t where exists (select 1 from u where u.k = t.k)) where abs(v) > 1` | any | fails: it tests an `exists` last | gives no row: the conditions of the body come first, in the order of the text |
 | `with x as (select k, abs(v) as a, abs(g) as b from t) select a from x order by b desc, k limit 1` | the first, whose `b` is not the largest | fails: it computes `a` for each row that is among the first so far | gives the row: without a window function, the list is computed only for the rows that it gives |
 
-Under a small length limit, s4ql refuses some rows that SQLite takes, with `window function over a row over the length limit`. The longest values of all groups count, also those of a group that `having` leaves out.
+Under a small length limit, s4ql refuses some rows that SQLite takes, with `window function over a row over the length limit`. The longest values of all groups count, also those of a group that `having` leaves out, and a value under two names counts twice beside the column that it is computed from.
 
 Beside these, a `sum` can overflow in one order of its rows and not in another, over a body as over a table, and s4ql [reads forward](aggregates.md).
 
@@ -51,5 +51,6 @@ The five statements that the work on joins with a body reported are of these kin
 
 ### Open
 
+- **A `group by` or an `order by` of two names of one value.** SQLite's sort has the value twice, so `select count(*) from (select s, s as r from u) group by s, r` and `select k from (select k, s as a, s as b from u) order by a, b` fail with `string or blob too big` when twice the value is over the length limit of 1 GB. s4ql sorts by it once and gives the rows. It did so before this work, and without a window function.
 - Mutation testing of the new code, in the workflow in CI.
 - A `randomblob` in the body itself, `select min(a) = min(b) from (select randomblob(8) as a, ...)`, is refused as before.

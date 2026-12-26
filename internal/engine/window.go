@@ -90,21 +90,34 @@ type carried struct {
 	item       *resultItem
 	expression stmt.Expression
 	bound      *expr.Bound
-	// again reports whether another one is the same value: only its length matters.
-	again bool
+	// lengthOnly is whether only the bytes count, and constant the item of the list that is a value of the
+	// statement, or nil.
+	lengthOnly bool
+	// of is the number, from 1, of an earlier one that has the value, or 0.
+	of       int
+	constant *resultItem
 }
 
 // carry gives the list the values that it computes before its window functions, for each row of the table t or,
 // grouped, for each group. The items of the list are complete by then.
 func (r *resultList) carry(values []stmt.Carried, t *s4qlpb.CreateTable, grouped bool) {
 	for _, v := range values {
-		c := carried{expression: v.Expression, again: v.Again}
+		c := carried{expression: v.Expression, lengthOnly: v.LengthOnly}
 		switch {
 		case r.bugs.carriedLazy && v.Result == 0, r.bugs.carriedLate && v.Result > 0:
 			// The planted bugs leave a value to the expression around it, or to the row that is given.
 			continue
 		}
-		if v.Result > 0 && !grouped && !v.Again {
+		if v.LengthOnly {
+			c.of = 1 + slices.IndexFunc(r.carried, func(c carried) bool { return c.expression.Equal(v.Expression) })
+		}
+		switch v.Expression.Kind {
+		case stmt.ExprValue, stmt.ExprParameter:
+			c.constant = &r.items[r.starts[v.Result-1]]
+			r.carried = append(r.carried, c)
+			continue
+		}
+		if v.Result > 0 && !grouped && v.Expression.Kind != stmt.ExprColumn {
 			c.item = &r.items[r.starts[v.Result-1]]
 			c.item.key, c.item.carried = r.sortWidth(t), true
 		}
@@ -112,11 +125,11 @@ func (r *resultList) carry(values []stmt.Carried, t *s4qlpb.CreateTable, grouped
 	}
 }
 
-// computed is the number of the values that the list carries, each once.
+// computed is the number of the values that the list carries for their errors, each once.
 func (r *resultList) computed() int {
 	n := 0
 	for _, c := range r.carried {
-		if !c.again {
+		if !c.lengthOnly {
 			n++
 		}
 	}
@@ -125,6 +138,9 @@ func (r *resultList) computed() int {
 
 // compute the value for the row.
 func (c *carried) compute(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
+	if c.constant != nil {
+		return c.constant.value, nil
+	}
 	if c.item != nil && c.item.bound == nil && c.item.lateral() == nil {
 		return c.item.value, nil
 	}
@@ -461,7 +477,7 @@ func (l *windowLength) columns(key, columns []*s4qlpb.Value) error {
 }
 
 // results refuses a row by the record of columns, as [windowLength.columns] does, and by that of key with
-// the select list of row. unknown bounds the bytes of the terms of the sort that key leaves out. It computes
+// the select list of row, which has no value that [windowLength.hold] counts. unknown bounds the bytes of the terms of the sort that key leaves out. It computes
 // the list, without the bytes of a randomblob, only for a row that is long enough. Two kinds of values
 // count as the longest that they can be: one whose length the random bytes can decide, and one that s4ql
 // has no answer for.
@@ -476,7 +492,7 @@ func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64)
 	var list []*s4qlpb.Value
 	for i, it := range l.list.items {
 		if it.arithmetic != nil && !fixedLength(it.arithmetic.Expression) {
-			if unknown += l.growths[i].of(size); l.size(key, list)+unknown > l.limit {
+			if unknown += l.growths[i].of(size); l.size(key, list)-l.held+unknown > l.limit {
 				return l.refusal()
 			}
 			continue
@@ -494,7 +510,7 @@ func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64)
 		default:
 			// The error comes with the row.
 		}
-		if l.size(key, list)+unknown > l.limit {
+		if l.size(key, list)-l.held+unknown > l.limit {
 			return l.refusal()
 		}
 	}
@@ -683,10 +699,17 @@ func (w *windowInput) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 // carry computes the values of carried for the row, and gives wide those of the result columns.
 func (w *windowInput) carry(row, wide []*s4qlpb.Value) error {
 	var operands []*s4qlpb.Value
+	values := make([]*s4qlpb.Value, len(w.carried))
 	at := w.sequence + 1
 	for i := range w.carried {
 		c := &w.carried[i]
-		v, err := c.compute(row)
+		var v *s4qlpb.Value
+		var err error
+		if c.of > 0 {
+			v = values[c.of-1]
+		} else {
+			v, err = c.compute(row)
+		}
 		switch {
 		case err != nil && w.bugs.carriedErrorLost:
 			// The planted bug: a value that fails is NULL.
@@ -694,6 +717,7 @@ func (w *windowInput) carry(row, wide []*s4qlpb.Value) error {
 		case err != nil:
 			return err
 		}
+		values[i] = v
 		if c.item == nil {
 			operands = append(operands, v)
 			continue

@@ -648,6 +648,10 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 		}
 	}
 	for _, c := range r.carried {
+		if c.constant != nil {
+			g.carried = append(g.carried, c)
+			continue
+		}
 		var err error
 		if c.bound, err = bindExpression(t, c.expression, b.args, b.limit, b.env); err != nil {
 			return err
@@ -844,6 +848,10 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 func (g *groupInputs) failed(row []*s4qlpb.Value) int64 {
 	var values []*s4qlpb.Value
 	for i := range g.carried {
+		if of := g.carried[i].of; of > 0 {
+			values = append(values, values[of-1])
+			continue
+		}
 		v, err := g.carried[i].compute(row)
 		if err == nil {
 			values = append(values, v)

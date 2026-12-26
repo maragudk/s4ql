@@ -1289,6 +1289,15 @@ func TestEngine_windowCarried(t *testing.T) {
 			{"", "with x as (select k, g, abs(v) as a, k + 1 as b from t) select coalesce(g, a) as c, min(b), max(k), min(b), count(*) over () from x group by c"},
 			{"", "with x as (select k, g, abs(v) as a, k + 1 as b, k + 1 as d from t) select coalesce(g, a) as c, min(d), max(k), min(b), count(*) over () from x group by c"},
 			{"", "with x as (select k, g, abs(v) as a, k as b from t) select coalesce(g, a) as c, min(k), max(k), min(b), count(*) over () from x group by c"},
+			// Two terms of the ORDER BY with one value are two calls too, and LIKE has its pattern looked at first.
+			{overflow, "with x as (select k, g, abs(v) as a, k + 1 as b from t) select coalesce(g, a) as c, min(k + 1), max(k), count(*) over () from x group by c order by min(k + 1), min(b)"},
+			{overflow, "with x as (select k, g, abs(v) as a, k as b from t) select coalesce(g, a) as c, min(k) like max(k), min(b), count(*) over () from x group by c"},
+			// SQLite writes a body with a constant or a test into the select around it too, which s4ql runs by itself.
+			{overflow, "with x as (select k, g, v, 7 as b, 7 as d from t), y as (select k, g, abs(v) as a, k + b as b, k + d as d from x) select coalesce(g, a) as c, max(b), min(k), max(d), count(*) over () from y group by c"},
+			{overflow, "with x as (select k, g, v, 7 as z, k as b from t), y as (select k, g, abs(v) as a, z + 1 as z, b from x) select coalesce(g, a) as c, max(b), min(k + 1), max(k), count(*) over () from y group by c"},
+			{overflow, "with x as (select k, g, v, g is null as n, k as b from t), y as (select k, g, abs(v) as a, n, b from x where n = 0) select coalesce(g, a) as c, max(b), min(k + 1), max(k), count(*) over () from y group by c"},
+			{"", "with x as (select distinct k, g, v, k as b from t), y as (select k, g, abs(v) as a, b from x) select coalesce(g, a) as c, max(b), min(k + 1), max(k), count(*) over () from y group by c"},
+			{"", "with x as (select k, g, abs(v) as a, k as b from t) select coalesce(g, a) as c, max(k) like min(k), max(b), count(*) over () from x group by c"},
 			{overflow, "with x as (select k, g, abs(v) as a, cast(k as int) as b, cast(k as integer) as d from t) select coalesce(g, a) as c, min(d), max(k), min(b), count(*) over () from x group by c"},
 			{overflow, "with x as (select k, g, abs(v) as a, cast(k as int) as b from t) select coalesce(g, a) as c, min(cast(k as int)), max(k), min(b), count(*) over () from x group by c"},
 		} {
@@ -1319,14 +1328,28 @@ func TestEngine_windowCarried(t *testing.T) {
 			{"coalesce(k, length(a), length(b))", "s || s || s as a, s || s || s as b", " group by 1"},
 			{"coalesce(k, length(a), length(b), length(c), length(d), length(e))", "s as a, s as b, s as c, s as d, s as e", ""},
 			{"coalesce(k, length(a), length(b), length(c), length(d), length(e))", "s as a, s as b, s as c, s as d, s as e", " group by 1"},
+			{"coalesce(k, length(a), length(b), length(c), length(d), length(e))", "s as a, s as b, s as c, s as d, s as e", " group by k, a, b, c, d, e"},
 			{"k", "s || s || s as a, s || s || s as b", " order by a, b"},
+			{"coalesce(k, length(a)), b", "s || s || s as a, '" + strings.Repeat("q", 1000) + "' as b", ""},
+			{"coalesce(k, length(a), length(b))", "s || s || s as a, '" + strings.Repeat("q", 1000) + "' as b", " group by 1"},
 		} {
 			src := "select " + tc.list + ", count(*) over () from (select k, " + tc.body + " from u)" + tc.tail
 			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src).err, src)
 			got := d.i.query(src)
-			is.True(t, strings.Contains(got.message, "window function over a row over the length limit"), src+": "+got.message)
-			// One column of them alone fits.
+			is.True(t, got.err == "18/18: string or blob too big" || strings.Contains(got.message, "window function over a row over the length limit"), src+": "+got.message)
+			// The first column of them alone fits.
 			d.draws(false, "select coalesce(k, length(a), length(a)), count(*) over () from (select k, "+tc.body+" from u)")
+		}
+	})
+
+	t.Run("should give a row whose columns fit, also of one value twice or of a long constant", func(t *testing.T) {
+		d := newDuo(t, 2000, "create table u (k int primary key, s text) strict, without rowid", "insert into u values (1, '"+strings.Repeat("z", 400)+"')")
+		for _, src := range []string{
+			"select a, b, count(*) over () from (select s || s as a, s || s as b from u)",
+			"select k, a, b, count(*) over () from (select k, s as a, s as b from u)",
+			"select k, b, count(*) over () from (select k, '" + strings.Repeat("q", 1000) + "' as b from u)",
+		} {
+			bothAnswer(t, d, "", src)
 		}
 	})
 

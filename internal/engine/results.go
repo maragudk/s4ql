@@ -846,7 +846,7 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 		it.bound = bound
 	}
 	for i := range r.carried {
-		if c := &r.carried[i]; c.item == nil {
+		if c := &r.carried[i]; c.item == nil && c.constant == nil {
 			var err error
 			if c.bound, err = bindExpression(t, c.expression, b.args, b.limit, b.env); err != nil {
 				return err

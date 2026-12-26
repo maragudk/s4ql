@@ -1375,7 +1375,7 @@ func (e Expression) Equal(other Expression) bool {
 
 // Same reports whether SQLite takes e and other for one expression, as it does where it computes an aggregate or a
 // window once for two calls: they are [Expression.Equal], with one [Expression.Spelling] and [Expression.FromBody] in
-// each node.
+// each node. Only the expressions of a select with a [Select.Body], or of one, have a Spelling.
 func (e Expression) Same(other Expression) bool {
 	return e.Equal(other) && e.marked(other)
 }
@@ -1557,12 +1557,12 @@ type Select struct {
 // its ORDER BY, or the terms of a window other than the innermost. Result is the number, from 1, of the result
 // column that it is alone, or 0 where it is only an operand.
 //
-// Again reports whether the body has it for an earlier column too that the select names: SQLite computes the value
-// for each of the two, so only the length of the row has it twice.
+// LengthOnly reports whether only its bytes count, which SQLite's row has for each column: the select names an
+// earlier column of the body with the same value too, or it is a constant, which only a result column can be.
 type Carried struct {
 	Expression Expression
 	Result     int
-	Again      bool
+	LengthOnly bool
 }
 
 // HasTable reports whether the select has a FROM clause, and so a table or a [Select.Body].

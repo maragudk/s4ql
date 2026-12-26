@@ -632,7 +632,7 @@ func (p *pair) drawsOutcome(src string, c call, s *stmt.Select, args, raw []any,
 		return ""
 	}
 	// The arguments of a write that ran again can leave any length. SQLite takes one that is NULL, below 1, or a real,
-	// which a sum that does not fit is, and s4ql refuses it: unfit is SQLite's error where a row that the select reads
+	// which a sum that does not fit is, and s4ql fails with either: unfit is SQLite's error where a row that the select reads
 	// has one, and failure that of a length that is too big. Either can come first.
 	_, failure := p.joinQuery(o)(firstStatement(src), args)
 	_, unfit := p.joinQuery(o)(randomLength.ReplaceAllString(firstStatement(src), "iif($1 >= 1 and typeof($1) = 'integer', randomblob(min($1, 99)), abs(-9223372036854775807 - 1))"), args)
@@ -641,7 +641,7 @@ func (p *pair) drawsOutcome(src string, c call, s *stmt.Select, args, raw []any,
 	case r.failed == "" && (failure != nil || unfit != nil) && (c != callQueryRow || s.GroupBy == nil):
 		// A QueryRow reads the first group, and a later one can fail.
 		return fmt.Sprintf("SQLite fails with %v, and with %v where a length does not fit", failure, unfit)
-	case evaluated && (unfit == nil || !strings.Contains(r.err, "randomblob")):
+	case evaluated && (unfit == nil || !strings.Contains(r.err, "randomblob") && !strings.Contains(r.err, "integer overflow in +")):
 		return "SQLite finds no length that does not fit, or the error is of something else"
 	case r.failed != "" && !evaluated && failure != nil && failure.Error() != r.err:
 		return fmt.Sprintf("SQLite fails with %v", failure)

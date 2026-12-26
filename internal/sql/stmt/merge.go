@@ -92,6 +92,8 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 	}
 	aggregated := s.GroupBy != nil || s.HasAggregate()
 	out.OrderBy = nil
+	// order is that ORDER BY with each term of s, also of two that sort alike.
+	var order []OrderColumn
 	for _, c := range s.OrderBy {
 		c.Expression = m.expression(c.Expression, false)
 		if c.Group > 0 {
@@ -113,6 +115,7 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 				}
 			}
 		}
+		order = append(order, c)
 		key := out.sortKey(c)
 		if !slices.ContainsFunc(out.OrderBy, func(o OrderColumn) bool {
 			// Two calls of randomblob are two values.
@@ -121,7 +124,7 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 			out.OrderBy = append(out.OrderBy, c)
 		}
 	}
-	out.GroupExtremum = m.extremum(s, &out)
+	out.GroupExtremum = m.extremum(s, &out, order)
 	out.Subqueries = m.subqueries
 	if s.HasWindow() {
 		out.Carried = m.carried(s, &out)
@@ -138,15 +141,22 @@ func (m *merge) carried(s, out *Select) []Carried {
 	seen, values := map[int]bool{}, []Expression(nil)
 	name := func(n Name, result int) {
 		at := m.columns[asciiLower(n.Value)]
-		e := m.expression(Expression{Kind: ExprColumn, Column: n}, false)
-		if seen[at] || !e.Present() {
+		if seen[at] {
 			return
 		}
 		seen[at] = true
-		c := Carried{Expression: e, Result: result, Again: slices.ContainsFunc(values, e.Equal)}
+		e := m.expression(Expression{Kind: ExprColumn, Column: n}, false)
+		if !e.Present() {
+			// The column is a constant or a subquery.
+			if e = m.body.Results[at].Value.constant(); e.Present() {
+				carried = append(carried, Carried{Expression: e, Result: result, LengthOnly: true})
+			}
+			return
+		}
+		c := Carried{Expression: e, Result: result, LengthOnly: slices.ContainsFunc(values, e.Equal)}
 		values = append(values, e)
-		// The row has the other columns, constants are short, and the grouping terms are computed anyway.
-		if c.Again || e.Kind != ExprColumn && e.Group == 0 && !slices.ContainsFunc(out.GroupBy, e.Equal) {
+		// The row has the other columns, and the grouping terms are computed anyway.
+		if c.LengthOnly || e.Kind != ExprColumn && e.Group == 0 && !slices.ContainsFunc(out.GroupBy, e.Equal) {
 			carried = append(carried, c)
 		}
 	}
@@ -415,6 +425,17 @@ func (t Term) with(other func(Expression) Expression) Term {
 	return t
 }
 
+// constant gives the value or the parameter of a term that is one alone as an expression, or none.
+func (t Term) constant() Expression {
+	switch {
+	case t.Expression.Present() || t.Subquery > 0:
+		return Expression{}
+	case t.Parameter > 0:
+		return Expression{Kind: ExprParameter, Parameter: t.Parameter, Span: t.Span}
+	}
+	return Expression{Kind: ExprValue, Value: t.Value, Span: t.Span}
+}
+
 // span of the name in the text.
 func (n Name) span() Span { return Span{Start: n.Offset, End: n.Offset + len(n.Raw)} }
 
@@ -486,21 +507,21 @@ func (s *Select) WithArguments(number func(Name) int) *Select {
 }
 
 // extremum is the [Select.GroupExtremum] of the merged select out of s: that of s, unless two of its
-// calls of min and max became one.
-func (m *merge) extremum(s, out *Select) Expression {
+// calls of min and max became one. order has all the terms of the ORDER BY.
+func (m *merge) extremum(s, out *Select, order []OrderColumn) Expression {
 	if !s.GroupExtremum.Present() {
 		return Expression{}
 	}
-	before, _ := s.extrema()
-	if after, last := out.extrema(); after < before {
+	before, _ := s.extrema(s.OrderBy)
+	if after, last := out.extrema(order); after < before {
 		return last
 	}
 	return m.expression(s.GroupExtremum, false)
 }
 
-// extrema counts the distinct calls of min and max of the select, and gives the last of them that is
-// new in the order in which SQLite looks at them.
-func (s *Select) extrema() (int, Expression) {
+// extrema counts the distinct calls of min and max of the select, with the terms of order as its ORDER BY, and gives
+// the last of them that is new in the order in which SQLite looks at them.
+func (s *Select) extrema(order []OrderColumn) (int, Expression) {
 	var calls []Expression
 	var walk func(Expression)
 	walk = func(e Expression) {
@@ -510,14 +531,19 @@ func (s *Select) extrema() (int, Expression) {
 			}
 			return
 		}
-		for _, o := range e.Operands {
+		operands := e.Operands
+		if e.Kind == ExprLike {
+			// The pattern comes before the operand that LIKE tests.
+			operands = slices.Concat(operands[1:2], operands[:1], operands[2:])
+		}
+		for _, o := range operands {
 			walk(o)
 		}
 	}
 	for _, r := range s.Results {
 		walk(r.Value.Expression)
 	}
-	for _, c := range s.OrderBy {
+	for _, c := range order {
 		walk(c.Expression)
 	}
 	for _, e := range s.Having {

@@ -30,8 +30,9 @@ func TestSelect_Merge_carried(t *testing.T) {
 		{"select k, count(*) over ()" + body + " order by b, k", `3 "g" + 2`},
 		{"select coalesce(g, a), max(b), count(*) over ()" + body + " group by 1", `0 "k" + 1`},
 		{"select k, a, count(*) over ()" + twice, `2 "k" + 1`},
-		{"select k, a, coalesce(k, b), count(*) over ()" + twice, `2 "k" + 1, 0 "k" + 1 again`},
-		{"select coalesce(k, g), count(*) over ()" + twice + " order by b, a, k", `0 "k" again, 3 "k" + 1, 3 "k" + 1 again`},
+		{"select k, a, coalesce(k, b), count(*) over ()" + twice, `2 "k" + 1, 0 "k" + 1 length`},
+		{"select coalesce(k, g), count(*) over ()" + twice + " order by b, a, k", `0 "k" length, 3 "k" + 1, 3 "k" + 1 length`},
+		{"select k, g, g, 'q', count(*) over () from (select k, 7 as g, g as a, g as b from t) as x", `2 7 length`},
 		{"select a, count(*) over ()" + body + " group by a", ""},
 		{"select g, count(*) over ()" + body + " group by g, coalesce(k, b)", ""},
 		{"select g, count(*) over ()" + body + " group by g, coalesce(k, b) order by g, coalesce(k, b)", `0 "g" + 2`},
@@ -51,8 +52,8 @@ func TestSelect_Merge_carried(t *testing.T) {
 		for _, c := range merged.Carried {
 			text := canonical(&stmt.Select{Table: stmt.Name{Raw: "t", Value: "t"}, Results: []stmt.ResultColumn{{Value: stmt.Term{Expression: c.Expression}}}})
 			text = strings.TrimSuffix(strings.TrimPrefix(text, "select "), ` from "t"`)
-			if text = fmt.Sprint(c.Result, " ", text); c.Again {
-				text += " again"
+			if text = fmt.Sprint(c.Result, " ", text); c.LengthOnly {
+				text += " length"
 			}
 			got = append(got, text)
 		}
