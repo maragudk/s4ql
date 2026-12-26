@@ -1504,11 +1504,13 @@ var plantedBugs = []plantedBug{
 		symptoms: []string{"with the changes", "a read saw at commit", "the cache of", "is no net effect"},
 	},
 	{
-		// Only a replay applies the changes of a commit object, after a crash or on another instance.
+		// Only a replay applies the changes of a commit object, after a crash or on another instance. In seed 203 the
+		// commit drops the table too, so the late drop of its column does not find it. In seed 244 it adds a
+		// column of the same name, which is still there.
 		bug:      "dropAfterRows",
 		name:     "a replay that applies the rows of a commit object before it drops a column",
 		workload: plant(competing(func(w *workload) { w.crashes = 1 }), "dropAfterRows"),
-		symptoms: []string{"columns of rows of the table", ", which the index ", "a read saw at commit", "the cache of", "the replay of the whole log"},
+		symptoms: []string{"columns of rows of the table", ", which the index ", "a read saw at commit", "the cache of", "the replay of the whole log", "the log is broken: it drops a column of the table ", "the log is broken: it adds the column "},
 	},
 	{
 		// Only bytes that are damaged on their way give a commit object that cannot be read.
@@ -1654,7 +1656,7 @@ var plantedBugs = []plantedBug{
 		name:     "a full disk that is not taken for a local failure",
 		workload: plant(disking("full-disk write"), "fullNotLocal"),
 		control:  new(plant(disking("write"), "fullNotLocal")),
-		symptoms: []string{"the instance went on serving after a failed full-disk write", "began a write transaction after its disk had failed a full-disk write", "full-disk writes, and the instance did not stop for it"},
+		symptoms: []string{"the instance went on serving after a failed full-disk write", "began a write transaction after its disk had failed a full-disk write", "full-disk writes, and the instance did not stop for it", "sqlite: database or disk is full (code 13), and the model: "},
 	},
 	{
 		// A scan of a write transaction reads the cache when its pages are not in SQLite's page cache,
@@ -1747,8 +1749,9 @@ var plantedBugs = []plantedBug{
 		workload: plant(walking(func(w *workload) {
 			w.spoolLimits = []int64{500, 1000, 2000}
 		}), "spoolCut"),
-		control:  new(plant(walking(func(w *workload) {}), "spoolCut")),
-		symptoms: []string{"the cache of", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
+		control: new(plant(walking(func(w *workload) {}), "spoolCut")),
+		// A delete of a transaction misses a row that the cache does not have (seed 470).
+		symptoms: []string{"in a transaction found a row: ", "the cache of", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
 	},
 	{
 		bug:  "spoolSkipped",
@@ -1765,8 +1768,10 @@ var plantedBugs = []plantedBug{
 		workload: plant(walking(func(w *workload) {
 			w.damagedSpool = 200
 		}), "spoolTrusted"),
-		control:  new(plant(walking(func(w *workload) {}), "spoolTrusted")),
-		symptoms: []string{"the cache of", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
+		control: new(plant(walking(func(w *workload) {}), "spoolTrusted")),
+		// A delete of a transaction finds a row that the log does not have, so the harness's log refuses that commit and
+		// holds none of the positions after it (seed 582).
+		symptoms: []string{"in a transaction found a row: ", "which the log does not hold", "the cache of", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
 	},
 	{
 		bug:      "spoolReadEnds",
@@ -1800,7 +1805,15 @@ var plantedBugs = []plantedBug{
 		control: new(plant(walking(func(w *workload) {
 			w.faults.BrokenRead, w.faults.CutOff, w.faults.Outage = 0, 0, 0
 		}), "brokenKept")),
-		symptoms: []string{"the cache of", "which the log does not hold", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
+		// What the broken download gave stands before the commit object in the spool, so its changes are applied
+		// in part, and the cache has too few rows or too many. Each symptom comes of that, and no seed named here
+		// finds anything without the bug: the state of the cache at the end (seed 1), a read (seed 2), a
+		// transaction's read of a row (seed 82), and its scan (seed 7) differ from the log's; a later commit object
+		// changes a row or a table that the cache does not have, which stops the instance (seed 1); and a writer
+		// on such a cache deletes a row that the log does not have, so the harness's log refuses that commit and
+		// holds none of the positions after it (seed 2). A new index takes a name that the log has already (seed 33),
+		// and a delete of a transaction misses a row (seed 396).
+		symptoms: []string{"in a transaction found a row: ", "whose name is taken: <nil>, and the model: the index exists", "the cache of", "which the log does not hold", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
 	},
 	{
 		// A catch-up fails for a lost lease, a stop, or a close of its instance, one of which every
@@ -1816,7 +1829,14 @@ var plantedBugs = []plantedBug{
 		workload: plant(walking(func(w *workload) {
 			w.damaged = 200
 		}), "walkUnchecked"),
-		control:  new(plant(walking(func(w *workload) {}), "walkUnchecked")),
+		control: new(plant(walking(func(w *workload) {}), "walkUnchecked")),
+		// A damaged header gives the walk a parent that is no commit object, which stops the instance (seed 2). Damage
+		// after the header is applied, so the cache has other rows, tables, or columns than the log. Each other
+		// symptom comes of that, and no seed named here finds anything without the bug: the state of the cache at
+		// the end (seed 12), a read (seed 15), a transaction's read of a row (seed 18), and its scan (seed 18) differ
+		// from the log's; an upsert has the columns of the log's table and not of the cache's (seed 65); and a
+		// writer on such a cache deletes a row that the log does not have, so the harness's log refuses that commit
+		// and holds none of the positions after it (seed 126).
 		symptoms: []string{"upsert: invalid: a row of", "the cache of", "which the log does not hold", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
 	},
 	{
@@ -1856,7 +1876,8 @@ var plantedBugs = []plantedBug{
 		// The renewal that learns of the loss must be on its way when the catch-up ends, so an instance
 		// renews all the time, on a slow network, and gets no answer to its renewals while a download takes
 		// long. A read finds the bug only once the instance has taken the lease again, during its next
-		// catch-up.
+		// catch-up. The next catch-up can also move the cache under a read of an instance that counts as serving, which
+		// finds it at another position and stops the instance (seed 495).
 		bug:  "lostWhileCaughtUp",
 		name: "a catch-up that loses the lease at its end and serves",
 		workload: plant(walking(func(w *workload) {
@@ -1866,7 +1887,7 @@ var plantedBugs = []plantedBug{
 			w.options.RenewAfter, w.latency, w.durations = 100*time.Millisecond, 500*time.Millisecond, []time.Duration{10 * time.Second}
 			w.options.ObjectTimeout, w.muting = 2*time.Minute, 15
 		}), "lostWhileCaughtUp"),
-		symptoms: []string{stale, unsettled},
+		symptoms: []string{stale, unsettled, ", where this instance has it at "},
 	},
 	{
 		bug:      "commitNeverReads",

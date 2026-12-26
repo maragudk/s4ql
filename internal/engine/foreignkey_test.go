@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -310,6 +309,8 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 		{"update t set k = 9 where k = 4", ""},
 		{"update t set k = 9, up = 9 where k = 4", ""},
 		{"update t set k = 9, up = 4 where k = 4", ""},
+		{"update t set k = 9, up = null where k = 1", ""},
+		{"update t set k = 9, up = null where k = 4", ""},
 		{"update t set k = k + 10", ""},
 		{"update t set k = k + 10, up = up + 10", keyFailed},
 		{"update t set k = k + 10, up = 1", keyFailed},
@@ -658,6 +659,19 @@ func TestEngine_foreignKeyTables(t *testing.T) {
 		})
 	}
 
+	t.Run("should name the first table by its name that references the columns of the index, whichever was created first", func(t *testing.T) {
+		for _, names := range [][]string{{"c", "b"}, {"b", "c"}} {
+			d := newDuo(t, 0, setup...)
+			for _, name := range names {
+				d.run("create table " + name + " (k int primary key, a int references p (u))" + tail).ok()
+			}
+			_, err := d.i.c.Exec(t.Context(), "drop index pu")
+			e, ok := errors.AsType[*stmt.NotSupportedError](err)
+			is.True(t, ok)
+			is.True(t, strings.HasPrefix(e.What, "DROP INDEX of the unique index of the columns that a FOREIGN KEY of b references; "), e.What)
+		}
+	})
+
 	t.Run("should refuse to drop the last unique index of the columns that a key references, and drop it once another holds them", func(t *testing.T) {
 		d := newDuo(t, 0, setup...)
 		d.run("create table c (k int primary key, a int references p (u))" + tail).ok()
@@ -799,7 +813,7 @@ func TestEngine_foreignKeySelfReference(t *testing.T) {
 		})
 	}
 
-	t.Run("should fail as SQLite does for a row without its parent that a cascade leaves in a table that references itself", func(t *testing.T) {
+	t.Run("should fail as SQLite does for a row without its parent that an update leaves beside a cascade in a table that references itself", func(t *testing.T) {
 		d := newDuo(t, 0,
 			"create table h (q int primary key"+tail,
 			"create table g (x int, y int, z int references h (q), primary key (x, y)"+tail,
@@ -1402,8 +1416,8 @@ func (o *oracle) rowCount(t testing.TB) (n int64) {
 // keyedRun is what a statement of the profile of foreign keys does in SQLite.
 type keyedRun struct {
 	want answer
-	// rule is what refuses the statement, as [stmttest.KeyRefusal] says, and then it does not run.
-	rule string
+	// rule and refusal are what refuses the statement, as [stmttest.KeyRefusal] says, and then it does not run.
+	rule, refusal string
 	// kind names what a write does with the foreign keys, and how it ends, or is "".
 	kind string
 	// acts reports whether the statement is a delete from a table that a key with an action references, and
@@ -1415,14 +1429,17 @@ type keyedRun struct {
 	updates  bool
 	updated  int64
 	cascades []string
-	// mayMove is set for an update that fails in SQLite, and whose cascades can give another primary key to a
-	// row that it found: s4ql can have refused it before.
-	mayMove bool
+	// moved is the refusal that s4ql can have for an update that fails in SQLite, and whose cascades can give another
+	// primary key to a row that it found, or "".
+	moved string
 	// before is SQLite's count of changes before the statement.
 	before int64
 	// recounted is set where SQLite counts the rows of a table that it drops.
 	recounted bool
 }
+
+// recounting is the excuse of a DROP TABLE of a table that references itself, whose rows changes() has in SQLite.
+const recounting = "foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows"
 
 // movesFound is a part of the message that refuses an update for whose row a cascade gives another primary key to
 // a row that the update found and has yet to change.
@@ -1440,9 +1457,9 @@ func (o *oracle) keyed(t testing.TB, s stmt.Statement, src string, args []any, r
 		if readOnly {
 			break
 		}
-		k.rule = stmttest.KeyRefusal(s, keyed{t, o})
+		k.rule, k.refusal = stmttest.KeyRefusal(s, keyed{t, o})
 	default:
-		k.rule = stmttest.KeyRefusal(s, keyed{t, o})
+		k.rule, k.refusal = stmttest.KeyRefusal(s, keyed{t, o})
 	}
 	if k.rule != "" {
 		return k
@@ -1498,11 +1515,13 @@ func (o *oracle) keyed(t testing.TB, s stmt.Statement, src string, args []any, r
 		is.Equal(t, "", o.run(t, "rollback to s4ql_moves").err)
 		is.Equal(t, "", o.run(t, "release s4ql_moves").err)
 		o.setChanges(t, k.before)
-		return keyedRun{rule: movesFound, before: k.before}
+		return keyedRun{rule: movesFound, refusal: stmttest.MovesFound(name), before: k.before}
 	}
 	is.Equal(t, "", o.run(t, "release s4ql_moves").err)
 	o.setChanges(t, changes)
-	k.mayMove = found >= 0 && k.want.err != ""
+	if found >= 0 && k.want.err != "" {
+		k.moved = stmttest.MovesFound(name)
+	}
 	if _, ok := s.(*stmt.Delete); ok {
 		k.acts = slices.ContainsFunc(keys, func(key stmttest.TableKey) bool {
 			return strings.EqualFold(key.Parent, name) && key.OnDelete != stmt.NoAction
@@ -1559,15 +1578,30 @@ func (o *oracle) totalChanges(t testing.TB) int64 {
 	return n
 }
 
-// readsHost matches a text that reads the clock or draws random bytes.
-var readsHost = regexp.MustCompile(`(?i)\b(randomblob|strftime|date|time|datetime|julianday|unixepoch|current_\w+)\b`)
+func TestPair_fuzzKeyed(t *testing.T) {
+	t.Run("should compare a write of a table with a foreign key that reads the clock or draws random bytes", func(t *testing.T) {
+		p := newPair(t, newInstance(t, generatedOptions()), tally{})
+		p.fuzzed = true
+		for _, src := range []string{
+			"create table p (k int primary key, at text, b blob) strict, without rowid",
+			"create table c (k int primary key, a int references p (k), at text, b blob) strict, without rowid",
+			"insert into p values (1, strftime('%s'), randomblob(4))",
+			"insert into c values (1, 1, strftime('%Y-%m-%dT%H:%M:%fZ'), randomblob(4)), (2, null, null, randomblob(2))",
+			"insert into c values (3, 9, strftime('%s'), randomblob(4))",
+			"update c set at = strftime('%H:%M'), b = randomblob(8)",
+			"update p set b = randomblob(3) returning b",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: strings.Contains(src, "returning"), Supported: true}), src)
+		}
+		is.Equal(t, p.o.state(t), p.i.state())
+	})
+}
 
 // fuzzKeyed is [pair.checkKeyed] for a call c of [FuzzSQL], and reports whether it held it: a statement that
 // declares a foreign key, that changes the rows or the schema of a table with one, or that drops an index. It
 // leaves to the other checks a statement that the engine refuses for its types or that fails with an error of
-// evaluation, which the keys do not decide, and does not run one that reads the clock or draws random bytes,
-// whose values would differ between the two, or that inserts the rows of a select that can
-// give more than one, whose order can decide.
+// evaluation, which the keys do not decide, and one that inserts the rows of a select that can give more than one,
+// whose order can decide.
 func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 	t := p.t
 	t.Helper()
@@ -1595,37 +1629,24 @@ func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 	}) {
 		return "", false
 	}
-	if readsHost.MatchString(c.Src) {
-		p.y.excused("foreign keys: a statement of the fuzzer that reads the clock or draws random bytes")
-		return "", true
-	}
 	if kind, _ := checkArguments(c, answer{}); kind != "" {
 		return "", false
 	}
-	if stmttest.KeyRefusal(s, keyed{t, p.o}) == "" {
+	if rule, _ := stmttest.KeyRefusal(s, keyed{t, p.o}); rule == "" {
 		is.NotError(t, p.i.c.Begin(t.Context()))
 		got := p.i.queryValues(c.Src, values(c.Args))
 		is.NotError(t, p.i.c.Rollback(t.Context()))
-		if strings.Contains(got.message, "correlated subquery in SET that reads a table whose rows ON UPDATE CASCADE") {
-			p.y.excused("foreign keys: a correlated subquery of a table that a cascade changes")
-			return "", true
-		}
 		if got.err == "not supported" && !strings.Contains(got.message, movesFound) || got.err == evaluationError {
 			return "", false
 		}
 	}
 	if insertsSelect(s) && p.o.prepare(t, c.Src) == nil && !p.readOnly {
 		plan, err := selectedPlan(t, p.o, c.Src, s.(*stmt.Insert), oracleArgs(c.Args), 0, nil, nil)
-		if errors.Is(err, stmttest.ErrSelectNotHeld) || errors.Is(err, stmttest.ErrNotHeld) {
-			p.y.excused("foreign keys: an insert of the fuzzer of a select that the model does not hold")
-			return "", true
+		if errors.Is(err, stmttest.ErrSelectNotHeld) || errors.Is(err, stmttest.ErrNotHeld) || err == nil && slices.ContainsFunc(plan.Outcomes, func(o stmttest.SelectedOutcome) bool { return len(o.Rows) > 1 }) {
+			return "", false
 		}
 		if err != nil {
 			return fmt.Sprintf("%q: the model of the insert: %v", c.Src, err), true
-		}
-		if slices.ContainsFunc(plan.Outcomes, func(o stmttest.SelectedOutcome) bool { return len(o.Rows) > 1 }) {
-			p.y.excused("foreign keys: an insert of the fuzzer of a select that can give more than one row, whose order can decide")
-			return "", true
 		}
 	}
 	return p.checkKeyed(c), true
@@ -1650,13 +1671,7 @@ func (p *pair) keyPrefix() string {
 		return stmttest.DropColumns.KeyKind()
 	case p.foreigns && p.renames:
 		return stmttest.AlterRename.KeyKind()
-	}
-	return p.excusePrefix()
-}
-
-// excusePrefix is the start of the kinds of the excuses of the pair for foreign keys.
-func (p *pair) excusePrefix() string {
-	if p.foreigns && p.advice == stmttest.KeyUpdates.KeyKind() {
+	case p.foreigns && p.advice == stmttest.KeyUpdates.KeyKind():
 		return p.advice
 	}
 	return stmttest.ForeignKeys.KeyKind()
@@ -1713,13 +1728,13 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 			continue
 		}
 		if k.rule != "" {
-			if got.err != "not supported" || !strings.Contains(got.message, k.rule) {
-				return fail("the engine gives %v (%q), and s4ql refuses it with %q", got, got.message, k.rule)
+			if got.err != "not supported" || !stmttest.SameRefusal(got.message, k.refusal) {
+				return fail("the engine gives %v (%q), and s4ql refuses it with %q", got, got.message, k.refusal)
 			}
 			count("refused: " + k.rule)
 			continue
 		}
-		if k.mayMove && got.err == "not supported" && strings.Contains(got.message, movesFound) {
+		if k.moved != "" && stmttest.SameRefusal(got.message, k.moved) {
 			count("refused where SQLite fails: " + movesFound)
 			p.o.setChanges(t, k.before)
 			continue
@@ -1730,6 +1745,11 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 		}
 		if got.String() != want.String() || got.offset != want.offset {
 			return fail("the engine gives\n%v (%q at %v)\nand SQLite\n%v (at %v)", got, got.message, got.offset, want, want.offset)
+		}
+		if stmttest.ReturningOf(s).Present() {
+			if failure := returnedAs(got, want); failure != "" {
+				return fail("%v", failure)
+			}
 		}
 		if changes, _ := p.o.changes(t); i.changes != changes {
 			return fail("the engine counts %v changes, and SQLite %v", i.changes, changes)
@@ -1773,7 +1793,7 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 		p.y.excused("a statement that s4ql refuses for a foreign key, checked against its rule")
 		return ""
 	case k.recounted:
-		p.y.excused(p.excusePrefix() + "DROP TABLE of a table that references itself, after which SQLite counts its rows")
+		p.y.excused(recounting)
 	}
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)

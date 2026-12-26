@@ -224,6 +224,12 @@ type Profile struct {
 	// Sets makes every call one of [setSequence]: a statement with IN of a subquery, or a write to its
 	// tables. The area of IN of a subquery is off without it.
 	Sets bool
+	// Crosses makes every call one of [crossedSequence]: a statement whose conditions and list cross the
+	// operators that fail with every form of a select, which no model holds.
+	Crosses bool
+	// Orders makes every call one of [orderedSequence]: a statement whose rows come in an order that s4ql
+	// promises, or whose error comes after rows.
+	Orders bool
 	// Correlated makes every call one of [correlatedSequence]: a statement with a subquery that names a
 	// column of the statement, or a write to its tables. The area of correlated subqueries is off without it.
 	Correlated bool
@@ -266,6 +272,9 @@ type Profile struct {
 	// JSON makes every call one of [jsonSequence]: a statement with -> or ->>, or a write to its tables. The area
 	// of these is off without it.
 	JSON bool
+	// BodyAnswers makes every call one of [answerSequence]: a select whose window functions or aggregates read
+	// the computed columns of a body, or a write to its table. The area of these is off without it.
+	BodyAnswers bool
 	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
 	// tables. The area of the columns that are added is off without it.
 	AddColumns bool
@@ -703,6 +712,25 @@ var (
 	// one statement. SQLite judges each of its statements itself, and no model does. Its tables are those of Joins
 	// and one more.
 	Nested = &Profile{Name: "nested", slot: 60, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Nested: true}
+	// BodyAnswers writes selects with a window function over a CTE or a subquery in FROM whose columns fail for
+	// some rows of one table: a column inside an expression that does not read it for the row that fails, alone in
+	// the list, in the ORDER BY alone, or not named; for each row, or for the row that stands for a group; under a
+	// WHERE, a HAVING, and a LIMIT that leave the row out; and the same without a window function. It also writes
+	// two aggregates of randomblob over the columns of a body, which SQLite computes once where the two have one
+	// value and writes the body into the select, and twice elsewhere.
+	BodyAnswers = &Profile{Name: "bodyanswers", slot: 63, Weights: weights(2, 4, 20, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, BodyAnswers: true}
+	// Crossed writes the operators that fail, in arithmetic, a long text, a LIKE, a CASE, and an IN of a list,
+	// beside conditions that are true, false, and NULL, in and out of an OR and of a subquery, over the row around
+	// it and not, in the WHERE of a select of one table, of a join and its ON, of a body, of DISTINCT, of a window,
+	// of groups and an aggregate, and of an update and a delete; and, one time in fourteen, beside a comparison
+	// that the exact types refuse. No profile of one form crosses it with those of the others, and where no
+	// model holds a statement a check judges it by its text. Its tables have columns of every type.
+	Crossed = &Profile{Name: "crossed", slot: 50, Weights: weights(1, 3, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Crosses: true}
+	// Ordered writes statements whose rows come in an order that s4ql promises, over several rows: an insert, an
+	// upsert, an update, and a delete with RETURNING, under an OR, a LIKE, an IN of a subquery, a correlated
+	// subquery, and a value; selects that fail at a later row; groups whose result column fails for a later group,
+	// with and without an ORDER BY and a LIMIT; and joins and correlated subqueries over columns of REAL and BLOB.
+	Ordered = &Profile{Name: "ordered", slot: 58, Weights: weights(1, 3, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Orders: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -749,6 +777,8 @@ func (p *Profile) AdviceKind() string {
 		return "renames: "
 	case p.KeyUpdates:
 		return "key updates: "
+	case p.BodyAnswers:
+		return "answers: "
 	}
 	return "joins: "
 }
@@ -800,10 +830,10 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
 // that it names, which leaves the slots before it to profiles to come:
-// slots 38, 44, 45, 50, 52, 54, 58, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// slots 38, 44, 45, 52, 54, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Nested, Snapshots}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Crossed, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, Ordered, InsertErrors, Nested, Snapshots, BodyAnswers}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -932,6 +962,10 @@ const (
 	areaBodyJoins = "bodyjoins"
 	// areaSets draws the tables and the calls of [setSequence].
 	areaSets = "sets"
+	// areaCrossed draws the tables and the calls of [crossedSequence].
+	areaCrossed = "crossed"
+	// areaOrdered draws the tables and the calls of [orderedSequence].
+	areaOrdered = "ordered"
 	// areaCorrelated draws the tables and the calls of [correlatedSequence].
 	areaCorrelated = "correlated"
 	// areaLookups draws the tables of [newLookupSequence].
@@ -962,6 +996,8 @@ const (
 	areaTextFns = "textfns"
 	// areaJSON draws the calls of [jsonSequence].
 	areaJSON = "json"
+	// areaBodyAnswers draws the table and the calls of [answerSequence].
+	areaBodyAnswers = "bodyanswers"
 	// areaAddColumns draws the tables and the calls of [addSequence].
 	areaAddColumns = "addcolumn"
 	// areaSchema draws the tables and the calls of [schemaSequence].
@@ -1056,6 +1092,10 @@ func (p *Profile) on(area string) bool {
 		return p.Lookups
 	case areaInsertSelect:
 		return p.InsertSelects
+	case areaCrossed:
+		return p.Crosses
+	case areaOrdered:
+		return p.Orders
 	case areaUniques:
 		return p.Uniques
 	case areaForeignKeys:
@@ -1080,6 +1120,8 @@ func (p *Profile) on(area string) bool {
 		return p.TextFns
 	case areaJSON:
 		return p.JSON
+	case areaBodyAnswers:
+		return p.BodyAnswers
 	case areaAddColumns:
 		return p.AddColumns
 	case areaDropColumns:

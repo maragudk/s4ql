@@ -19,6 +19,7 @@ mixed	666	222	call query
 mixed	361	120	call query row
 mixed	121	40	call query row with arguments
 mixed	234	78	call query with arguments
+mixed	4211	1403	compared with SQLite
 mixed	54	18	createindex already exists
 mixed	14	4	createindex attempt to write a readonly database
 mixed	17	5	createindex no such column
@@ -479,6 +480,7 @@ tables	6	2	call prepare, query with arguments
 tables	60	20	call query
 tables	36	12	call query row
 tables	6	2	call query with arguments
+tables	525	175	compared with SQLite
 tables	36	12	createtable already exists
 tables	37	12	createtable ok
 tables	13	4	droptable no such table
@@ -614,6 +616,7 @@ where	150	50	call query
 where	81	27	call query row
 where	34	11	call query row with arguments
 where	58	19	call query with arguments
+where	748	249	compared with SQLite
 where	84	28	createtable already exists
 where	42	14	createtable ok
 where	3	1	droptable no such table
@@ -801,6 +804,7 @@ changes	42	14	call query
 changes	35	11	call query row
 changes	15	5	call query row with arguments
 changes	20	6	call query with arguments
+changes	490	163	compared with SQLite
 changes	48	16	createtable already exists
 changes	26	8	createtable ok
 changes	8	2	droptable no such table
@@ -946,6 +950,7 @@ indexes	75	25	call query
 indexes	42	14	call query row
 indexes	14	4	call query row with arguments
 indexes	23	7	call query with arguments
+indexes	601	200	compared with SQLite
 indexes	12	4	createindex already exists
 indexes	10	3	createindex no such column
 indexes	17	5	createindex no such table
@@ -1121,6 +1126,7 @@ exists	130	43	call query
 exists	95	31	call query row
 exists	21	7	call query row with arguments
 exists	17	5	call query with arguments
+exists	2290	763	compared with SQLite
 exists	87	29	createindex already exists
 exists	20	6	createindex attempt to write a readonly database
 exists	40	13	createindex no such column
@@ -1348,6 +1354,7 @@ defaults	253	84	call query
 defaults	133	44	call query row
 defaults	21	7	call query row with arguments
 defaults	43	14	call query with arguments
+defaults	2233	744	compared with SQLite
 defaults	396	132	createtable already exists
 defaults	152	50	createtable ok
 defaults	21	7	droptable no such table
@@ -1584,6 +1591,7 @@ valuefirst	348	116	call query
 valuefirst	169	56	call query row
 valuefirst	81	27	call query row with arguments
 valuefirst	164	54	call query with arguments
+valuefirst	2315	771	compared with SQLite
 valuefirst	75	25	createindex already exists
 valuefirst	24	8	createindex attempt to write a readonly database
 valuefirst	4	1	createindex no such column
@@ -1896,6 +1904,7 @@ transactions	111	37	call query
 transactions	67	22	call query row
 transactions	34	11	call query row with arguments
 transactions	26	8	call query with arguments
+transactions	1229	409	compared with SQLite
 transactions	10	3	createindex already exists
 transactions	7	2	createindex no such table
 transactions	17	5	createindex ok
@@ -2115,6 +2124,7 @@ arguments	211	70	call query
 arguments	125	41	call query row
 arguments	51	17	call query row with arguments
 arguments	108	36	call query with arguments
+arguments	858	286	compared with SQLite
 arguments	79	26	createtable already exists
 arguments	75	25	createtable ok
 arguments	29	9	createtable wrong number of arguments
@@ -2349,6 +2359,7 @@ order	331	110	call query
 order	152	50	call query row
 order	54	18	call query row with arguments
 order	129	43	call query with arguments
+order	1925	641	compared with SQLite
 order	141	47	createindex already exists
 order	4	1	createindex attempt to write a readonly database
 order	13	4	createindex no such column
@@ -2601,6 +2612,7 @@ returning	272	90	call query
 returning	150	50	call query row
 returning	56	18	call query row with arguments
 returning	103	34	call query with arguments
+returning	1793	597	compared with SQLite
 returning	36	12	createindex already exists
 returning	17	5	createindex attempt to write a readonly database
 returning	3	1	createindex no such column
@@ -2874,6 +2886,7 @@ subquery	453	151	call query
 subquery	268	89	call query row
 subquery	190	63	call query row with arguments
 subquery	322	107	call query with arguments
+subquery	2181	727	compared with SQLite
 subquery	60	20	createindex already exists
 subquery	8	2	createindex attempt to write a readonly database
 subquery	5	1	createindex no such column
@@ -3176,6 +3189,7 @@ arithmetic	226	75	call query
 arithmetic	145	48	call query row
 arithmetic	87	29	call query row with arguments
 arithmetic	109	36	call query with arguments
+arithmetic	1329	443	compared with SQLite
 arithmetic	28	9	createindex already exists
 arithmetic	15	5	createindex attempt to write a readonly database
 arithmetic	29	9	createindex no such table
@@ -3470,6 +3484,7 @@ several	282	94	call query
 several	155	51	call query row
 several	65	21	call query row with arguments
 several	131	43	call query with arguments
+several	3910	1303	compared with SQLite
 several	24	8	createindex already exists
 several	4	1	createindex attempt to write a readonly database
 several	26	8	createindex no such table
@@ -3815,6 +3830,7 @@ textfunctions	81	27	call query
 textfunctions	35	11	call query row
 textfunctions	15	5	call query row with arguments
 textfunctions	41	13	call query with arguments
+textfunctions	427	142	compared with SQLite
 textfunctions	15	5	createindex already exists
 textfunctions	9	3	createindex no such table
 textfunctions	16	5	createindex ok
@@ -3974,6 +3990,7 @@ upserts	341	113	call query
 upserts	184	61	call query row
 upserts	69	23	call query row with arguments
 upserts	172	57	call query with arguments
+upserts	2274	758	compared with SQLite
 upserts	34	11	createindex already exists
 upserts	15	5	createindex attempt to write a readonly database
 upserts	38	12	createindex no such table
@@ -4288,6 +4305,7 @@ selectlist	683	227	call query
 selectlist	354	118	call query row
 selectlist	186	62	call query row with arguments
 selectlist	359	119	call query with arguments
+selectlist	4392	1464	compared with SQLite
 selectlist	54	18	createindex already exists
 selectlist	24	8	createindex attempt to write a readonly database
 selectlist	50	16	createindex no such table
@@ -4312,7 +4330,6 @@ selectlist	2	=	excused: a statement with a subquery with a name in double quotes
 selectlist	1	=	excused: a subquery of a column of another type than the column that it is compared with, checked against s4ql's rule
 selectlist	5	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
 selectlist	65	=	excused: a value of another type than its column, checked against s4ql's rule
-selectlist	4	1	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 selectlist	72	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 selectlist	93	31	insert UNIQUE constraint failed
 selectlist	6	2	insert has no column named
@@ -4408,7 +4425,6 @@ selectlist	6	2	reached: comparison with literal null ok
 selectlist	7	2	reached: comparison with literal real -0.0 ok
 selectlist	23	7	reached: comparison with literal real ok
 selectlist	37	12	reached: comparison with literal text ok
-selectlist	3	1	reached: correlated: select beyond the model
 selectlist	7	2	reached: delete WHERE that reads a get of one key ok, rows changed
 selectlist	4	1	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
 selectlist	7	2	reached: delete WHERE with a column in double quotes that the table does not have no such column
@@ -4482,6 +4498,7 @@ selectlist	3	1	reached: insert with two faults: NOT NULL constraint failed
 selectlist	58	19	reached: insert without a list UNIQUE constraint failed
 selectlist	50	16	reached: insert without a list attempt to write a readonly database
 selectlist	247	82	reached: insert without a list ok
+selectlist	4	1	reached: joins: error before any row: s4ql: subquery used as a value gave more than one row
 selectlist	20	6	reached: joins: refused: a term of GROUP BY twice
 selectlist	36	12	reached: listed: EXISTS failed before any row
 selectlist	457	152	reached: listed: EXISTS gave 0
@@ -4643,6 +4660,7 @@ computed	202	67	call query
 computed	104	34	call query row
 computed	33	11	call query row with arguments
 computed	86	28	call query with arguments
+computed	1361	453	compared with SQLite
 computed	15	5	createindex already exists
 computed	6	2	createindex attempt to write a readonly database
 computed	4	1	createindex no such column
@@ -4955,6 +4973,7 @@ aggregates	5559	1853	call query
 aggregates	3285	1095	call query row
 aggregates	540	180	call query row with arguments
 aggregates	880	293	call query with arguments
+aggregates	36582	12194	compared with SQLite
 aggregates	145	48	createindex already exists
 aggregates	136	45	createindex attempt to write a readonly database
 aggregates	20	6	createindex no such column
@@ -5622,6 +5641,7 @@ joins	1363	454	call query
 joins	743	247	call query row
 joins	166	55	call query row with arguments
 joins	265	88	call query with arguments
+joins	10946	3648	compared with SQLite
 joins	24	8	createindex attempt to write a readonly database
 joins	82	27	createindex no such table
 joins	640	213	createindex ok
@@ -5860,6 +5880,7 @@ distinct	735	245	call query
 distinct	388	129	call query row
 distinct	63	21	call query row with arguments
 distinct	100	33	call query with arguments
+distinct	5230	1743	compared with SQLite
 distinct	6	2	createindex attempt to write a readonly database
 distinct	16	5	createindex no such table
 distinct	277	92	createindex ok
@@ -6090,6 +6111,7 @@ time	785	261	call query
 time	408	136	call query row
 time	145	48	call query row with arguments
 time	321	107	call query with arguments
+time	3091	1030	compared with SQLite
 time	12	4	createindex attempt to write a readonly database
 time	27	9	createindex no such table
 time	413	137	createindex ok
@@ -6411,6 +6433,7 @@ inserts	338	112	call query
 inserts	157	52	call query row
 inserts	89	29	call query row with arguments
 inserts	180	60	call query with arguments
+inserts	2043	681	compared with SQLite
 inserts	35	11	createindex already exists
 inserts	9	3	createindex attempt to write a readonly database
 inserts	13	4	createindex no such table
@@ -6672,6 +6695,7 @@ or	1364	454	call query
 or	698	232	call query row
 or	403	134	call query row with arguments
 or	765	255	call query with arguments
+or	11104	3701	compared with SQLite
 or	5	1	createindex attempt to write a readonly database
 or	61	20	createindex no such table
 or	657	219	createindex ok
@@ -6887,6 +6911,7 @@ joins3	845	281	call query
 joins3	456	152	call query row
 joins3	99	33	call query row with arguments
 joins3	189	63	call query with arguments
+joins3	11229	3743	compared with SQLite
 joins3	15	5	createindex attempt to write a readonly database
 joins3	210	70	createindex no such table
 joins3	976	325	createindex ok
@@ -7125,6 +7150,7 @@ conditional	503	167	call query
 conditional	278	92	call query row
 conditional	55	18	call query row with arguments
 conditional	95	31	call query with arguments
+conditional	4795	1598	compared with SQLite
 conditional	16	5	createindex no such table
 conditional	145	48	createindex ok
 conditional	467	155	createtable ok
@@ -7430,6 +7456,7 @@ countdistinct	590	196	call query
 countdistinct	341	113	call query row
 countdistinct	38	12	call query row with arguments
 countdistinct	55	18	call query with arguments
+countdistinct	5485	1828	compared with SQLite
 countdistinct	9	3	createindex attempt to write a readonly database
 countdistinct	30	10	createindex no such table
 countdistinct	247	82	createindex ok
@@ -7632,6 +7659,7 @@ cte	883	294	call query
 cte	480	160	call query row
 cte	185	61	call query row with arguments
 cte	336	112	call query with arguments
+cte	8107	2702	compared with SQLite
 cte	42	14	createindex attempt to write a readonly database
 cte	70	23	createindex no such table
 cte	499	166	createindex ok
@@ -7874,6 +7902,7 @@ valuesexprs	796	265	call query
 valuesexprs	426	142	call query row
 valuesexprs	306	102	call query row with arguments
 valuesexprs	601	200	call query with arguments
+valuesexprs	8013	2671	compared with SQLite
 valuesexprs	32	10	createindex attempt to write a readonly database
 valuesexprs	50	16	createindex no such table
 valuesexprs	561	187	createindex ok
@@ -8177,6 +8206,7 @@ returningexprs	1093	364	call query
 returningexprs	610	203	call query row
 returningexprs	436	145	call query row with arguments
 returningexprs	780	260	call query with arguments
+returningexprs	3868	1289	compared with SQLite
 returningexprs	4	1	createindex attempt to write a readonly database
 returningexprs	17	5	createindex no such table
 returningexprs	221	73	createindex ok
@@ -8510,6 +8540,7 @@ like	1272	424	call query
 like	668	222	call query row
 like	222	74	call query row with arguments
 like	456	152	call query with arguments
+like	11213	3737	compared with SQLite
 like	25	8	createindex attempt to write a readonly database
 like	89	29	createindex no such table
 like	556	185	createindex ok
@@ -8765,6 +8796,7 @@ insubquery	1307	435	call query
 insubquery	659	219	call query row
 insubquery	176	58	call query row with arguments
 insubquery	328	109	call query with arguments
+insubquery	11378	3792	compared with SQLite
 insubquery	4	1	createindex attempt to write a readonly database
 insubquery	63	21	createindex no such table
 insubquery	594	198	createindex ok
@@ -9020,6 +9052,7 @@ keys	536	178	call query
 keys	296	98	call query row
 keys	122	40	call query row with arguments
 keys	230	76	call query with arguments
+keys	7233	2411	compared with SQLite
 keys	15	5	createindex attempt to write a readonly database
 keys	21	7	createindex no such table
 keys	168	56	createindex ok
@@ -9357,6 +9390,7 @@ textfns	948	316	call query
 textfns	440	146	call query row
 textfns	62	20	call query row with arguments
 textfns	131	43	call query with arguments
+textfns	4395	1465	compared with SQLite
 textfns	3	1	createindex attempt to write a readonly database
 textfns	17	5	createindex no such table
 textfns	136	45	createindex ok
@@ -9634,6 +9668,7 @@ windows	745	248	call query
 windows	379	126	call query row
 windows	78	26	call query row with arguments
 windows	143	47	call query with arguments
+windows	4802	1600	compared with SQLite
 windows	4	1	createindex attempt to write a readonly database
 windows	25	8	createindex no such table
 windows	190	63	createindex ok
@@ -9888,6 +9923,7 @@ addcolumn	615	205	call query
 addcolumn	372	124	call query row
 addcolumn	207	69	call query row with arguments
 addcolumn	342	114	call query with arguments
+addcolumn	7392	2464	compared with SQLite
 addcolumn	36	12	createindex attempt to write a readonly database
 addcolumn	83	27	createindex no such column
 addcolumn	41	13	createindex no such table
@@ -10235,6 +10271,7 @@ unique	395	131	call query
 unique	215	71	call query row
 unique	74	24	call query row with arguments
 unique	131	43	call query with arguments
+unique	7889	2629	compared with SQLite
 unique	18	6	createindex already exists
 unique	31	10	createindex attempt to write a readonly database
 unique	134	44	createindex no such table
@@ -10598,6 +10635,7 @@ correlated	1206	402	call query
 correlated	680	226	call query row
 correlated	116	38	call query row with arguments
 correlated	181	60	call query with arguments
+correlated	10909	3636	compared with SQLite
 correlated	24	8	createindex attempt to write a readonly database
 correlated	74	24	createindex no such table
 correlated	553	184	createindex ok
@@ -10839,6 +10877,7 @@ union	1388	462	call query
 union	775	258	call query row
 union	170	56	call query row with arguments
 union	329	109	call query with arguments
+union	7460	2486	compared with SQLite
 union	13	4	createindex attempt to write a readonly database
 union	29	9	createindex no such table
 union	383	127	createindex ok
@@ -11070,6 +11109,7 @@ foreignkeys	411	137	call query
 foreignkeys	248	82	call query row
 foreignkeys	104	34	call query row with arguments
 foreignkeys	167	55	call query with arguments
+foreignkeys	9273	3091	compared with SQLite
 foreignkeys	258	86	createtable ok
 foreignkeys	12	4	dropindex attempt to write a readonly database
 foreignkeys	4	1	dropindex no such index
@@ -11438,6 +11478,7 @@ bodyjoins	1291	430	call query
 bodyjoins	766	255	call query row
 bodyjoins	141	47	call query row with arguments
 bodyjoins	248	82	call query with arguments
+bodyjoins	8221	2740	compared with SQLite
 bodyjoins	12	4	createindex attempt to write a readonly database
 bodyjoins	64	21	createindex no such table
 bodyjoins	432	144	createindex ok
@@ -11510,11 +11551,11 @@ bodyjoins	24	8	reached: bodyjoins: body streamed with a value
 bodyjoins	62	20	reached: bodyjoins: body streamed with a window function
 bodyjoins	61	20	reached: bodyjoins: body streamed with an aggregate
 bodyjoins	8	2	reached: bodyjoins: body streamed with no table
-bodyjoins	528	176	reached: bodyjoins: compared with SQLite's rows alone
+bodyjoins	527	175	reached: bodyjoins: compared with SQLite's rows alone
 bodyjoins	21	7	reached: bodyjoins: error of a body that the join does not compute
 bodyjoins	19	6	reached: bodyjoins: error of a held body
 bodyjoins	8	2	reached: bodyjoins: error of the join of a body
-bodyjoins	481	160	reached: bodyjoins: first row of a join of a body
+bodyjoins	482	160	reached: bodyjoins: first row of a join of a body
 bodyjoins	315	105	reached: bodyjoins: groups of a join of a body
 bodyjoins	65	21	reached: bodyjoins: held body of one row without a condition that finds it
 bodyjoins	136	45	reached: bodyjoins: held rows that several columns find
@@ -11635,6 +11676,7 @@ uniqueorder	530	176	call query
 uniqueorder	280	93	call query row
 uniqueorder	89	29	call query row with arguments
 uniqueorder	139	46	call query with arguments
+uniqueorder	4733	1577	compared with SQLite
 uniqueorder	11	3	createindex attempt to write a readonly database
 uniqueorder	31	10	createindex no such table
 uniqueorder	399	133	createindex ok
@@ -11906,6 +11948,7 @@ params	1008	336	call query
 params	525	175	call query row
 params	482	160	call query row with arguments
 params	916	305	call query with arguments
+params	4938	1646	compared with SQLite
 params	6	2	createindex attempt to write a readonly database
 params	59	19	createindex no such table
 params	399	133	createindex ok
@@ -12271,6 +12314,7 @@ insertselect	511	170	call query
 insertselect	285	95	call query row
 insertselect	168	56	call query row with arguments
 insertselect	305	101	call query with arguments
+insertselect	9693	3231	compared with SQLite
 insertselect	15	5	createindex attempt to write a readonly database
 insertselect	37	12	createindex no such table
 insertselect	399	133	createindex ok
@@ -12510,6 +12554,7 @@ schema	989	329	call query
 schema	527	175	call query row
 schema	171	57	call query row with arguments
 schema	320	106	call query with arguments
+schema	5563	1854	compared with SQLite
 schema	52	17	createindex already exists
 schema	49	16	createindex attempt to write a readonly database
 schema	166	55	createindex no such table
@@ -12804,6 +12849,7 @@ json	1107	369	call query
 json	541	180	call query row
 json	74	24	call query row with arguments
 json	168	56	call query with arguments
+json	4081	1360	compared with SQLite
 json	6	2	createindex attempt to write a readonly database
 json	20	6	createindex no such table
 json	146	48	createindex ok
@@ -12966,6 +13012,158 @@ json	114	38	write transaction: rows left open
 json	3	1	write transaction: rows of RETURNING left open
 json	61	20	write transaction: select ok with rows after a write of the transaction
 json	40	13	write transaction: select while rows are open
+crossed	425	141	begin ok
+crossed	332	110	call begin
+crossed	10	3	call begin in a transaction
+crossed	10	3	call begin read-only in a transaction
+crossed	2400	800	call exec
+crossed	346	115	call exec with arguments
+crossed	1014	338	call prepare, exec
+crossed	507	169	call prepare, exec several times
+crossed	78	26	call prepare, exec several times with arguments
+crossed	146	48	call prepare, exec with arguments
+crossed	433	144	call prepare, query
+crossed	365	121	call prepare, query with arguments
+crossed	858	286	call query
+crossed	427	142	call query row
+crossed	369	123	call query row with arguments
+crossed	721	240	call query with arguments
+crossed	5243	1747	compared with SQLite
+crossed	4	1	createindex attempt to write a readonly database
+crossed	24	8	createindex no such table
+crossed	285	95	createindex ok
+crossed	682	227	createtable ok
+crossed	78	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+crossed	19	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+crossed	6	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+crossed	41	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+crossed	118	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+crossed	14	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+crossed	338	112	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+crossed	68	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+crossed	4	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+crossed	217	72	insert no such table
+crossed	2225	741	insert ok
+crossed	1049	349	other not supported
+crossed	204	68	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+crossed	1689	563	reached: NULL literal into a column that takes NULL ok
+crossed	4	1	reached: create index if not exists attempt to write a readonly database
+crossed	134	44	reached: create index if not exists did its work
+crossed	99	33	reached: create index if not exists did nothing: an index of the name exists
+crossed	22	7	reached: create index if not exists no such table
+crossed	10	3	reached: create table if not exists attempt to write a readonly database
+crossed	290	96	reached: create table if not exists did its work
+crossed	237	79	reached: create table if not exists did nothing: a table of the name exists
+crossed	12	4	reached: crossed: aggregate: 1/1: integer overflow
+crossed	122	40	reached: crossed: aggregate: ran
+crossed	13	4	reached: crossed: aggregate: refused
+crossed	21	7	reached: crossed: aggregate: s4ql: division by zero
+crossed	14	4	reached: crossed: aggregate: s4ql: integer overflow
+crossed	117	39	reached: crossed: body: ran
+crossed	21	7	reached: crossed: body: refused
+crossed	20	6	reached: crossed: body: s4ql: division by zero
+crossed	13	4	reached: crossed: body: s4ql: integer overflow
+crossed	146	48	reached: crossed: delete: ran
+crossed	17	5	reached: crossed: delete: refused in a read-only transaction
+crossed	101	33	reached: crossed: distinct: ran
+crossed	16	5	reached: crossed: distinct: refused
+crossed	22	7	reached: crossed: distinct: s4ql: division by zero
+crossed	7	2	reached: crossed: distinct: s4ql: integer overflow
+crossed	11	3	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
+crossed	131	43	reached: crossed: groups: ran
+crossed	7	2	reached: crossed: groups: refused
+crossed	38	12	reached: crossed: groups: s4ql: division by zero
+crossed	9	3	reached: crossed: groups: s4ql: integer overflow
+crossed	49	16	reached: crossed: join: ran
+crossed	7	2	reached: crossed: join: refused
+crossed	11	3	reached: crossed: join: s4ql: division by zero
+crossed	64	21	reached: crossed: left join: ran
+crossed	10	3	reached: crossed: left join: s4ql: division by zero
+crossed	12	4	reached: crossed: select: 1/1: ESCAPE expression must be a single character
+crossed	176	58	reached: crossed: select: ran
+crossed	24	8	reached: crossed: select: refused
+crossed	37	12	reached: crossed: select: s4ql: division by zero
+crossed	13	4	reached: crossed: select: s4ql: integer overflow
+crossed	12	4	reached: crossed: select: s4ql: real result that is not finite
+crossed	13	4	reached: crossed: subquery: 1/1: ESCAPE expression must be a single character
+crossed	229	76	reached: crossed: subquery: ran
+crossed	13	4	reached: crossed: subquery: refused
+crossed	36	12	reached: crossed: subquery: s4ql: division by zero
+crossed	10	3	reached: crossed: subquery: s4ql: integer overflow
+crossed	362	120	reached: crossed: update: ran
+crossed	44	14	reached: crossed: update: refused in a read-only transaction
+crossed	13	4	reached: crossed: window: 1/1: ESCAPE expression must be a single character
+crossed	133	44	reached: crossed: window: ran
+crossed	14	4	reached: crossed: window: refused
+crossed	25	8	reached: crossed: window: s4ql: division by zero
+crossed	8	2	reached: crossed: window: s4ql: integer overflow
+crossed	7	2	reached: crossed: window: s4ql: real result that is not finite
+crossed	258	86	reached: insert into INT attempt to write a readonly database
+crossed	2225	741	reached: insert into INT ok
+crossed	258	86	reached: insert without a list attempt to write a readonly database
+crossed	2225	741	reached: insert without a list ok
+crossed	220	73	reached: listed: SQLite's error when it prepares the text
+crossed	133	44	reached: listed: a prepared statement run again
+crossed	250	83	reached: listed: in a read-only transaction
+crossed	517	172	reached: listed: in a write transaction
+crossed	761	253	reached: literal blob
+crossed	351	117	reached: literal empty blob
+crossed	235	78	reached: literal empty text
+crossed	6179	2059	reached: literal integer
+crossed	1660	553	reached: literal null
+crossed	1718	572	reached: literal real
+crossed	1472	490	reached: literal text
+crossed	472	157	reached: table read back after an update or a delete
+crossed	469	156	reached: upsert do nothing on a conflict ok
+crossed	1333	444	reached: upsert do nothing without a conflict ok
+crossed	217	72	reached: upsert in a read-only transaction attempt to write a readonly database
+crossed	423	141	reached: upsert prepared and run again ok
+crossed	142	47	read-only transaction begin ok
+crossed	35	11	read-only transaction commit ok on a pinned connection
+crossed	57	19	read-only transaction commit ok through the pool
+crossed	33	11	read-only transaction rollback ok on a pinned connection
+crossed	17	5	read-only transaction rollback ok through the pool
+crossed	53	17	read-only transaction: call prepare outside, exec in the transaction
+crossed	23	7	read-only transaction: call prepare outside, query in the transaction
+crossed	12	4	read-only transaction: call prepare, exec several times with arguments
+crossed	19	6	read-only transaction: createtable attempt to write a readonly database
+crossed	258	86	read-only transaction: insert attempt to write a readonly database
+crossed	26	8	read-only transaction: insert no such table
+crossed	33	11	read-only transaction: rows left open
+crossed	9	3	read-only transaction: select ok with rows
+crossed	10	3	select no rows
+crossed	29	9	select no such table
+crossed	196	65	select ok
+crossed	94	31	select ok with rows
+crossed	283	94	write transaction begin ok
+crossed	30	10	write transaction commit ok after a create table
+crossed	111	37	write transaction commit ok after a failed call
+crossed	69	23	write transaction commit ok after an insert
+crossed	89	29	write transaction commit ok on a pinned connection
+crossed	112	37	write transaction commit ok through the pool
+crossed	8	2	write transaction commit ok while rows are open
+crossed	10	3	write transaction rollback ok after a create table
+crossed	34	11	write transaction rollback ok after a failed call
+crossed	36	12	write transaction rollback ok after an insert
+crossed	44	14	write transaction rollback ok on a pinned connection
+crossed	38	12	write transaction rollback ok through the pool
+crossed	4	1	write transaction rollback ok while rows are open
+crossed	73	24	write transaction: call exec with arguments
+crossed	18	6	write transaction: call prepare outside, exec in the transaction with arguments
+crossed	33	11	write transaction: call prepare outside, query in the transaction with arguments
+crossed	18	6	write transaction: call prepare, exec several times with arguments
+crossed	32	10	write transaction: call prepare, exec with arguments
+crossed	50	16	write transaction: call prepare, query with arguments
+crossed	31	10	write transaction: call query beside the transaction
+crossed	42	14	write transaction: call query row with arguments
+crossed	36	12	write transaction: call query with arguments
+crossed	264	88	write transaction: call query, rows left open
+crossed	82	27	write transaction: createtable ok
+crossed	67	22	write transaction: insert no such table
+crossed	540	180	write transaction: insert ok
+crossed	50	16	write transaction: rows left open
+crossed	5	1	write transaction: select ok with rows after a write of the transaction
+crossed	3	1	write transaction: select while rows are open
 forward	463	154	begin ok
 forward	25	8	beside a write transaction: select ok with rows
 forward	345	115	call begin
@@ -12977,6 +13175,7 @@ forward	329	109	call prepare, exec several times
 forward	698	232	call prepare, query
 forward	1420	473	call query
 forward	724	241	call query row
+forward	8413	2804	compared with SQLite
 forward	23	7	createindex attempt to write a readonly database
 forward	33	11	createindex no such table
 forward	357	119	createindex ok
@@ -13197,6 +13396,7 @@ inlookup	246	82	call query
 inlookup	122	40	call query row
 inlookup	103	34	call query row with arguments
 inlookup	190	63	call query with arguments
+inlookup	8205	2735	compared with SQLite
 inlookup	35	11	createindex attempt to write a readonly database
 inlookup	97	32	createindex no such table
 inlookup	369	123	createindex ok
@@ -13428,16 +13628,16 @@ fkupdate	429	143	call query
 fkupdate	235	78	call query row
 fkupdate	115	38	call query row with arguments
 fkupdate	209	69	call query with arguments
+fkupdate	8133	2711	compared with SQLite
 fkupdate	190	63	createtable ok
 fkupdate	3	1	dropindex ok
 fkupdate	338	112	droptable ok
 fkupdate	396	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 fkupdate	35	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 fkupdate	29	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-fkupdate	112	=	excused: a statement refused for a foreign key, checked against s4ql's rule
+fkupdate	116	=	excused: a statement refused for a foreign key, checked against s4ql's rule
 fkupdate	53	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 fkupdate	80	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-fkupdate	4	=	excused: an update whose cascade changes the primary key of a row that it has yet to change
 fkupdate	36	12	insert UNIQUE constraint failed
 fkupdate	217	72	insert no such table
 fkupdate	394	131	insert ok
@@ -13775,6 +13975,7 @@ alterrename	618	206	call query
 alterrename	381	127	call query row
 alterrename	159	53	call query row with arguments
 alterrename	293	97	call query with arguments
+alterrename	8397	2799	compared with SQLite
 alterrename	11	3	createindex attempt to write a readonly database
 alterrename	3	1	createindex no such column
 alterrename	26	8	createindex no such table
@@ -14179,6 +14380,7 @@ alterdrop	503	167	call query
 alterdrop	278	92	call query row
 alterdrop	116	38	call query row with arguments
 alterdrop	238	79	call query with arguments
+alterdrop	9008	3002	compared with SQLite
 alterdrop	45	15	createindex attempt to write a readonly database
 alterdrop	24	8	createindex no such column
 alterdrop	128	42	createindex no such table
@@ -14525,6 +14727,320 @@ alterdrop	67	22	write transaction: rows left open
 alterdrop	26	8	write transaction: rows of RETURNING left open
 alterdrop	34	11	write transaction: select ok with rows after a write of the transaction
 alterdrop	9	3	write transaction: select while rows are open
+ordered	433	144	begin ok
+ordered	10	3	beside a write transaction: select ok with rows
+ordered	348	116	call begin
+ordered	26	8	call begin in a transaction
+ordered	9	3	call begin read-only in a transaction
+ordered	2408	802	call exec
+ordered	1050	350	call prepare, exec
+ordered	549	183	call prepare, exec several times
+ordered	421	140	call prepare, query
+ordered	69	23	call prepare, query with arguments
+ordered	771	257	call query
+ordered	436	145	call query row
+ordered	66	22	call query row with arguments
+ordered	121	40	call query with arguments
+ordered	6058	2019	compared with SQLite
+ordered	34	11	createindex no such table
+ordered	406	135	createindex ok
+ordered	652	217	createtable ok
+ordered	127	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+ordered	32	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+ordered	9	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+ordered	112	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+ordered	89	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+ordered	143	47	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+ordered	78	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+ordered	310	103	insert no such table
+ordered	3368	1122	insert ok
+ordered	54	18	reached: < on another column ok
+ordered	73	24	reached: > on the key ok
+ordered	67	22	reached: IS NOT NULL on another column ok
+ordered	53	17	reached: LIMIT that cuts
+ordered	297	99	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+ordered	2547	849	reached: NULL literal into a column that takes NULL ok
+ordered	132	44	reached: ORDER BY that gives two rows or more
+ordered	8	2	reached: SET of the key ok, rows changed
+ordered	32	10	reached: WHERE that gives every row of a table with rows
+ordered	17	5	reached: WHERE that gives no row of a table with rows
+ordered	143	47	reached: WHERE that gives some rows of a table
+ordered	48	16	reached: WHERE that reads a scan from a lower bound ok
+ordered	83	27	reached: WHERE that reads a scan of every row ok
+ordered	127	42	reached: comparison with literal integer ok
+ordered	200	66	reached: create index if not exists did its work
+ordered	122	40	reached: create index if not exists did nothing: an index of the name exists
+ordered	23	7	reached: create index if not exists no such table
+ordered	6	2	reached: create table if not exists attempt to write a readonly database
+ordered	291	97	reached: create table if not exists did its work
+ordered	219	73	reached: create table if not exists did nothing: a table of the name exists
+ordered	146	48	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+ordered	7	2	reached: delete with RETURNING * ok
+ordered	8	2	reached: delete with RETURNING that gives no row
+ordered	18	6	reached: delete with RETURNING that gives several rows
+ordered	9	3	reached: delete with RETURNING through prepare, query ok
+ordered	19	6	reached: delete with RETURNING through query ok
+ordered	7	2	reached: delete with RETURNING through query, rows left open ok
+ordered	29	9	reached: delete with WHERE attempt to write a readonly database
+ordered	73	24	reached: delete with WHERE ok, no row found
+ordered	170	56	reached: delete with WHERE ok, rows changed
+ordered	102	34	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
+ordered	41	13	reached: evaluation error justified by SQLite's result of its operator: s4ql: integer overflow
+ordered	8	2	reached: groups: HAVING keeps all
+ordered	5	1	reached: groups: HAVING keeps none
+ordered	20	6	reached: groups: HAVING keeps some
+ordered	17	5	reached: groups: LIMIT cuts groups
+ordered	13	4	reached: groups: NULL expression key
+ordered	63	21	reached: groups: NULL key
+ordered	45	15	reached: groups: WHERE rejects an input
+ordered	30	10	reached: groups: after own writes
+ordered	11	3	reached: groups: aggregate HAVING on expression groups
+ordered	5	1	reached: groups: aggregate HAVING on ranked column groups
+ordered	16	5	reached: groups: aggregate HAVING rejects a group
+ordered	13	4	reached: groups: aggregate LIMIT cuts groups
+ordered	7	2	reached: groups: aggregate and key order
+ordered	21	7	reached: groups: aggregate ascending
+ordered	14	4	reached: groups: aggregate descending
+ordered	24	8	reached: groups: aggregate order without LIMIT
+ordered	4	1	reached: groups: ascending index forward
+ordered	8	2	reached: groups: expression ordered by aggregate
+ordered	33	11	reached: groups: expression total order
+ordered	14	4	reached: groups: expression unordered
+ordered	64	21	reached: groups: key arithmetic
+ordered	24	8	reached: groups: no result
+ordered	64	21	reached: groups: one expression
+ordered	42	14	reached: groups: one result
+ordered	35	11	reached: groups: order by aggregate
+ordered	26	8	reached: groups: order by expression key
+ordered	84	28	reached: groups: result alias
+ordered	116	38	reached: groups: several results
+ordered	28	9	reached: groups: shared NULL key
+ordered	21	7	reached: groups: sort backward
+ordered	21	7	reached: groups: sort forward
+ordered	43	14	reached: in: a plain subquery
+ordered	8	2	reached: in: delete with in
+ordered	8	2	reached: in: delete with in and RETURNING
+ordered	4	1	reached: in: delete with in that changes no row
+ordered	4	1	reached: in: in beside an error: s4ql: division by zero
+ordered	8	2	reached: in: in in a select of one table
+ordered	24	8	reached: in: subquery with a value twice
+ordered	10	3	reached: in: subquery without a row
+ordered	17	5	reached: in: update with in
+ordered	17	5	reached: in: update with in and RETURNING
+ordered	12	4	reached: in: update with in that changes no row
+ordered	5	1	reached: in: update with in that computes a value
+ordered	4	1	reached: in: write in a read-only transaction
+ordered	356	118	reached: insert into INT attempt to write a readonly database
+ordered	3241	1080	reached: insert into INT ok
+ordered	19	6	reached: insert with RETURNING * ok
+ordered	26	8	reached: insert with RETURNING through prepare, query ok
+ordered	51	17	reached: insert with RETURNING through query ok
+ordered	30	10	reached: insert with RETURNING through query row ok
+ordered	13	4	reached: insert with RETURNING through query, rows left open ok
+ordered	356	118	reached: insert without a list attempt to write a readonly database
+ordered	3241	1080	reached: insert without a list ok
+ordered	15	5	reached: joins: advice followed: pin the first column of a key
+ordered	13	4	reached: joins: advice followed: write the tables in the other order
+ordered	41	13	reached: joins: delivered order
+ordered	40	13	reached: joins: delivered order with LIMIT
+ordered	73	24	reached: joins: first row of a join
+ordered	127	42	reached: joins: inner join
+ordered	9	3	reached: joins: inner join: a NULL that supplies the lookup
+ordered	59	19	reached: joins: inner join: lookup by an index
+ordered	68	22	reached: joins: inner join: lookup by the primary key
+ordered	19	6	reached: joins: inner join: several matches of one row
+ordered	51	17	reached: joins: left join
+ordered	14	4	reached: joins: left join: a NULL that supplies the lookup
+ordered	26	8	reached: joins: left join: lookup by an index
+ordered	25	8	reached: joins: left join: lookup by the primary key
+ordered	8	2	reached: joins: left join: several matches of one row
+ordered	29	9	reached: joins: left row with a match
+ordered	34	11	reached: joins: left row without a match
+ordered	15	5	reached: joins: lookup with a bound from the outer row
+ordered	6	2	reached: joins: loops backward and forward
+ordered	7	2	reached: joins: loops forward and backward
+ordered	4	1	reached: joins: loops forward and forward
+ordered	37	12	reached: joins: refused by the rules: LIMIT
+ordered	37	12	reached: joins: refused by the rules: join without a lookup
+ordered	3	1	reached: joins: refused by the rules: left join without a lookup
+ordered	15	5	reached: joins: refused: pin the first column of a key
+ordered	15	5	reached: joins: refused: write the tables in the other order
+ordered	21	7	reached: joins: sorted order
+ordered	10	3	reached: like: delete with like
+ordered	10	3	reached: like: delete with like and RETURNING
+ordered	3	1	reached: like: delete with like that changes no row
+ordered	7	2	reached: like: like in WHERE
+ordered	7	2	reached: like: like in a select of one table
+ordered	3	1	reached: like: not like
+ordered	7	2	reached: like: pattern as a literal: text
+ordered	4	1	reached: like: rows before the error of a select with like
+ordered	7	2	reached: like: tested value of a column of text
+ordered	21	7	reached: like: update with like
+ordered	21	7	reached: like: update with like and RETURNING
+ordered	6	2	reached: like: update with like that changes no row
+ordered	9	3	reached: like: update with like that computes a value
+ordered	132	44	reached: listed: SQLite's error when it prepares the text
+ordered	158	52	reached: listed: in a read-only transaction
+ordered	254	84	reached: listed: in a write transaction
+ordered	1772	590	reached: literal blob
+ordered	394	131	reached: literal empty blob
+ordered	8724	2908	reached: literal integer
+ordered	2420	806	reached: literal null
+ordered	2455	818	reached: literal real
+ordered	1256	418	reached: literal text
+ordered	11	3	reached: or: and in an or
+ordered	23	7	reached: or: delete with or
+ordered	23	7	reached: or: delete with or and RETURNING
+ordered	16	5	reached: or: or beside an error: s4ql: division by zero
+ordered	5	1	reached: or: or beside the access full_scan
+ordered	23	7	reached: or: or in WHERE
+ordered	23	7	reached: or: or in a select of one table
+ordered	7	2	reached: or: rows before the error of a select with or
+ordered	32	10	reached: or: update with or
+ordered	32	10	reached: or: update with or and RETURNING
+ordered	21	7	reached: or: update with or that changes no row
+ordered	19	6	reached: or: update with or that computes a value
+ordered	16	5	reached: or: write in a read-only transaction
+ordered	9	3	reached: ordered: delete with OR: one row
+ordered	13	4	reached: ordered: delete: several rows
+ordered	39	13	reached: ordered: groups: no row
+ordered	12	4	reached: ordered: groups: no rows
+ordered	29	9	reached: ordered: groups: no such table
+ordered	64	21	reached: ordered: groups: one row
+ordered	55	18	reached: ordered: groups: ran without its rows
+ordered	30	10	reached: ordered: groups: refused
+ordered	66	22	reached: ordered: groups: s4ql: division by zero
+ordered	26	8	reached: ordered: groups: s4ql: division by zero after a row
+ordered	43	14	reached: ordered: groups: s4ql: integer overflow
+ordered	12	4	reached: ordered: groups: s4ql: integer overflow after a row
+ordered	164	54	reached: ordered: groups: several rows
+ordered	12	4	reached: ordered: insert: attempt to write a readonly database
+ordered	36	12	reached: ordered: insert: several rows
+ordered	49	16	reached: ordered: join: no row
+ordered	14	4	reached: ordered: join: no rows
+ordered	27	9	reached: ordered: join: no such table
+ordered	20	6	reached: ordered: join: ran without its rows
+ordered	86	28	reached: ordered: join: refused
+ordered	101	33	reached: ordered: join: several rows
+ordered	30	10	reached: ordered: select with a subquery: no row
+ordered	12	4	reached: ordered: select with a subquery: no rows
+ordered	33	11	reached: ordered: select with a subquery: no such table
+ordered	17	5	reached: ordered: select with a subquery: one row
+ordered	26	8	reached: ordered: select with a subquery: ran without its rows
+ordered	26	8	reached: ordered: select with a subquery: refused
+ordered	10	3	reached: ordered: select with a subquery: s4ql: division by zero
+ordered	85	28	reached: ordered: select with a subquery: several rows
+ordered	35	11	reached: ordered: select: no row
+ordered	16	5	reached: ordered: select: no rows
+ordered	24	8	reached: ordered: select: no such table
+ordered	12	4	reached: ordered: select: one row
+ordered	43	14	reached: ordered: select: ran without its rows
+ordered	14	4	reached: ordered: select: refused
+ordered	57	19	reached: ordered: select: s4ql: division by zero
+ordered	67	22	reached: ordered: select: s4ql: division by zero after a row
+ordered	31	10	reached: ordered: select: s4ql: integer overflow
+ordered	13	4	reached: ordered: select: s4ql: integer overflow after a row
+ordered	87	29	reached: ordered: select: several rows
+ordered	9	3	reached: ordered: update by a value: several rows
+ordered	12	4	reached: ordered: update with IN of a subquery: no row
+ordered	9	3	reached: ordered: update with IN of a subquery: no such table
+ordered	10	3	reached: ordered: update with IN of a subquery: several rows
+ordered	15	5	reached: ordered: update with LIKE: several rows
+ordered	9	3	reached: ordered: update with OR: attempt to write a readonly database
+ordered	16	5	reached: ordered: update with OR: no row
+ordered	9	3	reached: ordered: update with OR: one row
+ordered	9	3	reached: ordered: update with OR: ran without its rows
+ordered	18	6	reached: ordered: update with OR: several rows
+ordered	10	3	reached: ordered: update with a correlated subquery: attempt to write a readonly database
+ordered	14	4	reached: ordered: update with a correlated subquery: no row
+ordered	15	5	reached: ordered: update with a correlated subquery: no such table
+ordered	14	4	reached: ordered: update with a correlated subquery: one row
+ordered	11	3	reached: ordered: update with a correlated subquery: ran without its rows
+ordered	23	7	reached: ordered: update with a correlated subquery: several rows
+ordered	19	6	reached: ordered: update: several rows
+ordered	23	7	reached: ordered: upsert: ran without its rows
+ordered	48	16	reached: ordered: upsert: several rows
+ordered	34	11	reached: rows: do nothing with RETURNING: ok
+ordered	13	4	reached: rows: do update with RETURNING: fails
+ordered	42	14	reached: rows: do update with RETURNING: ok
+ordered	21	7	reached: rows: insert with RETURNING: fails
+ordered	51	17	reached: rows: insert with RETURNING: ok
+ordered	19	6	reached: rows: insert: attempt to write a readonly database
+ordered	15	5	reached: rows: insert: no such table
+ordered	127	42	reached: rows: insert: ok
+ordered	26	8	reached: rows: through prepare, query: ok
+ordered	3	1	reached: rows: through query beside the transaction: fails
+ordered	4	1	reached: rows: through query row: fails
+ordered	30	10	reached: rows: through query row: ok
+ordered	15	5	reached: rows: through query, rows left open: fails
+ordered	13	4	reached: rows: through query, rows left open: ok
+ordered	12	4	reached: rows: through query: fails
+ordered	51	17	reached: rows: through query: ok
+ordered	84	28	reached: select * with NULL ok
+ordered	168	56	reached: select of names ok
+ordered	37	12	reached: select of names with NULL ok
+ordered	665	221	reached: table read back after an update or a delete
+ordered	11	3	reached: update WHERE that reads a scan of every row ok, rows changed
+ordered	11	3	reached: update with RETURNING * ok
+ordered	11	3	reached: update with RETURNING that gives no row
+ordered	28	9	reached: update with RETURNING that gives several rows
+ordered	14	4	reached: update with RETURNING through prepare, query ok
+ordered	26	8	reached: update with RETURNING through query ok
+ordered	16	5	reached: update with RETURNING through query row ok
+ordered	4	1	reached: update with RETURNING through query, rows left open ok
+ordered	9	3	reached: update with WHERE attempt to write a readonly database
+ordered	12	4	reached: update with WHERE ok, no row found
+ordered	53	17	reached: update with WHERE ok, rows changed
+ordered	402	134	reached: upsert do nothing on a conflict ok
+ordered	2185	728	reached: upsert do nothing without a conflict ok
+ordered	268	89	reached: upsert in a read-only transaction attempt to write a readonly database
+ordered	654	218	reached: upsert prepared and run again ok
+ordered	132	44	read-only transaction begin ok
+ordered	31	10	read-only transaction commit ok on a pinned connection
+ordered	60	20	read-only transaction commit ok through the pool
+ordered	21	7	read-only transaction rollback ok on a pinned connection
+ordered	20	6	read-only transaction rollback ok through the pool
+ordered	34	11	read-only transaction: call prepare outside, exec in the transaction
+ordered	26	8	read-only transaction: call prepare outside, query in the transaction
+ordered	7	2	read-only transaction: createtable attempt to write a readonly database
+ordered	375	125	read-only transaction: insert attempt to write a readonly database
+ordered	26	8	read-only transaction: insert no such table
+ordered	4	1	read-only transaction: insert while rows are open
+ordered	38	12	read-only transaction: rows left open
+ordered	59	19	read-only transaction: select ok with rows
+ordered	47	15	select no rows
+ordered	99	33	select no such table
+ordered	742	247	select ok
+ordered	481	160	select ok with rows
+ordered	301	100	write transaction begin ok
+ordered	24	8	write transaction commit ok after a create table
+ordered	57	19	write transaction commit ok after a failed call
+ordered	47	15	write transaction commit ok after a statement with RETURNING
+ordered	112	37	write transaction commit ok after an insert
+ordered	83	27	write transaction commit ok on a pinned connection
+ordered	113	37	write transaction commit ok through the pool
+ordered	11	3	write transaction commit ok while rows are open
+ordered	11	3	write transaction rollback ok after a create table
+ordered	19	6	write transaction rollback ok after a failed call
+ordered	17	5	write transaction rollback ok after a statement with RETURNING
+ordered	54	18	write transaction rollback ok after an insert
+ordered	53	17	write transaction rollback ok on a pinned connection
+ordered	52	17	write transaction rollback ok through the pool
+ordered	9	3	write transaction rollback ok while rows are open
+ordered	7	2	write transaction: call prepare outside, query in the transaction with arguments
+ordered	10	3	write transaction: call prepare, query with arguments
+ordered	35	11	write transaction: call query beside the transaction
+ordered	9	3	write transaction: call query row with arguments
+ordered	7	2	write transaction: call query with arguments
+ordered	256	85	write transaction: call query, rows left open
+ordered	67	22	write transaction: createtable ok
+ordered	56	18	write transaction: insert no such table
+ordered	824	274	write transaction: insert ok
+ordered	4	1	write transaction: insert while rows are open
+ordered	77	25	write transaction: rows left open
+ordered	40	13	write transaction: rows of RETURNING left open
+ordered	52	17	write transaction: select ok with rows after a write of the transaction
+ordered	47	15	write transaction: select while rows are open
 inserterrors	575	191	begin ok
 inserterrors	5	1	beside a write transaction: select ok with rows
 inserterrors	473	157	call begin
@@ -14542,6 +15058,7 @@ inserterrors	763	254	call query
 inserterrors	429	143	call query row
 inserterrors	330	110	call query row with arguments
 inserterrors	566	188	call query with arguments
+inserterrors	8102	2700	compared with SQLite
 inserterrors	1265	421	createtable ok
 inserterrors	365	121	droptable ok
 inserterrors	136	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
@@ -14808,6 +15325,7 @@ nested	74	24	call prepare, exec with arguments
 nested	524	174	call prepare, query
 nested	951	317	call query
 nested	518	172	call query row
+nested	11035	3678	compared with SQLite
 nested	17	5	createindex attempt to write a readonly database
 nested	114	38	createindex no such table
 nested	784	261	createindex ok
@@ -15080,6 +15598,7 @@ snapshots	107	35	call query
 snapshots	53	17	call query row
 snapshots	9	3	call query row with arguments
 snapshots	14	4	call query with arguments
+snapshots	3445	1148	compared with SQLite
 snapshots	18	6	createindex already exists
 snapshots	20	6	createindex attempt to write a readonly database
 snapshots	20	6	createindex no such column
@@ -15299,3 +15818,197 @@ snapshots	38	12	write transaction: reached: several statements: ok
 snapshots	29	9	write transaction: rows left open
 snapshots	34	11	write transaction: select ok with rows after a write of the transaction
 snapshots	3	1	write transaction: select while rows are open
+bodyanswers	439	146	begin ok
+bodyanswers	29	9	beside a write transaction: select ok with rows
+bodyanswers	328	109	call begin
+bodyanswers	25	8	call begin in a transaction
+bodyanswers	11	3	call begin read-only in a transaction
+bodyanswers	1376	458	call exec
+bodyanswers	489	163	call exec with arguments
+bodyanswers	531	177	call prepare, exec
+bodyanswers	265	88	call prepare, exec several times
+bodyanswers	116	38	call prepare, exec several times with arguments
+bodyanswers	204	68	call prepare, exec with arguments
+bodyanswers	811	270	call prepare, query
+bodyanswers	63	21	call prepare, query with arguments
+bodyanswers	1479	493	call query
+bodyanswers	777	259	call query row
+bodyanswers	43	14	call query row with arguments
+bodyanswers	97	32	call query with arguments
+bodyanswers	7561	2520	compared with SQLite
+bodyanswers	4	1	createindex attempt to write a readonly database
+bodyanswers	15	5	createindex no such table
+bodyanswers	249	83	createindex ok
+bodyanswers	179	59	createtable ok
+bodyanswers	44	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+bodyanswers	28	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+bodyanswers	7	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+bodyanswers	224	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+bodyanswers	351	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+bodyanswers	72	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+bodyanswers	55	18	insert no such table
+bodyanswers	893	297	insert ok
+bodyanswers	33	11	insert with a parameter no such table
+bodyanswers	723	241	insert with a parameter ok
+bodyanswers	98	32	reached: NULL argument into a column that takes NULL ok
+bodyanswers	21	7	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+bodyanswers	278	92	reached: NULL literal into a column that takes NULL ok
+bodyanswers	71	23	reached: answers: a length of randomblob that fails
+bodyanswers	132	44	reached: answers: a merged body under GROUP BY
+bodyanswers	23	7	reached: answers: a merged body under GROUP BY and LIMIT
+bodyanswers	61	20	reached: answers: a merged body under ORDER BY
+bodyanswers	834	278	reached: answers: a merged body under a window function
+bodyanswers	555	185	reached: answers: a merged body under a window function and LIMIT
+bodyanswers	606	202	reached: answers: a merged body under a window function over GROUP BY
+bodyanswers	118	39	reached: answers: a merged body under a window function over GROUP BY and LIMIT
+bodyanswers	81	27	reached: answers: a merged body under no clause
+bodyanswers	2909	969	reached: answers: body merged
+bodyanswers	43	14	reached: answers: computed columns under a HAVING: 1/1: integer overflow
+bodyanswers	325	108	reached: answers: computed columns under a HAVING: no error
+bodyanswers	14	4	reached: answers: computed columns under a HAVING: s4ql: division by zero
+bodyanswers	4	1	reached: answers: computed columns under a HAVING: s4ql: integer overflow
+bodyanswers	92	30	reached: answers: computed columns under a LIMIT: 1/1: integer overflow
+bodyanswers	575	191	reached: answers: computed columns under a LIMIT: no error
+bodyanswers	51	17	reached: answers: computed columns under a LIMIT: s4ql: division by zero
+bodyanswers	24	8	reached: answers: computed columns under a LIMIT: s4ql: integer overflow
+bodyanswers	38	12	reached: answers: computed columns: no computed column of each group without a window function: no error
+bodyanswers	10	3	reached: answers: computed columns: no computed column of each group: 1/1: integer overflow
+bodyanswers	133	44	reached: answers: computed columns: no computed column of each group: no error
+bodyanswers	3	1	reached: answers: computed columns: no computed column of each group: s4ql: division by zero
+bodyanswers	12	4	reached: answers: computed columns: no computed column of each row without a window function: no error
+bodyanswers	118	39	reached: answers: computed columns: no computed column of each row: no error
+bodyanswers	3	1	reached: answers: computed columns: one alone in the list of each row without a window function: 1/1: integer overflow
+bodyanswers	38	12	reached: answers: computed columns: one alone in the list of each row without a window function: no error
+bodyanswers	4	1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: division by zero
+bodyanswers	3	1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: integer overflow
+bodyanswers	82	27	reached: answers: computed columns: one alone in the list of each row: 1/1: integer overflow
+bodyanswers	321	107	reached: answers: computed columns: one alone in the list of each row: no error
+bodyanswers	38	12	reached: answers: computed columns: one alone in the list of each row: s4ql: division by zero
+bodyanswers	19	6	reached: answers: computed columns: one alone in the list of each row: s4ql: integer overflow
+bodyanswers	11	3	reached: answers: computed columns: one in a window around another of each row: no error
+bodyanswers	5	1	reached: answers: computed columns: one in the ORDER BY of each row: 1/1: integer overflow
+bodyanswers	17	5	reached: answers: computed columns: one in the ORDER BY of each row: no error
+bodyanswers	11	3	reached: answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
+bodyanswers	108	36	reached: answers: computed columns: one inside an expression of each group without a window function: no error
+bodyanswers	83	27	reached: answers: computed columns: one inside an expression of each group: 1/1: integer overflow
+bodyanswers	534	178	reached: answers: computed columns: one inside an expression of each group: no error
+bodyanswers	36	12	reached: answers: computed columns: one inside an expression of each group: s4ql: division by zero
+bodyanswers	9	3	reached: answers: computed columns: one inside an expression of each group: s4ql: integer overflow
+bodyanswers	11	3	reached: answers: computed columns: one inside an expression of each row without a window function: 1/1: integer overflow
+bodyanswers	77	25	reached: answers: computed columns: one inside an expression of each row without a window function: no error
+bodyanswers	126	42	reached: answers: computed columns: one inside an expression of each row: 1/1: integer overflow
+bodyanswers	673	224	reached: answers: computed columns: one inside an expression of each row: no error
+bodyanswers	89	29	reached: answers: computed columns: one inside an expression of each row: s4ql: division by zero
+bodyanswers	36	12	reached: answers: computed columns: one inside an expression of each row: s4ql: integer overflow
+bodyanswers	281	93	reached: answers: condition over a merged body: full scan
+bodyanswers	33	11	reached: answers: condition over a merged body: index
+bodyanswers	127	42	reached: answers: condition over a merged body: primary key
+bodyanswers	261	87	reached: answers: error over a merged body: 1/1: integer overflow
+bodyanswers	138	46	reached: answers: error over a merged body: s4ql: division by zero
+bodyanswers	48	16	reached: answers: error over a merged body: s4ql: integer overflow
+bodyanswers	541	180	reached: answers: first row over a body
+bodyanswers	60	20	reached: answers: refused by the rules: LIMIT over a body whose rows can tie
+bodyanswers	134	44	reached: answers: refused by the rules: row_number over a body whose rows can tie
+bodyanswers	157	52	reached: answers: refused: two aggregates of randomblob that SQLite computes once
+bodyanswers	1911	637	reached: answers: selects in a chain: 2
+bodyanswers	499	166	reached: answers: selects in a chain: 3
+bodyanswers	638	212	reached: answers: two aggregates of randomblob that SQLite computes one by one
+bodyanswers	11	3	reached: argument NULL as *[]uint8
+bodyanswers	17	5	reached: argument NULL as *float64
+bodyanswers	13	4	reached: argument NULL as *int64
+bodyanswers	12	4	reached: argument NULL as *sql.NullString
+bodyanswers	18	6	reached: argument NULL as *string
+bodyanswers	12	4	reached: argument NULL as sql.NullFloat64
+bodyanswers	10	3	reached: argument NULL as sql.NullInt64
+bodyanswers	10	3	reached: argument NULL as sql.NullString
+bodyanswers	8	2	reached: argument NULL as sql.Null[[]uint8]
+bodyanswers	3270	1090	reached: argument int64
+bodyanswers	15	5	reached: argument nil
+bodyanswers	187	62	reached: create index if not exists did its work
+bodyanswers	13	4	reached: create index if not exists no such table
+bodyanswers	142	47	reached: create table if not exists did its work
+bodyanswers	96	32	reached: delete WHERE that reads a get of one key ok, rows changed
+bodyanswers	18	6	reached: delete with WHERE attempt to write a readonly database
+bodyanswers	63	21	reached: delete with WHERE ok, no row found
+bodyanswers	96	32	reached: delete with WHERE ok, rows changed
+bodyanswers	152	50	reached: insert into INT attempt to write a readonly database
+bodyanswers	1533	511	reached: insert into INT ok
+bodyanswers	152	50	reached: insert without a list attempt to write a readonly database
+bodyanswers	1533	511	reached: insert without a list ok
+bodyanswers	135	45	reached: listed: SQLite's error when it prepares the text
+bodyanswers	15	5	reached: listed: a prepared statement run again
+bodyanswers	431	143	reached: listed: in a read-only transaction
+bodyanswers	743	247	reached: listed: in a write transaction
+bodyanswers	2780	926	reached: literal integer
+bodyanswers	276	92	reached: literal null
+bodyanswers	21	7	reached: several statements through prepare, exec not supported
+bodyanswers	5	1	reached: several statements through prepare, exec several times not supported
+bodyanswers	14	4	reached: several statements: 5 statements failed
+bodyanswers	168	56	reached: several statements: 5 statements ok
+bodyanswers	270	90	reached: several statements: createindex that ran
+bodyanswers	181	60	reached: several statements: createtable that ran
+bodyanswers	14	4	reached: several statements: failed
+bodyanswers	13	4	reached: several statements: failed after a statement ran: attempt to write a readonly database
+bodyanswers	1047	349	reached: several statements: insert that ran
+bodyanswers	168	56	reached: several statements: ok
+bodyanswers	182	60	reached: several statements: statements that depend on each other first
+bodyanswers	137	45	reached: table read back after an update or a delete
+bodyanswers	97	32	reached: upsert do nothing on a conflict ok
+bodyanswers	727	242	reached: upsert do nothing without a conflict ok
+bodyanswers	63	21	reached: upsert do update on a conflict in a write transaction ok
+bodyanswers	294	98	reached: upsert do update on a conflict ok
+bodyanswers	133	44	reached: upsert do update without a conflict ok
+bodyanswers	112	37	reached: upsert in a read-only transaction attempt to write a readonly database
+bodyanswers	282	94	reached: upsert prepared and run again ok
+bodyanswers	7	2	reached: values: a read-only transaction
+bodyanswers	83	27	reached: values: computed: -
+bodyanswers	83	27	reached: values: do nothing of one row: ok
+bodyanswers	158	52	read-only transaction begin ok
+bodyanswers	42	14	read-only transaction commit ok on a pinned connection
+bodyanswers	58	19	read-only transaction commit ok through the pool
+bodyanswers	37	12	read-only transaction rollback ok on a pinned connection
+bodyanswers	21	7	read-only transaction rollback ok through the pool
+bodyanswers	19	6	read-only transaction: call prepare outside, exec in the transaction
+bodyanswers	48	16	read-only transaction: call prepare outside, query in the transaction
+bodyanswers	17	5	read-only transaction: call prepare, exec several times with arguments
+bodyanswers	66	22	read-only transaction: insert attempt to write a readonly database
+bodyanswers	10	3	read-only transaction: insert no such table
+bodyanswers	93	31	read-only transaction: insert with a parameter attempt to write a readonly database
+bodyanswers	23	7	read-only transaction: insert with a parameter while rows are open
+bodyanswers	14	4	read-only transaction: reached: several statements: failed
+bodyanswers	134	44	read-only transaction: rows left open
+bodyanswers	207	69	read-only transaction: select ok with rows
+bodyanswers	76	25	select no rows
+bodyanswers	122	40	select no such table
+bodyanswers	2465	821	select ok
+bodyanswers	1760	586	select ok with rows
+bodyanswers	281	93	write transaction begin ok
+bodyanswers	28	9	write transaction commit ok after a create table
+bodyanswers	77	25	write transaction commit ok after a failed call
+bodyanswers	85	28	write transaction commit ok after an insert
+bodyanswers	89	29	write transaction commit ok on a pinned connection
+bodyanswers	106	35	write transaction commit ok through the pool
+bodyanswers	36	12	write transaction commit ok while rows are open
+bodyanswers	12	4	write transaction rollback ok after a create table
+bodyanswers	37	12	write transaction rollback ok after a failed call
+bodyanswers	41	13	write transaction rollback ok after an insert
+bodyanswers	44	14	write transaction rollback ok on a pinned connection
+bodyanswers	42	14	write transaction rollback ok through the pool
+bodyanswers	23	7	write transaction rollback ok while rows are open
+bodyanswers	79	26	write transaction: call exec with arguments
+bodyanswers	25	8	write transaction: call prepare outside, exec in the transaction with arguments
+bodyanswers	8	2	write transaction: call prepare outside, query in the transaction with arguments
+bodyanswers	21	7	write transaction: call prepare, exec several times with arguments
+bodyanswers	44	14	write transaction: call prepare, exec with arguments
+bodyanswers	3	1	write transaction: call prepare, query with arguments
+bodyanswers	44	14	write transaction: call query beside the transaction
+bodyanswers	3	1	write transaction: call query row with arguments
+bodyanswers	4	1	write transaction: call query with arguments
+bodyanswers	426	142	write transaction: call query, rows left open
+bodyanswers	38	12	write transaction: insert no such table
+bodyanswers	147	49	write transaction: insert ok
+bodyanswers	160	53	write transaction: insert with a parameter ok
+bodyanswers	42	14	write transaction: reached: several statements: ok
+bodyanswers	223	74	write transaction: rows left open
+bodyanswers	192	64	write transaction: select ok with rows after a write of the transaction
+bodyanswers	106	35	write transaction: select while rows are open

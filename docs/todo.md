@@ -62,12 +62,14 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [subqueries.md](todo/subqueries.md): the piece of work correlated subqueries, subqueries that name columns of the statement around them, in `where`, `on`, the select list, and `set`.
 - [aggregates.md](todo/aggregates.md): the piece of work aggregates, `count`, `min`, `max`, `sum`, and `avg`, then `group by` with `having`, and the window functions `count(*) over ()` and `row_number()`.
 - [joins.md](todo/joins.md) covers inner and left joins of two to eight tables, the order of the loops, and the index required for the inner lookup.
+- [oracle.md](todo/oracle.md): the piece of work the oracle, what judges a statement that no model holds, the registry of the known differences from SQLite, and what its excuses still take.
 - [names.md](todo/names.md): what a name stands for: one column with its table and without, a whole `real` in `returning`, and the refusals of names, subqueries, and parentheses with their rewrites.
 - [json.md](todo/json.md): the piece of work JSON, `->` and `->>`, which read a value of a strict JSON document by its path, their refusals, and the known differences from SQLite.
 - [agent-skill.md](todo/agent-skill.md): an agent skill for s4ql's dialect, the forms it supports and the rewrites of those it refuses, agreed and not built.
 - [or.md](todo/or.md): the piece of work `or`, `or` and parentheses around conditions in `where`, `on`, and `having`, a filter that serves no access.
 - [distinct.md](todo/distinct.md): the piece of work `select distinct`, its refusals with their rewrites, its known differences from SQLite, and `count(distinct x)`.
 - [cte.md](todo/cte.md): common table expressions and subqueries in `from`, alone there and as tables of a join, both built, and `with recursive` refused.
+- [answers.md](todo/answers.md): a CTE or a subquery in `from` whose columns fail beside a window function, and two aggregates of `randomblob` over one, with the known differences from SQLite.
 - [union.md](todo/union.md): the piece of work `union all` and `union`, its decisions, its known differences from SQLite, and `intersect` and `except`, refused with a rewrite.
 - [params.md](todo/params.md): the piece of work parameters, `?1`, `:name`, `@name`, and `$name` beside `?`, one kind in each statement, and arguments by position or by name.
 - [insert-select.md](todo/insert-select.md): the piece of work `insert ... select`, its decisions, its refusals with their rewrites, and its known differences from SQLite.

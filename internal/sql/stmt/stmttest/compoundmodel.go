@@ -601,14 +601,15 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		return "", nil
 	}
 	if m.refusals != nil || got.Refused != "" {
-		at := slices.IndexFunc(m.refusals, func(start string) bool { return strings.HasPrefix(got.Refused, start) })
+		at := slices.IndexFunc(m.refusals, func(start string) bool { return refusedWith(got.Refused, start) })
 		switch {
 		case at < 0:
 			return fmt.Sprintf("the engine refuses the compound select with %q, and the rules with %q", got.Refused, m.refusals), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the compound select after the rows %v", got.Rows), nil
 		}
-		count("refused by the rules: " + strings.TrimSuffix(m.refusals[at], "; "))
+		kind, _, _ := strings.Cut(m.refusals[at], "; ")
+		count("refused by the rules: " + kind)
 		return "", nil
 	}
 	if m.refuses {

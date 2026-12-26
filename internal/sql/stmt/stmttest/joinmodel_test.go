@@ -152,9 +152,10 @@ func TestTotalJoinOrder(t *testing.T) {
 
 func TestJoinModel_Refusal(t *testing.T) {
 	tests := []struct{ name, src, want string }{
-		{"should ask an inner join for a lookup", "select a.k from a join b on b.h = a.k", "join without a lookup on b; "},
+		{"should ask an inner join for a lookup", "select a.k from a join b on b.h = a.k", "join without a lookup on b; create an index on b(h)"},
 		{"should take a lookup of WHERE for an inner join", "select a.k from a join b on b.h = a.k where b.k = a.g", ""},
-		{"should not take a lookup of WHERE for a left join", "select a.k from a left join b on b.h = a.k where b.k = a.g", "left join without a lookup on b; "},
+		{"should not take a lookup of WHERE for a left join", "select a.k from a left join b on b.h = a.k where b.k = a.g", "left join without a lookup on b; WHERE does not find rows of the right table; move the equality on b.k into ON, "},
+		{"should ask a left join for the column of its ON where WHERE has none that leads a key", "select a.k from a left join b on b.h = a.k where b.h = a.g", "left join without a lookup on b; create an index on b(h)"},
 		{"should ask a LIMIT for both keys", "select a.k from a join b on b.k = a.k order by a.k limit 1", "LIMIT on a join without ORDER BY on both primary keys; include a.k, b.k (at offset "},
 		{"should refuse a term of ORDER BY that repeats a grouping term named by its alias", "select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n order by n, a.g + 1", "column named twice in ORDER BY; leave out the later one (at offset 80)"},
 		{"should name the LIMIT before the lookup", "select a.k from a join b on b.h = a.k limit 1", "LIMIT on a join without ORDER BY on both primary keys; include a.k, b.k (at offset "},
@@ -271,10 +272,14 @@ func TestJoinModel_Judge(t *testing.T) {
 		{"should report a direction that the event lacks", inner, stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: with(event(""), "statement.join.direction", "")}, "the event of the join has statement.join.direction "},
 		{"should report a direction that the engine cannot draw", inner + " order by a.k", stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: with(event(""), "statement.order", "delivered")}, "the event of the join has statement.direction "},
 		{"should report the error of another operator", inner + " and 6 / b.h > 0 and 5 / b.h > 0", stmttest.JoinOutcome{Err: stmttest.JoinDivision + " in / (at offset 63)"}, "inner join in the drawn order with another error: "},
-		{"should report a refusal after a row", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; index it", Rows: rows("1")}, "the engine refuses the join after "},
-		{"should report a refusal that names another table", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on a; index it"}, "the engine refuses the join with "},
-		{"should report a refusal that the rules do not have", inner, stmttest.JoinOutcome{Refused: "join without a lookup on b"}, "the engine refuses the join with "},
-		{"should report the refusal of another rule", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "LIMIT on a join"}, "the engine refuses the join with "},
+		{"should report a refusal after a row", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; create an index on b(h) (at offset 23)", Rows: rows("1")}, "the engine refuses the join after "},
+		{"should report a refusal that names another table", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on a; create an index on a(h) (at offset 23)"}, "the engine refuses the join with "},
+		{"should report a refusal that the rules do not have", inner, stmttest.JoinOutcome{Refused: "join without a lookup on b; create an index on b(h) (at offset 23)"}, "the engine refuses the join with "},
+		{"should report the refusal of another rule", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "LIMIT on a join without ORDER BY on both primary keys; include a.k, b.k (at offset 23)"}, "the engine refuses the join with "},
+		{"should take the refusal of the rules", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; create an index on b(h) or write the tables in the other order (at offset 23)"}, ""},
+		{"should report a refusal with another advice", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; index it (at offset 23)"}, "the engine refuses the join with "},
+		{"should report a refusal with more text", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; create an index on b(h) (at offset 23) or something"}, "the engine refuses the join with "},
+		{"should report a refusal at another place", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b; create an index on b(h) (at offset 24)"}, "the engine refuses the join with "},
 		{"should report rows where the rules refuse", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{}, "the engine refuses the join with "},
 	}
 	for _, test := range tests {
@@ -442,7 +447,7 @@ func TestJoinModel_chains(t *testing.T) {
 		for src, want := range map[string]string{
 			"select a.k from a join b on b.g = a.g and b.h = c.h join a c on c.k = a.k":      "ON that names c",
 			"select a.k from a left join b on b.g = a.g and b.h = c.h join a c on c.k = a.k": "ON of a left join that names c",
-			"select a.k from a join b on b.g = a.g join a c on c.h = a.k":                    "join without a lookup on a; ",
+			"select a.k from a join b on b.g = a.g join a c on c.h = a.k":                    "join without a lookup on a; create an index on a(h)",
 		} {
 			got := planJoin(t, src, nil, joinQuery(t)).Refusal()
 			is.True(t, got != "" && strings.HasPrefix(want, got), got)
@@ -452,6 +457,7 @@ func TestJoinModel_chains(t *testing.T) {
 
 func TestCall_JudgeAdvice(t *testing.T) {
 	refusal := stmttest.Call{Refusal: "why", Advice: "; do this"}
+	whole := stmttest.Call{Refusal: "why", Advice: "MATCH; leave it out, since it changes nothing"}
 	tests := []struct {
 		name    string
 		call    stmttest.Call
@@ -459,8 +465,16 @@ func TestCall_JudgeAdvice(t *testing.T) {
 		fails   bool
 		count   int
 	}{
-		{"should count a refusal with its advice", refusal, "s4ql: not supported: a join; do this", false, 1},
-		{"should report a refusal with other advice", refusal, "s4ql: not supported: a join; do that", true, 0},
+		{"should count a refusal that is its advice", whole, "s4ql: not supported: MATCH; leave it out, since it changes nothing (at offset 7)", false, 1},
+		{"should report a refusal with other advice", whole, "s4ql: not supported: MATCH; keep it, since it changes nothing (at offset 7)", true, 0},
+		{"should report a refusal with more before its advice than any message has", refusal, "s4ql: not supported: a join; do this (at offset 7)", true, 0},
+		{"should report a refusal with more after its offset", whole, "s4ql: not supported: MATCH; leave it out, since it changes nothing (at offset 7) or something", true, 0},
+		{"should report a refusal with more than its advice", whole, "s4ql: not supported: MATCH; leave it out, since it changes nothing, or do that (at offset 7)", true, 0},
+		{"should take a refusal of a join whose index is missing, whatever its refusal and its advice", stmttest.Call{Refusal: "why", Advice: "; do this", Follows: "order by both keys", Lookup: "b(g)"}, "s4ql: not supported: left join without a lookup on b; create an index on b(g) (at offset 7)", false, 0},
+		{"should report a refusal of a join for another index than its own", stmttest.Call{Follows: "order by both keys", Lookup: "b(g)"}, "s4ql: not supported: join without a lookup on b; create an index on b(h) (at offset 7)", true, 0},
+		{"should report a refusal that ends with the part of its advice drawn", stmttest.Call{Refusal: "why", Advice: "MATCH; leave it out"}, "s4ql: not supported: MATCH; leave it out (at offset 7)", true, 0},
+		{"should count a refusal with a part of its advice drawn", stmttest.Call{Refusal: "why", Advice: "MATCH; leave it out"}, "s4ql: not supported: MATCH; leave it out, since it changes nothing (at offset 7)", false, 1},
+		{"should report a refusal with a part of its advice drawn and another end", stmttest.Call{Refusal: "why", Advice: "MATCH; leave it out"}, "s4ql: not supported: MATCH; leave it out, since it changes much (at offset 7)", true, 0},
 		{"should report a refusal that does not come", refusal, "", true, 0},
 		{"should take any outcome of a join without a refusal", stmttest.Call{}, "s4ql: not supported: a join", false, 0},
 		{"should report a refusal of a join that follows an advice", stmttest.Call{Follows: "order by both keys"}, "s4ql: not supported: a join", true, 0},
@@ -474,4 +488,24 @@ func TestCall_JudgeAdvice(t *testing.T) {
 			is.Equal(t, test.count, n)
 		})
 	}
+
+	t.Run("should take the message of every refusal that the pass gives for a drawn statement", func(t *testing.T) {
+		n := 0
+		for _, p := range stmttest.Profiles {
+			for k := range uint64(20) {
+				q, err := stmttest.NewSequence(p.Seed(k))
+				is.NotError(t, err)
+				for range 60 + q.OpeningLen() {
+					c := q.Next()
+					if c.Refusal == "" {
+						continue
+					}
+					if _, err := stmt.Check(c.Src); err != nil {
+						is.Equal(t, "", c.JudgeAdvice(err.Error(), func(string) { n++ }), c.Src)
+					}
+				}
+			}
+		}
+		is.True(t, n > 500, fmt.Sprint(n))
+	})
 }

@@ -614,7 +614,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	key := names[0]
 	sel.Columns = []stmt.Name{{Raw: Quote(key), Value: key}}
 	var err error
-	if w.model, err = planJoin(sel, args, []JoinTable{table}, forced, query, HasLike(s)); err != nil {
+	if w.model, err = PlanJoin(sel, args, []JoinTable{table}, forced, query); err != nil {
 		return nil, err
 	}
 	if w.model.correlated {
@@ -623,7 +623,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 	if slices.ContainsFunc(set, func(r stmt.ResultColumn) bool { return r.Value.Subquery > 0 }) {
 		all := *sel
 		all.Columns, all.Results = nil, set
-		if w.sets, err = planJoin(&all, args, []JoinTable{table}, forced, query, HasLike(s)); err != nil {
+		if w.sets, err = PlanJoin(&all, args, []JoinTable{table}, forced, query); err != nil {
 			return nil, err
 		}
 		if w.sets.correlated && !w.model.correlated {
@@ -666,7 +666,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 		rules, path := w.model, forced
 		if forced != nil {
 			// The access of the rules decides, whatever access is forced.
-			if rules, err = planJoin(sel, args, []JoinTable{table}, nil, query, HasLike(s)); err != nil {
+			if rules, err = PlanJoin(sel, args, []JoinTable{table}, nil, query); err != nil {
 				return nil, err
 			}
 		}
@@ -676,7 +676,7 @@ func PlanOrWrite(src string, s stmt.Statement, args []any, table JoinTable, forc
 			}
 		}
 		if changing != nil {
-			values, err := planJoinBy(changing, args, []JoinTable{table}, forced, path, query, HasLike(s))
+			values, err := planJoinBy(changing, args, []JoinTable{table}, forced, path, query)
 			if err != nil {
 				return nil, err
 			}
@@ -753,7 +753,7 @@ func (m *JoinModel) onePass(s *stmt.Update) bool {
 // nil, before SQLite runs it. It gives what differs, or "".
 func (w *OrWrite) Judge(err, refused string, event map[string]string) string {
 	if w.refusal != "" || refused != "" {
-		if w.refusal == "" || !strings.HasPrefix(asciiFold(strings.TrimPrefix(refused, "s4ql: not supported: ")), asciiFold(w.refusal)) {
+		if w.refusal == "" || !refusedWith(refused, w.refusal) {
 			return fmt.Sprintf("the rules refuse it with %q", w.refusal)
 		}
 		return ""

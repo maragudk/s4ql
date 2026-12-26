@@ -744,9 +744,6 @@ func judgeCompound(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	if failure := judgeAdvice(c, got, count); failure != "" {
 		return fail("%v", failure)
 	}
-	if c.Refusal != "" {
-		return ""
-	}
 	args := oracleArgs(c.Args)
 	table := func(n stmt.Name) stmttest.JoinTable {
 		if _, columns := o.columns(t, n.Value); columns == nil {
@@ -758,6 +755,12 @@ func judgeCompound(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	if err != nil {
 		return fail("the model of compounds does not hold the statement: %v", err)
 	}
+	if c.Refusal != "" {
+		// The model has no types, for which s4ql can refuse the arms, and which [judgeAdvice] judges then.
+		if refusals, err := m.Refusals(); err != nil || refusals == nil {
+			return ""
+		}
+	}
 	failure, err := m.Judge(o.outcome(t, s, got, event), count)
 	switch {
 	case err != nil:
@@ -765,7 +768,7 @@ func judgeCompound(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	case failure != "":
 		return fail("%v", failure)
 	case got.err == "" && c.Query:
-		text := o.run(t, c.Src, args...)
+		text := textAnswer(t, o, c.Src, args, got)
 		switch {
 		case text.String() == got.String():
 		case otherZero(t, o, c.Src, args, s, got, text):

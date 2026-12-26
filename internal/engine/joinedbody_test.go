@@ -646,6 +646,28 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		})
 	}
 
+	t.Run("should refuse an order that leaves out the number of equal rows of a body that joins a UNION ALL", func(t *testing.T) {
+		const j = " from (select x.k, y.g, row_number() over (order by x.k, y.g) as n from l as x join (select g from l union all select g from l) as y on y.g = x.g) as j "
+		for src, what := range map[string]string{
+			"select k, n, row_number() over (order by k, g) as m" + j:                         "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ",
+			"select n" + j + "order by k, g limit 1":                                          "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ",
+			"select distinct k, g, n" + j + "order by k, g limit 1":                           "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; ",
+			"select z.k, j.n" + j + "join g as z on z.k = j.g order by z.k, j.k, j.g limit 1": "LIMIT on a join ",
+		} {
+			d := joinedLines(t)
+			got := d.i.query(src)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+what), src+": "+got.message)
+		}
+		for _, src := range []string{
+			"select k, n, row_number() over (order by k, g, n) as m" + j + "order by k, g, n",
+			"select n" + j + "order by k, g, n limit 3",
+			"select distinct k, g, n" + j + "order by k, g, n limit 3",
+			"select z.k, j.n" + j + "join g as z on z.k = j.g order by z.k, j.k, j.g, j.n limit 3",
+		} {
+			joinedLines(t).draws(true, src)
+		}
+	})
+
 	t.Run("should not take the column of one table for a constant of the same name in another", func(t *testing.T) {
 		d := joinedLines(t)
 		for _, src := range []string{
@@ -730,6 +752,89 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			got := d.i.query(src)
 			is.True(t, strings.Contains(got.message, "not supported: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), src, got.message)
 		}
+	})
+
+	t.Run("should refuse to show a zero from the right of a left join that SQLite may run as an inner one", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, r real) strict, without rowid", "insert into t values (1, 0.0), (2, -0.0)")
+		const x = "left join (select k, r * 1.0 as g, 1 as a, 1 as b from t) as x on x.k = p.k "
+		for src, refused := range map[string]bool{
+			"select x.g, max(p.k) from t as p " + x + "where x.k > 0 group by x.g":                                                                         true,
+			"select x.g, max(p.k) from t as p " + x + "join t as z on z.k = x.k group by x.g":                                                              true,
+			"select q.g, max(q.k) from (select x.g, p.k from t as p " + x + ") as q where q.g > -1.0 group by q.g":                                         true,
+			"select x.g, max(p.k) from t as p " + x + "group by x.g":                                                                                       false,
+			"select x.g + 0.0, max(p.k) from t as p " + x + "where x.k > 0 group by x.g + 0.0":                                                             false,
+			"select x.g, max(p.k) from t as p " + x + "left join t as z on z.k = x.k group by x.g":                                                         false,
+			"select p.r, min(x.a), min(p.k), min(x.b) from t as p " + x + "group by p.r":                                                                   true,
+			"select p.r, min(x.a), min(y.c), min(x.b) from t as p " + x + "left join (select k, 1 as c from t) as y on y.k = p.k and p.k = 2 group by p.r": true,
+			// A 1 from the right of a left join is another value than the 1 from the left, and the second call decides.
+			"select p.r, min(y.c), min(p.a) from (select k, r, 1 as a from t) as p left join (select k, 1 as c from t) as y on y.k = p.k and p.k = 1 group by p.r":           false,
+			"select p.r, max(p.k), min(y.c), min(p.a) from (select k, r, 1 as a from t) as p left join (select k, 1 as c from t) as y on y.k = p.k and p.k = 3 group by p.r": false,
+			"select p.r, min(x.a), min(y.c), min(p.k) from t as p " + x + "left join (select k, 1 as c from t) as y on y.k = p.k and p.k = 2 group by p.r":                   false,
+		} {
+			got := d.i.query(src)
+			is.Equal(t, refused, strings.Contains(got.message, "not supported: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), src+": "+got.message)
+			if !refused {
+				is.Equal(t, d.o.run(t, src).String(), got.String(), src)
+			}
+		}
+	})
+
+	t.Run("should number the equal rows of a UNION ALL that a body joins as SQLite does, whatever the draw", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key) strict, without rowid", "insert into t values (1), (2)")
+		src := "with u as (select 1 as a, 0.0 as z union all select 1, -0.0), j as (select u.a, u.z, p.k, count(*) over () as c from u join t as p on p.k = u.a) select z, row_number() over (order by a, z, k) as n from j order by n"
+		for seed := range uint64(16) {
+			d.i.e.SetSeed(seed)
+			is.Equal(t, d.o.run(t, src).String(), d.i.query(src).String())
+		}
+		// The place that numbers the rows and one that only reads them share the rows.
+		src = "with u as (select 1 as a, 0.0 as z union all select 1, -0.0), j as (select u.a, u.z, p.k, count(*) over () as c from u join t as p on p.k = u.a), n as (select z, row_number() over (order by a, z, k) as rn from j) select n.z from j as o join n on n.rn = o.a"
+		for seed := range uint64(16) {
+			d.i.e.SetSeed(seed)
+			is.Equal(t, d.o.run(t, src).String(), d.i.query(src).String())
+		}
+	})
+
+	t.Run("should tell the columns of two tables apart that a body joins, for the call that decides on the zero of a group", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, p int, r real) strict, without rowid", "insert into t values (1, 2, -0.0), (2, 1, 0.0), (3, 3, -0.0)")
+		d.draws(false, "select x.r, min(x.a), max(x.a), min(x.b) from (select p.k as a, q.k as b, p.r from t as p join t as q on q.k = p.p) as x join t as z on z.k = x.a group by x.r")
+		// The body that joins them can be in another.
+		d.draws(false, "select x.r, min(x.a), max(x.a), min(x.b) from (select a, b, r from (select p.k as a, q.k as b, p.r from t as p join t as q on q.k = p.p)) as x join t as z on z.k = x.a group by x.r")
+	})
+
+	t.Run("should take the calls of one value of two bodies for one where a left join has nothing to do with it", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, g int, v int) strict, without rowid", "insert into t values (1, 1, 7), (2, 1, -9223372036854775808)")
+		src := "select coalesce(d.g, d.bad) as c, min(x.a), max(d.k), min(y.b), count(*) over () from (select k, g, abs(v) as bad from t) as d join (select k, abs(abs(1)) as a from t) as x on x.k = d.k join (select p.k, abs(abs(1)) as b from t as p left join (select k from t) as q on q.k = p.k) as y on y.k = d.k group by c"
+		is.True(t, d.run(src).got.err != "", "SQLite computes the value of the second row of the group")
+	})
+
+	t.Run("should refuse calls of one value that SQLite takes for two by the left join that it comes from, or for one, where the group is computed for a window", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, g int, v int) strict, without rowid", "insert into t values (1, 1, -9223372036854775808), (2, 1, 7)")
+		for _, src := range []string{
+			"select coalesce(d.g, d.bad) as c, min(y.a + d.k), max(d.k), min(y.b + d.k), count(*) over () from (select k, g, abs(v) as bad from t) as d left join (select z.k, abs(abs(1)) as a, z.b from (select k, abs(abs(1)) as b from t) as z left join t as q on q.k = z.k) as y on y.k = d.k group by c",
+			"select coalesce(d.g, d.bad) as c, max(x.a + d.k), min(d.k), max(y.b + d.k), count(*) over () from (select k, g, abs(v) as bad from t) as d join (select k, abs(abs(1)) as a from t) as x on x.k = d.k left join (select k, abs(abs(1)) as b from t) as y on y.k = d.k where y.k > 0 group by c",
+			"select coalesce(d.g, d.bad) as c, min(x.a + d.k), max(d.k), min(x.b + d.k), count(*) over () from (select k, g, abs(v) as bad from t) as d left join (select z.k, z.b as a, z.b from (select k, k as b from t) as z join t as q on q.k = z.k) as x on x.k = d.k group by c",
+		} {
+			is.True(t, d.run(src).got.err != "", "SQLite computes the value of the first row of the group: "+src)
+		}
+	})
+
+	t.Run("should plan a group over a chain of bodies that each name the one before twice", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, r real) strict, without rowid", "insert into t values (1, 0.0), (2, -0.0)")
+		src := "with x0 as (select k as a, r from t)"
+		for i := range 40 {
+			src += fmt.Sprintf(", x%v as (select coalesce(a, a) as a, r from x%v)", i+1, i)
+		}
+		is.EqualSlice(t, []string{"real -0,2"}, d.i.query(src+" select r, max(a) from x40 group by r").rows)
+		is.Equal(t, "not supported", d.i.query(src+" select r, max(a), min(a), max(a) from x40 group by r").err)
+	})
+
+	t.Run("should log the unique index that an order over a join of a body needs", func(t *testing.T) {
+		d, run := joinedEvents(t)
+		d.run("create table o (k int primary key, u int not null) strict, without rowid").ok()
+		d.run("create unique index o_u on o (u)").ok()
+		is.Equal(t, "o_u", run("select x.u, g.k from (select u, count(*) over () as c from o) as x join g on g.k = x.u order by x.u, g.k limit 1")["statement.order.unique"])
+		is.Equal(t, "o_u", run("select g.k from g join o on o.k = g.k order by g.k, o.u limit 1")["statement.order.unique"])
+		is.Equal(t, "", run("select g.k from g join o on o.k = g.k order by g.k, o.k limit 1")["statement.order.unique"])
 	})
 
 	t.Run("should follow the advice to create an index for a table after a body", func(t *testing.T) {

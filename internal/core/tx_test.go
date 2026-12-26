@@ -287,7 +287,7 @@ func TestTx_Commit(t *testing.T) {
 			state:  "T1(K*0): 4\nt2(a*0,b*1,c): 1,1,100",
 		},
 		{
-			name:   "should list the created tables first, and the rows of the changes of tables before all rows, and the rows by table in the order in which the transaction first changed them",
+			name:   "should list the changes of tables before all rows, and the rows by table in the order in which the transaction first changed them",
 			steps:  []step{upsert("t2", 2, 2, 200), create("t0", 1, "k"), upsert("t1", 3, 30), upsert("t2", 0, 0, 0)},
 			commit: []string{"create t0(k*0)", "upsert t2 [0 1 2] 0,0,0", "upsert t2 [0 1 2] 2,2,200", "upsert t1 [0 1] 3,30"},
 			state:  "t0(k*0): \nt1(k*0,v): 1,10 | 2,20 | 3,30\nt2(a*0,b*1,c): 0,0,0 | 1,1,100 | 2,2,200",
@@ -1412,34 +1412,6 @@ func TestTx_Commit_readsAlone(t *testing.T) {
 			is.Equal(t, "t1(k*0): \nt2(k*0): ", read(t, d))
 			// The first attempt without an answer is followed by another, and only then by a read.
 			is.Equal(t, 1, s.count("get", "manifest")-1)
-		})
-	})
-
-	t.Run("should give an unknown outcome at once when the manifest that would tell needs a newer version", func(t *testing.T) {
-		bubble(t, func(t *testing.T, w *world) {
-			s, d, tx := committing(t, w, core.Options{})
-			s.on("swap", "manifest", lose, 1)
-			s.on("swap", "", drop, -1)
-			s.on("get", "", drop, -1)
-			done := make(chan error, 1)
-			go func() {
-				ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
-				defer cancel()
-				done <- tx.Commit(ctx)
-			}()
-			time.Sleep(time.Second)
-			data, _, ok := w.store.Object("db/manifest.json")
-			is.True(t, ok)
-			newer := bytes.Replace(data, []byte(`"version": 0`), []byte(`"version": 1`), 1)
-			is.True(t, !bytes.Equal(newer, data), string(data))
-			newHandLog(t, w).publishBytes(newer)
-			s.clear()
-			<-d.Done()
-			is.Error(t, format.ErrNewerVersion, d.Err())
-			start := time.Now()
-			err := <-done
-			is.Error(t, core.ErrOutcomeUnknown, err)
-			is.True(t, time.Since(start) < time.Minute, fmt.Sprint(time.Since(start)))
 		})
 	})
 }

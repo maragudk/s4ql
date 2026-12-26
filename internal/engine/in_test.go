@@ -739,8 +739,9 @@ func (p *pair) reachLookups(s stmt.Statement, c stmttest.Call, got answer, event
 
 // againstScan compares the answer looked of the select s by the rules, which look the values of an IN up,
 // with the answer scanned of the engine that reads every row: the same rows as a multiset, or the same
-// error. Where a condition that is computed for each row stands before the last IN of a list, the scan can
-// fail for a row that the lookups leave out, and only the model judges the two. It gives what differs, or "".
+// error. Where a condition that is computed for each row stands before the last condition that a lookup can use, an IN of
+// a list, = or IS NULL, the scan can fail for a row that the lookups leave out, and only the model judges the two. It
+// gives what differs, or "".
 func (p *pair) againstScan(s stmt.Statement, c stmttest.Call, looked, scanned answer) string {
 	if looked.String() == scanned.String() {
 		p.count("inlookup: scan of every row that gives the same " + map[bool]string{true: "rows", false: "error"}[looked.err == ""])
@@ -751,7 +752,7 @@ func (p *pair) againstScan(s stmt.Statement, c stmttest.Call, looked, scanned an
 		seen := false
 		for _, cond := range *where {
 			seen = seen || cond.Expression.Present()
-			computed = computed || seen && isIn(cond)
+			computed = computed || seen && (isIn(cond) || !cond.Expression.Present() && (cond.Operator == stmt.OpEqual || cond.Operator == stmt.OpIsNull))
 		}
 	}
 	if computed && scanned.err == evaluationError {
@@ -759,6 +760,27 @@ func (p *pair) againstScan(s stmt.Statement, c stmttest.Call, looked, scanned an
 		return ""
 	}
 	return fmt.Sprintf("%q with %#v: the engine gives %v by its rules, and %v by a scan of every row", c.Src, c.Args, looked, scanned)
+}
+
+func TestPair_againstScan(t *testing.T) {
+	p := newInventedPair(t)
+	for _, test := range []struct {
+		name, src string
+		taken     bool
+	}{
+		{"should take an error of the scan alone before an IN", "select k from t where 6 / a > 1 and a in (1, 2)", true},
+		{"should take an error of the scan alone before an IS NULL", "select k from t where a in (0, 1) and 6 / a > 1 and a is null", true},
+		{"should take an error of the scan alone before an =", "select k from t where a in (0, 1) and 6 / a > 1 and a = 1", true},
+		{"should find an error of the scan alone in a computed =", "select k from t where a in (0, 1) and 6 / a = 1", false},
+		{"should find an error of the scan alone in a computed IS NULL", "select k from t where a in (0, 1) and 6 / a is null", false},
+		{"should find an error of the scan alone behind every lookup", "select k from t where a in (0, 1) and a is null and 6 / a > 1", false},
+		{"should find an error of the scan alone before a range", "select k from t where a in (0, 1) and 6 / a > 1 and a > 1", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := p.againstScan(stmtOf(test.src), stmttest.Call{Src: test.src, Query: true}, answer{}, answer{err: evaluationError})
+			is.Equal(t, test.taken, got == "", got)
+		})
+	}
 }
 
 // inConditions gives the WHERE of the select, the update, or the delete s, of each of its subqueries,

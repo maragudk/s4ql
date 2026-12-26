@@ -39,6 +39,9 @@ func (o *Options) PlantAny(names []string) {
 	}
 }
 
+// Plantable reports whether [Options.Plant] has a bug with the given name.
+func Plantable(name string) bool { return plantable[name] != nil }
+
 // Path that the tests force every statement of an engine to read its rows by, as [path] says. The
 // zero value forces nothing.
 type Path struct {
@@ -479,6 +482,25 @@ var plantable = map[string]func(b *bugs){
 	"keepRead":              func(b *bugs) { b.keepRead = true },
 	"argsNext":              func(b *bugs) { b.argsNext = true },
 	"keepFailed":            func(b *bugs) { b.keepFailed = true },
+	"conditionsTurned":      func(b *bugs) { b.conditionsTurned = true },
+	"conditionsAll":         func(b *bugs) { b.conditionsAll = true },
+	"tooLongIsFalse":        func(b *bugs) { b.tooLongIsFalse = true },
+	"failedRowGiven":        func(b *bugs) { b.failedRowGiven = true },
+	"longDropsLast":         func(b *bugs) { b.longDropsLast = true },
+	"divisionOverflows":     func(b *bugs) { b.divisionOverflows = true },
+	"failureEnds":           func(b *bugs) { b.failureEnds = true },
+	"refusalShifted":        func(b *bugs) { b.refusalShifted = true },
+	"keepTooBig":            func(b *bugs) { b.keepTooBig = true },
+	"returningFilterSwaps":  func(b *bugs) { b.returningFilterSwaps = true },
+	"returningNestedSwaps":  func(b *bugs) { b.returningNestedSwaps = true },
+	"returningInsertSwaps":  func(b *bugs) { b.returningInsertSwaps = true },
+	"returningForward":      func(b *bugs) { b.returningForward = true },
+	"failureAhead":          func(b *bugs) { b.failureAhead = true },
+	"groupFailureEnds":      func(b *bugs) { b.groupFailureEnds = true },
+	"groupFailureAlone":     func(b *bugs) { b.groupFailureAlone = true },
+	"joinWholeReal":         func(b *bugs) { b.joinWholeReal = true },
+	"subqueryBlobEmpty":     func(b *bugs) { b.subqueryBlobEmpty = true },
+	"refusalMore":           func(b *bugs) { b.refusalMore = true },
 	"readNewest":            func(b *bugs) { b.readNewest = true },
 	"rollbackKeeps":         func(b *bugs) { b.rollbackKeeps = true },
 	"convertReal":           func(b *bugs) { b.convertReal = true },
@@ -898,6 +920,20 @@ var plantable = map[string]func(b *bugs){
 	"bodyWindowMerged":         func(b *bugs) { b.bodyWindowMerged = true },
 	"bodyNumberOnce":           func(b *bugs) { b.bodyNumberOnce = true },
 	"bodyTotalLimited":         func(b *bugs) { b.bodyTotalLimited = true },
+	"bodyRandomTwice":          func(b *bugs) { b.bodyRandomTwice = true },
+	"bodyRandomWritten":        func(b *bugs) { b.bodyRandomWritten = true },
+	"bodyRandomOnce":           func(b *bugs) { b.bodyRandomOnce = true },
+	"carriedLazy":              func(b *bugs) { b.carriedLazy = true },
+	"carriedLate":              func(b *bugs) { b.carriedLate = true },
+	"carriedUnnamed":           func(b *bugs) { b.carriedUnnamed = true },
+	"carriedTermsLost":         func(b *bugs) { b.carriedTermsLost = true },
+	"carriedOnce":              func(b *bugs) { b.carriedOnce = true },
+	"carriedErrorLost":         func(b *bugs) { b.carriedErrorLost = true },
+	"carriedUnfiltered":        func(b *bugs) { b.carriedUnfiltered = true },
+	"carriedGroupFirst":        func(b *bugs) { b.carriedGroupFirst = true },
+	"carriedGroupWritten":      func(b *bugs) { b.carriedGroupWritten = true },
+	"carriedGroupEvery":        func(b *bugs) { b.carriedGroupEvery = true },
+	"carriedBeforeHaving":      func(b *bugs) { b.carriedBeforeHaving = true },
 
 	"returningOld":          func(b *bugs) { b.returningOld = true },
 	"returningGone":         func(b *bugs) { b.returningGone = true },

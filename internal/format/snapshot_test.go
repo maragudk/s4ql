@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -385,6 +386,15 @@ func FuzzReadSnapshot(f *testing.F) {
 			t.Fatalf("a part under another name is not a mismatch: %v", err)
 		}
 	})
+}
+
+func TestSnapshotPartWriter_negativeZero(t *testing.T) {
+	parts, refs := writeParts(t, "t", 2, 1<<20, []*s4qlpb.Value{realValue(math.Copysign(0, -1)), realValue(0)})
+	batches, err := readPart(bytes.NewReader(parts[0]), createTable("t", manyNames(2), []uint32{0}).GetCreateTable(), refs[0])
+	is.NotError(t, err)
+	row := batches[0].GetRows()[0].GetValues()
+	is.True(t, row[0].HasReal() && row[0].GetReal() == 0 && math.Signbit(row[0].GetReal()), "-0.0 lost its sign")
+	is.True(t, row[1].HasReal() && row[1].GetReal() == 0 && !math.Signbit(row[1].GetReal()), "0.0 got a sign")
 }
 
 // FuzzSnapshotPartWriter writes rows that the input chooses in parts of a size that it chooses, and checks that

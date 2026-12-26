@@ -186,6 +186,7 @@ func TestCompound_refusals(t *testing.T) {
 			"select 1 not in (1" + strings.Repeat(" not in (1", 369) + strings.Repeat(")", 370) + " limit 1 union select 2":                                                                                    false,
 			"select 1 from (b" + strings.Repeat(", b", 199) + "), c limit 1 union select 2":                                                                                                                    false,
 			"select ?1 limit 1 union select 2":                                                                                                                                                                 true,
+			"insert into t select :b limit 1 union select :a":                                                                                                                                                  true,
 			"select k from t" + strings.Repeat(" union all select k from t", 500):                                                                                                                              true,
 			"select k from t" + strings.Repeat(" union all select k from t", 150) + " limit 1 union select 2":                                                                                                  true,
 			"with a as (select 1), a as (select 2) select 1 limit 1 union select 2":                                                                                                                            true,

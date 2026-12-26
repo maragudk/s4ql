@@ -1204,10 +1204,10 @@ func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 	var text string
 	if len(s.GroupBy) > 0 {
 		var keys []string
-		for _, key := range s.GroupBy {
-			if key.Kind == 0 {
-				// The position of a literal or a parameter, beside a term that SQLite refuses.
-				keys = append(keys, fmt.Sprint(1+slices.IndexFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Column == (stmt.Name{}) && !r.Value.Expression.Present() })))
+		for i, key := range s.GroupBy {
+			if !key.Present() {
+				// The position of a value or a parameter, beside a term for which SQLite gives an error, has no expression.
+				keys = append(keys, fmt.Sprint(s.GroupResults[i]))
 				continue
 			}
 			keys = append(keys, expression(key))

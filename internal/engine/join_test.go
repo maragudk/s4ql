@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1331,14 +1330,12 @@ func TestLeftJoinEmpty(t *testing.T) {
 func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
 	return func(src string, args []any) ([]string, error) {
 		t.Helper()
-		// The length limit is that of the values of the statement, not of the text of its model.
+		// The length limit is that of the values that the statement computes, not of the text of its model or of its
+		// arguments, which [checkArguments] judges.
 		if o.limit != 0 {
 			is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
 		}
 		s, err := o.c.Prepare(src)
-		if o.limit != 0 {
-			is.NotError(t, o.c.SetLengthLimit(o.limit))
-		}
 		if err != nil {
 			t.Fatalf("SQLite does not prepare the model of a join, %q: %v", src, err)
 		}
@@ -1359,6 +1356,9 @@ func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
 				t.Fatalf("%q: an argument of type %T of a join", src, a)
 			}
 			is.NotError(t, err)
+		}
+		if o.limit != 0 {
+			is.NotError(t, o.c.SetLengthLimit(o.limit))
 		}
 		var rows []string
 		for {
@@ -1439,6 +1439,11 @@ func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
 	}
 	table, columns := o.columns(t, n.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
+	for i, c := range columns {
+		if o.asIntegers && (c.Type == "REAL" || c.Type == "BLOB") {
+			columns[i].Type = "INTEGER"
+		}
+	}
 	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Reals: o.reals, Others: func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }}
 }
 
@@ -1468,48 +1473,21 @@ func (p *pair) modelled(c stmttest.Call, s *stmt.Select) bool {
 	return err == nil
 }
 
-// unmodelled judges what a comparison of the rows with SQLite's as a multiset leaves open, for the answer a
-// to the select of c that no model holds: the order of the rows, where ORDER BY is total, and that the
-// text has an operator, a sum, or an abs that can fail as a fails.
-func (p *pair) unmodelled(c stmttest.Call, a answer, total bool) string {
+// unmodelled judges the answer a to the select of c, which no model holds, as [judgeText] says.
+func (p *pair) unmodelled(c stmttest.Call, a answer) string {
 	p.t.Helper()
-	fails := true
-	switch {
-	case a.err == "1/1: integer overflow":
-		src := strings.ToLower(c.Src)
-		fails = strings.Contains(src, "sum") || strings.Contains(src, "abs")
-	case a.eval != nil && a.eval.Kind == expr.ErrDivisionByZero:
-		fails = strings.Contains(c.Src, "/")
-	case a.eval != nil && a.eval.Kind == expr.ErrOverflow:
-		fails = strings.ContainsAny(c.Src, "+-*/")
-	case a.eval != nil && a.eval.Kind == expr.ErrNotFinite:
-		src := strings.ToLower(c.Src)
-		fails = strings.ContainsAny(src, "+-*/") || strings.Contains(src, "sum(") || strings.Contains(src, "avg(") || strings.Contains(src, "as real")
-	case a.eval != nil && a.eval.Kind == expr.ErrTimeRange:
-		// No statement runs at a time outside the range.
-		fails = false
-	case a.eval != nil && (slices.Contains(stmttest.JSONKinds, a.eval.Kind) || (a.eval.Kind == expr.ErrNotFinite || a.eval.Kind == expr.ErrInvalidText) && strings.Contains(c.Src, "->")):
-		fails = strings.Contains(c.Src, "->")
-		if s, _ := stmt.Check(c.Src); fails && s != nil {
-			sel := s.(*stmt.Select)
-			// The rules hold the statements of [stmttest.JSON] alone.
-			why := ""
-			if sel.Table.Value == "docs" && joins(sel) {
-				why = p.joinFailure(c, sel, a)
-			} else if sel.Table.Value == "docs" {
-				why = stmttest.RowFailure(sel, oracleArgs(c.Args), a.eval, p.finds)
-			}
-			if why != "" {
-				return fmt.Sprintf("%q with %#v: the engine gives %v (%v), which is %v", c.Src, c.Args, a, a.message, why)
-			}
-		}
-	case a.err == "" && c.Query && total:
-		if want := p.o.run(p.t, c.Src, oracleArgs(c.Args)...); want.err == "" && !slices.Equal(a.rows, want.rows) {
-			return fmt.Sprintf("%q with %#v: the engine gives the rows %q in order, and SQLite %q", c.Src, c.Args, a.rows, want.rows)
-		}
-	}
-	if !fails {
-		return fmt.Sprintf("%q with %#v: the engine gives %v, and nothing in the text can fail so", c.Src, c.Args, a)
+	s, err := stmt.Check(c.Src)
+	is.NotError(p.t, err, c.Src)
+	return judgeText(p.t, p.o, c, s, a)
+}
+
+// beyondModel gives a failure for the select of c, which [pair.checkValues] has judged by its text and no model
+// holds, if it is one of [stmttest.Ordered] that SQLite prepares: the model of joins must hold each of them, on columns
+// of REAL and BLOB too.
+func (p *pair) beyondModel(c stmttest.Call) string {
+	p.t.Helper()
+	if p.orders && p.o.prepare(p.t, c.Src) == nil {
+		return fmt.Sprintf("%q with %#v: the model of joins holds every select of [stmttest.Ordered], and not this one", c.Src, c.Args)
 	}
 	return ""
 }
@@ -1526,7 +1504,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	// SQLite's own answer to the text has the names and the types of the columns. Its rows are those of
 	// the model as a multiset, where both give rows, so that the model cannot drift from the text.
 	args := oracleArgs(c.Args)
-	text := o.run(t, c.Src, args...)
+	text := textAnswer(t, o, c.Src, args, got)
 	names := "names: "
 	if len(s.Joins) > 1 {
 		names = "chain: names: "
@@ -1572,11 +1550,6 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of joins does not hold the statement: %v", err)
 	}
 	failure, err := m.Judge(o.outcome(t, s, got, event), count)
-	if got.err == "" && text.err == tooBig && s.OrderBy != nil && stmttest.HasSet(s) && !stmttest.HasSetInOr(s) {
-		// The known difference of slice 13: SQLite refuses the record of what it sorts of a row, as
-		// [pair.sortTooBig] says, so its rows are those without the length limit.
-		text = o.unlimited(t, c.Src, args...)
-	}
 	sum := ""
 	if o.reals && got.err == "" && text.String() != got.String() {
 		if text.err == "" && otherZero(t, o, c.Src, args, s, got, text) {
@@ -1590,15 +1563,14 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of joins fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case got.err == "" && text.err == "18/18: string or blob too big" && stmttest.HasSetInOr(s):
-		// SQLite tests IN of a subquery after its neighbours in an OR, and so computes a text that the order of
-		// the text leaves out.
 	case sum != "":
 		if count != nil {
 			count(sum)
 		}
 	case got.err == "" && text.err == "" && text.String() != got.String(), got.err == "" && text.err != "" && stmttest.HasSet(s):
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+	case got.err == "" && c.Query && text.err != "" && got.columns != o.columnNames(t, c.Src):
+		return fail("the engine gives the columns %q, and SQLite %q", got.columns, o.columnNames(t, c.Src))
 	case got.err == "" && likeFailed(text.err):
 		if always := failsAlways(t, o, s, args, false); always != "" {
 			return fail("the engine gives %v, without the error %v of a LIKE for every row", got, always)
@@ -1742,14 +1714,17 @@ func TestPair_unmodelled(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
 		}
 		for _, tc := range []struct {
-			tail  string
+			tail string
+			// total is set where the ORDER BY gives the rows one order.
 			total bool
 		}{
 			{"order by a.k, b.k", true},
 			{"order by b.k desc, a.k desc", true},
 			{"group by b.g, a.k order by a.k, b.g", true},
-			{"order by b.g, a.k", false},
-			{"group by b.g, a.k order by a.k", false},
+			{"order by b.g, a.k", true},
+			{"group by b.g, a.k order by a.k", true},
+			{"order by b.g", false},
+			{"", false},
 		} {
 			c := stmttest.Call{Src: "select a.k from a join b on b.k = a.k where a.k < (select sum(k) from b) " + tc.tail, Query: true}
 			is.Equal(t, "", p.step(c), c.Src)
@@ -1758,36 +1733,32 @@ func TestPair_unmodelled(t *testing.T) {
 			is.NotError(t, err)
 			sel := s.(*stmt.Select)
 			is.True(t, !p.modelled(c, sel), c.Src)
-			total := stmttest.TotalJoinOrder(sel, p.o.joinTables(t, sel))
-			is.Equal(t, tc.total, total, c.Src)
 			wrong := p.last
 			wrong.rows = []string{wrong.rows[1], wrong.rows[0]}
-			is.Equal(t, tc.total, p.unmodelled(c, wrong, total) != "", c.Src)
+			is.Equal(t, tc.total, p.unmodelled(c, wrong) != "", c.Src)
 			for _, kind := range []error{expr.ErrDivisionByZero, expr.ErrOverflow} {
-				is.True(t, p.unmodelled(c, answer{err: evaluationError, eval: &expr.Error{Kind: kind}}, total) != "", c.Src)
+				is.True(t, p.unmodelled(c, answer{err: evaluationError, eval: &expr.Error{Kind: kind}}) != "", c.Src)
 			}
-			is.Equal(t, "", p.unmodelled(c, answer{err: "1/1: integer overflow"}, total), c.Src)
+			is.True(t, p.unmodelled(c, answer{err: "1/1: integer overflow"}) != "", c.Src)
 		}
 	})
 
-	t.Run("should take a real that is not finite from an operator, a sum, an average, or a cast alone", func(t *testing.T) {
+	t.Run("should take a real that is not finite from an operator, a sum, an average, or a cast that gives one alone", func(t *testing.T) {
 		p := newPair(t, newMemoryInstance(t), nil)
-		is.Equal(t, "", p.step(stmttest.Call{Src: "create table a(k int primary key, r real) strict, without rowid"}))
-		for _, tc := range []struct {
-			src   string
-			fails bool
-		}{
-			{"select max(r) from a", false},
-			{"select count(r) from a", false},
-			{"select r from a where r > 1.0", false},
-			{"select sum(r) from a", true},
-			{"select AVG(r) from a", true},
-			{"select r * 2.0 from a", true},
-			{"select cast('9e999' as real) from a", true},
+		for _, src := range []string{"create table a (k int primary key, r real) strict, without rowid", "insert into a values (1, 1e308), (2, 1e308)"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
+		}
+		for _, tc := range []struct{ fails, takes string }{
+			{"select sum(r) from a", "select max(r) from a"},
+			{"select AVG(r) from a", "select count(r) from a"},
+			{"select r * 10.0 from a", "select r * 1.0 from a"},
+			{"select cast('9e999' as real) from a", "select cast('9e99' as real) from a"},
+			{"select k from a where r * 10.0 > 1.0", "select k from a where r > 1.0"},
 		} {
-			c := stmttest.Call{Src: tc.src, Query: true}
-			failure := p.unmodelled(c, answer{err: evaluationError, eval: &expr.Error{Kind: expr.ErrNotFinite}}, false)
-			is.Equal(t, tc.fails, failure == "", tc.src)
+			failed := p.i.queryValues(tc.fails, nil)
+			is.True(t, errors.Is(failed.eval.Kind, expr.ErrNotFinite), tc.fails)
+			is.Equal(t, "", p.unmodelled(stmttest.Call{Src: tc.fails, Query: true}, failed), tc.fails)
+			is.True(t, p.unmodelled(stmttest.Call{Src: tc.takes, Query: true}, failed) != "", tc.takes)
 		}
 	})
 }

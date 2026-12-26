@@ -93,7 +93,12 @@ func (m *JoinModel) plans() error {
 		}
 		q = Named(q, ColumnsOf(tables)...)
 		if q.Limit.Span == (stmt.Span{}) {
-			// The order decides nothing.
+			// The order decides nothing, but one outside the list of a DISTINCT is refused.
+			if q.Distinct && q.OrderBy != nil {
+				if d, err := PlanDistinct(q, m.args, tables, nil, m.query); err == nil && strings.Contains(d.Refusal(), outsideDistinct) {
+					m.refusals = append(m.refusals, d.Refusal())
+				}
+			}
 			ordered := *q
 			ordered.OrderBy = nil
 			q = &ordered
@@ -112,12 +117,6 @@ func (m *JoinModel) plans() error {
 		}
 	}
 	return nil
-}
-
-// refusedWith reports whether got begins with the refusal, but for the case of the names and their quotes.
-func refusedWith(got, refusal string) bool {
-	plain := func(s string) string { return asciiFold(strings.ReplaceAll(s, `"`, "")) }
-	return strings.HasPrefix(plain(got), plain(refusal))
 }
 
 // setRefusal gives the refusal of a subquery of IN that got is, where the subqueries have several, and else
@@ -194,6 +193,9 @@ func (m *JoinModel) set(i int, later map[int]bool, values []*string) error {
 		// The engine computes none.
 		m.Unsure = true
 		return nil
+	}
+	if m.planned == nil {
+		return fmt.Errorf("the subquery %v of IN beside what this model adds to a join", i+1)
 	}
 	got, err := m.planned[i].setOutcome()
 	if err != nil {

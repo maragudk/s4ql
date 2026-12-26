@@ -1,6 +1,7 @@
 package drivercheck_test
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -89,7 +90,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached("insert errors: " + kind) }
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true, false, false) + kind) }
-	case p.keys, stmttest.FormsOf(p.advice) != nil:
+	case p.keys, p.answers, stmttest.FormsOf(p.advice) != nil:
 		reached = func(kind string) { p.y.reached(p.advice + kind) }
 	case p.returnings:
 		reached = p.returningReached
@@ -130,8 +131,11 @@ func (p *pair) joinReached(src string) func(string) {
 	body := sel != nil && sel.Body != nil || s == nil && p.body
 	what := prefixOf(sel != nil && sel.Distinct || s == nil && p.distinct, body, p.union && (s == nil || body))
 	if body {
-		if p.windows {
+		switch {
+		case p.windows:
 			what = "windows: "
+		case p.answers:
+			what = p.advice
 		}
 		return func(kind string) { p.y.reached(what + kind) }
 	}
@@ -486,6 +490,10 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			return ""
 		}
 	}
+	if p.answers && strings.Contains(src, "randomblob(") {
+		// The rows that a transaction leaves open are judged when a later call of the sequence is current.
+		return p.drawsOutcome(src, c, s, args, raw, r, o)
+	}
 	side := func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }
 	tables := []stmttest.JoinTable{side(s.Table)}
 	for _, j := range s.Joins {
@@ -667,6 +675,23 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	case r.failed == "" && p.join.Follows != "":
 		reached("advice followed: " + p.join.Follows)
 	}
+	if p.join.Carries && p.join.Src == src {
+		failure := r.err
+		if e, ok := stmttest.EvaluationOf(r.err); ok {
+			failure = e.Kind.Error()
+		}
+		if r.failed == "" || failure != "no rows" {
+			stmttest.CountAnswer(s, failure, reached)
+		}
+	}
+	lower := strings.ToLower(src)
+	// The sums of the profile Forward depend on the order of the rows, which its models follow.
+	followed := p.forward && (strings.Contains(lower, "sum(") || strings.Contains(lower, "avg("))
+	if r.failed == "" && !followed {
+		if why := p.textRows(src, c, args, r, o); why != "" {
+			return why
+		}
+	}
 	return p.listedColumns(src, c, args, raw, r, o)
 }
 
@@ -679,6 +704,108 @@ func (p *pair) forwardExec(src string, c call, args, raw []any, r outcome, o run
 	}
 	p.y.reached("forward: select through Exec")
 	return p.listedColumns(src, c, args, raw, r, o)
+}
+
+// drawsOutcome judges the run r of the call c of src, the select s whose aggregates call randomblob, which SQLite
+// can compute at once, as [stmttest.SharesDraw] says: it is refused then, and otherwise gives SQLite's rows.
+func (p *pair) drawsOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
+	at := stmttest.SharesDraw(s)
+	switch {
+	case at >= 0 != r.notSupported() || at >= 0 && !strings.HasSuffix(r.err, fmt.Sprintf("(at offset %v)", at)):
+		return fmt.Sprintf("SQLite computes the aggregate at %v with another, or none for -1", at)
+	case at >= 0:
+		p.y.excused(excusedListedRefusal)
+		return ""
+	}
+	// The arguments of a write that ran again can leave any length. SQLite takes one that is NULL, below 1, or a real,
+	// which a sum that does not fit is, and s4ql fails with either: unfit is SQLite's error where a row that the select reads
+	// has one, and failure that of a length that is too big. Either can come first.
+	_, failure := p.joinQuery(o)(firstStatement(src), args)
+	_, unfit := p.joinQuery(o)(randomLength.ReplaceAllString(firstStatement(src), "iif($1 >= 1 and typeof($1) = 'integer', randomblob(min($1, 99)), abs(-9223372036854775807 - 1))"), args)
+	_, evaluated := stmttest.EvaluationOf(r.err)
+	switch {
+	case r.failed == "" && (failure != nil || unfit != nil) && (c != callQueryRow || s.GroupBy == nil):
+		// A QueryRow reads the first group, and a later one can fail.
+		return fmt.Sprintf("SQLite fails with %v, and with %v where a length does not fit", failure, unfit)
+	case evaluated && (unfit == nil || !strings.Contains(r.err, "randomblob") && (!strings.Contains(r.err, "integer overflow in +") || !strings.Contains(src, "randomblob(c + 1)"))):
+		return "SQLite finds no length that does not fit, or the error is of something else"
+	case r.failed != "" && !evaluated && failure != nil && failure.Error() != r.err:
+		return fmt.Sprintf("SQLite fails with %v", failure)
+	case failure != nil || unfit != nil:
+		p.y.reached("answers: a length of randomblob that fails")
+		return ""
+	}
+	return p.unorderedOutcome(src, c, args, raw, r, o, "answers: two aggregates of randomblob that SQLite computes one by one")
+}
+
+// randomLength finds the calls of randomblob over a column, or a sum of one.
+var randomLength = regexp.MustCompile(`randomblob\(([\w +]+)\)`)
+
+// textRows compares the rows of the run r of the call c of the select src, with the arguments args, which a model
+// has taken, with those that SQLite gives for the text on o, so that the model cannot drift from the text. Where
+// SQLite fails, by its own order of evaluation, they are those of the text with NULL for what fails, and
+// where a sum of it overflows even so, those with its sums in reals. It gives what differs, or "".
+func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	got := joinTexts(tb, r.rows)
+	want, err := p.joinQuery(o)(firstStatement(src), args)
+	if err != nil {
+		raised, err := stmttest.Raise(firstStatement(src), 0)
+		is.NotError(tb, err, src)
+		form := stmttest.RaisedForm{Hard: []int{}, Escapes: true, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
+		soft := raised.Text(form)
+		want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
+		if err != nil && err.Error() == "1/1: integer overflow" {
+			// SQLite adds up a group or the rows of a subquery that s4ql leaves out.
+			form.Totals = true
+			soft = raised.Text(form)
+			want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
+			got, want = reals(got), reals(want)
+		}
+		is.NotError(tb, err, soft)
+	}
+	if s, _ := stmt.Check(src); s != nil && stmttest.ShowsOne(s.(*stmt.Select)) {
+		// Which of two equal rows it shows depends on the path, which the models follow.
+		got, want = unsigned(got), unsigned(want)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if c == callQueryRow && len(got) == 1 && slices.Contains(want, got[0]) || slices.Equal(got, want) {
+		return ""
+	}
+	return fmt.Sprintf("SQLite gives the rows %q for the text", want)
+}
+
+// reals gives the rows, each of [joinTexts], with each integer as a real, up to what that holds of it.
+func reals(rows []string) []string {
+	value := regexp.MustCompile(`"([^"\\]|\\.)*"|[^,]+`)
+	var texts []string
+	for _, row := range rows {
+		texts = append(texts, value.ReplaceAllStringFunc(row, func(value string) string {
+			n, err := strconv.ParseInt(value, 10, 64)
+			if err != nil {
+				return value
+			}
+			return fmt.Sprintf("real %v", float64(n))
+		}))
+	}
+	return texts
+}
+
+// unsigned gives the rows, each of [joinTexts], with every zero positive.
+func unsigned(rows []string) []string {
+	value := regexp.MustCompile(`"([^"\\]|\\.)*"|[^,]+`)
+	var texts []string
+	for _, row := range rows {
+		texts = append(texts, value.ReplaceAllStringFunc(row, func(value string) string {
+			if value == "real -0" {
+				return "real 0"
+			}
+			return value
+		}))
+	}
+	return texts
 }
 
 // lateral reports whether s, on the tables of o, is a statement that [pair.lateralOutcome] judges, as
@@ -706,11 +833,9 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 	if ok && p.json {
 		return p.timeJoinOutcome(src, c, sel, args, raw, r, o)
 	}
-	text := strings.ToLower(src)
-	_, evaluated := stmttest.EvaluationOf(r.err)
-	// fails reports whether the run fails with an error of s4ql alone that the text can have.
-	fails := (r.failed == at || r.failed == before) && (evaluated && strings.ContainsAny(text, "+-*/") || r.err == "1/1: integer overflow" && strings.Contains(text, "sum(") ||
-		strings.HasPrefix(r.err, "s4ql: subquery used as a value gave more than one row ") && strings.Contains(text, "select"))
+	// fails reports whether the run fails with an error of s4ql alone that a row has. A write of a read-only
+	// transaction fails before it reads one, and SQLite does not try its texts there.
+	fails := (r.failed == at || r.failed == before) && (ok || p.tx == nil || !p.tx.readOnly) && p.textFails(src, s, args, r.err, o)
 	if !ok {
 		if _, err := p.filterWrite(src, s, args, o); err == nil || p.tx != nil && p.tx.readOnly {
 			return p.filterOutcome(src, c, s, args, raw, r, o)
@@ -756,6 +881,214 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 	return ""
 }
 
+// textOutcome judges the run r of the call c of src, the statement s of [stmttest.Crossed], with the arguments args as
+// SQLite binds them, and raw as the call gave them, on o, by its text alone: a refusal by the rules, an error by
+// [pair.textFails], and rows and writes by SQLite's, or, where SQLite fails in an order of its own, by those of the text
+// with NULL for what fails. Where s4ql succeeds, no text of [stmttest.Raised.Demands] fails. It gives what is wrong, or
+// "".
+func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	before, at := stages(c)
+	count := func(outcome string) string {
+		p.y.reached("crossed: " + stmttest.CrossedForm(s) + ": " + outcome)
+		return ""
+	}
+	sel, isSelect := s.(*stmt.Select)
+	leaves := stmttest.WithLeaves(s)
+	rules := append(p.listedRefusals(src, leaves, args, o), stmttest.MergedRefusals(leaves, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })...)
+	if len(rules) > 0 && !r.notSupported() {
+		return fmt.Sprintf("the rules refuse it with one of %q", rules)
+	}
+	if r.notSupported() {
+		if r.failed != before || !slices.Contains(rules, r.err) {
+			return fmt.Sprintf("the rules refuse it with one of %q", rules)
+		}
+		p.y.excused(excusedListedRefusal)
+		return count("refused")
+	}
+	if p.tx != nil && p.tx.readOnly && !isSelect {
+		if _, err := o.ExecContext(tb.Context(), firstStatement(src), raw...); err == nil || r.failed != before || r.err != mattnText(tb, err) {
+			return fmt.Sprintf("SQLite gives %v in the read-only transaction", err)
+		}
+		return count("refused in a read-only transaction")
+	}
+	raised, err := stmttest.Raise(firstStatement(src), 0)
+	is.NotError(tb, err, src)
+	if isSelect {
+		// The rows without an error, or those before it.
+		if failure := p.strayRows(raised, args, r, o, stmttest.ShowsOne(sel)); failure != "" {
+			return failure
+		}
+	}
+	if (r.failed == at || r.failed == before) && r.err != "no rows" {
+		if !p.textFails(src, s, args, r.err, o) {
+			return "no operator of the text has the error for a row that SQLite reaches"
+		}
+		if e, ok := stmttest.EvaluationOf(r.err); ok {
+			p.y.excused(excusedEvaluation)
+			return count(e.Kind.Error())
+		}
+		if p.trial(o, firstStatement(src), args) != r.err {
+			p.y.excused(excusedLike)
+		}
+		return count(r.err)
+	}
+	soft := raised.Text(stmttest.RaisedForm{Hard: []int{}})
+	limit, limited := int64(0), false
+	if isSelect && sel.Limited() {
+		limit, limited = stmttest.BoundValue(sel.Limit, args).(int64)
+		limited = limited && limit >= 0
+	}
+	// QueryRow reads one row, and a LIMIT can stop s4ql at the last one that it allows.
+	if (c != callQueryRow || r.err == "no rows") && (!limited || int64(len(r.rows)) < limit) {
+		form := stmttest.RaisedForm{Sorted: true, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
+		for _, text := range raised.Demands(form) {
+			if failure := p.trial(o, text, args); failure != "" {
+				return fmt.Sprintf("a value of the text has the error %q", cmp.Or(raised.Raised(failure), failure))
+			}
+		}
+	}
+	if p.trial(o, firstStatement(src), args) != "" {
+		p.y.excused(excusedRows)
+	}
+	if !isSelect {
+		if failure := p.writeOutcome(src, c, s, raw, r, o, &stmttest.OrWrite{Keyed: soft, Args: args}); failure != "" {
+			return failure
+		}
+		return count("ran")
+	}
+	want, err := p.joinQuery(o)(firstStatement(src), args)
+	if err != nil {
+		want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
+		is.NotError(tb, err, soft)
+	}
+	return p.rowsOutcome(src, c, args, raw, r, o, "crossed: "+stmttest.CrossedForm(s)+": ran", want)
+}
+
+// strayRows is [stmttest.Strays] of the rows of r, those of the select of raised with the arguments args as SQLite binds
+// them, or those before its error, against those of o with NULL for what fails. If unsigned, the sign of a zero can
+// differ: the rows of a DISTINCT or a group decide it.
+func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runner, unsigned bool) string {
+	tb := p.tb
+	tb.Helper()
+	if len(r.before) == 0 && len(r.rows) == 0 {
+		return ""
+	}
+	form := stmttest.RaisedForm{Hard: []int{}, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
+	text, keys := raised.Keyed(form)
+	if text == "" {
+		text = raised.Text(form)
+	}
+	valuesOf := func(rows []string) [][]string {
+		var all [][]string
+		for _, row := range rows {
+			var values []string
+			for rest := row[1:]; rest[0] != ']'; rest = strings.TrimPrefix(rest, " ") {
+				quoted, err := strconv.QuotedPrefix(rest)
+				is.NotError(tb, err, row)
+				value, err := strconv.Unquote(quoted)
+				is.NotError(tb, err, row)
+				if unsigned && value == "float64:-0" {
+					value = "float64:0"
+				}
+				values, rest = append(values, value), rest[len(quoted):]
+			}
+			all = append(all, values)
+		}
+		return all
+	}
+	want := run(tb, o, callQuery, text, [][]any{stmttest.Used(text, args)}, mattnText)
+	if want.failed != "" {
+		return fmt.Sprintf("SQLite gives %v for %q", want, text)
+	}
+	all := valuesOf(want.rows)
+	for _, values := range all {
+		values[len(values)-1] = strings.TrimPrefix(values[len(values)-1], "int64:")
+	}
+	if keys == 0 {
+		all = valuesOf(want.rows)
+	}
+	return stmttest.Strays(valuesOf(append(slices.Clone(r.before), r.rows...)), all, keys)
+}
+
+// textFails reports whether an operator, a LIKE, or a subquery of the statement s of the text src has the error message
+// on o for a row that s4ql computes it for, as [stmttest.Raised.Dues] and [stmttest.Raised.LikeDues] find it.
+func (p *pair) textFails(src string, s stmt.Statement, args []any, message string, o runner) bool {
+	p.tb.Helper()
+	r, err := stmttest.Raise(firstStatement(src), 0)
+	is.NotError(p.tb, err, src)
+	fails := func(text string) bool {
+		got := p.trial(o, text, args)
+		return got != "" && (got == message || r.Raised(got) == message)
+	}
+	// SQLite's error of a LIKE whose ESCAPE is not one character.
+	const escapeError = "1/1: ESCAPE expression must be a single character"
+	if message == escapeError {
+		for _, later := range []bool{false, true} {
+			constants, bound := stmttest.LikeConstants(s, args, later, func(n stmt.Name) []stmttest.TableColumn {
+				_, columns := p.columnsIn(o, n.Value)
+				return columns
+			})
+			for i, text := range constants {
+				if p.trial(o, "select "+text, bound[i]) == message {
+					return true
+				}
+			}
+		}
+		return slices.ContainsFunc(r.LikeDues(), fails)
+	}
+	for i := range r.Operators {
+		if slices.ContainsFunc(r.Dues(i, s), func(text string) bool {
+			if p.trial(o, text, args) == escapeError {
+				// s4ql can have read another row before the one with the error of the LIKE.
+				text = r.Text(stmttest.RaisedForm{Hard: []int{i}, Quiet: func(src string) bool { return p.trial(o, src, args) != "" }})
+			}
+			return fails(text)
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// trial runs the text on o with those of the arguments that it has a parameter for, changes nothing, and gives the error,
+// or "".
+func (p *pair) trial(o runner, text string, args []any) string {
+	tb := p.tb
+	tb.Helper()
+	args = stmttest.Used(text, args)
+	if strings.HasPrefix(strings.ToLower(text), "select") {
+		if _, err := p.joinQuery(o)(text, args); err != nil {
+			return err.Error()
+		}
+		return ""
+	}
+	db, ok := o.(queryer)
+	switch {
+	case p.tx != nil && p.tx.readOnly:
+		// SQLite refuses a write there before it changes a row, and the begin of a transaction too.
+	case ok:
+		tx, err := db.BeginTx(tb.Context(), nil)
+		is.NotError(tb, err)
+		defer func() { is.NotError(tb, tx.Rollback()) }()
+		o = tx
+	default:
+		_, err := o.ExecContext(tb.Context(), "savepoint s4ql_trial")
+		is.NotError(tb, err)
+		defer func() {
+			for _, end := range []string{"rollback to s4ql_trial", "release s4ql_trial"} {
+				_, err := o.ExecContext(tb.Context(), end)
+				is.NotError(tb, err)
+			}
+		}()
+	}
+	if _, err := o.ExecContext(tb.Context(), text, args...); err != nil {
+		return mattnText(tb, err)
+	}
+	return ""
+}
+
 // sideOf gives the table of the name n on o, for a model of joins.
 func (p *pair) sideOf(n stmt.Name, o runner) stmttest.JoinTable {
 	columns, indexes := p.tableOf(n.Value, o)
@@ -770,6 +1103,13 @@ func (p *pair) unorderedOutcome(src string, c call, args, raw []any, r outcome, 
 	tb.Helper()
 	want, err := p.joinQuery(o)(firstStatement(src), args)
 	is.NotError(tb, err, src)
+	return p.rowsOutcome(src, c, args, raw, r, o, kind, want)
+}
+
+// rowsOutcome is [pair.unorderedOutcome] for the rows want.
+func (p *pair) rowsOutcome(src string, c call, args, raw []any, r outcome, o runner, kind string, want []string) string {
+	tb := p.tb
+	tb.Helper()
 	slices.Sort(want)
 	switch got := slices.Sorted(slices.Values(joinTexts(tb, r.rows))); {
 	case r.failed == "scan" && r.err == "no rows" && c == callQueryRow && len(want) == 0:

@@ -1135,11 +1135,11 @@ func indexReferenced(ctx context.Context, w writer, ix *s4qlpb.CreateIndex, name
 	if !ix.GetUnique() {
 		return nil
 	}
-	references, err := w.references(ctx, ix.GetTable())
-	if err != nil || len(references) == 0 {
+	t, err := w.table(ctx, ix.GetTable())
+	if err != nil {
 		return err
 	}
-	t, err := w.table(ctx, ix.GetTable())
+	references, err := referencesByName(ctx, w, t)
 	if err != nil {
 		return err
 	}

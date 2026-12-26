@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -39,7 +40,7 @@ func jsonQuirks(n stmt.Expression, args []any) []quirk {
 	if n.Function.ReadsJSON() {
 		doc, bound := ExpressionText(n.Operands[0], args)
 		quirks := []quirk{{jsondoctest.Reason(doc) + " = '" + jsondoctest.ReasonMalformed + "'", bound, expr.ErrJSONMalformed}}
-		for i, reason := range []string{jsondoctest.ReasonJSON5, jsondoctest.ReasonDuplicate, jsondoctest.ReasonSurrogate, jsondoctest.ReasonNUL} {
+		for i, reason := range jsonReasons {
 			quirks = append(quirks, quirk{jsondoctest.Reason(doc) + " = '" + reason + "'", bound, JSONKinds[i]})
 		}
 		return quirks
@@ -72,6 +73,84 @@ func jsonQuirks(n stmt.Expression, args []any) []quirk {
 		add("instr(cast("+value+" as blob), x'00') > 0", valueArgs, expr.ErrInvalidText)
 	}
 	return quirks
+}
+
+// jsonReasons are the reasons of the kinds of [JSONKinds] that a document has.
+var jsonReasons = []string{jsondoctest.ReasonJSON5, jsondoctest.ReasonDuplicate, jsondoctest.ReasonSurrogate, jsondoctest.ReasonNUL}
+
+// documentCode is the text of [walk.quirkCode] of a -> or a ->> of the document doc, which asks for its reason once.
+func documentCode(doc string) string {
+	text := fmt.Sprintf("case %v when '%v' then %v", jsondoctest.Reason(doc), jsondoctest.ReasonMalformed, malformedCode)
+	for i, reason := range jsonReasons {
+		text += fmt.Sprintf(" when '%v' then %v", reason, kindCode(JSONKinds[i]))
+	}
+	return text + " end"
+}
+
+// foundText is a text of SQL for what a CAST by the function f finds in the document doc at the path, where it takes
+// none of it, as s4ql names it: "a string at $.a".
+func foundText(f stmt.Function, doc, path string) string {
+	integer := "an integer"
+	if f == stmt.FuncCastInteger {
+		integer += " beyond 64 bits"
+	}
+	return fmt.Sprintf("case json_type((%[1]v), (%[2]v)) when 'object' then 'an object' when 'array' then 'an array' when 'text' then 'a string' when 'integer' then '%[3]v' when 'real' then 'a real' else 'a boolean' end || ' at ' || (%[2]v)", doc, path, integer)
+}
+
+// castEnd is what stands behind [foundText] in the message of an error of a CAST by the function f at the offset.
+func castEnd(f stmt.Function, offset int) string {
+	takes := map[stmt.Function]string{
+		stmt.FuncCastInteger: "INTEGER, which takes a number of 64 bits without a fraction or an exponent, or a boolean",
+		stmt.FuncCastReal:    "REAL, which takes a number",
+		stmt.FuncCastText:    "TEXT, which takes a string",
+	}[f]
+	return fmt.Sprintf(" in a CAST to %v (at offset %v)", takes, offset)
+}
+
+// StandIn changes s for a model that holds no operator of JSON and no real, and says what s4ql refuses by the names
+// and the keys: another expression of the same type and of the same columns stands for each -> and ->> and for each
+// CAST of one, and an integer for each literal that is a real.
+func StandIn(s stmt.Statement) {
+	eachField(reflect.ValueOf(s), func(v any) {
+		switch v := v.(type) {
+		case *stmt.Value:
+			if _, ok := (*v).(stmt.Real); ok {
+				*v = stmt.Integer(1)
+			}
+		case *stmt.Expression:
+			switch {
+			case v.Function.ReadsJSON():
+				*v = stmt.Expression{Kind: stmt.ExprConcat, Operands: v.Operands, Span: v.Span}
+			case v.Function == stmt.FuncCastText && v.Operands[0].Kind == stmt.ExprConcat:
+				*v = v.Operands[0]
+			case (v.Function == stmt.FuncCastInteger || v.Function == stmt.FuncCastReal) && v.Operands[0].Kind == stmt.ExprConcat:
+				v.Function = stmt.FuncLength
+			}
+		}
+	})
+}
+
+// eachField calls f with a pointer to each field and element in v, for what it holds first.
+func eachField(v reflect.Value, f func(v any)) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			eachField(v.Elem(), f)
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			eachField(v.Index(i), f)
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				eachField(v.Field(i), f)
+			}
+		}
+	}
+	if v.CanAddr() {
+		f(v.Addr().Interface())
+	}
 }
 
 // Finds reports whether SQLite gives a row for a query with its arguments, and whether it fails for a text that is no

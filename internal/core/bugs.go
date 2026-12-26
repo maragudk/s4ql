@@ -242,9 +242,6 @@ type bugs struct {
 	staleHead bool
 	// commitNeverReads makes a commit whose swap gets no answer read the manifest only after a refusal.
 	commitNeverReads bool
-	// unreadableRetried makes a commit of unknown outcome go on after it has read a manifest that this
-	// version can never read.
-	unreadableRetried bool
 	// releaseUnaware makes the one try to release the lease after a stop trust the manifest that the
 	// instance knows, also after a request with an unknown outcome.
 	releaseUnaware bool
@@ -580,8 +577,8 @@ func (tx *Tx) keepChanged(changed []*txTable) {
 	}
 }
 
-// PlantColumn sets a fault of [Tx.AddColumn] or [Tx.DropColumn], [Tx.RenameColumn], or [Tx.RenameTable], of its commit, or of its
-// replay, for tests with the package key.
+// PlantColumn sets a fault of [Tx.AddColumn], [Tx.DropColumn], [Tx.RenameColumn], or [Tx.RenameTable], of its
+// commit, or of its replay, for tests with the package key.
 func PlantColumn(o *Options, name string, _ testonly.Key) bool {
 	switch name {
 	case "addedAfterRows":

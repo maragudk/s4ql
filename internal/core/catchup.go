@@ -99,7 +99,7 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 			}
 			if !d.bugs.staleHead {
 				switch o, _, _, err := d.observe(ctx); o {
-				case observedNothing, observedUnreadable:
+				case observedNothing:
 					return err
 				case observedLost:
 					return errLeaseLost

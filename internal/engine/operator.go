@@ -249,6 +249,8 @@ type aggInput struct {
 	col   int
 	val   *s4qlpb.Value
 	bound *expr.Bound
+	// random is whether the argument calls randomblob, which only the planted bug bodyRandomOnce reads.
+	random bool
 }
 
 // eval computes the argument of a 1-argument aggregate on row.
@@ -326,6 +328,9 @@ type aggregate struct {
 	keyed  bool
 	having havingConditions
 	where  *filter
+	// inputs give the rows, each with the number of its failure after its keys, as [groupInputs.failed] gives it,
+	// or are nil. A group has that of the row that stands for it.
+	inputs *groupInputs
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
 	// shownLast makes that the last row of each group.
 	firstRow, shownLast bool
@@ -444,6 +449,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 		var blobBufs [][]byte
 		var seenRows int64
 		var key, representative []*s4qlpb.Value
+		var failure int64
 		skip := a.bugs.groupDropFirst && len(a.group) > 0
 		finish := func() bool {
 			if err := ctx.Err(); err != nil {
@@ -512,6 +518,14 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					}
 				}
 			}
+			if a.bugs.bodyRandomOnce {
+				// The planted bug: one draw serves the aggregates that differ in their arguments.
+				for i, term := range a.terms {
+					if j := slices.IndexFunc(a.terms[:i], func(t aggInput) bool { return t.random && term.random && t.agg == term.agg }); j >= 0 {
+						out[i] = out[j]
+					}
+				}
+			}
 			if firstOut != nil && seenRows >= 2 {
 				out = append(out, firstOut...)
 			}
@@ -523,8 +537,13 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				yield(nil, err)
 				return false
 			}
-			if !ok {
+			// The planted bug fails for a group that HAVING leaves out.
+			if !ok && (!a.bugs.carriedBeforeHaving || failure == 0) {
 				return true
+			}
+			if failure > 0 {
+				yield(nil, a.inputs.failures[failure-1])
+				return false
 			}
 			// The values go before the row, which can take room of the same budget.
 			if err := a.seen.reset(ctx); err != nil {
@@ -595,6 +614,9 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				for _, pos := range a.group {
 					key = append(key, cloneValue(keyRow[pos]))
 				}
+				if a.inputs != nil {
+					failure = keyRow[len(keyRow)-1].GetInteger()
+				}
 			}
 			// Only the key values can be observed outside aggregates.
 			// The last min/max replaces the representative on improvement,
@@ -604,6 +626,10 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				oldBest = bests[a.extremum-1]
 			}
 			seenRows++
+			if a.bugs.carriedGroupEvery && a.inputs != nil {
+				// The planted bug fails with any row of the group.
+				failure = max(failure, keyRow[len(keyRow)-1].GetInteger())
+			}
 			evalRow := row
 			if a.bugs.aggNoCopyWinner {
 				// The planted bug: reuse a single row buffer across scan iterations without cloning winners.
@@ -717,6 +743,13 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 						}
 					}
 				}
+				if a.inputs != nil {
+					representative = representative[:len(a.group)]
+					// The planted bugs keep the values of the first row, and a failure of any row.
+					if !a.bugs.carriedGroupFirst && !a.bugs.carriedGroupEvery {
+						failure = keyRow[len(keyRow)-1].GetInteger()
+					}
+				}
 			}
 			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
 				// The planted bug: snapshot the first row's aggregate values for outer expressions.
@@ -760,6 +793,8 @@ type filter struct {
 	again func(ctx context.Context) error
 	// bugs planted in the rows that it gives, or nil: see [bugs.repeated].
 	bugs *bugs
+	// crossed are the bugs planted in the conditions of a row.
+	crossed crossedBugs
 }
 
 // condition of a [filter] on a row: the value at position compared with value by op, or tested for
@@ -893,7 +928,9 @@ func (f *filter) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 			}
 			ok, err := f.holds(row)
 			if err != nil {
-				yield(nil, err)
+				if !f.crossed.failedRowGiven || yield(row, nil) {
+					yield(nil, err)
+				}
 				return
 			}
 			if ok && !yield(row, nil) {
@@ -905,6 +942,9 @@ func (f *filter) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 
 // holds reports whether every condition is true of the row.
 func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
+	if f.crossed != (crossedBugs{}) {
+		return f.crossed.holds(f, row)
+	}
 	return all(f.conditions, row, f.limit)
 }
 
@@ -2569,10 +2609,14 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	}
 	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries).plant(how.bugs), unread: q.Unread}
 	b.env.Set = b.boundSet
+	var src source
 	if q.bodies() != nil {
-		return b.buildBodies(ctx, q)
+		src, err = b.buildBodies(ctx, q)
+	} else {
+		src, err = b.node(ctx, q.Root)
 	}
-	return b.node(ctx, q.Root)
+	src, err = how.bugs.query(src, err, args, limit)
+	return how.bugs.orderedQuery(src, err, q)
 }
 
 // build of the operators of a query, in the transaction of r, as [buildQuery] says.
@@ -3090,7 +3134,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if f != nil && s.join == nil && !s.streams {
-		src = &filter{src: s, conditions: b.how.bugs.eagerly(b.how.bugs.unserved(s, b.how.bugs.unread(s, conditions))), limit: b.limit, bugs: b.how.bugs.ofRepeated()}
+		src = &filter{src: s, conditions: b.how.bugs.eagerly(b.how.bugs.unserved(s, b.how.bugs.unread(s, conditions))), limit: b.limit, bugs: b.how.bugs.ofRepeated(), crossed: b.how.bugs.crossedBugs}
 	}
 	if d != nil {
 		var err error
@@ -3729,7 +3773,7 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 	if err := b.reach(ctx, s, conditions); err != nil {
 		return nil, err
 	}
-	filtered := &filter{src: s, conditions: b.how.bugs.eagerly(conditions), limit: b.limit}
+	filtered := &filter{src: s, conditions: b.how.bugs.eagerly(conditions), limit: b.limit, crossed: b.how.bugs.crossedBugs}
 	if b.how.bugs.ownChanges && b.subs != nil || b.how.bugs.inOwnChanges && b.subs.ofSets() || b.how.bugs.existsAgain && b.subs.ofExists() || b.how.bugs.aggSubqueryOwnChanges && b.subs.ofAggregate() {
 		// The planted bug: the subqueries are computed again, on the rows as the statement left them.
 		filtered.again = func(ctx context.Context) error {

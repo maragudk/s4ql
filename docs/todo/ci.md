@@ -1,5 +1,10 @@
 # CI
 
+## A third shard for the driver check under the address sanitizer, 2026-12-26
+
+- **Fixed: `asan-drivercheck (1)` came within a minute of its `go test` timeout.** It took 1,150 of 1,200 s on pull request #434, and 764 to 946 s on `main` before. The job has three shards now, so a pull request has 61 checks, and one job of the 61 waits for a runner.
+- **Fixed: `simulation-engine (4)` of the nightly passed its timeout of 150 minutes** in [run 51883612615](https://github.com/maragudk/s4ql/actions/runs/51883612615), and the fifteen shards took 27.6 hours together for 574 planted bugs. There are 607 now, over twenty shards, at about 88 minutes each on average.
+
 ## Shards for the driver check under the race detector, 2026-12-26
 
 - **Fixed: `crosscheck` neared its `go test` timeout.** The driver check took 1,073 of 1,200 s there on pull request #431, and the six profiles merged after it are 16% of the time of `TestGenerated`, which would bring it to about 1,275 s. The job `crosscheck-drivercheck` now runs `TestGenerated` under the race detector in two shards by profile, as `asan-drivercheck` does under the sanitizer, in about 640 s each by the same arithmetic. A shard checks the least numbers of its own profiles alone, so `crosscheck` runs the test whole without the race detector, which checks the totals and the exact counts. On the Mac Mini that takes a third of the time.

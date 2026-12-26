@@ -139,8 +139,10 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		is.Equal(t, 1, len(plan.Refusals))
 		_, failure := plan.Judge(stmttest.SelectedAnswer{})
 		is.True(t, strings.Contains(failure, "the rules refuse it with"), failure)
-		_, failure = plan.Judge(stmttest.SelectedAnswer{ValuesAnswer: stmttest.ValuesAnswer{Err: plan.Refusals[0] + "; and more"}})
+		_, failure = plan.Judge(stmttest.SelectedAnswer{ValuesAnswer: stmttest.ValuesAnswer{Err: plan.Refusals[0] + "71)"}})
 		is.Equal(t, "", failure)
+		_, failure = plan.Judge(stmttest.SelectedAnswer{ValuesAnswer: stmttest.ValuesAnswer{Err: plan.Refusals[0] + "; and more"}})
+		is.True(t, failure != "")
 	})
 
 	t.Run("should ask for the refusal of WHERE TRUE beside a result column named true, also in an arm", func(t *testing.T) {

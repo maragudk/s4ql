@@ -1384,7 +1384,7 @@ func AggregateInput(from, passing, read string) string {
 // Separate queries keep an overflow from masking an earlier infinity.
 func AggregateFailure(results []stmt.ResultColumn, args []any, input string, bound []any, query func(string, []any) ([]string, error)) (*Failure, error) {
 	calls, _, _, _, _ := AggregateCalls(results)
-	if terms := AggregateTerms(results); slices.ContainsFunc(terms, typedBySets) {
+	if terms := AggregateTerms(results); slices.ContainsFunc(terms, func(e stmt.Expression) bool { return len(e.Operands) > 0 }) {
 		rw := NewRowWalk(1_000_000_000)
 		code, params := rw.Values(terms, args)
 		codes, err := query("select code from (select "+code+" as code"+input+") where code is not null limit 1", slices.Concat(params, bound))

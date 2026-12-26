@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -52,12 +53,13 @@ func FilterWord(s stmt.Statement) string {
 	return "or"
 }
 
-// holdsLike gives an error for a statement with a LIKE that names a column of REAL or BLOB outside of the
-// operands of LIKE and the select list, where the model has the texts and the integers of [Joins] alone.
-func (m *JoinModel) holdsLike() error {
+// holdsTypes gives an error for a statement that names a column of REAL or BLOB outside of the operands of
+// LIKE and the select list, also one that a subquery reads from the statement around it, where the model has the
+// texts and the integers of [Joins] alone.
+func (m *JoinModel) holdsTypes() error {
 	var failed error
 	see := func(n stmt.Name) {
-		if side, position, err := m.resolve(n); err == nil && !plainType(m.tables[side].Columns[position].Type) {
+		if side, position, err := m.resolve(n); err == nil && !m.tables[side].holds(m.tables[side].Columns[position]) {
 			failed = errors.New("a column of the type " + m.tables[side].Columns[position].Type + " outside of LIKE")
 		}
 	}
@@ -111,8 +113,31 @@ func (m *JoinModel) holdsLike() error {
 			see(stmt.Name{Qualifier: m.names[side], Raw: "o", Value: m.tables[side].Columns[position].Name})
 		}
 	}
+	for _, l := range m.laterals {
+		for i := 0; l != nil && i < len(l.names); i++ {
+			if t := m.tables[l.names[i].side]; !t.holds(t.Columns[l.names[i].position]) {
+				failed = errors.New("a column of the type " + t.Columns[l.names[i].position].Type + " in a subquery")
+			}
+		}
+	}
 	return failed
 }
+
+// holdsPlain is [JoinModel.holds] for a model that compares the values of the select list itself, and so has no
+// table with a column of BLOB, or of REAL unless it is one of [JoinTable.Reals].
+func (m *JoinModel) holdsPlain() error {
+	for _, t := range m.tables {
+		for _, c := range t.Columns {
+			if !t.holds(c) {
+				return fmt.Errorf("a column of the type %v", c.Type)
+			}
+		}
+	}
+	return m.holds()
+}
+
+// holds reports whether the model of joins has the column c of the table everywhere.
+func (t JoinTable) holds(c TableColumn) bool { return plainType(c.Type) || t.Reals && c.Type == "REAL" }
 
 // plainType reports whether the declared type is one of those that the model of joins has everywhere.
 func plainType(declared string) bool {
@@ -179,9 +204,11 @@ func scansByKey(q stmt.Select) bool {
 // LikeConstants gives a condition of SQLite, and its arguments, for each LIKE and NOT LIKE of s that s4ql
 // checks whatever the rows are, with the arguments args of s: it fails where the pattern or the escape
 // character fails for every row. Such a LIKE is in a WHERE or an ON and in no OR, and the subquery that has
-// it is there too or in the select list, unless that or s gives no row by its LIMIT. If later, it gives
-// instead those of the subqueries in an OR, which s4ql checks when it computes the subquery.
-func LikeConstants(s stmt.Statement, args []any, later bool) (texts []string, bound [][]any) {
+// it is there too or in the select list, unless that or s gives no row by its LIMIT, or the subquery names a
+// column outside it, so that a row must reach it. table gives the columns of a table. If later, it gives instead
+// those of the subqueries in an OR, which s4ql checks when it computes the subquery. The conditions of a body in FROM are
+// among them.
+func LikeConstants(s stmt.Statement, args []any, later bool, table func(stmt.Name) []TableColumn) (texts []string, bound [][]any) {
 	add := func(cs []stmt.Condition) {
 		for _, c := range cs {
 			if isLike(c.Operator) {
@@ -213,11 +240,39 @@ func LikeConstants(s stmt.Statement, args []any, later bool) (texts []string, bo
 		add(where)
 	}
 	for i, q := range subqueries {
-		if !none(q.Limit) && (usesSubquery(where, i+1) || slices.ContainsFunc(results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Subquery == i+1 })) {
+		if !none(q.Limit) && !dependent(s, q, table) && (usesSubquery(where, i+1) || slices.ContainsFunc(results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Subquery == i+1 })) {
 			add(q.Where)
 		}
 	}
+	if sel, ok := s.(*stmt.Select); ok && sel.Body != nil && !none(sel.Limit) {
+		more, operands := LikeConstants(sel.Body.Select, args, later, table)
+		texts, bound = append(texts, more...), append(bound, operands...)
+	}
 	return texts, bound
+}
+
+// dependent reports whether the subquery q of s names a column of s, whose tables table gives, or one of the body of s
+// by its alias.
+func dependent(s stmt.Statement, q stmt.Select, table func(stmt.Name) []TableColumn) bool {
+	switch outer := s.(type) {
+	case *stmt.Select:
+		if outer.Body != nil {
+			named := false
+			q.WithArguments(func(n stmt.Name) int {
+				named = named || n.Qualifier != "" && strings.EqualFold(n.Qualifier, outer.Alias.Value)
+				return 0
+			})
+			return named
+		}
+		alone := *outer
+		alone.Subqueries = []stmt.Select{q}
+		s = &alone
+	case *stmt.Update:
+		s = &stmt.Select{Table: outer.Table, Subqueries: []stmt.Select{q}}
+	case *stmt.Delete:
+		s = &stmt.Select{Table: outer.Table, Subqueries: []stmt.Select{q}}
+	}
+	return Correlated(s, table)
 }
 
 // insideOr gives the conditions of where that are in an OR.

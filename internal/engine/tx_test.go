@@ -471,6 +471,55 @@ func TestConn_netEffect(t *testing.T) {
 	})
 }
 
+// A statement that has `string or blob too big` at a later row leaves nothing changed in its transaction, which goes
+// on. The pair takes back what SQLite keeps of it, and finds an engine that keeps it.
+func TestConn_tooBig(t *testing.T) {
+	setup := []string{
+		"create table l (k int primary key, s text, v int) strict, without rowid", "create index l_v on l (v)",
+		"insert into l values (1, 'a', 1), (2, '" + strings.Repeat("x", 600) + "', 2), (3, 'c', 3)",
+	}
+	for _, src := range []string{
+		"update l set v = 9 returning s || s", "delete from l returning s || s", "update l set s = s || s", "update l set k = k + 10 where v > 0 returning k, s || s",
+		"insert into l (k, s, v) values (1, 'z', 7), (2, 'z', 8) on conflict (k) do update set v = excluded.v returning l.s || l.s",
+	} {
+		t.Run("should leave nothing in a transaction, and find an engine that keeps the rows before the one that failed, of "+src, func(t *testing.T) {
+			found := false
+			for _, bug := range []bool{false, true} {
+				// The bug changes the first row alone where the engine reads that before the long one.
+				for seed := range uint64(4) {
+					var options engine.Options
+					options.Seed(seed + 1)
+					if bug {
+						options.Plant("keepTooBig")
+					}
+					p := newPair(t, newInstanceLimited(t, options, nil, stmttest.LengthLimit), nil)
+					for _, s := range setup {
+						is.Equal(t, "", p.step(stmttest.Call{Src: s, Supported: true}), s)
+					}
+					p.beginTx(false)
+					query := strings.Contains(src, "returning")
+					failure := p.step(stmttest.Call{Src: src, Query: query})
+					is.Equal(t, tooBig, p.last.err)
+					is.Equal(t, int64(0), p.i.changes)
+					if failure == "" {
+						failure = p.step(stmttest.Call{Src: "select k, s, v from l order by k", Query: true, Supported: true})
+					}
+					if !bug {
+						is.Equal(t, "", failure)
+						is.Equal(t, "", p.step(stmttest.Call{Src: "update l set v = v + 1 where k = 1", Supported: true}))
+						p.endTx(true)
+						is.Equal(t, p.o.state(t), p.i.state())
+						continue
+					}
+					found = found || failure != ""
+					p.endTx(false)
+				}
+			}
+			is.True(t, found, "no seed finds the planted bug")
+		})
+	}
+}
+
 // TestConn_differential runs random sequences of statements of each profile of [stmttest.Profiles]
 // in transactions that span statements, on the engine and in SQLite, as [TestDifferential] runs them
 // one by one: some in write transactions, some in read-only ones, and some on their own, each
@@ -526,9 +575,12 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.AddColumns, stmttest.DropColumns:
 			// Include each refusal of a column for a table that the transaction emptied.
 			times = 6
-		case stmttest.CTE, stmttest.Union, stmttest.InsertSelect, stmttest.Forward, stmttest.BodyJoins:
+		case stmttest.CTE, stmttest.Union, stmttest.InsertSelect, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers:
 			// Include each form of a body or of the select of an insert, and each error over one.
 			times = 8
+		case stmttest.Crossed, stmttest.Ordered:
+			// Include each error in each form.
+			times = 6
 		case stmttest.ValuesExprs, stmttest.InsertErrors:
 			// Include each error, and each advice that is followed.
 			times = 6
@@ -563,8 +615,6 @@ func TestConn_differential(t *testing.T) {
 		noRecount(t)
 	} else {
 		checkReached(t, "What each profile of TestConn_differential of the engine reaches in its full run.", names, runs, false)
-		// A floor under the calls that run in SQLite: the 2,998 of the run of 2026-11-20.
-		is.True(t, total[comparedWithSQLite] >= 2998, "the calls that run in SQLite")
 		for _, kind := range []string{"update attempt to write a readonly database", "update with a parameter attempt to write a readonly database", "delete attempt to write a readonly database"} {
 			if total[kind] == 0 {
 				t.Errorf("no statement has the outcome %q", kind)
@@ -577,7 +627,8 @@ func TestConn_differential(t *testing.T) {
 // [TestConn_differential] describes.
 func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	t.Helper()
-	i := newInstanceDirected(t, engine.Options{}, 0, seed)
+	_, limit := variantOf(seed)
+	i := newInstanceDirected(t, engine.Options{}, limit, seed)
 	defer i.close()
 	q := newSequence(t, seed)
 	// The transactions draw from a stream of their own, so that they move no statement.

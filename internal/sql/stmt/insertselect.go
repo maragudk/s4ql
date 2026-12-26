@@ -50,12 +50,10 @@ func (r *recognizer) failedInsert(c *ast.Insert) *Insert {
 	if r.tree.Semi.Present() {
 		end--
 	}
-	for _, t := range r.tokens[:end] {
+	for i, t := range r.tokens[:end] {
 		if t.Kind == token.Variable {
-			if t.Text != "?" {
-				return nil
-			}
-			s.Select.Unread = append(s.Select.Unread, len(s.Select.Unread)+1)
+			r.next = i
+			s.Select.Unread = append(s.Select.Unread, r.number(t.Text))
 		}
 	}
 	r.next = end

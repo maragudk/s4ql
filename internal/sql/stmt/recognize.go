@@ -1896,6 +1896,21 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	s.Qualified = r.hasQualifier
 	s.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
+	if s.Body != nil || r.bodyEnd.Present() || slices.ContainsFunc(s.Joins, func(j Join) bool { return j.Body != nil }) {
+		for i := range s.Results {
+			v := &s.Results[i].Value
+			r.spell(&v.Expression)
+			if v.Value != nil {
+				v.Spelling = r.spelling(Expression{Kind: ExprValue, Value: v.Value, Span: v.Span})
+			}
+		}
+		for i := range s.OrderBy {
+			r.spell(&s.OrderBy[i].Expression)
+		}
+		for i := range s.Having {
+			r.spell(&s.Having[i])
+		}
+	}
 	return s, height
 }
 
@@ -2558,60 +2573,60 @@ func (r *recognizer) resultOf(results []ResultColumn, e Expression) int {
 }
 
 // sameSortLiterals checks the spelling SQLite uses to match a sort key
-// after [Expression.Equal] has matched values and structure. SQLite stores
-// small unsigned decimal tokens as integers and the minus as a separate
-// operator. Real, large integer, and blob tokens keep their exact text.
+// after [Expression.Equal] has matched values and structure.
 func (r *recognizer) sameSortLiterals(a, b Expression) bool {
-	if v, ok := a.Value.(Integer); ok && v >= -math.MaxInt32 && v <= math.MaxInt32 {
-		return (r.src[a.Span.Start] == '-') == (r.src[b.Span.Start] == '-')
+	return r.spelling(a) == r.spelling(b) && slices.EqualFunc(a.Operands, b.Operands, r.sameSortLiterals)
+}
+
+// spell gives each node of e its [Expression.Spelling].
+func (r *recognizer) spell(e *Expression) {
+	e.Spelling = r.spelling(*e)
+	for i := range e.Operands {
+		r.spell(&e.Operands[i])
 	}
-	last := func(e Expression) int {
+}
+
+// spelling gives the [Expression.Spelling] of the node e. SQLite stores small unsigned decimal tokens as
+// integers and the minus as a separate operator. Real, large integer, and blob tokens keep their exact text.
+func (r *recognizer) spelling(e Expression) string {
+	last := func() int {
 		return sort.Search(len(r.tokens), func(i int) bool { return r.tokens[i].End() >= e.Span.End })
 	}
-	switch a.Value.(type) {
-	case Integer, Real, Blob:
+	switch v := e.Value.(type) {
+	case Integer:
+		if v >= -math.MaxInt32 && v <= math.MaxInt32 {
+			if r.src[e.Span.Start] == '-' {
+				return "-"
+			}
+			return ""
+		}
+		return r.tokens[last()].Text
+	case Real, Blob:
 		// The final token excludes the sign and any intervening comments.
-		return r.tokens[last(a)].Text == r.tokens[last(b)].Text
+		return r.tokens[last()].Text
 	}
-	if a.Function.Current() {
+	switch {
+	case e.Function.Current():
 		// CURRENT_DATE and date() are calls of two functions in SQLite, which compares their names in
 		// any case, and date() and date('now') differ in their arguments, as below.
-		spelling := func(e Expression) string {
-			i := last(e)
-			switch {
-			case r.tokens[i].Kind == token.CTimeKw:
-				return "keyword"
-			case r.tokens[i-1].Kind == token.String:
-				return r.tokens[i-1].Text
-			}
-			return ""
+		i := last()
+		switch {
+		case r.tokens[i].Kind == token.CTimeKw:
+			return "keyword"
+		case r.tokens[i-1].Kind == token.String:
+			return r.tokens[i-1].Text
 		}
-		return spelling(a) == spelling(b)
-	}
-	if a.Function.Cast() != 0 && r.tokens[last(a)-1].Text != r.tokens[last(b)-1].Text {
+	case e.Function.Cast() != 0:
 		// SQLite compares the type of a CAST with the case of its letters.
-		return false
-	}
-	if a.Function == FuncStrftime {
+		return r.tokens[last()-1].Text
+	case e.Function == FuncStrftime:
 		// The typed expression omits the optional time argument. SQLite
 		// compares it as a string, including the case of its letters.
-		timeArg := func(e Expression) string {
-			i := last(e)
-			if r.tokens[i-2].Kind == token.Comma {
-				return r.tokens[i-1].Text
-			}
-			return ""
-		}
-		if timeArg(a) != timeArg(b) {
-			return false
+		if i := last(); r.tokens[i-2].Kind == token.Comma {
+			return r.tokens[i-1].Text
 		}
 	}
-	for i, x := range a.Operands {
-		if !r.sameSortLiterals(x, b.Operands[i]) {
-			return false
-		}
-	}
-	return true
+	return ""
 }
 
 // aliasOf the fold of a name of ORDER BY among the result columns results: the number, from 1, of the

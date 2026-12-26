@@ -11,7 +11,7 @@ A second review of s4ql by codex on 2026-12-25, at 1964588a, checked claim by cl
 | 2 | A commit object that takes longer to download than the lease lasts kept a holder and a spare from ever serving. | A task of its own renews the lease during the whole catch-up (`DB.keepRenewing`). |
 | 4 | The rows of an `order by`, a `distinct`, a `union`, and every other query of a write transaction that is read to its end before its first row went on after the lease was lost, and ended without an error. | They end at their next row with the lease error (`Rows.aborted`). Those of a RETURNING, which did already, also end while the loss is logged. |
 | 5 | A commit whose first swap was applied without an answer waited until its context ended while only writes of the manifest failed. | It reads the manifest after its second try without an answer. |
-| 6 | A commit waited until its context ended where the manifest can never be read. | "Outcome unknown" at once. |
+| 6 | A commit waited until its context ended where the manifest can never be read. | Not fixed, by Markus's decision of 2026-12-26: "Don't build for a corrupt manifest. Why would that happen? It's fine that it hangs if internal state is broken." The commit waits, as the spec says. |
 | 9 | A stop did not release a lease whose take, or whose last renewal, had no answer. | The one try to release reads the manifest first then. |
 | 10 | An empty file in the place of the cache gave a raw SQLite error, and the instance went on. | It stops, as for every other file that is not the writer's. |
 | 11 | A catch-up over a shared cache stopped for good over a stale head. | It reads the manifest again before it stops with `ErrCacheNotInLog`. |
@@ -39,15 +39,11 @@ A fault of the new renewal task was found and fixed before it was merged: a rene
 - **No new attribute or event.** The events of the lease, the commit, the catch-up, and the stop say what an operator needs. The order of the event of a failed checkpoint and the stop is as before: the checkpoint's comes first.
 - **No profile, and nothing in `stmttest`.** No SQL form was added, so the generated statements have nothing new to draw. Slot 61 stays unused.
 
-### Proposed for the spec
-
-**Decided, to remove.** The fix of 6 gives "outcome unknown" where the manifest is what the instance cannot read, which the spec does not allow: "`Commit` returns an "outcome unknown" error only if the caller gives up first, or if the instance has to look for the transaction in a log that it cannot read." Markus on 2026-12-26, asked to widen the sentence: "Don't build for a corrupt manifest. Why would that happen? It's fine that it hangs if internal state is broken." So the spec stays, and the fix of 6 with its test and its planted bug goes: the commit waits as before.
-
 ### The checks
 
-Each fix has a scenario test that fails with the fault planted. Eight faults are also planted in the core's simulation, and one, `heldRowsGoOn`, in the engine's; the counts are in the two READMEs. Three have only scenario tests:
+Each fix has a scenario test that fails with the fault planted. Eight faults are also planted in the core's simulation, and one, `heldRowsGoOn`, in the engine's; the counts are in the two READMEs. Two have only scenario tests:
 
-- `staleHead` needs two instances on one cache, and `unreadableRetried` a writer of a newer version of the manifest, which no workload has.
+- `staleHead` needs two instances on one cache, which no workload has.
 - `beginStopsLate` needs a `begin immediate` that reads the disk while another writer waits. SQLite reads pages there only at the first begin of a connection or after another connection has written, and 200 seeds of a workload made for it reached none with a waiting writer.
 
 The renewal task moves the draws of the seeds of the engine's simulation, as one download less did before it. `TestSimulation.tsv` was recounted: the sum of all counts went from 5,840,793 to 5,844,917, and five kinds that one environment had reached three times are left out by name in `TestSimulation.kinds`. In the core's simulation two minimums went down, with the counts beside them in `workloads_test.go`. No count of another generated check moved.

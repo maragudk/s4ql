@@ -4574,3 +4574,209 @@
 # these three times and does so twice now. The profile union reaches the error of a last arm 70 times.
 #   reached: forward: answer that another order changes: GROUP BY over a UNION
 #   reached: forward: error of the last arm of a UNION
+# The computed columns of a body, and the aggregates of randomblob over one, of the profile bodyanswers: a third of what it reaches.
+50	reached: answers: a merged body under GROUP BY
+8	reached: answers: a merged body under GROUP BY and LIMIT
+23	reached: answers: a merged body under ORDER BY
+314	reached: answers: a merged body under a window function
+213	reached: answers: a merged body under a window function and LIMIT
+227	reached: answers: a merged body under a window function over GROUP BY
+47	reached: answers: a merged body under a window function over GROUP BY and LIMIT
+30	reached: answers: a merged body under no clause
+1108	reached: answers: body merged
+14	reached: answers: computed columns under a HAVING: 1/1: integer overflow
+116	reached: answers: computed columns under a HAVING: no error
+5	reached: answers: computed columns under a HAVING: s4ql: division by zero
+1	reached: answers: computed columns under a HAVING: s4ql: integer overflow
+31	reached: answers: computed columns under a LIMIT: 1/1: integer overflow
+206	reached: answers: computed columns under a LIMIT: no error
+37	reached: answers: computed columns under a LIMIT: not supported
+16	reached: answers: computed columns under a LIMIT: s4ql: division by zero
+6	reached: answers: computed columns under a LIMIT: s4ql: integer overflow
+13	reached: answers: computed columns: no computed column of each group without a window function: no error
+3	reached: answers: computed columns: no computed column of each group: 1/1: integer overflow
+47	reached: answers: computed columns: no computed column of each group: no error
+1	reached: answers: computed columns: no computed column of each group: s4ql: division by zero
+4	reached: answers: computed columns: no computed column of each row without a window function: no error
+40	reached: answers: computed columns: no computed column of each row: no error
+5	reached: answers: computed columns: no computed column of each row: not supported
+2	reached: answers: computed columns: one alone in the list of each row without a window function: 1/1: integer overflow
+10	reached: answers: computed columns: one alone in the list of each row without a window function: no error
+1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: division by zero
+1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: integer overflow
+30	reached: answers: computed columns: one alone in the list of each row: 1/1: integer overflow
+110	reached: answers: computed columns: one alone in the list of each row: no error
+16	reached: answers: computed columns: one alone in the list of each row: not supported
+11	reached: answers: computed columns: one alone in the list of each row: s4ql: division by zero
+5	reached: answers: computed columns: one alone in the list of each row: s4ql: integer overflow
+2	reached: answers: computed columns: one in a window around another of each row: no error
+1	reached: answers: computed columns: one in a window around another of each row: not supported
+1	reached: answers: computed columns: one in the ORDER BY of each row: 1/1: integer overflow
+8	reached: answers: computed columns: one in the ORDER BY of each row: no error
+3	reached: answers: computed columns: one in the ORDER BY of each row: not supported
+3	reached: answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
+39	reached: answers: computed columns: one inside an expression of each group without a window function: no error
+28	reached: answers: computed columns: one inside an expression of each group: 1/1: integer overflow
+179	reached: answers: computed columns: one inside an expression of each group: no error
+12	reached: answers: computed columns: one inside an expression of each group: s4ql: division by zero
+3	reached: answers: computed columns: one inside an expression of each group: s4ql: integer overflow
+4	reached: answers: computed columns: one inside an expression of each row without a window function: 1/1: integer overflow
+28	reached: answers: computed columns: one inside an expression of each row without a window function: no error
+47	reached: answers: computed columns: one inside an expression of each row: 1/1: integer overflow
+228	reached: answers: computed columns: one inside an expression of each row: no error
+36	reached: answers: computed columns: one inside an expression of each row: not supported
+30	reached: answers: computed columns: one inside an expression of each row: s4ql: division by zero
+10	reached: answers: computed columns: one inside an expression of each row: s4ql: integer overflow
+100	reached: answers: condition over a merged body: full scan
+15	reached: answers: condition over a merged body: index
+47	reached: answers: condition over a merged body: primary key
+122	reached: answers: error over a merged body: 1/1: integer overflow
+59	reached: answers: error over a merged body: s4ql: division by zero
+21	reached: answers: error over a merged body: s4ql: integer overflow
+18	reached: answers: refused by the rules: LIMIT over a body whose rows can tie
+44	reached: answers: refused by the rules: row_number over a body whose rows can tie
+52	reached: answers: refused: two aggregates of randomblob that SQLite computes once
+719	reached: answers: selects in a chain: 2
+194	reached: answers: selects in a chain: 3
+214	reached: answers: two aggregates of randomblob that SQLite computes one by one
+# Statements of two features, of the profile crossed: a third of what it reaches.
+4	reached: crossed: aggregate: 1/1: integer overflow
+4	reached: crossed: aggregate: refused
+32	reached: crossed: aggregate: rows
+8	reached: crossed: aggregate: s4ql: division by zero
+4	reached: crossed: aggregate: s4ql: integer overflow
+4	reached: crossed: aggregate: too big
+17	reached: crossed: body: ran
+8	reached: crossed: body: refused
+14	reached: crossed: body: rows
+7	reached: crossed: body: s4ql: division by zero
+4	reached: crossed: body: s4ql: integer overflow
+9	reached: crossed: body: too big
+45	reached: crossed: delete: ran
+16	reached: crossed: distinct: ran
+6	reached: crossed: distinct: refused
+17	reached: crossed: distinct: rows
+12	reached: crossed: distinct: s4ql: division by zero
+4	reached: crossed: distinct: s4ql: integer overflow
+2	reached: crossed: distinct: too big
+3	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
+11	reached: crossed: groups: ran
+3	reached: crossed: groups: refused
+18	reached: crossed: groups: rows
+12	reached: crossed: groups: s4ql: division by zero
+6	reached: crossed: groups: s4ql: integer overflow
+2	reached: crossed: groups: s4ql: real result that is not finite
+3	reached: crossed: groups: too big
+8	reached: crossed: join: ran
+2	reached: crossed: join: refused
+7	reached: crossed: join: rows
+4	reached: crossed: join: s4ql: division by zero
+2	reached: crossed: join: too big
+9	reached: crossed: left join: ran
+8	reached: crossed: left join: rows
+3	reached: crossed: left join: s4ql: division by zero
+2	reached: crossed: left join: too big
+3	reached: crossed: select: 1/1: ESCAPE expression must be a single character
+21	reached: crossed: select: ran
+8	reached: crossed: select: refused
+27	reached: crossed: select: rows
+12	reached: crossed: select: s4ql: division by zero
+4	reached: crossed: select: s4ql: integer overflow
+4	reached: crossed: select: s4ql: real result that is not finite
+7	reached: crossed: select: too big
+3	reached: crossed: subquery: 1/1: ESCAPE expression must be a single character
+45	reached: crossed: subquery: ran
+5	reached: crossed: subquery: refused
+25	reached: crossed: subquery: rows
+15	reached: crossed: subquery: s4ql: division by zero
+3	reached: crossed: subquery: s4ql: integer overflow
+4	reached: crossed: subquery: too big
+90	reached: crossed: update: ran
+8	reached: crossed: update: too big
+3	reached: crossed: window: 1/1: ESCAPE expression must be a single character
+9	reached: crossed: window: ran
+5	reached: crossed: window: refused
+25	reached: crossed: window: rows
+6	reached: crossed: window: s4ql: division by zero
+3	reached: crossed: window: s4ql: integer overflow
+3	reached: crossed: window: s4ql: real result that is not finite
+4	reached: crossed: window: too big
+6	reached: ordered: advice followed: order by an order
+6	reached: ordered: advice followed: order by both primary keys
+4	reached: ordered: advice followed: order by the primary key
+6	reached: ordered: advice followed: pin the first column of a key
+4	reached: ordered: advice followed: write the tables in the other order
+5	reached: ordered: delete by a value: several rows
+3	reached: ordered: delete by a value: several rows forward
+3	reached: ordered: delete with LIKE: several rows
+4	reached: ordered: delete with OR: one row
+7	reached: ordered: delete with OR: several rows
+5	reached: ordered: delete with OR: several rows backward
+3	reached: ordered: delete with a correlated subquery: no row
+5	reached: ordered: delete with a correlated subquery: several rows
+4	reached: ordered: delete with a correlated subquery: several rows backward
+7	reached: ordered: delete: several rows
+4	reached: ordered: delete: several rows backward
+3	reached: ordered: delete: several rows forward
+12	reached: ordered: groups: no row
+25	reached: ordered: groups: one row
+22	reached: ordered: groups: s4ql: division by zero after no row
+9	reached: ordered: groups: s4ql: division by zero after one row
+10	reached: ordered: groups: s4ql: division by zero after several rows
+17	reached: ordered: groups: s4ql: integer overflow after no row
+3	reached: ordered: groups: s4ql: integer overflow after one row
+62	reached: ordered: groups: several rows
+21	reached: ordered: insert: several rows
+13	reached: ordered: insert: several rows backward
+8	reached: ordered: insert: several rows forward
+15	reached: ordered: join: no row
+3	reached: ordered: join: one row
+37	reached: ordered: join: rows with a real
+46	reached: ordered: join: several rows
+7	reached: ordered: refused: order by an order
+6	reached: ordered: refused: order by both primary keys
+5	reached: ordered: refused: order by the primary key
+6	reached: ordered: refused: pin the first column of a key
+5	reached: ordered: refused: write the tables in the other order
+10	reached: ordered: select with a subquery: no row
+6	reached: ordered: select with a subquery: one row
+39	reached: ordered: select with a subquery: rows with a real
+3	reached: ordered: select with a subquery: s4ql: division by zero after no row
+48	reached: ordered: select with a subquery: several rows
+11	reached: ordered: select: no row
+7	reached: ordered: select: one row
+6	reached: ordered: select: rows with a real
+17	reached: ordered: select: s4ql: division by zero after no row
+16	reached: ordered: select: s4ql: division by zero after one row
+18	reached: ordered: select: s4ql: division by zero after several rows
+10	reached: ordered: select: s4ql: integer overflow after no row
+5	reached: ordered: select: s4ql: integer overflow after several rows
+29	reached: ordered: select: several rows
+3	reached: ordered: update by a value: no row
+6	reached: ordered: update by a value: several rows
+4	reached: ordered: update by a value: several rows forward
+4	reached: ordered: update with IN of a subquery: no row
+6	reached: ordered: update with IN of a subquery: several rows
+3	reached: ordered: update with IN of a subquery: several rows backward
+3	reached: ordered: update with IN of a subquery: several rows forward
+7	reached: ordered: update with LIKE: several rows
+4	reached: ordered: update with LIKE: several rows backward
+3	reached: ordered: update with LIKE: several rows forward
+5	reached: ordered: update with OR: no row
+4	reached: ordered: update with OR: one row
+12	reached: ordered: update with OR: several rows
+4	reached: ordered: update with OR: several rows backward
+7	reached: ordered: update with OR: several rows forward
+5	reached: ordered: update with a correlated subquery: no row
+4	reached: ordered: update with a correlated subquery: one row
+19	reached: ordered: update with a correlated subquery: several rows
+9	reached: ordered: update with a correlated subquery: several rows backward
+10	reached: ordered: update with a correlated subquery: several rows forward
+3	reached: ordered: update: one row
+12	reached: ordered: update: several rows
+5	reached: ordered: update: several rows backward
+6	reached: ordered: update: several rows forward
+28	reached: ordered: upsert: several rows
+16	reached: ordered: upsert: several rows backward
+12	reached: ordered: upsert: several rows forward
+70000	compared with SQLite

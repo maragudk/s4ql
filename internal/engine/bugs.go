@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/token"
 )
@@ -50,6 +52,9 @@ type bugs struct {
 	// the transaction and release the savepoint, so that the statement is kept as if it had
 	// succeeded.
 	keepFailed bool
+	// keepTooBig makes a statement that fails with `string or blob too big` in a write transaction keep the
+	// rows that it changed before the one that failed.
+	keepTooBig bool
 	// readNewest makes each statement of a read-only transaction read the newest state that is
 	// committed, and not the state of the beginning of the transaction.
 	readNewest bool
@@ -698,8 +703,11 @@ type bugs struct {
 	foreignKeyBugs
 	insertBugs
 	selectedBugs
+	crossedBugs
+	orderedBugs
 	jsonBugs
 	nestedBugs
+	orderBugs
 }
 
 // selectedBugs are the planted bugs of an insert of the rows of a select, which change nothing for another statement.
@@ -858,7 +866,6 @@ type jsonBugs struct {
 	jsonTrueAny bool
 	// jsonWide makes ->> of a number that is no integer of 64 bits give SQLite's integer for it in a cast to one.
 	jsonWide bool
-	orderBugs
 }
 
 // orderBugs are the planted bugs of the rule of total orders by a unique set in place of the primary key, in
@@ -1007,6 +1014,234 @@ type uniqueBugs struct {
 	// uniqueOrderTotal takes an ORDER BY for total once it holds the columns of a unique index, and leaves
 	// out what comes after them, also for the rows with NULL there.
 	uniqueOrderTotal bool
+}
+
+// crossedBugs are the planted bugs of what a statement gives where one of its values fails, or has a text that is too
+// long.
+type crossedBugs struct {
+	// conditionsTurned tests the conditions of a row from the last to the first.
+	conditionsTurned bool
+	// conditionsAll computes every condition of a row, also after one that is not true.
+	conditionsAll bool
+	// tooLongIsFalse takes a condition for false that fails with a text that is too long.
+	tooLongIsFalse bool
+	// failedRowGiven gives the row whose condition fails before the error.
+	failedRowGiven bool
+	// longDropsLast leaves out the last row of a query with an argument longer than half the length limit.
+	longDropsLast bool
+	// divisionOverflows gives an integer overflow for a division by zero.
+	divisionOverflows bool
+	// failureEnds ends the rows of a query at the evaluation error of a row, without the error.
+	failureEnds bool
+	// refusalShifted gives the refusal of a type one byte further on in the text.
+	refusalShifted bool
+}
+
+// holds is [filter.holds] with the planted bugs of the conditions.
+func (b crossedBugs) holds(f *filter, row []*s4qlpb.Value) (bool, error) {
+	holds := true
+	for i := range f.conditions {
+		if b.conditionsTurned {
+			i = len(f.conditions) - 1 - i
+		}
+		ok, err := all(f.conditions[i:i+1], row, f.limit)
+		if se, failed := errors.AsType[*sqlerr.Error](err); b.tooLongIsFalse && failed && se.Code == sqlerr.CodeTooBig {
+			ok, err = false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if holds = holds && ok; !holds && !b.conditionsAll {
+			return false, nil
+		}
+	}
+	return holds, nil
+}
+
+// crossedRows is a query with the planted bugs of its rows.
+type crossedRows struct {
+	source
+	bugs crossedBugs
+	// long reports whether an argument is longer than half the length limit.
+	long bool
+}
+
+// query gives what [buildQuery] gives, src or err, with the planted bugs of the rows and of the refusals.
+func (b crossedBugs) query(src source, err error, args []*s4qlpb.Value, limit int) (source, error) {
+	if b.refusalShifted {
+		if refused, ok := errors.AsType[*stmt.NotSupportedError](err); ok {
+			return nil, &stmt.NotSupportedError{What: refused.What, Offset: refused.Offset + 1}
+		}
+	}
+	if err != nil || !b.longDropsLast && !b.divisionOverflows && !b.failureEnds {
+		return src, err
+	}
+	return &crossedRows{source: src, bugs: b, long: slices.ContainsFunc(args, func(v *s4qlpb.Value) bool { return len(v.GetText()) > limit/2 })}, nil
+}
+
+func (r *crossedRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var held []*s4qlpb.Value
+		for row, err := range r.source.rows(ctx) {
+			failed, ok := errors.AsType[*expr.Error](err)
+			switch {
+			case ok && r.bugs.failureEnds:
+				return
+			case ok && r.bugs.divisionOverflows && failed.Kind == expr.ErrDivisionByZero:
+				other := *failed
+				other.Kind = expr.ErrOverflow
+				err = &other
+			}
+			if r.bugs.longDropsLast && r.long && err == nil {
+				if held != nil && !yield(held, nil) {
+					return
+				}
+				held = make([]*s4qlpb.Value, len(row))
+				for i, v := range row {
+					held[i] = cloneValue(v)
+				}
+				continue
+			}
+			if !yield(row, err) || err != nil {
+				return
+			}
+		}
+	}
+}
+
+// orderedBugs are the planted bugs of what a statement gives in the wrong order or before an error, and of the
+// values of a REAL and a BLOB column in a statement of several tables.
+type orderedBugs struct {
+	// returningFilterSwaps swaps the first two rows of RETURNING of an update or a delete with an OR or a LIKE.
+	returningFilterSwaps bool
+	// returningNestedSwaps does so for an update or a delete with a subquery.
+	returningNestedSwaps bool
+	// returningInsertSwaps does so for an insert, also an upsert.
+	returningInsertSwaps bool
+	// returningForward gives the rows of RETURNING forward also where the statement says backward.
+	returningForward bool
+	// failureAhead loses the row before the one that fails, in a select without groups.
+	failureAhead bool
+	// groupFailureEnds ends the groups at the one that fails, without the error.
+	groupFailureEnds bool
+	// groupFailureAlone gives the error of a group without the groups before it.
+	groupFailureAlone bool
+	// joinWholeReal gives a whole REAL of a join as an INTEGER.
+	joinWholeReal bool
+	// subqueryBlobEmpty gives a BLOB of one byte as an empty one, in a select with a subquery.
+	subqueryBlobEmpty bool
+	// refusalMore has more advice in the refusal of a join than the one that gives the same rows.
+	refusalMore bool
+}
+
+// swaps reports whether the rows of RETURNING of the plan p come with the first two swapped.
+func (b orderedBugs) swaps(p Plan) bool {
+	where := func(n Node) []Condition {
+		if f, ok := n.(*Filter); ok {
+			return f.Conditions
+		}
+		return nil
+	}
+	change := func(source Node, subqueries []*Query) bool {
+		return b.returningNestedSwaps && subqueries != nil ||
+			b.returningFilterSwaps && slices.ContainsFunc(where(source), func(c Condition) bool { return c.Sides != nil || isLike(c.Operator) })
+	}
+	switch p := p.(type) {
+	case *Insert:
+		return b.returningInsertSwaps
+	case *Update:
+		return change(p.Source, p.Subqueries)
+	case *Delete:
+		return change(p.Source, p.Subqueries)
+	}
+	return false
+}
+
+// orderedRows is a query with the planted bugs of its rows.
+type orderedRows struct {
+	source
+	bugs                  orderedBugs
+	groups, joins, nested bool
+}
+
+// orderedQuery gives what [buildQuery] gives for q, src or err, with the planted bugs of the rows and of the refusals.
+func (b orderedBugs) orderedQuery(src source, err error, q *Query) (source, error) {
+	if refused, ok := errors.AsType[*stmt.NotSupportedError](err); ok && b.refusalMore && q.Joins > 0 {
+		return nil, &stmt.NotSupportedError{What: refused.What + ", or leave the condition out", Offset: refused.Offset}
+	}
+	if err != nil || b == (orderedBugs{}) {
+		return src, err
+	}
+	groups := false
+	for n := q.Root; n != nil && !groups; {
+		switch of := n.(type) {
+		case *Project:
+			n = of.Source
+		case *Limit:
+			n = of.Source
+		case *Order:
+			n = of.Source
+		case *Aggregate:
+			groups, n = of.GroupBy != nil, nil
+		default:
+			n = nil
+		}
+	}
+	return &orderedRows{source: src, bugs: b, groups: groups, joins: q.Joins > 0, nested: q.Subqueries != nil}, nil
+}
+
+func (r *orderedRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var held [][]*s4qlpb.Value
+		// most is how many rows are held back until the next one is there, or all of them.
+		most := 0
+		switch {
+		case r.bugs.groupFailureAlone && r.groups:
+			most = math.MaxInt
+		case r.bugs.failureAhead && !r.groups:
+			most = 1
+		}
+		for row, err := range r.source.rows(ctx) {
+			if _, failed := errors.AsType[*expr.Error](err); failed && r.groups && r.bugs.groupFailureEnds {
+				return
+			}
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			row = r.changed(row)
+			if most > 0 {
+				held = append(held, row)
+				if len(held) <= most {
+					continue
+				}
+				row, held = held[0], held[1:]
+			}
+			if !yield(row, nil) {
+				return
+			}
+		}
+		for _, row := range held {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// changed gives a copy of the row with the planted bugs of its values.
+func (r *orderedRows) changed(row []*s4qlpb.Value) []*s4qlpb.Value {
+	out := make([]*s4qlpb.Value, len(row))
+	for i, v := range row {
+		out[i] = cloneValue(v)
+		switch f := v.GetReal(); {
+		case r.bugs.joinWholeReal && r.joins && v.HasReal() && f == math.Trunc(f) && math.Abs(f) < 1<<53:
+			out[i] = s4qlpb.Value_builder{Integer: new(int64(f))}.Build()
+		case r.bugs.subqueryBlobEmpty && r.nested && len(v.GetBlob()) == 1:
+			out[i] = s4qlpb.Value_builder{Blob: []byte{}}.Build()
+		}
+	}
+	return out
 }
 
 // foreignKeyBugs are the planted bugs of foreign keys, which change nothing for tables without one.
@@ -2445,6 +2680,36 @@ type bodyBugs struct {
 	bodyNumberOnce bool
 	// bodyTotalLimited has the count(*) over () of a body count no more rows than the LIMIT around it takes.
 	bodyTotalLimited bool
+	// bodyRandomTwice draws twice for two aggregates with randomblob that SQLite computes once.
+	bodyRandomTwice bool
+	// bodyRandomWritten takes an expression with randomblob for that of a body with the same text.
+	bodyRandomWritten bool
+	// bodyRandomOnce gives an aggregate with randomblob the value of an earlier one of its kind.
+	bodyRandomOnce bool
+	// carriedLazy computes a column of a body inside an expression beside a window function only where the
+	// expression reads it.
+	carriedLazy bool
+	// carriedLate computes a column of a body alone in a list with a window function only for a row that is given.
+	carriedLate bool
+	// carriedUnnamed computes each column of a body for every row of a window function, also one that nothing names.
+	carriedUnnamed bool
+	// carriedTermsLost leaves out the columns that only the terms of a window name.
+	carriedTermsLost bool
+	// carriedOnce gives every row of a window function the values that the first one carries.
+	carriedOnce bool
+	// carriedErrorLost has a carried value that fails be NULL.
+	carriedErrorLost bool
+	// carriedUnfiltered computes the carried values of the rows that the conditions leave out too.
+	carriedUnfiltered bool
+	// carriedGroupFirst takes those of the first row of each group, whatever its min or max.
+	carriedGroupFirst bool
+	// carriedGroupWritten takes a min or max for that of a body with the same text, where it decides on the row that
+	// stands for a group.
+	carriedGroupWritten bool
+	// carriedGroupEvery fails a group with those of any of its rows.
+	carriedGroupEvery bool
+	// carriedBeforeHaving fails with a group that HAVING leaves out.
+	carriedBeforeHaving bool
 }
 
 // compoundBugs are the planted bugs of UNION ALL and UNION.
@@ -2992,6 +3257,55 @@ func plantBodies(root *level, bugs bugs) {
 		if body.Where, around.Where = where, kept; len(kept) < len(l.query.Select.Where) {
 			l.in[0] = in.replanned(&body)
 			*l = *l.replanned(&around)
+		}
+	}
+}
+
+// plantCarried plants the bugs of the columns that the merged select, of the select around the body, carries.
+func plantCarried(merged, around, body *stmt.Select, names []string, bugs bugs) {
+	if !around.HasWindow() {
+		return
+	}
+	has := func(cs []stmt.Carried, e stmt.Expression) bool {
+		return slices.ContainsFunc(cs, func(c stmt.Carried) bool { return c.Expression.Equal(e) })
+	}
+	if bugs.carriedGroupWritten {
+		var calls []stmt.Expression
+		var walk func(e stmt.Expression)
+		walk = func(e stmt.Expression) {
+			if (e.Aggregate == stmt.AggMin || e.Aggregate == stmt.AggMax) && !slices.ContainsFunc(calls, e.Equal) {
+				calls, merged.GroupExtremum = append(calls, e), e
+			}
+			for _, o := range e.Operands {
+				walk(o)
+			}
+		}
+		for _, r := range merged.Results {
+			walk(r.Value.Expression)
+		}
+		for _, c := range merged.OrderBy {
+			walk(c.Expression)
+		}
+		for _, e := range merged.Having {
+			walk(e)
+		}
+	}
+	if bugs.carriedTermsLost {
+		counted := *around
+		counted.Results = slices.Clone(around.Results)
+		for i, r := range counted.Results {
+			if r.Value.Expression.Kind == stmt.ExprWindow {
+				counted.Results[i].Value.Expression = stmt.Expression{Kind: stmt.ExprWindow, Window: stmt.Window{Function: stmt.WindowCount}}
+			}
+		}
+		s, _ := counted.Merge(body, names)
+		merged.Carried = slices.DeleteFunc(merged.Carried, func(c stmt.Carried) bool { return !has(s.Carried, c.Expression) })
+	}
+	if bugs.carriedUnnamed {
+		for _, r := range body.Results {
+			if e := r.Value.Expression; e.Kind != stmt.ExprColumn && e.HasColumn() && !has(merged.Carried, e) {
+				merged.Carried = append(merged.Carried, stmt.Carried{Expression: e})
+			}
 		}
 	}
 }

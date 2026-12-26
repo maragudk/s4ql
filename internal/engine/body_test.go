@@ -8,6 +8,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -898,6 +899,57 @@ func TestEngine_bodyRefusals(t *testing.T) {
 		is.Equal(t, 7, len(got.rows))
 	})
 
+	t.Run("should refuse two aggregates of randomblob that SQLite computes once, and draw for each where SQLite does", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		d.i.random.count()
+		is.NotError(t, d.o.c.AddCountingRandomblob())
+		const what = "duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names"
+		for _, tc := range []struct{ src, at string }{
+			{"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from p)", "min(randomblob(b))"},
+			{"with x(a, b) as (select k + 1, k + 1 from p where k > 1) select min(randomblob(a)) = min(randomblob(b)) from x", "min(randomblob(b))"},
+			{"select min(randomblob(a)) = min(randomblob(b)) from (select a, c as b from (select k as a, k as c from p))", "min(randomblob(b))"},
+			{"select max(randomblob(c)), min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b, k + 9 as c from p)", "min(randomblob(b))"},
+			{"select g from (select k as a, k as b, a as g from p) group by g having min(randomblob(a)) = min(randomblob(b))", "min(randomblob(b))"},
+			{"select min(randomblob(a)) = min(randomblob(b)) from (select p.k as a, p.k as b from p join c on c.p = p.k)", "min(randomblob(b))"},
+			{"select min(randomblob(a)) = min(randomblob(b)) from (select 4 as a, 4 as b from p)", "min(randomblob(b))"},
+			{"select min(randomblob(x.a)) = min(randomblob(x.b)) from (select k as a, k as b from p) as x join c on c.p = x.a", "min(randomblob(x.b))"},
+			{"select min(randomblob(x.a)) = min(randomblob(x.b)) from c join (select k as a, k as b from p) as x on c.p = x.a", "min(randomblob(x.b))"},
+		} {
+			for _, row := range d.o.runAsWritten(t, tc.src).rows {
+				is.True(t, !strings.HasSuffix(row, "0"), tc.src+": SQLite draws once: "+row)
+			}
+			d.refused(what, tc.at, tc.src)
+		}
+		for _, src := range []string{
+			"select min(randomblob(a)) = max(randomblob(b)) from (select k as a, k as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select k + 1 as a, 1 + k as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select distinct k as a, k as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from p order by k limit 5)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select max(k) as a, max(k) as b from p group by a)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from p union all select k, k from c)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b, count(*) over () as n from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select 4 as a, 4 as b)",
+			// SQLite keeps a value of a body apart from the same expression in the text around it.
+			"select min(randomblob(k + 1)) = min(randomblob(b)) from (select k, k + 1 as b from p)",
+			"select min(randomblob(a + 1)) = min(randomblob(b)) from (select k as a, k + 1 as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select a + 1 as a, k + 0 + 1 as b from (select k, k + 0 as a from p))",
+			"select min(randomblob(4)) = min(randomblob(a)) from (select 4 as a from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select cast(k as int) as a, cast(k as integer) as b from p)",
+			"select min(randomblob(a)) = min(randomblob(b)) from (select 16 as a, 17 as b from p)",
+			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(k)) = max(randomblob(k + 1)) from z",
+			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(16)) = min(randomblob(17)) from z",
+			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(k)) = min(randomblob(k + 1)) from z",
+			"select min(randomblob(a + 16)) = min(randomblob(b + 16)) from (select 0 as a, -0 as b from p)",
+			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(k)) = min(randomblob(k + 1)) from z having sum(a) > 0",
+		} {
+			want := d.o.runAsWritten(t, src)
+			is.EqualSlice(t, []string{"0"}, want.rows, src)
+			got := d.i.query(src)
+			is.Equal(t, "", got.err, src+" "+got.message)
+			is.EqualSlice(t, want.rows, got.rows, src)
+		}
+	})
+
 	t.Run("should refuse a type that the body gives as it refuses that of a column", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		got := d.i.query("select k from (select k, count(*) as n from p group by k) as x where n = 'a'")
@@ -1003,14 +1055,14 @@ func bodies(s stmt.Statement) bool {
 // rows with those that SQLite gives for the text.
 func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 	t.Helper()
-	if stmttest.Compounds(s) {
+	if !c.Draws && stmttest.Compounds(s) {
 		return judgeCompound(t, o, c, s, got, event, forced, count)
 	}
 	fail := func(format string, args ...any) string {
 		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
 	}
 	args := oracleArgs(c.Args)
-	text := o.run(t, c.Src, args...)
+	text := textAnswer(t, o, c.Src, args, got)
 	if strings.Contains(text.err, "no such ") {
 		if got.err != text.err {
 			return fail("the engine gives %v, and SQLite %v", got, text)
@@ -1019,6 +1071,9 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	}
 	if failure := judgeAdvice(c, got, count); failure != "" {
 		return fail("%v", failure)
+	}
+	if c.Draws {
+		return judgeDraws(c, s, got, text, count)
 	}
 	innermost := s
 	for innermost.Body != nil {
@@ -1043,9 +1098,9 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of bodies fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s):
+	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s) && o.sumsAsReals(t, c.Src, args, got):
 		// SQLite sums groups that the LIMIT leaves out where it sorts them after it has formed them, also
-		// over a table. The model has the rows.
+		// over a table.
 	case got.err == "" && text.err == "1/1: integer overflow" && sumsOtherwise(t, o, c.Src, args, s, got):
 		// The running total of a sum overflows in one order of the rows and not in another, and the engine
 		// and SQLite may choose two. The model has the rows of the engine's order.
@@ -1071,6 +1126,13 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	countNeeds("a select over a body", got, event, count)
 	if got.err != "not supported" && c.Follows != "" && count != nil {
 		count("advice followed: " + c.Follows)
+	}
+	if c.Carries && count != nil {
+		failure := got.err
+		if got.eval != nil {
+			failure = got.eval.Kind.Error()
+		}
+		stmttest.CountAnswer(s, failure, count)
 	}
 	return ""
 }
@@ -1274,6 +1336,8 @@ func signless(a answer) string {
 	for _, row := range a.rows {
 		b.rows = append(b.rows, strings.ReplaceAll(row+",", "real -0,", "real 0,"))
 	}
+	// The rows of a select are in the order of their texts, which the sign moves.
+	slices.Sort(b.rows)
 	return b.String()
 }
 
@@ -1321,6 +1385,62 @@ func TestOtherZero(t *testing.T) {
 			}
 			is.Equal(t, test.expected, otherZero(t, o, test.src, nil, stmtOf(test.src).(*stmt.Select), got, text), got.String())
 		})
+	}
+}
+
+func TestJudgeText_sum(t *testing.T) {
+	d := newDuo(t, 0, "create table f (k int primary key, g int, x real) strict, without rowid", "insert into f values (1, 1, 1e16), (2, 1, 1.0), (3, 1, -1e16), (4, 1, 3.0), (5, 1, 0.001), (6, 2, 2.0)")
+	const src = "select g, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g order by g"
+	got, want := d.i.query(src), d.o.run(t, src)
+	is.True(t, got.String() != want.String())
+	is.Equal(t, 2, len(got.rows))
+	c := stmttest.Call{Src: src, Query: true}
+	is.Equal(t, "", judgeText(t, d.o, c, stmtOf(src), got))
+	good := got.rows
+	got.rows = []string{good[1], good[0]}
+	is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find rows in another order than that of ORDER BY beside a sum of another path")
+
+	for _, src := range []string{
+		"select g * 1.0 as h, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by 1 order by 1",
+		"select g * 1.0 as h, sum(x) as s from (select a.g, a.x, row_number() over (order by a.k desc, b.k) as n from f as a join f as b on b.k = a.k) group by 1 order by 1",
+	} {
+		got := d.i.query(src)
+		is.Equal(t, 2, len(got.rows))
+		c := stmttest.Call{Src: src, Query: true}
+		is.Equal(t, "", judgeText(t, d.o, c, stmtOf(src), got))
+		good := got.rows
+		got.rows = []string{good[1], good[0]}
+		is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find rows in another order of a real beside a sum")
+		got.rows = []string{strings.Replace(good[0], "real 1", "real 0.5", 1), good[1]}
+		is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find another real beside a sum")
+	}
+
+	t.Run("should find rows in another order of a key before a sum", func(t *testing.T) {
+		const src = "select g, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g order by g, s"
+		got := d.i.query(src)
+		is.Equal(t, 2, len(got.rows))
+		c := stmttest.Call{Src: src, Query: true}
+		is.Equal(t, "", judgeText(t, d.o, c, stmtOf(src), got))
+		got.rows = []string{got.rows[1], got.rows[0]}
+		is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "")
+	})
+
+	for _, src := range []string{
+		"select g, s from (select g, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g) order by g",
+		"select g, sum(x) as s, sum(g) as sg from (select g, x, row_number() over (order by k desc) as n from f) group by g order by 3 desc",
+		"select g, max(x) as m from (select a.g, a.x, row_number() over (order by a.k desc, b.k) as n from f as a join f as b on b.k = a.k) group by g having sum(n) > 0 order by g",
+	} {
+		got := d.i.query(src)
+		is.Equal(t, 2, len(got.rows), src)
+		c := stmttest.Call{Src: src, Query: true}
+		is.Equal(t, "", judgeText(t, d.o, c, stmtOf(src), got))
+		good := got.rows
+		got.rows = []string{good[1], good[0]}
+		is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find rows in another order of an integer, wherever the sum is: "+src)
+		if strings.Contains(src, "max(x)") {
+			got.rows = []string{strings.Replace(good[0], "real 1", "real 7", 1), good[1]}
+			is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find another real where the list has no sum")
+		}
 	}
 }
 
@@ -1387,6 +1507,7 @@ func TestEngine_groupOfBody(t *testing.T) {
 		{"select r * 0.0 as z, max(a) from t group by z union select 5.0, 1", "select r * 0.0 + 0.0 as z, max(a) from t group by z union select 5.0, 1"},
 		{"select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 as z, k as m from t group by r * 0.0, k)) group by z", "select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 + 0.0 as z, k as m from t group by r * 0.0 + 0.0, k)) group by z"},
 		{"select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) as z, k from t group by k)) group by z", "select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) + 0.0 as z, k from t group by k)) group by z"},
+		{"select q.z, max(q.k), count(*) over () from (select k, r * 0.0 as z from t) as q join t on t.k = q.k group by q.z", "select q.z, max(q.k), count(*) over () from (select k, r * 0.0 + 0.0 as z from t) as q join t on t.k = q.k group by q.z"},
 		{"select z, z2, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z, z2", "select z + 0.0, z2 + 0.0, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z + 0.0, z2 + 0.0"},
 		{"select coalesce(r, 0.0), max(k) from t group by coalesce(r, 0.0) union select 5.0, 1", "select coalesce(r, 0.0) + 0.0, max(k) from t group by coalesce(r, 0.0) + 0.0 union select 5.0, 1"},
 		{"select z, max(b), min(a) from (select r as z, k as a, (select t2.a from t as t2 where t2.k = t.k) as b from t) group by z union select 5.0, 1, 1", "select z + 0.0, max(b), min(a) from (select r as z, k as a, (select t2.a from t as t2 where t2.k = t.k) as b from t) group by z + 0.0 union select 5.0, 1, 1"},
@@ -1414,6 +1535,8 @@ func TestEngine_groupOfBody(t *testing.T) {
 			"with q (a, z, one) as (select a, r * 0.0, 1 from t) select z, max(a) from q group by z",
 			"select z, max(a) from (select a, z, 1 as one from (select distinct a, k, r * 0.0 as z from t)) where one = 1 group by z",
 			"select z, max(k) from (select k, r * 0.0 as z, 1 as one from t) group by 1",
+			"select z, max(k), count(*) over () from (select k, r * 0.0 as z from t) group by z",
+			"select z, z, max(k) from (select k, r * 0.0 as z from t order by k limit 9) as y group by z",
 			"select z, max(a) from (select a, r * 0.0 as z, 1 as one from t) group by z having z > -1.0 order by z",
 			"select z, max(k) from (select k, z, 1 as one from (select k, r as z from t union all select k, r * 0.0 from t)) group by z",
 			"select z, max(k) from (select k, cast(cast(r * 0.0 as text) as real) as z, 1 as one from t) group by z",
@@ -1452,7 +1575,7 @@ func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Se
 		return "a sum that SQLite gives on another path"
 	}
 	const overflow = "1/1: integer overflow"
-	if got.err != overflow && text.err != overflow && withoutReals(got) != withoutReals(text) {
+	if got.err != overflow && text.err != overflow && withoutReals(got, sumsOf(s)) != withoutReals(text, sumsOf(s)) {
 		return ""
 	}
 	for _, arm := range stmttest.Arms(s) {
@@ -1482,12 +1605,49 @@ func numbered(s *stmt.Select) bool {
 	})
 }
 
-// withoutReals gives the text of the answer a with one word for every real.
-func withoutReals(a answer) string {
-	b, value := a, regexp.MustCompile(`(^|,)real [^,]*`)
+// sumsOf gives the columns of the rows of s that have a sum, by their positions, or nil where any can: a body has it, or
+// the text does not say which.
+func sumsOf(s *stmt.Select) []int {
+	bodies := s.Body != nil && adds(s.Body.Select) || slices.ContainsFunc(s.Joins, func(j stmt.Join) bool { return j.Body != nil && adds(j.Body.Select) })
+	if s.Compound || bodies {
+		return nil
+	}
+	sums := []int{}
+	for i, r := range s.Results {
+		if r.Star || r.Value.Expression.Kind == stmt.ExprSubquery {
+			return nil
+		}
+		if addsIn(r.Value.Expression) {
+			sums = append(sums, i)
+		}
+	}
+	return sums
+}
+
+// adds reports whether the select s, or what it reads, has a sum.
+func adds(s *stmt.Select) bool {
+	return s.Compound || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
+		return addsIn(r.Value.Expression) || r.Value.Expression.Kind == stmt.ExprSubquery
+	}) || s.Body != nil && adds(s.Body.Select) || slices.ContainsFunc(s.Joins, func(j stmt.Join) bool { return j.Body != nil && adds(j.Body.Select) })
+}
+
+func addsIn(e stmt.Expression) bool {
+	return e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg || slices.ContainsFunc(e.Operands, addsIn)
+}
+
+// withoutReals gives the text of the answer a with one word for every real in the columns at the positions, or in every
+// column if they are nil.
+func withoutReals(a answer, columns []int) string {
+	b := a
 	b.rows = nil
 	for _, row := range a.rows {
-		b.rows = append(b.rows, value.ReplaceAllString(row, "${1}real"))
+		values := rowValue.FindAllString(row, -1)
+		for i, v := range values {
+			if strings.HasPrefix(v, "real ") && (columns == nil || slices.Contains(columns, i)) {
+				values[i] = "real"
+			}
+		}
+		b.rows = append(b.rows, strings.Join(values, ","))
 	}
 	return b.String()
 }
@@ -1553,6 +1713,37 @@ func TestOrdersOtherwise_leftJoin(t *testing.T) {
 	}
 }
 
+// judgeDraws compares the answer got of the engine to the call c of the select s, whose aggregates call randomblob,
+// with want, that of SQLite: a select of which SQLite computes two at once is refused at the second, and the others give its rows.
+func judgeDraws(c stmttest.Call, s *stmt.Select, got, want answer, count func(string)) string {
+	at := stmttest.SharesDraw(s)
+	switch {
+	case at >= 0 && (got.err != "not supported" || !strings.HasSuffix(got.message, fmt.Sprintf("(at offset %v)", at))):
+		return fmt.Sprintf("%q: the engine gives %v (%v), and SQLite computes the aggregate at %v with another", c.Src, got, got.message, at)
+	case at >= 0 && slices.ContainsFunc(want.rows, func(row string) bool { return drewTwice(c.Src, row) }):
+		return fmt.Sprintf("%q: SQLite computes the aggregate at %v for itself: %v", c.Src, at, want)
+	case at < 0 && got.String() != want.String():
+		return fmt.Sprintf("%q: the engine gives %v, and SQLite %v", c.Src, got, want)
+	case at < 0 && count != nil:
+		count("two aggregates of randomblob that SQLite computes one by one")
+	}
+	return ""
+}
+
+// drewTwice reports whether the row that SQLite gives for src, whose last two columns are what two aggregates of
+// randomblob drew, or whether the two are equal and a count, shows that they are two draws.
+func drewTwice(src, row string) bool {
+	columns := strings.Split(row, ",")
+	if len(columns) < 2 {
+		return false
+	}
+	x, y := columns[len(columns)-2], columns[len(columns)-1]
+	if strings.Contains(src, ")) = ") {
+		return x == "0"
+	}
+	return x != y
+}
+
 // limitsSums reports whether the select s, or a body in it, has a LIMIT on groups with a sum.
 func limitsSums(s *stmt.Select) bool {
 	for ; s != nil; s = s.Body.Select {
@@ -1564,6 +1755,52 @@ func limitsSums(s *stmt.Select) bool {
 		}
 	}
 	return false
+}
+
+// sumsAsReals reports whether the rows got are those that SQLite gives for the text src with the arguments args where
+// it adds each sum in reals, which do not overflow, up to what a real holds of an integer.
+func (o *oracle) sumsAsReals(t testing.TB, src string, args []any, got answer) bool {
+	t.Helper()
+	r, err := stmttest.Raise(src, 0)
+	is.NotError(t, err, src)
+	near := func(rows []string) []string {
+		var all []string
+		for _, row := range rows {
+			all = append(all, rowValue.ReplaceAllStringFunc(row, func(v string) string {
+				if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+					return fmt.Sprint(float64(n))
+				}
+				return v
+			}))
+		}
+		return slices.Sorted(slices.Values(all))
+	}
+	want := o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{}, AsPlanned: true, Totals: true}), args, false)
+	return want.err == "" && slices.Equal(near(want.rows), near(got.rows))
+}
+
+func TestOracle_sumsAsReals(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{"create table t (k int primary key, g int, h int, r real) strict, without rowid",
+		"insert into t values (1, 1, 5, 0.5), (2, 1, 6, 0.25), (3, 2, 9223372036854775807, null), (4, 2, 1, null)"} {
+		is.Equal(t, "", o.run(t, src).err)
+	}
+	// SQLite sorts the groups by g after it has summed them.
+	const src = "select g, sum(h), sum(r), sum(h + ?) from t group by g order by g + 0 limit 1"
+	for _, c := range []struct {
+		name string
+		rows []string
+		want bool
+	}{
+		{"should take the rows before the group that overflows", []string{"1,11,real 0.75,13"}, true},
+		{"should refuse another sum", []string{"1,12,real 0.75,13"}, false},
+		{"should refuse a row more", []string{"1,11,real 0.75,13", "1,11,real 0.75,13"}, false},
+		{"should refuse no row", nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			is.Equal(t, c.want, o.sumsAsReals(t, src, []any{int64(1)}, answer{rows: c.rows}))
+		})
+	}
 }
 
 // sumsOtherwise reports whether SQLite gives the answer got for the text src of the select s on one of [pathAnswers].
@@ -1595,14 +1832,11 @@ func (p *pair) checkBodyModel(c stmttest.Call, s *stmt.Select) string {
 	})
 }
 
-// checkBody runs the call c of the select s over a body, or of the join of one, which no profile wrote for the model: its rows
-// are compared with SQLite's as a multiset, and an error that s4ql has alone with what the text can fail by.
+// checkBody runs the call c of the select s over a body, or of the join of one, which no profile wrote for the model: its
+// text judges it, as [judgeText] says.
 func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	t := p.t
 	t.Helper()
-	fail := func(format string, args ...any) string {
-		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
-	}
 	run := p.i.execValues
 	if c.Query {
 		run = p.i.queryValues
@@ -1617,32 +1851,14 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 		return failure
 	}
 	p.y.compared()
-	want := p.o.run(t, c.Src, oracleArgs(c.Args)...)
 	p.prev, _ = p.o.changes(t)
-	evaluated := func(err string) bool { return err == tooBig || err == "1/1: integer overflow" }
-	switch {
-	case a.err == "not supported" && p.correlated:
+	if a.err == "not supported" && p.correlated {
 		return judgeLateralAdvice(c, a, func(kind string) { p.count("correlated: " + kind) })
-	case a.err == "not supported":
-		p.y.excused("a refusal of a select over a body outside its profile")
-	case a.err == want.err && a.err != "":
-	case a.err == malformedJSON && want.err == "" && strings.Contains(c.Src, "->"):
-		p.y.excused("malformed JSON in a row or a column of a body that SQLite does not compute")
-	case a.err == evaluationError, evaluated(a.err) && (want.err == "" || evaluated(want.err)):
-		return p.unmodelled(c, a, false)
-	case a.err != "" || want.err != "" && !evaluated(want.err):
-		return fail("the engine gives %v (%v), and SQLite %v", a, a.message, want)
-	case want.err != "":
-		p.y.excused("SQLite's error in a select over a body outside its profile")
-	case c.Query && a.String() != want.String():
-		kind := otherZeroKind
-		if !otherZero(t, p.o, c.Src, oracleArgs(c.Args), s, a, want) {
-			if kind = ordersOtherwise(t, p.o, c.Src, oracleArgs(c.Args), s, a, want); kind == "" {
-				return fail("the engine gives %v, and SQLite %v", a, want)
-			}
-		}
-		p.y.excused(kind)
-	default:
+	}
+	if failure := p.unmodelled(c, a); failure != "" {
+		return failure
+	}
+	if a.err == "" {
 		p.count("cte: select over a body outside its profile")
 		if p.correlated && c.Follows != "" {
 			p.count("correlated: advice followed: " + c.Follows)

@@ -1,0 +1,4 @@
+go test fuzz v1
+string("create table p (k int primary key, u int unique) strict, without rowid\x1ecreate table c (k int primary key, p int references p (k) on delete cascade, u int references p (u) on delete set null) strict, without rowid\x1einsert into c values (1, 1, null)\x1einsert into p values (1, 10), (2, 20), (3, 30)\x1einsert into c values (1, 1, 10), (2, 1, 20), (3, 2, 20), (4, null, 10)\x1eupdate c set u = 11\x1eupdate p set u = 11 where k = 1\x1edelete from p where k = 1 returning k\x1edelete from p where k = 2\x1eselect * from c\x1e\x1edelete from p\x1e\x1ealter table c add column v int references p (k)\x1einsert into c values (5, 3, null, 4)")
+[]byte("700")
+bool(true)

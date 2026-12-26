@@ -191,6 +191,10 @@ type Sequence struct {
 	sets *setSequence
 	// nesteds draws every call of [Nested], on the tables of joins, or is nil.
 	nesteds *nestedSequence
+	// crossed draws every call of [Crossed], on tables of its own, or is nil.
+	crossed *crossedSequence
+	// ordered draws every call of [Ordered], on tables of its own, or is nil.
+	ordered *orderedSequence
 	// correlated draws every call of [CorrelatedSubqueries], on the tables of joins, or is nil.
 	correlated *correlatedSequence
 	// inserting draws every call of [InsertSelect], or is nil.
@@ -223,6 +227,8 @@ type Sequence struct {
 	textFns *textFnsSequence
 	// json draws the calls of [Profile.JSON], or is nil.
 	json *jsonSequence
+	// answers draws the calls of [Profile.BodyAnswers], or is nil.
+	answers *answerSequence
 	// windows draws every call of a profile of window functions, or is nil.
 	windows *windowSequence
 	// uniqueOrders draws every call of a sequence of [Profile.UniqueOrders], or is nil.
@@ -285,8 +291,11 @@ func (q *Sequence) IndexNames() []string {
 	if q.distinct != nil {
 		names = append(names, q.distinct.indexes...)
 	}
-	if q.conditional != nil {
+	if q.conditional != nil || q.crossed != nil {
 		names = append(names, "goods_g", "parts_g")
+	}
+	if q.ordered != nil {
+		names = append(names, "items_g", "notes_item")
 	}
 	if q.keys != nil {
 		names = append(names, q.keys.indexes...)
@@ -597,6 +606,12 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 		q.correlated = newCorrelatedSequence(q.entity(areaCorrelated, "tables"))
 		q.joins = q.correlated.tables
 	}
+	if p.on(areaCrossed) {
+		q.crossed = newCrossedSequence(q.entity(areaCrossed, "tables"))
+	}
+	if p.on(areaOrdered) {
+		q.ordered = newOrderedSequence(q.entity(areaOrdered, "tables"))
+	}
 	if p.on(areaUniques) {
 		q.uniques = newUniqueSequence(q.entity(areaUniques, "tables"))
 	}
@@ -643,6 +658,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaJSON) {
 		q.json = newJSONSequence(q.entity(areaJSON, "tables"))
+	}
+	if p.on(areaBodyAnswers) {
+		q.answers = newAnswerSequence(q.entity(areaBodyAnswers, "tables"))
 	}
 	if p.on(areaWindows) {
 		q.windows = newWindowSequence(q.entity(areaWindows, "tables"))
@@ -2701,6 +2719,9 @@ type Call struct {
 	Names bool
 	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string
+	// Lookup is the index that a join of the call needs, its table and columns as an advice writes them, where a
+	// failure of the statement that creates it can leave the join without it, or "".
+	Lookup string
 	// Nested names the form of a statement of [nestedSequence], or is "".
 	Nested string
 	// Errors names the errors that the text of an insert of [Profile.InsertErrors] has, of which SQLite gives one.
@@ -2721,6 +2742,9 @@ type Call struct {
 	At time.Time
 	// Sound reports whether no value that the call reads can fail an expression of it.
 	Sound bool
+	// Carries reports whether [CountAnswer] counts what the select reached, and Draws whether
+	// [SharesDraw] judges it.
+	Carries, Draws bool
 }
 
 // TextEdge is a text that the generator wrote for an edge of the length limit: of a concatenation
@@ -2813,6 +2837,12 @@ func (q *Sequence) OpeningLen() int {
 	}
 	if q.bodyJoins != nil {
 		return len(q.bodyJoins.queue)
+	}
+	if q.crossed != nil {
+		return len(q.crossed.queue)
+	}
+	if q.ordered != nil {
+		return len(q.ordered.queue)
 	}
 	return len(q.aggregateCalls)
 }
@@ -3025,6 +3055,12 @@ func (q *Sequence) next() Call {
 	if q.nesteds != nil {
 		return q.nesteds.next(q.stream(areaNested))
 	}
+	if q.crossed != nil {
+		return q.crossed.next(q.stream(areaCrossed))
+	}
+	if q.ordered != nil {
+		return q.ordered.next(q.stream(areaOrdered))
+	}
 	if q.likes != nil {
 		return q.likes.next(q.stream(areaLikes))
 	}
@@ -3111,6 +3147,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.json != nil {
 		return q.json.next(q.stream(areaJSON))
+	}
+	if q.answers != nil {
+		return q.answers.next(q.stream(areaBodyAnswers))
 	}
 	if len(q.aggregateCalls) > 0 {
 		c := q.aggregateCalls[0]

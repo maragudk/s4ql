@@ -759,6 +759,8 @@ type Term struct {
 	// a call, or, as the value of an [Assignment] or of a [Condition] that tests a column alone, a column
 	// alone, as in `set a = b` and `where a = b`.
 	Expression Expression
+	// Spelling of a literal in the select list, as [Expression.Spelling] has it.
+	Spelling string
 	// Span of the value in the text, its sign included, or of the parameter, or of the subquery from
 	// its opening parenthesis to the end of its closing one, or of the expression with the parentheses
 	// around it.
@@ -813,6 +815,13 @@ type Expression struct {
 	Group int
 	// Grouped reports whether the condition of HAVING is grouped as [Condition.Grouped] says.
 	Grouped bool
+	// FromBody reports whether it is the value of a column of a body that [Select.Merge] wrote in place of the
+	// name, which SQLite marks, so that it is not the expression that the text around the body writes alike.
+	FromBody bool
+	// Spelling is what SQLite compares of the text of a node beside its value, or "": that of a literal that is no
+	// small integer, the type of a CAST, and that of a time in strftime. Only a select that has a [Select.Body] or is
+	// one has it.
+	Spelling string
 	// Kind of the node, or 0 for no expression.
 	Kind ExpressionKind
 	// Value of the literal of [ExprValue]: an [Integer] or a [Real], with its sign, as an operand of
@@ -1393,6 +1402,18 @@ func (e Expression) Equal(other Expression) bool {
 	return true
 }
 
+// Same reports whether SQLite takes e and other for one expression, as it does where it computes an aggregate or a
+// window once for two calls: they are [Expression.Equal], with one [Expression.Spelling] and [Expression.FromBody] in
+// each node. Only the expressions of a select with a [Select.Body], or of one, have a Spelling.
+func (e Expression) Same(other Expression) bool {
+	return e.Equal(other) && e.marked(other)
+}
+
+func (e Expression) marked(other Expression) bool {
+	// SQLite takes no two expressions with a subquery for one.
+	return e.Subquery == 0 && e.Spelling == other.Spelling && e.FromBody == other.FromBody && slices.EqualFunc(e.Operands, other.Operands, Expression.marked)
+}
+
 // sameValue reports whether two literal values are identical, including the sign bit of -0.0.
 func sameValue(a, b Value) bool {
 	switch a := a.(type) {
@@ -1564,8 +1585,23 @@ type Select struct {
 	// which SQLite takes it for when its own table does not have it, depends on the tables, so it is
 	// not decided here. [Select.WithArguments] writes a parameter for each of the latter.
 	Subqueries []Select
+	// Carried are the values that the select computes for every row that its window functions see, or for
+	// every group, before it computes them: see [Select.Merge], which alone gives them.
+	Carried []Carried
 	// withError is what [Select.WithError] gives.
 	withError *sqlerr.Error
+}
+
+// Carried is the value of a column of a body that a select with a window function names in its select list,
+// its ORDER BY, or the terms of a window other than the innermost. Result is the number, from 1, of the result
+// column that it is alone, or 0 where it is only an operand.
+//
+// LengthOnly reports whether only its bytes count, which SQLite's row has for each column: the select names an
+// earlier column of the body with the same value too, or it is a constant, which only a result column can be.
+type Carried struct {
+	Expression Expression
+	Result     int
+	LengthOnly bool
 }
 
 // HasTable reports whether the select has a FROM clause, and so a table or a [Select.Body].
@@ -1645,6 +1681,9 @@ type OrderColumn struct {
 	// Descending reports whether the column says DESC. A column that says ASC, or neither, is in
 	// ascending order.
 	Descending bool
+	// Repeated is the number of the later terms that [Select.Merge] left out, since each has the value of this one.
+	// SQLite's sort has them all.
+	Repeated int
 }
 
 // Condition of a WHERE clause of a select, an update, a delete, or the DO UPDATE of a [Conflict]: a

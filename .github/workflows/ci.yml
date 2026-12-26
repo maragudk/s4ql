@@ -468,7 +468,7 @@ jobs:
   # shard checks what its own profiles reach, and the job crosscheck, which runs the same sequences
   # without the sanitizer, what they reach together. In the job asan, beside the other packages, it
   # took 961 s of a timeout of 1,200 on 2026-12-24, on every core of the runner, and it grows with
-  # each profile.
+  # each profile: the longer of two shards took 1,150 s on 2026-12-26.
   asan-drivercheck:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -477,7 +477,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
 
     steps:
       - uses: actions/checkout@v7

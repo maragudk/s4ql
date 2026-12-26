@@ -3,7 +3,6 @@ package engine_test
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,7 +71,7 @@ func (p *pair) groupTooBig(src string, q *stmt.Select, args []any, a answer) boo
 	t, o := p.t, p.o
 	t.Helper()
 	refused := strings.HasPrefix(a.message, "s4ql: not supported: grouping record over the length limit within SQLite lookaside")
-	if p.i.limit == 0 || computesNone(q, args) || !refused && (a.err != tooBig || o.run(t, src, args...).err != tooBig) {
+	if p.i.limit == 0 || computesNone(q, args) || !refused && (a.err != tooBig || !o.dueOf(t, src, args, tooBig)) {
 		return false
 	}
 	parsed, _, err := parser.Parse(src)
@@ -313,6 +312,13 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		if want.String() != got.String() {
 			return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and SQLite %v", c.Src, args, got, got.message, want)
 		}
+		if c.Query {
+			for _, a := range []answer{got, all} {
+				if failure := returnedAs(a, want); failure != "" {
+					return fmt.Sprintf("%q with the arguments %#v: %v", c.Src, args, failure)
+				}
+			}
+		}
 	}
 	changes, _ := o.changes(t)
 	p.prev = changes
@@ -428,28 +434,26 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 	if !tooBigName && !aggMisuse && !scoped && !wideErr {
 		return nil
 	}
-	if table, _ := tableWhere(s); table.Raw != "" && !tooBigName && !strings.HasPrefix(message, "misuse of aliased aggregate ") {
-		// SQLite takes the aggregate for one of the statement, which then misuses another. The misuse of an alias
-		// comes before the refusal.
-		_, columns := o.columns(t, table.Value)
-		if refusals := stmttest.OuterAggregateRefusals(s, columns, lookup); len(refusals) > 0 {
-			for _, r := range namedRefusals(listedRefusals(t, o, s, args)) {
-				if !slices.Contains(refusals, r) {
-					refusals = append(refusals, r)
-				}
-			}
-			return refusals
+	var columns []stmttest.TableColumn
+	table, _ := tableWhere(s)
+	if table.Raw != "" {
+		_, columns = o.columns(t, table.Value)
+	}
+	// SQLite takes an aggregate of the columns of the statement alone for one of the statement, which then misuses
+	// another.
+	if strings.HasPrefix(message, "misuse of aggregate function ") {
+		if rule := stmttest.MisuseRefusal(s, columns, lookup); rule != "" {
+			return []string{rule}
 		}
 	}
-	if tooBigName || aggMisuse {
-		if named := namedRefusals(slices.Concat(arithmeticRefusals(t, o, s, args, readOnly), listedRefusals(t, o, s, args))); len(named) > 0 {
-			if aggMisuse {
-				if rule := stmttest.CompetingWriteRefusal(s, lookup); rule != "" {
-					return []string{rule}
-				}
+	outer := aggMisuse && table.Raw != "" && stmttest.OuterAggregateRefusals(s, columns, lookup) != nil
+	if named := stmttest.NameRefusal(s, columns, lookup); named != "" && (tooBigName || aggMisuse) {
+		if aggMisuse && !outer {
+			if rule := stmttest.CompetingWriteRefusal(s, lookup); rule != "" {
+				return []string{rule}
 			}
-			return named
 		}
+		return []string{named}
 	}
 	if aggMisuse || scoped && lateral(t, o, s) || !isSelect && wideErr {
 		if rule := stmttest.CompetingSubqueryRefusal(s, lookup); rule != "" {
@@ -462,47 +466,6 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 		}
 	}
 	return nil
-}
-
-// namedRefusals of refusals, as [listedRefusals] and [arithmeticRefusals] give them: the earliest
-// refusal of a name — an alias in the WHERE or an alias of the statement in a subquery, of EXISTS or
-// scalar — where [prepareRefusals] gives it precedence. A subquery that names an alias and has a column
-// outside it in its ORDER BY is refused for the ORDER BY, so every such refusal after the alias is one too.
-func namedRefusals(refusals []string) []string {
-	var best string
-	bestOff := -1
-	orders := map[string]int{}
-	for _, r := range refusals {
-		order := strings.Contains(r, ": column outside a subquery in its ORDER BY; ")
-		if !order && !strings.Contains(r, ": alias in WHERE ") && !strings.Contains(r, ": alias of the select list in a subquery; ") {
-			continue
-		}
-		_, rest, ok := strings.Cut(r, "(at offset ")
-		if !ok {
-			continue
-		}
-		off, err := strconv.Atoi(strings.TrimSuffix(rest, ")"))
-		if err != nil {
-			continue
-		}
-		if order {
-			orders[r] = off
-		} else if bestOff < 0 || off < bestOff {
-			best, bestOff = r, off
-		}
-	}
-	if best == "" {
-		return nil
-	}
-	named := []string{best}
-	if strings.Contains(best, " in a subquery; ") {
-		for _, r := range slices.Sorted(maps.Keys(orders)) {
-			if orders[r] > bestOff {
-				named = append(named, r)
-			}
-		}
-	}
-	return named
 }
 
 // listedOutcome judges the answer a, of the instance of the pair or of the other instance, to the
@@ -2222,7 +2185,7 @@ func TestPair_selectList(t *testing.T) {
 		corrStmt, err := stmt.Check(corrSrc)
 		is.NotError(t, err)
 		gotRefusals := prepareRefusals(t, p.o, corrStmt, nil, false, "misuse of aggregate function min()")
-		is.EqualSlice(t, []string{fmt.Sprintf(alone, strings.Index(corrSrc, "r) as m")), fmt.Sprintf("s4ql: not supported: alias in WHERE (at offset %d)", strings.Index(corrSrc, "m) is"))}, gotRefusals)
+		is.EqualSlice(t, []string{fmt.Sprintf(alone, strings.Index(corrSrc, "r) as m"))}, gotRefusals)
 
 		aliasedCorrSrc := "select a from t where a < (select count(a + r) as m from e where min(m) is not null)"
 		aliasedCorrStmt, err := stmt.Check(aliasedCorrSrc)
@@ -2248,6 +2211,76 @@ func TestPair_selectList(t *testing.T) {
 		indepColStmt, err := stmt.Check(indepColSrc)
 		is.NotError(t, err)
 		is.Equal(t, 0, len(prepareRefusals(t, p.o, indepColStmt, nil, false, "no such column: nope")))
+	})
+}
+
+// TestPrepareRefusals_names holds the rule for the refusals of names that come before SQLite's error to the engine, on
+// each pair of subqueries that name what the statement around them has.
+func TestPrepareRefusals_names(t *testing.T) {
+	t.Run("should give the one refusal of a name that the engine gives, or none where the engine gives SQLite's error", func(t *testing.T) {
+		p := newPair(t, newInstance(t, engine.Options{}), nil)
+		for _, src := range []string{
+			"create table t (k int primary key, i int) strict, without rowid", "create table u (k int primary key, x int) strict, without rowid",
+			"insert into t values (1, 1)", "insert into u values (1, 1)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src}), src)
+		}
+		subqueries := []string{
+			"select k from u where x = n",
+			"select k from u where x = i",
+			"select k from u order by i limit 1",
+			"select k from u order by n limit 1",
+			"select k from u where x = n order by n limit 1",
+			"select k from u where x = n order by i, k limit 1",
+			"select distinct i from u where x = n",
+			"select distinct i from u",
+			"select max(k) as m from u where m = 1",
+			"select max(k) as m from u where x = n group by i",
+			"select count(*) as m from u where x = n and m = 1 group by i",
+			"select max(i) from u where x = n",
+			"select max(i) as m from u where min(m) = 1",
+			"select i as i from u where i = 1 and x = n",
+			"select count(*) from u where count(*) > 0",
+			"select max(k) from u",
+			"select * from u",
+		}
+		var statements []string
+		for _, a := range subqueries {
+			for _, b := range subqueries {
+				statements = append(statements,
+					fmt.Sprintf("select max(i) as n from t where i = (%v) and k = (%v)", a, b),
+					fmt.Sprintf("select i as n from t where i = (%v) and k = (%v) and max(k) > 0", a, b),
+				)
+				if strings.Contains(a+b, "min(m)") {
+					statements = append(statements, fmt.Sprintf("select i as n from t where i = (%v) and max(k) > 0 and k = (%v)", a, b))
+				}
+				if !strings.Contains(a+b, " n") {
+					statements = append(statements, fmt.Sprintf("delete from t where i = (%v) and k = (%v) and max(k) > 0", a, b))
+				}
+			}
+			statements = append(statements, fmt.Sprintf("select max(i) as n from t where n = 1 and k = (%v)", a), fmt.Sprintf("select max(i) as n from t where k = (%v) and n = 1", a))
+		}
+		judged, refused := 0, 0
+		for _, src := range statements {
+			s, err := stmt.Check(src)
+			se := p.o.prepare(t, src)
+			if err != nil || se == nil {
+				continue
+			}
+			judged++
+			got := p.i.query(src).message
+			rules := prepareRefusals(t, p.o, s, nil, false, se.Message)
+			if strings.Contains(got, "not supported") {
+				refused++
+				if len(rules) != 1 || rules[0] != got {
+					t.Errorf("%q: the engine gives %q, SQLite %q, and the rules %q", src, got, se.Message, rules)
+				}
+			} else if len(rules) > 0 {
+				t.Errorf("%q: the engine gives SQLite's error %q, and the rules %q", src, got, rules)
+			}
+		}
+		t.Logf("%v statements have an error in SQLite, and the engine refuses %v of them", judged, refused)
+		is.True(t, refused > 100 && judged > refused)
 	})
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -26,6 +27,9 @@ import (
 //     Every spool is charged to the one budget of the statement, in either direction of its draw.
 //   - The spools have NULL for a column that neither the select list nor an order reads, but for one of
 //     the primary key.
+//   - A computed column of a merged body that the select list or the ORDER BY names is computed for every row,
+//     before its windows, as SQLite does ([stmt.Select.Carried]). So its error comes also where a coalesce or
+//     a LIMIT leaves it out. One that is a result column has its value in the spools.
 //
 // With GROUP BY, count(*) over () counts the groups that pass HAVING, and a spool holds them all.
 //
@@ -48,6 +52,16 @@ type windowCounts struct {
 	rows int64
 	// drawn is whether the drawn direction decides the order of the rows.
 	drawn bool
+	// carried is the number of the values of [stmt.Select.Carried].
+	carried int
+}
+
+// values is the number of the values that the select carried, which is 0 where it saw no row.
+func (w *windowCounts) values() int {
+	if w.rows == 0 {
+		return 0
+	}
+	return w.carried
 }
 
 // windowed reports whether the list has a window function.
@@ -62,7 +76,82 @@ func (r *resultList) sortWidth(t *s4qlpb.CreateTable) int {
 	if len(r.windows) > 0 {
 		n += len(r.windows) + 1
 	}
+	for _, c := range r.carried {
+		if c.item != nil {
+			n++
+		}
+	}
 	return n
+}
+
+// carried is a value of [stmt.Select.Carried]: that of an item of the list, or that of an operand, of which only
+// the error and the length matter.
+type carried struct {
+	item       *resultItem
+	expression stmt.Expression
+	bound      *expr.Bound
+	// lengthOnly is whether only the bytes count, and constant the item of the list that is a value of the
+	// statement, or nil.
+	lengthOnly bool
+	// of is the number, from 1, of an earlier one that has the value, or 0.
+	of       int
+	constant *resultItem
+}
+
+// carry gives the list the values that it computes before its window functions, for each row of the table t or,
+// grouped, for each group. The items of the list are complete by then.
+func (r *resultList) carry(values []stmt.Carried, t *s4qlpb.CreateTable, grouped bool) {
+	for _, v := range values {
+		c := carried{expression: v.Expression, lengthOnly: v.LengthOnly}
+		switch {
+		case r.bugs.carriedLazy && v.Result == 0, r.bugs.carriedLate && v.Result > 0:
+			// The planted bugs leave a value to the expression around it, or to the row that is given.
+			continue
+		}
+		if v.LengthOnly {
+			c.of = 1 + slices.IndexFunc(r.carried, func(c carried) bool { return c.expression.Equal(v.Expression) })
+		}
+		switch v.Expression.Kind {
+		case stmt.ExprValue, stmt.ExprParameter:
+			c.constant = &r.items[r.starts[v.Result-1]]
+			r.carried = append(r.carried, c)
+			continue
+		}
+		if v.Result > 0 && !grouped && v.Expression.Kind != stmt.ExprColumn {
+			c.item = &r.items[r.starts[v.Result-1]]
+			c.item.key, c.item.carried = r.sortWidth(t), true
+		}
+		r.carried = append(r.carried, c)
+	}
+}
+
+// computed is the number of the values that the list carries for their errors, each once.
+func (r *resultList) computed() int {
+	n := 0
+	for _, c := range r.carried {
+		if !c.lengthOnly {
+			n++
+		}
+	}
+	return n
+}
+
+// compute the value for the row.
+func (c *carried) compute(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
+	if c.constant != nil {
+		return c.constant.value, nil
+	}
+	if c.item != nil && c.item.bound == nil && c.item.lateral() == nil {
+		return c.item.value, nil
+	}
+	if c.item != nil {
+		return c.item.compute(row)
+	}
+	v, err := c.bound.Eval(row)
+	if err != nil {
+		return nil, fromExpr(err)
+	}
+	return v.Proto(), nil
 }
 
 // addWindow gives the list the window function e over the rows of the table t, for its next item.
@@ -211,7 +300,7 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 	r := b.list
 	width := len(s.table.GetColumns())
 	at := src.scanned()
-	at.windows = &windowCounts{}
+	at.windows = &windowCounts{carried: r.computed()}
 	how := b.how
 	// apart are the budgets that the planted bug windowUncharged gives the spools, one for each.
 	var apart []*core.SpoolUsage
@@ -223,13 +312,16 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		return how
 	}
 	used := r.usedColumns(s.table, keys)
-	in := &windowInput{source: src, counts: at.windows, width: width, windows: len(r.windows), used: used}
+	length := b.windowLength(limited)
+	in := &windowInput{source: src, counts: at.windows, width: width, sequence: width + len(r.windows), total: r.sortWidth(s.table), used: used, carried: r.carried, length: length, bugs: how.bugs}
 	if how.bugs.windowCountUnfiltered && s.join == nil && !s.streams {
 		// The planted bug counts the rows that the scan reads.
 		in.source, in.unfiltered = src, s
 	}
+	if len(r.carried) > 0 && s.join == nil && !s.streams {
+		in.scan = s
+	}
 	src = in
-	length := b.windowLength(limited)
 	columns := func(row []*s4qlpb.Value) []*s4qlpb.Value {
 		var columns []*s4qlpb.Value
 		for i, u := range used {
@@ -237,7 +329,7 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 				columns = append(columns, row[i])
 			}
 		}
-		return columns
+		return append(columns, row[in.sequence+1:in.total]...)
 	}
 	var numbered []*window
 	for _, w := range r.windows {
@@ -271,7 +363,7 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		if how.bugs.windowNullsLast {
 			sorted.compare = compareNullsLast
 		}
-		src = &windowNumbers{source: sorted, keys: by[:partitions], width: width + len(r.windows) + 1, position: w.position, bugs: how.bugs}
+		src = &windowNumbers{source: sorted, keys: by[:partitions], width: in.total, position: w.position, bugs: how.bugs}
 	}
 	at.access.order = 0
 	if len(keys) > 0 {
@@ -297,7 +389,11 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		dirs[i] = k.descending && !how.bugs.descAscends
 	}
 	totals := &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: n, how: charge(), check: func(key, row []*s4qlpb.Value) error {
-		return length.results(key, columns(row), row, 0)
+		var repeated []*s4qlpb.Value
+		for i, k := range last {
+			repeated = append(repeated, slices.Repeat(key[i:i+1], k.repeated)...)
+		}
+		return length.results(key, repeated, columns(row), row, 0)
 	}}, list: r, counts: at.windows, limited: limited, n: n}
 	if b.level != nil {
 		totals.counted = b.level.counted
@@ -317,6 +413,9 @@ func (r *resultList) usedColumns(t *s4qlpb.CreateTable, keys []sortKey) []bool {
 	for _, it := range r.items {
 		if it.position >= 0 && it.position < len(used) {
 			used[it.position] = true
+		}
+		if it.carried {
+			continue
 		}
 		if it.arithmetic != nil {
 			for _, position := range expressionPositions(it.arithmetic.Expression, of) {
@@ -346,6 +445,8 @@ type windowLength struct {
 	list *resultList
 	// limit is the length limit, and beside the most bytes of the numbers and other values beside a row.
 	limit, beside int64
+	// held is the most bytes of the values beside a row that [windowLength.hold] has seen.
+	held int64
 	// growths bounds each result column, and growth all of them.
 	growths []windowGrowth
 	growth  windowGrowth
@@ -394,22 +495,24 @@ func (l *windowLength) columns(key, columns []*s4qlpb.Value) error {
 }
 
 // results refuses a row by the record of columns, as [windowLength.columns] does, and by that of key with
-// the select list of row. unknown bounds the bytes of the terms of the sort that key leaves out. It computes
+// the select list of row and with repeated, the values of the terms that sort by the value of an earlier one, which SQLite's
+// sort has too. unknown bounds the bytes of the terms of the sort that key leaves out. It computes
 // the list, without the bytes of a randomblob, only for a row that is long enough. Two kinds of values
 // count as the longest that they can be: one whose length the random bytes can decide, and one that s4ql
 // has no answer for.
-func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64) error {
+func (l *windowLength) results(key, repeated, columns, row []*s4qlpb.Value, unknown int64) error {
 	if err := l.columns(key, columns); err != nil {
 		return err
 	}
-	size := l.size(slices.Concat(key, key), columns)
+	size := l.size(slices.Concat(key, key, repeated), columns)
 	if size+l.growth.of(size)+unknown <= l.limit {
 		return nil
 	}
+	key = slices.Concat(key, repeated)
 	var list []*s4qlpb.Value
 	for i, it := range l.list.items {
 		if it.arithmetic != nil && !fixedLength(it.arithmetic.Expression) {
-			if unknown += l.growths[i].of(size); l.size(key, list)+unknown > l.limit {
+			if unknown += l.growths[i].of(size); l.size(key, list)-l.held+unknown > l.limit {
 				return l.refusal()
 			}
 			continue
@@ -427,15 +530,29 @@ func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64)
 		default:
 			// The error comes with the row.
 		}
-		if l.size(key, list)+unknown > l.limit {
+		if l.size(key, list)-l.held+unknown > l.limit {
 			return l.refusal()
 		}
 	}
 	return nil
 }
 
+// longest gives the length of a record of the longest of the values alone.
+func longest(values []*s4qlpb.Value) int64 {
+	var n int64
+	for _, v := range values {
+		n = max(n, sorterLength([]*s4qlpb.Value{v}, nil, nil, false, 0))
+	}
+	return n
+}
+
 func (l *windowLength) size(key, columns []*s4qlpb.Value) int64 {
-	return sorterLength(key, columns, nil, false, 0) + l.beside
+	return sorterLength(key, columns, nil, false, 0) + l.beside + l.held
+}
+
+// hold counts the bytes of values that SQLite has beside a row and s4ql has not.
+func (l *windowLength) hold(bytes int64) {
+	l.held = max(l.held, bytes)
 }
 
 // withoutRandom gives a copy of the result column with zeros for the bytes of a randomblob, so that it
@@ -535,22 +652,43 @@ func (b build) windowGrowth(e stmt.Expression) windowGrowth {
 // functions, and its number in the order of the source.
 type windowInput struct {
 	source
-	counts         *windowCounts
-	width, windows int
-	used           []bool
-	// unfiltered are the rows that the planted bug windowCountUnfiltered counts, or nil.
-	unfiltered source
+	counts *windowCounts
+	// width is that of the table, sequence the position of the number of the row, after the values of the
+	// window functions, and total the width of a row, with the values of carried that are result columns last.
+	width, sequence, total int
+	used                   []bool
+	carried                []carried
+	// length counts the longest values of carried that no row holds.
+	length *windowLength
+	bugs   bugs
+	// unfiltered are the rows that the planted bug windowCountUnfiltered counts, or nil, and scan those that
+	// carriedUnfiltered computes, or nil.
+	unfiltered, scan source
 }
 
 func (w *windowInput) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
+		if w.bugs.carriedUnfiltered && w.scan != nil {
+			// The planted bug computes them for every row that the scan reads.
+			for row, err := range w.scan.rows(ctx) {
+				if err == nil {
+					err = w.carry(row, make([]*s4qlpb.Value, w.total))
+				}
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+			}
+		}
+		// first is the first row, for the planted bug carriedOnce.
+		var first []*s4qlpb.Value
 		for row, err := range w.source.rows(ctx) {
 			if err != nil {
 				yield(nil, err)
 				return
 			}
 			w.counts.rows++
-			wide := make([]*s4qlpb.Value, w.width+w.windows+1)
+			wide := make([]*s4qlpb.Value, w.total)
 			for i := range wide {
 				if i < w.width && w.used[i] {
 					wide[i] = row[i]
@@ -558,7 +696,17 @@ func (w *windowInput) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 					wide[i] = null()
 				}
 			}
-			wide[w.width+w.windows] = integerValue(w.counts.rows)
+			wide[w.sequence] = integerValue(w.counts.rows)
+			if w.bugs.carriedOnce && w.counts.rows > 1 {
+				// The planted bug: every row has the values of the first.
+				copy(wide[w.sequence+1:], first[w.sequence+1:])
+			} else if err := w.carry(row, wide); err != nil {
+				yield(nil, err)
+				return
+			}
+			if first == nil {
+				first = wide
+			}
 			if !yield(wide, nil) {
 				return
 			}
@@ -575,6 +723,41 @@ func (w *windowInput) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 			w.counts.rows++
 		}
 	}
+}
+
+// carry computes the values of carried for the row, and gives wide those of the result columns.
+func (w *windowInput) carry(row, wide []*s4qlpb.Value) error {
+	var operands []*s4qlpb.Value
+	values := make([]*s4qlpb.Value, len(w.carried))
+	at := w.sequence + 1
+	for i := range w.carried {
+		c := &w.carried[i]
+		var v *s4qlpb.Value
+		var err error
+		if c.of > 0 {
+			v = values[c.of-1]
+		} else {
+			v, err = c.compute(row)
+		}
+		switch {
+		case err != nil && w.bugs.carriedErrorLost:
+			// The planted bug: a value that fails is NULL.
+			v = null()
+		case err != nil:
+			return err
+		}
+		values[i] = v
+		if c.item == nil {
+			operands = append(operands, v)
+			continue
+		}
+		wide[at] = v
+		at++
+	}
+	if operands != nil {
+		w.length.hold(sorterLength(operands, nil, nil, false, 0))
+	}
+	return nil
 }
 
 // integerValue of n.
@@ -756,10 +939,12 @@ type windowGroups struct {
 
 // sortKeys that a plan of SQLite can hold beside the row of a group: the terms of GROUP BY, and those of
 // ORDER BY, each of which it copies for itself also where the select list has the same expression. unknown
-// bounds the bytes of those whose length random bytes can decide.
-func (w *windowGroups) sortKeys(row []*s4qlpb.Value) (keys []*s4qlpb.Value, unknown int64) {
+// bounds the bytes of those whose length random bytes can decide. repeated are the values of the terms that sort by the value
+// of an earlier one.
+func (w *windowGroups) sortKeys(row []*s4qlpb.Value) (keys, repeated []*s4qlpb.Value, unknown int64) {
 	keys = slices.Clone(row[len(w.list.aggTerms):])
 	for i, k := range w.list.keys {
+		before := len(keys)
 		// An error comes with the sort of the groups.
 		switch {
 		case i < len(w.drawn) && w.drawn[i] != nil:
@@ -775,8 +960,17 @@ func (w *windowGroups) sortKeys(row []*s4qlpb.Value) (keys []*s4qlpb.Value, unkn
 		default:
 			keys = append(keys, row[k.position])
 		}
+		for range k.repeated {
+			repeated = append(repeated, keys[before:]...)
+		}
 	}
-	return keys, unknown
+	for _, k := range w.list.unsorted {
+		// The value is that of a term of GROUP BY.
+		if k.repeated > 0 && k.group > 0 {
+			repeated = append(repeated, slices.Repeat(row[len(w.list.aggTerms)+k.group-1:][:1], k.repeated)...)
+		}
+	}
+	return keys, repeated, unknown
 }
 
 // countGroups counts the groups of src for the window functions of the select list, if it has any.
@@ -785,7 +979,7 @@ func (b build) countGroups(src source, limited bool) source {
 		return src
 	}
 	at := src.scanned()
-	at.windows = &windowCounts{drawn: true}
+	at.windows = &windowCounts{drawn: true, carried: b.list.computed()}
 	w := &windowGroups{source: src, list: b.list, counts: at.windows, length: b.windowLength(limited), how: b.how}
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {
@@ -814,14 +1008,29 @@ func (b build) countGroups(src source, limited bool) source {
 			drawn = new(b.windowGrowth(*e))
 		}
 		w.drawn = append(w.drawn, drawn)
-		switch {
-		case k.result > 0 && b.list.items[k.result-1].arithmetic != nil:
-			walk(b.list.items[k.result-1].arithmetic.Expression)
-		case k.expression != nil:
-			walk(*k.expression)
+		for range 1 + k.repeated {
+			if e != nil {
+				walk(*e)
+			}
 		}
 	}
 	return w
+}
+
+// repeated bounds the bytes of the columns of a body that the select names beside those of a group whose terms
+// are plain columns: each is a constant or one of these columns again.
+func (w *windowGroups) repeated(terms []*s4qlpb.Value) int64 {
+	var constants []*s4qlpb.Value
+	var columns int64
+	most := longest(terms)
+	for _, c := range w.list.carried {
+		if c.constant != nil {
+			constants = append(constants, c.constant.value)
+		} else {
+			columns += most
+		}
+	}
+	return sorterLength(constants, nil, nil, false, 0) + columns
 }
 
 func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
@@ -844,9 +1053,11 @@ func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 		if in := w.list.inputs; in != nil {
 			// Every row is grouped by now.
 			w.length.beside = numbers + in.longest
+		} else if w.list.carried != nil {
+			w.length.beside = numbers + w.repeated(row[len(w.list.aggTerms):])
 		}
-		keys, unknown := w.sortKeys(row)
-		if err := w.length.results(keys, columns, row, unknown); err != nil {
+		keys, repeated, unknown := w.sortKeys(row)
+		if err := w.length.results(keys, repeated, columns, row, unknown); err != nil {
 			return err
 		}
 		return s.Put(ctx, []*s4qlpb.Value{integerValue(w.counts.rows)}, row)

@@ -116,7 +116,7 @@ func (p *pair) checkNested(c stmttest.Call) string {
 		}
 	}
 	if c.Refusal != "" && want.err == "" {
-		p.y.excused("a statement of the profile of nested names that s4ql refuses with advice")
+		p.y.excused(excusedRefusal)
 		return ""
 	}
 	p.y.compared()
