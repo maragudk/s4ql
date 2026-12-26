@@ -752,7 +752,7 @@ func (p *pair) againstScan(s stmt.Statement, c stmttest.Call, looked, scanned an
 		seen := false
 		for _, cond := range *where {
 			seen = seen || cond.Expression.Present()
-			computed = computed || seen && (isIn(cond) || cond.Operator == stmt.OpEqual || cond.Operator == stmt.OpIsNull)
+			computed = computed || seen && (isIn(cond) || !cond.Expression.Present() && (cond.Operator == stmt.OpEqual || cond.Operator == stmt.OpIsNull))
 		}
 	}
 	if computed && scanned.err == evaluationError {
@@ -771,6 +771,8 @@ func TestPair_againstScan(t *testing.T) {
 		{"should take an error of the scan alone before an IN", "select k from t where 6 / a > 1 and a in (1, 2)", true},
 		{"should take an error of the scan alone before an IS NULL", "select k from t where a in (0, 1) and 6 / a > 1 and a is null", true},
 		{"should take an error of the scan alone before an =", "select k from t where a in (0, 1) and 6 / a > 1 and a = 1", true},
+		{"should find an error of the scan alone in a computed =", "select k from t where a in (0, 1) and 6 / a = 1", false},
+		{"should find an error of the scan alone in a computed IS NULL", "select k from t where a in (0, 1) and 6 / a is null", false},
 		{"should find an error of the scan alone behind every lookup", "select k from t where a in (0, 1) and a is null and 6 / a > 1", false},
 		{"should find an error of the scan alone before a range", "select k from t where a in (0, 1) and 6 / a > 1 and a > 1", false},
 	} {
