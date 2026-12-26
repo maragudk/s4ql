@@ -406,9 +406,9 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			}
 			o.y.excused(kind)
 		}
-		// The rows of a sum in another order are those of another path, as [ordersOtherwise] says.
-		if isSelect && len(got.rows) > 0 && !summed {
-			if failure := o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel)); failure != "" {
+		// The reals of a sum can be those of another path, as [ordersOtherwise] says.
+		if isSelect && len(got.rows) > 0 {
+			if failure := o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel), summed); failure != "" {
 				return fail("the engine gives the rows %q in order, and SQLite %q: %v", got.rows, want.rows, failure)
 			}
 		}
@@ -464,7 +464,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			return ""
 		}
 		sel, _ := s.(*stmt.Select)
-		if failure := o.strays(t, r, args, got.before, sel != nil && stmttest.ShowsOne(sel)); failure != "" {
+		if failure := o.strays(t, r, args, got.before, sel != nil && stmttest.ShowsOne(sel), false); failure != "" {
 			return fail("the engine gives the rows %q before its error, and SQLite no row like that: %v", got.before, failure)
 		}
 		return ""
@@ -501,8 +501,8 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 
 // strays is [stmttest.Strays] of the rows that the engine gave for the select of r, or before its error, against those of
 // SQLite with NULL for what fails. If unsigned, the sign of a zero can differ: the rows of a DISTINCT or a group decide
-// it.
-func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []string, unsigned bool) string {
+// it. If summed, every real can: the rows are those of a sum in another order.
+func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []string, unsigned, summed bool) string {
 	t.Helper()
 	fails := func(src string) bool { return o.trial(t, src, args, false).err != "" }
 	guards := o.guards(t)
@@ -512,8 +512,19 @@ func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []str
 		text = r.Text(form)
 	}
 	all := o.trial(t, text, args, false)
+	if all.err != "" && summed {
+		// The sum overflows on this path.
+		return ""
+	}
 	if all.err != "" {
 		return fmt.Sprintf("SQLite gives %v for %q", all, text)
+	}
+	if summed && slices.ContainsFunc(all.rows, func(row string) bool {
+		values := rowValue.FindAllString(row, -1)
+		return slices.ContainsFunc(values[len(values)-keys:], func(v string) bool { return strings.HasPrefix(v, "real ") })
+	}) {
+		// The rows can come in the order of another sum.
+		return ""
 	}
 	valuesOf := func(rows []string) [][]string {
 		var all [][]string
@@ -522,6 +533,9 @@ func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []str
 			for i, v := range values {
 				if v == "real -0" && unsigned {
 					values[i] = "real 0"
+				}
+				if summed && strings.HasPrefix(v, "real ") {
+					values[i] = "real"
 				}
 			}
 			all = append(all, values)
@@ -755,7 +769,7 @@ func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, got answer) string {
 func zeroColumns(t testing.TB, o *oracle, s *stmt.Select, args []any) []int {
 	t.Helper()
 	var zeros stmttest.ZerosError
-	if !s.HasWindow() || s.Body != nil {
+	if !s.HasWindow() || s.Body != nil || joinsBodies(s) {
 		// No model says it of a window over a body.
 		return nil
 	}

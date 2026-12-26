@@ -1388,6 +1388,18 @@ func TestOtherZero(t *testing.T) {
 	}
 }
 
+func TestJudgeText_sum(t *testing.T) {
+	d := newDuo(t, 0, "create table f (k int primary key, g int, x real) strict, without rowid", "insert into f values (1, 1, 1e16), (2, 1, 1.0), (3, 1, -1e16), (4, 1, 3.0), (5, 1, 0.001), (6, 2, 2.0)")
+	const src = "select g, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g order by g"
+	got, want := d.i.query(src), d.o.run(t, src)
+	is.True(t, got.String() != want.String())
+	is.Equal(t, 2, len(got.rows))
+	c := stmttest.Call{Src: src, Query: true}
+	is.Equal(t, "", judgeText(t, d.o, c, stmtOf(src), got))
+	got.rows = []string{got.rows[1], got.rows[0]}
+	is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find rows in another order than that of ORDER BY beside a sum of another path")
+}
+
 // The group of a body shows a column of its GROUP BY as the row of its last min or max has it.
 func TestEngine_groupOfBody(t *testing.T) {
 	setup := []string{

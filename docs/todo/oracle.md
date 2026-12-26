@@ -32,11 +32,16 @@ A new difference is a new entry, and an excuse in a check is a kind that an entr
 
 ## With the other work of 2026-12-26
 
-SQLite 3.55.0, stable answers, joins of bodies, and answers beside windows were merged under these checks. No fault of the engine came out of it. What the checks needed:
+SQLite 3.55.0, stable answers, joins of bodies, and answers beside windows were merged under these checks. The checks themselves found no fault of the engine. The review of the merged code did, and each is fixed with a test that fails without it:
 
-- **A refusal is compared as a whole** by a form in `refusals.go` or a line in `advice.txt`, also for the refusals that came in with that work. `stmttest.SameRefusal` compares the ones of a foreign key.
+- **An order that needs the number of equal rows of a body that joins a `union all`** gave the rows in s4ql's own order. It is refused now unless the order holds the number (`level.describe`). An outer `row_number` over such a join runs over those rows in one order whatever the engine draws (`Query.repeats`).
+- **The zero that a group shows beside a left join** could be that of another row than SQLite's. SQLite takes a value from the right of a left join for another one than the same constant from the left, so another `min` or `max` decides on the row, and it runs a left join as an inner one where a condition refuses its NULL. s4ql follows the first (`written.nullRow`) and refuses the second where the sign can show. A search of 120,000 statements with left joins, windows, `having`, and `order by` found no difference after the fix.
+
+What the checks needed:
+
+- **A refusal is compared as a whole** by a form in `refusals.go` or a line in `advice.txt`, also for the refusals that came in with that work. `stmttest.SameRefusal` compares the ones of a foreign key, and leaves advice behind them unread.
 - **The raised text numbers its parameters as SQLite does** (`Raised.parameter`): a parameter that stands in several places keeps its number, or the text runs with the wrong arguments.
-- **The driver's check compares the sign of a zero too** (`pair.textRows`), but not where the select shows one of several equal rows. It leaves the profile `forward` to its models, since a sum there depends on the order of the rows.
+- **The driver's check compares the sign of a zero too** (`pair.textRows`), but not where the select shows one of several equal rows. It leaves the profile `forward` to its models, since a sum there depends on the order of the rows. The engine's checks compare that profile with SQLite's text.
 - **The order of the rows of an `insert ... select ... returning` that stay open** is compared only where the select has one possible order.
 - **The seeds of `FuzzSQL` are judged by their text too, where they write to tables with foreign keys.** Three excuses there named no known difference. In their place, `CascadeRefusals` says where an `update` must refuse a correlated subquery of a table that its own cascade changes, and the text judges the rest.
 - **More refusals have a rule of their own:** a correlated subquery that names a column outside `group by` or beside an aggregate (`CorrelatedRefusals`), an `in` of a `select distinct` ordered by what its list leaves out, and an aggregate of `randomblob` over a body that gives one value two names. A window function over a body is left to the text, and a join of bodies in `FuzzSQL` to the model of those joins.
@@ -49,6 +54,8 @@ It has slot 50, and draws two features in one statement: a body, a join, a left 
 ## Open
 
 - **What the text does not see.** Rows that are missing before an error. An error in the ON of a left join or in a HAVING, of a statement of several tables. An error in a row that a `limit` cuts. A second row of a scalar subquery beside an operand that is NULL, which SQLite does not run then and s4ql does where the subquery names nothing around it. The order by the position of a column behind a `*`. An error that comes only by an order of reading that s4ql does not use, since `Raised.Dues` tries more orders than the access has. The order of a compound.
+- **The offset of a refusal** that a model of a join or a body gives is taken as it is where the model gives no offset itself (`refusedWith`).
+- **The columns that a window function carries out of the bodies of a join** (`stmt.Select.CarryItems`) have tests of their own in `TestEngine_windowCarried`, and no generated check draws them: with none carried, 440 sequences of `bodyjoins`, `bodyanswers`, `crossed`, and `windows` pass.
 - **The sign of a zero** passes where SQLite gives the same rows, to the bit, when it reads the tables by another path (`otherZero`), and so does a sum of reals (`ordersOtherwise`). A sum over a body with a `row_number` that no path orders is compared up to its reals.
 - **The offset of SQLite's error is compared where the text judges.** The models of the older profiles compare code and message.
 - **`groupTooBig`** takes `string or blob too big` of a grouped `select` by an upper bound on the record of a group, and not by the exact length that SQLite's sorter builds.

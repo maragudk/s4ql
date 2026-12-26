@@ -1041,8 +1041,12 @@ func snapshotSeed(t *testing.T, seed uint64, bug string, work *logWork) error {
 		if got := read(t, d); got != want.text() {
 			return fmt.Errorf("the cache %v is at commit %v\n%v\nand the model\n%v", cache, commit+1, got, want.text())
 		}
-		if tables, err := createdIn(d); err != nil || !slices.Equal(tables, created[commit]) {
-			return fmt.Errorf("the cache %v has the tables %q at commit %v, which were created in the order %q: %w", cache, tables, commit+1, created[commit], err)
+		tables, err := createdIn(d)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(tables, created[commit]) {
+			return fmt.Errorf("the cache %v has the tables %q at commit %v, which were created in the order %q", cache, tables, commit+1, created[commit])
 		}
 		again := coretest.SnapshotObjects{}
 		name, err := snapshotOf(t, d, again, partSize)

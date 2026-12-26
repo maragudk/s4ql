@@ -309,6 +309,8 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 		{"update t set k = 9 where k = 4", ""},
 		{"update t set k = 9, up = 9 where k = 4", ""},
 		{"update t set k = 9, up = 4 where k = 4", ""},
+		{"update t set k = 9, up = null where k = 1", ""},
+		{"update t set k = 9, up = null where k = 4", ""},
 		{"update t set k = k + 10", ""},
 		{"update t set k = k + 10, up = up + 10", keyFailed},
 		{"update t set k = k + 10, up = 1", keyFailed},
@@ -811,7 +813,7 @@ func TestEngine_foreignKeySelfReference(t *testing.T) {
 		})
 	}
 
-	t.Run("should fail as SQLite does for a row without its parent that a cascade leaves in a table that references itself", func(t *testing.T) {
+	t.Run("should fail as SQLite does for a row without its parent that an update leaves beside a cascade in a table that references itself", func(t *testing.T) {
 		d := newDuo(t, 0,
 			"create table h (q int primary key"+tail,
 			"create table g (x int, y int, z int references h (q), primary key (x, y)"+tail,

@@ -2255,7 +2255,7 @@ func (p *pair) step(c stmttest.Call) string {
 	}
 	if s, _ := stmt.Check(c.Src); s != nil {
 		if _, _, _, ok := renames(s); ok {
-			return p.checkRename(c, s)
+			return compared(p.checkRename(c, s))
 		}
 	}
 	if p.foreigns && (c.Query || c.Statements == 0) {
