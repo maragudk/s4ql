@@ -849,9 +849,10 @@ func TestNames_ambiguousInside(t *testing.T) {
 			"select count(*) over () as z from v where k in (select z from t)",
 		} {
 			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: alias of an aggregate or a window function of the select list in a subquery; select it in a statement of its own, and compute the rest in the application"), src)
-			d.run(strings.NewReplacer("max(z)", "max(?)", "select z", "select ?").Replace(src), 3).ok()
 		}
-		// The aggregate in a statement of its own, as the message says.
+		d.run("select count(*) from v").ok()
+		d.run("select count(*) over () from v").ok()
+		// The aggregate in a statement of its own, as the other message says.
 		d.run("select max(b) from v").ok()
 		d.run("select k from v where v.k in (select ? from t)", 3).ok()
 	})
@@ -979,16 +980,25 @@ func TestNames_termsOfTwoTables(t *testing.T) {
 			"select (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1) from t":              {"; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms", "select (select max(k) from u group by 2 * t.k - k order by min(2 * k - k), 2 * t.k - k limit 1) from t"},
 			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1)": {"; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms", "select k from t where k in (select max(k) from u group by 2 * t.k - k order by min(2 * k - k), 2 * t.k - k limit 1)"},
 			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k)":         {"GROUP BY column; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "select k from t where k in (select max(k) from u group by 2 * t.k - k)"},
-			"select k from v where k in (select max(k) from u group by v.k = k order by k = k limit 1)":         {"as in t.c; if not, order by min() or max() of a CASE that gives 1 where the term holds and 0 where it does not, and then by the GROUP BY terms", "select k from v where k in (select max(k) from u group by v.k = k order by min(case when k = k then 1 else 0 end), v.k = k limit 1)"},
+			"select k from v where k in (select max(k) from u group by v.k = k order by k = k limit 1)":         {"as in t.c; if not, read the rows in a statement of its own without GROUP BY, and choose the group in the application", ""},
+			"select k from t where k in (select max(k) from u group by k order by t.a)":                         {"GROUP BY column; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "select k from t where k in (select max(k) from u group by k)"},
 			"select k from t where k in (select count(*) from u group by k order by t.k limit 1)":               {"; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have", "select k from t where k in (select count(*) from u group by k order by k limit 1)"},
 			"select k from t where k in (select max(k) from u group by k order by t.k, max(k) desc limit 1)":    {"; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have", "select k from t where k in (select max(k) from u group by k order by max(k) desc, k limit 1)"},
 			"select k from t where k in (select max(k) from u group by k order by t.a, max(k) desc limit 1)":    {"; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have", "select k from t where k in (select max(k) from u group by k order by max(k) desc, k limit 1)"},
 		} {
 			is.True(t, strings.Contains(d.run(src).got.message, tc.message), src)
+			if tc.rewrite == "" {
+				continue
+			}
 			d.run(tc.rewrite).ok()
 			// The rewrite gives the rows that SQLite gives for the refused statement.
-			is.EqualSlice(t, d.o.run(t, src).rows, d.o.run(t, tc.rewrite).rows, src)
+			original := d.o.run(t, src)
+			is.Equal(t, "", original.err, src)
+			is.EqualSlice(t, original.rows, d.o.run(t, tc.rewrite).rows, src)
 		}
+		d.run("select k, k = k from u").ok()
+		// A term that is new for each group has no such advice.
+		is.True(t, strings.HasPrefix(d.run("select k from t group by k order by hex(randomblob(4)) limit 1").got.message, "s4ql: not supported: ORDER BY other than a GROUP BY column (at offset "))
 	})
 
 	t.Run("should refuse a min or max that differs from another in the table of a column alone, as one of them decides the row of the group", func(t *testing.T) {

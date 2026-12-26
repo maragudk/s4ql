@@ -390,15 +390,16 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 		group := r.matchGroup(s.GroupBy, key)
 		if group == 0 {
 			what := "ORDER BY other than a GROUP BY column"
+			one := key.HasColumn() && !key.Random() && r.allOutside(key)
 			switch advice := r.spelledApart(s.GroupBy, key); {
-			case r.allOutside(key) && check.limited:
-				what += "; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have"
-			case advice == "":
+			case advice == "" && !one:
 			case !check.limited:
 				what += "; leave out ORDER BY, which decides nothing in a subquery without LIMIT"
+			case one:
+				what += "; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have"
 			case slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn, ExprLike}, key.Kind):
 				// The calls below take no comparison.
-				what += "; " + advice + "; if not, order by min() or max() of a CASE that gives 1 where the term holds and 0 where it does not, and then by the GROUP BY terms"
+				what += "; " + advice + "; if not, read the rows in a statement of its own without GROUP BY, and choose the group in the application"
 			default:
 				what += "; " + advice + "; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms"
 			}

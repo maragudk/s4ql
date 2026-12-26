@@ -141,8 +141,11 @@ func (s *subqueries) unordered(in *inner, names []outsideName) error {
 	for _, n := range names {
 		switch alias := s.aliases[n.name.Fold()]; {
 		case n.position >= 0:
-		case alias.window, in.set != nil && (alias.agg || in.aliases()[n.name.Fold()]):
-			return aliasOutside(alias, n.name.Offset)
+		case alias.window, in.set != nil && alias.agg:
+			// In the subquery, the call can read the rows of that.
+			return &stmt.NotSupportedError{What: "alias of an aggregate or a window function of the select list in a subquery; select it in a statement of its own, and compute the rest in the application", Offset: n.name.Offset}
+		case in.set != nil && in.aliases()[n.name.Fold()]:
+			return aliasOutside(n.name.Offset)
 		}
 	}
 	if in.agg != nil && names != nil && (in.set != nil || in.agg.GroupBy == nil && len(in.agg.Having) > 0) && s.hasOuterAggregate(in) {
@@ -152,13 +155,8 @@ func (s *subqueries) unordered(in *inner, names []outsideName) error {
 }
 
 // aliasOutside refuses the alias of the statement in a subquery, where it stands at the offset.
-func aliasOutside(alias resultAlias, offset int) *stmt.NotSupportedError {
-	what := "alias of the select list in a subquery; write the column or the expression that it names in its place"
-	if alias.agg || alias.window {
-		// In the subquery, the call would read the rows of that.
-		what = "alias of an aggregate or a window function of the select list in a subquery; select it in a statement of its own, and compute the rest in the application"
-	}
-	return &stmt.NotSupportedError{What: what, Offset: offset}
+func aliasOutside(offset int) *stmt.NotSupportedError {
+	return &stmt.NotSupportedError{What: "alias of the select list in a subquery; write the column or the expression that it names in its place", Offset: offset}
 }
 
 // listedAggregate refuses an aggregate of the columns of the statement alone in a subquery of its select list, or
@@ -247,7 +245,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 		listed[n.name.Fold()] = listed[n.name.Fold()] || n.at == inList
 		if n.position < 0 {
 			if alias == nil || n.name.Offset < alias.Offset {
-				alias = aliasOutside(s.aliases[n.name.Fold()], n.name.Offset)
+				alias = aliasOutside(n.name.Offset)
 			}
 		} else if columnClass(s.outer.GetColumns()[n.position].GetType()).several() {
 			l.refused = severalIn("a column outside a subquery", n.name.Offset).(*stmt.NotSupportedError)
