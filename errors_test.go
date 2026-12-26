@@ -107,8 +107,10 @@ func TestError(t *testing.T) {
 				is.True(t, !errors.Is(err, sentinel), sentinel.Error())
 			}
 		}
-		err := s4ql.PublicError(fmt.Errorf("%w: argument 1, which is a real that is not a number", stmt.ErrNotSupported))
+		cause := fmt.Errorf("%w: argument 1, which is a real that is not a number", stmt.ErrNotSupported)
+		err := s4ql.PublicError(cause)
 		is.Error(t, s4ql.ErrNotSupported, err)
+		is.Error(t, cause, err)
 		is.Equal(t, "s4ql: not supported: argument 1, which is a real that is not a number", err.Error())
 	})
 

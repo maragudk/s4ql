@@ -4752,6 +4752,7 @@ func TestClose(t *testing.T) {
 			answered <- conn.QueryRowContext(t.Context(), select1).Scan(&v)
 		}()
 		<-waits
+		is.Equal(t, int64(0), h.spare.Load(), "the statement did not wait for the close of the rows")
 		close(release)
 
 		// The close of the rows hands the connection to the statement, which then runs on an
@@ -4865,6 +4866,10 @@ func openLogged(t *testing.T, w *world, h host.Host, log *panickyLog) *sql.DB {
 type turnHost struct {
 	*sim.Free
 	waits atomic.Pointer[func()]
+	// spare counts the waits that found a permit free, of the connections of the host. The one permit of
+	// a connection is taken when it is made, so a call that finds one free runs beside the call that it
+	// waits for.
+	spare atomic.Int64
 }
 
 // at a wait for the turn of a connection, call f from now on, or nothing if f is nil. f can set the
@@ -4882,20 +4887,33 @@ func (h *turnHost) NewSemaphore(name string, n int) host.Semaphore {
 	if name != "turn of the connection" {
 		return s
 	}
-	return &turnSemaphore{Semaphore: s, h: h}
+	turn := &turnSemaphore{Semaphore: s, h: h}
+	turn.free.Store(int64(n))
+	return turn
 }
 
 // turnSemaphore is the semaphore of the turn of a connection on a [turnHost].
 type turnSemaphore struct {
 	host.Semaphore
 	h *turnHost
+	// free permits. A release counts before the permit is free, so it is never too low.
+	free atomic.Int64
 }
 
 func (s *turnSemaphore) Acquire(ctx context.Context) error {
 	if f := s.h.waits.Load(); f != nil {
+		if s.free.Load() > 0 {
+			s.h.spare.Add(1)
+		}
 		(*f)()
 	}
+	defer s.free.Add(-1)
 	return s.Semaphore.Acquire(ctx)
+}
+
+func (s *turnSemaphore) Release(ctx context.Context) {
+	s.free.Add(1)
+	s.Semaphore.Release(ctx)
 }
 
 // closeBeside closes a database many times over, each time a new one that holds t1 with three rows,
