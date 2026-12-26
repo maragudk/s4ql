@@ -144,7 +144,7 @@ func (s stage) name() string {
 		name += " (quick)"
 	case rankDeclared:
 		name += " (the planted bugs that the declaration names)"
-	case rankLong, rankPlanted:
+	case rankOwnLong, rankLong, rankPlanted:
 		name += " (" + strings.Join(s.tests, ", ") + ")"
 	}
 	return name

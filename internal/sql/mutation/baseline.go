@@ -29,6 +29,9 @@ const (
 	quickTest = time.Second
 	// longTest is the most that a test takes that shares a stage. One that takes longer has its own.
 	longTest = 10 * time.Second
+	// ownTest is the most that a test of the mutated package takes that runs before the longer tests of
+	// the other packages, since it is the more likely to fail.
+	ownTest = 2 * time.Minute
 )
 
 // baselines are the times of the tests on the code as it is, by the directory of their package.
@@ -279,6 +282,10 @@ const (
 	// rankDeclared is of the planted bugs that the mutated declaration names.
 	rankDeclared
 	rankQuick
+	// The tests of the mutated package up to [longTest], and up to [ownTest].
+	rankOwnSlow
+	rankOwnLong
+	// The other tests up to [longTest], and longer.
 	rankSlow
 	rankLong
 	// rankPlanted is of every planted bug. When a seed finds a bug, its test runs the seed again without
@@ -312,11 +319,15 @@ func (r *runner) stagesOf(pkg string, tps []string) ([]stage, error) {
 				s.rank = rankOwn
 			case d <= r.quick:
 				s.rank = rankQuick
+			case d <= longTest && tp == pkg:
+				s.rank = rankOwnSlow
+			case d <= ownTest && tp == pkg:
+				s.rank = rankOwnLong
 			case d <= longTest:
 				s.rank = rankSlow
 			}
 			key := fmt.Sprint(s.rank, " ", s.layer, " ", tp)
-			if s.rank == rankLong {
+			if s.rank == rankLong || s.rank == rankOwnLong {
 				key += " " + t
 			}
 			g := groups[key]
@@ -336,7 +347,7 @@ func (r *runner) stagesOf(pkg string, tps []string) ([]stage, error) {
 		if a.rank != b.rank {
 			return a.rank - b.rank
 		}
-		if a.rank == rankLong && a.baseline != b.baseline {
+		if (a.rank == rankLong || a.rank == rankOwnLong) && a.baseline != b.baseline {
 			return int(a.baseline/time.Millisecond) - int(b.baseline/time.Millisecond)
 		}
 		if a.layer != b.layer {

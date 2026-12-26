@@ -48,7 +48,7 @@ func TestRunner_stagesOf(t *testing.T) {
 				"TestSimulation": 100, "FuzzWhere": 0.1, plantedTest: 700},
 			Bugs: map[string]float64{"keepValue": 2, "loseRow": 5, "groupNull": 100},
 		},
-		"internal/hostopen": {Tests: map[string]float64{"TestOpen": 0.1}},
+		"internal/hostopen": {Tests: map[string]float64{"TestOpen": 0.1, "TestOpen_long": 60}},
 	}}}
 	names := func(stages []stage) []string {
 		var got []string
@@ -69,9 +69,23 @@ func TestRunner_stagesOf(t *testing.T) {
 			"hand-written internal/engine TestSlow,TestSlower 3m50s",
 			"hand-written internal/engine TestLong 3m40s",
 			"simulation internal/engine TestSimulation 33m20s",
+			"other packages internal/hostopen TestOpen_long 20m0s",
 			"generator internal/engine TestDifferential 1h6m40s",
 			"simulation internal/engine " + plantedTest + " 2h0m0s",
 		}, names(stages))
+	})
+
+	t.Run("should run the longer tests of the changed package, up to two minutes, before those of the others", func(t *testing.T) {
+		stages, err := r.stagesOf("internal/hostopen", []string{enginePkg, "internal/hostopen"})
+		is.NotError(t, err)
+		is.EqualSlice(t, []string{
+			"hand-written internal/hostopen TestOpen 1m0s",
+			"other packages internal/engine " + plantedTest + " 0s",
+			"other packages internal/engine FuzzWhere,TestAlso,TestQuick 1m0s",
+			"hand-written internal/hostopen TestOpen_long 20m0s",
+			"other packages internal/engine TestSlow,TestSlower 3m50s",
+			"other packages internal/engine TestLong 3m40s",
+		}, names(stages)[:6])
 	})
 
 	t.Run("should run the engine's tests as those of another package for a mutant of one that it depends on, and the ones that -first names before them all", func(t *testing.T) {
