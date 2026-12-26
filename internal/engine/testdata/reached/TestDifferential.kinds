@@ -3836,7 +3836,8 @@
 7	reached: uniqueorder: select without a row
 77	reached: uniqueorder: selects in a chain: 2
 29	reached: uniqueorder: sorted order with LIMIT
-24	reached: uniqueorder: streamed body in a drawn direction
+# Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 14.
+4	reached: uniqueorder: streamed body in a drawn direction
 5	reached: uniqueorder: streamed body that is not run
 15	reached: uniqueorder: streamed body with DISTINCT
 16	reached: uniqueorder: streamed body with ORDER BY and LIMIT
@@ -4390,7 +4391,6 @@
 1	reached: forward: answer that another order changes: DISTINCT over a UNION
 3	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
 1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
-1	reached: forward: answer that another order changes: GROUP BY over a UNION
 2	reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
 8	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 7	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
@@ -4434,7 +4434,6 @@
 15	reached: forward: error in a compound: s4ql: real result that is not finite
 1	reached: forward: error of a streamed body: 1/1: integer overflow
 1	reached: forward: error of a streamed body: s4ql: real result that is not finite
-1	reached: forward: error of the last arm of a UNION
 2	reached: forward: error over a merged body: 1/1: integer overflow
 3	reached: forward: error over a merged body: s4ql: real result that is not finite
 17	reached: forward: error over a streamed body: 1/1: integer overflow
@@ -4571,3 +4570,7 @@
 5	reached: nested: refused: write the table of a column outside the subquery in both terms
 1159	reached: nested: write: no rows
 901	reached: nested: write: rows
+# Left out on 2026-12-26, when four branches were merged together, which moves the draws of the profile: it reached
+# these three times and does so twice now. The profile union reaches the error of a last arm 70 times.
+#   reached: forward: answer that another order changes: GROUP BY over a UNION
+#   reached: forward: error of the last arm of a UNION

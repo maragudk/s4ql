@@ -2710,7 +2710,6 @@
 119	forward: condition over a compound
 1	forward: condition over a merged body: full scan
 1	forward: condition over a merged body: index
-2	forward: condition over a merged body: primary key
 28	forward: duplicates that a UNION drops: across arms
 52	forward: duplicates that a UNION drops: across arms, with NULL
 94	forward: duplicates that a UNION drops: none
@@ -3323,7 +3322,8 @@
 33	uniqueorder: select without a row
 146	uniqueorder: selects in a chain: 2
 37	uniqueorder: sorted order with LIMIT
-44	uniqueorder: streamed body in a drawn direction
+# Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 12.
+4	uniqueorder: streamed body in a drawn direction
 10	uniqueorder: streamed body that is not run
 30	uniqueorder: streamed body with DISTINCT
 30	uniqueorder: streamed body with ORDER BY and LIMIT
@@ -3980,3 +3980,6 @@
 1411	nested: write: no rows
 448	nested: write: no such table
 680	nested: write: rows
+# Left out on 2026-12-26, when four branches were merged together, which moves the draws of the profile: no
+# environment reaches this three times any more.
+#   forward: condition over a merged body: primary key

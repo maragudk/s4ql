@@ -3169,7 +3169,8 @@
 2	reached: uniqueorder: select with rows
 67	reached: uniqueorder: selects in a chain: 2
 23	reached: uniqueorder: sorted order with LIMIT
-20	reached: uniqueorder: streamed body in a drawn direction
+# Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 11.
+3	reached: uniqueorder: streamed body in a drawn direction
 5	reached: uniqueorder: streamed body that is not run
 15	reached: uniqueorder: streamed body with DISTINCT
 15	reached: uniqueorder: streamed body with ORDER BY and LIMIT
@@ -3597,7 +3598,6 @@
 1	reached: forward: arm with no table
 1	reached: forward: compound in an arm of another
 1	reached: forward: condition over a merged body: index
-2	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
 2	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
 8	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
 1	reached: forward: refused by the rules: left join without a lookup on rates
@@ -3743,3 +3743,6 @@
 9	reached: nested: refused: write the table of a column outside the subquery in both terms
 293	reached: nested: select compared with SQLite
 7	reached: nested: write: no such table
+# Left out on 2026-12-26, when four branches were merged together, which moves the draws of the profile: it is
+# reached twice. The checks of the engine keep it.
+#   reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table

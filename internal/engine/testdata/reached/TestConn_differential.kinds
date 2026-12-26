@@ -3096,7 +3096,8 @@
 11	reached: uniqueorder: select without a row
 101	reached: uniqueorder: selects in a chain: 2
 19	reached: uniqueorder: sorted order with LIMIT
-34	reached: uniqueorder: streamed body in a drawn direction
+# Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 13.
+4	reached: uniqueorder: streamed body in a drawn direction
 8	reached: uniqueorder: streamed body that is not run
 26	reached: uniqueorder: streamed body with DISTINCT
 20	reached: uniqueorder: streamed body with ORDER BY and LIMIT
@@ -3798,7 +3799,6 @@
 4	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
 11	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
 17	reached: forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
-1	reached: union: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
 # Left out on 2026-12-25, with the merge of the profile json: no run reaches these three times any
 # more, as a required kind must be.
 #   reached: forward: a sum over a body that SQLite orders by its window
@@ -3954,3 +3954,6 @@
 1050	reached: nested: write: no rows
 277	reached: nested: write: no such table
 826	reached: nested: write: rows
+# Left out on 2026-12-26, when the two refusals of such a group became one that refuses less: the profile union
+# reaches it twice, and the profile forward keeps it.
+#   reached: union: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
