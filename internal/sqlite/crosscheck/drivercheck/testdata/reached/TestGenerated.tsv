@@ -7761,7 +7761,7 @@ cte	14	4	reached: cte: rows that tie in the order of a streamed body
 cte	883	294	reached: cte: selects in a chain: 2
 cte	564	188	reached: cte: selects in a chain: 3
 cte	171	57	reached: cte: selects in a chain: 4
-cte	48	16	reached: cte: streamed body in a drawn direction
+cte	47	15	reached: cte: streamed body in a drawn direction
 cte	189	63	reached: cte: streamed body that is not run
 cte	135	45	reached: cte: streamed body with DISTINCT
 cte	122	40	reached: cte: streamed body with DISTINCT and LIMIT
@@ -11050,204 +11050,6 @@ union	28	9	write transaction: reached: several statements: ok
 union	221	73	write transaction: rows left open
 union	89	29	write transaction: select ok with rows after a write of the transaction
 union	83	27	write transaction: select while rows are open
-bodyjoins	422	140	begin ok
-bodyjoins	17	5	beside a write transaction: select ok with rows
-bodyjoins	319	106	call begin
-bodyjoins	19	6	call begin in a transaction
-bodyjoins	8	2	call begin read-only in a transaction
-bodyjoins	1672	557	call exec
-bodyjoins	173	57	call exec with arguments
-bodyjoins	614	204	call prepare, exec
-bodyjoins	315	105	call prepare, exec several times
-bodyjoins	36	12	call prepare, exec several times with arguments
-bodyjoins	72	24	call prepare, exec with arguments
-bodyjoins	746	248	call prepare, query
-bodyjoins	137	45	call prepare, query with arguments
-bodyjoins	1291	430	call query
-bodyjoins	766	255	call query row
-bodyjoins	141	47	call query row with arguments
-bodyjoins	248	82	call query with arguments
-bodyjoins	12	4	createindex attempt to write a readonly database
-bodyjoins	64	21	createindex no such table
-bodyjoins	432	144	createindex ok
-bodyjoins	311	103	createtable ok
-bodyjoins	108	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-bodyjoins	23	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-bodyjoins	7	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-bodyjoins	139	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-bodyjoins	346	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-bodyjoins	11	3	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
-bodyjoins	57	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-bodyjoins	247	82	insert no such table
-bodyjoins	1510	503	insert ok
-bodyjoins	16	5	insert with a parameter no such table
-bodyjoins	112	37	insert with a parameter ok
-bodyjoins	70	23	other not supported
-bodyjoins	87	29	reached: NULL argument into a column that takes NULL ok
-bodyjoins	71	23	reached: NULL literal into a column that takes NULL attempt to write a readonly database
-bodyjoins	655	218	reached: NULL literal into a column that takes NULL ok
-bodyjoins	26	8	reached: SET with argument nil ok, no row found
-bodyjoins	12	4	reached: argument NULL as *[]uint8
-bodyjoins	11	3	reached: argument NULL as *float64
-bodyjoins	20	6	reached: argument NULL as *int64
-bodyjoins	9	3	reached: argument NULL as *sql.NullString
-bodyjoins	9	3	reached: argument NULL as *string
-bodyjoins	11	3	reached: argument NULL as sql.NullFloat64
-bodyjoins	8	2	reached: argument NULL as sql.NullInt64
-bodyjoins	5	1	reached: argument NULL as sql.NullString
-bodyjoins	10	3	reached: argument NULL as sql.Null[[]uint8]
-bodyjoins	478	159	reached: argument int64
-bodyjoins	11	3	reached: argument nil
-bodyjoins	111	37	reached: argument string
-bodyjoins	117	39	reached: bodyjoins: LIMIT on a join of a body
-bodyjoins	40	13	reached: bodyjoins: advice followed: join a body by a constant
-bodyjoins	31	10	reached: bodyjoins: advice followed: name the subquery and join it by a constant
-bodyjoins	33	11	reached: bodyjoins: advice followed: order by the groups of the body too
-bodyjoins	31	10	reached: bodyjoins: advice followed: show the key of the body and order by it
-bodyjoins	26	8	reached: bodyjoins: advice followed: swap the tables of a RIGHT join
-bodyjoins	40	13	reached: bodyjoins: advice followed: write a body of one row last, with ON
-bodyjoins	109	36	reached: bodyjoins: body held with DISTINCT
-bodyjoins	79	26	reached: bodyjoins: body held with DISTINCT on the right of a left join
-bodyjoins	324	108	reached: bodyjoins: body held with GROUP BY
-bodyjoins	184	61	reached: bodyjoins: body held with GROUP BY on the right of a left join
-bodyjoins	94	31	reached: bodyjoins: body held with LIMIT
-bodyjoins	76	25	reached: bodyjoins: body held with LIMIT on the right of a left join
-bodyjoins	26	8	reached: bodyjoins: body held with a body in it
-bodyjoins	20	6	reached: bodyjoins: body held with a body in it on the right of a left join
-bodyjoins	55	18	reached: bodyjoins: body held with a compound
-bodyjoins	46	15	reached: bodyjoins: body held with a compound on the right of a left join
-bodyjoins	48	16	reached: bodyjoins: body held with a value
-bodyjoins	41	13	reached: bodyjoins: body held with a value on the right of a left join
-bodyjoins	141	47	reached: bodyjoins: body held with a window function
-bodyjoins	104	34	reached: bodyjoins: body held with a window function on the right of a left join
-bodyjoins	102	34	reached: bodyjoins: body held with an aggregate
-bodyjoins	49	16	reached: bodyjoins: body held with an aggregate on the right of a left join
-bodyjoins	25	8	reached: bodyjoins: body held with no table
-bodyjoins	13	4	reached: bodyjoins: body held with no table on the right of a left join
-bodyjoins	148	49	reached: bodyjoins: body merged
-bodyjoins	36	12	reached: bodyjoins: body merged on the right of a left join
-bodyjoins	318	106	reached: bodyjoins: body merged with a condition
-bodyjoins	114	38	reached: bodyjoins: body merged with a condition on the right of a left join
-bodyjoins	126	42	reached: bodyjoins: body read more than once
-bodyjoins	27	9	reached: bodyjoins: body read more than once with rows
-bodyjoins	43	14	reached: bodyjoins: body streamed with DISTINCT
-bodyjoins	136	45	reached: bodyjoins: body streamed with GROUP BY
-bodyjoins	45	15	reached: bodyjoins: body streamed with LIMIT
-bodyjoins	24	8	reached: bodyjoins: body streamed with a body in it
-bodyjoins	59	19	reached: bodyjoins: body streamed with a compound
-bodyjoins	24	8	reached: bodyjoins: body streamed with a value
-bodyjoins	62	20	reached: bodyjoins: body streamed with a window function
-bodyjoins	61	20	reached: bodyjoins: body streamed with an aggregate
-bodyjoins	8	2	reached: bodyjoins: body streamed with no table
-bodyjoins	528	176	reached: bodyjoins: compared with SQLite's rows alone
-bodyjoins	21	7	reached: bodyjoins: error of a body that the join does not compute
-bodyjoins	19	6	reached: bodyjoins: error of a held body
-bodyjoins	8	2	reached: bodyjoins: error of the join of a body
-bodyjoins	481	160	reached: bodyjoins: first row of a join of a body
-bodyjoins	315	105	reached: bodyjoins: groups of a join of a body
-bodyjoins	65	21	reached: bodyjoins: held body of one row without a condition that finds it
-bodyjoins	136	45	reached: bodyjoins: held rows that several columns find
-bodyjoins	263	87	reached: bodyjoins: join of a body in delivered order
-bodyjoins	576	192	reached: bodyjoins: join of a body in sorted order
-bodyjoins	181	60	reached: bodyjoins: join of a body that reads nothing
-bodyjoins	506	168	reached: bodyjoins: join of three items or more
-bodyjoins	130	43	reached: bodyjoins: numbered rows joined to a table
-bodyjoins	75	25	reached: bodyjoins: refused by the rules: LIMIT
-bodyjoins	116	38	reached: bodyjoins: refused by the rules: join without a lookup
-bodyjoins	81	27	reached: bodyjoins: refused by the rules: left join without a lookup
-bodyjoins	727	242	reached: bodyjoins: rows of a join with a body that is held
-bodyjoins	300	100	reached: bodyjoins: rows of a join with a body that is merged
-bodyjoins	205	68	reached: bodyjoins: rows of a join with a body that is streamed
-bodyjoins	322	107	reached: bodyjoins: unmatched rows of a left join of a body that is held
-bodyjoins	68	22	reached: bodyjoins: unmatched rows of a left join of a body that is merged
-bodyjoins	75	25	reached: bodyjoins: unmatched rows of a left join of a table after a body
-bodyjoins	11	3	reached: create index if not exists attempt to write a readonly database
-bodyjoins	351	117	reached: create index if not exists did its work
-bodyjoins	50	16	reached: create index if not exists no such table
-bodyjoins	264	88	reached: create table if not exists did its work
-bodyjoins	30	10	reached: delete WHERE that reads a get of one key ok, rows changed
-bodyjoins	3	1	reached: delete with WHERE attempt to write a readonly database
-bodyjoins	47	15	reached: delete with WHERE ok, no row found
-bodyjoins	30	10	reached: delete with WHERE ok, rows changed
-bodyjoins	214	71	reached: insert into INT attempt to write a readonly database
-bodyjoins	1622	540	reached: insert into INT ok
-bodyjoins	214	71	reached: insert without a list attempt to write a readonly database
-bodyjoins	1622	540	reached: insert without a list ok
-bodyjoins	494	164	reached: listed: SQLite's error when it prepares the text
-bodyjoins	344	114	reached: listed: in a read-only transaction
-bodyjoins	629	209	reached: listed: in a write transaction
-bodyjoins	5250	1750	reached: literal integer
-bodyjoins	678	226	reached: literal null
-bodyjoins	1272	424	reached: literal text
-bodyjoins	16	5	reached: several statements through prepare, exec not supported
-bodyjoins	4	1	reached: several statements through prepare, exec several times not supported
-bodyjoins	18	6	reached: several statements: 5 statements failed
-bodyjoins	123	41	reached: several statements: 5 statements ok
-bodyjoins	418	139	reached: several statements: createindex that ran
-bodyjoins	281	93	reached: several statements: createtable that ran
-bodyjoins	18	6	reached: several statements: failed
-bodyjoins	18	6	reached: several statements: failed after a statement ran: attempt to write a readonly database
-bodyjoins	1387	462	reached: several statements: insert that ran
-bodyjoins	123	41	reached: several statements: ok
-bodyjoins	141	47	reached: several statements: statements that depend on each other first
-bodyjoins	157	52	reached: table read back after an update or a delete
-bodyjoins	38	12	reached: update WHERE that reads a get of one key ok, rows changed
-bodyjoins	14	4	reached: update with WHERE attempt to write a readonly database
-bodyjoins	60	20	reached: update with WHERE ok, no row found
-bodyjoins	38	12	reached: update with WHERE ok, rows changed
-bodyjoins	44	14	reached: upsert do nothing on a conflict ok
-bodyjoins	1268	422	reached: upsert do nothing without a conflict ok
-bodyjoins	168	56	reached: upsert in a read-only transaction attempt to write a readonly database
-bodyjoins	310	103	reached: upsert prepared and run again ok
-bodyjoins	138	46	read-only transaction begin ok
-bodyjoins	43	14	read-only transaction commit ok on a pinned connection
-bodyjoins	57	19	read-only transaction commit ok through the pool
-bodyjoins	18	6	read-only transaction rollback ok on a pinned connection
-bodyjoins	20	6	read-only transaction rollback ok through the pool
-bodyjoins	34	11	read-only transaction: call prepare outside, exec in the transaction
-bodyjoins	31	10	read-only transaction: call prepare outside, query in the transaction
-bodyjoins	3	1	read-only transaction: call prepare, exec several times with arguments
-bodyjoins	195	65	read-only transaction: insert attempt to write a readonly database
-bodyjoins	22	7	read-only transaction: insert no such table
-bodyjoins	19	6	read-only transaction: insert with a parameter attempt to write a readonly database
-bodyjoins	18	6	read-only transaction: reached: several statements: failed
-bodyjoins	76	25	read-only transaction: rows left open
-bodyjoins	99	33	read-only transaction: select ok with rows
-bodyjoins	188	62	select no rows
-bodyjoins	382	127	select no such table
-bodyjoins	1849	616	select ok
-bodyjoins	911	303	select ok with rows
-bodyjoins	284	94	write transaction begin ok
-bodyjoins	16	5	write transaction commit ok after a create table
-bodyjoins	73	24	write transaction commit ok after a failed call
-bodyjoins	59	19	write transaction commit ok after an insert
-bodyjoins	85	28	write transaction commit ok on a pinned connection
-bodyjoins	101	33	write transaction commit ok through the pool
-bodyjoins	24	8	write transaction commit ok while rows are open
-bodyjoins	14	4	write transaction rollback ok after a create table
-bodyjoins	44	14	write transaction rollback ok after a failed call
-bodyjoins	39	13	write transaction rollback ok after an insert
-bodyjoins	49	16	write transaction rollback ok on a pinned connection
-bodyjoins	49	16	write transaction rollback ok through the pool
-bodyjoins	13	4	write transaction rollback ok while rows are open
-bodyjoins	35	11	write transaction: call exec with arguments
-bodyjoins	10	3	write transaction: call prepare outside, exec in the transaction with arguments
-bodyjoins	25	8	write transaction: call prepare outside, query in the transaction with arguments
-bodyjoins	6	2	write transaction: call prepare, exec several times with arguments
-bodyjoins	17	5	write transaction: call prepare, exec with arguments
-bodyjoins	15	5	write transaction: call prepare, query with arguments
-bodyjoins	37	12	write transaction: call query beside the transaction
-bodyjoins	7	2	write transaction: call query row with arguments
-bodyjoins	12	4	write transaction: call query with arguments
-bodyjoins	386	128	write transaction: call query, rows left open
-bodyjoins	10	3	write transaction: createtable ok
-bodyjoins	83	27	write transaction: insert no such table
-bodyjoins	391	130	write transaction: insert ok
-bodyjoins	27	9	write transaction: insert with a parameter ok
-bodyjoins	23	7	write transaction: reached: several statements: ok
-bodyjoins	137	45	write transaction: rows left open
-bodyjoins	71	23	write transaction: select ok with rows after a write of the transaction
-bodyjoins	68	22	write transaction: select while rows are open
 foreignkeys	3	1	addcolumn duplicate column name
 foreignkeys	20	6	addcolumn no such table
 foreignkeys	26	8	addcolumn not supported
@@ -11619,6 +11421,204 @@ foreignkeys	54	18	write transaction: rows left open
 foreignkeys	34	11	write transaction: rows of RETURNING left open
 foreignkeys	45	15	write transaction: select ok with rows after a write of the transaction
 foreignkeys	8	2	write transaction: select while rows are open
+bodyjoins	422	140	begin ok
+bodyjoins	17	5	beside a write transaction: select ok with rows
+bodyjoins	319	106	call begin
+bodyjoins	19	6	call begin in a transaction
+bodyjoins	8	2	call begin read-only in a transaction
+bodyjoins	1672	557	call exec
+bodyjoins	173	57	call exec with arguments
+bodyjoins	614	204	call prepare, exec
+bodyjoins	315	105	call prepare, exec several times
+bodyjoins	36	12	call prepare, exec several times with arguments
+bodyjoins	72	24	call prepare, exec with arguments
+bodyjoins	746	248	call prepare, query
+bodyjoins	137	45	call prepare, query with arguments
+bodyjoins	1291	430	call query
+bodyjoins	766	255	call query row
+bodyjoins	141	47	call query row with arguments
+bodyjoins	248	82	call query with arguments
+bodyjoins	12	4	createindex attempt to write a readonly database
+bodyjoins	64	21	createindex no such table
+bodyjoins	432	144	createindex ok
+bodyjoins	311	103	createtable ok
+bodyjoins	108	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+bodyjoins	23	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+bodyjoins	7	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+bodyjoins	139	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+bodyjoins	346	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+bodyjoins	11	3	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+bodyjoins	57	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+bodyjoins	247	82	insert no such table
+bodyjoins	1510	503	insert ok
+bodyjoins	16	5	insert with a parameter no such table
+bodyjoins	112	37	insert with a parameter ok
+bodyjoins	70	23	other not supported
+bodyjoins	87	29	reached: NULL argument into a column that takes NULL ok
+bodyjoins	71	23	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+bodyjoins	655	218	reached: NULL literal into a column that takes NULL ok
+bodyjoins	26	8	reached: SET with argument nil ok, no row found
+bodyjoins	12	4	reached: argument NULL as *[]uint8
+bodyjoins	11	3	reached: argument NULL as *float64
+bodyjoins	20	6	reached: argument NULL as *int64
+bodyjoins	9	3	reached: argument NULL as *sql.NullString
+bodyjoins	9	3	reached: argument NULL as *string
+bodyjoins	11	3	reached: argument NULL as sql.NullFloat64
+bodyjoins	8	2	reached: argument NULL as sql.NullInt64
+bodyjoins	5	1	reached: argument NULL as sql.NullString
+bodyjoins	10	3	reached: argument NULL as sql.Null[[]uint8]
+bodyjoins	478	159	reached: argument int64
+bodyjoins	11	3	reached: argument nil
+bodyjoins	111	37	reached: argument string
+bodyjoins	117	39	reached: bodyjoins: LIMIT on a join of a body
+bodyjoins	40	13	reached: bodyjoins: advice followed: join a body by a constant
+bodyjoins	31	10	reached: bodyjoins: advice followed: name the subquery and join it by a constant
+bodyjoins	33	11	reached: bodyjoins: advice followed: order by the groups of the body too
+bodyjoins	31	10	reached: bodyjoins: advice followed: show the key of the body and order by it
+bodyjoins	26	8	reached: bodyjoins: advice followed: swap the tables of a RIGHT join
+bodyjoins	40	13	reached: bodyjoins: advice followed: write a body of one row last, with ON
+bodyjoins	109	36	reached: bodyjoins: body held with DISTINCT
+bodyjoins	79	26	reached: bodyjoins: body held with DISTINCT on the right of a left join
+bodyjoins	324	108	reached: bodyjoins: body held with GROUP BY
+bodyjoins	184	61	reached: bodyjoins: body held with GROUP BY on the right of a left join
+bodyjoins	94	31	reached: bodyjoins: body held with LIMIT
+bodyjoins	76	25	reached: bodyjoins: body held with LIMIT on the right of a left join
+bodyjoins	26	8	reached: bodyjoins: body held with a body in it
+bodyjoins	20	6	reached: bodyjoins: body held with a body in it on the right of a left join
+bodyjoins	55	18	reached: bodyjoins: body held with a compound
+bodyjoins	46	15	reached: bodyjoins: body held with a compound on the right of a left join
+bodyjoins	48	16	reached: bodyjoins: body held with a value
+bodyjoins	41	13	reached: bodyjoins: body held with a value on the right of a left join
+bodyjoins	141	47	reached: bodyjoins: body held with a window function
+bodyjoins	104	34	reached: bodyjoins: body held with a window function on the right of a left join
+bodyjoins	102	34	reached: bodyjoins: body held with an aggregate
+bodyjoins	49	16	reached: bodyjoins: body held with an aggregate on the right of a left join
+bodyjoins	25	8	reached: bodyjoins: body held with no table
+bodyjoins	13	4	reached: bodyjoins: body held with no table on the right of a left join
+bodyjoins	148	49	reached: bodyjoins: body merged
+bodyjoins	36	12	reached: bodyjoins: body merged on the right of a left join
+bodyjoins	318	106	reached: bodyjoins: body merged with a condition
+bodyjoins	114	38	reached: bodyjoins: body merged with a condition on the right of a left join
+bodyjoins	126	42	reached: bodyjoins: body read more than once
+bodyjoins	27	9	reached: bodyjoins: body read more than once with rows
+bodyjoins	43	14	reached: bodyjoins: body streamed with DISTINCT
+bodyjoins	136	45	reached: bodyjoins: body streamed with GROUP BY
+bodyjoins	45	15	reached: bodyjoins: body streamed with LIMIT
+bodyjoins	24	8	reached: bodyjoins: body streamed with a body in it
+bodyjoins	59	19	reached: bodyjoins: body streamed with a compound
+bodyjoins	24	8	reached: bodyjoins: body streamed with a value
+bodyjoins	62	20	reached: bodyjoins: body streamed with a window function
+bodyjoins	61	20	reached: bodyjoins: body streamed with an aggregate
+bodyjoins	8	2	reached: bodyjoins: body streamed with no table
+bodyjoins	528	176	reached: bodyjoins: compared with SQLite's rows alone
+bodyjoins	21	7	reached: bodyjoins: error of a body that the join does not compute
+bodyjoins	19	6	reached: bodyjoins: error of a held body
+bodyjoins	8	2	reached: bodyjoins: error of the join of a body
+bodyjoins	481	160	reached: bodyjoins: first row of a join of a body
+bodyjoins	315	105	reached: bodyjoins: groups of a join of a body
+bodyjoins	65	21	reached: bodyjoins: held body of one row without a condition that finds it
+bodyjoins	136	45	reached: bodyjoins: held rows that several columns find
+bodyjoins	263	87	reached: bodyjoins: join of a body in delivered order
+bodyjoins	576	192	reached: bodyjoins: join of a body in sorted order
+bodyjoins	181	60	reached: bodyjoins: join of a body that reads nothing
+bodyjoins	506	168	reached: bodyjoins: join of three items or more
+bodyjoins	130	43	reached: bodyjoins: numbered rows joined to a table
+bodyjoins	75	25	reached: bodyjoins: refused by the rules: LIMIT
+bodyjoins	116	38	reached: bodyjoins: refused by the rules: join without a lookup
+bodyjoins	81	27	reached: bodyjoins: refused by the rules: left join without a lookup
+bodyjoins	727	242	reached: bodyjoins: rows of a join with a body that is held
+bodyjoins	300	100	reached: bodyjoins: rows of a join with a body that is merged
+bodyjoins	205	68	reached: bodyjoins: rows of a join with a body that is streamed
+bodyjoins	322	107	reached: bodyjoins: unmatched rows of a left join of a body that is held
+bodyjoins	68	22	reached: bodyjoins: unmatched rows of a left join of a body that is merged
+bodyjoins	75	25	reached: bodyjoins: unmatched rows of a left join of a table after a body
+bodyjoins	11	3	reached: create index if not exists attempt to write a readonly database
+bodyjoins	351	117	reached: create index if not exists did its work
+bodyjoins	50	16	reached: create index if not exists no such table
+bodyjoins	264	88	reached: create table if not exists did its work
+bodyjoins	30	10	reached: delete WHERE that reads a get of one key ok, rows changed
+bodyjoins	3	1	reached: delete with WHERE attempt to write a readonly database
+bodyjoins	47	15	reached: delete with WHERE ok, no row found
+bodyjoins	30	10	reached: delete with WHERE ok, rows changed
+bodyjoins	214	71	reached: insert into INT attempt to write a readonly database
+bodyjoins	1622	540	reached: insert into INT ok
+bodyjoins	214	71	reached: insert without a list attempt to write a readonly database
+bodyjoins	1622	540	reached: insert without a list ok
+bodyjoins	494	164	reached: listed: SQLite's error when it prepares the text
+bodyjoins	344	114	reached: listed: in a read-only transaction
+bodyjoins	629	209	reached: listed: in a write transaction
+bodyjoins	5250	1750	reached: literal integer
+bodyjoins	678	226	reached: literal null
+bodyjoins	1272	424	reached: literal text
+bodyjoins	16	5	reached: several statements through prepare, exec not supported
+bodyjoins	4	1	reached: several statements through prepare, exec several times not supported
+bodyjoins	18	6	reached: several statements: 5 statements failed
+bodyjoins	123	41	reached: several statements: 5 statements ok
+bodyjoins	418	139	reached: several statements: createindex that ran
+bodyjoins	281	93	reached: several statements: createtable that ran
+bodyjoins	18	6	reached: several statements: failed
+bodyjoins	18	6	reached: several statements: failed after a statement ran: attempt to write a readonly database
+bodyjoins	1387	462	reached: several statements: insert that ran
+bodyjoins	123	41	reached: several statements: ok
+bodyjoins	141	47	reached: several statements: statements that depend on each other first
+bodyjoins	157	52	reached: table read back after an update or a delete
+bodyjoins	38	12	reached: update WHERE that reads a get of one key ok, rows changed
+bodyjoins	14	4	reached: update with WHERE attempt to write a readonly database
+bodyjoins	60	20	reached: update with WHERE ok, no row found
+bodyjoins	38	12	reached: update with WHERE ok, rows changed
+bodyjoins	44	14	reached: upsert do nothing on a conflict ok
+bodyjoins	1268	422	reached: upsert do nothing without a conflict ok
+bodyjoins	168	56	reached: upsert in a read-only transaction attempt to write a readonly database
+bodyjoins	310	103	reached: upsert prepared and run again ok
+bodyjoins	138	46	read-only transaction begin ok
+bodyjoins	43	14	read-only transaction commit ok on a pinned connection
+bodyjoins	57	19	read-only transaction commit ok through the pool
+bodyjoins	18	6	read-only transaction rollback ok on a pinned connection
+bodyjoins	20	6	read-only transaction rollback ok through the pool
+bodyjoins	34	11	read-only transaction: call prepare outside, exec in the transaction
+bodyjoins	31	10	read-only transaction: call prepare outside, query in the transaction
+bodyjoins	3	1	read-only transaction: call prepare, exec several times with arguments
+bodyjoins	195	65	read-only transaction: insert attempt to write a readonly database
+bodyjoins	22	7	read-only transaction: insert no such table
+bodyjoins	19	6	read-only transaction: insert with a parameter attempt to write a readonly database
+bodyjoins	18	6	read-only transaction: reached: several statements: failed
+bodyjoins	76	25	read-only transaction: rows left open
+bodyjoins	99	33	read-only transaction: select ok with rows
+bodyjoins	188	62	select no rows
+bodyjoins	382	127	select no such table
+bodyjoins	1849	616	select ok
+bodyjoins	911	303	select ok with rows
+bodyjoins	284	94	write transaction begin ok
+bodyjoins	16	5	write transaction commit ok after a create table
+bodyjoins	73	24	write transaction commit ok after a failed call
+bodyjoins	59	19	write transaction commit ok after an insert
+bodyjoins	85	28	write transaction commit ok on a pinned connection
+bodyjoins	101	33	write transaction commit ok through the pool
+bodyjoins	24	8	write transaction commit ok while rows are open
+bodyjoins	14	4	write transaction rollback ok after a create table
+bodyjoins	44	14	write transaction rollback ok after a failed call
+bodyjoins	39	13	write transaction rollback ok after an insert
+bodyjoins	49	16	write transaction rollback ok on a pinned connection
+bodyjoins	49	16	write transaction rollback ok through the pool
+bodyjoins	13	4	write transaction rollback ok while rows are open
+bodyjoins	35	11	write transaction: call exec with arguments
+bodyjoins	10	3	write transaction: call prepare outside, exec in the transaction with arguments
+bodyjoins	25	8	write transaction: call prepare outside, query in the transaction with arguments
+bodyjoins	6	2	write transaction: call prepare, exec several times with arguments
+bodyjoins	17	5	write transaction: call prepare, exec with arguments
+bodyjoins	15	5	write transaction: call prepare, query with arguments
+bodyjoins	37	12	write transaction: call query beside the transaction
+bodyjoins	7	2	write transaction: call query row with arguments
+bodyjoins	12	4	write transaction: call query with arguments
+bodyjoins	386	128	write transaction: call query, rows left open
+bodyjoins	10	3	write transaction: createtable ok
+bodyjoins	83	27	write transaction: insert no such table
+bodyjoins	391	130	write transaction: insert ok
+bodyjoins	27	9	write transaction: insert with a parameter ok
+bodyjoins	23	7	write transaction: reached: several statements: ok
+bodyjoins	137	45	write transaction: rows left open
+bodyjoins	71	23	write transaction: select ok with rows after a write of the transaction
+bodyjoins	68	22	write transaction: select while rows are open
 uniqueorder	284	94	begin ok
 uniqueorder	4	1	beside a write transaction: select ok with rows
 uniqueorder	202	67	call begin
@@ -11821,7 +11821,7 @@ uniqueorder	18	6	reached: uniqueorder: select in sorted order with LIMIT
 uniqueorder	6	2	reached: uniqueorder: select with rows
 uniqueorder	203	67	reached: uniqueorder: selects in a chain: 2
 uniqueorder	69	23	reached: uniqueorder: sorted order with LIMIT
-uniqueorder	62	20	reached: uniqueorder: streamed body in a drawn direction
+uniqueorder	11	3	reached: uniqueorder: streamed body in a drawn direction
 uniqueorder	15	5	reached: uniqueorder: streamed body that is not run
 uniqueorder	47	15	reached: uniqueorder: streamed body with DISTINCT
 uniqueorder	45	15	reached: uniqueorder: streamed body with ORDER BY and LIMIT
@@ -12966,294 +12966,29 @@ json	114	38	write transaction: rows left open
 json	3	1	write transaction: rows of RETURNING left open
 json	61	20	write transaction: select ok with rows after a write of the transaction
 json	40	13	write transaction: select while rows are open
-nested	593	197	begin ok
-nested	11	3	beside a write transaction: select ok with rows
-nested	439	146	call begin
-nested	38	12	call begin in a transaction
-nested	16	5	call begin read-only in a transaction
-nested	3408	1136	call exec
-nested	186	62	call exec with arguments
-nested	1416	472	call prepare, exec
-nested	728	242	call prepare, exec several times
-nested	41	13	call prepare, exec several times with arguments
-nested	74	24	call prepare, exec with arguments
-nested	524	174	call prepare, query
-nested	951	317	call query
-nested	518	172	call query row
-nested	17	5	createindex attempt to write a readonly database
-nested	114	38	createindex no such table
-nested	784	261	createindex ok
-nested	646	215	createtable ok
-nested	288	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-nested	50	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-nested	14	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-nested	98	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-nested	97	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-nested	82	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-nested	3	1	insert no rows
-nested	685	228	insert no such table
-nested	3100	1033	insert ok
-nested	23	7	insert with a parameter no such table
-nested	114	38	insert with a parameter ok
-nested	103	34	other not supported
-nested	71	23	reached: NULL argument into a column that takes NULL ok
-nested	201	67	reached: NULL literal into a column that takes NULL attempt to write a readonly database
-nested	1835	611	reached: NULL literal into a column that takes NULL ok
-nested	24	8	reached: SET with argument nil ok, no row found
-nested	8	2	reached: argument NULL as *[]uint8
-nested	11	3	reached: argument NULL as *float64
-nested	11	3	reached: argument NULL as *int64
-nested	10	3	reached: argument NULL as *sql.NullString
-nested	6	2	reached: argument NULL as *string
-nested	10	3	reached: argument NULL as sql.NullFloat64
-nested	9	3	reached: argument NULL as sql.NullInt64
-nested	17	5	reached: argument NULL as sql.NullString
-nested	10	3	reached: argument NULL as sql.Null[[]uint8]
-nested	526	175	reached: argument int64
-nested	9	3	reached: argument nil
-nested	15	5	reached: create index if not exists attempt to write a readonly database
-nested	599	199	reached: create index if not exists did its work
-nested	95	31	reached: create index if not exists no such table
-nested	24	8	reached: create table if not exists attempt to write a readonly database
-nested	507	169	reached: create table if not exists did its work
-nested	15	5	reached: delete WHERE that reads a get of one key ok, rows changed
-nested	5	1	reached: delete with WHERE attempt to write a readonly database
-nested	25	8	reached: delete with WHERE ok, no row found
-nested	15	5	reached: delete with WHERE ok, rows changed
-nested	396	132	reached: insert into INT attempt to write a readonly database
-nested	3129	1043	reached: insert into INT ok
-nested	396	132	reached: insert without a list attempt to write a readonly database
-nested	3129	1043	reached: insert without a list ok
-nested	9215	3071	reached: literal integer
-nested	1906	635	reached: literal null
-nested	5056	1685	reached: literal text
-nested	46	15	reached: nested: DISTINCT of an expression with a column outside the subquery: no rows
-nested	16	5	reached: nested: DISTINCT of an expression with a column outside the subquery: no such table
-nested	72	24	reached: nested: DISTINCT of an expression with a column outside the subquery: rows
-nested	4	1	reached: nested: DISTINCT of one expression in two spellings: no rows
-nested	16	5	reached: nested: DISTINCT of one expression in two spellings: no such table
-nested	135	45	reached: nested: DISTINCT of one expression in two spellings: rows
-nested	13	4	reached: nested: DISTINCT over two tables with one alias: no rows
-nested	52	17	reached: nested: DISTINCT over two tables with one alias: no such table
-nested	95	31	reached: nested: DISTINCT over two tables with one alias: rows
-nested	8	2	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
-nested	24	8	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
-nested	8	2	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
-nested	53	17	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
-nested	12	4	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: attempt to write a readonly database
-nested	17	5	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
-nested	9	3	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no such table
-nested	59	19	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
-nested	25	8	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
-nested	28	9	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
-nested	14	4	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no such table
-nested	119	39	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
-nested	28	9	reached: nested: a group as a value in SET: attempt to write a readonly database
-nested	68	22	reached: nested: a group as a value in SET: no rows
-nested	13	4	reached: nested: a group as a value in SET: no such table
-nested	18	6	reached: nested: a group as a value in WHERE: no rows
-nested	6	2	reached: nested: a group as a value in WHERE: no such table
-nested	12	4	reached: nested: a group as a value in WHERE: rows
-nested	4	1	reached: nested: a group as a value in a compound: no such table
-nested	32	10	reached: nested: a group as a value in a compound: rows
-nested	27	9	reached: nested: a group as a value in the list: rows
-nested	15	5	reached: nested: a group as a value without FROM: no such table
-nested	106	35	reached: nested: a group as a value without FROM: rows
-nested	95	31	reached: nested: a missing name in a test for NULL before EXISTS: no such column
-nested	23	7	reached: nested: a missing name in a test for NULL before EXISTS: no such table
-nested	11	3	reached: nested: a missing name in a test for NULL before IN: ambiguous column name
-nested	92	30	reached: nested: a missing name in a test for NULL before IN: no such column
-nested	18	6	reached: nested: a missing name in a test for NULL before IN: no such table
-nested	96	32	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such column
-nested	23	7	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such table
-nested	109	36	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
-nested	22	7	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such table
-nested	98	32	reached: nested: a missing name in a test for NULL before a value: no such column
-nested	20	6	reached: nested: a missing name in a test for NULL before a value: no such table
-nested	16	5	reached: nested: a name in one table in GROUP BY of a subquery: no rows
-nested	11	3	reached: nested: a name in one table in GROUP BY of a subquery: no such table
-nested	14	4	reached: nested: a name in one table in GROUP BY of a subquery: rows
-nested	29	9	reached: nested: a name in one table in HAVING of a subquery: no rows
-nested	9	3	reached: nested: a name in one table in HAVING of a subquery: no such table
-nested	15	5	reached: nested: a name in one table in HAVING of a subquery: rows
-nested	19	6	reached: nested: a name in one table in ON of a subquery: no rows
-nested	11	3	reached: nested: a name in one table in ON of a subquery: no such table
-nested	19	6	reached: nested: a name in one table in ON of a subquery: rows
-nested	17	5	reached: nested: a name in one table in ORDER BY of a subquery: no rows
-nested	6	2	reached: nested: a name in one table in ORDER BY of a subquery: no such table
-nested	16	5	reached: nested: a name in one table in ORDER BY of a subquery: rows
-nested	5	1	reached: nested: a name in one table in WHERE of a subquery: attempt to write a readonly database
-nested	41	13	reached: nested: a name in one table in WHERE of a subquery: no rows
-nested	24	8	reached: nested: a name in one table in WHERE of a subquery: no such table
-nested	17	5	reached: nested: a name in one table in WHERE of a subquery: rows
-nested	18	6	reached: nested: a name in one table in an expression of the list of a subquery: no rows
-nested	11	3	reached: nested: a name in one table in an expression of the list of a subquery: no such table
-nested	17	5	reached: nested: a name in one table in an expression of the list of a subquery: rows
-nested	4	1	reached: nested: a name in one table in the list of a subquery: attempt to write a readonly database
-nested	22	7	reached: nested: a name in one table in the list of a subquery: no rows
-nested	14	4	reached: nested: a name in one table in the list of a subquery: no such table
-nested	16	5	reached: nested: a name in one table in the list of a subquery: rows
-nested	41	13	reached: nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
-nested	10	3	reached: nested: a name in two tables in GROUP BY of a subquery: no such table
-nested	44	14	reached: nested: a name in two tables in HAVING of a subquery: ambiguous column name
-nested	8	2	reached: nested: a name in two tables in HAVING of a subquery: no such table
-nested	39	13	reached: nested: a name in two tables in ON of a subquery: ambiguous column name
-nested	5	1	reached: nested: a name in two tables in ON of a subquery: no such table
-nested	41	13	reached: nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
-nested	11	3	reached: nested: a name in two tables in ORDER BY of a subquery: no such table
-nested	90	30	reached: nested: a name in two tables in WHERE of a subquery: ambiguous column name
-nested	21	7	reached: nested: a name in two tables in WHERE of a subquery: no such table
-nested	60	20	reached: nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
-nested	5	1	reached: nested: a name in two tables in an expression of the list of a subquery: no such table
-nested	40	13	reached: nested: a name in two tables in the list of a subquery: ambiguous column name
-nested	13	4	reached: nested: a name in two tables in the list of a subquery: no such table
-nested	18	6	reached: nested: a name missing in GROUP BY of a subquery: no such column
-nested	15	5	reached: nested: a name missing in HAVING of a subquery: no such column
-nested	17	5	reached: nested: a name missing in ON of a subquery: no such column
-nested	13	4	reached: nested: a name missing in ORDER BY of a subquery: no such column
-nested	4	1	reached: nested: a name missing in ORDER BY of a subquery: no such table
-nested	27	9	reached: nested: a name missing in WHERE of a subquery: no such column
-nested	7	2	reached: nested: a name missing in WHERE of a subquery: no such table
-nested	18	6	reached: nested: a name missing in an expression of the list of a subquery: no such column
-nested	3	1	reached: nested: a name missing in an expression of the list of a subquery: no such table
-nested	15	5	reached: nested: a name missing in the list of a subquery: no such column
-nested	10	3	reached: nested: a name outside in ON of a subquery: no rows
-nested	5	1	reached: nested: a name outside in ON of a subquery: no such table
-nested	8	2	reached: nested: a name outside in ON of a subquery: rows
-nested	7	2	reached: nested: a name outside in WHERE of a subquery: no rows
-nested	4	1	reached: nested: a name outside in WHERE of a subquery: no such table
-nested	9	3	reached: nested: a name outside in WHERE of a subquery: rows
-nested	6	2	reached: nested: a name outside in an expression of the list of a subquery: no rows
-nested	4	1	reached: nested: a name outside in an expression of the list of a subquery: no such table
-nested	7	2	reached: nested: a name outside in an expression of the list of a subquery: rows
-nested	7	2	reached: nested: a name outside in the list of a subquery: no rows
-nested	5	1	reached: nested: a name outside in the list of a subquery: no such table
-nested	4	1	reached: nested: a name outside in the list of a subquery: rows
-nested	5	1	reached: nested: a value with a branch that is not taken in RETURNING of a delete: no rows
-nested	19	6	reached: nested: a value with a branch that is not taken in RETURNING of a delete: rows
-nested	5	1	reached: nested: a value with a branch that is not taken in RETURNING of an insert: no rows
-nested	7	2	reached: nested: a value with a branch that is not taken in RETURNING of an insert: rows
-nested	6	2	reached: nested: a value with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
-nested	8	2	reached: nested: a value with a branch that is not taken in RETURNING of an update: no rows
-nested	16	5	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
-nested	4	1	reached: nested: advice followed: attempt to write a readonly database
-nested	18	6	reached: nested: advice followed: group by a condition for a column of the statement
-nested	18	6	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
-nested	18	6	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
-nested	27	9	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
-nested	72	24	reached: nested: advice followed: no rows
-nested	21	7	reached: nested: advice followed: no such table
-nested	89	29	reached: nested: advice followed: rows
-nested	26	8	reached: nested: advice followed: select an aggregate of the statement in a statement of its own
-nested	23	7	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
-nested	13	4	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
-nested	18	6	reached: nested: advice followed: write the table of a column outside the subquery in both terms
-nested	14	4	reached: nested: refused: group by a condition for a column of the statement
-nested	17	5	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
-nested	17	5	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
-nested	24	8	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
-nested	20	6	reached: nested: refused: select an aggregate of the statement in a statement of its own
-nested	30	10	reached: nested: refused: two terms that differ in the table of a column
-nested	21	7	reached: nested: refused: write 1 = 0 for a test for NULL of a literal
-nested	23	7	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
-nested	28	9	reached: nested: refused: write the table of a column outside the subquery in both terms
-nested	881	293	reached: nested: select compared with SQLite
-nested	22	7	reached: nested: write: no such table
-nested	9	3	reached: several statements through prepare, exec not supported
-nested	8	2	reached: several statements through prepare, exec several times not supported
-nested	18	6	reached: several statements: 5 statements failed
-nested	103	34	reached: several statements: 5 statements ok
-nested	441	147	reached: several statements: createindex that ran
-nested	335	111	reached: several statements: createtable that ran
-nested	18	6	reached: several statements: failed
-nested	15	5	reached: several statements: failed after a statement ran: attempt to write a readonly database
-nested	1878	626	reached: several statements: insert that ran
-nested	103	34	reached: several statements: ok
-nested	121	40	reached: several statements: statements that depend on each other first
-nested	152	50	reached: several statements: update that ran
-nested	1518	506	reached: table read back after an update or a delete
-nested	261	87	reached: update WHERE that reads a get of one key ok, rows changed
-nested	59	19	reached: update with WHERE attempt to write a readonly database
-nested	100	33	reached: update with WHERE ok, no row found
-nested	261	87	reached: update with WHERE ok, rows changed
-nested	38	12	reached: upsert do nothing on a conflict ok
-nested	2456	818	reached: upsert do nothing without a conflict ok
-nested	323	107	reached: upsert in a read-only transaction attempt to write a readonly database
-nested	635	211	reached: upsert prepared and run again ok
-nested	209	69	read-only transaction begin ok
-nested	63	21	read-only transaction commit ok on a pinned connection
-nested	81	27	read-only transaction commit ok through the pool
-nested	29	9	read-only transaction rollback ok on a pinned connection
-nested	36	12	read-only transaction rollback ok through the pool
-nested	73	24	read-only transaction: call prepare outside, exec in the transaction
-nested	33	11	read-only transaction: call prepare outside, query in the transaction
-nested	10	3	read-only transaction: call prepare, exec several times with arguments
-nested	28	9	read-only transaction: createtable attempt to write a readonly database
-nested	376	125	read-only transaction: insert attempt to write a readonly database
-nested	172	57	read-only transaction: insert no such table
-nested	34	11	read-only transaction: insert with a parameter attempt to write a readonly database
-nested	4	1	read-only transaction: insert with a parameter while rows are open
-nested	18	6	read-only transaction: reached: several statements: failed
-nested	32	10	read-only transaction: rows left open
-nested	61	20	read-only transaction: select ok with rows
-nested	43	14	select no rows
-nested	338	112	select no such table
-nested	838	279	select ok
-nested	566	188	select ok with rows
-nested	384	128	write transaction begin ok
-nested	42	14	write transaction commit ok after a create table
-nested	100	33	write transaction commit ok after a failed call
-nested	41	13	write transaction commit ok after a statement with RETURNING
-nested	118	39	write transaction commit ok after an insert
-nested	113	37	write transaction commit ok on a pinned connection
-nested	145	48	write transaction commit ok through the pool
-nested	11	3	write transaction commit ok while rows are open
-nested	27	9	write transaction rollback ok after a create table
-nested	49	16	write transaction rollback ok after a failed call
-nested	24	8	write transaction rollback ok after a statement with RETURNING
-nested	57	19	write transaction rollback ok after an insert
-nested	67	22	write transaction rollback ok on a pinned connection
-nested	59	19	write transaction rollback ok through the pool
-nested	13	4	write transaction rollback ok while rows are open
-nested	44	14	write transaction: call exec with arguments
-nested	4	1	write transaction: call prepare outside, exec in the transaction with arguments
-nested	6	2	write transaction: call prepare, exec several times with arguments
-nested	17	5	write transaction: call prepare, exec with arguments
-nested	40	13	write transaction: call query beside the transaction
-nested	278	92	write transaction: call query, rows left open
-nested	62	20	write transaction: createtable ok
-nested	98	32	write transaction: insert no such table
-nested	814	271	write transaction: insert ok
-nested	5	1	write transaction: insert while rows are open
-nested	22	7	write transaction: insert with a parameter ok
-nested	21	7	write transaction: reached: several statements: ok
-nested	91	30	write transaction: rows left open
-nested	29	9	write transaction: rows of RETURNING left open
-nested	56	18	write transaction: select ok with rows after a write of the transaction
-nested	39	13	write transaction: select while rows are open
 forward	463	154	begin ok
 forward	25	8	beside a write transaction: select ok with rows
-forward	346	115	call begin
+forward	345	115	call begin
 forward	17	5	call begin in a transaction
 forward	11	3	call begin read-only in a transaction
-forward	1647	549	call exec
-forward	692	230	call prepare, exec
+forward	1649	549	call exec
+forward	691	230	call prepare, exec
 forward	329	109	call prepare, exec several times
-forward	703	234	call prepare, query
-forward	1408	469	call query
-forward	717	239	call query row
+forward	698	232	call prepare, query
+forward	1420	473	call query
+forward	724	241	call query row
 forward	23	7	createindex attempt to write a readonly database
 forward	33	11	createindex no such table
 forward	357	119	createindex ok
 forward	357	119	createtable ok
-forward	84	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+forward	83	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 forward	24	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 forward	7	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-forward	189	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-forward	53	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+forward	182	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+forward	47	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 forward	51	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 forward	180	60	insert no such table
-forward	1738	579	insert ok
+forward	1744	581	insert ok
 forward	52	17	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 forward	649	216	reached: NULL literal into a column that takes NULL ok
 forward	13	4	reached: SET with literal null ok, rows changed
@@ -13263,190 +12998,189 @@ forward	27	9	reached: create index if not exists no such table
 forward	272	90	reached: create table if not exists did its work
 forward	56	18	reached: delete WHERE that reads a get of one key ok, rows changed
 forward	16	5	reached: delete with WHERE attempt to write a readonly database
-forward	80	26	reached: delete with WHERE ok, no row found
+forward	79	26	reached: delete with WHERE ok, no row found
 forward	56	18	reached: delete with WHERE ok, rows changed
 forward	143	47	reached: forward: LIMIT that cuts a compound
-forward	83	27	reached: forward: UNION ALL and UNION as a body
-forward	252	84	reached: forward: UNION ALL as a body
-forward	152	50	reached: forward: UNION ALL as a statement
-forward	262	87	reached: forward: UNION as a body
-forward	127	42	reached: forward: UNION as a statement
-forward	27	9	reached: forward: a merged body under DISTINCT
-forward	131	43	reached: forward: a merged body under GROUP BY
+forward	71	23	reached: forward: UNION ALL and UNION as a body
+forward	256	85	reached: forward: UNION ALL as a body
+forward	154	51	reached: forward: UNION ALL as a statement
+forward	255	85	reached: forward: UNION as a body
+forward	132	44	reached: forward: UNION as a statement
+forward	28	9	reached: forward: a merged body under DISTINCT
+forward	130	43	reached: forward: a merged body under GROUP BY
 forward	4	1	reached: forward: a merged body under GROUP BY and LIMIT
 forward	128	42	reached: forward: a merged body under ORDER BY and LIMIT
-forward	272	90	reached: forward: a merged body under an aggregate
+forward	274	91	reached: forward: a merged body under an aggregate
 forward	73	24	reached: forward: a streamed body under DISTINCT
-forward	127	42	reached: forward: a streamed body under GROUP BY
+forward	143	47	reached: forward: a streamed body under GROUP BY
 forward	33	11	reached: forward: a streamed body under GROUP BY and LIMIT
 forward	56	18	reached: forward: a streamed body under ORDER BY and LIMIT
-forward	464	154	reached: forward: a streamed body under an aggregate
-forward	8	2	reached: forward: answer that another order changes: DISTINCT over a UNION
+forward	466	155	reached: forward: a streamed body under an aggregate
+forward	6	2	reached: forward: answer that another order changes: DISTINCT over a UNION
 forward	3	1	reached: forward: answer that another order changes: DISTINCT over a UNION ALL
 forward	4	1	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
 forward	3	1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
 forward	17	5	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 forward	18	6	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 forward	11	3	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
-forward	54	18	reached: forward: answer that another order changes: a window function over a UNION ALL
-forward	11	3	reached: forward: answer that another order changes: an aggregate over a UNION
+forward	53	17	reached: forward: answer that another order changes: a window function over a UNION ALL
+forward	12	4	reached: forward: answer that another order changes: an aggregate over a UNION
 forward	4	1	reached: forward: answer that another order changes: an aggregate over a UNION ALL
 forward	10	3	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
 forward	7	2	reached: forward: answer that another order changes: an aggregate over a body with GROUP BY
 forward	27	9	reached: forward: answer that another order changes: no clause over a UNION
 forward	43	14	reached: forward: answer that another order changes: no clause over a UNION ALL
-forward	128	42	reached: forward: arm with DISTINCT
-forward	149	49	reached: forward: arm with GROUP BY
-forward	271	90	reached: forward: arm with a body
-forward	85	28	reached: forward: arm with a join
-forward	31	10	reached: forward: arm with a join of three tables
-forward	1227	409	reached: forward: arm with no clause
-forward	5	1	reached: forward: arm with no table
+forward	156	52	reached: forward: arm with DISTINCT
+forward	181	60	reached: forward: arm with GROUP BY
+forward	166	55	reached: forward: arm with a body
+forward	107	35	reached: forward: arm with a join
+forward	35	11	reached: forward: arm with a join of three tables
+forward	1310	436	reached: forward: arm with no clause
+forward	11	3	reached: forward: arm with no table
 forward	16	5	reached: forward: beside an error: 1/1: integer overflow
-forward	5	1	reached: forward: beside an error: s4ql: real result that is not finite
+forward	4	1	reached: forward: beside an error: s4ql: real result that is not finite
 forward	5	1	reached: forward: bodies of both kinds under DISTINCT
-forward	39	13	reached: forward: bodies of both kinds under GROUP BY
+forward	29	9	reached: forward: bodies of both kinds under GROUP BY
 forward	3	1	reached: forward: bodies of both kinds under GROUP BY and LIMIT
-forward	74	24	reached: forward: bodies of both kinds under an aggregate
-forward	234	78	reached: forward: body merged
-forward	925	308	reached: forward: body streamed
-forward	4	1	reached: forward: compound in an arm of another
-forward	736	245	reached: forward: compound of 2 arms
-forward	140	46	reached: forward: compound of 3 arms
-forward	113	37	reached: forward: compound whose rows can come in several orders
-forward	57	19	reached: forward: compound with ORDER BY
+forward	73	24	reached: forward: bodies of both kinds under an aggregate
+forward	223	74	reached: forward: body merged
+forward	932	310	reached: forward: body streamed
+forward	88	29	reached: forward: compound in an arm of another
+forward	735	245	reached: forward: compound of 2 arms
+forward	133	44	reached: forward: compound of 3 arms
+forward	114	38	reached: forward: compound whose rows can come in several orders
+forward	58	19	reached: forward: compound with ORDER BY
 forward	147	49	reached: forward: compound with ORDER BY and LIMIT
-forward	672	224	reached: forward: compound with no ORDER BY
+forward	663	221	reached: forward: compound with no ORDER BY
 forward	11	3	reached: forward: condition on the number of a row in its partition
-forward	216	72	reached: forward: condition over a compound
+forward	210	70	reached: forward: condition over a compound
 forward	3	1	reached: forward: condition over a merged body: index
-forward	59	19	reached: forward: duplicates that a UNION drops: across arms
-forward	121	40	reached: forward: duplicates that a UNION drops: across arms, with NULL
-forward	161	53	reached: forward: duplicates that a UNION drops: none
-forward	12	4	reached: forward: duplicates that a UNION drops: within an arm
-forward	114	38	reached: forward: duplicates that a UNION drops: within an arm and across arms
-forward	4	1	reached: forward: duplicates that a UNION drops: within an arm, with NULL
-forward	23	7	reached: forward: error in a compound: 1/1: integer overflow
+forward	42	14	reached: forward: duplicates that a UNION drops: across arms
+forward	116	38	reached: forward: duplicates that a UNION drops: across arms, with NULL
+forward	150	50	reached: forward: duplicates that a UNION drops: none
+forward	19	6	reached: forward: duplicates that a UNION drops: within an arm
+forward	116	38	reached: forward: duplicates that a UNION drops: within an arm and across arms
+forward	9	3	reached: forward: duplicates that a UNION drops: within an arm, with NULL
+forward	25	8	reached: forward: error in a compound: 1/1: integer overflow
 forward	26	8	reached: forward: error in a compound: s4ql: division by zero
-forward	33	11	reached: forward: error in a compound: s4ql: real result that is not finite
+forward	36	12	reached: forward: error in a compound: s4ql: real result that is not finite
 forward	3	1	reached: forward: error of a streamed body: s4ql: real result that is not finite
-forward	5	1	reached: forward: error of the last arm of a UNION
+forward	3	1	reached: forward: error of the last arm of a UNION
 forward	3	1	reached: forward: error over a merged body: 1/1: integer overflow
 forward	6	2	reached: forward: error over a merged body: s4ql: real result that is not finite
 forward	34	11	reached: forward: error over a streamed body: 1/1: integer overflow
 forward	20	6	reached: forward: error over a streamed body: s4ql: division by zero
 forward	25	8	reached: forward: error over a streamed body: s4ql: real result that is not finite
-forward	17	5	reached: forward: error without a body: 1/1: integer overflow
-forward	42	14	reached: forward: error without a body: s4ql: division by zero
-forward	17	5	reached: forward: error without a body: s4ql: real result that is not finite
+forward	16	5	reached: forward: error without a body: 1/1: integer overflow
+forward	43	14	reached: forward: error without a body: s4ql: division by zero
+forward	19	6	reached: forward: error without a body: s4ql: real result that is not finite
 forward	66	22	reached: forward: first row of a join
-forward	360	120	reached: forward: first row over a body
-forward	189	63	reached: forward: first row over a compound
-forward	6	2	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
+forward	367	122	reached: forward: first row over a body
+forward	190	63	reached: forward: first row over a compound
 forward	7	2	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
-forward	25	8	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
-forward	96	32	reached: forward: join of three tables or more in a merged body
+forward	11	3	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
+forward	95	31	reached: forward: join of three tables or more in a merged body
 forward	31	10	reached: forward: join of three tables or more in a streamed body
 forward	6	2	reached: forward: join of three tables or more in bodies of both kinds
 forward	17	5	reached: forward: refused by the rules: join without a lookup in a body
 forward	3	1	reached: forward: refused by the rules: left join without a lookup on rates
-forward	30	10	reached: forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
+forward	23	7	reached: forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
 forward	71	23	reached: forward: row that a correlated subquery leaves out
 forward	5	1	reached: forward: rows before an error
-forward	3	1	reached: forward: rows before the error of a compound
+forward	4	1	reached: forward: rows before the error of a compound
 forward	96	32	reached: forward: scalar subquery in WHERE
 forward	162	54	reached: forward: scalar subquery in the select list
-forward	279	93	reached: forward: select of one table
+forward	278	92	reached: forward: select of one table
 forward	60	20	reached: forward: select over a compound with DISTINCT
-forward	71	23	reached: forward: select over a compound with GROUP BY
-forward	71	23	reached: forward: select over a compound with ORDER BY and LIMIT
-forward	233	77	reached: forward: select over a compound with an aggregate
-forward	162	54	reached: forward: select over a compound with no clause
-forward	480	160	reached: forward: selects in a chain: 1
-forward	779	259	reached: forward: selects in a chain: 2
-forward	151	50	reached: forward: selects in a chain: 3
+forward	65	21	reached: forward: select over a compound with GROUP BY
+forward	72	24	reached: forward: select over a compound with ORDER BY and LIMIT
+forward	229	76	reached: forward: select over a compound with an aggregate
+forward	156	52	reached: forward: select over a compound with no clause
+forward	482	160	reached: forward: selects in a chain: 1
+forward	797	265	reached: forward: selects in a chain: 2
+forward	140	46	reached: forward: selects in a chain: 3
 forward	26	8	reached: forward: selects in a chain: 4
-forward	509	169	reached: forward: streamed body with DISTINCT
-forward	185	61	reached: forward: streamed body with GROUP BY
-forward	136	45	reached: forward: streamed body with ORDER BY and LIMIT
+forward	519	173	reached: forward: streamed body with DISTINCT
+forward	184	61	reached: forward: streamed body with GROUP BY
+forward	126	42	reached: forward: streamed body with ORDER BY and LIMIT
 forward	95	31	reached: forward: streamed body with a window function
-forward	73	24	reached: forward: subquery for a NULL of the statement
+forward	72	24	reached: forward: subquery for a NULL of the statement
 forward	144	48	reached: forward: subquery of the table of the statement
 forward	213	71	reached: forward: subquery that differs from row to row
-forward	96	32	reached: forward: subquery that gives a NULL
+forward	95	31	reached: forward: subquery that gives a NULL
 forward	258	86	reached: forward: subquery with an aggregate
 forward	53	17	reached: forward: zeros of both signs that a UNION merges: across arms
 forward	66	22	reached: forward: zeros of both signs that a UNION merges: within an arm
-forward	153	51	reached: insert into INT attempt to write a readonly database
-forward	1738	579	reached: insert into INT ok
-forward	153	51	reached: insert without a list attempt to write a readonly database
-forward	1738	579	reached: insert without a list ok
-forward	317	105	reached: listed: SQLite's error when it prepares the text
-forward	246	82	reached: listed: in a read-only transaction
-forward	573	191	reached: listed: in a write transaction
+forward	152	50	reached: insert into INT attempt to write a readonly database
+forward	1744	581	reached: insert into INT ok
+forward	152	50	reached: insert without a list attempt to write a readonly database
+forward	1744	581	reached: insert without a list ok
+forward	310	103	reached: listed: SQLite's error when it prepares the text
+forward	239	79	reached: listed: in a read-only transaction
+forward	559	186	reached: listed: in a write transaction
 forward	6155	2051	reached: literal integer
 forward	645	215	reached: literal null
 forward	1515	505	reached: literal real
 forward	19	6	reached: several statements through prepare, exec not supported
-forward	8	2	reached: several statements through prepare, exec several times not supported
-forward	19	6	reached: several statements: 5 statements failed
-forward	148	49	reached: several statements: 5 statements ok
-forward	389	129	reached: several statements: createindex that ran
-forward	329	109	reached: several statements: createtable that ran
-forward	19	6	reached: several statements: failed
-forward	18	6	reached: several statements: failed after a statement ran: attempt to write a readonly database
-forward	1562	520	reached: several statements: insert that ran
-forward	148	49	reached: several statements: ok
-forward	167	55	reached: several statements: statements that depend on each other first
-forward	252	84	reached: table read back after an update or a delete
+forward	7	2	reached: several statements through prepare, exec several times not supported
+forward	18	6	reached: several statements: 5 statements failed
+forward	152	50	reached: several statements: 5 statements ok
+forward	400	133	reached: several statements: createindex that ran
+forward	336	112	reached: several statements: createtable that ran
+forward	18	6	reached: several statements: failed
+forward	17	5	reached: several statements: failed after a statement ran: attempt to write a readonly database
+forward	1594	531	reached: several statements: insert that ran
+forward	152	50	reached: several statements: ok
+forward	170	56	reached: several statements: statements that depend on each other first
+forward	251	83	reached: table read back after an update or a delete
 forward	55	18	reached: update WHERE that reads a get of one key ok, rows changed
 forward	12	4	reached: update with WHERE attempt to write a readonly database
-forward	64	21	reached: update with WHERE ok, no row found
+forward	65	21	reached: update with WHERE ok, no row found
 forward	55	18	reached: update with WHERE ok, rows changed
-forward	113	37	reached: upsert do nothing on a conflict ok
+forward	114	38	reached: upsert do nothing on a conflict ok
 forward	1269	423	reached: upsert do nothing without a conflict ok
-forward	125	41	reached: upsert in a read-only transaction attempt to write a readonly database
-forward	356	118	reached: upsert prepared and run again ok
-forward	146	48	read-only transaction begin ok
+forward	124	41	reached: upsert in a read-only transaction attempt to write a readonly database
+forward	361	120	reached: upsert prepared and run again ok
+forward	147	49	read-only transaction begin ok
 forward	42	14	read-only transaction commit ok on a pinned connection
-forward	58	19	read-only transaction commit ok through the pool
+forward	56	18	read-only transaction commit ok through the pool
 forward	18	6	read-only transaction rollback ok on a pinned connection
-forward	28	9	read-only transaction rollback ok through the pool
+forward	31	10	read-only transaction rollback ok through the pool
 forward	29	9	read-only transaction: call prepare outside, exec in the transaction
-forward	30	10	read-only transaction: call prepare outside, query in the transaction
-forward	153	51	read-only transaction: insert attempt to write a readonly database
+forward	31	10	read-only transaction: call prepare outside, query in the transaction
+forward	152	50	read-only transaction: insert attempt to write a readonly database
 forward	14	4	read-only transaction: insert no such table
 forward	3	1	read-only transaction: insert while rows are open
-forward	19	6	read-only transaction: reached: several statements: failed
-forward	95	31	read-only transaction: rows left open
-forward	163	54	read-only transaction: select ok with rows
-forward	25	8	select no rows
-forward	317	105	select no such table
-forward	2641	880	select ok
-forward	2003	667	select ok with rows
-forward	317	105	write transaction begin ok
+forward	18	6	read-only transaction: reached: several statements: failed
+forward	96	32	read-only transaction: rows left open
+forward	162	54	read-only transaction: select ok with rows
+forward	27	9	select no rows
+forward	310	103	select no such table
+forward	2649	883	select ok
+forward	2005	668	select ok with rows
+forward	316	105	write transaction begin ok
 forward	18	6	write transaction commit ok after a create table
 forward	57	19	write transaction commit ok after a failed call
 forward	75	25	write transaction commit ok after an insert
 forward	114	38	write transaction commit ok on a pinned connection
-forward	102	34	write transaction commit ok through the pool
+forward	101	33	write transaction commit ok through the pool
 forward	39	13	write transaction commit ok while rows are open
 forward	10	3	write transaction rollback ok after a create table
 forward	30	10	write transaction rollback ok after a failed call
 forward	26	8	write transaction rollback ok after an insert
 forward	56	18	write transaction rollback ok on a pinned connection
 forward	45	15	write transaction rollback ok through the pool
-forward	32	10	write transaction rollback ok while rows are open
+forward	33	11	write transaction rollback ok while rows are open
 forward	43	14	write transaction: call query beside the transaction
-forward	335	111	write transaction: call query, rows left open
+forward	327	109	write transaction: call query, rows left open
 forward	10	3	write transaction: createtable ok
 forward	80	26	write transaction: insert no such table
 forward	326	108	write transaction: insert ok
 forward	6	2	write transaction: insert while rows are open
 forward	23	7	write transaction: reached: several statements: ok
-forward	208	69	write transaction: rows left open
-forward	120	40	write transaction: select ok with rows after a write of the transaction
-forward	114	38	write transaction: select while rows are open
+forward	202	67	write transaction: rows left open
+forward	121	40	write transaction: select ok with rows after a write of the transaction
+forward	108	36	write transaction: select while rows are open
 inlookup	434	144	begin ok
 inlookup	338	112	call begin
 inlookup	21	7	call begin in a transaction
@@ -15060,6 +14794,271 @@ inserterrors	146	48	write transaction: insert with a parameter ok
 inserterrors	23	7	write transaction: rows left open
 inserterrors	17	5	write transaction: rows of RETURNING left open
 inserterrors	22	7	write transaction: select ok with rows after a write of the transaction
+nested	593	197	begin ok
+nested	11	3	beside a write transaction: select ok with rows
+nested	439	146	call begin
+nested	38	12	call begin in a transaction
+nested	16	5	call begin read-only in a transaction
+nested	3408	1136	call exec
+nested	186	62	call exec with arguments
+nested	1416	472	call prepare, exec
+nested	728	242	call prepare, exec several times
+nested	41	13	call prepare, exec several times with arguments
+nested	74	24	call prepare, exec with arguments
+nested	524	174	call prepare, query
+nested	951	317	call query
+nested	518	172	call query row
+nested	17	5	createindex attempt to write a readonly database
+nested	114	38	createindex no such table
+nested	784	261	createindex ok
+nested	646	215	createtable ok
+nested	288	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+nested	50	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+nested	14	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+nested	98	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+nested	97	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+nested	82	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+nested	3	1	insert no rows
+nested	685	228	insert no such table
+nested	3100	1033	insert ok
+nested	23	7	insert with a parameter no such table
+nested	114	38	insert with a parameter ok
+nested	103	34	other not supported
+nested	71	23	reached: NULL argument into a column that takes NULL ok
+nested	201	67	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+nested	1835	611	reached: NULL literal into a column that takes NULL ok
+nested	24	8	reached: SET with argument nil ok, no row found
+nested	8	2	reached: argument NULL as *[]uint8
+nested	11	3	reached: argument NULL as *float64
+nested	11	3	reached: argument NULL as *int64
+nested	10	3	reached: argument NULL as *sql.NullString
+nested	6	2	reached: argument NULL as *string
+nested	10	3	reached: argument NULL as sql.NullFloat64
+nested	9	3	reached: argument NULL as sql.NullInt64
+nested	17	5	reached: argument NULL as sql.NullString
+nested	10	3	reached: argument NULL as sql.Null[[]uint8]
+nested	526	175	reached: argument int64
+nested	9	3	reached: argument nil
+nested	15	5	reached: create index if not exists attempt to write a readonly database
+nested	599	199	reached: create index if not exists did its work
+nested	95	31	reached: create index if not exists no such table
+nested	24	8	reached: create table if not exists attempt to write a readonly database
+nested	507	169	reached: create table if not exists did its work
+nested	15	5	reached: delete WHERE that reads a get of one key ok, rows changed
+nested	5	1	reached: delete with WHERE attempt to write a readonly database
+nested	25	8	reached: delete with WHERE ok, no row found
+nested	15	5	reached: delete with WHERE ok, rows changed
+nested	396	132	reached: insert into INT attempt to write a readonly database
+nested	3129	1043	reached: insert into INT ok
+nested	396	132	reached: insert without a list attempt to write a readonly database
+nested	3129	1043	reached: insert without a list ok
+nested	9215	3071	reached: literal integer
+nested	1906	635	reached: literal null
+nested	5056	1685	reached: literal text
+nested	46	15	reached: nested: DISTINCT of an expression with a column outside the subquery: no rows
+nested	16	5	reached: nested: DISTINCT of an expression with a column outside the subquery: no such table
+nested	72	24	reached: nested: DISTINCT of an expression with a column outside the subquery: rows
+nested	4	1	reached: nested: DISTINCT of one expression in two spellings: no rows
+nested	16	5	reached: nested: DISTINCT of one expression in two spellings: no such table
+nested	135	45	reached: nested: DISTINCT of one expression in two spellings: rows
+nested	13	4	reached: nested: DISTINCT over two tables with one alias: no rows
+nested	52	17	reached: nested: DISTINCT over two tables with one alias: no such table
+nested	95	31	reached: nested: DISTINCT over two tables with one alias: rows
+nested	8	2	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
+nested	24	8	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
+nested	8	2	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
+nested	53	17	reached: nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
+nested	12	4	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: attempt to write a readonly database
+nested	17	5	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
+nested	9	3	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: no such table
+nested	59	19	reached: nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
+nested	25	8	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+nested	28	9	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
+nested	14	4	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: no such table
+nested	119	39	reached: nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
+nested	28	9	reached: nested: a group as a value in SET: attempt to write a readonly database
+nested	68	22	reached: nested: a group as a value in SET: no rows
+nested	13	4	reached: nested: a group as a value in SET: no such table
+nested	18	6	reached: nested: a group as a value in WHERE: no rows
+nested	6	2	reached: nested: a group as a value in WHERE: no such table
+nested	12	4	reached: nested: a group as a value in WHERE: rows
+nested	4	1	reached: nested: a group as a value in a compound: no such table
+nested	32	10	reached: nested: a group as a value in a compound: rows
+nested	27	9	reached: nested: a group as a value in the list: rows
+nested	15	5	reached: nested: a group as a value without FROM: no such table
+nested	106	35	reached: nested: a group as a value without FROM: rows
+nested	95	31	reached: nested: a missing name in a test for NULL before EXISTS: no such column
+nested	23	7	reached: nested: a missing name in a test for NULL before EXISTS: no such table
+nested	11	3	reached: nested: a missing name in a test for NULL before IN: ambiguous column name
+nested	92	30	reached: nested: a missing name in a test for NULL before IN: no such column
+nested	18	6	reached: nested: a missing name in a test for NULL before IN: no such table
+nested	96	32	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such column
+nested	23	7	reached: nested: a missing name in a test for NULL before NOT EXISTS: no such table
+nested	109	36	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
+nested	22	7	reached: nested: a missing name in a test for NULL before a subquery that names a column outside it: no such table
+nested	98	32	reached: nested: a missing name in a test for NULL before a value: no such column
+nested	20	6	reached: nested: a missing name in a test for NULL before a value: no such table
+nested	16	5	reached: nested: a name in one table in GROUP BY of a subquery: no rows
+nested	11	3	reached: nested: a name in one table in GROUP BY of a subquery: no such table
+nested	14	4	reached: nested: a name in one table in GROUP BY of a subquery: rows
+nested	29	9	reached: nested: a name in one table in HAVING of a subquery: no rows
+nested	9	3	reached: nested: a name in one table in HAVING of a subquery: no such table
+nested	15	5	reached: nested: a name in one table in HAVING of a subquery: rows
+nested	19	6	reached: nested: a name in one table in ON of a subquery: no rows
+nested	11	3	reached: nested: a name in one table in ON of a subquery: no such table
+nested	19	6	reached: nested: a name in one table in ON of a subquery: rows
+nested	17	5	reached: nested: a name in one table in ORDER BY of a subquery: no rows
+nested	6	2	reached: nested: a name in one table in ORDER BY of a subquery: no such table
+nested	16	5	reached: nested: a name in one table in ORDER BY of a subquery: rows
+nested	5	1	reached: nested: a name in one table in WHERE of a subquery: attempt to write a readonly database
+nested	41	13	reached: nested: a name in one table in WHERE of a subquery: no rows
+nested	24	8	reached: nested: a name in one table in WHERE of a subquery: no such table
+nested	17	5	reached: nested: a name in one table in WHERE of a subquery: rows
+nested	18	6	reached: nested: a name in one table in an expression of the list of a subquery: no rows
+nested	11	3	reached: nested: a name in one table in an expression of the list of a subquery: no such table
+nested	17	5	reached: nested: a name in one table in an expression of the list of a subquery: rows
+nested	4	1	reached: nested: a name in one table in the list of a subquery: attempt to write a readonly database
+nested	22	7	reached: nested: a name in one table in the list of a subquery: no rows
+nested	14	4	reached: nested: a name in one table in the list of a subquery: no such table
+nested	16	5	reached: nested: a name in one table in the list of a subquery: rows
+nested	41	13	reached: nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
+nested	10	3	reached: nested: a name in two tables in GROUP BY of a subquery: no such table
+nested	44	14	reached: nested: a name in two tables in HAVING of a subquery: ambiguous column name
+nested	8	2	reached: nested: a name in two tables in HAVING of a subquery: no such table
+nested	39	13	reached: nested: a name in two tables in ON of a subquery: ambiguous column name
+nested	5	1	reached: nested: a name in two tables in ON of a subquery: no such table
+nested	41	13	reached: nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
+nested	11	3	reached: nested: a name in two tables in ORDER BY of a subquery: no such table
+nested	90	30	reached: nested: a name in two tables in WHERE of a subquery: ambiguous column name
+nested	21	7	reached: nested: a name in two tables in WHERE of a subquery: no such table
+nested	60	20	reached: nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
+nested	5	1	reached: nested: a name in two tables in an expression of the list of a subquery: no such table
+nested	40	13	reached: nested: a name in two tables in the list of a subquery: ambiguous column name
+nested	13	4	reached: nested: a name in two tables in the list of a subquery: no such table
+nested	18	6	reached: nested: a name missing in GROUP BY of a subquery: no such column
+nested	15	5	reached: nested: a name missing in HAVING of a subquery: no such column
+nested	17	5	reached: nested: a name missing in ON of a subquery: no such column
+nested	13	4	reached: nested: a name missing in ORDER BY of a subquery: no such column
+nested	4	1	reached: nested: a name missing in ORDER BY of a subquery: no such table
+nested	27	9	reached: nested: a name missing in WHERE of a subquery: no such column
+nested	7	2	reached: nested: a name missing in WHERE of a subquery: no such table
+nested	18	6	reached: nested: a name missing in an expression of the list of a subquery: no such column
+nested	3	1	reached: nested: a name missing in an expression of the list of a subquery: no such table
+nested	15	5	reached: nested: a name missing in the list of a subquery: no such column
+nested	10	3	reached: nested: a name outside in ON of a subquery: no rows
+nested	5	1	reached: nested: a name outside in ON of a subquery: no such table
+nested	8	2	reached: nested: a name outside in ON of a subquery: rows
+nested	7	2	reached: nested: a name outside in WHERE of a subquery: no rows
+nested	4	1	reached: nested: a name outside in WHERE of a subquery: no such table
+nested	9	3	reached: nested: a name outside in WHERE of a subquery: rows
+nested	6	2	reached: nested: a name outside in an expression of the list of a subquery: no rows
+nested	4	1	reached: nested: a name outside in an expression of the list of a subquery: no such table
+nested	7	2	reached: nested: a name outside in an expression of the list of a subquery: rows
+nested	7	2	reached: nested: a name outside in the list of a subquery: no rows
+nested	5	1	reached: nested: a name outside in the list of a subquery: no such table
+nested	4	1	reached: nested: a name outside in the list of a subquery: rows
+nested	5	1	reached: nested: a value with a branch that is not taken in RETURNING of a delete: no rows
+nested	19	6	reached: nested: a value with a branch that is not taken in RETURNING of a delete: rows
+nested	5	1	reached: nested: a value with a branch that is not taken in RETURNING of an insert: no rows
+nested	7	2	reached: nested: a value with a branch that is not taken in RETURNING of an insert: rows
+nested	6	2	reached: nested: a value with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+nested	8	2	reached: nested: a value with a branch that is not taken in RETURNING of an update: no rows
+nested	16	5	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
+nested	4	1	reached: nested: advice followed: attempt to write a readonly database
+nested	18	6	reached: nested: advice followed: group by a condition for a column of the statement
+nested	18	6	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
+nested	18	6	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
+nested	27	9	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
+nested	72	24	reached: nested: advice followed: no rows
+nested	21	7	reached: nested: advice followed: no such table
+nested	89	29	reached: nested: advice followed: rows
+nested	26	8	reached: nested: advice followed: select an aggregate of the statement in a statement of its own
+nested	23	7	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
+nested	13	4	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
+nested	18	6	reached: nested: advice followed: write the table of a column outside the subquery in both terms
+nested	14	4	reached: nested: refused: group by a condition for a column of the statement
+nested	17	5	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+nested	17	5	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
+nested	24	8	reached: nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+nested	20	6	reached: nested: refused: select an aggregate of the statement in a statement of its own
+nested	30	10	reached: nested: refused: two terms that differ in the table of a column
+nested	21	7	reached: nested: refused: write 1 = 0 for a test for NULL of a literal
+nested	23	7	reached: nested: refused: write 1 = 1 for a test for NULL of a literal
+nested	28	9	reached: nested: refused: write the table of a column outside the subquery in both terms
+nested	881	293	reached: nested: select compared with SQLite
+nested	22	7	reached: nested: write: no such table
+nested	9	3	reached: several statements through prepare, exec not supported
+nested	8	2	reached: several statements through prepare, exec several times not supported
+nested	18	6	reached: several statements: 5 statements failed
+nested	103	34	reached: several statements: 5 statements ok
+nested	441	147	reached: several statements: createindex that ran
+nested	335	111	reached: several statements: createtable that ran
+nested	18	6	reached: several statements: failed
+nested	15	5	reached: several statements: failed after a statement ran: attempt to write a readonly database
+nested	1878	626	reached: several statements: insert that ran
+nested	103	34	reached: several statements: ok
+nested	121	40	reached: several statements: statements that depend on each other first
+nested	152	50	reached: several statements: update that ran
+nested	1518	506	reached: table read back after an update or a delete
+nested	261	87	reached: update WHERE that reads a get of one key ok, rows changed
+nested	59	19	reached: update with WHERE attempt to write a readonly database
+nested	100	33	reached: update with WHERE ok, no row found
+nested	261	87	reached: update with WHERE ok, rows changed
+nested	38	12	reached: upsert do nothing on a conflict ok
+nested	2456	818	reached: upsert do nothing without a conflict ok
+nested	323	107	reached: upsert in a read-only transaction attempt to write a readonly database
+nested	635	211	reached: upsert prepared and run again ok
+nested	209	69	read-only transaction begin ok
+nested	63	21	read-only transaction commit ok on a pinned connection
+nested	81	27	read-only transaction commit ok through the pool
+nested	29	9	read-only transaction rollback ok on a pinned connection
+nested	36	12	read-only transaction rollback ok through the pool
+nested	73	24	read-only transaction: call prepare outside, exec in the transaction
+nested	33	11	read-only transaction: call prepare outside, query in the transaction
+nested	10	3	read-only transaction: call prepare, exec several times with arguments
+nested	28	9	read-only transaction: createtable attempt to write a readonly database
+nested	376	125	read-only transaction: insert attempt to write a readonly database
+nested	172	57	read-only transaction: insert no such table
+nested	34	11	read-only transaction: insert with a parameter attempt to write a readonly database
+nested	4	1	read-only transaction: insert with a parameter while rows are open
+nested	18	6	read-only transaction: reached: several statements: failed
+nested	32	10	read-only transaction: rows left open
+nested	61	20	read-only transaction: select ok with rows
+nested	43	14	select no rows
+nested	338	112	select no such table
+nested	838	279	select ok
+nested	566	188	select ok with rows
+nested	384	128	write transaction begin ok
+nested	42	14	write transaction commit ok after a create table
+nested	100	33	write transaction commit ok after a failed call
+nested	41	13	write transaction commit ok after a statement with RETURNING
+nested	118	39	write transaction commit ok after an insert
+nested	113	37	write transaction commit ok on a pinned connection
+nested	145	48	write transaction commit ok through the pool
+nested	11	3	write transaction commit ok while rows are open
+nested	27	9	write transaction rollback ok after a create table
+nested	49	16	write transaction rollback ok after a failed call
+nested	24	8	write transaction rollback ok after a statement with RETURNING
+nested	57	19	write transaction rollback ok after an insert
+nested	67	22	write transaction rollback ok on a pinned connection
+nested	59	19	write transaction rollback ok through the pool
+nested	13	4	write transaction rollback ok while rows are open
+nested	44	14	write transaction: call exec with arguments
+nested	4	1	write transaction: call prepare outside, exec in the transaction with arguments
+nested	6	2	write transaction: call prepare, exec several times with arguments
+nested	17	5	write transaction: call prepare, exec with arguments
+nested	40	13	write transaction: call query beside the transaction
+nested	278	92	write transaction: call query, rows left open
+nested	62	20	write transaction: createtable ok
+nested	98	32	write transaction: insert no such table
+nested	814	271	write transaction: insert ok
+nested	5	1	write transaction: insert while rows are open
+nested	22	7	write transaction: insert with a parameter ok
+nested	21	7	write transaction: reached: several statements: ok
+nested	91	30	write transaction: rows left open
+nested	29	9	write transaction: rows of RETURNING left open
+nested	56	18	write transaction: select ok with rows after a write of the transaction
+nested	39	13	write transaction: select while rows are open
 snapshots	28	9	addcolumn attempt to write a readonly database
 snapshots	39	13	addcolumn duplicate column name
 snapshots	49	16	addcolumn no such table
