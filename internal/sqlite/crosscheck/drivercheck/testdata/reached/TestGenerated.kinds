@@ -2681,6 +2681,77 @@
 8	reached: foreign keys: upsert of no column of a key
 5	reached: foreign keys: upsert of no column of a key of several rows
 4	reached: foreign keys: upsert of no column of a key of several rows that fails
+# -> and ->> of JSON, of the profile json: a third of what it reaches.
+408	reached: json: ->
+241	reached: json: ->> in a cast as INTEGER
+119	reached: json: ->> in a cast as REAL
+283	reached: json: ->> in a cast as TEXT
+76	reached: json: ->> tested for NULL
+80	reached: json: a document within a string of another
+3	reached: json: advice followed: -> after ->
+2	reached: json: advice followed: -> after ->>
+4	reached: json: advice followed: -> as a condition
+3	reached: json: advice followed: -> compared by its order
+2	reached: json: advice followed: -> compared with a number
+2	reached: json: advice followed: -> compared with a value that is no JSON
+5	reached: json: advice followed: -> in arithmetic
+3	reached: json: advice followed: ->> after ->
+1	reached: json: advice followed: ->> as a condition
+4	reached: json: advice followed: ->> without a CAST
+3	reached: json: advice followed: ->> without a CAST in SET
+4	reached: json: advice followed: ->> without a CAST in WHERE
+4	reached: json: advice followed: a CAST of -> to INTEGER
+3	reached: json: advice followed: a CAST of -> to TEXT
+2	reached: json: advice followed: a CAST of ->> tested for NULL
+5	reached: json: advice followed: a CAST of ->> to BLOB
+2	reached: json: advice followed: a path that is a parameter
+5	reached: json: advice followed: a path that is an index
+3	reached: json: advice followed: a path with a name that needs quotes
+4	reached: json: advice followed: a path without $
+4	reached: json: advice followed: json
+4	reached: json: advice followed: json_array_length
+4	reached: json: advice followed: json_each
+4	reached: json: advice followed: json_extract
+2	reached: json: advice followed: json_extract tested for NULL
+4	reached: json: advice followed: json_set
+3	reached: json: advice followed: json_type
+24	reached: json: an operator in DO UPDATE
+12	reached: json: an operator in GROUP BY
+2	reached: json: an operator in HAVING
+40	reached: json: an operator in ON
+65	reached: json: an operator in ORDER BY
+63	reached: json: an operator in SET
+28	reached: json: an operator in VALUES
+278	reached: json: an operator in WHERE
+57	reached: json: an operator in an aggregate
+557	reached: json: an operator in the select list
+5	reached: json: refused: -> after ->
+3	reached: json: refused: -> after ->>
+4	reached: json: refused: -> as a condition
+5	reached: json: refused: -> compared by its order
+3	reached: json: refused: -> compared with a number
+3	reached: json: refused: -> compared with a value that is no JSON
+5	reached: json: refused: -> in arithmetic
+4	reached: json: refused: ->> after ->
+3	reached: json: refused: ->> as a condition
+4	reached: json: refused: ->> without a CAST
+5	reached: json: refused: ->> without a CAST in SET
+4	reached: json: refused: ->> without a CAST in WHERE
+6	reached: json: refused: a CAST of -> to INTEGER
+3	reached: json: refused: a CAST of -> to TEXT
+3	reached: json: refused: a CAST of ->> tested for NULL
+6	reached: json: refused: a CAST of ->> to BLOB
+4	reached: json: refused: a path that is a parameter
+5	reached: json: refused: a path that is an index
+4	reached: json: refused: a path with a name that needs quotes
+3	reached: json: refused: a path without $
+4	reached: json: refused: json
+5	reached: json: refused: json_array_length
+4	reached: json: refused: json_each
+4	reached: json: refused: json_extract
+4	reached: json: refused: json_extract tested for NULL
+4	reached: json: refused: json_set
+5	reached: json: refused: json_type
 15	reached: nested: DISTINCT of an expression with a column outside the subquery: no rows
 5	reached: nested: DISTINCT of an expression with a column outside the subquery: no such table
 24	reached: nested: DISTINCT of an expression with a column outside the subquery: rows

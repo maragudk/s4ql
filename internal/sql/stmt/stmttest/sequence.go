@@ -205,6 +205,8 @@ type Sequence struct {
 	likes *likeSequence
 	// textFns draws the calls of [Profile.TextFns], or is nil.
 	textFns *textFnsSequence
+	// json draws the calls of [Profile.JSON], or is nil.
+	json *jsonSequence
 	// windows draws every call of a profile of window functions, or is nil.
 	windows *windowSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
@@ -567,6 +569,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaTextFns) {
 		q.textFns = newTextFnsSequence(q.entity(areaTextFns, "tables"))
+	}
+	if p.on(areaJSON) {
+		q.json = newJSONSequence(q.entity(areaJSON, "tables"))
 	}
 	if p.on(areaWindows) {
 		q.windows = newWindowSequence(q.entity(areaWindows, "tables"))
@@ -2625,6 +2630,8 @@ type Call struct {
 	Besides *Besides
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
 	At time.Time
+	// Sound reports whether no value that the call reads can fail an expression of it.
+	Sound bool
 }
 
 // TextEdge is a text that the generator wrote for an edge of the length limit: of a concatenation
@@ -2681,6 +2688,9 @@ func (q *Sequence) OpeningLen() int {
 	}
 	if q.textFns != nil {
 		return len(q.textFns.queue)
+	}
+	if q.json != nil {
+		return len(q.json.queue)
 	}
 	if q.uniques != nil {
 		return len(q.uniques.queue)
@@ -2957,6 +2967,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.textFns != nil {
 		return q.textFns.next(q.stream(areaTextFns))
+	}
+	if q.json != nil {
+		return q.json.next(q.stream(areaJSON))
 	}
 	if len(q.aggregateCalls) > 0 {
 		c := q.aggregateCalls[0]

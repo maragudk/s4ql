@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -465,12 +466,15 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 
 // namedRefusals of refusals, as [listedRefusals] and [arithmeticRefusals] give them: the earliest
 // refusal of a name — an alias in the WHERE or an alias of the statement in a subquery, of EXISTS or
-// scalar — where [prepareRefusals] gives it precedence.
+// scalar — where [prepareRefusals] gives it precedence. A subquery that names an alias and has a column
+// outside it in its ORDER BY is refused for the ORDER BY, so every such refusal after the alias is one too.
 func namedRefusals(refusals []string) []string {
 	var best string
 	bestOff := -1
+	orders := map[string]int{}
 	for _, r := range refusals {
-		if !strings.Contains(r, ": alias in WHERE ") && !strings.Contains(r, ": alias of the select list in a subquery; ") {
+		order := strings.Contains(r, ": column outside a subquery in its ORDER BY; ")
+		if !order && !strings.Contains(r, ": alias in WHERE ") && !strings.Contains(r, ": alias of the select list in a subquery; ") {
 			continue
 		}
 		_, rest, ok := strings.Cut(r, "(at offset ")
@@ -481,14 +485,24 @@ func namedRefusals(refusals []string) []string {
 		if err != nil {
 			continue
 		}
-		if bestOff < 0 || off < bestOff {
+		if order {
+			orders[r] = off
+		} else if bestOff < 0 || off < bestOff {
 			best, bestOff = r, off
 		}
 	}
 	if best == "" {
 		return nil
 	}
-	return []string{best}
+	named := []string{best}
+	if strings.Contains(best, " in a subquery; ") {
+		for _, r := range slices.Sorted(maps.Keys(orders)) {
+			if orders[r] > bestOff {
+				named = append(named, r)
+			}
+		}
+	}
+	return named
 }
 
 // listedOutcome judges the answer a, of the instance of the pair or of the other instance, to the
