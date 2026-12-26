@@ -674,13 +674,12 @@ func (w *windowInput) carry(row, wide []*s4qlpb.Value) error {
 	for i := range w.carried {
 		c := &w.carried[i]
 		v, err := c.compute(row)
-		if err != nil {
-			if w.bugs.carriedErrorLost {
-				// The planted bug: a value that fails is NULL.
-				v, err = null(), nil
-			} else {
-				return err
-			}
+		switch {
+		case err != nil && w.bugs.carriedErrorLost:
+			// The planted bug: a value that fails is NULL.
+			v = null()
+		case err != nil:
+			return err
 		}
 		if c.item == nil {
 			operands = append(operands, v)

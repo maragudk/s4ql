@@ -167,7 +167,7 @@ func (d *CountDistinctModel) holds() error {
 		case stmt.ExprExists, stmt.ExprSubquery, stmt.ExprExcluded, stmt.ExprIn, stmt.ExprOr, stmt.ExprAnd:
 			refuse("%v in the select list, HAVING, or ORDER BY", e.Kind)
 		case stmt.ExprCall:
-			if e.Function != stmt.FuncHex && e.Function != stmt.FuncLower && !(d.chooses && (e.Chooses() || e.Function == stmt.FuncAbs)) {
+			if e.Function != stmt.FuncHex && e.Function != stmt.FuncLower && (!d.chooses || !e.Chooses() && e.Function != stmt.FuncAbs) {
 				refuse("the function %v", e.Function)
 			}
 		case stmt.ExprColumn:
