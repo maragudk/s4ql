@@ -1530,17 +1530,19 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 		out.changes++
 	}
 
-	columns := func() error { return tx.spoolSchema(w, out) }
-	rows := func() error { return tx.spoolRows(ctx, w, out) }
-	order := []func() error{columns, rows}
+	schema, late := tx.schema, []schemaChange(nil)
 	if d.bugs.addedAfterRows {
 		// The planted bug.
-		order = []func() error{rows, columns}
+		schema, late = tx.addedLast()
 	}
-	for _, spool := range order {
-		if err := spool(); err != nil {
-			return nil, fail(err)
-		}
+	if err := tx.spoolSchema(w, out, schema); err != nil {
+		return nil, fail(err)
+	}
+	if err := tx.spoolRows(ctx, w, out); err != nil {
+		return nil, fail(err)
+	}
+	if err := tx.spoolSchema(w, out, late); err != nil {
+		return nil, fail(err)
 	}
 
 	created, err := tx.spoolCreatedIndexes(w)
@@ -1563,10 +1565,9 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 	return out, nil
 }
 
-// spoolSchema writes the changes of the tables themselves, in the order in which the transaction made them.
-func (tx *Tx) spoolSchema(w *format.CommitWriter, out *spooled) error {
+// spoolSchema writes changes of the tables themselves, in their order.
+func (tx *Tx) spoolSchema(w *format.CommitWriter, out *spooled, changes []schemaChange) error {
 	bugs := tx.d.bugs
-	changes := tx.schema
 	if bugs.addedReversed {
 		// The planted bug.
 		changes = addedReversed(changes)
