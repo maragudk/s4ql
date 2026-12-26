@@ -543,6 +543,11 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 			"create unique index pa on p (a)", "alter table e add column f int references p (a) on update cascade",
 			"insert into p values (1, 5, null), (2, 1, null)", "insert into d values (5), (1)", "update p set a = 1 where k = 1", "insert into e values (1, 1)")
 		is.True(t, strings.Contains(advice("update p set a = 5, b = 3 where k = 1"), "e (f) REFERENCES p (a)"))
+		// The names of the columns can make two keys read alike.
+		d = newDuo(t, 0, "create table p (id int primary key) strict, without rowid",
+			`create table t (k int primary key, x int references p (id) on update cascade, v int, "z, q" int, "k, z" int, q int, unique (x, v), foreign key (k, "z, q") references t (x, v) on update cascade, foreign key ("k, z", q) references t (x, v) on update cascade) strict, without rowid`,
+			"insert into p values (1)", "insert into t values (0, 1, 10, null, null, null), (1, 1, 20, 10, null, null)")
+		is.Equal(t, "a row with the values must be in the table that is referenced when the statement ends: t (x) REFERENCES p (id)", advice("update p set id = 2"))
 		// The key of a tree cascades into itself and leads nowhere else.
 		d = newDuo(t, 0, "create table t (id int primary key, parent int references t (id) on update cascade) strict, without rowid", "create table c (id int primary key references t (id)) strict, without rowid",
 			"insert into t values (1, null), (2, 1)", "insert into c values (1)")

@@ -131,10 +131,10 @@ func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []i
 		sets  []int
 	}
 	// cascading are the keys that cascade: from the columns of the parent to those of the child, with the folded
-	// names of the two and the primary key of the child.
+	// names of the two and the primary key of the child. The text of two keys can be the same, and key is not.
 	type cascade struct {
-		parent, child, text string
-		from, to, childKey  []int
+		parent, child, text, key string
+		from, to, childKey       []int
 	}
 	var cascading []cascade
 	seen := map[string]bool{}
@@ -170,7 +170,7 @@ func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []i
 			for _, position := range c.GetPrimaryKey() {
 				childKey = append(childKey, int(position))
 			}
-			cascading = append(cascading, cascade{fold(p.table.GetTable()), fold(r.Child), text, r.Parent, r.Columns, childKey})
+			cascading = append(cascading, cascade{fold(p.table.GetTable()), fold(r.Child), text, of, r.Parent, r.Columns, childKey})
 			for _, k := range c.GetForeignKeys() {
 				if other := keyText(c, k); !sameKeyAs(c, k, p.table, r) && !slices.Contains(given, other) && slices.ContainsFunc(k.GetColumns(), func(p uint32) bool { return slices.Contains(r.Columns, int(p)) }) {
 					given = append(given, other)
@@ -188,7 +188,7 @@ func keysOfUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, sets []i
 				by = on[n]
 			}
 			for _, o := range cascading {
-				if o.parent == by.child && meet(o.from, by.to) && !slices.ContainsFunc(on, func(x cascade) bool { return x.text == o.text }) {
+				if o.parent == by.child && meet(o.from, by.to) && !slices.ContainsFunc(on, func(x cascade) bool { return x.key == o.key }) {
 					on = append(on, o)
 				}
 			}
