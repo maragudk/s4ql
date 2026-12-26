@@ -1786,8 +1786,9 @@ type pair struct {
 	// subquery, if it generates the calls, or "", and sets reports whether the last does.
 	filters string
 	sets    bool
-	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], and uniques for one of the second.
-	keys, uniques bool
+	// keys is set for a sequence of [stmttest.Keys], [stmttest.Unique], or [stmttest.InLookups], uniques for one
+	// of the second, and lookups for one of the third.
+	keys, uniques, lookups bool
 	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder], for which keys and windows are set too.
 	uniqueOrders bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries].
@@ -8241,7 +8242,8 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	begins := 5 * q.Profile().Transactions / 2
 	p.countDistinct, p.windows = q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.Windows || q.Profile() == stmttest.UniqueOrder
 	p.uniques, p.uniqueOrders = q.Profile() == stmttest.Unique, q.Profile() == stmttest.UniqueOrder
-	p.keys = q.Profile() == stmttest.Keys || p.uniques || q.Profile() == stmttest.UniqueOrder
+	p.lookups = q.Profile() == stmttest.InLookups
+	p.keys = q.Profile() == stmttest.Keys || p.uniques || q.Profile() == stmttest.UniqueOrder || p.lookups
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
 	p.foreigns, p.drops = q.Profile().HasForeignKeys(), q.Profile() == stmttest.DropColumns
 	p.schemas = q.Profile() == stmttest.Schema
@@ -8555,7 +8557,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns, stmttest.JSON:
 		// Include each advice that is followed, and an upsert that chooses or each error.
 		return 100
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.InLookups:
 		// Include each advice that is followed.
 		return 150
 	case stmttest.Snapshots:

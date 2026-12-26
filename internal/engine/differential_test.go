@@ -1585,9 +1585,12 @@ type pair struct {
 	distinct bool
 	// countDistinct is set for a sequence of [stmttest.CountDistinct], for [pair.checkCountDistinctModel].
 	countDistinct bool
-	// keys is set for a sequence of [stmttest.Keys] or [stmttest.Unique], each select of which a model
-	// judges, and uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite.
-	keys, uniques bool
+	// keys is set for a sequence of [stmttest.Keys], [stmttest.Unique], or [stmttest.InLookups], each select
+	// of which a model judges, uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite,
+	// and lookups for one of the third, whose events [pair.reachLookups] reads.
+	keys, uniques, lookups bool
+	// event is that of the last write of a sequence of [stmttest.InLookups].
+	event map[string]string
 	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys], whose statements other than selects
 	// [pair.checkKeyed] judges.
 	foreigns bool
@@ -1800,9 +1803,9 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union, profile == stmttest.Unique
-	p.uniqueOrders = profile == stmttest.UniqueOrder
+	p.lookups, p.uniqueOrders = profile == stmttest.InLookups, profile == stmttest.UniqueOrder
 	p.foreigns = profile.HasForeignKeys()
-	p.keys = profile == stmttest.Keys || p.uniques || profile == stmttest.ForeignKeys || p.uniqueOrders
+	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile == stmttest.ForeignKeys || p.uniqueOrders
 	p.unions = profile == stmttest.Union
 	p.schemas = profile == stmttest.Schema
 	p.json = profile == stmttest.JSON
@@ -1846,6 +1849,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "unique: "
 	case p.foreigns:
 		return "foreign keys: "
+	case p.lookups:
+		return "inlookup: "
 	case p.keys:
 		return "keys: "
 	}
@@ -2005,11 +2010,20 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		p.computed = slices.Clone(vs)
 		return vs
 	})
+	p.event = nil
+	// An insert of several rows keeps its event itself, and looks nothing up.
+	looks := p.lookups && i.events != nil && !strings.HasPrefix(src, "insert ")
+	if looks {
+		i.events.keep(true)
+	}
 	var got answer
 	if c.Query {
 		got = i.queryValues(src, values(c.Args))
 	} else {
 		got = i.execValues(src, values(c.Args))
+	}
+	if looks {
+		p.event = i.events.keep(false)
 	}
 	p.last = got
 	p.y.add(src, got)
@@ -2849,7 +2863,7 @@ func candidates(src string, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex, a
 		if !ok {
 			return a, false
 		}
-		if key := fmt.Sprint(a.String(), a.Index, a.Equal, a.Lower, a.LowerOpen, a.Upper, a.UpperOpen, a.Backward); !seen[key] {
+		if key := fmt.Sprint(a.String(), a.Index, a.Equal, a.Points, a.After, a.Lower, a.LowerOpen, a.Upper, a.UpperOpen, a.Backward); !seen[key] {
 			seen[key] = true
 			cs = append(cs, candidate{path: p, access: a})
 		}
@@ -2875,7 +2889,7 @@ func candidates(src string, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex, a
 				if !ok {
 					continue
 				}
-				for pins := range len(a.Equal) {
+				for pins := range a.Pinned() {
 					p.Limited, p.Pins = true, pins
 					add(p)
 				}
@@ -2953,12 +2967,16 @@ func pathKinds(k candidate, key []keyColumn, ct *s4qlpb.CreateTable) []string {
 	ranged := ""
 	if a.Lower != nil || a.Upper != nil {
 		ranged = " and a range"
-		if key[len(a.Equal)].descending {
+		if key[a.Pinned()].descending {
 			kinds = append(kinds, "path with a range on a descending column")
 		}
 	}
-	kinds = append(kinds, fmt.Sprint("path of ", by, " with ", len(a.Equal), " pinned", ranged))
-	if slices.ContainsFunc(a.Equal, (*s4qlpb.Value).HasNull) {
+	looked := ""
+	if a.Points != nil {
+		looked = " by the values of IN"
+	}
+	kinds = append(kinds, fmt.Sprint("path of ", by, " with ", a.Pinned(), " pinned", looked, ranged))
+	if slices.ContainsFunc(append(slices.Clone(a.Equal), a.After...), (*s4qlpb.Value).HasNull) {
 		kinds = append(kinds, "path with a pin of NULL")
 	}
 	if a.Index != "" {
@@ -3130,35 +3148,44 @@ func (p *pair) checkPlan(src, table string, a engine.Access, ct *s4qlpb.CreateTa
 	if other.d == nil || p.inTx || a.None || a.Point != nil || table == stmttest.SchemaTable {
 		return ""
 	}
-	sql, plan := scanPlan(p.t, other, table, a)
-	want := wantPlans(a, ct, cis)
-	if !slices.Equal(plan, want) {
-		return fmt.Sprintf("%q: the cache runs %q for the access %v, and SQLite's plan for it is %q, where it must be %q", src, sql, a, plan, want)
+	for _, scan := range a.Scans {
+		sql, plan := scanPlan(p.t, other, table, scan)
+		want := wantPlans(scan, ct, cis)
+		if !slices.Equal(plan, want) {
+			return fmt.Sprintf("%q: the cache runs %q for the access %v, and SQLite's plan for it is %q, where it must be %q", src, sql, a, plan, want)
+		}
 	}
 	p.count("plan of the cache checked")
 	return ""
 }
 
-// wantPlans are the rows of SQLite's plan of the statement of the cache for the scan of the access a
+// wantPlans are the rows of SQLite's plan of the statement of the cache for the scan a
 // on the table ct with the indexes cis: the row of [wantPlan], and then SQLite's sort exactly where a
-// is sorted and can read more than one row. A scan that pins every column of a unique index to a
-// value other than NULL reads one row at most, for which SQLite plans no sort.
-func wantPlans(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) []string {
+// is sorted and can read more than one row. A scan that pins every column of a unique index to one
+// value other than NULL reads one row at most, and so does a scan of a list of one value that pins every
+// column of the primary key. SQLite plans no sort for these.
+func wantPlans(a core.IndexScan, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) []string {
 	plan := []string{wantPlan(a, ct, cis)}
 	oneRow := slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
 		n := len(ci.GetColumns())
-		return ci.GetIndex() == a.Index && ci.GetUnique() && len(a.Equal) >= n && !slices.ContainsFunc(a.Equal[:n], (*s4qlpb.Value).HasNull)
+		return ci.GetIndex() == a.Index && ci.GetUnique() && len(a.Equal) >= n && (len(a.In) == 0 || a.InAt >= n) && !slices.ContainsFunc(a.Equal[:n], (*s4qlpb.Value).HasNull)
 	})
-	if a.Sorted && !oneRow {
+	if held := len(a.Equal) + min(len(a.In), 1); len(a.In) == 1 {
+		oneRow = oneRow || a.Index == "" && held == len(ct.GetPrimaryKey()) || slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
+			n := len(ci.GetColumns())
+			return ci.GetIndex() == a.Index && ci.GetUnique() && held >= n && a.InAt < n && !slices.ContainsFunc(a.Equal[:n-1], (*s4qlpb.Value).HasNull)
+		})
+	}
+	if len(a.Order) > 0 && !oneRow {
 		plan = append(plan, "USE TEMP B-TREE FOR ORDER BY")
 	}
 	return plan
 }
 
-// scanPlan of the scan of the access a of the table of the name in the instance i, outside a
+// scanPlan of the scan a of the table of the name in the instance i, outside a
 // transaction: the statement that the cache runs, and SQLite's plan for it, as
 // [core.ReadTx.ScanPlan] gives them.
-func scanPlan(t testing.TB, i *instance, table string, a engine.Access) (string, []string) {
+func scanPlan(t testing.TB, i *instance, table string, a core.IndexScan) (string, []string) {
 	t.Helper()
 	ctx := t.Context()
 	rd, err := i.d.Reader(ctx)
@@ -3167,28 +3194,29 @@ func scanPlan(t testing.TB, i *instance, table string, a engine.Access) (string,
 	r, err := rd.Read(ctx)
 	is.NotError(t, err)
 	defer func() { is.NotError(t, r.Close(ctx)) }()
-	sql, plan, err := r.ScanPlan(ctx, table, a.Scan())
+	sql, plan, err := r.ScanPlan(ctx, table, a)
 	is.NotError(t, err)
 	return sql, plan
 }
 
-// wantPlan is the one row of SQLite's plan of the statement of the cache for the scan of the access
+// wantPlan is the one row of SQLite's plan of the statement of the cache for the scan
 // a on the table ct with the indexes cis: a search of the index of a, or of the primary key, with a
 // constraint for each pinned column and for each bound of the next, or a scan of the index or of the
 // table where a pins and bounds nothing, and no sort, since the statement orders by the key that the
 // index holds. An index whose key holds every column of the table covers it, but SQLite does not see that of the
 // index of a UNIQUE constraint that has them only with the columns of the primary key behind its own.
-func wantPlan(a engine.Access, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) string {
-	key := accessKey(a, ct, cis)
+func wantPlan(a core.IndexScan, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) string {
+	key := accessKey(engine.Access{Index: a.Index}, ct, cis)
 	var constraints []string
-	for i := range a.Equal {
+	held := len(a.Equal) + min(len(a.In), 1)
+	for i := range held {
 		constraints = append(constraints, key[i].name+"=?")
 	}
-	if a.Lower != nil {
-		constraints = append(constraints, key[len(a.Equal)].name+">?")
+	if a.Lower.Value != nil {
+		constraints = append(constraints, key[held].name+">?")
 	}
-	if a.Upper != nil {
-		constraints = append(constraints, key[len(a.Equal)].name+"<?")
+	if a.Upper.Value != nil {
+		constraints = append(constraints, key[held].name+"<?")
 	}
 	by := "PRIMARY KEY"
 	if a.Index != "" {
@@ -3454,6 +3482,8 @@ func (p *pair) reach(c stmttest.Call, got answer) {
 	s, _ := stmt.Check(c.Src)
 	if p.y != nil && p.uniques {
 		p.reachUnique(s, got)
+	} else if p.y != nil && p.lookups {
+		p.reachLookups(s, c, got, p.event)
 	} else if p.y != nil && p.keys {
 		p.reachKeyWrite(s, got)
 	}
@@ -4330,6 +4360,15 @@ func accessOf(a engine.Access) stmttest.Access {
 	for _, v := range append(slices.Clone(a.Point), a.Equal...) {
 		m.Pins = append(m.Pins, value(v))
 	}
+	if a.Points != nil {
+		m.Points = []any{}
+	}
+	for _, v := range a.Points {
+		m.Points = append(m.Points, value(v))
+	}
+	for _, v := range a.After {
+		m.After = append(m.After, value(v))
+	}
 	m.Lower, m.Upper = value(a.Lower), value(a.Upper)
 	return m
 }
@@ -4367,7 +4406,10 @@ func checkChoice(t testing.TB, o *oracle, s *stmt.Select, args []any, c stmttest
 		if want.Index == "" {
 			kind = "the primary key"
 		}
-		kind += fmt.Sprint(" with ", len(want.Pins), " pinned")
+		kind += fmt.Sprint(" with ", want.Held(), " pinned")
+		if want.Points != nil {
+			kind += " by the values of IN"
+		}
 		if want.Lower != nil || want.Upper != nil {
 			kind += " and a range"
 		}
@@ -5460,7 +5502,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional, stmttest.TextFns, stmttest.JSON:
 		// Include each form in each place, and each advice that is followed.
 		n *= 3
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.Snapshots:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.Snapshots, stmttest.InLookups:
 		// Include each advice that is followed, and a snapshot of each form of a schema.
 		n *= 3
 	}
@@ -6506,6 +6548,16 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select x.k from ts x left join ts y on x.k > 0 join ts z on z.k = x.k and y.k = x.k",
 		"select x.k from ts x join (ts y join ts z on z.k = y.k) on y.k = x.k",
 		"select a.v1, b.v1, c.v1, d.v1 from t1 a join t1 b on b.v1 = a.v1 left join t1 c on c.v1 = b.v1 + 0 and c.v1 = a.v1 cross join t1 d on d.v1 = c.v1 order by d.v1, a.v1, b.v1, c.v1",
+		// IN of a list on a column of a key, whose values the access looks up.
+		"select * from m2 where a in (2, null, 1, 2) order by a desc, b desc",
+		"select b, v from m2 where a = 1 and b in ('y', 'x', 'zz') and v is not null order by b limit 2",
+		"select a, count(*), max(v) from m2 where a in (1, 3) and b > 'a' group by a",
+		"select k from u2 where b in (4, 1 + 1, 1) order by b desc, k limit 3",
+		"select k from u2 where a = 1 and b in (2, 1) and k in (2, 5) order by e",
+		"select x.k, y.b from u2 x left join m2 y on y.a = x.a and y.b in ('x') where x.b in (1, 2) order by x.b, x.k, y.a, y.b",
+		"update m2 set a = a + 1 where a in (1, 2) returning a, b",
+		"update u2 set k = 3 - k where k in (1, 2)",
+		"delete from u2 where e in ('x', 'z', null)",
 		// ALTER TABLE, whose ADD COLUMN the pair judges by [stmttest.RuleOfAdd].
 		"alter table ts add column n int not null default 7",
 		"alter table t1 add \"a \"\"b\" real default (-0.5) not null;",
@@ -6681,6 +6733,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"delete from fp where k >= 2",
 		"delete from fp",
 		"delete from fc where p in (select k from fp where up is null)",
+		"select * from fc where a in (1, 2) and b = 1 order by c",
 		"select x.k, y.c from fp x left join fc y on y.p = x.k order by x.k, y.a, y.b",
 		"drop table fp",
 		"drop table fc",

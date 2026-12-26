@@ -57,7 +57,8 @@ func accessPosition(ct *s4qlpb.CreateTable, name string) int {
 }
 
 // accessConditions of a text such as "a = 1 and b is null and c > 'x'": conditions on the columns of
-// ct, with integers, texts in single quotes, reals with a point, and null for values.
+// ct, with integers, texts in single quotes, reals with a point, and null for values. The list of an IN
+// has no spaces, as in "a in (1,null)".
 func accessConditions(ct *s4qlpb.CreateTable, where string) []condition {
 	ops := map[string]stmt.Operator{"=": stmt.OpEqual, "<>": stmt.OpNotEqual, "<": stmt.OpLess, "<=": stmt.OpLessOrEqual, ">": stmt.OpGreater, ">=": stmt.OpGreaterOrEqual}
 	var conditions []condition
@@ -65,6 +66,15 @@ func accessConditions(ct *s4qlpb.CreateTable, where string) []condition {
 		words := strings.Fields(term)
 		c := condition{position: accessPosition(ct, words[0])}
 		switch {
+		case words[1] == "in":
+			c.op = stmt.OpIn
+			for v := range strings.SplitSeq(strings.Trim(words[2], "()"), ",") {
+				c.list = append(c.list, accessConditions(ct, words[0]+" = "+v)...)
+			}
+			var err error
+			if c.points, err = distinctOf(c.list); err != nil {
+				panic(err)
+			}
 		case strings.HasSuffix(term, " is null"):
 			c.op = stmt.OpIsNull
 		case strings.HasSuffix(term, " is not null"):
@@ -133,6 +143,12 @@ func accessText(a access) string {
 	if len(a.equal) > 0 {
 		text += " = " + list(a.equal)
 	}
+	if a.points != nil {
+		text += " in (" + list(a.points) + ")"
+	}
+	if len(a.after) > 0 {
+		text += " = " + list(a.after)
+	}
 	if a.lower.value != nil {
 		text += map[bool]string{true: " > ", false: " >= "}[a.lower.open] + value(a.lower.value)
 	}
@@ -151,7 +167,7 @@ func turnedWhere(where string, turn func(n int) bool) string {
 	n := 0
 	for i, c := range conditions {
 		fields := strings.Fields(c)
-		if len(fields) != 3 || fields[1] == "is" {
+		if len(fields) != 3 || fields[1] == "is" || fields[1] == "in" {
 			continue
 		}
 		if swapped[fields[1]] == "" {
@@ -256,6 +272,25 @@ func TestChooseAccess(t *testing.T) {
 		{name: "should give a tie of an index and the primary key of two columns to the primary key", table: two, indexes: [][]string{{"i", "k1"}}, where: "k1 = 2", want: "primary = 2"},
 		{name: "should take an index that pins into the primary key at its end over the primary key, which pins less", table: two, indexes: [][]string{{"i", "a"}}, where: "a = 1 and k1 = 2", want: "i = 1,2"},
 
+		{name: "should look the values of an IN up by the primary key, in ascending order, each once and without NULL", table: one, where: "k in (3,1,null,3,2)", want: "primary in (1,2,3)"},
+		{name: "should look the one value of an IN up as the values of a longer one", table: one, where: "k in (3)", want: "primary in (3)"},
+		{name: "should look nothing up for an IN of NULL alone", table: one, where: "k in (null)", want: "primary in ()"},
+		{name: "should read every row for an IN of NULL alone on a column that is in no key, as for any other value", table: one, where: "a in (null)", want: "full"},
+		{name: "should read every row for an IN on the second column of an index alone", table: one, indexes: [][]string{{"i", "a", "e"}}, where: "e in (1,2)", want: "full"},
+		{name: "should look the values of an IN up by an index, also of one that holds the column descending", table: one, indexes: [][]string{{"i", "a desc"}}, where: "a in (2,1)", want: "i in (1,2)"},
+		{name: "should look up the values of an IN after a pinned column", table: one, indexes: [][]string{{"i", "a", "e"}}, where: "e in (2,1) and a = 5", want: "i = 5 in (1,2)"},
+		{name: "should pin and bound the columns after that of an IN for each value", table: one, indexes: [][]string{{"i", "a", "b", "e"}}, where: "a in (2,1) and b is null and e > 3", want: "i in (1,2) = null > 3"},
+		{name: "should leave a second IN to the filter, and bound its column", table: one, indexes: [][]string{{"i", "a", "e"}}, where: "a in (2,1) and e in (3,4) and e > 3", want: "i in (1,2) > 3"},
+		{name: "should take the first of two IN on a column", table: one, where: "k in (2,1) and k in (3,2)", want: "primary in (1,2)"},
+		{name: "should pin a column with = also after an IN on it", table: one, indexes: [][]string{{"i", "a"}}, where: "a in (2,1) and a = 7", want: "i = 7"},
+		{name: "should leave a bound on the column of an IN to the filter", table: one, where: "k in (1,2,3) and k > 1", want: "primary in (1,2,3)"},
+		{name: "should take the primary key that = and an IN hold whole over an index that pins as much or more", table: one, indexes: [][]string{{"i", "a", "e"}}, where: "k in (1,2) and a = 5 and e = 6", want: "primary in (1,2)"},
+		{name: "should take the primary key of two columns that = and an IN hold whole", table: two, indexes: [][]string{{"i", "a"}}, where: "a = 1 and k2 in (4,3) and k1 = 2", want: "primary = 2 in (3,4)"},
+		{name: "should take, of two that pin as many, the one without an IN", table: one, indexes: [][]string{{"i1", "a"}, {"i2", "e"}}, where: "a in (1,2) and e = 3", want: "i2 = 3"},
+		{name: "should take, of two that pin as many, the one without an IN, also over a range after the IN", table: one, indexes: [][]string{{"i2", "e"}, {"i1", "a", "d"}}, where: "a in (1,2) and e = 3 and d > 4", want: "i2 = 3"},
+		{name: "should count the column of an IN as pinned", table: one, indexes: [][]string{{"i1", "a"}, {"i2", "e", "a"}}, where: "a = 1 and e in (2,3)", want: "i2 in (2,3) = 1"},
+		{name: "should take an IN over a range", table: one, indexes: [][]string{{"i", "a"}}, where: "k > 1 and a in (1)", want: "i in (1) > 1"},
+
 		{name: "should scan goqite's index by the queue for its receive without ORDER BY", table: goqite, indexes: [][]string{{"goqite_queue_priority_created_idx", "queue", "priority desc", "created"}},
 			where: "queue = 'q' and timeout <= 't' and received < 3", want: "goqite_queue_priority_created_idx = 'q'"},
 		{name: "should take an index on the queue and the timeout over goqite's for its receive without ORDER BY", table: goqite,
@@ -283,11 +318,11 @@ func TestChooseAccess(t *testing.T) {
 			}
 			is.True(t, !a.backward, "the rules set no direction")
 
-			// The first two rules do not depend on the indexes, which is why a statement that they decide
-			// reads none.
+			// The first two rules and that of whole primary keys do not depend on the indexes, which is why
+			// a statement that they decide reads none.
 			without, err := chooseAccess(test.table, nil, conditions, orderBy{}, bugs{})
 			is.NotError(t, err)
-			if a.none || a.point != nil || without.none || without.point != nil {
+			if a.none || a.point != nil || a.wholeKeys(test.table) || without.none || without.point != nil || without.wholeKeys(test.table) {
 				is.Equal(t, accessText(a), accessText(without))
 			}
 		})

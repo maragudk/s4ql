@@ -224,6 +224,9 @@ type Profile struct {
 	// Correlated makes every call one of [correlatedSequence]: a statement with a subquery that names a
 	// column of the statement, or a write to its tables. The area of correlated subqueries is off without it.
 	Correlated bool
+	// Lookups makes every call one of [keySequence.lookup]: a statement whose WHERE has an IN of a list on a
+	// column of a key or of an index.
+	Lookups bool
 	// Uniques makes every call one of [uniqueSequence]: a statement on a table with constraints of
 	// uniqueness and unique indexes beside its primary key.
 	Uniques bool
@@ -622,6 +625,12 @@ var (
 	// again, and made without UNIQUE; and with the orders that s4ql refuses with advice, each followed by the
 	// statement that the advice leads to.
 	UniqueOrder = &Profile{Name: "uniqueorder", slot: 43, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, UniqueOrders: true}
+	// InLookups writes selects, joins, updates, and deletes with an IN of a list in WHERE, on the tables of
+	// Keys: on a column of the key or of an index, with = before it and with = or a range after it, beside
+	// another IN, NOT IN, and other conditions; of one value and of many, in any order, twice, NULL, and that
+	// no row has, as literals, arguments, and constants that are computed; in every order, with LIMIT, groups,
+	// DISTINCT, and errors; and updates that move a row to another value of the list.
+	InLookups = &Profile{Name: "inlookup", slot: 53, Weights: weights(1, 4, 16, 0, 6, 2, 0, 0), Transactions: 4, Parameters: 1, Lookups: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -629,7 +638,7 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
 func (p *Profile) DrawsJoins() bool {
-	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.ForeignKeys || p.TextFns || p.UniqueOrders
+	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.ForeignKeys || p.TextFns || p.UniqueOrders || p.Lookups
 }
 
 // HasForeignKeys reports whether p draws tables with foreign keys, whose writes need SQLite to enforce them:
@@ -656,6 +665,8 @@ func (p *Profile) AdviceKind() string {
 		return "schema: "
 	case p.UniqueOrders:
 		return "uniqueorder: "
+	case p.Lookups:
+		return "inlookup: "
 	}
 	return "joins: "
 }
@@ -679,10 +690,10 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
 // that it names, which leaves the slots before it to profiles to come:
-// slots 38, 42, 44 to 47, 50 to 56, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// slots 38, 42, 44 to 47, 50 to 52, 54 to 56, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Schema, JSON, DropColumns, InsertErrors, Snapshots}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Schema, JSON, InLookups, DropColumns, InsertErrors, Snapshots}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -811,6 +822,8 @@ const (
 	areaSets = "sets"
 	// areaCorrelated draws the tables and the calls of [correlatedSequence].
 	areaCorrelated = "correlated"
+	// areaLookups draws the tables of [newLookupSequence].
+	areaLookups = "lookups"
 	// areaUniques draws the tables and the calls of [uniqueSequence].
 	areaUniques = "uniques"
 	// areaForeignKeys draws the tables and the calls of [foreignSequence].
@@ -913,6 +926,8 @@ func (p *Profile) on(area string) bool {
 		return p.Sets
 	case areaCorrelated:
 		return p.Correlated
+	case areaLookups:
+		return p.Lookups
 	case areaUniques:
 		return p.Uniques
 	case areaForeignKeys:

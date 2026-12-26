@@ -65,6 +65,12 @@ const (
 	// attrIndexUnique is whether the index of a create index is unique. One that failed for the rows of its table
 	// has the extended code of a broken constraint, [attrExtendedCode] 2067.
 	attrIndexUnique = "statement.index.unique"
+	// attrInLookups is the number of values that an IN of a list gave the access of [attrAccess] to look
+	// up in its key, one after the other: those of the list that are not NULL, each once. Beside
+	// [attrRowsRead] it tells a long list from values with many rows. A statement whose access uses no IN
+	// has none, which tells one whose IN is left to test every row that the access reads, and so has one
+	// with [attrArms].
+	attrInLookups = "statement.in.lookups"
 	// attrDirection is the direction that the engine drew for a query, forward or backward, as
 	// [Engine.reading] draws it, so that a run whose rows depend on it can be told from its event: the
 	// direction of the scan of a query without ORDER BY, of the rows that tie of a query whose rows are
@@ -382,8 +388,10 @@ type report struct {
 	// access is how the statement reads the rows of its table, once that is chosen, and reader is the
 	// transaction that it reads them in, which had read before rows when it was chosen.
 	access string
-	reader reader
-	before int64
+	// lookups is the number of values that an IN gives the access to look up, or nil for one without.
+	lookups *int
+	reader  reader
+	before  int64
 	// direction is the direction that the engine drew for a query, forward or backward, or empty for a
 	// statement that drew none.
 	direction string
@@ -535,6 +543,7 @@ func (r *report) reads(rd reader, built any) {
 		r.drawn = r.windows.drawn
 	}
 	r.access, r.index, r.order = s.access.describe()
+	r.lookups = s.access.lookups()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
 	for _, sub := range s.subqueries {
 		r.before -= sub.rows
@@ -576,10 +585,10 @@ func (r *report) readsBodies() []slog.Attr {
 			}
 			r.read = slices.Concat(s.subqueries, r.read)
 		}
-		r.access, r.index = "none", ""
+		r.access, r.index, r.lookups = "none", "", nil
 		if s != nil && !s.streams {
 			r.access, r.index, _ = s.access.describe()
-			r.join = s.join
+			r.join, r.lookups = s.join, s.access.lookups()
 		} else if body.src != nil && s == nil {
 			// The innermost has no FROM.
 			r.access = ""
@@ -670,7 +679,7 @@ func (a *armsRead) of(s *scan) bool {
 
 // readsArms records what the arms of a compound read, and gives the attributes of it.
 func (r *report) readsArms(read *armsRead) []slog.Attr {
-	r.read, r.access, r.index, r.join = slices.Concat(read.subqueries, r.read), "none", "", nil
+	r.read, r.access, r.index, r.join, r.lookups = slices.Concat(read.subqueries, r.read), "none", "", nil, nil
 	r.seen += read.windowed
 	for _, access := range []string{"primary_key", "index", "full_scan"} {
 		if slices.Contains(read.accesses, access) {
@@ -702,6 +711,14 @@ func (a access) describe() (kind, index, order string) {
 		order = "sorted"
 	}
 	return kind, index, order
+}
+
+// lookups of the access that an IN gives, as [attrInLookups] says, or nil where none serves it.
+func (a access) lookups() *int {
+	if a.points == nil {
+		return nil
+	}
+	return new(len(a.points))
 }
 
 // doesNothing reports whether the sink s of the statement is [nothing], and records it for a
@@ -918,6 +935,9 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.index != "" {
 		attrs = append(attrs, slog.String(attrIndex, r.index))
+	}
+	if r.lookups != nil {
+		attrs = append(attrs, slog.Int(attrInLookups, *r.lookups))
 	}
 	if r.kind == "create_index" {
 		attrs = append(attrs, slog.Bool(attrIndexUnique, r.unique))

@@ -439,9 +439,9 @@ func TestEngine_queryWithKeyOfSeveralColumns(t *testing.T) {
 		{"select * from l where a = 1 and b >= 2 and b <= 3", false, "a scan with 1 pinned between two bounds"},
 		{"select * from l where a = 1 and b > 1 and c = 1", false, "a scan with 1 pinned from a lower bound"},
 		{"select * from l where b = 1 and c = 1", false, "a scan of every row"},
-		{"select * from l where a = 1 and b in (3, 1)", false, "a scan with 1 pinned"},
-		{"select * from l where a in (1, 3) and b = 1", false, "a scan of every row"},
-		{"select * from l where a = 1 and b = 1 and c in (2, 1)", false, "a scan with 2 pinned"},
+		{"select * from l where a = 1 and b in (3, 1)", false, "a scan with 1 pinned of 2 values"},
+		{"select * from l where a in (1, 3) and b = 1", false, "a scan of 2 values and 1 pinned after them"},
+		{"select * from l where a = 1 and b = 1 and c in (2, 1)", false, "a scan with 2 pinned of 2 values"},
 		{"select * from l where a = 1 and (b = 1 or b = 3)", false, "a scan with 1 pinned"},
 
 		{"select * from m order by b, a", true, "a scan of every row, in order"},

@@ -12397,6 +12397,206 @@ json	49	16	reached: values: NULL of an expression for a column without a default
 json	118	39	reached: values: computed: a parameter in an expression
 json	43	14	reached: values: do nothing of one row: evaluation error
 json	105	35	reached: values: do nothing of one row: ok
+inlookup	5	=	excused: evaluation error that SQLite's result of its operator justifies
+inlookup	3	1	reached: SET of the key UNIQUE constraint failed
+inlookup	8	2	reached: SET with literal integer ok, rows changed
+inlookup	3	1	reached: SET with literal null ok, rows changed
+inlookup	36	12	reached: WHERE run by a sample of its paths
+inlookup	50	16	reached: WHERE run by every path
+inlookup	35	11	reached: WHERE run by every path on a table with an index
+inlookup	19	6	reached: arithmetic with a column in SET of a update, UNIQUE constraint failed
+inlookup	62	20	reached: arithmetic with a column in SET of a update, ok
+inlookup	25	8	reached: arithmetic without a column in WHERE of a delete, ok
+inlookup	41	13	reached: arithmetic without a column in WHERE of a update, ok
+inlookup	5	1	reached: arithmetic: s4ql: division by zero in WHERE
+inlookup	5	1	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+inlookup	21	7	reached: arithmetic: update that computes its key from its row that changed rows
+inlookup	8	2	reached: arithmetic: update that copies another column alone that changed rows
+inlookup	53	17	reached: arithmetic: update that sets a column from itself that changed rows
+inlookup	173	57	reached: changed both ways
+inlookup	11	3	reached: chosen every row
+inlookup	18	6	reached: countdistinct: count(distinct x) over a table
+inlookup	8	2	reached: countdistinct: count(distinct x) over a table: duplicate dropped
+inlookup	3	1	reached: countdistinct: duplicate apart from its like
+inlookup	343	114	reached: create index if not exists did its work
+inlookup	178	59	reached: create index if not exists did nothing: an index of the name exists
+inlookup	161	53	reached: create index of 1 columns ok
+inlookup	182	60	reached: create index of 2 columns ok
+inlookup	356	118	reached: create index of a column of type INT ok
+inlookup	169	56	reached: create index of a column of type TEXT ok
+inlookup	454	151	reached: create index of a column that takes NULL ok
+inlookup	184	61	reached: create index of a descending column ok
+inlookup	343	114	reached: create index ok
+inlookup	71	23	reached: create index that holds the primary key ok
+inlookup	360	120	reached: create table if not exists did its work
+inlookup	195	65	reached: create table if not exists did nothing: a table of the name exists
+inlookup	120	40	reached: create table of 3 columns ok
+inlookup	360	120	reached: create table of mixed types ok
+inlookup	120	40	reached: create table of which every column outside the key takes NULL ok
+inlookup	240	80	reached: create table of which some columns outside the key take NULL ok
+inlookup	98	32	reached: create table with the key at 0 ok
+inlookup	102	34	reached: create table with the key at 1 ok
+inlookup	88	29	reached: create table with the key at 2 ok
+inlookup	360	120	reached: create table with two columns of a type ok
+inlookup	19	6	reached: delete that changes no row of a table with rows
+inlookup	9	3	reached: delete that changes some rows of a table
+inlookup	7	2	reached: delete with RETURNING of names ok
+inlookup	9	3	reached: delete with RETURNING read by the access that the model chooses
+inlookup	7	2	reached: delete with RETURNING that gives no row
+inlookup	9	3	reached: delete with RETURNING through Query ok
+inlookup	19	6	reached: delete with WHERE ok, no row found
+inlookup	9	3	reached: delete with WHERE ok, rows changed
+inlookup	51	17	reached: distinct: DISTINCT over a table
+inlookup	4	1	reached: distinct: DISTINCT over a table: duplicates dropped
+inlookup	4	1	reached: distinct: LIMIT 0
+inlookup	4	1	reached: distinct: duplicate next to its first row
+inlookup	3	1	reached: distinct: rows that differ in the last column alone
+inlookup	128	42	reached: exact write errors: an update or a delete judged by the rules of order
+inlookup	5	1	reached: exact write errors: the first failure by the rules of order, due and given
+inlookup	11	3	reached: inlookup: delete by one value of the primary key
+inlookup	4	1	reached: inlookup: delete by several values of an index
+inlookup	21	7	reached: inlookup: delete by several values of the primary key
+inlookup	7	2	reached: inlookup: delete whose IN looks nothing up
+inlookup	4	1	reached: inlookup: groups that a key gives
+inlookup	4	1	reached: inlookup: groups that are sorted
+inlookup	4	1	reached: inlookup: inner join in delivered order
+inlookup	7	2	reached: inlookup: inner join in sorted order
+inlookup	9	3	reached: inlookup: inner join that looks up by 1 of 2 columns of the key
+inlookup	5	1	reached: inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+inlookup	3	1	reached: inlookup: inner join that looks up by 1 of 3 columns of the key
+inlookup	5	1	reached: inlookup: inner join that looks up by 2 of 3 columns of the key
+inlookup	3	1	reached: inlookup: inner join that looks up by 2 of 3 columns of the key and a range
+inlookup	6	2	reached: inlookup: inner join that looks up by a key of one column
+inlookup	18	6	reached: inlookup: inner join that looks up by every column of the key
+inlookup	6	2	reached: inlookup: inner join with GROUP BY
+inlookup	3	1	reached: inlookup: inner join with an aggregate
+inlookup	28	9	reached: inlookup: inner join without a row
+inlookup	4	1	reached: inlookup: inner join: several matches of one row by 1 of 2 columns of the key
+inlookup	3	1	reached: inlookup: inner join: several matches of one row by 1 of 3 columns of the key
+inlookup	6	2	reached: inlookup: join by many values of the primary key
+inlookup	3	1	reached: inlookup: join by one value of an index
+inlookup	9	3	reached: inlookup: join by one value of the primary key
+inlookup	7	2	reached: inlookup: join by several values of an index
+inlookup	55	18	reached: inlookup: join by several values of the primary key
+inlookup	13	4	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+inlookup	13	4	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+inlookup	4	1	reached: inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+inlookup	3	1	reached: inlookup: join of 3 tables that looks up by 2 of 3 columns of the key
+inlookup	4	1	reached: inlookup: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+inlookup	6	2	reached: inlookup: join of 3 tables that looks up by a key of one column
+inlookup	19	6	reached: inlookup: join of 3 tables that looks up by every column of the key
+inlookup	3	1	reached: inlookup: join of 3 tables with an aggregate
+inlookup	5	1	reached: inlookup: join of 3 tables with rows
+inlookup	18	6	reached: inlookup: join of 3 tables without a row
+inlookup	5	1	reached: inlookup: join of 3 tables: earlier rows without a match
+inlookup	28	9	reached: inlookup: join whose IN looks nothing up
+inlookup	7	2	reached: inlookup: left join that looks up by 1 of 2 columns of the key
+inlookup	4	1	reached: inlookup: left join that looks up by 1 of 2 columns of the key and a range
+inlookup	3	1	reached: inlookup: left join that looks up by a key of one column
+inlookup	12	4	reached: inlookup: left join that looks up by every column of the key
+inlookup	5	1	reached: inlookup: left join with GROUP BY
+inlookup	5	1	reached: inlookup: left join with an aggregate
+inlookup	5	1	reached: inlookup: left join with rows
+inlookup	5	1	reached: inlookup: left join without a row
+inlookup	3	1	reached: inlookup: left join: several matches of one row by 1 of 2 columns of the key
+inlookup	10	3	reached: inlookup: left row without a match
+inlookup	157	52	reached: inlookup: list with NULL
+inlookup	285	95	reached: inlookup: list with a value twice
+inlookup	281	93	reached: inlookup: list with its values out of order
+inlookup	353	117	reached: inlookup: list with literals and arguments
+inlookup	105	35	reached: inlookup: order delivered
+inlookup	66	22	reached: inlookup: order delivered, descending first
+inlookup	18	6	reached: inlookup: order delivered, descending first, with LIMIT
+inlookup	26	8	reached: inlookup: order delivered, with LIMIT
+inlookup	51	17	reached: inlookup: order sorted
+inlookup	18	6	reached: inlookup: order sorted, descending first
+inlookup	11	3	reached: inlookup: order sorted, descending first, with LIMIT
+inlookup	11	3	reached: inlookup: order sorted, with LIMIT
+inlookup	15	5	reached: inlookup: scan of every row that gives the same error
+inlookup	554	184	reached: inlookup: scan of every row that gives the same rows
+inlookup	28	9	reached: inlookup: select by 1 of 2 columns of the key
+inlookup	10	3	reached: inlookup: select by 1 of 3 columns of the key
+inlookup	4	1	reached: inlookup: select by 2 of 3 columns of the key
+inlookup	106	35	reached: inlookup: select by a key of one column
+inlookup	3	1	reached: inlookup: select by a range of the first column of the key
+inlookup	100	33	reached: inlookup: select by an index
+inlookup	111	37	reached: inlookup: select by every row
+inlookup	13	4	reached: inlookup: select by many values of the primary key
+inlookup	7	2	reached: inlookup: select by no row
+inlookup	23	7	reached: inlookup: select by one value of an index
+inlookup	3	1	reached: inlookup: select by one value of an index that fails
+inlookup	43	14	reached: inlookup: select by one value of the primary key
+inlookup	74	24	reached: inlookup: select by several values of an index
+inlookup	141	47	reached: inlookup: select by several values of the primary key
+inlookup	3	1	reached: inlookup: select by several values of the primary key that fails
+inlookup	68	22	reached: inlookup: select in delivered order
+inlookup	46	15	reached: inlookup: select in delivered order backward
+inlookup	13	4	reached: inlookup: select in delivered order backward with LIMIT
+inlookup	12	4	reached: inlookup: select in delivered order with LIMIT
+inlookup	31	10	reached: inlookup: select in sorted order
+inlookup	3	1	reached: inlookup: select in sorted order with LIMIT
+inlookup	13	4	reached: inlookup: select that fails: s4ql: division by zero
+inlookup	7	2	reached: inlookup: select that is empty before it reads
+inlookup	57	19	reached: inlookup: select whose IN looks nothing up
+inlookup	11	3	reached: inlookup: select with GROUP BY
+inlookup	24	8	reached: inlookup: select with an aggregate
+inlookup	80	26	reached: inlookup: select with rows
+inlookup	4	1	reached: inlookup: select with rows before its error
+inlookup	74	24	reached: inlookup: select without a row
+inlookup	3	1	reached: inlookup: update by many values of the primary key
+inlookup	6	2	reached: inlookup: update by one value of the primary key
+inlookup	18	6	reached: inlookup: update by several values of the primary key
+inlookup	3	1	reached: inlookup: update by several values of the primary key that fails
+inlookup	6	2	reached: inlookup: update of the column of IN by one value of an index
+inlookup	6	2	reached: inlookup: update of the column of IN by one value of the primary key
+inlookup	3	1	reached: inlookup: update of the column of IN by one value of the primary key that fails
+inlookup	23	7	reached: inlookup: update of the column of IN by several values of an index
+inlookup	10	3	reached: inlookup: update of the column of IN by several values of the primary key
+inlookup	10	3	reached: inlookup: update of the column of IN by several values of the primary key that fails
+inlookup	18	6	reached: inlookup: update of the column of IN whose IN looks nothing up
+inlookup	13	4	reached: inlookup: update whose IN looks nothing up
+inlookup	3	1	reached: literal integer
+inlookup	88	29	reached: path backward
+inlookup	98	32	reached: path forward
+inlookup	26	8	reached: path of an index of a descending column
+inlookup	24	8	reached: path of an index that holds every column
+inlookup	42	14	reached: path of an index with 0 pinned
+inlookup	4	1	reached: path of an index with 1 pinned
+inlookup	63	21	reached: path of every row
+inlookup	17	5	reached: path of the primary key with 1 pinned
+inlookup	59	19	reached: plan of the cache checked
+inlookup	129	43	reached: replay of indexes into an empty cache
+inlookup	110	36	reached: restart with indexes in the cache
+inlookup	8	2	reached: rows: do update that changes a row
+inlookup	7	2	reached: rows: do update that writes some of its rows
+inlookup	3	1	reached: rows: do update with RETURNING that changes a row
+inlookup	5	1	reached: rows: do update with RETURNING that writes some of its rows
+inlookup	5	1	reached: rows: do update with RETURNING with parameters
+inlookup	5	1	reached: rows: do update with RETURNING: ok
+inlookup	16	5	reached: rows: do update with parameters
+inlookup	16	5	reached: rows: do update: ok
+inlookup	3	1	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+inlookup	7	2	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+inlookup	2275	758	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+inlookup	75	25	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+inlookup	10	3	reached: update that changes no row of a table with rows
+inlookup	11	3	reached: update that changes some rows of a table
+inlookup	3	1	reached: update with RETURNING of names ok
+inlookup	6	2	reached: update with RETURNING read by the access that the model chooses
+inlookup	3	1	reached: update with RETURNING that gives a column of INT
+inlookup	5	1	reached: update with RETURNING that sets the key ok
+inlookup	5	1	reached: update with RETURNING through Query ok
+inlookup	4	1	reached: update with RETURNING whose rows came in the order of the key
+inlookup	6	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
+inlookup	10	3	reached: update with WHERE ok, no row found
+inlookup	11	3	reached: update with WHERE ok, rows changed
+inlookup	2967	989	reached: upsert do nothing on a conflict ok
+inlookup	3512	1170	reached: upsert do nothing without a conflict ok
+inlookup	4	1	reached: upsert do update with WHERE on a conflict ok
+inlookup	3	1	reached: upsert do update without a conflict ok
+inlookup	5	1	reached: upsert with RETURNING that gives a row
+inlookup	4	1	reached: upsert with RETURNING without a conflict ok
+inlookup	4	1	reached: upsert with excluded.c in DO UPDATE ok
 alterdrop	29	9	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
 alterdrop	53	17	addcolumn duplicate column name
 alterdrop	581	193	addcolumn ok

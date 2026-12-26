@@ -1,11 +1,14 @@
 package core
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"iter"
 	"maps"
+	"math/bits"
 	"slices"
 	"strings"
 
@@ -666,6 +669,53 @@ type IndexScan struct {
 	// the memory of Go, in files of its own once they are many: see [ReadTx.ScanIndex]. A scan by the
 	// primary key whose Equal pins the whole key reads one row at most, and nothing is sorted.
 	Order []KeyColumn
+	// In, if it is not empty, makes the scan read the rows whose value in the column at InAt of the key
+	// is one of In, which are distinct and in ascending order. Equal then pins the columns of the key
+	// around that one, which is not after the first that Equal leaves out, and the bounds are on the
+	// column after all of these. Only a scan with Order takes In: the rows of any other are those of one
+	// scan for each value. One of more than [maxScanValues] values reads the rows from the first
+	// value to the last and gives those of In.
+	In   []*s4qlpb.Value
+	InAt int
+}
+
+// maxScanValues is the largest number of the values of [IndexScan.In] that the statement of a scan binds.
+// SQLite takes 32,766 parameters, of which the columns of a key and the bounds need the rest.
+const maxScanValues = 1 << 14
+
+// pinned is the number of the leading columns of the key that the scan holds to a value or to one of In.
+func (scan IndexScan) pinned() int {
+	if len(scan.In) > 0 {
+		return len(scan.Equal) + 1
+	}
+	return len(scan.Equal)
+}
+
+// equalAt is the place in the key of the column that the value at i of Equal pins.
+func (scan IndexScan) equalAt(i int) int {
+	if len(scan.In) > 0 && i >= scan.InAt {
+		return i + 1
+	}
+	return i
+}
+
+// has reports whether the value v is one of In.
+func (scan IndexScan) has(v *s4qlpb.Value) bool {
+	_, found := slices.BinarySearchFunc(scan.In, v, compareValues)
+	return found
+}
+
+// compareValues of one column that are not NULL, as SQLite orders them.
+func compareValues(a, b *s4qlpb.Value) int {
+	switch a.WhichKind() {
+	case s4qlpb.Value_Integer_case:
+		return cmp.Compare(a.GetInteger(), b.GetInteger())
+	case s4qlpb.Value_Real_case:
+		return cmp.Compare(a.GetReal(), b.GetReal())
+	case s4qlpb.Value_Text_case:
+		return strings.Compare(a.GetText(), b.GetText())
+	}
+	return bytes.Compare(a.GetBlob(), b.GetBlob())
 }
 
 // checkScan of the table by the given key: Equal pins no more columns than the key has, with a
@@ -673,24 +723,39 @@ type IndexScan struct {
 // and a bound is on a column of the key, and its value is valid for it and not NULL, which no value
 // is above or below.
 func (t *table) checkScan(key []KeyColumn, scan IndexScan, limit int) error {
-	if len(scan.Equal) > len(key) {
-		return invalidf("a scan that pins %v columns of a key of the table %q, which has %v", len(scan.Equal), t.name, len(key))
+	pinned := scan.pinned()
+	if pinned > len(key) {
+		return invalidf("a scan that pins %v columns of a key of the table %q, which has %v", pinned, t.name, len(key))
+	}
+	if len(scan.In) > 0 && (len(scan.Order) == 0 || scan.InAt < 0 || scan.InAt > len(scan.Equal)) {
+		return invalidf("a scan for one of %v values in the column at %v of a key of the table %q, without an order or beyond its pinned columns", len(scan.In), scan.InAt, t.name)
 	}
 	for i, v := range scan.Equal {
-		if err := t.checkValue(key[i].Position, v, limit); err != nil {
+		if err := t.checkValue(key[scan.equalAt(i)].Position, v, limit); err != nil {
 			return err
+		}
+	}
+	for i, v := range scan.In {
+		if v.HasNull() {
+			return invalidf("a scan for NULL as one of several values, on the table %q", t.name)
+		}
+		if err := t.checkValue(key[scan.InAt].Position, v, limit); err != nil {
+			return err
+		}
+		if i > 0 && compareValues(scan.In[i-1], v) >= 0 {
+			return invalidf("a scan for values that are not in ascending order, on the table %q", t.name)
 		}
 	}
 	for _, b := range []Bound{scan.Lower, scan.Upper} {
 		switch {
 		case b.Value == nil:
 			continue
-		case len(scan.Equal) == len(key):
+		case pinned == len(key):
 			return invalidf("a scan with a bound after the last of the %v columns of a key of the table %q", len(key), t.name)
 		case b.Value.WhichKind() == s4qlpb.Value_Null_case:
-			return invalidf("a scan with a bound that is NULL, on the column %q of the table %q", t.columns[key[len(scan.Equal)].Position].name, t.name)
+			return invalidf("a scan with a bound that is NULL, on the column %q of the table %q", t.columns[key[pinned].Position].name, t.name)
 		}
-		if err := t.checkValue(key[len(scan.Equal)].Position, b.Value, limit); err != nil {
+		if err := t.checkValue(key[pinned].Position, b.Value, limit); err != nil {
 			return err
 		}
 	}
@@ -716,24 +781,44 @@ func (t *table) checkScan(key []KeyColumn, scan IndexScan, limit int) error {
 // range of the index. Under the planted bug turnDescBound, the lower and the upper bound of a
 // column that the key holds descending change places.
 func scanConditions(names []string, key []KeyColumn, scan IndexScan, bugs bugs) (conditions []string, args []any) {
-	if bugs.turnDescBound && len(scan.Equal) < len(key) && key[len(scan.Equal)].Descending {
+	if bugs.turnDescBound && scan.pinned() < len(key) && key[scan.pinned()].Descending {
 		// The planted bug.
 		scan.Lower, scan.Upper = scan.Upper, scan.Lower
 	}
 	for i, v := range scan.Equal {
+		name := names[scan.equalAt(i)]
 		if scan.ReverseTo != 0 {
 			// One scan can seek many prefixes. Bind NULL too, so the
 			// statement cache needs one entry for all their NULL patterns.
 			args = append(args, v)
-			conditions = append(conditions, fmt.Sprint(names[i], " is ?", len(args)))
+			conditions = append(conditions, fmt.Sprint(name, " is ?", len(args)))
 			continue
 		}
 		if v.WhichKind() == s4qlpb.Value_Null_case {
-			conditions = append(conditions, names[i]+" is null")
+			conditions = append(conditions, name+" is null")
 			continue
 		}
 		args = append(args, v)
-		conditions = append(conditions, fmt.Sprint(names[i], " = ?", len(args)))
+		conditions = append(conditions, fmt.Sprint(name, " = ?", len(args)))
+	}
+	switch n := len(scan.In); {
+	case n > maxScanValues:
+		args = append(args, scan.In[0], scan.In[n-1])
+		conditions = append(conditions, fmt.Sprintf("%v between ?%v and ?%v", names[scan.InAt], len(args)-1, len(args)))
+	case n > 0:
+		// NULL, which no value equals, fills the list up to a power of two, so that the lists of all lengths
+		// need few statements.
+		var list []string
+		null := s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+		for i := range 1 << bits.Len(uint(n-1)) {
+			v := null
+			if i < n {
+				v = scan.In[i]
+			}
+			args = append(args, v)
+			list = append(list, fmt.Sprint("?", len(args)))
+		}
+		conditions = append(conditions, fmt.Sprint(names[scan.InAt], " in (", strings.Join(list, ", "), ")"))
 	}
 	for _, b := range []struct {
 		Bound
@@ -747,7 +832,7 @@ func scanConditions(names []string, key []KeyColumn, scan IndexScan, bugs bugs) 
 			op += "="
 		}
 		args = append(args, b.Value)
-		conditions = append(conditions, fmt.Sprint(names[len(scan.Equal)], " ", op, " ?", len(args)))
+		conditions = append(conditions, fmt.Sprint(names[scan.pinned()], " ", op, " ?", len(args)))
 	}
 	return conditions, args
 }
@@ -1100,7 +1185,8 @@ func scanned(t *table, scan IndexScan, limit int, bugs bugs) (*index, error) {
 // if the table has no such index, and [ErrTooBig] for a text or a blob longer than SQLite takes.
 // It wraps [ErrInvalid] for a scan that pins more columns than the key has, a bound after the last
 // column of the key or that is NULL, a value that the column does not hold, a column of Order that
-// the table does not have, or an invalid reversal of key columns.
+// the table does not have, an invalid reversal of key columns, or an In without Order, in a column
+// beyond those that Equal pins, or with values that are NULL or not in ascending order, each once.
 //
 // A scan with ReverseTo reverses the specified part of the key. It may
 // first visit distinct prefixes, then scan under each one, sorting the
@@ -1236,6 +1322,11 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 		read := tx.rowsRead()
 		var given int64
 		stopped := false
+		// in is the position of the column of a scan for more values than its statement binds.
+		in := -1
+		if len(scan.In) > maxScanValues {
+			in = int(t.scanKey(ix, c.bugs)[scan.InAt].Position)
+		}
 		for row, err := range c.scanIndex(ctx, t, ix, scan, read) {
 			ok, err := c.harmless(ctx, tx.open(), err)
 			if ok {
@@ -1255,7 +1346,15 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 				yield(nil, err)
 				return
 			}
-			if given++; !yield(row, nil) {
+			given++
+			if in >= 0 && !scan.has(row[in]) {
+				if err := ctx.Err(); err != nil {
+					yield(nil, err)
+					return
+				}
+				continue
+			}
+			if !yield(row, nil) {
 				// The loop over the scan stopped early, and the statement of the scan is at rest once
 				// this loop has ended.
 				stopped = true

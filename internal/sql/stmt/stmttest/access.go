@@ -122,13 +122,31 @@ func AccessRange(columns []TableColumn, indexes []TableIndex, a Access) ([]stmt.
 		}
 		guard = append(guard, stmt.Condition{Column: name(key[i].Position), Operator: stmt.OpEqual, Value: LiteralTerm(pin)})
 	}
+	if a.Points != nil {
+		// An IN of NULL alone holds for no row.
+		in := stmt.Condition{Column: name(key[len(a.Pins)].Position), Operator: stmt.OpIn, List: []stmt.Term{LiteralTerm(nil)}}
+		if len(a.Points) > 0 {
+			in.List = nil
+		}
+		for _, v := range a.Points {
+			in.List = append(in.List, LiteralTerm(v))
+		}
+		guard = append(guard, in)
+		for i, pin := range a.After {
+			c := stmt.Condition{Column: name(key[len(a.Pins)+1+i].Position), Operator: stmt.OpIsNull}
+			if pin != nil {
+				c.Operator, c.Value = stmt.OpEqual, LiteralTerm(pin)
+			}
+			guard = append(guard, c)
+		}
+	}
 	if a.Lower != nil {
 		op := map[bool]stmt.Operator{true: stmt.OpGreater, false: stmt.OpGreaterOrEqual}[a.LowerOpen]
-		guard = append(guard, stmt.Condition{Column: name(key[len(a.Pins)].Position), Operator: op, Value: LiteralTerm(a.Lower)})
+		guard = append(guard, stmt.Condition{Column: name(key[a.Held()].Position), Operator: op, Value: LiteralTerm(a.Lower)})
 	}
 	if a.Upper != nil {
 		op := map[bool]stmt.Operator{true: stmt.OpLess, false: stmt.OpLessOrEqual}[a.UpperOpen]
-		guard = append(guard, stmt.Condition{Column: name(key[len(a.Pins)].Position), Operator: op, Value: LiteralTerm(a.Upper)})
+		guard = append(guard, stmt.Condition{Column: name(key[a.Held()].Position), Operator: op, Value: LiteralTerm(a.Upper)})
 	}
 	return guard, true
 }

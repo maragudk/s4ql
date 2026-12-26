@@ -676,7 +676,7 @@ stmt/recognize.go recognizer.indexColumn remove statement: r.accept(x) =>
 	A column reference without a table name has one token, its column, which is the next one: name rejects it at once or takes it, so describe never looks inside the node, and names it the same whether it was accepted or not.
 
 # The indexes of slice 9 in the engine, internal/engine.
-internal/engine/access.go forcedAccess swap arguments: max(p.pins, 0) => max(0, p.pins)
+internal/engine/access.go access.limitedTo swap arguments: max(n, 0) => max(0, n)
 	max is commutative.
 internal/engine/operator.go buildCreateIndex swap arguments: indexTooBig(p.Index.Value, t.GetTable(), p.SQL, limit) => indexTooBig(t.GetTable(), p.Index.Value, p.SQL, limit)
 	indexTooBig adds the quoted lengths of the name, the table, and the text alike, so their order does not change the sum.
@@ -830,13 +830,13 @@ internal/core/index.go applyDropIndex constant: return 1, c.dropIndex(ix) => ret
 	The number of changes that replay adds up from apply is read by no caller: catchUp reads only the bytes of what replay applied.
 internal/core/index.go applyDropIndex constant: return 1, c.dropIndex(ix) => return 0, c.dropIndex(ix)
 	The number of changes that replay adds up from apply is read by no caller: catchUp reads only the bytes of what replay applied.
-internal/core/index.go scanConditions condition: key[len(scan.Equal)].Descending => true
+internal/core/index.go scanConditions condition: key[scan.pinned()].Descending => true
 	The planted bug turnDescBound: the bounds change places on every column, also an ascending one, another wrong scan, and the bug is found by it.
-internal/core/index.go scanConditions condition: key[len(scan.Equal)].Descending => !key[len(scan.Equal)].Descending
+internal/core/index.go scanConditions condition: key[scan.pinned()].Descending => !key[scan.pinned()].Descending
 	The planted bug turnDescBound: the bounds change places on an ascending column and not on a descending one, another wrong scan, and the bug is found by it.
-internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[len(scan.Equal)], " ", op, " ?", len(args)) => fmt.Sprint(names[len(scan.Equal)], op, " ", " ?", len(args))
+internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[scan.pinned()], " ", op, " ?", len(args)) => fmt.Sprint(names[scan.pinned()], op, " ", " ?", len(args))
 	The condition differs only in its spaces, and a quoted name, an operator, and a parameter read the same without a space between them.
-internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[len(scan.Equal)], " ", op, " ?", len(args)) => fmt.Sprint(" ", names[len(scan.Equal)], op, " ?", len(args))
+internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[scan.pinned()], " ", op, " ?", len(args)) => fmt.Sprint(" ", names[scan.pinned()], op, " ?", len(args))
 	The condition differs only in its spaces, and a quoted name, an operator, and a parameter read the same without a space between them.
 internal/core/index.go conn.scanRows condition: err != nil => false
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
@@ -957,8 +957,8 @@ stmt/recognize.go recognizer.limit remove statement: r.accept(l) =>
 # ORDER BY and LIMIT of slice 13 in the engine, internal/engine.
 internal/engine/access.go delivered constant: iota + 1 => iota + 2
 	The values of ordering are only compared with delivered and sorted by name, and its zero value, of a statement without ORDER BY, is neither of them for either start; no value is printed or stored.
-internal/engine/access.go orderBy.better operator: len(a.equal) > len(best.equal) => len(a.equal) >= len(best.equal)
-	The comparison is made only where the two lengths differ, so > and >= agree.
+internal/engine/access.go orderBy.better operator: a.pins() > best.pins() => a.pins() >= best.pins()
+	The comparison is made only where the two numbers differ, so > and >= agree.
 internal/engine/access.go orderBy.place condition: !ok => true #2
 	Where the key delivers the order, skippedGaps leaves out of the key only columns after the first that the ORDER BY names and that it does not name, which are pinned ones, which delivers skips anyway, or ones after the end of the ORDER BY, so delivers gives the same answer for it.
 internal/engine/operator.go build.ordered condition: f != nil => true #6
@@ -1385,7 +1385,7 @@ internal/engine/expression.go columnClass neighbour: return classAny => return c
 	Every column of a table has one of the five types, which the storage formats check, so the default is never reached.
 
 # The bounds of the access.
-internal/engine/operator.go bounds condition: !slices.ContainsFunc(conditions, condition.perRow) => false
+internal/engine/operator.go bounds condition: !slices.ContainsFunc(conditions, func(c condition) bool { return !c.serves() }) => false
 	Without the shortcut the loop gives a copy of the same conditions in the same order, which the access only reads.
 internal/engine/operator.go bounds remove statement: return conditions =>
 	As the mutant above: the loop after it gives the same conditions.

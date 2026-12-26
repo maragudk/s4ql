@@ -100,6 +100,20 @@ func TestJoinModel_Outcome(t *testing.T) {
 		})
 	}
 
+	t.Run("should test every pair before a sort gives a row, also where the loops give the order of a first column of TEXT", func(t *testing.T) {
+		s, err := stmt.Check("select x.k from t x join t y on y.k = x.k where 6 / x.h > 0 order by x.k desc, y.h, y.k limit 1")
+		is.NotError(t, err)
+		table := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "TEXT", PrimaryKey: true}, {Name: "h", Type: "INT"}}}
+		query := joinQuery(t, "create table t (k text primary key, h int not null) strict, without rowid", "insert into t values ('a', 0), ('b', 1), ('c', 1)")
+		m, err := stmttest.PlanJoin(s.(*stmt.Select), nil, []stmttest.JoinTable{table, table}, nil, query)
+		is.NotError(t, err)
+		for _, backward := range [][]bool{{true, false}, {false, true}} {
+			got, err := m.Outcome(backward)
+			is.NotError(t, err)
+			is.Equal(t, stmttest.JoinDivision, kindOfError(got.Err))
+		}
+	})
+
 	t.Run("should name the operator that fails and its place", func(t *testing.T) {
 		src := "select a.k from a left join b on b.g = a.g and b.h + 9223372036854775807 > 0 where b.h * 9223372036854775807 > 0"
 		got, err := planJoin(t, src, nil, joinQuery(t)).Outcome([]bool{false, true})

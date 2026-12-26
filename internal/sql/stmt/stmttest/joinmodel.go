@@ -1310,7 +1310,8 @@ func (m *JoinModel) outerTerms() ([]stmt.Condition, error) {
 	columns := m.tables[0].Columns
 	var terms []stmt.Condition
 	for c := range m.each() {
-		if c.match || c.last > 0 || c.Column.Raw == "" || isIn(c.Condition) || isLike(c.Operator) || c.Value.Expression.PerRow() || m.ofLateral(c.Condition) {
+		in := c.Operator == stmt.OpIn && c.Value.Subquery == 0 && !slices.ContainsFunc(c.List, func(e stmt.Term) bool { return e.Subquery > 0 || e.Expression.PerRow() })
+		if c.match || c.last > 0 || c.Column.Raw == "" || isIn(c.Condition) && !in || isLike(c.Operator) || c.Value.Expression.PerRow() || m.ofLateral(c.Condition) {
 			continue
 		}
 		_, position, err := m.resolve(c.Column)
@@ -1318,7 +1319,18 @@ func (m *JoinModel) outerTerms() ([]stmt.Condition, error) {
 			return nil, err
 		}
 		term := stmt.Condition{Column: stmt.Name{Raw: Quote(columns[position].Name), Value: columns[position].Name}, Operator: c.Operator}
-		if c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull {
+		for i, e := range c.List {
+			if c.list[i] == nil {
+				term.List = append(term.List, LiteralTerm(BoundValue(e, m.args)))
+				continue
+			}
+			v, err := parseLiteral(*c.list[i])
+			if err != nil {
+				return nil, err
+			}
+			term.List = append(term.List, LiteralTerm(v))
+		}
+		if !in && c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull {
 			switch {
 			case c.value != nil:
 				v, err := parseLiteral(*c.value)
@@ -1664,7 +1676,7 @@ func (m *JoinModel) result(r stmt.ResultColumn) string {
 
 // sorts gives a bare column with a + before it, so that SQLite does not take the order of the
 // subqueries for the one that it needs, and sorts before it gives a row. The text of a wide row stays
-// bare, because SQLite would keep it twice.
+// bare, because SQLite would keep it twice; [JoinModel.Query] has a term of its own before a first one.
 func (m *JoinModel) sorts(side, position int) string {
 	text := m.column(side, position)
 	if strings.EqualFold(m.tables[side].Columns[position].Type, "text") {
@@ -1730,6 +1742,12 @@ func (m *JoinModel) Query(drawn []bool) (string, []any, error) {
 		if m.one && m.sortsValue() {
 			// They come by the primary key, whatever index the scan reads.
 			ties = []string{"+" + m.column(0, m.key(0)) + down[backward[0]]}
+		}
+		if !strings.HasPrefix(by[0], "+") {
+			// A bare first term can be the order of the loops, and SQLite would then sort the rows of one value
+			// at a time and stop at the LIMIT. A term that is 0 for every row, which SQLite does not know, stands
+			// before it.
+			by = slices.Insert(by, 0, "typeof("+m.keyColumn(0)+") = ''")
 		}
 		src += " order by " + strings.Join(append(by, ties...), ", ")
 	}
@@ -2196,6 +2214,10 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		want["statement.access"], want["statement.index"] = m.Outer.kind(), ""
 		if m.Outer.kind() == "index" {
 			want["statement.index"] = m.Outer.Index
+		}
+		want["statement.in.lookups"] = ""
+		if m.Outer.Points != nil {
+			want["statement.in.lookups"] = fmt.Sprint(len(m.Outer.Points))
 		}
 	}
 	if m.one && m.sortsValue() {

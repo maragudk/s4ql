@@ -604,6 +604,11 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	if p.keys && r.event == nil {
 		return "the statement has no event"
 	}
+	if p.lookups && p.y != nil {
+		for _, kind := range stmttest.LookupKinds(s, args, r.event, r.failed != "") {
+			p.y.reached(p.advice + kind)
+		}
+	}
 	reached := p.joinReached(src)
 	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow, Needs: stmttest.SubqueryNeeds(s, side)}
 	before, at := stages(c)

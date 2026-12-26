@@ -233,7 +233,8 @@ func compareNullable(a, b *s4qlpb.Value) int {
 // scan the rows of the table as the storage core does, by a way of its own: it sorts every row by
 // the key of the index, each column in its direction, and then keeps the rows whose leading columns
 // are equal to the pinned values, NULL to NULL, and whose next column is not NULL and within the
-// bounds. For a scan with an order, it then sorts those rows by the columns of the order, and the
+// bounds; for a scan of several values it keeps those with one of them in their column, which is none of
+// the pinned ones. For a scan with an order, it then sorts those rows by the columns of the order, and the
 // rows that tie by the primary key, or by its reverse for a scan backward, and counts every one of
 // them as read before it gives the first, as the core does.
 func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
@@ -278,9 +279,13 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.S
 		if scan.Backward {
 			slices.Reverse(rows)
 		}
+		in, key := lookedUp(key, scan)
 		var within [][]*s4qlpb.Value
 	rows:
 		for _, row := range rows {
+			if in >= 0 && !slices.ContainsFunc(scan.In, func(v *s4qlpb.Value) bool { return compareNullable(row[in], v) == 0 }) {
+				continue
+			}
 			for i, v := range scan.Equal {
 				if compareNullable(row[key[i]], v) != 0 {
 					continue rows
@@ -335,6 +340,15 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.S
 			}
 		}
 	}
+}
+
+// lookedUp gives the position of the column whose values In of the scan has, or -1, and the other columns of
+// the key, of which Equal pins the first and the bounds are on the next.
+func lookedUp(key []int, scan core.IndexScan) (int, []int) {
+	if len(scan.In) == 0 {
+		return -1, key
+	}
+	return key[scan.InAt], slices.Delete(slices.Clone(key), scan.InAt, scan.InAt+1)
 }
 
 func (x *memTx) get(_ context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {

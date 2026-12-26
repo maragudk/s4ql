@@ -3158,3 +3158,109 @@
 6	uniqueorder: write of its own that changes nothing
 8	uniqueorder: write of the log
 52	uniqueorder: write of the log before a transaction
+# Lookups by IN of a list, of the profile inlookup: a third of what it reaches.
+6	inlookup: groups that a key gives
+2	inlookup: groups that are sorted
+3	inlookup: inner join in delivered order
+4	inlookup: inner join in sorted order
+1	inlookup: inner join that fails: s4ql: division by zero
+2	inlookup: inner join that is empty before it reads
+11	inlookup: inner join that looks up by 1 of 2 columns of the key
+13	inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+3	inlookup: inner join that looks up by 1 of 3 columns of the key
+6	inlookup: inner join that looks up by 1 of 3 columns of the key and a range
+2	inlookup: inner join that looks up by 2 of 3 columns of the key
+2	inlookup: inner join that looks up by 2 of 3 columns of the key and a range
+10	inlookup: inner join that looks up by a key of one column
+30	inlookup: inner join that looks up by every column of the key
+10	inlookup: inner join with GROUP BY
+12	inlookup: inner join with an aggregate
+6	inlookup: inner join with rows
+41	inlookup: inner join without a row
+3	inlookup: inner join: several matches of one row by 1 of 2 columns of the key
+2	inlookup: inner join: several matches of one row by 1 of 2 columns of the key and a range
+2	inlookup: join by many values of the primary key
+1	inlookup: join by no value of the primary key
+2	inlookup: join by one value of an index
+29	inlookup: join by one value of the primary key
+8	inlookup: join by several values of an index
+73	inlookup: join by several values of the primary key
+1	inlookup: join by several values of the primary key that fails
+1	inlookup: join of 3 tables in delivered order
+2	inlookup: join of 3 tables in sorted order
+3	inlookup: join of 3 tables that fails: s4ql: division by zero
+1	inlookup: join of 3 tables that is empty before it reads
+17	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+20	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+3	inlookup: join of 3 tables that looks up by 1 of 3 columns of the key
+3	inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+4	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key
+3	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+9	inlookup: join of 3 tables that looks up by a key of one column
+38	inlookup: join of 3 tables that looks up by every column of the key
+4	inlookup: join of 3 tables with GROUP BY
+6	inlookup: join of 3 tables with an aggregate
+4	inlookup: join of 3 tables with rows
+1	inlookup: join of 3 tables with rows before its error
+30	inlookup: join of 3 tables without a row
+9	inlookup: join of 3 tables: earlier rows without a match
+125	inlookup: join whose IN looks nothing up
+2	inlookup: left join in delivered order
+3	inlookup: left join in sorted order
+6	inlookup: left join that looks up by 1 of 2 columns of the key
+8	inlookup: left join that looks up by 1 of 2 columns of the key and a range
+1	inlookup: left join that looks up by 2 of 3 columns of the key
+6	inlookup: left join that looks up by a key of one column
+14	inlookup: left join that looks up by every column of the key
+6	inlookup: left join with GROUP BY
+6	inlookup: left join with an aggregate
+8	inlookup: left join with rows
+11	inlookup: left join without a row
+2	inlookup: left join: several matches of one row by 1 of 2 columns of the key
+11	inlookup: left row without a match
+188	inlookup: list with NULL
+334	inlookup: list with a value twice
+336	inlookup: list with its values out of order
+408	inlookup: list with literals and arguments
+168	inlookup: order delivered
+90	inlookup: order delivered, descending first
+36	inlookup: order delivered, descending first, with LIMIT
+57	inlookup: order delivered, with LIMIT
+61	inlookup: order sorted
+38	inlookup: order sorted, descending first
+14	inlookup: order sorted, descending first, with LIMIT
+15	inlookup: order sorted, with LIMIT
+50	inlookup: select by 1 of 2 columns of the key
+23	inlookup: select by 1 of 3 columns of the key
+2	inlookup: select by 1 of 3 columns of the key and a range
+9	inlookup: select by 2 of 3 columns of the key
+229	inlookup: select by a key of one column
+9	inlookup: select by a range of the first column of the key
+102	inlookup: select by an index
+3	inlookup: select by an index and a range
+273	inlookup: select by every row
+14	inlookup: select by many values of the primary key
+24	inlookup: select by no row
+1	inlookup: select by no value of an index
+7	inlookup: select by no value of the primary key
+26	inlookup: select by one value of an index
+91	inlookup: select by one value of the primary key
+1	inlookup: select by one value of the primary key that fails
+68	inlookup: select by several values of an index
+1	inlookup: select by several values of an index that fails
+278	inlookup: select by several values of the primary key
+8	inlookup: select by several values of the primary key that fails
+94	inlookup: select in delivered order
+55	inlookup: select in delivered order backward
+20	inlookup: select in delivered order backward with LIMIT
+21	inlookup: select in delivered order with LIMIT
+78	inlookup: select in sorted order
+18	inlookup: select in sorted order with LIMIT
+19	inlookup: select that fails: s4ql: division by zero
+15	inlookup: select that is empty before it reads
+360	inlookup: select whose IN looks nothing up
+28	inlookup: select with GROUP BY
+44	inlookup: select with an aggregate
+154	inlookup: select with rows
+10	inlookup: select with rows before its error
+202	inlookup: select without a row

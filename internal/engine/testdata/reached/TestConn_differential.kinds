@@ -3045,3 +3045,127 @@
 37	reached: uniqueorder: window in another order than that of the scan
 25	reached: uniqueorder: window whose first term ties
 21	reached: uniqueorder: window with a descending term
+# Lookups by IN of a list, of the profile inlookup: a third of what it reaches.
+1	reached: inlookup: delete by no value of the primary key that fails
+4	reached: inlookup: delete by one value of the primary key
+2	reached: inlookup: delete by one value of the primary key that fails
+1	reached: inlookup: delete by several values of an index
+1	reached: inlookup: delete by several values of an index that fails
+10	reached: inlookup: delete by several values of the primary key
+3	reached: inlookup: delete by several values of the primary key that fails
+10	reached: inlookup: delete whose IN looks nothing up
+2	reached: inlookup: groups that a key gives
+2	reached: inlookup: groups that are sorted
+1	reached: inlookup: inner join in delivered order
+1	reached: inlookup: inner join in sorted order with LIMIT
+5	reached: inlookup: inner join that looks up by 1 of 2 columns of the key
+5	reached: inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+2	reached: inlookup: inner join that looks up by 1 of 3 columns of the key
+1	reached: inlookup: inner join that looks up by 1 of 3 columns of the key and a range
+2	reached: inlookup: inner join that looks up by 2 of 3 columns of the key
+2	reached: inlookup: inner join that looks up by 2 of 3 columns of the key and a range
+3	reached: inlookup: inner join that looks up by a key of one column
+11	reached: inlookup: inner join that looks up by every column of the key
+3	reached: inlookup: inner join with GROUP BY
+5	reached: inlookup: inner join with an aggregate
+3	reached: inlookup: inner join with rows
+17	reached: inlookup: inner join without a row
+2	reached: inlookup: inner join: several matches of one row by 1 of 2 columns of the key
+1	reached: inlookup: join by no value of the primary key
+2	reached: inlookup: join by one value of an index
+12	reached: inlookup: join by one value of the primary key
+5	reached: inlookup: join by several values of an index
+32	reached: inlookup: join by several values of the primary key
+6	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+9	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+1	reached: inlookup: join of 3 tables that looks up by 1 of 3 columns of the key
+1	reached: inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+1	reached: inlookup: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+6	reached: inlookup: join of 3 tables that looks up by a key of one column
+11	reached: inlookup: join of 3 tables that looks up by every column of the key
+2	reached: inlookup: join of 3 tables with GROUP BY
+3	reached: inlookup: join of 3 tables with an aggregate
+1	reached: inlookup: join of 3 tables with rows
+10	reached: inlookup: join of 3 tables without a row
+3	reached: inlookup: join of 3 tables: earlier rows without a match
+28	reached: inlookup: join whose IN looks nothing up
+1	reached: inlookup: left join in sorted order
+2	reached: inlookup: left join that looks up by 1 of 2 columns of the key
+2	reached: inlookup: left join that looks up by 1 of 2 columns of the key and a range
+1	reached: inlookup: left join that looks up by 1 of 3 columns of the key
+1	reached: inlookup: left join that looks up by a key of one column
+4	reached: inlookup: left join that looks up by every column of the key
+2	reached: inlookup: left join with GROUP BY
+1	reached: inlookup: left join with an aggregate
+1	reached: inlookup: left join with rows
+5	reached: inlookup: left join without a row
+3	reached: inlookup: left row without a match
+119	reached: inlookup: list with NULL
+195	reached: inlookup: list with a value twice
+195	reached: inlookup: list with its values out of order
+241	reached: inlookup: list with literals and arguments
+73	reached: inlookup: order delivered
+45	reached: inlookup: order delivered, descending first
+18	reached: inlookup: order delivered, descending first, with LIMIT
+22	reached: inlookup: order delivered, with LIMIT
+32	reached: inlookup: order sorted
+17	reached: inlookup: order sorted, descending first
+8	reached: inlookup: order sorted, descending first, with LIMIT
+8	reached: inlookup: order sorted, with LIMIT
+95	reached: inlookup: scan of every row that gives the same error
+409	reached: inlookup: scan of every row that gives the same rows
+14	reached: inlookup: select by 1 of 2 columns of the key
+14	reached: inlookup: select by 1 of 3 columns of the key
+1	reached: inlookup: select by 1 of 3 columns of the key and a range
+3	reached: inlookup: select by 2 of 3 columns of the key
+72	reached: inlookup: select by a key of one column
+4	reached: inlookup: select by a range of the first column of the key
+60	reached: inlookup: select by an index
+3	reached: inlookup: select by an index and a range
+108	reached: inlookup: select by every row
+8	reached: inlookup: select by many values of the primary key
+8	reached: inlookup: select by no row
+2	reached: inlookup: select by no value of an index
+3	reached: inlookup: select by no value of the primary key
+12	reached: inlookup: select by one value of an index
+37	reached: inlookup: select by one value of the primary key
+1	reached: inlookup: select by one value of the primary key that fails
+43	reached: inlookup: select by several values of an index
+1	reached: inlookup: select by several values of an index that fails
+115	reached: inlookup: select by several values of the primary key
+2	reached: inlookup: select by several values of the primary key that fails
+84	reached: inlookup: select in a read-only transaction
+73	reached: inlookup: select in a write transaction
+77	reached: inlookup: select in a write transaction after a change of rows
+39	reached: inlookup: select in delivered order
+27	reached: inlookup: select in delivered order backward
+8	reached: inlookup: select in delivered order backward with LIMIT
+8	reached: inlookup: select in delivered order with LIMIT
+31	reached: inlookup: select in sorted order
+3	reached: inlookup: select in sorted order with LIMIT
+7	reached: inlookup: select that fails: s4ql: division by zero
+4	reached: inlookup: select that is empty before it reads
+101	reached: inlookup: select whose IN looks nothing up
+12	reached: inlookup: select with GROUP BY
+13	reached: inlookup: select with an aggregate
+62	reached: inlookup: select with rows
+4	reached: inlookup: select with rows before its error
+79	reached: inlookup: select without a row
+1	reached: inlookup: update by no value of the primary key
+5	reached: inlookup: update by one value of the primary key
+2	reached: inlookup: update by one value of the primary key that fails
+1	reached: inlookup: update by several values of an index
+1	reached: inlookup: update by several values of an index that fails
+15	reached: inlookup: update by several values of the primary key
+5	reached: inlookup: update by several values of the primary key that fails
+1	reached: inlookup: update of the column of IN by many values of the primary key that fails
+4	reached: inlookup: update of the column of IN by one value of an index
+1	reached: inlookup: update of the column of IN by one value of an index that fails
+3	reached: inlookup: update of the column of IN by one value of the primary key
+2	reached: inlookup: update of the column of IN by one value of the primary key that fails
+6	reached: inlookup: update of the column of IN by several values of an index
+1	reached: inlookup: update of the column of IN by several values of an index that fails
+5	reached: inlookup: update of the column of IN by several values of the primary key
+8	reached: inlookup: update of the column of IN by several values of the primary key that fails
+30	reached: inlookup: update of the column of IN whose IN looks nothing up
+16	reached: inlookup: update whose IN looks nothing up

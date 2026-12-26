@@ -677,6 +677,7 @@ type bugs struct {
 	nameBugs
 	columnBugs
 	keyBugs
+	pointBugs
 	bodyBugs
 	compoundBugs
 	setBugs
@@ -1207,6 +1208,111 @@ type keyBugs struct {
 	keyDistinctPart bool
 }
 
+// pointBugs are the planted bugs of the values that an access looks up for an IN of a list.
+type pointBugs struct {
+	// pointsTwice looks a value up as often as the list has it.
+	pointsTwice bool
+	// pointsNull looks up the rows with NULL too where the list has a NULL, and leaves the IN to the scan.
+	pointsNull bool
+	// pointsAsWritten looks the values up in the order of the list, and not of the key.
+	pointsAsWritten bool
+	// pointsLast leaves out the greatest value of several.
+	pointsLast bool
+	// pointsPin takes the column of the IN for one with a single value where the access is placed in the order
+	// of the ORDER BY.
+	pointsPin bool
+	// pointsForward looks the values up in the order of the key where the scan reads the key backward.
+	pointsForward bool
+	// pointsDescending looks the values up in ascending order where the key holds them descending.
+	pointsDescending bool
+	// pointsWrongColumn looks the values up in the column of the key beside theirs that is held to a value of
+	// the same type, and that value in theirs.
+	pointsWrongColumn bool
+	// pointsOneRow takes the rows of several whole primary keys for one row, which nothing sorts.
+	pointsOneRow bool
+	// pointsTrusted leaves every IN on the column that the access looks up to the scan, also those that it does
+	// not look up.
+	pointsTrusted bool
+}
+
+// plantedPoints are the planted bugs of the points of an access, the position in the table of the column that
+// it looks them up in, and what it looks up in their place, or nil.
+type plantedPoints struct {
+	pointBugs
+	column int
+	looked []*s4qlpb.Value
+}
+
+// in place of the points of an access, which are right, what it looks up in one scan each, or in one scan that
+// the storage sorts, which takes distinct values in ascending order alone.
+func (p plantedPoints) in(points []*s4qlpb.Value, sorted bool) []*s4qlpb.Value {
+	if p.looked == nil || sorted && !p.pointsLast {
+		return points
+	}
+	return p.looked
+}
+
+// lookedUp for the IN c of a list on a column that takes NULL if nullable: with the planted bugs that change
+// the values or their order, or nil without them.
+func (b pointBugs) lookedUp(c condition, nullable bool) []*s4qlpb.Value {
+	switch {
+	case b.pointsTwice, b.pointsAsWritten:
+		points := []*s4qlpb.Value{}
+		for _, e := range c.list {
+			same := func(v *s4qlpb.Value) bool { return equalValues(v, e.value) }
+			if !e.value.HasNull() && (b.pointsTwice || !slices.ContainsFunc(points, same)) {
+				points = append(points, e.value)
+			}
+		}
+		if b.pointsTwice {
+			// The values are of one class, which compares without an error.
+			slices.SortStableFunc(points, func(x, y *s4qlpb.Value) int { n, _ := compare(x, y); return n })
+		}
+		return points
+	case b.pointsNull && c.listNull && nullable:
+		return append([]*s4qlpb.Value{null()}, c.points...)
+	case b.pointsLast && len(c.points) > 1:
+		return c.points[:len(c.points)-1]
+	}
+	return nil
+}
+
+// placed gives the conditions by which the access a, a scan of the key, is placed in the order of the ORDER
+// BY: its own, and with the planted bug pointsPin one that pins the column of the points.
+func (b pointBugs) placed(a access, key []core.KeyColumn, conditions []condition) []condition {
+	if !b.pointsPin || a.points == nil {
+		return conditions
+	}
+	return append(slices.Clone(conditions), condition{position: key[len(a.equal)].Position, op: stmt.OpEqual, value: null()})
+}
+
+// pinned gives the values that a lookup of the access holds the columns of its key to: those of equal, the
+// point, and those of after, or with the planted bug pointsWrongColumn with the point in another place.
+func (b pointBugs) pinned(equal, point, after []*s4qlpb.Value) []*s4qlpb.Value {
+	values := slices.Concat(equal, point, after)
+	if at := len(equal); b.pointsWrongColumn && len(values) > 1 {
+		beside := at + 1
+		if at > 0 {
+			beside = at - 1
+		}
+		if values[at].WhichKind() == values[beside].WhichKind() {
+			values[at], values[beside] = values[beside], values[at]
+		}
+	}
+	return values
+}
+
+// unserved gives the conditions of the filter of the scan s: all of them, or with the planted bugs pointsNull
+// and pointsTrusted those without the INs on the column of its points, where the first has a NULL or all.
+func (b pointBugs) unserved(s *scan, conditions []condition) []condition {
+	if !b.pointsNull && !b.pointsTrusted || s.join != nil || s.access.points == nil {
+		return conditions
+	}
+	return slices.DeleteFunc(slices.Clone(conditions), func(c condition) bool {
+		return c.op == stmt.OpIn && c.listed() && c.position == s.access.planted.column && (b.pointsTrusted || c.listNull)
+	})
+}
+
 // keyOf the table t as a scan by its primary key takes its columns: in their order, or in that of the table
 // with the planted bug keyTableOrder.
 func (b keyBugs) keyOf(t *s4qlpb.CreateTable) []int {
@@ -1222,10 +1328,10 @@ func (b keyBugs) checks(key []int, position int) bool {
 	return slices.Contains(key, position) && (!b.keyNullTaken || position == key[0])
 }
 
-// unserved gives the conditions that the filter of the scan s has to test: all of them, or with the planted
+// unread gives the conditions that the filter of the scan s has to test: all of them, or with the planted
 // bug keyRangePast those that its access does not serve.
-func (b keyBugs) unserved(s *scan, conditions []condition) []condition {
-	if !b.keyRangePast || s.join != nil || !partOfKey(s.table, s.access) {
+func (b keyBugs) unread(s *scan, conditions []condition) []condition {
+	if !b.keyRangePast || s.join != nil || s.access.points != nil || !partOfKey(s.table, s.access) {
 		return conditions
 	}
 	key := primaryKey(s.table)
