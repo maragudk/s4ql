@@ -262,7 +262,9 @@ A script compares every row under `testdata/reached` with that of `main`. Beside
 
 ### What didn't work
 
-Nothing in the merge itself. Nine sums differ by 1 or 2 from the sum of their parts, since a kind that a profile reaches fewer than three times has no row.
+The nightly, started on the branch, showed that the planted bug `addedAfterRows` had grown with the new order of the changes: it moved every added column behind all creations, also of a table without changed rows, and one seed of the core found it by `and the caller made changes with the net effect`. It keeps to tables with changed rows now, and 505 of 1,000 seeds of the core and 422 of the engine find it, all by its own symptom. The other failures of that run are the same on `main`, by a replay of each. I cancelled the rest of the run when the lead said that the runners are the bottleneck; ten of the eleven planted bugs of the renames had finished, and the last ran locally.
+
+Nine sums differ by 1 or 2 from the sum of their parts, since a kind that a profile reaches fewer than three times has no row.
 
 ### What I learned
 

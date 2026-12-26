@@ -2942,7 +2942,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `likePrefix` | 768 of 1,000, 115 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of `like` | 0 |
 | `addedNull` | 462 of 1,000, 334 of them by its own violation, ", and in SQLite columns" | none, a bug of ALTER TABLE ADD COLUMN | 0 |
 | `addedRecomputed` | 334 of 1,000, 269 of them by its own violation, "the replay of the log holds" | none, a bug of ALTER TABLE ADD COLUMN | 0 |
-| `addedAfterRows` | 393 of 1,000, each by its own violation, "columns in their order" | none, a bug of ALTER TABLE ADD COLUMN | 0 |
+| `addedAfterRows` | 422 of 1,000, each by its own violation, "columns in their order" | none, a bug of ALTER TABLE ADD COLUMN | 0 |
 | `addedReversed` | 422 of 1,000, 237 of them by its own violation, "the replay of the log holds" | none, a bug of ALTER TABLE ADD COLUMN | 0 |
 | `emptiedTakes` | 236 of 1,000, each by its own violation, "and the rules not supported" | none, a bug of ALTER TABLE ADD COLUMN | 0 |
 | `addedEarly` | 933 of 1,000, 920 of them by its own violation, ", and in SQLite columns" | none, a bug of ALTER TABLE ADD COLUMN | 0 |
@@ -2950,6 +2950,17 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `addedNullable` | 932 of 1,000, 444 of them by its own violation, "Cannot add a NOT NULL column with default value NULL" | none, a bug of ALTER TABLE ADD COLUMN | 0 |
 | `addedDefaultLost` | 974 of 1,000, 347 of them by its own violation, "Cannot add a column with non-constant default" | none, a bug of ALTER TABLE ADD COLUMN | 0 |
 | `staleSwap` | 420 of 1,000, each by its own violation, "commit across takeover: swap refused true, commit <nil>" | none, a bug of ALTER TABLE ADD COLUMN | 0 |
+| `schemaPerTable` | 175 of 1,000, 165 of them by its own violation, "the log is broken: it renames the table" | none, a bug of ALTER TABLE RENAME | 0 |
+| `renameForgotten` | 960 of 1,000, 852 of them by its own violation, ", is not in the log" | none, a bug of ALTER TABLE RENAME | 0 |
+| `renamesReversed` | 210 of 1,000, 177 of them by its own violation, "the log is broken: it renames the column" | none, a bug of ALTER TABLE RENAME | 0 |
+| `renamedEntryKept` | 499 of 1,000, 94 of them by its own violation, "that the transaction changed is gone" | none, a bug of ALTER TABLE RENAME | 0 |
+| `renameLegacy` | 658 of 1,000, each by its own violation, "its record of foreign key" | none, a bug of ALTER TABLE RENAME | 0 |
+| `parentKept` | 746 of 1,000, each by its own violation, "its record of foreign key" | none, a bug of ALTER TABLE RENAME | 0 |
+| `renamedTwice` | 156 of 1,000, 147 of them by its own violation, "the replay of the log holds" | none, a bug of ALTER TABLE RENAME | 0 |
+| `renamedReadable` | 916 of 1,000, 858 of them by its own violation, "1/1: no such table:" | none, a bug of ALTER TABLE RENAME | 0 |
+| `renamedIndexLost` | 536 of 1,000, 528 of them by its own violation, "the event of the join has statement.access" | none, a bug of ALTER TABLE RENAME | 0 |
+| `renamedUniqueLost` | 667 of 1,000, 597 of them by its own violation, "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint" | none, a bug of ALTER TABLE RENAME | 0 |
+| `renamedDefaultLost` | 750 of 1,000, 155 of them by its own violation, "gives 19/1299: NOT NULL constraint failed:" | none, a bug of ALTER TABLE RENAME | 0 |
 | `uniquePlain` | 557 of 1,000, 345 of them by its own violation, "fails in SQLite: 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
 | `uniqueBuildBlind` | 201 of 1,000, each by its own violation, "fails in SQLite: 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
 | `uniqueInsertReplaces` | 582 of 1,000, 378 of them by its own violation, "it deletes the key [" | none, a bug of uniqueness | 0 |
