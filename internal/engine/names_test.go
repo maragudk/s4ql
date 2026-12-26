@@ -998,7 +998,12 @@ func TestNames_termsOfTwoTables(t *testing.T) {
 		}
 		d.run("select k, k = k from u").ok()
 		// A term that is new for each group has no such advice.
-		is.True(t, strings.HasPrefix(d.run("select k from t group by k order by hex(randomblob(4)) limit 1").got.message, "s4ql: not supported: ORDER BY other than a GROUP BY column (at offset "))
+		for _, src := range []string{
+			"select k from t group by k order by hex(randomblob(4)) limit 1",
+			"select k from t where k in (select max(k) from u group by k order by coalesce(cast(t.a as text), hex(randomblob(4))) limit 1)",
+		} {
+			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: ORDER BY other than a GROUP BY column (at offset "), src)
+		}
 	})
 
 	t.Run("should refuse a min or max that differs from another in the table of a column alone, as one of them decides the row of the group", func(t *testing.T) {

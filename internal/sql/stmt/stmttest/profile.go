@@ -574,14 +574,14 @@ var (
 	// that are no JSON, and writes the forms that s4ql refuses with advice, each followed by the statement that the
 	// advice leads to.
 	JSON = &Profile{Name: "json", slot: 49, Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, JSON: true}
-	// Nested writes the statements whose names SQLite looks up in several places: IN and NOT IN of a subquery
-	// over a join, of a select, an update, and a delete, with a name in each clause of the subquery that both
-	// its tables have, one, only the statement around, or none; names after a missing one in a test for NULL;
-	// GROUP BY with ORDER BY in a subquery used as a value, also without a table around it; values that no row
-	// computes in RETURNING; DISTINCT over two tables with one alias, and of one expression in two spellings;
-	// and the forms of these that s4ql refuses with advice, each followed by the statement that the advice
-	// leads to where that is one statement. SQLite judges each of its statements itself, and no model does. Its tables are those of Joins and
-	// one more.
+	// Nested writes the statements whose names SQLite looks up in several places: IN and NOT IN of a subquery over
+	// a join, of a select, an update, and a delete, with a name in each clause of the subquery that both its
+	// tables have, one, only the statement around, or none; names after a missing one in a test for NULL; GROUP BY
+	// with ORDER BY in a subquery used as a value, also without a table around it; values that no row computes in
+	// RETURNING; DISTINCT over two tables with one alias, and of one expression in two spellings; and the forms of
+	// these that s4ql refuses with advice, each followed by the statement that the advice leads to where that is
+	// one statement. SQLite judges each of its statements itself, and no model does. Its tables are those of Joins
+	// and one more.
 	Nested = &Profile{Name: "nested", slot: 60, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Nested: true}
 )
 

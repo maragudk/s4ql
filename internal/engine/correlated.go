@@ -142,7 +142,7 @@ func (s *subqueries) unordered(in *inner, names []outsideName) error {
 		switch alias := s.aliases[n.name.Fold()]; {
 		case n.position >= 0:
 		case alias.window, in.set != nil && alias.agg:
-			// In the subquery, the call can read the rows of that.
+			// Written in place of its alias, the aggregate or window function could read the rows of the subquery.
 			return &stmt.NotSupportedError{What: "alias of an aggregate or a window function of the select list in a subquery; select it in a statement of its own, and compute the rest in the application", Offset: n.name.Offset}
 		case in.set != nil && in.aliases()[n.name.Fold()]:
 			return aliasOutside(n.name.Offset)
