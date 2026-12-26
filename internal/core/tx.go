@@ -1534,9 +1534,12 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 	}
 
 	schema := tx.plantSchema()
-	added := func(c schemaChange) bool { return c.change.HasAddColumn() && !tx.order[c.table].created }
+	afterRows := func(c schemaChange) bool {
+		e := tx.order[c.table]
+		return c.change.HasAddColumn() && !e.created && e.touched != ""
+	}
 	for _, c := range schema {
-		if d.bugs.addedAfterRows && added(c) {
+		if d.bugs.addedAfterRows && afterRows(c) {
 			// The planted bug.
 			continue
 		}
@@ -1566,7 +1569,7 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 			continue
 		}
 		for _, c := range schema {
-			if c.table == e.place && added(c) {
+			if c.table == e.place && afterRows(c) {
 				// The planted bug.
 				if err := tx.spoolSchema(w, c.change); err != nil {
 					return nil, fail(err)
