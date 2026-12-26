@@ -117,13 +117,13 @@ func (s *Select) Merge(body *Select, names []string) (merged *Select, hidden int
 		}
 		every.OrderBy = append(every.OrderBy, c)
 		key := out.sortKey(c)
-		if !slices.ContainsFunc(out.OrderBy, func(o OrderColumn) bool {
+		if i := slices.IndexFunc(out.OrderBy, func(o OrderColumn) bool {
 			// Two calls of randomblob are two values.
 			return out.sortKey(o).Equal(key) && !key.Random()
-		}) {
-			out.OrderBy = append(out.OrderBy, c)
+		}); i >= 0 {
+			out.OrderBy[i].Repeated += 1 + c.Repeated
 		} else {
-			out.OrderRepeated++
+			out.OrderBy = append(out.OrderBy, c)
 		}
 	}
 	every.Results, every.Having = out.Results, out.Having

@@ -1552,9 +1552,6 @@ type Select struct {
 	// Carried are the values that the select computes for every row that its window functions see, or for
 	// every group, before it computes them: see [Select.Merge], which alone gives them.
 	Carried []Carried
-	// OrderRepeated is the number of the terms of the ORDER BY that [Select.Merge] left out, since each has the value of
-	// an earlier one. SQLite's sort has them all.
-	OrderRepeated int
 	// withError is what [Select.WithError] gives.
 	withError *sqlerr.Error
 }
@@ -1648,6 +1645,9 @@ type OrderColumn struct {
 	// Descending reports whether the column says DESC. A column that says ASC, or neither, is in
 	// ascending order.
 	Descending bool
+	// Repeated is the number of the later terms that [Select.Merge] left out, since each has the value of this one.
+	// SQLite's sort has them all.
+	Repeated int
 }
 
 // Condition of a WHERE clause of a select, an update, a delete, or the DO UPDATE of a [Conflict]: a

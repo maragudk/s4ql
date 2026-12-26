@@ -15,7 +15,7 @@ SQLite computes a window function over a select of its own, whose result columns
 - **A value under two names is computed once,** and its error has the offset of the first in the text. The length of SQLite's row has it twice, and s4ql counts it so.
 - **SQLite's own comparison decides what is one expression,** in `stmt.Expression.Same`: which of two windows is the same, which `min` or `max` decides the row of a group, and which aggregates share a draw. SQLite compares the type of a `cast` and most literals by their text. It also marks a value of a body that is no plain column, so `min(k + 1)` and a `min(b)` of a body with `k + 1 as b` are two aggregates, and `min(a)` and `min(b)` of a body with `k + 1` for both are one. This holds through every body that SQLite writes into the select, also one that s4ql runs by itself since it has a constant or a test. SQLite never takes two uses of a scalar subquery for one, so one name of a body's subquery that the select has twice is two expressions.
 - **Two aggregates that are one in SQLite are refused where they draw random bytes.** In `select min(randomblob(a)) = min(randomblob(b)) from (select k as a, k as b from t)`, both read `k`, and SQLite computes one aggregate, whose draw both share. s4ql gives `duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names`. The message names no rewrite. SQLite shares the draw because of how it happens to run the body, and no other text asks for that.
-- **A value of more than 1,000 parts is not compared.** Beside a window function, two different calls of `min` and `max` are then refused if one is of such a value of a body, since s4ql cannot tell which decides on the row of the group.
+- **A value of more than 1,000 parts is not compared.** With an expression in `group by`, two different calls of `min` and `max` are then refused if one is of such a value of a body, since s4ql cannot tell which decides on the row of the group.
 - **Telemetry:** `statement.windows.carried` counts the columns, since each costs an evaluation for every row, also under a `limit`.
 
 ### Known differences from SQLite
@@ -48,7 +48,7 @@ The five statements that the work on joins with a body reported are of these kin
 - **By hand:** `TestEngine_windowCarried`, `TestEngine_windowEvent`, `TestEngine_bodyRefusals`, and `TestSelect_Merge_carried`.
 - **The profile `bodyanswers`** of `stmttest`, in slot 63, draws such selects in the four generated checks. [Its README](../../internal/sql/stmt/stmttest/README.md#a-body-whose-columns-fail) has the forms and the oracle.
 - **Fourteen planted bugs,** in the [engine's README](../../internal/engine/README.md#tests).
-- **A search of its own, not committed:** SEARCH
+- **A search of its own, not committed:** 100,000 statements against SQLite. 44,254 gave the same rows and 13,989 the same error. s4ql refused 35,311 and failed alone for 5,976, and 450 gave another error. None gave other rows. In 20, SQLite failed and s4ql gave rows: 8 since it tests the conditions of a body first, or one of a join before it looks for the partner, 2 for a `sum` in another order, 4 for a row after a `limit`, and 6 for the first open item below. Before the fix, a search of 120,000 had 163, about 114 of them the fault. The search does not look at the sign of a zero.
 
 ### Open
 

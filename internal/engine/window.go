@@ -375,7 +375,11 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		dirs[i] = k.descending && !how.bugs.descAscends
 	}
 	totals := &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: n, how: charge(), check: func(key, row []*s4qlpb.Value) error {
-		return length.results(key, columns(row), row, 0)
+		var repeated []*s4qlpb.Value
+		for i, k := range last {
+			repeated = append(repeated, slices.Repeat(key[i:i+1], k.repeated)...)
+		}
+		return length.results(key, repeated, columns(row), row, 0)
 	}}, list: r, counts: at.windows, limited: limited, n: n}
 	if b.level != nil {
 		totals.counted = b.level.counted
@@ -477,25 +481,24 @@ func (l *windowLength) columns(key, columns []*s4qlpb.Value) error {
 }
 
 // results refuses a row by the record of columns, as [windowLength.columns] does, and by that of key with
-// the select list of row. unknown bounds the bytes of the terms of the sort that key leaves out. It computes
+// the select list of row and with repeated, the values of the terms that sort by the value of an earlier one, which SQLite's
+// sort has too. unknown bounds the bytes of the terms of the sort that key leaves out. It computes
 // the list, without the bytes of a randomblob, only for a row that is long enough. Two kinds of values
 // count as the longest that they can be: one whose length the random bytes can decide, and one that s4ql
 // has no answer for.
-func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64) error {
+func (l *windowLength) results(key, repeated, columns, row []*s4qlpb.Value, unknown int64) error {
 	if err := l.columns(key, columns); err != nil {
 		return err
 	}
-	size := l.size(slices.Concat(key, key), columns)
+	size := l.size(slices.Concat(key, key, repeated), columns)
 	if size+l.growth.of(size)+unknown <= l.limit {
 		return nil
 	}
-	// SQLite sorts by each term of the ORDER BY, also by those that have the value of an earlier one. The values beside
-	// the row are in no record with the list.
-	repeated := int64(l.list.repeated)*longest(key) - l.held
+	key = slices.Concat(key, repeated)
 	var list []*s4qlpb.Value
 	for i, it := range l.list.items {
 		if it.arithmetic != nil && !fixedLength(it.arithmetic.Expression) {
-			if unknown += l.growths[i].of(size); l.size(key, list)+repeated+unknown > l.limit {
+			if unknown += l.growths[i].of(size); l.size(key, list)-l.held+unknown > l.limit {
 				return l.refusal()
 			}
 			continue
@@ -513,7 +516,7 @@ func (l *windowLength) results(key, columns, row []*s4qlpb.Value, unknown int64)
 		default:
 			// The error comes with the row.
 		}
-		if l.size(key, list)+repeated+unknown > l.limit {
+		if l.size(key, list)-l.held+unknown > l.limit {
 			return l.refusal()
 		}
 	}
@@ -922,10 +925,12 @@ type windowGroups struct {
 
 // sortKeys that a plan of SQLite can hold beside the row of a group: the terms of GROUP BY, and those of
 // ORDER BY, each of which it copies for itself also where the select list has the same expression. unknown
-// bounds the bytes of those whose length random bytes can decide.
-func (w *windowGroups) sortKeys(row []*s4qlpb.Value) (keys []*s4qlpb.Value, unknown int64) {
+// bounds the bytes of those whose length random bytes can decide. repeated are the values of the terms that sort by the value
+// of an earlier one.
+func (w *windowGroups) sortKeys(row []*s4qlpb.Value) (keys, repeated []*s4qlpb.Value, unknown int64) {
 	keys = slices.Clone(row[len(w.list.aggTerms):])
 	for i, k := range w.list.keys {
+		before := len(keys)
 		// An error comes with the sort of the groups.
 		switch {
 		case i < len(w.drawn) && w.drawn[i] != nil:
@@ -941,8 +946,11 @@ func (w *windowGroups) sortKeys(row []*s4qlpb.Value) (keys []*s4qlpb.Value, unkn
 		default:
 			keys = append(keys, row[k.position])
 		}
+		for range k.repeated {
+			repeated = append(repeated, keys[before:]...)
+		}
 	}
-	return keys, unknown
+	return keys, repeated, unknown
 }
 
 // countGroups counts the groups of src for the window functions of the select list, if it has any.
@@ -980,11 +988,10 @@ func (b build) countGroups(src source, limited bool) source {
 			drawn = new(b.windowGrowth(*e))
 		}
 		w.drawn = append(w.drawn, drawn)
-		switch {
-		case k.result > 0 && b.list.items[k.result-1].arithmetic != nil:
-			walk(b.list.items[k.result-1].arithmetic.Expression)
-		case k.expression != nil:
-			walk(*k.expression)
+		for range 1 + k.repeated {
+			if e != nil {
+				walk(*e)
+			}
 		}
 	}
 	return w
@@ -995,11 +1002,12 @@ func (b build) countGroups(src source, limited bool) source {
 func (w *windowGroups) repeated(terms []*s4qlpb.Value) int64 {
 	var constants []*s4qlpb.Value
 	var columns int64
+	most := longest(terms)
 	for _, c := range w.list.carried {
 		if c.constant != nil {
 			constants = append(constants, c.constant.value)
 		} else {
-			columns += longest(terms)
+			columns += most
 		}
 	}
 	return sorterLength(constants, nil, nil, false, 0) + columns
@@ -1028,8 +1036,8 @@ func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 		} else if w.list.carried != nil {
 			w.length.beside = numbers + w.repeated(row[len(w.list.aggTerms):])
 		}
-		keys, unknown := w.sortKeys(row)
-		if err := w.length.results(keys, columns, row, unknown); err != nil {
+		keys, repeated, unknown := w.sortKeys(row)
+		if err := w.length.results(keys, repeated, columns, row, unknown); err != nil {
 			return err
 		}
 		return s.Put(ctx, []*s4qlpb.Value{integerValue(w.counts.rows)}, row)

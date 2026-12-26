@@ -289,8 +289,6 @@ type resultList struct {
 	windows []*window
 	// carried are the values computed before the window functions, in the order in which they are.
 	carried []carried
-	// repeated is the [stmt.Select.OrderRepeated] of the select.
-	repeated int
 }
 
 // resultAlias records the spelling and scope of an aliased result.
@@ -549,7 +547,6 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 		}
 	}
 	r.carry(p.Carried, t, b.agg != nil)
-	r.repeated = p.OrderRepeated
 	return r, nil
 }
 
@@ -667,7 +664,7 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 			switch it := &r.items[i]; {
 			case it.carried:
 				it.ordered = true
-				keys = append(keys, sortKey{position: it.key, descending: c.Descending})
+				keys = append(keys, sortKey{position: it.key, descending: c.Descending, repeated: c.Repeated})
 				continue
 			case it.window != nil && it.window.expression.Window.Function == stmt.WindowCount:
 				// The pass refuses it where no * hides which result column the term is.
@@ -685,7 +682,7 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 		if item == nil {
 			total = append(total, core.KeyColumn{Position: position, Descending: c.Descending})
 		}
-		keys = append(keys, sortKey{position: position, item: item, descending: c.Descending})
+		keys = append(keys, sortKey{position: position, item: item, descending: c.Descending, repeated: c.Repeated})
 	}
 	if len(o.Columns) > maxResultColumns {
 		return nil, nil, nil, tooManyOrderTerms()
@@ -1288,6 +1285,8 @@ type sortKey struct {
 	position   int
 	item       *resultItem
 	descending bool
+	// repeated is the [stmt.OrderColumn.Repeated] of the term.
+	repeated int
 }
 
 // compareKey a and b, values of one type or NULL, as an ascending ORDER BY orders them: NULL first.

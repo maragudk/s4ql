@@ -212,9 +212,11 @@ func appendEscaped[T string | []byte](data []byte, raw T, limit int64) []byte {
 // an expression computed only for the sort.
 type groupKey struct {
 	position, result, group int
-	descending              bool
-	expression              *stmt.Expression
-	bound                   *expr.Bound
+	// repeated is the [stmt.OrderColumn.Repeated] of the term.
+	repeated   int
+	descending bool
+	expression *stmt.Expression
+	bound      *expr.Bound
 }
 
 func (r *resultList) spooling() bool {
@@ -233,7 +235,7 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 			}
 			continue
 		}
-		k := groupKey{group: c.Group, descending: c.Descending, result: c.Result}
+		k := groupKey{group: c.Group, descending: c.Descending, result: c.Result, repeated: c.Repeated}
 		switch {
 		case c.Expression.Present():
 			if err := r.orderNames(of, outer, subs, c.Expression); err != nil {

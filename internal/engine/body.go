@@ -449,9 +449,9 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 			switch last := stmt.LastNew(calls); {
 			case small && calls != nil:
 				l.stands = calls[stmt.LastNew(written)]
-			case last > 0 && l.query.Select.HasWindow():
-				// The row decides which values of the body the window function computes.
-				return nil, &stmt.NotSupportedError{What: "min or max of a value with more than 1,000 parts beside another and a window function; leave out one", Offset: calls[last].Span.Start}
+			case last > 0 && slices.ContainsFunc(l.query.Select.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }):
+				// The row can decide on a value beside the aggregates, which plain columns do not leave open.
+				return nil, &stmt.NotSupportedError{What: "min or max of a value with more than 1,000 parts beside another, with an expression in GROUP BY; leave out one", Offset: calls[last].Span.Start}
 			}
 		}
 	}
@@ -799,7 +799,10 @@ func (l *level) expanded(bugs nameBugs) *stmt.Select {
 		}
 		return e
 	}
-	s.Columns, s.Results = nil, nil
+	s.Columns, s.Results, s.Having = nil, nil, slices.Clone(s.Having)
+	for i, e := range s.Having {
+		s.Having[i] = canonical(e)
+	}
 	for _, r := range results {
 		switch {
 		case r.Star:
@@ -819,6 +822,7 @@ func (l *level) expanded(bugs nameBugs) *stmt.Select {
 	if o := resolvedOrder(l.query.Root.(*Project), l.query.order(), l.table, true, bugs); o != nil {
 		s.OrderBy = slices.Clone(s.OrderBy)
 		for i, c := range o.Columns {
+			s.OrderBy[i].Expression = canonical(s.OrderBy[i].Expression)
 			s.OrderBy[i].Name, s.OrderBy[i].Result, s.OrderBy[i].Position = c.Column, c.Result, c.Position
 		}
 	}
