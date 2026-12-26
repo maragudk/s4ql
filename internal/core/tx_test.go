@@ -1414,34 +1414,6 @@ func TestTx_Commit_readsAlone(t *testing.T) {
 			is.Equal(t, 1, s.count("get", "manifest")-1)
 		})
 	})
-
-	t.Run("should give an unknown outcome at once when the manifest that would tell needs a newer version", func(t *testing.T) {
-		bubble(t, func(t *testing.T, w *world) {
-			s, d, tx := committing(t, w, core.Options{})
-			s.on("swap", "manifest", lose, 1)
-			s.on("swap", "", drop, -1)
-			s.on("get", "", drop, -1)
-			done := make(chan error, 1)
-			go func() {
-				ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
-				defer cancel()
-				done <- tx.Commit(ctx)
-			}()
-			time.Sleep(time.Second)
-			data, _, ok := w.store.Object("db/manifest.json")
-			is.True(t, ok)
-			newer := bytes.Replace(data, []byte(`"version": 0`), []byte(`"version": 1`), 1)
-			is.True(t, !bytes.Equal(newer, data), string(data))
-			newHandLog(t, w).publishBytes(newer)
-			s.clear()
-			<-d.Done()
-			is.Error(t, format.ErrNewerVersion, d.Err())
-			start := time.Now()
-			err := <-done
-			is.Error(t, core.ErrOutcomeUnknown, err)
-			is.True(t, time.Since(start) < time.Minute, fmt.Sprint(time.Since(start)))
-		})
-	})
 }
 
 func TestTx_Commit_settling(t *testing.T) {

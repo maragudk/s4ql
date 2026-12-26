@@ -102,7 +102,6 @@ var plantable = map[string]func(b *bugs){
 	"lostWhileCaughtUp":     func(b *bugs) { b.lostWhileCaughtUp = true },
 	"staleHead":             func(b *bugs) { b.staleHead = true },
 	"commitNeverReads":      func(b *bugs) { b.commitNeverReads = true },
-	"unreadableRetried":     func(b *bugs) { b.unreadableRetried = true },
 	"releaseUnaware":        func(b *bugs) { b.releaseUnaware = true },
 	"expiryForgotten":       func(b *bugs) { b.expiryForgotten = true },
 	"rowsUntilMarked":       func(b *bugs) { b.rowsUntilMarked = true },

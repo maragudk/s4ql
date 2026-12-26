@@ -226,20 +226,13 @@ const (
 	// manifest is gone. The instance no longer holds the lease, and no swap in flight can be applied
 	// any more, though one may have been applied before the lease was taken.
 	observedLost
-	// observedUnreadable: the manifest is one that this version can never read, for which the instance
-	// has stopped. Whether a swap in flight has been applied, the instance can never tell.
-	observedUnreadable
 )
 
 // observe the manifest. It requires the manifest lock, and that the instance holds the lease as
 // far as it knows. Its error is why the manifest was not read.
 func (d *DB) observe(ctx context.Context) (observed, *flight, format.Manifest, error) {
-	m, version, found, err := d.fetchManifest(ctx)
-	switch {
-	case manifestUnreadable(err):
-		_ = d.stop(ctx, err)
-		return observedUnreadable, nil, m, err
-	case err != nil:
+	m, version, found, err := d.readManifest(ctx)
+	if err != nil {
 		return observedNothing, nil, m, err
 	}
 	if found && version == d.version {
@@ -567,7 +560,7 @@ func (d *DB) resumeLocked(ctx context.Context) time.Duration {
 		sctx := clock.trace(ctx, spanSettle, true)
 		o, landed, _, err := d.observe(sctx)
 		switch o {
-		case observedNothing, observedUnreadable:
+		case observedNothing:
 			clock.endSpan(clock.failedLevel(), err, slog.String(attrOutcome, "failed"))
 			return backOff
 		case observedLost:
@@ -787,7 +780,7 @@ func (d *DB) renewLocked(ctx context.Context, outside *locks) time.Duration {
 	case sendRefused:
 		o, landed, _, observeErr := d.observe(ctx)
 		switch o {
-		case observedNothing, observedUnreadable:
+		case observedNothing:
 			outcome, wait, err = "unknown", backOff, observeErr
 		case observedUnchanged:
 			outcome, wait = "conflict", retrySoon

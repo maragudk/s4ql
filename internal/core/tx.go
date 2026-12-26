@@ -2285,12 +2285,6 @@ func (tx *Tx) publish(ctx context.Context, name format.Name, attempts *int) (pub
 			switch o {
 			case observedNothing:
 				last = err
-			case observedUnreadable:
-				last = err
-				if f.unknown && !d.bugs.unreadableRetried {
-					// (With unreadableRetried, the planted bug.) No later read can tell more.
-					return unknown, err
-				}
 			case observedUnchanged:
 				// Nothing was applied. The same swap is sent again.
 			case observedLanded:

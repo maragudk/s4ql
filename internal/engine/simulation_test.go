@@ -8761,7 +8761,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In seed 4611686018427393457 the document with the comma is read, so its value fails in the CAST around the operator.
 		{"jsonComma", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(lostJSON), invented)},
 		// In the seed 1137 after the first, the document with a name twice is a constant.
-		// In seed 4611686018427395793 DO UPDATE reads a document that it must refuse, and the upsert succeeds.
+		// DO UPDATE can read a document that it must refuse, and the upsert then succeeds.
 		{"jsonFirstName", defaultWorkload, "default", stmttest.JSON, append(slices.Clone(lostJSON), ", and an expression without a column has the error ", "and SQLite shows the quirk of an operator of DO UPDATE where the rule evaluates it")},
 		{"jsonMalformedNull", defaultWorkload, "default", stmttest.JSON, readJSON},
 		{"jsonLastOff", defaultWorkload, "default", stmttest.JSON, readJSON},
