@@ -37,12 +37,12 @@ default limit	353	117	reached: insert that computes a default expression of real
 default limit	91	30	reached: insert that computes a default expression of real: ok
 default limit	316	105	reached: insert that computes a default expression of text: ok
 default limit	147	49	reached: insert that computes a default expression that calls randomblob: evaluation error
-default limit	74	24	reached: insert that computes a default expression that calls randomblob: fails with UNIQUE constraint failed
-default limit	290	96	reached: insert that computes a default expression that calls randomblob: ok
-default limit	270	90	reached: insert that computes a default expression that calls strftime: fails with NOT NULL constraint failed
-default limit	288	96	reached: insert that computes a default expression that calls strftime: ok
+default limit	37	12	reached: insert that computes a default expression that calls randomblob: fails with UNIQUE constraint failed
+default limit	145	48	reached: insert that computes a default expression that calls randomblob: ok
+default limit	135	45	reached: insert that computes a default expression that calls strftime: fails with NOT NULL constraint failed
+default limit	144	48	reached: insert that computes a default expression that calls strftime: ok
 default limit	160	53	reached: insert that computes a default expression: evaluation error
-default limit	243	81	reached: insert that computes a default expression: ok
+default limit	82	27	reached: insert that computes a default expression: ok
 default limit	241	80	reached: insert whose default expression fails: division by zero
 default limit	599	199	reached: insert whose default expression fails: integer overflow
 default limit	35	11	reached: insert whose default expression fails: length of randomblob that is NULL or below 1
@@ -50,11 +50,11 @@ default limit	58	19	reached: insert whose default expression fails: real result 
 default limit	95	31	reached: upsert with DO NOTHING and RETURNING that computes a default expression: evaluation error
 default limit	61	20	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
 default limit	98	32	reached: upsert with DO NOTHING that computes a default expression: evaluation error
-default limit	195	65	reached: upsert with DO NOTHING that computes a default expression: ok
+default limit	67	22	reached: upsert with DO NOTHING that computes a default expression: ok
 default limit	207	69	reached: upsert with DO UPDATE and RETURNING that computes a default expression: evaluation error
 default limit	129	43	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
 default limit	216	72	reached: upsert with DO UPDATE that computes a default expression: evaluation error
-default limit	375	125	reached: upsert with DO UPDATE that computes a default expression: ok
+default limit	123	41	reached: upsert with DO UPDATE that computes a default expression: ok
 default limit	10	3	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error
 default limit	15	5	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok
 lowered limit	42	=	excused: a create table whose statement in the cache is longer than the length limit, checked against the length of that statement
@@ -93,14 +93,14 @@ lowered limit	286	95	reached: insert that computes a default expression of real:
 lowered limit	174	58	reached: insert that computes a default expression of real: ok
 lowered limit	260	86	reached: insert that computes a default expression of text: ok
 lowered limit	83	27	reached: insert that computes a default expression that calls randomblob: evaluation error
-lowered limit	54	18	reached: insert that computes a default expression that calls randomblob: fails with UNIQUE constraint failed
-lowered limit	118	39	reached: insert that computes a default expression that calls randomblob: fails with string or blob too big
-lowered limit	290	96	reached: insert that computes a default expression that calls randomblob: ok
-lowered limit	78	26	reached: insert that computes a default expression that calls strftime: fails with NOT NULL constraint failed
-lowered limit	44	14	reached: insert that computes a default expression that calls strftime: fails with string or blob too big
-lowered limit	206	68	reached: insert that computes a default expression that calls strftime: ok
+lowered limit	27	9	reached: insert that computes a default expression that calls randomblob: fails with UNIQUE constraint failed
+lowered limit	59	19	reached: insert that computes a default expression that calls randomblob: fails with string or blob too big
+lowered limit	145	48	reached: insert that computes a default expression that calls randomblob: ok
+lowered limit	39	13	reached: insert that computes a default expression that calls strftime: fails with NOT NULL constraint failed
+lowered limit	22	7	reached: insert that computes a default expression that calls strftime: fails with string or blob too big
+lowered limit	103	34	reached: insert that computes a default expression that calls strftime: ok
 lowered limit	135	45	reached: insert that computes a default expression: evaluation error
-lowered limit	251	83	reached: insert that computes a default expression: ok
+lowered limit	86	28	reached: insert that computes a default expression: ok
 lowered limit	190	63	reached: insert whose default expression fails: division by zero
 lowered limit	362	120	reached: insert whose default expression fails: integer overflow
 lowered limit	30	10	reached: insert whose default expression fails: length of randomblob that is NULL or below 1
@@ -108,10 +108,10 @@ lowered limit	66	22	reached: insert whose default expression fails: real result 
 lowered limit	76	25	reached: upsert with DO NOTHING and RETURNING that computes a default expression: evaluation error
 lowered limit	76	25	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
 lowered limit	70	23	reached: upsert with DO NOTHING that computes a default expression: evaluation error
-lowered limit	186	62	reached: upsert with DO NOTHING that computes a default expression: ok
+lowered limit	55	18	reached: upsert with DO NOTHING that computes a default expression: ok
 lowered limit	116	38	reached: upsert with DO UPDATE and RETURNING that computes a default expression: evaluation error
 lowered limit	151	50	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
 lowered limit	133	44	reached: upsert with DO UPDATE that computes a default expression: evaluation error
-lowered limit	427	142	reached: upsert with DO UPDATE that computes a default expression: ok
+lowered limit	138	46	reached: upsert with DO UPDATE that computes a default expression: ok
 lowered limit	6	2	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error
 lowered limit	13	4	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok
