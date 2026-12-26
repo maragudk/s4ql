@@ -759,8 +759,9 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 		}
 		return failure
 	}
-	if other.String() != got.String() || other.message != got.message || !slices.Equal(other.rows, got.rows) || !slices.Equal(other.before, got.before) {
-		// Another path can reach another row with an error first, or one that the access leaves out.
+	if other.String() != got.String() || other.message != got.message || stmttest.ReturningOf(s).Present() || !slices.Equal(other.rows, got.rows) || !slices.Equal(other.before, got.before) {
+		// Another path can reach another row with an error first, or one that the access leaves out, and each
+		// instance draws a direction for the rows of RETURNING.
 		if failure := judgeText(t, p.o, c, s, other); failure != "" {
 			return fmt.Sprintf("by the path %+v: %v", path, failure)
 		}
@@ -771,6 +772,10 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 	}
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)
+	if _, ok := s.(*stmt.Select); failure == "" && !ok && !p.walking && other.err == got.err && p.other.changes != p.i.changes {
+		// [settleText] compares the count of the instance with SQLite's.
+		return fmt.Sprintf("%q with %#v: the engine counts %v changes, and by the path %+v %v", c.Src, c.Args, p.i.changes, path, p.other.changes)
+	}
 	return failure
 }
 

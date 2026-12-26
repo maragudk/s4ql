@@ -120,11 +120,14 @@ func (p *pair) writeOutcome(src string, c call, s stmt.Statement, raw []any, r o
 		want = runOne(w.Keyed, raw[:len(w.Args)])
 	}
 	want.call, r.call = "", ""
-	if c == callQueryRow && r.failed == "" && want.failed == "" && len(r.rows) == 1 && slices.Contains(want.rows, r.rows[0]) {
+	if c == callQueryRow && r.failed == "" && want.failed == "" && gaveFirst(s, r, want.rows) {
 		want.rows = r.rows
 	}
 	if got, want := p.poolAffected(s, r), p.poolAffected(s, want); got.full() != want.full() {
 		return fmt.Sprintf("SQLite gives %v", want.full())
+	}
+	if failure := returnedAs(s, r, want); failure != "" {
+		return failure
 	}
 	return ""
 }

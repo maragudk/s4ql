@@ -1,0 +1,3 @@
+go test fuzz v1
+string("seleCt Y.*from ts X join ts y on Y.k=X.k order BY s,X.k,y.k limit 1")
+bool(false)

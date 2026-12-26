@@ -1120,12 +1120,16 @@ func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 }
 
 // overlaid gives the answer that the instance reports for src, where the engine gives got: got itself,
-// unless a test has set an overlay.
+// unless a test has set an overlay, whose count of changes is then that of the instance.
 func (i *instance) overlaid(src string, got answer) answer {
 	if i.overlay == nil {
 		return got
 	}
-	return i.overlay(src, got)
+	a := i.overlay(src, got)
+	if a.result.SetsChanges {
+		i.changes = a.result.Changes
+	}
+	return a
 }
 
 // queryEngine is [instance.queryValues] without the overlay.
@@ -1332,7 +1336,7 @@ func (y tally) excused(kind string) {
 }
 
 // comparedWithSQLite is the kind under which a tally counts the calls that ran in SQLite, whose
-// answers [pair.step] compared with the engine's.
+// answers [pair.step] compared with the engine's. Each profile has a floor of its own, as the kind is a required one of testdata/reached.
 const comparedWithSQLite = "compared with SQLite"
 
 // compared counts a call that runs in SQLite, under [comparedWithSQLite].
@@ -1772,9 +1776,10 @@ type pair struct {
 	ways int
 	// last is the engine's answer of the last call of [pair.step].
 	last answer
+
 	// otherOrdered is the answer of the other instance to the query of the call of [pair.bothWays], if
-	// it is a select with ORDER BY or LIMIT that gives rows on both, which [pair.step] compares with
-	// SQLite in order, or nil.
+	// it is a select with ORDER BY or LIMIT, or a write with RETURNING, that gives rows on both, which
+	// [pair.step] compares with SQLite in order, or nil.
 	otherOrdered *answer
 	// rnd draws the candidates of [pair.everyPath], from a seed of the pair's own, so that the
 	// sequence draws as it would without them.
@@ -1881,6 +1886,8 @@ type pair struct {
 	forward bool
 	// crosses is set for a sequence of [stmttest.Crossed], whose statements [pair.crossed] counts.
 	crosses bool
+	// orders is set for a sequence of [stmttest.Ordered], whose statements [orderedReached] judges and counts.
+	orders bool
 }
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
@@ -2077,7 +2084,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.foreigns, p.renames = profile.HasForeignKeys(), profile == stmttest.AlterRename
 	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile.OfForeignKeys() || p.renames || p.uniqueOrders
 	p.unions, p.bodyJoins = profile == stmttest.Union, profile == stmttest.BodyJoins
-	p.crosses = profile == stmttest.Crossed
+	p.crosses, p.orders = profile == stmttest.Crossed, profile == stmttest.Ordered
 	p.schemas = profile == stmttest.Schema
 	p.params, p.nested = profile == stmttest.Params, profile == stmttest.Nested
 	p.inserting = profile == stmttest.InsertSelect
@@ -2085,6 +2092,59 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.insertErrors = profile == stmttest.InsertErrors
 	p.forward = profile == stmttest.Forward
 	p.o.reals = p.forward
+}
+
+// orderedReached gives count what the answer a to the call c of [stmttest.Ordered] reached: its form with the outcome,
+// how many rows it has, also before an error, and the direction in which the engine gives those of RETURNING. A
+// refusal must be one that the call was drawn for, with its advice. It gives what is wrong, or "".
+func orderedReached(c stmttest.Call, a answer, count func(kind string)) string {
+	s, _ := stmt.Check(c.Src)
+	form := stmttest.OrderedForm(s)
+	if form == "" {
+		return ""
+	}
+	if strings.HasPrefix(a.err, "1/1: no such table: ") {
+		// The transaction that created the table was rolled back, and SQLite gives the error too.
+		return ""
+	}
+	if a.err == "not supported" && c.Unserved(a.message) {
+		count("ordered: " + form + ": refused without its index")
+		return ""
+	}
+	if a.err == "not supported" && c.Refusal == "" {
+		return fmt.Sprintf("%q with %#v: the engine refuses it: %v", c.Src, c.Args, a.message)
+	}
+	if failure := judgeAdvice(c, a, func(kind string) { count("ordered: " + kind) }); failure != "" || a.err == "not supported" {
+		return failure
+	}
+	rows := func(n int) string {
+		switch n {
+		case 0:
+			return "no row"
+		case 1:
+			return "one row"
+		}
+		return "several rows"
+	}
+	switch {
+	case a.eval != nil:
+		count("ordered: " + form + ": " + a.eval.Kind.Error() + " after " + rows(len(a.before)))
+		return ""
+	case a.err != "":
+		count("ordered: " + form + ": " + a.err)
+		return ""
+	}
+	count("ordered: " + form + ": " + rows(len(a.rows)))
+	if _, ok := s.(*stmt.Select); ok && slices.ContainsFunc(a.rows, func(row string) bool { return strings.Contains(row, "real ") }) {
+		count("ordered: " + form + ": rows with a real")
+	}
+	if a.backward != nil && len(a.rows) > 1 {
+		count("ordered: " + form + ": several rows " + map[bool]string{false: "forward", true: "backward"}[*a.backward])
+	}
+	if c.Follows != "" {
+		count("ordered: advice followed: " + c.Follows)
+	}
+	return ""
 }
 
 // crossed counts the outcome of the last call, of the statement s of [stmttest.Crossed], by its form.
@@ -2167,6 +2227,8 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 		return "inlookup: "
 	case p.nested:
 		return "nested: "
+	case p.orders:
+		return "ordered: "
 	case p.keys:
 		return "keys: "
 	}
@@ -2244,6 +2306,9 @@ func (p *pair) step(c stmttest.Call) string {
 		s, _ := stmt.Check(c.Src)
 		p.crossed(s)
 	}
+	if p.orders && failure == "" {
+		failure = orderedReached(c, p.last, p.count)
+	}
 	return compared(failure)
 }
 
@@ -2320,7 +2385,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return failure
 		}
 		if sel := s.(*stmt.Select); !p.modelled(c, sel) {
-			return ""
+			return p.beyondModel(c)
 		}
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	} else if err == nil && p.namedTwice(c, s) {
@@ -2601,6 +2666,17 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		if failure := p.checkReturned(u, got, inOrder); failure != "" {
 			return fmt.Sprintf("%q with the arguments %v: %v", src, args, failure)
 		}
+		if stmttest.ReturningOf(u).Present() {
+			answers := []answer{got}
+			if p.otherOrdered != nil {
+				answers = append(answers, *p.otherOrdered)
+			}
+			for n, a := range answers {
+				if failure := returnedAs(a, want); failure != "" {
+					return fmt.Sprintf("%q with the arguments %v: %v%v", src, args, []string{"", "by the path of the other instance, "}[n], failure)
+				}
+			}
+		}
 	}
 	// SQLite's count of changes: the engine's result sets it, and a statement that fails keeps it,
 	// except one that fails while SQLite steps it, which sets it to 0: a broken constraint, an insert,
@@ -2876,6 +2952,26 @@ func (p *pair) checkReturned(s stmt.Statement, got answer, inOrder []string) str
 	}
 	if !slices.Equal(turned, inOrder) {
 		p.count(kind + " with RETURNING whose rows came in the " + map[bool]string{false: "order", true: "reverse of the order"}[*got.backward] + " of the key")
+	}
+	return ""
+}
+
+// returnedAs gives what is wrong with the order of the rows got of the engine to a write with RETURNING that
+// SQLite answers with want, or "". SQLite gives the rows of an update and of a delete in the order of the primary
+// key of the rows as they were, and those of an insert in the order of the text. The engine must give them so, or in reverse where it drew backward.
+func returnedAs(got, want answer) string {
+	if got.err != "" || want.err != "" || len(want.rows) < 2 {
+		return ""
+	}
+	if got.backward == nil {
+		return "the engine says no direction of its rows"
+	}
+	rows := slices.Clone(want.rows)
+	if *got.backward {
+		slices.Reverse(rows)
+	}
+	if !slices.Equal(got.rows, rows) {
+		return fmt.Sprintf("the engine gives the rows\n%v\nbackward: %v, and SQLite, in the order of its writes,\n%v", got.rows, *got.backward, want.rows)
 	}
 	return ""
 }
@@ -3683,7 +3779,13 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 	// in [pair.step].
 	same := all.String() == got.String()
 	p.otherOrdered = nil
-	if sel, ok := s.(*stmt.Select); ok && c.Query && (sel.OrderBy != nil || sel.Limited()) && all.err == "" && got.err == "" {
+	if failure := p.walked(c, s, got, p.computed, false); failure != "" {
+		return failure
+	}
+	if failure := p.walked(c, s, all, otherComputed, true); failure != "" {
+		return fmt.Sprintf("by the path %+v: %v", path, failure)
+	}
+	if sel, ok := s.(*stmt.Select); c.Query && (ok && (sel.OrderBy != nil || sel.Limited()) || stmttest.ReturningOf(s).Present()) && all.err == "" && got.err == "" {
 		otherAnswer := all
 		p.otherOrdered = &otherAnswer
 	}
@@ -3773,6 +3875,31 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 			rows, allRows = allRows, rows
 		}
 		return fmt.Sprintf("%q with %#v: after it, the table holds\n%v\nby the key, and\n%v\nwith every row read", c.Src, c.Args, rows, allRows)
+	}
+	return ""
+}
+
+// walked judges the answer a, of the other instance if other, to the call c of the select s, which computes a value
+// in its WHERE, by the walk of the rows of the access that the answer reports, as [pair.listedOutcome] says: its
+// rows, or its error of a value and the rows before it. Each instance can have the error at another row, or not at
+// all, since each reads by an access of its own. It gives what is wrong, or "", also for a statement that SQLite or
+// the rules refuse, and for any other error, which it does not judge.
+func (p *pair) walked(c stmttest.Call, s stmt.Statement, a answer, computed []*s4qlpb.Value, other bool) string {
+	p.t.Helper()
+	sel, ok := s.(*stmt.Select)
+	args := oracleArgs(c.Args)
+	if !ok || !sel.HasTable() || !expressed(s) || a.err != "" && a.err != evaluationError && a.err != tooBig || len(args) != s.Parameters() || p.o.prepare(p.t, c.Src) != nil {
+		return ""
+	}
+	if kind, _ := checkArguments(c, a); kind != "" || len(arithmeticRefusals(p.t, p.o, s, args, p.readOnly)) > 0 {
+		return ""
+	}
+	// The kinds of the walk are those of the statements of the select list.
+	y := p.y
+	p.y = nil
+	defer func() { p.y = y }()
+	if why := p.listedOutcome(c, s, args, a, computed, other); why != "" {
+		return fmt.Sprintf("%q with %#v: the engine gives %v (%v) after the rows %v, and %v", c.Src, c.Args, a, a.message, a.before, why)
 	}
 	return ""
 }
@@ -5811,7 +5938,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.InsertSelect:
 		// Include each form of a select under each ON CONFLICT, and each advice that is followed.
 		n *= 3
-	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.Ordered:
 		// Include each form of a body, and of an arm, under each form of select, and each error in each form.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:
@@ -6085,8 +6212,6 @@ func TestDifferential(t *testing.T) {
 		checkShare(t, stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv"}, names, counts)
 	case full && atDefault("sequences"):
 		checkReached(t, doc, names, runs, false)
-		// A floor under the calls that run in SQLite: the 12,108 of the run of 2026-11-20.
-		is.True(t, total[comparedWithSQLite] >= 12108, "the calls that run in SQLite")
 		if total["excused: "+excusedLong] == 0 {
 			t.Errorf("no literal is longer than the length limit")
 		}
@@ -6818,8 +6943,8 @@ func FuzzSQL_core(f *testing.F) {
 // common table expressions, alone and in joins, of functions and CAST, of compounds, of inserts of the rows of a select, of expressions in VALUES, of strftime, of the
 // current time, of randomblob, of a primary key of several columns, of constraints of uniqueness, of
 // foreign keys, of
-// sqlite_master, of JSON, of correlated subqueries, of names in subqueries, of parameters that are numbers or names, and of rows whose
-// order decides the answer. The clock of the instance moves
+// sqlite_master, of JSON, of correlated subqueries, of names in subqueries, of parameters that are numbers or names, of rows whose
+// order decides the answer, and of rows that come in an order or before an error. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -6956,6 +7081,15 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k in (select v1 from t1) from ts",
 		"update ts set s = 'z' where k in (select k from ts where s <> 'z') returning *",
 		"delete from ts where k not in (select v1 from t1 order by v1 desc limit 1)",
+		// The order of the rows of RETURNING, rows and groups before an error, and a refusal of a name.
+		"update ts set s = 'q' where s like 'a%' returning k, s",
+		"delete from ts where exists (select 1 from t1 where t1.v1 = ts.k) returning *",
+		"update ts set k = k + 40 where k >= (select min(v1) from t1 where t1.v1 = ts.k) returning k",
+		"insert into ts (k, s) values (9, 'i'), (7, 'g'), (8, 'h') on conflict (k) do update set s = excluded.s returning k",
+		"select k, 6 / (k - 2) from ts where s is not null",
+		"select s, max(k), 6 / (count(*) - 1) from ts group by s",
+		"select s, sum(k) / (count(*) - 1) as n from ts group by s order by n limit 2",
+		"select max(k) as n from ts where k = (select v1 from t1 where v1 = n) and k = (select v1 from t1 order by k limit 1)",
 		// -> and ->>, whose errors the pair judges by SQLite's value of the operator.
 		"select d -> '$.a', cast(d ->> '$.a' as text), cast(d ->> '$.n' as real) as n, d ->> '$.o.p' is null from j1 where k < 4 order by n, k",
 		"select d -> '$' from j1 order by k desc",

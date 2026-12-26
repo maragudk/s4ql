@@ -58,7 +58,7 @@ func (p *pair) checkLateral(c stmttest.Call, s stmt.Statement) string {
 	}
 	failure := p.checkValues(c, s)
 	if failure == "" && isSelect && sel.Table.Raw != "" && p.last.err != "not supported" {
-		if p.last.err == "" {
+		if failure = p.beyondModel(c); failure == "" && p.last.err == "" {
 			p.count("correlated: select beyond the model")
 		}
 	}

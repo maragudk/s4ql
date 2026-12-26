@@ -720,7 +720,7 @@ func open(tb testing.TB, h host.Host, directions *uint64, o s4ql.Options) *sql.D
 type tally map[string]int
 
 // comparedWithSQLite is the kind under which a tally counts the calls that ran in SQLite, whose
-// outcomes [pair.compare] compared with s4ql's.
+// outcomes [pair.compare] compared with s4ql's. Each profile has a floor of its own, as the kind is a required one of testdata/reached.
 const comparedWithSQLite = "compared with SQLite"
 
 // compared counts a call that runs in SQLite, under [comparedWithSQLite].
@@ -2271,11 +2271,7 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	tb.Helper()
 	t := p.tx
 	got := outcome{call: callQueryOpen}
-	ctx := tb.Context()
-	if st, _ := stmt.Check(src); insertsSelect(st) {
-		ctx = eventContext(ctx, src, &got.event)
-	}
-	rows, err := s.QueryContext(ctx, src, runs[0]...)
+	rows, err := s.QueryContext(eventContext(tb.Context(), src, &t.openedEvent), src, runs[0]...)
 	var first string
 	if err != nil {
 		got.failed, got.err = "query", s4qlText(tb, err)
@@ -2319,7 +2315,7 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 		var failure string
 		if insertsSelect(st) {
 			var raw []any
-			firstSQL, raw, failure = p.selectedOpen(src, st.(*stmt.Insert), runs[0], got.event, o)
+			firstSQL, raw, failure = p.selectedOpen(src, st.(*stmt.Insert), runs[0], t.openedEvent, o)
 			replay = [][]any{raw}
 		} else if p.nested && p.join.Nested != "" {
 			p.y.reached("nested: " + p.join.NestedKind("", true))
@@ -2473,6 +2469,9 @@ func (p *pair) closeRows() string {
 	if write {
 		// The rows of a statement with RETURNING, which is no select, and then its table, which s4ql
 		// refused to read while the rows were open.
+		if failure := rowsReturnedAs(t.openedEvent, got, want); len(got) == len(want) && failure != "" {
+			return fmt.Sprintf("%q: of the rows that were left open, %v", t.opened, failure)
+		}
 		slices.Sort(got)
 		slices.Sort(want)
 		if !slices.Equal(got, want) {
@@ -2717,6 +2716,32 @@ func (p *pair) finish() string {
 	return failure
 }
 
+// orderedReached counts what the runs of got, a call of the statement src of [stmttest.Ordered], gave.
+func (p *pair) orderedReached(src string, got outcome) {
+	s, _ := stmt.Check(src)
+	form := stmttest.OrderedForm(s)
+	if form == "" {
+		return
+	}
+	for _, r := range got.runs() {
+		what := "several rows"
+		switch {
+		case r.notSupported():
+			what = "refused"
+		case r.err != "":
+			what = messageKind(r.err)
+			if len(r.before) > 0 {
+				what += " after a row"
+			}
+		case r.columns == "":
+			what = "ran without its rows"
+		case len(r.rows) < 2:
+			what = []string{"no row", "one row"}[len(r.rows)]
+		}
+		p.y.reached("ordered: " + form + ": " + what)
+	}
+}
+
 // compare s4ql's outcome got of src through the call c, with the arguments of each run, with
 // SQLite's on o, as [pair.stepRuns] describes.
 func (p *pair) compare(src string, c call, supported bool, runs [][]any, got outcome, o runner) string {
@@ -2841,6 +2866,9 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 		want.failed = "rows"
 	}
 	if got.full() == want.full() {
+		if failure := returnedAs(s, got, want); failure != "" {
+			return fmt.Sprintf("%q with the arguments %#v: %v", src, runs, failure)
+		}
 		if ct, ok := s.(*stmt.CreateTable); ok && got.failed == "" {
 			p.created[ct.Table.Value] = true
 		}
@@ -2918,13 +2946,13 @@ func (p *pair) matchQueryRow(src string, c call, s stmt.Statement, first string,
 	}
 	// A QueryRow gives the row that comes first, and each side reads in an order of its own, so
 	// the two rows need not be the same row: s4ql's must be one of the rows that SQLite gives for
-	// the query when all of them are read.
+	// the query when all of them are read, and the first or the last of a write with RETURNING.
 	all := *want
 	if !returns(s) {
 		all = run(tb, o, callQuery, first, mattnRuns, mattnText)
 	}
-	if all.failed != "" || len(got.rows) != 1 || !slices.Contains(all.rows, got.rows[0]) {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql's QueryRow gives\n%v\nwhose row is none of the rows that SQLite gives:\n%v", src, runs, got, all)
+	if all.failed != "" || !gaveFirst(s, got, all.rows) {
+		return fmt.Sprintf("%q with the arguments %#v: s4ql's QueryRow gives\n%v\nwhose row is not the first of the rows that SQLite gives, or none of them:\n%v", src, runs, got, all)
 	}
 	want.rows = got.rows
 	return ""
@@ -2976,6 +3004,62 @@ func (p *pair) poolAffected(s stmt.Statement, o outcome) outcome {
 		o.next[i].affected = ""
 	}
 	return o
+}
+
+// returnedAs gives what differs in the order of the rows that s4ql gives for each run of the write s with
+// RETURNING from that of SQLite, or "": SQLite gives them in the order of the keys, or of the text of an insert,
+// and s4ql in that or its reverse, by the direction in its event.
+func returnedAs(s stmt.Statement, got, want outcome) string {
+	if s == nil || !returningOf(s).Present() {
+		return ""
+	}
+	wants := want.runs()
+	for i, r := range got.runs() {
+		if i < len(wants) {
+			if failure := rowsReturnedAs(r.event, r.rows, wants[i].rows); r.failed == "" && failure != "" {
+				return failure
+			}
+		}
+	}
+	return ""
+}
+
+// gaveFirst reports whether the one row of the QueryRow got of the statement s can come first of the rows that
+// SQLite gives for it: the first or the last of a write with RETURNING, by the direction of the event, and any
+// row of a select.
+func gaveFirst(s stmt.Statement, got outcome, rows []string) bool {
+	if len(got.rows) != 1 || !slices.Contains(rows, got.rows[0]) {
+		return false
+	}
+	if s == nil || !returningOf(s).Present() || len(rows) == 1 {
+		return true
+	}
+	switch got.event["statement.direction"] {
+	case "forward":
+		return got.rows[0] == rows[0]
+	case "backward":
+		return got.rows[0] == rows[len(rows)-1]
+	}
+	return false
+}
+
+// rowsReturnedAs is [returnedAs] for the rows got and want of one run with the event.
+func rowsReturnedAs(event map[string]string, got, want []string) string {
+	if event == nil || len(got) < 2 {
+		return ""
+	}
+	direction := event["statement.direction"]
+	switch want = slices.Clone(want); direction {
+	case "forward":
+	case "backward":
+		slices.Reverse(want)
+	default:
+		return fmt.Sprintf("the event has the direction %q for the rows of RETURNING", direction)
+	}
+	if !slices.Equal(got, want) {
+		return fmt.Sprintf("s4ql gives the rows of RETURNING\n%v\nin the direction %v, and SQLite, in the order of its writes, turned to that direction\n%v", strings.Join(got, " "), direction, strings.Join(want, " "))
+	}
+	return ""
 }
 
 // returningOf the insert, the update, or the delete s: its RETURNING, or the zero Returning for
@@ -6459,6 +6543,128 @@ func columnsSteps(t *testing.T, w *world, types []string, key int, nullable []in
 	p.close()
 }
 
+// TestPair_planted gives the judges of the pair answers that s4ql does not give, and requires that each is reported.
+func TestPair_planted(t *testing.T) {
+	open := func(t *testing.T) *pair {
+		t.Helper()
+		p := newPair(t, newWorld(t), true, tally{})
+		for _, src := range []string{
+			"create table a (k int primary key, g int, s text, r real) strict, without rowid",
+			"create table b (k int primary key, a int, n int) strict, without rowid",
+			"create index b_a on b (a)",
+			"insert into a values (1, 1, 'ax', 0.5), (2, 1, 'ay', 1.5), (3, 2, 'az', null)",
+			"insert into b values (1, 1, 1), (2, 2, 2), (3, 3, 3)",
+		} {
+			_, failure := p.step(src, callExec, true)
+			is.Equal(t, "", failure, src)
+		}
+		return p
+	}
+
+	// Each of the writes gives the same rows when it runs again, so that SQLite can judge a second answer.
+	writes := []string{
+		"update a set g = 5 where k > 0 returning k, r",
+		"update a set g = 5 where k = 1 or g >= 1 returning k, s",
+		"update a set g = 5 where s like 'a%' returning k",
+		"update a set g = 5 where k in (select a from b where n > 0) returning k",
+		"update a set g = (select count(*) from b where b.a = a.k) returning k",
+		"update a set g = 5 where exists (select 1 from b where b.a = a.k) returning k",
+		"insert into a (k, g) values (3, 1), (1, 1), (2, 1) on conflict (k) do update set g = 7 returning k",
+	}
+
+	t.Run("should report the rows of RETURNING in another order than that of the direction, for each form of a write", func(t *testing.T) {
+		p := open(t)
+		defer p.close()
+		for _, src := range writes {
+			got, failure := p.step(src, callQuery, true)
+			is.Equal(t, "", failure, src)
+			is.Equal(t, 3, len(got.rows), src)
+			is.Equal(t, "", p.compare(src, callQuery, true, [][]any{nil}, got, p.o), src)
+			got.rows[0], got.rows[1] = got.rows[1], got.rows[0]
+			got.scans[0], got.scans[1] = got.scans[1], got.scans[0]
+			is.True(t, p.compare(src, callQuery, true, [][]any{nil}, got, p.o) != "", src)
+		}
+	})
+
+	t.Run("should report the rows of RETURNING left open in another order than that of the direction, for each form of a write", func(t *testing.T) {
+		p := open(t)
+		defer p.close()
+		_, failure := p.begin("", callBegin)
+		is.Equal(t, "", failure)
+		for _, planted := range []bool{false, true} {
+			for _, src := range writes {
+				_, failure := p.step(src, callQueryOpen, true)
+				is.Equal(t, "", failure, src)
+				if planted {
+					all := p.tx.oAll
+					all[0], all[1] = all[1], all[0]
+				}
+				is.Equal(t, planted, p.closeRows() != "", src)
+			}
+		}
+		_, failure = p.end(callRollback)
+		is.Equal(t, "", failure)
+	})
+
+	t.Run("should take the one refusal of a name that comes before SQLite's error, and no other", func(t *testing.T) {
+		p := open(t)
+		defer p.close()
+		for _, test := range []struct{ src, refused string }{
+			{"select max(g) as x from a where g = (select k from b order by g limit 1) and k = (select k from b where n = x)", "g limit"},
+			{"select max(g) as x from a where g = (select k from b where n = x) and k = (select k from b order by g limit 1)", "x) and"},
+			{"select max(g) as x from a where g = (select distinct g from b where n = x)", "distinct"},
+			{"select max(g) as x from a where g = (select k from b where n = x order by x limit 1)", "x limit"},
+			{"select max(g) as x from a where g = (select k from b where n = x) and k = (select max(g) from b where n = x)", "x) and"},
+			{"select g as x from a where g = (select k from b where n = x) and k = (select max(g) as m from b where min(m) = 1)", "g) as m"},
+			{"select g as x from a where max(k) > 0 and k = (select max(g) as m from b where min(m) = 1)", ""},
+		} {
+			got, failure := p.step(test.src, callQuery, true)
+			is.Equal(t, "", failure, test.src)
+			want := fmt.Sprintf(" (at offset %v)", strings.Index(test.src, test.refused))
+			is.Equal(t, test.refused != "", got.notSupported() && strings.HasSuffix(got.err, want), test.src+": "+got.err)
+			for _, at := range []string{" (at offset 7)", " (at offset 8)"} {
+				if got.notSupported() {
+					wrong := got
+					wrong.err = strings.Replace(got.err, want, at, 1)
+					is.True(t, p.compare(test.src, callQuery, true, [][]any{nil}, wrong, p.o) != "", test.src)
+				}
+			}
+		}
+	})
+
+	t.Run("should report a join whose rows are not those of its text", func(t *testing.T) {
+		p := open(t)
+		defer p.close()
+		for _, src := range []string{
+			"select a.k, b.n from a join b on b.a = a.k order by a.k, b.k",
+			"select a.k, a.r, 6 / (b.n - 2) as n from a left join b on b.a = a.k where a.k <> 2 order by a.k, b.k",
+		} {
+			got, failure := p.step(src, callQuery, true)
+			is.Equal(t, "", failure, src)
+			is.Equal(t, "", p.textRows(src, callQuery, nil, got, p.o), src)
+			is.True(t, len(got.rows) > 1, src)
+			got.rows[1] = got.rows[0]
+			is.True(t, p.textRows(src, callQuery, nil, got, p.o) != "", src)
+		}
+	})
+
+	t.Run("should report a grouped select under a limit that an aggregate ranks, with another error, no error, or a row before it", func(t *testing.T) {
+		p := open(t)
+		defer p.close()
+		const src = "select g, 10 / (count(*) - 1), count(*) from a group by g order by count(*), g limit 2"
+		got, failure := p.step(src, callQuery, true)
+		is.Equal(t, "", failure)
+		is.Equal(t, "s4ql: division by zero in / (at offset 10)", got.err)
+		other, none, late := got, got, got
+		other.err = "s4ql: division by zero in / (at offset 14)"
+		none.failed, none.err, none.rows, none.scans = "", "", []string{`"int64:2"`}, []string{""}
+		late.before = []string{`"int64:2"`}
+		for _, wrong := range []outcome{other, none, late} {
+			is.True(t, p.compare(src, callQuery, true, [][]any{nil}, wrong, p.o) != "", wrong.full())
+		}
+	})
+}
+
 // TestPair_staleCounts has the statements that set no count of changes: RowsAffected gives the count
 // of the statement before on the connection, in s4ql and in mattn's driver.
 func TestPair_staleCounts(t *testing.T) {
@@ -8400,6 +8606,9 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		p.unsound = p.unsound || len(runs) > 1 && len(next.Args) > 0 && !next.Query
 		p.asDrawn = false
 		got, failure := p.stepRuns(src, c, supported, runs)
+		if q.Profile() == stmttest.Ordered && src == next.Src {
+			p.orderedReached(src, got)
+		}
 		if q.Profile() == stmttest.Params && src == next.Src {
 			p.countParams(next, got)
 		}
@@ -8535,8 +8744,6 @@ func TestGenerated(t *testing.T) {
 		}
 		return
 	}
-	// On the one sequence of all areas, before the profiles, 250 sequences ran 8,487 calls in SQLite.
-	is.True(t, total[comparedWithSQLite] >= 8487, "the calls that run in SQLite are not fewer than before the profiles")
 	// The excuse of a refusal of a LIMIT by s4ql's rule is pinned exactly for each profile, which a
 	// recount can lower, and TestGenerated.kinds takes no exact kind, so its floor is here: a third of
 	// its total of 48 on 2026-11-30, as the floors of TestGenerated.kinds are a third of a total.
@@ -8686,7 +8893,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Snapshots:
 		// Include a default that is computed, and each kind of drop.
 		return 60
-	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.Ordered:
 		// Include each error, and each advice that is followed.
 		return 150
 	}
@@ -8745,6 +8952,7 @@ func FuzzSequence(f *testing.F) {
 	w := newWorld(f)
 	f.Fuzz(func(t *testing.T, texts string, cs []byte, pinned bool) {
 		p := newPair(t, w, pinned, nil)
+		p.foreigns = true
 		for i, src := range strings.SplitN(texts, fuzzSeparator, 17)[:min(16, strings.Count(texts, fuzzSeparator)+1)] {
 			c := callExec
 			if len(cs) > 0 {

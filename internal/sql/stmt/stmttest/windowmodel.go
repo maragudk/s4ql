@@ -169,7 +169,7 @@ func (w *WindowModel) plan(tables []JoinTable, forced *Access, query JoinQuery) 
 		m.limit = 0
 	}
 	w.visits, w.compute = m, &CountDistinctModel{q: &stmt.Select{Table: q.Table, Joins: q.Joins}, args: args, visits: m, chooses: w.chooses}
-	if err := errors.Join(m.holds(), w.holds()); err != nil {
+	if err := errors.Join(m.holdsPlain(), w.holds()); err != nil {
 		return nil, err
 	}
 	if err := errors.Join(w.order(), m.conditions()); err != nil {
@@ -741,7 +741,7 @@ func (w *WindowModel) Judge(got JoinOutcome, count func(kind string)) (string, e
 	}
 	if w.refusal != "" || got.Refused != "" {
 		switch {
-		case w.refusal == "" || !strings.HasPrefix(asciiFold(got.Refused), asciiFold(w.refusal)) || w.missing != nil && !w.refusalNames(got.Refused):
+		case w.refusal == "" || !refusedWith(got.Refused, w.refusal) || w.missing != nil && !w.refusalNames(got.Refused):
 			return fmt.Sprintf("the engine refuses the window function with %q, and the rules with %q for the columns %q", got.Refused, w.refusal, w.missing), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the window function after the rows %v", got.Rows), nil

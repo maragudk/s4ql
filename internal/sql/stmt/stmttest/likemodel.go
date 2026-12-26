@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -52,9 +53,10 @@ func FilterWord(s stmt.Statement) string {
 	return "or"
 }
 
-// holdsLike gives an error for a statement with a LIKE that names a column of REAL or BLOB outside of the
-// operands of LIKE and the select list, where the model has the texts and the integers of [Joins] alone.
-func (m *JoinModel) holdsLike() error {
+// holdsTypes gives an error for a statement that names a column of REAL or BLOB outside of the operands of
+// LIKE and the select list, also one that a subquery reads from the statement around it, where the model has the
+// texts and the integers of [Joins] alone.
+func (m *JoinModel) holdsTypes() error {
 	var failed error
 	see := func(n stmt.Name) {
 		if side, position, err := m.resolve(n); err == nil && !plainType(m.tables[side].Columns[position].Type) {
@@ -111,7 +113,27 @@ func (m *JoinModel) holdsLike() error {
 			see(stmt.Name{Qualifier: m.names[side], Raw: "o", Value: m.tables[side].Columns[position].Name})
 		}
 	}
+	for _, l := range m.laterals {
+		for i := 0; l != nil && i < len(l.names); i++ {
+			if c := m.tables[l.names[i].side].Columns[l.names[i].position]; !plainType(c.Type) {
+				failed = errors.New("a column of the type " + c.Type + " in a subquery")
+			}
+		}
+	}
 	return failed
+}
+
+// holdsPlain is [JoinModel.holds] for a model that compares the values of the select list itself, and so has no
+// table with a column of REAL or BLOB.
+func (m *JoinModel) holdsPlain() error {
+	for _, t := range m.tables {
+		for _, c := range t.Columns {
+			if !plainType(c.Type) {
+				return fmt.Errorf("a column of the type %v", c.Type)
+			}
+		}
+	}
+	return m.holds()
 }
 
 // plainType reports whether the declared type is one of those that the model of joins has everywhere.

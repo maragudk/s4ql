@@ -1740,6 +1740,11 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 		if got.String() != want.String() || got.offset != want.offset {
 			return fail("the engine gives\n%v (%q at %v)\nand SQLite\n%v (at %v)", got, got.message, got.offset, want, want.offset)
 		}
+		if stmttest.ReturningOf(s).Present() {
+			if failure := returnedAs(got, want); failure != "" {
+				return fail("%v", failure)
+			}
+		}
 		if changes, _ := p.o.changes(t); i.changes != changes {
 			return fail("the engine counts %v changes, and SQLite %v", i.changes, changes)
 		}

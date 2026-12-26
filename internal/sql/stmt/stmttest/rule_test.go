@@ -975,6 +975,12 @@ func TestOrderRule(t *testing.T) {
 		{"select * from p order by b, s limit 1", ""},
 		{"select * from p order by s limit 1", fmt.Sprintf(ties, "p", "K; b, which with s is unique and NOT NULL, does in place of K", 33)},
 		{"delete from t where k = (select k from q order by e limit 1)", ""},
+		// The numbers of a row_number differ within a partition.
+		{"select *, row_number() over (order by a, k) as n from t order by n limit 2", ""},
+		{"select a, row_number() over (partition by a order by k) as n from t order by n, a limit 2", ""},
+		{"select a, row_number() over (partition by a order by k) as n from t order by n limit 2", fmt.Sprintf(ties, "t", "K", 85)},
+		{"select a + 1 as m, row_number() over (partition by a + 1 order by k) as n from t order by m, n limit 2", ""},
+		{"select a, row_number() over (partition by a + 1 order by k) as n from t order by a, n limit 2", fmt.Sprintf(ties, "t", "K", 92)},
 		// A DISTINCT compares its one column, whatever the key.
 		{"delete from t where k = (select distinct w from u limit 1)", "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY w (at offset 56)"},
 		{"delete from t where k = (select distinct w from u order by w limit 1)", ""},

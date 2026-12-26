@@ -42,12 +42,15 @@ func TestRaised_Text(t *testing.T) {
 		{"should raise the error of JSON beside a NULL", "select k from d where null = j -> '$.a'", "s4ql: document that is JSON5 and no JSON in -> (at offset 29)"},
 		{"should raise an error beside a number that is one of a kind", "select case when k = 1 then 13 else 1 end / k from t", "s4ql: division by zero in / (at offset 7)"},
 		{"should raise the error of an operator in a document that is no JSON", "select ('{' || (a / k)) -> '$.a' from t", "s4ql: division by zero in / (at offset 16)"},
+		{"should raise the error of a WHERE for a row whose group a HAVING leaves out", "select k from t where a / k = 1 group by k having k = 1", "s4ql: division by zero in / (at offset 22)"},
+		{"should raise an error over a column whose name starts a CTE", "select with / 0, w.with from w", "s4ql: division by zero in / (at offset 7)"},
 		{"should leave a statement without an operator alone", "select k from t order by k limit 1", ""},
 	}
 	c, err := sqlite.Open(":memory:")
 	is.NotError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 	for _, src := range []string{"create table t (k int primary key, a int, s text) strict, without rowid", "insert into t values (0, 1, 'aaaaaa'), (1, 1, 'a')",
+		`create table w ("with" int primary key) strict, without rowid`, "insert into w values (1)",
 		"create table d (k int primary key, j text) strict, without rowid", `insert into d values (0, '{"a":1,}'), (1, '{'), (2, '{"a":"b"}')`} {
 		is.NotError(t, c.Exec(src))
 	}
@@ -168,6 +171,7 @@ func TestRaisedForm(t *testing.T) {
 		{"should raise in an exists that no row makes true", "select k from t where exists (select 1 from t u where 1 / u.k = 2)", stmttest.RaisedForm{Any: true}, true},
 		{"should raise at the first row of an exists without the form", "select k from t where exists (select 1 from t u where 1 / u.k = 1)", stmttest.RaisedForm{}, true},
 		{"should leave out a LIKE that fails for every row", "select k from t where 'a' like 'a' escape 'ab' or 1 / t.k = 2", stmttest.RaisedForm{Quiet: func(src string) bool { return c.Exec(src) != nil }}, true},
+		{"should leave out a LIKE for a row whose escape character is not one character", "select k from t where cast(k as text) like 'a' escape substr('ab', t.k + 1)", stmttest.RaisedForm{Escapes: true}, false},
 		{"should stop at the limit", "select x.k from (select k from t order by k limit 5) as x where 1 / (x.k - 1) < 5 order by x.k limit 1", form, false},
 		{"should read past the limit of the statement when sorted", "select x.k from (select k from t order by k limit 5) as x where 1 / (x.k - 1) < 5 order by x.k limit 1", stmttest.RaisedForm{Sorted: true}, true},
 		{"should test the WHERE before the ON that finds no row by a key", "select 1 from t join u on u.a = t.a and u.a + t.a = 9 where 1 / (t.k + u.a - 1) = 1", stmttest.RaisedForm{WhereFirst: true}, true},
@@ -285,6 +289,7 @@ func TestRaised_Keyed(t *testing.T) {
 		{"should not mark a sum that is the smallest integer", "select sum(-9223372036854775807 - k) from t where k = 1", "-9223372036854775808,0;", 1},
 		{"should give the terms of the ORDER BY, one of them an alias", "select k, a + 1 as n from t order by s desc, n", "2,3,b,3,0;3,,a,,0;1,1,a,1,0;", 3},
 		{"should mark no row for an operator that a CASE can leave out", "select k, case when a > 0 then 6 / a end as n from t where k < 3", "1,,0;2,3,0;", 1},
+		{"should mark the rows of a star with no space behind it", "select 6 / a, *from t where k < 3", ",1,0,a,1;3,2,2,b,0;", 1},
 		{"should mark a row that a condition fails for", "select k from t where 6 / a is null", "1,1;3,0;", 1},
 		{"should give the result column of a position, and not that of its name as an alias", "select k as a, a as k from t where k < 3 order by 1", "1,0,1,0;2,2,2,0;", 2},
 		{"should read a FROM that follows a * without a space", "select *from t where k = 2", "2,2,b,0;", 1},
@@ -344,12 +349,32 @@ func TestRaised_Alone(t *testing.T) {
 		{"should give an OR without a column", "select k from t where 1 = 2 or 1 / 2 = 3", true},
 		{"should give a part of an expression with a column in a RETURNING", "delete from t returning k + 1 / 2", true},
 		{"should give nothing for a part of an expression with a column elsewhere", "delete from t where k + 1 / 2 = 1", false},
+		{"should give an OR whose columns are those of a subquery", "select k from t where exists (select 1 from t where k = 1) or 1 / 2 = 3", true},
 		{"should give a concatenation in an OR, which does not wait", "select k from t where k > 1 or s = 'a' || 'b'", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r, err := stmttest.Raise(test.src, 1)
 			is.NotError(t, err)
 			is.Equal(t, test.want, r.Alone(0) != "", r.Alone(0))
+		})
+	}
+}
+
+func TestRaised_LongLiteral(t *testing.T) {
+	for _, test := range []struct {
+		name, src string
+		want      bool
+	}{
+		{"should not report a text of the limit", "select 'abc' from t", false},
+		{"should report a text over the limit", "select k from t where s = 'abcd'", true},
+		{"should count two quotes as one", "select 'ab''' from t", false},
+		{"should not report a blob of the limit", "select x'616263' from t", false},
+		{"should report a blob over the limit", "select x'61626364' from t", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r, err := stmttest.Raise(test.src, 3)
+			is.NotError(t, err)
+			is.Equal(t, test.want, r.LongLiteral())
 		})
 	}
 }

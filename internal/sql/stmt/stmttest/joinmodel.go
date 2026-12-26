@@ -149,9 +149,6 @@ type JoinModel struct {
 	used []bool
 	// wide is set where one of them has several columns, which is the error in Failed.
 	wide bool
-	// likes is set where a table may have a column of REAL or BLOB, which only a LIKE and the select list
-	// then name.
-	likes bool
 }
 
 // uniqueSets of the table beside its primary key.
@@ -248,6 +245,9 @@ type joinLoop struct {
 	guard []*joinCondition
 	// probes are the columns of the tables before it that supply the lookup's values.
 	probes []joinColumn
+	// advice is the start of what the refusal of the join without a lookup says to do, or "" if none of its
+	// conditions could use an index.
+	advice string
 }
 
 // joinColumn is the column at the position of the table at side in FROM.
@@ -315,17 +315,11 @@ func PlanJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, qu
 		// correlated subquery can be of a table that has it.
 		forced = nil
 	}
-	return planJoinBy(q, args, tables, forced, path, query, HasLike(q))
+	return planJoinBy(q, args, tables, forced, path, query)
 }
 
-// planJoin is [PlanJoin] for a statement whose tables can have columns of every type if likes, as one with
-// a LIKE can.
-func planJoin(q *stmt.Select, args []any, tables []JoinTable, forced *Access, query JoinQuery, likes bool) (*JoinModel, error) {
-	return planJoinBy(q, args, tables, forced, forced, query, likes)
-}
-
-// planJoinBy is [planJoin] with path as the access that the correlated subqueries of q are forced to.
-func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Access, query JoinQuery, likes bool) (*JoinModel, error) {
+// planJoinBy is [PlanJoin] with path as the access that the correlated subqueries of q are forced to.
+func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Access, query JoinQuery) (*JoinModel, error) {
 	// The alias of a value ties every row, and no sort reads it.
 	ordered := *q
 	ordered.OrderBy = slices.DeleteFunc(slices.Clone(q.OrderBy), func(o stmt.OrderColumn) bool {
@@ -337,7 +331,7 @@ func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Ac
 	})
 	q = &ordered
 	m := newJoinModel(q, tables)
-	m.args, m.query, m.forced, m.path, m.likes = args, query, forced != nil && forced.Full, path, likes
+	m.args, m.query, m.forced, m.path = args, query, forced != nil && forced.Full, path
 	if q.Limited() {
 		n, ok := BoundValue(q.Limit, args).(int64)
 		if !ok {
@@ -377,17 +371,7 @@ func planJoinBy(q *stmt.Select, args []any, tables []JoinTable, forced, path *Ac
 
 // holds gives an error for a statement with a type, a value, or an operation that the model does not have.
 func (m *JoinModel) holds() error {
-	for _, t := range m.tables {
-		for _, c := range t.Columns {
-			if !plainType(c.Type) && !m.likes && (!t.Reals || c.Type != "REAL") {
-				return fmt.Errorf("a column of the type %v", c.Type)
-			}
-		}
-	}
-	var failed error
-	if m.likes {
-		failed = m.holdsLike()
-	}
+	failed := m.holdsTypes()
 	// ofLike gives an error for an operand of LIKE that the model does not have. It has every literal and
 	// argument.
 	var ofLike func(e stmt.Expression) error
@@ -710,11 +694,15 @@ func (m *JoinModel) lookupOf(inner int) error {
 	loop := &m.loops[inner-1]
 	var probes []probe
 	var terms []stmt.Condition
+	// behind is the advice on the first equality behind a left join that would find rows of its table in its ON.
+	behind := ""
 	columns, indexes := m.tables[inner].Columns, m.tables[inner].Indexes
 	// equal are the columns of the rows of a body that find them, all together.
 	var equal []IndexKeyColumn
 	for c := range m.each() {
-		if c.match != loop.Left || c.match && c.join != inner || c.last != inner {
+		// moved is set for a condition behind a left join, which finds no rows of its table.
+		moved := loop.Left && !c.match
+		if c.match != loop.Left && !moved || c.match && c.join != inner || c.last != inner {
 			continue
 		}
 		if c.Column.Raw == "" || isIn(c.Condition) || isLike(c.Operator) || m.ofLateral(c.Condition) {
@@ -741,8 +729,32 @@ func (m *JoinModel) lookupOf(inner int) error {
 			continue
 		}
 		column := columns[p.position]
+		if moved {
+			leads := KeyOf(columns)[0] == p.position || slices.ContainsFunc(indexes, func(ix TableIndex) bool { return ix.Columns[0].Position == p.position })
+			if p.op == stmt.OpEqual && leads && behind == "" {
+				move := "move the equality on " + m.names[inner] + "." + column.Name + " into "
+				behind = "WHERE does not find rows of the right table; " + move + "ON, "
+				others := 0
+				for _, o := range m.all {
+					if o.join == c.join {
+						others++
+					}
+				}
+				switch {
+				case c.join > 0 && others > 1:
+					behind = "the ON of a later join does not find rows of the right table; " + move + "its own ON, "
+				case c.join > 0:
+					// The later join would be left without an ON.
+					behind = "the ON of a later join does not find rows of the right table; write JOIN "
+				}
+			}
+			continue
+		}
 		if p.op == stmt.OpIsNull && !takesNull(column) || p.op != stmt.OpEqual && m.tables[inner].Body != nil {
 			continue
+		}
+		if loop.advice == "" && (p.op == stmt.OpEqual || p.op == stmt.OpIsNull) {
+			loop.advice = "create an index on " + loop.Table.Value + "(" + column.Name + ")"
 		}
 		term := stmt.Condition{Column: stmt.Name{Raw: Quote(column.Name), Value: column.Name}, Operator: p.op}
 		if p.op != stmt.OpIsNull && p.op != stmt.OpIsNotNull {
@@ -757,6 +769,9 @@ func (m *JoinModel) lookupOf(inner int) error {
 		indexes = []TableIndex{{Name: "rows", Columns: equal}}
 		m.tables = slices.Clone(m.tables)
 		m.tables[inner].Indexes = indexes
+	}
+	if behind != "" {
+		loop.advice = behind
 	}
 	var ok bool
 	if loop.access, ok = ChosenAccess(columns, indexes, &stmt.Select{Where: terms}, nil); !ok {
@@ -2018,7 +2033,7 @@ func (m *JoinModel) Refusal() string {
 	}
 	for i, l := range m.loops {
 		if len(l.access.Pins) == 0 && !m.tables[i+1].Body.one() {
-			return map[bool]string{true: "left "}[l.Left] + refusedLookup + l.Table.Value + "; "
+			return map[bool]string{true: "left "}[l.Left] + refusedLookup + l.Table.Value + "; " + l.advice
 		}
 	}
 	return ""
@@ -2029,6 +2044,26 @@ func tieOf(q *stmt.Select, t JoinTable) string {
 	rule := orderRuleOf(q.Table.Value, t.Columns, Named(q, t.Columns), func(string, []TableColumn) []UniqueSet { return t.uniqueSets() })
 	rule, _, _ = strings.Cut(strings.TrimPrefix(rule, "s4ql: not supported: "), " (at offset ")
 	return rule
+}
+
+// refusedAt is the offset of the refusal that [JoinModel.Refusal] gives, or -1 for one of a subquery.
+func (m *JoinModel) refusedAt() int {
+	if c := m.later(); c != nil {
+		return m.loops[c.join-1].Table.Offset
+	}
+	switch {
+	case m.twice != "" || m.refusals != nil:
+		// The refusal of a term has its offset.
+		return -1
+	case !m.Keyed:
+		return m.q.Limit.Span.Start
+	}
+	for _, l := range m.loops {
+		if len(l.access.Pins) == 0 {
+			return l.Table.Offset
+		}
+	}
+	return -1
 }
 
 // JoinRefusal reports whether message, of an error of s4ql, is that of a refusal that
@@ -2046,6 +2081,8 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		switch {
 		case want == "" || !refusedWith(got.Refused, want):
 			return fmt.Sprintf("the engine refuses the join with %q, and the rules with %q", got.Refused, want), nil
+		case m.refusedAt() >= 0 && !strings.HasSuffix(got.Refused, fmt.Sprintf(" (at offset %v)", m.refusedAt())):
+			return fmt.Sprintf("the engine refuses the join with %q, and the rules at offset %v", got.Refused, m.refusedAt()), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the join after the rows %v, and the rules before any", got.Rows), nil
 		case count != nil:

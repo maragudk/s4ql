@@ -1330,14 +1330,12 @@ func TestLeftJoinEmpty(t *testing.T) {
 func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
 	return func(src string, args []any) ([]string, error) {
 		t.Helper()
-		// The length limit is that of the values of the statement, not of the text of its model.
+		// The length limit is that of the values that the statement computes, not of the text of its model or of its
+		// arguments, which [checkArguments] judges.
 		if o.limit != 0 {
 			is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
 		}
 		s, err := o.c.Prepare(src)
-		if o.limit != 0 {
-			is.NotError(t, o.c.SetLengthLimit(o.limit))
-		}
 		if err != nil {
 			t.Fatalf("SQLite does not prepare the model of a join, %q: %v", src, err)
 		}
@@ -1358,6 +1356,9 @@ func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
 				t.Fatalf("%q: an argument of type %T of a join", src, a)
 			}
 			is.NotError(t, err)
+		}
+		if o.limit != 0 {
+			is.NotError(t, o.c.SetLengthLimit(o.limit))
 		}
 		var rows []string
 		for {
@@ -1480,6 +1481,17 @@ func (p *pair) unmodelled(c stmttest.Call, a answer) string {
 	return judgeText(p.t, p.o, c, s, a)
 }
 
+// beyondModel gives a failure for the select of c, which [pair.checkValues] has judged by its text and no model
+// holds, if it is one of [stmttest.Ordered] that SQLite prepares: the model of joins must hold each of them, on columns
+// of REAL and BLOB too.
+func (p *pair) beyondModel(c stmttest.Call) string {
+	p.t.Helper()
+	if p.orders && p.o.prepare(p.t, c.Src) == nil {
+		return fmt.Sprintf("%q with %#v: the model of joins holds every select of [stmttest.Ordered], and not this one", c.Src, c.Args)
+	}
+	return ""
+}
+
 // judgeJoin compares the answer got of the engine to the call c of the join s, and the event of the
 // statement, or nil, with SQLite by [stmttest.JoinModel], on the database of o. A path that the
 // engine is forced to is forced. It counts what the join reached with count, unless it is nil, and gives
@@ -1557,6 +1569,8 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		}
 	case got.err == "" && text.err == "" && text.String() != got.String(), got.err == "" && text.err != "" && stmttest.HasSet(s):
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+	case got.err == "" && c.Query && text.err != "" && got.columns != o.columnNames(t, c.Src):
+		return fail("the engine gives the columns %q, and SQLite %q", got.columns, o.columnNames(t, c.Src))
 	case got.err == "" && likeFailed(text.err):
 		if always := failsAlways(t, o, s, args, false); always != "" {
 			return fail("the engine gives %v, without the error %v of a LIKE for every row", got, always)

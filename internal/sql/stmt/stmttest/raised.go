@@ -245,14 +245,33 @@ func (r *Raised) collect(n ast.Node, whole ast.Node, inside bool, or ast.Expr) {
 			return true
 		})
 		if whole != nil && or != nil && !joinsTexts(whole) {
-			// The first row that reaches a side of an OR has its constants computed, or, where no column stands in the OR,
-			// the statement.
-			if whole = nil; !varies(or) && !draws(or) {
+			// The first row that reaches a side of an OR has its constants computed, or, where no column stands in the OR
+			// outside its subqueries, the statement. SQLite does not take the text of an OR with a correlated one.
+			if whole = nil; !names(or) && !draws(or) {
 				whole = or
 			}
 		}
 		r.Operators = append(r.Operators, RaisedOperator{Kind: op.Kind, Function: op.Function, Aggregate: op.Aggregate, Constant: !varies(n), node: n, whole: whole})
 	}
+}
+
+// names reports whether n names a column, or has an aggregate, outside a subquery.
+func names(n ast.Node) bool {
+	found := false
+	ast.Walk(n, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Select:
+			return false
+		case *ast.ColumnRef:
+			found = true
+		case *ast.FuncCall:
+			if _, ok := aggregateOf(n); ok {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
 }
 
 // joinsTexts reports whether n has a concatenation.
@@ -533,6 +552,8 @@ type RaisedForm struct {
 	// whatever the rows are is NULL, and a name in an ORDER BY is that of a column of a * where the text with it has none.
 	// Nil leaves both as they are.
 	Quiet func(src string) bool
+	// Escapes has a LIKE give NULL for a row whose escape character is not one character.
+	Escapes bool
 	// Sorted leaves out the LIMIT of the statement itself, as for one whose rows s4ql sorts before it gives the first.
 	Sorted bool
 	// Totals has SQLite add the values of each sum as reals, so that none overflows: a sum of integers is an integer
@@ -571,6 +592,23 @@ func (f RaisedForm) quiet() RaisedForm {
 
 // Text of the statement, whose parameters have numbers.
 func (r *Raised) Text(f RaisedForm) string { return r.text(r.root, f) }
+
+// LongLiteral reports whether a text or a blob that stands in the statement is over the length limit.
+func (r *Raised) LongLiteral() bool {
+	found := false
+	ast.Walk(r.root, func(n ast.Node) bool {
+		if l, ok := n.(*ast.Literal); ok && r.limit > 0 {
+			switch text := l.Value.Text; l.Value.Kind {
+			case token.String:
+				found = found || len(strings.ReplaceAll(text, "''", "'"))-len("''") > r.limit
+			case token.Blob:
+				found = found || (len(text)-len("x''"))/2 > r.limit
+			}
+		}
+		return !found
+	})
+	return found
+}
 
 // Alone gives, for the operator at the place i that is part of an expression without a column, the select of
 // that expression alone, which s4ql computes once, before it reads a row, or "".
@@ -819,7 +857,7 @@ func (r *Raised) text(n ast.Node, f RaisedForm) string {
 		f.memo = map[string]string{}
 	}
 	// The functions of a form are the same within one text, but where one is taken out.
-	key := fmt.Sprintf("%p %v %v %v %v %v %v %v %v %v %v %v %v %v %v %p %p", n, f.Hard == nil, f.Hard, []bool{f.WhereFirst, f.Failing, f.failing, f.unrested}, f.AsPlanned, f.Exhausted, f.Late, f.Any, f.Likes, f.Sorted, f.Totals, f.nulls, f.Once != nil, f.Quiet != nil, f.behind != "", f.columns, f.last)
+	key := fmt.Sprintf("%p %v %v %v %v %v %v %v %v %v %v %v %v %v %v %v %p %p", n, f.Hard == nil, f.Hard, []bool{f.WhereFirst, f.Failing, f.failing, f.unrested}, f.AsPlanned, f.Exhausted, f.Late, f.Any, f.Likes, f.Escapes, f.Sorted, f.Totals, f.nulls, f.Once != nil, f.Quiet != nil, f.behind != "", f.columns, f.last)
 	text, ok := f.memo[key]
 	if !ok {
 		text = r.write(n, f)
@@ -842,6 +880,10 @@ func (r *Raised) write(n ast.Node, f RaisedForm) string {
 	case *ast.ColumnRef:
 		if text, ok := f.columns[unquoted(n.Column.Text)]; ok {
 			return text
+		}
+		if text := r.src[n.Bounds().Start:n.Bounds().End]; len(text) >= 4 && strings.EqualFold(text[:4], "with") && (len(text) == 4 || strings.HasPrefix(text[4:], ".")) {
+			// In parentheses, SQLite would take the name for the start of a CTE.
+			return `"` + text[:4] + `"` + text[4:]
 		}
 	case *ast.ResultColumn:
 		if f.behind != "" && n == r.lastColumn() {
@@ -866,6 +908,11 @@ func (r *Raised) write(n ast.Node, f RaisedForm) string {
 				where = "(case when " + r.conditions(keys, true, f, nil) + " then case when " + where + " then " + r.conditions(rest, true, f, nil) + " end end)"
 			}
 			return "where " + where
+		}
+	case *ast.Having:
+		if !f.AsPlanned {
+			// SQLite tests a condition on the columns of GROUP BY alone before those of the WHERE.
+			return "having (case when count(*) >= 0 then " + r.text(n.X, f) + " end)"
 		}
 	case *ast.JoinOn:
 		if !f.AsPlanned {
@@ -906,6 +953,9 @@ func (r *Raised) write(n ast.Node, f RaisedForm) string {
 	case *ast.Like:
 		if f.Quiet != nil && constant(n) && f.Quiet("select "+r.pattern(n, false)) {
 			return "null"
+		}
+		if f.Escapes && n.EscapeX != nil {
+			return "(case when length(cast(" + r.text(n.EscapeX, f) + " as text)) = 1 then " + r.splice(n, f) + " end)"
 		}
 	case *ast.Exists:
 		if f.Exhausted {
@@ -1483,7 +1533,7 @@ func (r *Raised) Keyed(f RaisedForm) (text string, columns int) {
 		}
 	}
 	behind = append(behind, failed)
-	f.behind = ", " + strings.Join(behind, ", ")
+	f.behind = ", " + strings.Join(behind, ", ") + " "
 	return r.Text(f), len(behind)
 }
 

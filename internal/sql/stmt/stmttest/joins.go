@@ -397,7 +397,7 @@ func (d *joinDraw) output() {
 	}
 }
 
-// adviceIndex is the one advice whose join needs a call before it, which can fail.
+// adviceIndex is the one advice whose join needs a call before it, which can fail. [Call.Lookup] says so of any other.
 const adviceIndex = "create an index"
 
 // adviceDropped is the one refusal of a statement that needs an index that a call before it drops, which a
@@ -410,16 +410,31 @@ const adviceDropped = "name the primary key once a unique index is dropped"
 // "".
 func (c Call) JudgeAdvice(refused string, count func(kind string)) string {
 	switch {
+	case c.Unserved(refused):
+		return ""
 	case c.Follows != "" && c.Follows != adviceIndex && refused != "":
 		return fmt.Sprintf("the engine refuses the statement that follows its advice %q with %q", c.Follows, refused)
 	case c.Refusal == "", c.Refusal == adviceDropped && refused == "":
 		return ""
-	case refused == "" || !strings.Contains(refused, c.Advice):
+	case refused == "" || !advised(refused, c.Advice):
 		return fmt.Sprintf("the engine refuses the statement with %q, and the advice is %q", refused, c.Advice)
 	case count != nil:
 		count("refused: " + c.Refusal)
 	}
 	return ""
+}
+
+// Unserved reports whether refused is the message of a refusal of the join of the call c for want of its index
+// [Call.Lookup]. [JoinModel] says whether the index is missing.
+func (c Call) Unserved(refused string) bool {
+	return c.Lookup != "" && strings.Contains(refused, " join without a lookup on ") && strings.Contains(refused, "; create an index on "+c.Lookup)
+}
+
+// advised reports whether the message refused holds the advice and is right as a whole: it is one of the messages of
+// [refusalForms] or [adviceText].
+func advised(refused, advice string) bool {
+	whole := strings.TrimPrefix(refused, "s4ql: not supported: ")
+	return strings.Contains(refused, advice) && (wholeRefusal(whole) || advisedPattern().MatchString(whole))
 }
 
 // refused turns the join into one that s4ql refuses with advice, and puts the calls that follow the

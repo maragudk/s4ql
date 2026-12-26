@@ -227,6 +227,9 @@ type Profile struct {
 	// Crosses makes every call one of [crossedSequence]: a statement whose conditions and list cross the
 	// operators that fail with every form of a select, which no model holds.
 	Crosses bool
+	// Orders makes every call one of [orderedSequence]: a statement whose rows come in an order that s4ql
+	// promises, or whose error comes after rows.
+	Orders bool
 	// Correlated makes every call one of [correlatedSequence]: a statement with a subquery that names a
 	// column of the statement, or a write to its tables. The area of correlated subqueries is off without it.
 	Correlated bool
@@ -723,6 +726,11 @@ var (
 	// that the exact types refuse. No profile of one form crosses it with those of the others, and where no
 	// model holds a statement a check judges it by its text. Its tables have columns of every type.
 	Crossed = &Profile{Name: "crossed", slot: 50, Weights: weights(1, 3, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Crosses: true}
+	// Ordered writes statements whose rows come in an order that s4ql promises, over several rows: an insert, an
+	// upsert, an update, and a delete with RETURNING, under an OR, a LIKE, an IN of a subquery, a correlated
+	// subquery, and a value; selects that fail at a later row; groups whose result column fails for a later group,
+	// with and without an ORDER BY and a LIMIT; and joins and correlated subqueries over columns of REAL and BLOB.
+	Ordered = &Profile{Name: "ordered", slot: 58, Weights: weights(1, 3, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Orders: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -822,10 +830,10 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
 // that it names, which leaves the slots before it to profiles to come:
-// slots 38, 44, 45, 52, 54, 58, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// slots 38, 44, 45, 52, 54, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Crossed, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Nested, Snapshots, BodyAnswers}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Crossed, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, Ordered, InsertErrors, Nested, Snapshots, BodyAnswers}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -956,6 +964,8 @@ const (
 	areaSets = "sets"
 	// areaCrossed draws the tables and the calls of [crossedSequence].
 	areaCrossed = "crossed"
+	// areaOrdered draws the tables and the calls of [orderedSequence].
+	areaOrdered = "ordered"
 	// areaCorrelated draws the tables and the calls of [correlatedSequence].
 	areaCorrelated = "correlated"
 	// areaLookups draws the tables of [newLookupSequence].
@@ -1084,6 +1094,8 @@ func (p *Profile) on(area string) bool {
 		return p.InsertSelects
 	case areaCrossed:
 		return p.Crosses
+	case areaOrdered:
+		return p.Orders
 	case areaUniques:
 		return p.Uniques
 	case areaForeignKeys:

@@ -62,6 +62,9 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 	if err := r.spoolFilters(src, input, q, query); err != nil {
 		return r, err
 	}
+	if err := r.spoolResults(p, src, q, cols, sql, len(head), query); err != nil || r.Failure != nil {
+		return r, err
+	}
 	if r.Groups > maxRows {
 		sql = fmt.Sprintf("select * from (%s) limit %d", sql, maxRows)
 	}
@@ -99,6 +102,143 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 		r.Saved = err != nil
 	}
 	return r, nil
+}
+
+// spoolResults looks for the first group whose result columns fail, in sql, the select of the groups in the order in
+// which they are given, whose list and table are the first headLen bytes. Groups that come in the order of their
+// terms are each given before the next is computed. Those that an aggregate sorts are computed in the order of their
+// terms, forward, before any is given: the result columns outside the sort first, and then the terms of the sort.
+// Under a limit the terms of the sort come first, and the other result columns only for a group that is one of the
+// best so far.
+func (r *GroupResult) spoolResults(p GroupPlan, src string, q *stmt.Select, cols []TableColumn, sql string, headLen int, query groupQuery) error {
+	rest, keys := resultExpressions(q), []stmt.Expression(nil)
+	// whole is sql without its LIMIT, and unordered is it without its ORDER BY either.
+	whole, unordered := sql, sql
+	for _, t := range token.Tokens(sql[headLen:]) {
+		if t.Kind == token.Order && unordered == sql {
+			unordered = sql[:headLen+t.Offset]
+		}
+		if t.Kind == token.Limit {
+			whole = sql[:headLen+t.Offset]
+			break
+		}
+	}
+	var terms []string
+	if p.Ranked {
+		for _, o := range q.OrderBy {
+			if o.Expression.Present() {
+				keys = append(keys, o.Expression)
+			} else if o.Result > 0 && q.Results[o.Result-1].Value.Expression.Present() {
+				keys = append(keys, q.Results[o.Result-1].Value.Expression)
+			}
+		}
+		rest = slices.DeleteFunc(slices.Clone(rest), func(e stmt.Expression) bool { return slices.ContainsFunc(keys, e.Equal) })
+		for _, b := range p.By {
+			var term string
+			if p.Computed {
+				e := q.GroupBy[b.Position]
+				term = src[e.Span.Start:e.Span.End]
+			} else {
+				term = Quote(cols[b.Position].Name)
+			}
+			term = "+(" + term + ")"
+			if b.Descending {
+				term += " desc"
+			}
+			terms = append(terms, term)
+		}
+	}
+	rw := NewRowWalk(1_000_000_000)
+	// codes gives the numbers that values, a list of expressions for SQLite, have for each group in the order of sql. They
+	// follow the select list, so that a term that is a position keeps its result column.
+	from := strings.LastIndex(strings.ToLower(src[q.Span.Start:q.Table.Offset]), "from")
+	codes := func(sql string, params []any, values ...string) ([][]int, error) {
+		rows, err := query(sql[:from]+", "+strings.Join(values, ", ")+" "+sql[from:], params)
+		if err != nil {
+			return nil, err
+		}
+		var all [][]int
+		for _, row := range rows {
+			fields := strings.Split(row, ",")
+			var ns []int
+			for _, field := range fields[len(fields)-len(values):] {
+				n, err := strconv.Atoi(field)
+				if err != nil {
+					return nil, err
+				}
+				ns = append(ns, n)
+			}
+			all = append(all, ns)
+		}
+		return all, nil
+	}
+	fails := func(n, given int) {
+		f := rw.Failure(n)
+		r.Failure, r.ResultFailed, r.Rows = &f, true, given
+	}
+
+	if p.Ranked && q.Limited() {
+		first, params := rw.AggregateValues(keys, nil)
+		second, more := rw.AggregateValues(rest, nil)
+		if first == "null" && second == "null" {
+			return nil
+		}
+		groups, err := codes(whole, slices.Concat(params, more), "coalesce("+first+", 0)", "coalesce("+second+", 0)", "row_number() over (order by "+strings.Join(terms, ", ")+")")
+		if err != nil {
+			return err
+		}
+		// The place of a group is that in the result without its limit, and the groups come by their numbers.
+		arrived := make([]int, len(groups))
+		for place, g := range groups {
+			arrived[g[2]-1] = place
+		}
+		n := int(BoundValue(q.Limit, nil).(int64))
+		var best []int
+		for _, place := range arrived {
+			if k := groups[place][0]; k != 0 {
+				fails(k, 0)
+				return nil
+			}
+			if len(best) == n && place > best[n-1] {
+				continue
+			}
+			if v := groups[place][1]; v != 0 {
+				fails(v, 0)
+				r.LimitFailed = true
+				return nil
+			}
+			best = append(best[:min(len(best), n-1)], place)
+			slices.Sort(best)
+		}
+		return nil
+	}
+
+	code, params := rw.AggregateValues(slices.Concat(rest, keys), nil)
+	if code == "null" {
+		return nil
+	}
+	if p.Ranked {
+		sql = unordered + " order by " + strings.Join(terms, ", ")
+	}
+	groups, err := codes(sql, params, "coalesce("+code+", 0)")
+	if err != nil {
+		return err
+	}
+	for i, g := range groups {
+		switch {
+		case g[0] == 0:
+		case p.Ranked:
+			fails(g[0], 0)
+			return nil
+		case i < r.Rows:
+			fails(g[0], i)
+			if i > 0 {
+				r.Queries = []GroupRow{{SQL: fmt.Sprintf("select * from (%s) limit %d", sql, i)}}
+			}
+			return nil
+		}
+	}
+	return nil
 }
 
 // spoolOrder ranks the explicit sort terms independently to find

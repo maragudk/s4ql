@@ -530,6 +530,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		r.drew(order)
 		if ret := returnsOf(s); ret != nil {
 			ret.report = r
+			ret.plant(c.e.bugs.orderedBugs, p)
 			defer ret.discard(ctx)
 		}
 	} else {

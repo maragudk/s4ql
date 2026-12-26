@@ -124,7 +124,7 @@ func planChoices(q *stmt.Select, args []any, tables []JoinTable, forced *Access,
 			m.limit = 0
 		}
 	}
-	if err := errors.Join(m.holds(), d.holds()); err != nil {
+	if err := errors.Join(m.holdsPlain(), d.holds()); err != nil {
 		return nil, err
 	}
 	if err := d.order(); err != nil {
@@ -286,6 +286,14 @@ func (d *CountDistinctModel) choose(forced *Access) error {
 	if a, ok := ChosenAccess(t.Columns, t.Indexes, &stmt.Select{Table: d.q.Table, Where: conditions}, nil); ok && a.None && forced != nil && !forced.Full {
 		// A condition with NULL leaves a forced index nothing to read either, as [JoinModel.access] says.
 		forced = nil
+	}
+	if forced != nil && !forced.Full {
+		// Its conditions bound a forced index too.
+		a, ok := forcedAccess(t.Columns, t.Indexes, &stmt.Select{Table: d.q.Table, Where: conditions}, *forced)
+		if !ok {
+			return errors.New("no index of the name that is forced")
+		}
+		forced = &a
 	}
 	if d.plan, err = PlanGroups(scan, nil, t.Columns, t.Indexes, forced, false); err != nil || d.plan.Computed {
 		return err
@@ -1076,7 +1084,7 @@ func (d *CountDistinctModel) Judge(got JoinOutcome, count func(kind string)) (st
 	}
 	if want := d.Refusal(); want != "" || got.Refused != "" {
 		switch {
-		case want == "" || !strings.HasPrefix(asciiFold(got.Refused), asciiFold(want)):
+		case want == "" || !refusedWith(got.Refused, want):
 			return fmt.Sprintf("the engine refuses the count(distinct x) with %q, and the rules with %q", got.Refused, want), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the count(distinct x) after the rows %v", got.Rows), nil

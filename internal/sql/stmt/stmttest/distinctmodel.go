@@ -98,7 +98,7 @@ func planDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access
 			m.limit = 0
 		}
 	}
-	if err := m.holds(); err != nil {
+	if err := m.holdsPlain(); err != nil {
 		return nil, err
 	}
 	if err := d.result(); err != nil {

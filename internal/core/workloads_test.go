@@ -1654,7 +1654,7 @@ var plantedBugs = []plantedBug{
 		name:     "a full disk that is not taken for a local failure",
 		workload: plant(disking("full-disk write"), "fullNotLocal"),
 		control:  new(plant(disking("write"), "fullNotLocal")),
-		symptoms: []string{"the instance went on serving after a failed full-disk write", "began a write transaction after its disk had failed a full-disk write", "full-disk writes, and the instance did not stop for it"},
+		symptoms: []string{"the instance went on serving after a failed full-disk write", "began a write transaction after its disk had failed a full-disk write", "full-disk writes, and the instance did not stop for it", "sqlite: database or disk is full (code 13), and the model: "},
 	},
 	{
 		// A scan of a write transaction reads the cache when its pages are not in SQLite's page cache,
@@ -1800,6 +1800,13 @@ var plantedBugs = []plantedBug{
 		control: new(plant(walking(func(w *workload) {
 			w.faults.BrokenRead, w.faults.CutOff, w.faults.Outage = 0, 0, 0
 		}), "brokenKept")),
+		// What the broken download gave stands before the commit object in the spool, so its changes are applied
+		// in part, and the cache has too few rows or too many. Each symptom comes of that, and no seed named here
+		// finds anything without the bug: the state of the cache at the end (seed 1), a read (seed 2), a
+		// transaction's read of a row (seed 82), and its scan (seed 7) differ from the log's; a later commit object
+		// changes a row or a table that the cache does not have, which stops the instance (seed 1); and a writer
+		// on such a cache deletes a row that the log does not have, so the harness's log refuses that commit and
+		// holds none of the positions after it (seed 2).
 		symptoms: []string{"the cache of", "which the log does not hold", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
 	},
 	{
@@ -1816,7 +1823,14 @@ var plantedBugs = []plantedBug{
 		workload: plant(walking(func(w *workload) {
 			w.damaged = 200
 		}), "walkUnchecked"),
-		control:  new(plant(walking(func(w *workload) {}), "walkUnchecked")),
+		control: new(plant(walking(func(w *workload) {}), "walkUnchecked")),
+		// A damaged header gives the walk a parent that is no commit object, which stops the instance (seed 2). Damage
+		// after the header is applied, so the cache has other rows, tables, or columns than the log. Each other
+		// symptom comes of that, and no seed named here finds anything without the bug: the state of the cache at
+		// the end (seed 12), a read (seed 15), a transaction's read of a row (seed 18), and its scan (seed 18) differ
+		// from the log's; an upsert has the columns of the log's table and not of the cache's (seed 65); and a
+		// writer on such a cache deletes a row that the log does not have, so the harness's log refuses that commit
+		// and holds none of the positions after it (seed 126).
 		symptoms: []string{"upsert: invalid: a row of", "the cache of", "which the log does not hold", "a read saw at commit", "the instance stopped", "a transaction read the row", "a transaction scanned"},
 	},
 	{

@@ -684,6 +684,11 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			stmttest.CountAnswer(s, failure, reached)
 		}
 	}
+	if r.failed == "" {
+		if why := p.textRows(src, c, args, r, o); why != "" {
+			return why
+		}
+	}
 	return p.listedColumns(src, c, args, raw, r, o)
 }
 
@@ -733,6 +738,54 @@ func (p *pair) drawsOutcome(src string, c call, s *stmt.Select, args, raw []any,
 // randomLength finds the calls of randomblob over a column, or a sum of one.
 var randomLength = regexp.MustCompile(`randomblob\(([\w +]+)\)`)
 
+// textRows compares the rows of the run r of the call c of the select src, with the arguments args, which a model
+// has taken, with those that SQLite gives for the text on o, so that the model cannot drift from the text. Where
+// SQLite fails, by its own order of evaluation, they are those of the text with NULL for what fails, and
+// where a sum of it overflows even so, those with its sums in reals. It gives what differs, or "".
+func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	got := joinTexts(tb, r.rows)
+	want, err := p.joinQuery(o)(firstStatement(src), args)
+	if err != nil {
+		raised, err := stmttest.Raise(firstStatement(src), 0)
+		is.NotError(tb, err, src)
+		form := stmttest.RaisedForm{Hard: []int{}, Escapes: true, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
+		soft := raised.Text(form)
+		want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
+		if err != nil && err.Error() == "1/1: integer overflow" {
+			// SQLite adds up a group or the rows of a subquery that s4ql leaves out.
+			form.Totals = true
+			soft = raised.Text(form)
+			want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
+			got, want = reals(got), reals(want)
+		}
+		is.NotError(tb, err, soft)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if c == callQueryRow && len(got) == 1 && slices.Contains(want, got[0]) || slices.Equal(got, want) {
+		return ""
+	}
+	return fmt.Sprintf("SQLite gives the rows %q for the text", want)
+}
+
+// reals gives the rows, each of [joinTexts], with each integer as a real, up to what that holds of it.
+func reals(rows []string) []string {
+	value := regexp.MustCompile(`"([^"\\]|\\.)*"|[^,]+`)
+	var texts []string
+	for _, row := range rows {
+		texts = append(texts, value.ReplaceAllStringFunc(row, func(value string) string {
+			n, err := strconv.ParseInt(value, 10, 64)
+			if err != nil {
+				return value
+			}
+			return fmt.Sprintf("float64:%v", float64(n))
+		}))
+	}
+	return texts
+}
+
 // lateral reports whether s, on the tables of o, is a statement that [pair.lateralOutcome] judges, as
 // [stmttest.Lateral] says.
 func (p *pair) lateral(s stmt.Statement, o runner) bool {
@@ -758,8 +811,9 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 	if ok && p.json {
 		return p.timeJoinOutcome(src, c, sel, args, raw, r, o)
 	}
-	// fails reports whether the run fails with an error of s4ql alone that a row has.
-	fails := (r.failed == at || r.failed == before) && p.textFails(src, s, args, r.err, o)
+	// fails reports whether the run fails with an error of s4ql alone that a row has. A write of a read-only
+	// transaction fails before it reads one, and SQLite does not try its texts there.
+	fails := (r.failed == at || r.failed == before) && (ok || p.tx == nil || !p.tx.readOnly) && p.textFails(src, s, args, r.err, o)
 	if !ok {
 		if _, err := p.filterWrite(src, s, args, o); err == nil || p.tx != nil && p.tx.readOnly {
 			return p.filterOutcome(src, c, s, args, raw, r, o)

@@ -114,12 +114,6 @@ func (m *JoinModel) plans() error {
 	return nil
 }
 
-// refusedWith reports whether got begins with the refusal, but for the case of the names and their quotes.
-func refusedWith(got, refusal string) bool {
-	plain := func(s string) string { return asciiFold(strings.ReplaceAll(s, `"`, "")) }
-	return strings.HasPrefix(plain(got), plain(refusal))
-}
-
 // setRefusal gives the refusal of a subquery of IN that got is, where the subqueries have several, and else
 // refusal. Which of them comes first is not a rule.
 func (m *JoinModel) setRefusal(refusal, got string) string {

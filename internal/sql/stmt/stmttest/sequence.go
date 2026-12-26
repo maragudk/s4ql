@@ -193,6 +193,8 @@ type Sequence struct {
 	nesteds *nestedSequence
 	// crossed draws every call of [Crossed], on tables of its own, or is nil.
 	crossed *crossedSequence
+	// ordered draws every call of [Ordered], on tables of its own, or is nil.
+	ordered *orderedSequence
 	// correlated draws every call of [CorrelatedSubqueries], on the tables of joins, or is nil.
 	correlated *correlatedSequence
 	// inserting draws every call of [InsertSelect], or is nil.
@@ -291,6 +293,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.conditional != nil || q.crossed != nil {
 		names = append(names, "goods_g", "parts_g")
+	}
+	if q.ordered != nil {
+		names = append(names, "items_g", "notes_item")
 	}
 	if q.keys != nil {
 		names = append(names, q.keys.indexes...)
@@ -603,6 +608,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaCrossed) {
 		q.crossed = newCrossedSequence(q.entity(areaCrossed, "tables"))
+	}
+	if p.on(areaOrdered) {
+		q.ordered = newOrderedSequence(q.entity(areaOrdered, "tables"))
 	}
 	if p.on(areaUniques) {
 		q.uniques = newUniqueSequence(q.entity(areaUniques, "tables"))
@@ -2711,6 +2719,9 @@ type Call struct {
 	Names bool
 	// Follows names the advice of a refusal that the statement of the call follows, or is "".
 	Follows string
+	// Lookup is the index that a join of the call needs, its table and columns as an advice writes them, where a
+	// failure of the statement that creates it can leave the join without it, or "".
+	Lookup string
 	// Nested names the form of a statement of [nestedSequence], or is "".
 	Nested string
 	// Errors names the errors that the text of an insert of [Profile.InsertErrors] has, of which SQLite gives one.
@@ -2829,6 +2840,9 @@ func (q *Sequence) OpeningLen() int {
 	}
 	if q.crossed != nil {
 		return len(q.crossed.queue)
+	}
+	if q.ordered != nil {
+		return len(q.ordered.queue)
 	}
 	return len(q.aggregateCalls)
 }
@@ -3043,6 +3057,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.crossed != nil {
 		return q.crossed.next(q.stream(areaCrossed))
+	}
+	if q.ordered != nil {
+		return q.ordered.next(q.stream(areaOrdered))
 	}
 	if q.likes != nil {
 		return q.likes.next(q.stream(areaLikes))

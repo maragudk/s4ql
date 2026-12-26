@@ -188,7 +188,7 @@ func (s *uniqueOrderSequence) next(r Rand) Call {
 		s.queue = s.queue[1:]
 		return c
 	}
-	d := &orderedDraw{r: r, s: s}
+	d := &uniqueOrderDraw{r: r, s: s}
 	switch n := r.IntN(40); {
 	case n == 0:
 		return batch(s.setup)
@@ -212,13 +212,13 @@ func (s *uniqueOrderSequence) next(r Rand) Call {
 	return d.compound()
 }
 
-// orderedDraw is a call as it is drawn.
-type orderedDraw struct {
+// uniqueOrderDraw is a call as it is drawn.
+type uniqueOrderDraw struct {
 	r Rand
 	s *uniqueOrderSequence
 }
 
-func (d *orderedDraw) pick(options ...string) string { return options[d.r.IntN(len(options))] }
+func (d *uniqueOrderDraw) pick(options ...string) string { return options[d.r.IntN(len(options))] }
 
 // orderedFrom is one table of the rows that a statement orders: the texts that name its columns, by the name of
 // the column, of those that the rows show, and the items that a list of a body needs to show the others.
@@ -279,7 +279,7 @@ func (f orderedFrom) tells(by []string, dropped func(index string) bool) bool {
 }
 
 // terms draws the columns of the table that the order has: those of a unique set, some of them, others, or none.
-func (d *orderedDraw) terms(f orderedFrom) []string {
+func (d *uniqueOrderDraw) terms(f orderedFrom) []string {
 	var shown []string
 	for _, name := range f.table.columns {
 		if f.names[name] != "" {
@@ -326,7 +326,7 @@ func (d *orderedDraw) terms(f orderedFrom) []string {
 }
 
 // call of the form with the terms by, each of which can be descending.
-func (d *orderedDraw) call(form orderedForm, by, more []string, directions map[string]string) Call {
+func (d *uniqueOrderDraw) call(form orderedForm, by, more []string, directions map[string]string) Call {
 	var terms []string
 	for _, term := range by {
 		terms = append(terms, term+directions[term])
@@ -336,7 +336,7 @@ func (d *orderedDraw) call(form orderedForm, by, more []string, directions map[s
 
 // ordered draws the order of the form. One that can tie is refused with advice, whose call then comes next, or
 // has what it lacks.
-func (d *orderedDraw) ordered(form orderedForm) Call {
+func (d *uniqueOrderDraw) ordered(form orderedForm) Call {
 	var by []string
 	for _, f := range form.from {
 		by = append(by, d.terms(f)...)
@@ -454,7 +454,7 @@ func orderBy(by []string) string {
 }
 
 // limit draws a LIMIT, with an argument now and then.
-func (d *orderedDraw) limit(args *[]any) string {
+func (d *uniqueOrderDraw) limit(args *[]any) string {
 	if d.r.IntN(4) == 0 {
 		*args = append(*args, int64(d.r.IntN(6)))
 		return " limit ?"
@@ -463,7 +463,7 @@ func (d *orderedDraw) limit(args *[]any) string {
 }
 
 // where draws a condition on people with the prefix before the names of its columns, or none.
-func (d *orderedDraw) where(prefix string, args *[]any) string {
+func (d *uniqueOrderDraw) where(prefix string, args *[]any) string {
 	switch d.r.IntN(6) {
 	case 0:
 		*args = append(*args, int64(1+d.r.IntN(4)))
@@ -475,7 +475,7 @@ func (d *orderedDraw) where(prefix string, args *[]any) string {
 }
 
 // list draws a select list of the columns, some of them in another order, with the prefix before each.
-func (d *orderedDraw) list(columns []string, prefix string) string {
+func (d *uniqueOrderDraw) list(columns []string, prefix string) string {
 	names := slices.Clone(columns)
 	shuffle(d.r, names)
 	names = names[:1+d.r.IntN(len(names))]
@@ -483,7 +483,7 @@ func (d *orderedDraw) list(columns []string, prefix string) string {
 }
 
 // plain draws a select of a table under a LIMIT.
-func (s *uniqueOrderSequence) plain(d *orderedDraw) orderedForm {
+func (s *uniqueOrderSequence) plain(d *uniqueOrderDraw) orderedForm {
 	form := orderedForm{kind: "select"}
 	if d.r.IntN(5) == 0 {
 		t := s.tables[1]
@@ -520,7 +520,7 @@ func (s *uniqueOrderSequence) plain(d *orderedDraw) orderedForm {
 }
 
 // joined draws a FROM of the two tables, or of people twice.
-func (s *uniqueOrderSequence) joined(d *orderedDraw) (string, []orderedFrom) {
+func (s *uniqueOrderSequence) joined(d *uniqueOrderDraw) (string, []orderedFrom) {
 	left := d.pick("", " left")
 	switch d.r.IntN(5) {
 	case 0:
@@ -532,7 +532,7 @@ func (s *uniqueOrderSequence) joined(d *orderedDraw) (string, []orderedFrom) {
 }
 
 // join draws a join under a LIMIT.
-func (s *uniqueOrderSequence) join(d *orderedDraw) orderedForm {
+func (s *uniqueOrderSequence) join(d *uniqueOrderDraw) orderedForm {
 	form := orderedForm{kind: "join"}
 	from, tables := s.joined(d)
 	form.from = tables
@@ -544,7 +544,7 @@ func (s *uniqueOrderSequence) join(d *orderedDraw) orderedForm {
 }
 
 // subquery draws a statement whose scalar subquery, or whose subquery of IN, has a LIMIT.
-func (s *uniqueOrderSequence) subquery(d *orderedDraw) orderedForm {
+func (s *uniqueOrderSequence) subquery(d *uniqueOrderDraw) orderedForm {
 	form := orderedForm{kind: "subquery"}
 	in := d.pick(" = ", " in ", " in ")
 	head := d.pick("select k, d from rooms where p", "select k, d from rooms where p", "select k, d from rooms where p", "update rooms set w = null where p", "delete from rooms where p")
@@ -573,7 +573,7 @@ func (s *uniqueOrderSequence) subquery(d *orderedDraw) orderedForm {
 // inner draws a common table expression or a subquery in FROM of people, or, for the form of a body or of a window,
 // of a join, with some of its columns, and gives what writes the select with the list around it, with more items in
 // its own. It gives the form its rows, and says there whether they are those of a SELECT DISTINCT.
-func (s *uniqueOrderSequence) inner(d *orderedDraw, form *orderedForm) (write func(list, tail string, more []string) string) {
+func (s *uniqueOrderSequence) inner(d *uniqueOrderDraw, form *orderedForm) (write func(list, tail string, more []string) string) {
 	from, tables, prefixes := "people", []orderedFrom{s.tables[0].all("")}, []string{""}
 	args, rows := &form.args, []orderedFrom(nil)
 	if form.distinct = d.r.IntN(5) == 0; !form.distinct && form.kind != "distinct" && d.r.IntN(4) == 0 {
@@ -645,7 +645,7 @@ func shownNames(rows []orderedFrom) []string {
 }
 
 // body draws a select over a body under a LIMIT.
-func (s *uniqueOrderSequence) body(d *orderedDraw) orderedForm {
+func (s *uniqueOrderSequence) body(d *uniqueOrderDraw) orderedForm {
 	form := orderedForm{kind: "body"}
 	write := s.inner(d, &form)
 	list, limit := d.list(shownNames(form.from), ""), d.limit(&form.args)
@@ -654,7 +654,7 @@ func (s *uniqueOrderSequence) body(d *orderedDraw) orderedForm {
 }
 
 // window draws a select with a row_number over a table, a join, or a body.
-func (s *uniqueOrderSequence) window(d *orderedDraw) orderedForm {
+func (s *uniqueOrderSequence) window(d *uniqueOrderDraw) orderedForm {
 	form := orderedForm{kind: "window"}
 	part := func(term string) {
 		if d.r.IntN(2) == 0 {
@@ -698,7 +698,7 @@ func (s *uniqueOrderSequence) window(d *orderedDraw) orderedForm {
 }
 
 // distinct draws a SELECT DISTINCT of a table, of a join, or of a body under a LIMIT.
-func (s *uniqueOrderSequence) distinct(d *orderedDraw) orderedForm {
+func (s *uniqueOrderSequence) distinct(d *uniqueOrderDraw) orderedForm {
 	form := orderedForm{kind: "distinct"}
 	from, rows := "people", []orderedFrom{s.tables[0].all("")}
 	where, test := "", false
@@ -744,7 +744,7 @@ func (s *uniqueOrderSequence) distinct(d *orderedDraw) orderedForm {
 }
 
 // compound draws selects joined by UNION, of which one is over a body whose order needs a unique set or the key.
-func (d *orderedDraw) compound() Call {
+func (d *uniqueOrderDraw) compound() Call {
 	var c Call
 	arm := func(i int, column string) string {
 		f := d.s.tables[i].all("")
@@ -766,7 +766,7 @@ func (d *orderedDraw) compound() Call {
 
 // dropped draws a statement whose order holds a unique set without NULL, the DROP INDEX of the set, the statement again, the same with the
 // key, which runs, and the CREATE INDEX that brings it back, now and then with an index that is not unique in between.
-func (d *orderedDraw) dropped() Call {
+func (d *uniqueOrderDraw) dropped() Call {
 	i := d.r.IntN(2)
 	t := d.s.tables[i]
 	var sets []orderedSet
@@ -823,7 +823,7 @@ func (d *orderedDraw) dropped() Call {
 }
 
 // write draws a write of a table, which can meet a unique set, or a DELETE of some rows with the setup after it.
-func (d *orderedDraw) write() Call {
+func (d *uniqueOrderDraw) write() Call {
 	i := d.r.IntN(2)
 	t := d.s.tables[i]
 	switch d.r.IntN(5) {
