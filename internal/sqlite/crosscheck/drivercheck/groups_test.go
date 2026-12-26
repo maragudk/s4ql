@@ -20,10 +20,10 @@ import (
 type eventLog struct{}
 
 // eventContext gives a context whose statement puts the attributes of its event into event, if src is
-// a select, or has a GROUP BY, a DISTINCT, a join, an OR, a LIKE, a subquery, which a select over a body has, or an
+// a select or an insert of the rows of one, or has a GROUP BY, a DISTINCT, a join, an OR, a LIKE, a subquery, which a select over a body has, or an
 // ORDER BY, whose drawn directions the event names.
 func eventContext(ctx context.Context, src string, event *map[string]string) context.Context {
-	if text := strings.ToLower(src); !strings.HasPrefix(text, "select ") && !strings.Contains(text, "group") && !strings.Contains(text, "join") && !strings.Contains(text, "distinct") && !strings.Contains(text, " or ") && !strings.Contains(text, " like ") && !strings.Contains(text, " order ") && !strings.Contains(text, "(select") {
+	if text := strings.ToLower(src); !strings.HasPrefix(text, "select ") && !strings.Contains(text, "group") && !strings.Contains(text, "join") && !strings.Contains(text, "distinct") && !strings.Contains(text, " or ") && !strings.Contains(text, " like ") && !strings.Contains(text, " order ") && !strings.Contains(text, "(select") && (!strings.Contains(text, "insert") || !strings.Contains(text, "select")) {
 		return ctx
 	}
 	*event = map[string]string{}

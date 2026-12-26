@@ -26,8 +26,9 @@ option go_package = "maragu.dev/s4ql/internal/s4qlpb";
 message Snapshot {
   // What the snapshot is.
   SnapshotHeader header = 1;
-  // The tables, in the order of their names as bytes. No two tables or
-  // indexes of the snapshot have one name, by the case of ASCII letters.
+  // The tables, in the order in which they were created, which decides the
+  // order of the actions of their foreign keys: see CreateTable. No two tables
+  // or indexes of the snapshot have one name, by the case of ASCII letters.
   repeated SnapshotTable tables = 2;
 }
 

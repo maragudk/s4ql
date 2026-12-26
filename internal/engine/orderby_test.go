@@ -724,8 +724,10 @@ func TestEngine_orderBy_paths(t *testing.T) {
 				runs[map[string]string{"": "without ORDER BY"}[order]+order]++
 
 				if !k.access.None && k.access.Point == nil {
-					sql, plan := scanPlan(t, i, ct.GetTable(), k.access)
-					is.EqualSlice(t, wantPlans(k.access, ct, cis), plan, what+", which the cache runs as "+sql)
+					for _, scan := range k.access.Scans {
+						sql, plan := scanPlan(t, i, ct.GetTable(), scan)
+						is.EqualSlice(t, wantPlans(scan, ct, cis), plan, what+", which the cache runs as "+sql)
+					}
 				}
 
 				read := event[engine.AttrRowsRead]

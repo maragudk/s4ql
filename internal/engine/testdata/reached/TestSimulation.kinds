@@ -921,7 +921,6 @@
 10	rows: refused: INSERT OR IGNORE
 11	rows: refused: INSERT OR REPLACE
 9	rows: refused: INSERT OR ROLLBACK
-13	rows: refused: INSERT with SELECT
 12	rows: refused: REPLACE
 14	rows: refused: VALUES
 13	rows: refused: WITH
@@ -2008,9 +2007,7 @@
 21	addcolumn: refused: add the column without UNIQUE
 26	addcolumn: refused: check the values in the application
 23	addcolumn: refused: drop no constraint
-26	addcolumn: refused: make the table under the new name
 23	addcolumn: refused: make the table with NOT NULL
-22	addcolumn: refused: make the table with the new name of the column
 26	addcolumn: refused: make the table without NOT NULL
 30	addcolumn: refused: put the comment after a semicolon
 149	addcolumn: select that names an added column: no such column
@@ -2535,8 +2532,6 @@
 11	foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
 10	foreign keys: refused: leave MATCH out
 12	foreign keys: refused: leave ON DELETE SET DEFAULT out
-11	foreign keys: refused: leave ON UPDATE CASCADE out
-12	foreign keys: refused: leave ON UPDATE NO ACTION out
 10	foreign keys: refused: leave SET NULL out for a NOT NULL column
 14	foreign keys: refused: leave one of two actions on a column out
 12	foreign keys: refused: leave the name of a FOREIGN KEY out
@@ -2991,3 +2986,652 @@
 # environment before, and is still reached, but by none three times. TestDifferential requires the second.
 #   addcolumn: column without a default and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 #   alterdrop: dropped: the first column, with its foreign key, on a table with rows
+# Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
+# Left out, since the same catch-up moved it from three times to two, and the profile distinct reaches it 54 times:
+#   uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
+7	uniqueorder: DISTINCT over a left join
+41	uniqueorder: DISTINCT over a table
+4	uniqueorder: DISTINCT over a table: duplicates dropped
+6	uniqueorder: DISTINCT over an inner join
+20	uniqueorder: IN in WHERE
+16	uniqueorder: LIMIT 0
+5	uniqueorder: LIMIT that cuts a compound
+26	uniqueorder: NULL in the ORDER BY of a window
+51	uniqueorder: SQLite's error of a compound: no such
+16	uniqueorder: UNION ALL as a statement
+18	uniqueorder: UNION as a statement
+44	uniqueorder: a merged body under ORDER BY and LIMIT
+6	uniqueorder: a merged body under a window function
+11	uniqueorder: a streamed body under DISTINCT and LIMIT
+75	uniqueorder: a streamed body under ORDER BY and LIMIT
+8	uniqueorder: a streamed body under a window function
+6	uniqueorder: a subquery of a left join
+5	uniqueorder: a subquery of an inner join
+92	uniqueorder: a subquery with ORDER BY and LIMIT
+7	uniqueorder: advice followed: body: add the columns of a unique set without NULL to the order
+3	uniqueorder: advice followed: body: add the other columns of a SELECT DISTINCT to the order
+13	uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
+23	uniqueorder: advice followed: body: add the primary key to the order
+2	uniqueorder: advice followed: distinct: add the columns of a unique set without NULL to the order
+17	uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
+5	uniqueorder: advice followed: distinct: add the primary key to the order
+6	uniqueorder: advice followed: join: add the columns of a unique set without NULL to the order
+15	uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
+12	uniqueorder: advice followed: join: add the primary key to the order
+14	uniqueorder: advice followed: name the primary key once a unique index is dropped
+6	uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
+14	uniqueorder: advice followed: select: add the primary key after a unique column that takes NULL
+9	uniqueorder: advice followed: select: add the primary key to the order
+2	uniqueorder: advice followed: subquery: add the columns of a unique set without NULL to the order
+7	uniqueorder: advice followed: subquery: add the primary key after a unique column that takes NULL
+2	uniqueorder: advice followed: subquery: add the primary key to the order
+4	uniqueorder: advice followed: window: add the columns of a unique set without NULL to the order
+12	uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
+7	uniqueorder: advice followed: window: add the primary key to the order
+7	uniqueorder: an order of a DISTINCT that needs a unique index
+46	uniqueorder: an order of a join that needs a unique index
+13	uniqueorder: an order of a join that needs several unique indexes
+47	uniqueorder: an order of a select over a body that needs a unique index
+2	uniqueorder: an order of a select over a body that needs several unique indexes
+86	uniqueorder: an order of a select that needs a unique index
+1	uniqueorder: an order of a select that needs several unique indexes
+43	uniqueorder: an order of a window function that needs a unique index
+2	uniqueorder: an order of a window function that needs several unique indexes
+70	uniqueorder: arm with a body
+51	uniqueorder: body merged
+95	uniqueorder: body streamed
+35	uniqueorder: compound of 2 arms
+6	uniqueorder: compound whose rows can come in several orders
+10	uniqueorder: compound with ORDER BY
+10	uniqueorder: compound with ORDER BY and LIMIT
+14	uniqueorder: compound with no ORDER BY
+31	uniqueorder: delete with in
+13	uniqueorder: delete with in that changes no row
+4	uniqueorder: delete with in that the rules refuse
+5	uniqueorder: duplicate apart from its first row
+4	uniqueorder: duplicate in sorted order after as many rows as the LIMIT
+5	uniqueorder: duplicate with a NULL
+5	uniqueorder: duplicate with a NULL beside a value
+2	uniqueorder: duplicates that a UNION drops: across arms
+8	uniqueorder: duplicates that a UNION drops: none
+4	uniqueorder: duplicates that a UNION drops: within an arm, with NULL
+27	uniqueorder: in in a select of one table
+5	uniqueorder: in in delivered order
+3	uniqueorder: in with a LIMIT that ends it
+29	uniqueorder: inner join
+8	uniqueorder: inner join in sorted order with LIMIT
+6	uniqueorder: inner join of a table with itself
+3	uniqueorder: inner join that is empty before it reads
+7	uniqueorder: inner join that looks up by 1 of 2 columns of the key
+9	uniqueorder: inner join that looks up by an index
+5	uniqueorder: inner join without a row
+5	uniqueorder: inner join: a NULL that supplies the lookup
+18	uniqueorder: inner join: lookup by an index
+11	uniqueorder: inner join: lookup by the primary key
+6	uniqueorder: inner join: several matches of one row
+36	uniqueorder: left join
+8	uniqueorder: left join in sorted order with LIMIT
+9	uniqueorder: left join of a table with itself
+5	uniqueorder: left join that looks up by 1 of 2 columns of the key
+7	uniqueorder: left join that looks up by an index
+3	uniqueorder: left join with rows
+6	uniqueorder: left join: a NULL that supplies the lookup
+21	uniqueorder: left join: lookup by an index
+15	uniqueorder: left join: lookup by the primary key
+8	uniqueorder: left join: several matches of one row
+20	uniqueorder: left row with a match
+27	uniqueorder: left row without a match
+12	uniqueorder: partition of NULL with several rows
+20	uniqueorder: partitions of several rows
+56	uniqueorder: refused by the rules: LIMIT
+29	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+71	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
+73	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
+3	uniqueorder: refused by the rules: LIMIT without ORDER BY
+8	uniqueorder: refused by the rules: row_number over a body whose rows can tie
+45	uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
+10	uniqueorder: refused: body: add the columns of a unique set without NULL to the order
+5	uniqueorder: refused: body: add the other columns of a SELECT DISTINCT to the order
+16	uniqueorder: refused: body: add the primary key after a unique column that takes NULL
+27	uniqueorder: refused: body: add the primary key to the order
+2	uniqueorder: refused: distinct: add the columns of a unique set without NULL to the order
+23	uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
+1	uniqueorder: refused: distinct: add the primary key after a unique column that takes NULL
+7	uniqueorder: refused: distinct: add the primary key to the order
+10	uniqueorder: refused: join: add the columns of a unique set without NULL to the order
+19	uniqueorder: refused: join: add the primary key after a unique column that takes NULL
+17	uniqueorder: refused: join: add the primary key to the order
+14	uniqueorder: refused: name the primary key once a unique index is dropped
+7	uniqueorder: refused: select: add the columns of a unique set without NULL to the order
+20	uniqueorder: refused: select: add the primary key after a unique column that takes NULL
+13	uniqueorder: refused: select: add the primary key to the order
+2	uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
+9	uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
+3	uniqueorder: refused: subquery: add the primary key to the order
+4	uniqueorder: refused: window: add the columns of a unique set without NULL to the order
+16	uniqueorder: refused: window: add the primary key after a unique column that takes NULL
+11	uniqueorder: refused: window: add the primary key to the order
+5	uniqueorder: row that IN beside no value leaves out
+11	uniqueorder: row that IN beside values leaves out
+8	uniqueorder: row that IN beside values lets through
+10	uniqueorder: row_number over a left join
+72	uniqueorder: row_number over a table
+9	uniqueorder: row_number over an inner join
+10	uniqueorder: rows that differ in the last column alone
+78	uniqueorder: rows without an ORDER BY
+72	uniqueorder: select by a key of one column
+56	uniqueorder: select by an index
+5	uniqueorder: select by an index and a range
+21	uniqueorder: select by every row
+2	uniqueorder: select by no row
+13	uniqueorder: select in delivered order backward with LIMIT
+22	uniqueorder: select in delivered order with LIMIT
+65	uniqueorder: select in sorted order with LIMIT
+19	uniqueorder: select that is empty before it reads
+23	uniqueorder: select with rows
+33	uniqueorder: select without a row
+146	uniqueorder: selects in a chain: 2
+37	uniqueorder: sorted order with LIMIT
+44	uniqueorder: streamed body in a drawn direction
+10	uniqueorder: streamed body that is not run
+30	uniqueorder: streamed body with DISTINCT
+30	uniqueorder: streamed body with ORDER BY and LIMIT
+33	uniqueorder: streamed body with a window function
+2	uniqueorder: streamed body with no clause
+3	uniqueorder: subquery of the table of the statement
+19	uniqueorder: subquery without a row
+14	uniqueorder: total of a body whose rows a LIMIT leaves out
+19	uniqueorder: update with in
+13	uniqueorder: update with in that changes no row
+2	uniqueorder: update with in that the rules refuse
+16	uniqueorder: window function over no row
+13	uniqueorder: window function with LIMIT
+58	uniqueorder: window in another order than that of the scan
+40	uniqueorder: window whose first term ties
+30	uniqueorder: window with a descending term
+15	uniqueorder: write in a write transaction
+6	uniqueorder: write of its own that changes nothing
+8	uniqueorder: write of the log
+52	uniqueorder: write of the log before a transaction
+# Lookups by IN of a list, of the profile inlookup: a third of what it reaches.
+# Left out on 2026-12-26, when six branches were merged together, which moves the draws of the profile. The hammer
+# environment reached it three times before, and reaches it twice now, also in 60 seeds in place of 40:
+#   inlookup: join of 3 tables with rows before its error
+6	inlookup: groups that a key gives
+2	inlookup: groups that are sorted
+3	inlookup: inner join in delivered order
+4	inlookup: inner join in sorted order
+1	inlookup: inner join that fails: s4ql: division by zero
+2	inlookup: inner join that is empty before it reads
+11	inlookup: inner join that looks up by 1 of 2 columns of the key
+13	inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+3	inlookup: inner join that looks up by 1 of 3 columns of the key
+6	inlookup: inner join that looks up by 1 of 3 columns of the key and a range
+2	inlookup: inner join that looks up by 2 of 3 columns of the key
+2	inlookup: inner join that looks up by 2 of 3 columns of the key and a range
+10	inlookup: inner join that looks up by a key of one column
+30	inlookup: inner join that looks up by every column of the key
+10	inlookup: inner join with GROUP BY
+12	inlookup: inner join with an aggregate
+6	inlookup: inner join with rows
+41	inlookup: inner join without a row
+3	inlookup: inner join: several matches of one row by 1 of 2 columns of the key
+2	inlookup: inner join: several matches of one row by 1 of 2 columns of the key and a range
+2	inlookup: join by many values of the primary key
+1	inlookup: join by no value of the primary key
+2	inlookup: join by one value of an index
+29	inlookup: join by one value of the primary key
+8	inlookup: join by several values of an index
+73	inlookup: join by several values of the primary key
+1	inlookup: join by several values of the primary key that fails
+1	inlookup: join of 3 tables in delivered order
+2	inlookup: join of 3 tables in sorted order
+3	inlookup: join of 3 tables that fails: s4ql: division by zero
+1	inlookup: join of 3 tables that is empty before it reads
+17	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+20	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+3	inlookup: join of 3 tables that looks up by 1 of 3 columns of the key
+3	inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+4	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key
+3	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+9	inlookup: join of 3 tables that looks up by a key of one column
+38	inlookup: join of 3 tables that looks up by every column of the key
+4	inlookup: join of 3 tables with GROUP BY
+6	inlookup: join of 3 tables with an aggregate
+4	inlookup: join of 3 tables with rows
+30	inlookup: join of 3 tables without a row
+9	inlookup: join of 3 tables: earlier rows without a match
+125	inlookup: join whose IN looks nothing up
+2	inlookup: left join in delivered order
+3	inlookup: left join in sorted order
+6	inlookup: left join that looks up by 1 of 2 columns of the key
+8	inlookup: left join that looks up by 1 of 2 columns of the key and a range
+1	inlookup: left join that looks up by 2 of 3 columns of the key
+6	inlookup: left join that looks up by a key of one column
+14	inlookup: left join that looks up by every column of the key
+6	inlookup: left join with GROUP BY
+6	inlookup: left join with an aggregate
+8	inlookup: left join with rows
+11	inlookup: left join without a row
+2	inlookup: left join: several matches of one row by 1 of 2 columns of the key
+11	inlookup: left row without a match
+188	inlookup: list with NULL
+334	inlookup: list with a value twice
+336	inlookup: list with its values out of order
+408	inlookup: list with literals and arguments
+168	inlookup: order delivered
+90	inlookup: order delivered, descending first
+36	inlookup: order delivered, descending first, with LIMIT
+57	inlookup: order delivered, with LIMIT
+61	inlookup: order sorted
+38	inlookup: order sorted, descending first
+14	inlookup: order sorted, descending first, with LIMIT
+15	inlookup: order sorted, with LIMIT
+50	inlookup: select by 1 of 2 columns of the key
+23	inlookup: select by 1 of 3 columns of the key
+2	inlookup: select by 1 of 3 columns of the key and a range
+9	inlookup: select by 2 of 3 columns of the key
+229	inlookup: select by a key of one column
+9	inlookup: select by a range of the first column of the key
+102	inlookup: select by an index
+3	inlookup: select by an index and a range
+273	inlookup: select by every row
+14	inlookup: select by many values of the primary key
+24	inlookup: select by no row
+1	inlookup: select by no value of an index
+7	inlookup: select by no value of the primary key
+26	inlookup: select by one value of an index
+91	inlookup: select by one value of the primary key
+1	inlookup: select by one value of the primary key that fails
+68	inlookup: select by several values of an index
+1	inlookup: select by several values of an index that fails
+278	inlookup: select by several values of the primary key
+8	inlookup: select by several values of the primary key that fails
+94	inlookup: select in delivered order
+55	inlookup: select in delivered order backward
+20	inlookup: select in delivered order backward with LIMIT
+21	inlookup: select in delivered order with LIMIT
+78	inlookup: select in sorted order
+18	inlookup: select in sorted order with LIMIT
+19	inlookup: select that fails: s4ql: division by zero
+15	inlookup: select that is empty before it reads
+360	inlookup: select whose IN looks nothing up
+28	inlookup: select with GROUP BY
+44	inlookup: select with an aggregate
+154	inlookup: select with rows
+10	inlookup: select with rows before its error
+202	inlookup: select without a row
+8	params: advice followed: write : for #
+7	params: advice followed: write a name of ASCII letters
+9	params: advice followed: write numbers for names of digits
+28	params: advice followed: write one kind
+9	params: advice followed: write the number without 0
+5	params: delete with a number that no parameter has
+13	params: delete with a parameter in two places
+4	params: delete with arguments by name in another order
+7	params: delete with numbers in another order than the text
+6	params: delete, named by name: SQLite's error
+5	params: delete, named by name: ok
+8	params: delete, named by position: SQLite's error
+6	params: delete, named by position: ok
+10	params: delete, numbered: SQLite's error
+9	params: delete, numbered: ok
+3	params: insert with a number that no parameter has
+16	params: insert with a parameter in two places
+3	params: insert with arguments by name in another order
+6	params: insert with numbers in another order than the text
+20	params: insert, named by name: SQLite's error
+4	params: insert, named by name: ok
+18	params: insert, named by position: SQLite's error
+8	params: insert, named by position: ok
+21	params: insert, numbered: SQLite's error
+6	params: insert, numbered: ok
+20	params: refused: write : for #
+20	params: refused: write a name of ASCII letters
+21	params: refused: write numbers for names of digits
+67	params: refused: write one kind
+20	params: refused: write the number without 0
+33	params: select with a number that no parameter has
+157	params: select with a parameter in two places
+19	params: select with a parameter in two places and a subquery that reads the row around it
+47	params: select with arguments by name in another order
+6	params: select with names that differ in their case
+43	params: select with numbers in another order than the text
+131	params: select, named by name: SQLite's error
+6	params: select, named by name: not supported
+74	params: select, named by name: ok
+137	params: select, named by position: SQLite's error
+4	params: select, named by position: not supported
+66	params: select, named by position: ok
+142	params: select, numbered: SQLite's error
+3	params: select, numbered: not supported
+62	params: select, numbered: ok
+3	params: several statements, named by name: ok
+69	params: terms that are the same by their parameter
+5	params: update with a number that no parameter has
+19	params: update with a parameter in two places
+3	params: update with a parameter in two places and a subquery that reads the row around it
+6	params: update with arguments by name in another order
+3	params: update with names that differ in their case
+7	params: update with numbers in another order than the text
+18	params: update, named by name: SQLite's error
+7	params: update, named by name: ok
+21	params: update, named by position: SQLite's error
+9	params: update, named by position: ok
+22	params: update, numbered: SQLite's error
+8	params: update, numbered: ok
+21	params: wrong arguments: a name in another case
+19	params: wrong arguments: a name twice
+19	params: wrong arguments: an argument of another name
+16	params: wrong arguments: arguments with and without names
+21	params: wrong arguments: named arguments for numbers
+14	params: wrong arguments: no argument of a name
+36	params: wrong arguments: one argument too many
+68	params: wrong arguments: too few arguments
+13	rows: refused: VALUES in a compound SELECT
+# Inserts of the rows of a select, of the profile insertselect: a third of what it reaches.
+6	budget: rows of the select of an insert
+6	budget: rows of the select of an insert and its groups
+32	insertselect: DO UPDATE of some rows beside inserted ones
+139	insertselect: a column left out with a default
+109	insertselect: a column left out with a default that is an expression
+3	insertselect: a later row fails: NOT NULL constraint failed
+48	insertselect: a later row fails: UNIQUE constraint failed
+143	insertselect: a read-only transaction
+71	insertselect: a result column with the name of another column
+6	insertselect: advice followed: move the order out of the body
+6	insertselect: advice followed: order the rows of a LIMIT
+7	insertselect: advice followed: write ON CONFLICT DO NOTHING for OR IGNORE
+7	insertselect: advice followed: write VALUES in a compound as SELECT
+182	insertselect: columns in another order
+3	insertselect: do nothing with RETURNING: a row meets one of the statement
+33	insertselect: do nothing with RETURNING: no row
+33	insertselect: do nothing with RETURNING: ok
+2	insertselect: do nothing: UNIQUE constraint failed
+4	insertselect: do nothing: a row meets one of the statement
+3	insertselect: do nothing: an evaluation error of the select
+39	insertselect: do nothing: no row
+66	insertselect: do nothing: ok
+3	insertselect: do update with RETURNING: NOT NULL constraint failed
+5	insertselect: do update with RETURNING: UNIQUE constraint failed
+8	insertselect: do update with RETURNING: a row meets one of the statement
+2	insertselect: do update with RETURNING: an evaluation error of the select
+79	insertselect: do update with RETURNING: no row
+67	insertselect: do update with RETURNING: ok
+3	insertselect: do update: NOT NULL constraint failed
+8	insertselect: do update: UNIQUE constraint failed
+8	insertselect: do update: a row meets one of the statement
+74	insertselect: do update: no row
+80	insertselect: do update: ok
+421	insertselect: insert in a write transaction
+253	insertselect: insert of its own that changes nothing
+11	insertselect: insert of its own that fails
+267	insertselect: insert of the log
+5	insertselect: insert with RETURNING: NOT NULL constraint failed
+43	insertselect: insert with RETURNING: UNIQUE constraint failed
+3	insertselect: insert with RETURNING: an evaluation error of the select
+97	insertselect: insert with RETURNING: no row
+61	insertselect: insert with RETURNING: ok
+3	insertselect: insert: NOT NULL constraint failed
+50	insertselect: insert: UNIQUE constraint failed
+2	insertselect: insert: an evaluation error of the select
+105	insertselect: insert: no row
+65	insertselect: insert: ok
+490	insertselect: names
+57	insertselect: not held by a model
+79	insertselect: order: ORDER BY
+45	insertselect: order: ORDER BY and LIMIT
+122	insertselect: order: none
+9	insertselect: refused: cast a number for a column of text
+6	insertselect: refused: cast in the list around a window function
+7	insertselect: refused: order the rows of a LIMIT
+73	insertselect: rows of the table that the insert writes, read in FROM
+37	insertselect: rows of the table that the insert writes, read in a body
+31	insertselect: rows of the table that the insert writes, read in a join
+23	insertselect: rows of the table that the insert writes, read in a subquery
+35	insertselect: rows of the table that the insert writes, read in an arm
+127	insertselect: rows: one
+246	insertselect: rows: several
+21	insertselect: select: DISTINCT: fails
+75	insertselect: select: DISTINCT: ok
+19	insertselect: select: GROUP BY: fails
+64	insertselect: select: GROUP BY: ok
+14	insertselect: select: UNION ALL: fails
+50	insertselect: select: UNION ALL: ok
+6	insertselect: select: UNION: fails
+19	insertselect: select: UNION: ok
+10	insertselect: select: a common table expression: fails
+77	insertselect: select: a common table expression: ok
+15	insertselect: select: a join: fails
+75	insertselect: select: a join: ok
+6	insertselect: select: a subquery in FROM: fails
+49	insertselect: select: a subquery in FROM: ok
+11	insertselect: select: a subquery in WHERE: fails
+99	insertselect: select: a subquery in WHERE: ok
+29	insertselect: select: a table: fails
+210	insertselect: select: a table: ok
+7	insertselect: select: a window function: fails
+40	insertselect: select: a window function: ok
+4	insertselect: select: no table: fails
+41	insertselect: select: no table: ok
+7	insertselect: the select fails after a row
+26	addcolumn: refused: choose a name that is not reserved
+22	addcolumn: refused: write the name without single quotes
+# Renames, of the profile alterrename: a third of what it reaches.
+235	renames in a read-only transaction, judged by the rules
+627	renames in a write transaction, judged by the rules
+118	renames of its own that changes nothing, judged by the rules
+58	renames of the log, judged by the rules
+19	renames: column of a unique set: renamed
+4	renames: column of an index, that references: renamed
+7	renames: column of an index, with a default: renamed
+4	renames: column of an index: attempt to write a readonly database
+15	renames: column of an index: renamed
+6	renames: column of the key, that is referenced: attempt to write a readonly database
+17	renames: column of the key, that is referenced: renamed
+6	renames: column of the key: attempt to write a readonly database
+32	renames: column of the key: renamed
+7	renames: column that references: renamed
+7	renames: column with a default: attempt to write a readonly database
+4	renames: column with a default: duplicate column name
+47	renames: column with a default: renamed
+4	renames: column: attempt to write a readonly database
+68	renames: column: no such column
+249	renames: column: no such table
+11	renames: column: renamed
+4	renames: createindex that names what a rename named: no such table
+10	renames: delete from a child that changes no row
+9	renames: delete from a child that changes rows
+9	renames: delete from a parent, with cascade that changes no row
+5	renames: delete from a parent, with cascade that changes rows
+6	renames: delete from a parent, with no action that changes no row
+7	renames: delete from a parent, with no action that changes rows
+5	renames: delete from a parent, with set null that changes rows
+5	renames: delete that names what a rename named: no such column
+29	renames: delete that names what a rename named: no such table
+6	renames: delete that names what a rename named: ok
+16	renames: do nothing into a child and parent of several rows that changes no row
+55	renames: do nothing into a child and parent of several rows that changes rows
+14	renames: do nothing into a child of several rows that changes no row
+39	renames: do nothing into a child of several rows that changes rows
+7	renames: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+50	renames: do nothing into a parent of several rows that changes no row
+30	renames: do nothing into a parent of several rows that changes rows
+7	renames: do nothing into a parent that changes rows
+4	renames: dropindex that names what a rename named: index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped
+5	renames: inner join
+5	renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+15	renames: insert into a child and parent that changes rows
+6	renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+5	renames: insert into a child and parent that fails: NOT NULL constraint failed
+15	renames: insert into a child that changes rows
+4	renames: insert into a parent of several rows that changes rows
+13	renames: insert into a parent that changes rows
+10	renames: insert that names what a rename named: attempt to write a readonly database
+42	renames: insert that names what a rename named: has no column named
+124	renames: insert that names what a rename named: no such table
+72	renames: insert that names what a rename named: ok
+5	renames: left join
+4	renames: left row with a match
+192	renames: select by a key of one column
+50	renames: select by an index
+11	renames: select by an index and a range
+68	renames: select by every row
+8	renames: select by no row
+25	renames: select in sorted order
+80	renames: select that names what a rename named: no such column
+266	renames: select that names what a rename named: no such table
+102	renames: select that names what a rename named: ok
+35	renames: select with an aggregate
+175	renames: select with rows
+97	renames: select without a row
+8	renames: table that is referenced: attempt to write a readonly database
+21	renames: table that is referenced: renamed
+10	renames: table that is referenced: there is already another table or index with this name
+9	renames: table that references and is referenced: attempt to write a readonly database
+34	renames: table that references and is referenced: renamed
+23	renames: table that references and is referenced: there is already another table or index with this name
+8	renames: table that references: attempt to write a readonly database
+22	renames: table that references: renamed
+20	renames: table that references: there is already another table or index with this name
+10	renames: table: attempt to write a readonly database
+194	renames: table: no such table
+64	renames: table: renamed
+29	renames: table: there is already another table or index with this name
+8	renames: update of columns that are referenced that changes no row
+7	renames: update of columns that reference that changes no row
+4	renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+8	renames: update of no column of a key that changes no row
+12	renames: update of no column of a key that changes rows
+6	renames: update that names what a rename named: no such column
+30	renames: update that names what a rename named: no such table
+9	renames: update that names what a rename named: ok
+4	renames: upsert of no column of a key of several rows that changes rows
+3	renames: upsert of no column of a key that changes rows
+12	foreign keys: refused: leave ON UPDATE RESTRICT out
+11	foreign keys: refused: leave ON UPDATE SET NULL out
+# Foreign keys with ON UPDATE CASCADE, of the profile fkupdate: a third of what it reaches.
+93	key updates: cascade into a primary key
+67	key updates: cascade into the table itself
+75	key updates: cascade of a key of several columns
+27	key updates: cascade onward from a child
+27	key updates: delete from a child that changes no row
+30	key updates: delete from a child that changes rows
+12	key updates: delete from a parent, with cascade and set null that changes no row
+4	key updates: delete from a parent, with cascade and set null that changes rows
+3	key updates: delete from a parent, with cascade and set null whose actions delete rows
+3	key updates: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+3	key updates: delete from a parent, with cascade and set null whose actions set rows to NULL
+27	key updates: delete from a parent, with cascade that changes no row
+18	key updates: delete from a parent, with cascade that changes rows
+7	key updates: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+18	key updates: delete from a parent, with cascade whose actions delete rows
+23	key updates: delete from a parent, with no action that changes no row
+9	key updates: delete from a parent, with no action that changes rows
+14	key updates: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+15	key updates: delete from a parent, with set null that changes no row
+7	key updates: delete from a parent, with set null that changes rows
+7	key updates: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+12	key updates: delete from a parent, with set null whose actions set rows to NULL
+12	key updates: delivered order
+88	key updates: do nothing into a child and parent of several rows that changes no row
+151	key updates: do nothing into a child and parent of several rows that changes rows
+37	key updates: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+32	key updates: do nothing into a child and parent that changes no row
+36	key updates: do nothing into a child and parent that changes rows
+6	key updates: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+41	key updates: do nothing into a child of several rows that changes no row
+101	key updates: do nothing into a child of several rows that changes rows
+30	key updates: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+6	key updates: do nothing into a child that changes rows
+37	key updates: do nothing into a parent of several rows that changes no row
+50	key updates: do nothing into a parent of several rows that changes rows
+23	key updates: do nothing into a parent that changes no row
+41	key updates: do nothing into a parent that changes rows
+6	key updates: inner join
+4	key updates: inner join in delivered order
+3	key updates: inner join of a table with itself
+2	key updates: inner join: a NULL that supplies the lookup
+4	key updates: inner join: lookup by the primary key
+45	key updates: insert into a child and parent of several rows that changes rows
+10	key updates: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+6	key updates: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+17	key updates: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+17	key updates: insert into a child and parent that changes rows
+14	key updates: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+13	key updates: insert into a child and parent that fails: UNIQUE constraint failed of the key
+4	key updates: insert into a child of several rows that changes rows
+10	key updates: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+7	key updates: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+12	key updates: insert into a child that changes rows
+10	key updates: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+9	key updates: insert into a child that fails: UNIQUE constraint failed of the key
+9	key updates: insert into a parent of several rows that changes rows
+5	key updates: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+21	key updates: insert into a parent that changes rows
+4	key updates: insert into a parent that fails: UNIQUE constraint failed of the key
+31	key updates: left join
+5	key updates: left join in delivered order
+10	key updates: left join of a table with itself
+6	key updates: left join that looks up by an index
+9	key updates: left join that looks up by every column of the key
+11	key updates: left join without a row
+4	key updates: left join: a NULL that supplies the lookup
+15	key updates: left join: lookup by an index
+16	key updates: left join: lookup by the primary key
+25	key updates: left row with a match
+5	key updates: left row without a match
+12	key updates: lookup by two columns
+3	key updates: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+9	key updates: refused: DROP TABLE of a table that a FOREIGN KEY references
+23	key updates: refused: leave ON UPDATE RESTRICT out
+23	key updates: refused: leave ON UPDATE SET DEFAULT out
+21	key updates: refused: leave ON UPDATE SET NULL out
+13	key updates: refused: that are not unique together
+18	key updates: refused: which does not exist; create it first
+18	key updates: refused: write the last ON UPDATE alone
+19	key updates: select by 1 of 2 columns of the key
+84	key updates: select by a key of one column
+3	key updates: select by an index
+9	key updates: select by every row
+6	key updates: select in delivered order
+2	key updates: select in delivered order backward
+33	key updates: select with an aggregate
+39	key updates: select with rows
+38	key updates: select without a row
+43	key updates: update of columns that are referenced that changes no row
+26	key updates: update of columns that are referenced that changes rows
+29	key updates: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+18	key updates: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+7	key updates: update of columns that are referenced that fails: UNIQUE constraint failed of the key
+243	key updates: update of columns that are referenced, with a cascade that changes no row
+117	key updates: update of columns that are referenced, with a cascade that changes rows
+74	key updates: update of columns that are referenced, with a cascade that fails: 19/787: FOREIGN KEY constraint failed
+11	key updates: update of columns that are referenced, with a cascade that fails: NOT NULL constraint failed
+31	key updates: update of columns that are referenced, with a cascade that fails: UNIQUE constraint failed of a unique set
+72	key updates: update of columns that are referenced, with a cascade that fails: UNIQUE constraint failed of the key
+176	key updates: update of columns that are referenced, with a cascade whose cascades change rows
+2	key updates: update of columns that reference and are referenced that changes no row
+71	key updates: update of columns that reference and are referenced, with a cascade that changes no row
+24	key updates: update of columns that reference and are referenced, with a cascade that changes rows
+76	key updates: update of columns that reference and are referenced, with a cascade that fails: 19/787: FOREIGN KEY constraint failed
+2	key updates: update of columns that reference and are referenced, with a cascade that fails: NOT NULL constraint failed
+10	key updates: update of columns that reference and are referenced, with a cascade that fails: UNIQUE constraint failed of a unique set
+21	key updates: update of columns that reference and are referenced, with a cascade that fails: UNIQUE constraint failed of the key
+7	key updates: update of columns that reference and are referenced, with a cascade whose cascades change rows
+56	key updates: update of columns that reference that changes no row
+62	key updates: update of columns that reference that changes rows
+17	key updates: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+9	key updates: update of columns that reference that fails: UNIQUE constraint failed of the key
+28	key updates: update of no column of a key that changes no row
+35	key updates: update of no column of a key that changes rows
+3	key updates: update of no column of a key that fails: UNIQUE constraint failed of the key
+5	key updates: upsert of columns that are referenced, with a cascade that changes rows
+2	key updates: upsert of columns that reference of several rows that changes rows
+4	key updates: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+4	key updates: upsert of columns that reference that changes rows
+5	key updates: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+4	key updates: upsert of no column of a key of several rows that changes rows
+2	key updates: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
+8	key updates: upsert of no column of a key that changes rows
+2	key updates: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed

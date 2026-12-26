@@ -253,16 +253,20 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) iter.Seq2
 	if call != "range "+name {
 		x.f.calls = append(x.f.calls, call)
 	}
+	in, pins := lookedUp(key, s)
 	within := func(row []*s4qlpb.Value) bool {
+		if in >= 0 && !slices.ContainsFunc(s.In, func(v *s4qlpb.Value) bool { return row[in].GetInteger() == v.GetInteger() }) {
+			return false
+		}
 		for i, v := range s.Equal {
-			if row[key[i]].GetInteger() != v.GetInteger() {
+			if row[pins[i]].GetInteger() != v.GetInteger() {
 				return false
 			}
 		}
 		if s.Lower.Value == nil && s.Upper.Value == nil {
 			return true
 		}
-		k := row[key[len(s.Equal)]].GetInteger()
+		k := row[pins[len(s.Equal)]].GetInteger()
 		below := s.Lower.Value != nil && (k < s.Lower.Value.GetInteger() || k == s.Lower.Value.GetInteger() && s.Lower.Open)
 		above := s.Upper.Value != nil && (k > s.Upper.Value.GetInteger() || k == s.Upper.Value.GetInteger() && s.Upper.Open)
 		return !below && !above
@@ -341,8 +345,22 @@ func (x fakeTx) dropColumn(_ context.Context, name string, position int) error {
 	return nil
 }
 
+func (x fakeTx) renameColumn(_ context.Context, name string, position int, to string) error {
+	x.f.calls = append(x.f.calls, fmt.Sprint("rename column ", name, " ", position, " ", to))
+	return nil
+}
+
+func (x fakeTx) renameTable(_ context.Context, name, to string) error {
+	x.f.calls = append(x.f.calls, fmt.Sprint("rename table ", name, " ", to))
+	return nil
+}
+
 // references gives none, since no table of a fake has a foreign key.
 func (x fakeTx) references(context.Context, string) ([]core.Reference, error) { return nil, nil }
+
+func (x fakeTx) childKeys(context.Context, core.Reference, []*s4qlpb.Value, func(keySet) error) error {
+	panic("the keys of the children of a table without a foreign key")
+}
 
 func (x fakeTx) children(context.Context, core.Reference, []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
 	panic("a child of a table without a foreign key")
@@ -458,6 +476,10 @@ func (k *fakeKeys) add(_ context.Context, key []*s4qlpb.Value) error {
 		k.keys = append(k.keys, key[0].GetInteger())
 	}
 	return nil
+}
+
+func (k *fakeKeys) has(_ context.Context, key []*s4qlpb.Value) (bool, error) {
+	return slices.Contains(k.keys, key[0].GetInteger()), nil
 }
 
 func (k *fakeKeys) all(context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
@@ -727,16 +749,20 @@ func TestFilter(t *testing.T) {
 
 	// reads checks the calls of the fake f, calls, for the statement src, which read by the access a
 	// that the rules chose: no row and the row of a whole primary key, which do not depend on the
-	// indexes of the table, look none up and scan nothing, and every other access looks them up once,
-	// before its one scan.
+	// indexes of the table, look none up and scan nothing, the rows of several whole primary keys look
+	// none up and scan once for each, and every other access looks them up once, before its one scan.
 	reads := func(t *testing.T, f *fake, src, calls string, a access) {
 		t.Helper()
 		want := 1
 		if a.none || a.point != nil {
 			want = 0
 		}
+		scans := want
+		if a.points != nil && len(a.equal)+1+len(a.after) == len(f.tables["t"].ct.GetPrimaryKey()) {
+			want, scans = 0, len(a.points)
+		}
 		is.Equal(t, want, strings.Count(calls, "indexes "), "the look-ups of the indexes of "+src)
-		is.Equal(t, want, f.scanned, "the scans of "+src)
+		is.Equal(t, scans, f.scanned, "the scans of "+src)
 		is.Equal(t, map[bool]int{true: 1}[a.point != nil], strings.Count(calls, " get "), "the gets of "+src)
 	}
 
@@ -754,6 +780,10 @@ func TestFilter(t *testing.T) {
 			{src: "select * from t where k = 2 and k > 2", rows: "[]", calls: "[table t get t 2]"},
 			{src: "select * from t where k > 3 and k = 2 and k = 4", rows: "[]", calls: "[table t get t 2]"},
 			{src: "select * from t where w = 20 and k = 2", rows: "[20,2]", calls: "[table t get t 2]"},
+			// The rows of several whole keys, by a scan of each, without the indexes.
+			{src: "select * from t where k in (3, 1, 3, null)", rows: "[10,1 30,3]", calls: "[table t range t = 1 range t = 3]"},
+			{src: "select * from t where w = 20 and k in (3, 2)", rows: "[20,2]", calls: "[table t range t = 2 range t = 3]"},
+			{src: "select * from t where k in (null)", rows: "[]", calls: "[table t]"},
 			// The rows within bounds of the key, which the primary key wins for a table without indexes.
 			{src: "select * from t where k > 1", rows: "[20,2 30,3 40,4]", calls: "[table t indexes t range t > 1]"},
 			{src: "select * from t where k >= 2 and k < 4", rows: "[20,2 30,3]", calls: "[table t indexes t range t >= 2 < 4]"},
@@ -800,6 +830,9 @@ func TestFilter(t *testing.T) {
 			{src: "select * from t where k = 3 and w = 30", rows: "[30,3]", calls: "[table t get t 3,30]"},
 			{src: "select * from t where w = 30 and k = 3", rows: "[30,3]", calls: "[table t get t 3,30]"},
 			{src: "select * from t where k = 3 and w = 31", rows: "[]", calls: "[table t get t 3,31]"},
+			// Several whole keys, and one column of several.
+			{src: "select * from t where w in (30, 20) and k = 3", rows: "[30,3]", calls: "[table t range t = 3 = 20 range t = 3 = 30]"},
+			{src: "select * from t where w = 30 and k in (3, 4)", rows: "[30,3]", calls: "[table t range t = 3 = 30 range t = 4 = 30]"},
 			// The first column pinned, without and with bounds on the second.
 			{src: "select * from t where k = 3", rows: "[30,3]", calls: "[table t indexes t range t = 3]"},
 			{src: "select * from t where k = 3 and w > 10 and w <= 30", rows: "[30,3]", calls: "[table t indexes t range t = 3 > 10 <= 30]"},
@@ -1454,7 +1487,7 @@ func TestChangeRows(t *testing.T) {
 		f := newTable()
 		ctx, cancel := context.WithCancel(t.Context())
 		src := &scan{r: fakeTx{f}, table: f.tables["t"].ct}
-		n, err := changeRows(ctx, fakeTx{f}, "t", []int{1}, src, changeOrder{}, bugs{}, false, func(key []*s4qlpb.Value) error {
+		n, err := changeRows(ctx, fakeTx{f}, "t", []int{1}, src, changeOrder{}, bugs{}, false, func(_ keySet, key []*s4qlpb.Value) error {
 			f.calls = append(f.calls, fmt.Sprint("change ", key[0].GetInteger()))
 			cancel()
 			return nil

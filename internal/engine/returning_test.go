@@ -1094,7 +1094,7 @@ func TestConn_returning(t *testing.T) {
 
 // returnsMore reports whether s has a RETURNING with more than columns, which [pair.checkReturning] judges.
 func returnsMore(s stmt.Statement) bool {
-	return stmttest.ReturningOf(s).Results != nil
+	return stmttest.ReturningOf(s).Results != nil && !insertsSelect(s)
 }
 
 // returningWrite is what SQLite gives for a statement with [returnsMore]: s4ql's answer to it, by
@@ -1288,8 +1288,8 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 	}
 	if got.err == "not supported" && answers[len(answers)-1].message == got.message {
 		refusals := returningRefusals(t, o, c.Src, s, args, p.readOnly)
-		if p.returnings {
-			// The profile writes no value of a type that its place does not take.
+		if p.returnings && len(c.Mistyped) == 0 {
+			// The profile writes no other value of a type that its place does not take.
 			refusals = []string{wholeRealRule(t, o, s)}
 		}
 		if !slices.Contains(refusals, got.message) {

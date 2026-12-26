@@ -9,6 +9,7 @@ import (
 	"iter"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -17,6 +18,7 @@ import (
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // bugs that the tests of this package plant in it, to show that their checks find them. Each field
@@ -675,9 +677,12 @@ type bugs struct {
 	rowBugs
 	nameBugs
 	columnBugs
+	renameBugs
 	keyBugs
+	pointBugs
 	bodyBugs
 	compoundBugs
+	parameterBugs
 	setBugs
 	lateralBugs
 	schemaBugs
@@ -686,7 +691,138 @@ type bugs struct {
 	uniqueBugs
 	foreignKeyBugs
 	insertBugs
+	selectedBugs
 	jsonBugs
+}
+
+// selectedBugs are the planted bugs of an insert of the rows of a select, which change nothing for another statement.
+type selectedBugs struct {
+	// selectedReadsOwn computes each row of the select after the rows before it are written, so that the select reads them.
+	selectedReadsOwn bool
+	// selectedPartial inserts the rows that the select gave before its error, with success.
+	selectedPartial bool
+	// selectedByName gives each result column that has the name of a column of the insert to that one.
+	selectedByName bool
+	// selectedReversed inserts the rows in the reverse of the order in which the select gives them.
+	selectedReversed bool
+	// selectedUncharged charges the spool of the rows to no budget of the statement.
+	selectedUncharged bool
+	// selectedReturningTurned gives the rows of RETURNING in the reverse of the order that the statement drew.
+	selectedReturningTurned bool
+	// selectedDefaultNull gives NULL to a column that is left out and takes it, in place of its default.
+	selectedDefaultNull bool
+	// selectedUnchecked stores the rows without the check of NOT NULL, as a copy of whole records would.
+	selectedUnchecked bool
+	// selectedDeduplicated inserts the first of the rows of the select that have one key alone.
+	selectedDeduplicated bool
+	// selectedCounted counts every row of the select as a change.
+	selectedCounted bool
+	// selectedUnordered drops the ORDER BY of a select without LIMIT, as one that a statement around it need not keep.
+	selectedUnordered bool
+}
+
+// plantOrder is the select q of an insert without its ORDER BY for the planted bug selectedUnordered.
+func (b selectedBugs) plantOrder(q *Query) *Query {
+	if s := *q.Select; b.selectedUnordered && s.OrderBy != nil && !s.Limited() {
+		s.OrderBy = nil
+		return selectedOf(&s)
+	}
+	return q
+}
+
+// plantPositions changes the columns that the result columns columns give for the planted bug selectedByName, where each
+// column keeps values of its type.
+func (i *insert) plantPositions(columns []Column) {
+	if !i.query.bugs.selectedByName {
+		return
+	}
+	all := i.table.GetColumns()
+	given := make([]int, len(i.positions))
+	var rest []int
+	left := slices.Clone(i.positions)
+	for k, c := range columns {
+		at := slices.IndexFunc(left, func(p int) bool { return fold(all[p].GetName()) == fold(c.Name) })
+		if at < 0 {
+			rest = append(rest, k)
+			continue
+		}
+		given[k] = left[at]
+		left = slices.Delete(left, at, at+1)
+	}
+	for n, k := range rest {
+		given[k] = left[n]
+	}
+	for k, position := range given {
+		if columnClass(all[position].GetType()) != columnClass(all[i.positions[k]].GetType()) {
+			return
+		}
+	}
+	i.positions, i.query.positions = given, given
+}
+
+// plantSelected gives the rows of the select, of which the insert writes each before it asks for the next, with the planted bugs
+// of [selectedBugs].
+func (i *insert) plantSelected(ctx context.Context, rows iter.Seq2[[]*s4qlpb.Value, error]) iter.Seq2[[]*s4qlpb.Value, error] {
+	if i.query.bugs.selectedReadsOwn {
+		return func(yield func([]*s4qlpb.Value, error) bool) {
+			// The n-th row of the n-th run is what a scan that goes on after n rows gives next.
+			for n := 0; n < 200; n++ {
+				found, k := false, 0
+				for row, err := range i.query.source.rows(ctx) {
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					if k++; k == n+1 {
+						found = true
+						i.query.given++
+						if !yield(slices.Clone(row), nil) {
+							return
+						}
+						break
+					}
+				}
+				if !found {
+					return
+				}
+			}
+		}
+	}
+	if !i.query.bugs.selectedReversed && !i.query.bugs.selectedDeduplicated {
+		return rows
+	}
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var all [][]*s4qlpb.Value
+		seen := map[string]bool{}
+		for row, err := range rows {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if i.query.bugs.selectedDeduplicated {
+				var key []*s4qlpb.Value
+				for _, p := range i.key {
+					if at := slices.Index(i.positions, p); at >= 0 {
+						key = append(key, row[at])
+					}
+				}
+				if text := fmt.Sprint(key); seen[text] {
+					continue
+				} else {
+					seen[text] = true
+				}
+			}
+			all = append(all, row)
+		}
+		if i.query.bugs.selectedReversed {
+			slices.Reverse(all)
+		}
+		for _, row := range all {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
 }
 
 // jsonBugs are the planted bugs of -> and ->>.
@@ -715,6 +851,87 @@ type jsonBugs struct {
 	jsonTrueAny bool
 	// jsonWide makes ->> of a number that is no integer of 64 bits give SQLite's integer for it in a cast to one.
 	jsonWide bool
+	orderBugs
+}
+
+// orderBugs are the planted bugs of the rule of total orders by a unique set in place of the primary key, in
+// [build.keysOf] and what asks it.
+type orderBugs struct {
+	// orderNullable takes a unique set with a column that takes NULL.
+	orderNullable bool
+	// orderFirstColumn takes the first column of a unique index alone.
+	orderFirstColumn bool
+	// orderPlainIndex takes an index that is not unique.
+	orderPlainIndex bool
+	// orderDropped keeps the unique indexes that an instance has seen, unless it is nil, by their table, also once they are
+	// dropped or their transaction rolls back.
+	orderDropped *sync.Map
+	// orderAnyTable takes the unique index of one table of a join for the rows of all.
+	orderAnyTable bool
+	// orderFirstTable asks the key of the first table of a join alone.
+	orderFirstTable bool
+	// orderPartShown takes a unique set of which the select list of a body shows some columns alone.
+	orderPartShown bool
+	// orderDistinctAny takes the unique index of one table of a join for the columns that a SELECT DISTINCT has
+	// of another.
+	orderDistinctAny bool
+	// orderPartitionLeft leaves the columns of PARTITION BY out of what tells the rows of a window apart.
+	orderPartitionLeft bool
+	// orderFirstNamed names the first unique index alone in the event of a statement that needs several.
+	orderFirstNamed bool
+}
+
+// plantSets gives the unique sets of the table t, with a planted bug of [orderBugs].
+func (b orderBugs) plantSets(ctx context.Context, r reader, t *s4qlpb.CreateTable, sets []uniqueSet) ([]uniqueSet, error) {
+	if b.orderFirstColumn {
+		for i := range sets[1:] {
+			sets[i+1].columns = sets[i+1].columns[:1]
+		}
+	}
+	if b.orderPlainIndex {
+		indexes, err := r.indexes(ctx, t.GetTable())
+		if err != nil {
+			return nil, err
+		}
+		for _, ix := range indexes {
+			if ix.GetUnique() {
+				continue
+			}
+			set := uniqueSet{index: ix.GetIndex()}
+			for _, c := range ix.GetColumns() {
+				set.columns = append(set.columns, int(c.GetColumn()))
+			}
+			sets = append(sets, set)
+		}
+	}
+	if b.orderDropped != nil {
+		for _, set := range sets[1:] {
+			b.orderDropped.Store(fmt.Sprintf("%v %v", t, set), uniqueSet{index: set.index, columns: slices.Clone(set.columns)})
+		}
+		b.orderDropped.Range(func(key, kept any) bool {
+			set := kept.(uniqueSet)
+			if strings.HasPrefix(key.(string), t.String()+" ") && !slices.ContainsFunc(sets, func(s uniqueSet) bool { return s.index == set.index }) {
+				sets = append(sets, uniqueSet{index: set.index, columns: slices.Clone(set.columns)})
+			}
+			return true
+		})
+	}
+	return sets, nil
+}
+
+// apartAny is [rowKeys.apart] with a planted bug of [orderBugs] for the tables of a join.
+func (b orderBugs) apartAny(k rowKeys, holds func(position int) bool) (indexes []string, ok bool) {
+	if b.orderFirstTable && len(k) > 1 {
+		return k[:1].apart(holds)
+	}
+	if b.orderAnyTable {
+		for i := range k {
+			if indexes, ok := k[i : i+1].apart(holds); ok && indexes != nil {
+				return indexes, true
+			}
+		}
+	}
+	return k.apart(holds)
 }
 
 // uniqueBugs are the planted bugs of constraints of uniqueness and of unique indexes, which change nothing
@@ -788,6 +1005,49 @@ type foreignKeyBugs struct {
 	foreignActionsCounted bool
 	// foreignTakenFails fails a delete of a row that an action of the statement deleted first.
 	foreignTakenFails bool
+
+	// updateSkipped runs no ON UPDATE CASCADE.
+	updateSkipped bool
+	// updateColumns gives the first column of a key of several columns the new value of the last, and the last that of
+	// the first.
+	updateColumns bool
+	// updateOneLevel cascades from the rows that the statement changes, and not from those that a cascade does.
+	updateOneLevel bool
+	// updateFirstChild cascades to the first child of a row alone.
+	updateFirstChild bool
+	// updateLost runs no ON UPDATE CASCADE, for a storage with a planted bug that runs them itself, so that no commit
+	// object has them.
+	updateLost bool
+	// updateTwice cascades again from every row that the statement changed, once it has changed all.
+	updateTwice bool
+	// updateCollides goes on after a cascade that gives a row the unique values of another.
+	updateCollides bool
+	// updateKept keeps what a statement did that fails after a cascade.
+	updateKept bool
+	// updateLoops cascades on from each row that references its own table, also where no column that is
+	// referenced gets another value.
+	updateLoops bool
+	// updateDeletes runs the actions ON DELETE for a row that an update gives another primary key.
+	updateDeletes bool
+	// updateCounted counts the rows that a cascade changed among the changes of the statement.
+	updateCounted bool
+}
+
+// cascadedOf the sink s of a statement, or nil: the rows that its cascades changed.
+func cascadedOf(s sink) int64 {
+	var c *cascades
+	switch s := s.(type) {
+	case *update:
+		c = s.cascades
+	case *upsert:
+		if s.set != nil {
+			c = s.set.cascades
+		}
+	}
+	if c == nil {
+		return 0
+	}
+	return c.changed
 }
 
 // insertBugs are the planted bugs of the order in which an insert gives the errors of its text.
@@ -1125,6 +1385,111 @@ type keyBugs struct {
 	keyDistinctPart bool
 }
 
+// pointBugs are the planted bugs of the values that an access looks up for an IN of a list.
+type pointBugs struct {
+	// pointsTwice looks a value up as often as the list has it.
+	pointsTwice bool
+	// pointsNull looks up the rows with NULL too where the list has a NULL, and leaves the IN to the scan.
+	pointsNull bool
+	// pointsAsWritten looks the values up in the order of the list, and not of the key.
+	pointsAsWritten bool
+	// pointsLast leaves out the greatest value of several.
+	pointsLast bool
+	// pointsPin takes the column of the IN for one with a single value where the access is placed in the order
+	// of the ORDER BY.
+	pointsPin bool
+	// pointsForward looks the values up in the order of the key where the scan reads the key backward.
+	pointsForward bool
+	// pointsDescending looks the values up in ascending order where the key holds them descending.
+	pointsDescending bool
+	// pointsWrongColumn looks the values up in the column of the key beside theirs that is held to a value of
+	// the same type, and that value in theirs.
+	pointsWrongColumn bool
+	// pointsOneRow takes the rows of several whole primary keys for one row, which nothing sorts.
+	pointsOneRow bool
+	// pointsTrusted leaves every IN on the column that the access looks up to the scan, also those that it does
+	// not look up.
+	pointsTrusted bool
+}
+
+// plantedPoints are the planted bugs of the points of an access, the position in the table of the column that
+// it looks them up in, and what it looks up in their place, or nil.
+type plantedPoints struct {
+	pointBugs
+	column int
+	looked []*s4qlpb.Value
+}
+
+// in place of the points of an access, which are right, what it looks up in one scan each, or in one scan that
+// the storage sorts, which takes distinct values in ascending order alone.
+func (p plantedPoints) in(points []*s4qlpb.Value, sorted bool) []*s4qlpb.Value {
+	if p.looked == nil || sorted && !p.pointsLast {
+		return points
+	}
+	return p.looked
+}
+
+// lookedUp for the IN c of a list on a column that takes NULL if nullable: with the planted bugs that change
+// the values or their order, or nil without them.
+func (b pointBugs) lookedUp(c condition, nullable bool) []*s4qlpb.Value {
+	switch {
+	case b.pointsTwice, b.pointsAsWritten:
+		points := []*s4qlpb.Value{}
+		for _, e := range c.list {
+			same := func(v *s4qlpb.Value) bool { return equalValues(v, e.value) }
+			if !e.value.HasNull() && (b.pointsTwice || !slices.ContainsFunc(points, same)) {
+				points = append(points, e.value)
+			}
+		}
+		if b.pointsTwice {
+			// The values are of one class, which compares without an error.
+			slices.SortStableFunc(points, func(x, y *s4qlpb.Value) int { n, _ := compare(x, y); return n })
+		}
+		return points
+	case b.pointsNull && c.listNull && nullable:
+		return append([]*s4qlpb.Value{null()}, c.points...)
+	case b.pointsLast && len(c.points) > 1:
+		return c.points[:len(c.points)-1]
+	}
+	return nil
+}
+
+// placed gives the conditions by which the access a, a scan of the key, is placed in the order of the ORDER
+// BY: its own, and with the planted bug pointsPin one that pins the column of the points.
+func (b pointBugs) placed(a access, key []core.KeyColumn, conditions []condition) []condition {
+	if !b.pointsPin || a.points == nil {
+		return conditions
+	}
+	return append(slices.Clone(conditions), condition{position: key[len(a.equal)].Position, op: stmt.OpEqual, value: null()})
+}
+
+// pinned gives the values that a lookup of the access holds the columns of its key to: those of equal, the
+// point, and those of after, or with the planted bug pointsWrongColumn with the point in another place.
+func (b pointBugs) pinned(equal, point, after []*s4qlpb.Value) []*s4qlpb.Value {
+	values := slices.Concat(equal, point, after)
+	if at := len(equal); b.pointsWrongColumn && len(values) > 1 {
+		beside := at + 1
+		if at > 0 {
+			beside = at - 1
+		}
+		if values[at].WhichKind() == values[beside].WhichKind() {
+			values[at], values[beside] = values[beside], values[at]
+		}
+	}
+	return values
+}
+
+// unserved gives the conditions of the filter of the scan s: all of them, or with the planted bugs pointsNull
+// and pointsTrusted those without the INs on the column of its points, where the first has a NULL or all.
+func (b pointBugs) unserved(s *scan, conditions []condition) []condition {
+	if !b.pointsNull && !b.pointsTrusted || s.join != nil || s.access.points == nil {
+		return conditions
+	}
+	return slices.DeleteFunc(slices.Clone(conditions), func(c condition) bool {
+		return c.op == stmt.OpIn && c.listed() && c.position == s.access.planted.column && (b.pointsTrusted || c.listNull)
+	})
+}
+
 // keyOf the table t as a scan by its primary key takes its columns: in their order, or in that of the table
 // with the planted bug keyTableOrder.
 func (b keyBugs) keyOf(t *s4qlpb.CreateTable) []int {
@@ -1140,10 +1505,10 @@ func (b keyBugs) checks(key []int, position int) bool {
 	return slices.Contains(key, position) && (!b.keyNullTaken || position == key[0])
 }
 
-// unserved gives the conditions that the filter of the scan s has to test: all of them, or with the planted
+// unread gives the conditions that the filter of the scan s has to test: all of them, or with the planted
 // bug keyRangePast those that its access does not serve.
-func (b keyBugs) unserved(s *scan, conditions []condition) []condition {
-	if !b.keyRangePast || s.join != nil || !partOfKey(s.table, s.access) {
+func (b keyBugs) unread(s *scan, conditions []condition) []condition {
+	if !b.keyRangePast || s.join != nil || s.access.points != nil || !partOfKey(s.table, s.access) {
 		return conditions
 	}
 	key := primaryKey(s.table)
@@ -1867,6 +2232,122 @@ type columnBugs struct {
 	dropFirstHeld bool
 }
 
+// renameBugs are the planted bugs of ALTER TABLE RENAME, each of what an instance takes for the schema after a
+// rename of its own. The names that it renamed are in renamed, which is nil without one of the bugs.
+type renameBugs struct {
+	// renamedReadable finds a table by a name that it had before a rename too, where no other table has it.
+	renamedReadable bool
+	// renamedIndexLost does not see an index of a column or of a table with a name that a rename has given.
+	renamedIndexLost bool
+	// renamedUniqueLost does not see a unique set of a column or of a table with a name that a rename has given.
+	renamedUniqueLost bool
+	// renamedDefaultLost does not see the default of a column with a name that a rename has given, or of one of a
+	// table with such a name.
+	renamedDefaultLost bool
+	renamed            *renamedNames
+}
+
+// renamedNames are the new names of the tables by the folds of the old ones, and the folds of the new names of
+// the columns.
+type renamedNames struct {
+	mu      sync.Mutex
+	tables  map[string]string
+	columns map[string]bool
+}
+
+// has reports whether the column, or the table of the given name, got its name from a rename.
+func (r *renamedNames) has(table, column string) bool {
+	to := stmt.Name{Value: table}.Fold()
+	for _, name := range r.tables {
+		if (stmt.Name{Value: name}).Fold() == to {
+			return true
+		}
+	}
+	return r.columns[stmt.Name{Value: column}.Fold()]
+}
+
+// staleReader reads the schema with a planted bug of [renameBugs].
+type staleReader struct {
+	reader
+	b renameBugs
+}
+
+func (s staleReader) table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
+	return s.b.table(ctx, s.reader, name)
+}
+
+func (s staleReader) indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
+	return s.b.indexes(ctx, s.reader, name)
+}
+
+// staleWriter is [staleReader] for a writer, whose renames it keeps.
+type staleWriter struct {
+	writer
+	b renameBugs
+}
+
+func (s staleWriter) table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
+	return s.b.table(ctx, s.writer, name)
+}
+
+func (s staleWriter) indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
+	return s.b.indexes(ctx, s.writer, name)
+}
+
+func (s staleWriter) renameColumn(ctx context.Context, name string, position int, to string) error {
+	s.b.renamed.mu.Lock()
+	s.b.renamed.columns[stmt.Name{Value: to}.Fold()] = true
+	s.b.renamed.mu.Unlock()
+	return s.writer.renameColumn(ctx, name, position, to)
+}
+
+func (s staleWriter) renameTable(ctx context.Context, name, to string) error {
+	s.b.renamed.mu.Lock()
+	s.b.renamed.tables[stmt.Name{Value: name}.Fold()] = to
+	s.b.renamed.mu.Unlock()
+	return s.writer.renameTable(ctx, name, to)
+}
+
+func (b renameBugs) table(ctx context.Context, r reader, name string) (*s4qlpb.CreateTable, error) {
+	t, err := r.table(ctx, name)
+	b.renamed.mu.Lock()
+	to := b.renamed.tables[stmt.Name{Value: name}.Fold()]
+	b.renamed.mu.Unlock()
+	if err == nil && t == nil && to != "" && b.renamedReadable {
+		return r.table(ctx, to)
+	}
+	if t == nil || !b.renamedDefaultLost {
+		return t, err
+	}
+	b.renamed.mu.Lock()
+	defer b.renamed.mu.Unlock()
+	t = proto.CloneOf(t)
+	for _, c := range t.GetColumns() {
+		if b.renamed.has(name, c.GetName()) {
+			c.ClearDefault()
+		}
+	}
+	return t, err
+}
+
+func (b renameBugs) indexes(ctx context.Context, r reader, name string) ([]*s4qlpb.CreateIndex, error) {
+	all, err := r.indexes(ctx, name)
+	if err != nil || !b.renamedIndexLost && !b.renamedUniqueLost {
+		return all, err
+	}
+	t, err := r.table(ctx, name)
+	if err != nil || t == nil {
+		return all, err
+	}
+	b.renamed.mu.Lock()
+	defer b.renamed.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(all), func(ix *s4qlpb.CreateIndex) bool {
+		return ix.GetUnique() == b.renamedUniqueLost && slices.ContainsFunc(ix.GetColumns(), func(c *s4qlpb.IndexColumn) bool {
+			return b.renamed.has(name, t.GetColumns()[c.GetColumn()].GetName())
+		})
+	}), nil
+}
+
 // rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.
 type rowBugs struct {
 	// rowsDefaultOnce computes a default that is an expression once for the statement and gives every
@@ -1956,6 +2437,127 @@ type compoundBugs struct {
 	unionOrderFirst bool
 	// unionUncharged charges the spools of the arms to no budget of the statement.
 	unionUncharged bool
+}
+
+// parameterBugs are the planted bugs of numbered and named parameters, and of their arguments.
+type parameterBugs struct {
+	// paramRepeated counts every place of a parameter, so that the arguments after a repeated one are those of
+	// the places.
+	paramRepeated bool
+	// paramAppearance gives the arguments by position to the numbers in the order of the text.
+	paramAppearance bool
+	// paramFolded compares the names of parameters and arguments without case.
+	paramFolded bool
+	// paramPacked gives the arguments by position to the numbers that the statement has, without those between
+	// them.
+	paramPacked bool
+	// paramNamesUnread takes arguments by name by their position.
+	paramNamesUnread bool
+	// paramMissingNull gives a parameter whose name no argument has NULL.
+	paramMissingNull bool
+	// paramUnknownTaken drops an argument whose name no parameter has.
+	paramUnknownTaken bool
+	// paramTwiceLast takes the last of the arguments of one name.
+	paramTwiceLast bool
+	// paramMixed takes a statement with parameters of several kinds, with SQLite's numbers.
+	paramMixed bool
+	// paramPrefixes takes names that start with different characters, with :a and @a as one parameter.
+	paramPrefixes bool
+	// paramOuterCollides puts the values of the row around a subquery over the last arguments of the statement too.
+	paramOuterCollides bool
+}
+
+// place gives the arguments args of the names for the parameters of the statement s of the text src with a
+// planted bug of parameters, and false for one that places them as [placed] does.
+func (b *parameterBugs) place(src string, s stmt.Statement, names []string, args []*s4qlpb.Value) ([]*s4qlpb.Value, bool) {
+	if *b == (parameterBugs{}) {
+		return nil, false
+	}
+	parameters := s.ParameterNames()
+	if parameters == nil {
+		return nil, false
+	}
+	var texts []string
+	if b.paramRepeated || b.paramAppearance {
+		for _, t := range token.Tokens(src) {
+			if t.Kind == token.Variable {
+				texts = append(texts, src[t.Offset:t.Offset+t.Len])
+			}
+		}
+	}
+	// at gives the argument of each number from 0, or -1 for the one that it has.
+	place := func(at func(number int) int) ([]*s4qlpb.Value, bool) {
+		if len(args) != len(parameters) {
+			return nil, false
+		}
+		values := slices.Clone(args)
+		for i := range values {
+			if k := at(i); k >= 0 {
+				values[i] = args[min(k, len(args)-1)]
+			}
+		}
+		return values, true
+	}
+	switch {
+	case names == nil && b.paramRepeated:
+		return place(func(i int) int {
+			if parameters[i] == "" || parameters[i][0] == '?' {
+				return -1
+			}
+			return slices.Index(texts, parameters[i])
+		})
+	case names == nil && b.paramAppearance:
+		var seen []string
+		for _, text := range texts {
+			if !slices.Contains(seen, text) {
+				seen = append(seen, text)
+			}
+		}
+		return place(func(i int) int { return slices.Index(seen, parameters[i]) })
+	case names == nil && b.paramPacked:
+		return place(func(i int) int {
+			if parameters[i] == "" {
+				return -1
+			}
+			return i - len(gaps(parameters[:i]))
+		})
+	case names != nil && b.paramNamesUnread:
+		return place(func(int) int { return -1 })
+	case names == nil || !b.paramFolded && !b.paramMissingNull && !b.paramUnknownTaken && !b.paramTwiceLast:
+		return nil, false
+	}
+	same := func(a, b string) bool { return a == b }
+	if b.paramFolded {
+		same = strings.EqualFold
+	}
+	taken := make([]bool, len(args))
+	values := make([]*s4qlpb.Value, len(parameters))
+	for i, p := range parameters {
+		if !isName(p) {
+			return nil, false
+		}
+		for k, name := range names {
+			if !same(name, p[1:]) {
+				continue
+			}
+			taken[k] = true
+			if values[i] == nil || b.paramTwiceLast {
+				values[i] = args[k]
+			}
+		}
+		if values[i] == nil {
+			if !b.paramMissingNull {
+				return nil, false
+			}
+			values[i] = null()
+		}
+	}
+	for i, name := range names {
+		if name == "" || !taken[i] && !b.paramUnknownTaken || slices.Contains(names[:i], name) && !b.paramTwiceLast {
+			return nil, false
+		}
+	}
+	return values, true
 }
 
 // plantCompounds moves the LIMIT or the ORDER BY of each compound in and around the level root into its arms, for the
@@ -2344,14 +2946,14 @@ func (c *Conn) commitFailed(ctx context.Context, tx writeTx, sql string) bool {
 	return true
 }
 
-// inOneCommit runs the text src with args as [Conn.execAll] does, in a write transaction of its own
+// inOneCommit runs the text src with args of the names as [Conn.execAll] does, in a write transaction of its own
 // that commits when the text ends, if the text holds several statements: the planted bug oneCommit.
 // A begin that fails leaves the text to run as without the bug.
-func (c *Conn) inOneCommit(ctx context.Context, src string, args []*s4qlpb.Value) (Result, error) {
+func (c *Conn) inOneCommit(ctx context.Context, src string, names []string, args []*s4qlpb.Value) (Result, error) {
 	if parts, _ := stmt.Split(src); len(parts) < 2 || c.Begin(ctx) != nil {
-		return c.execAll(ctx, src, args)
+		return c.execAll(ctx, src, names, args)
 	}
-	res, err := c.execAll(ctx, src, args)
+	res, err := c.execAll(ctx, src, names, args)
 	if c.tx == nil {
 		return res, err
 	}
@@ -2377,6 +2979,9 @@ type keptColumns string
 // reader of a query on r: r, or with the planted bugs openBound and addedEarly r as [openBounds] and
 // [earlyColumns] read it, or with those of [partKeys] as that does.
 func (b bugs) reader(r reader) reader {
+	if b.renamed != nil {
+		return staleReader{r, b.renameBugs}
+	}
 	if b.addedEarly {
 		return earlyColumns{r}
 	}

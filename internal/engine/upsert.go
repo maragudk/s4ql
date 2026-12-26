@@ -323,7 +323,7 @@ type upsert struct {
 	bugs bugs
 }
 
-// run upserts the rows, each once it is complete, as [insert.complete] says, in the order of the text,
+// run upserts the rows, each once it is complete, as [insert.complete] says, in the order of [insert.rows],
 // so that a row meets the row of its key that an earlier one inserted or changed, and gives the
 // number of rows that it inserted and changed, a row as often as it did.
 func (u *upsert) run(ctx context.Context) (int64, error) {
@@ -331,7 +331,7 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 	defer u.discardHeld(ctx)
 	var changed int64
 	n := 0
-	for row, err := range u.src.rows(ctx) {
+	for row, err := range u.rows(ctx) {
 		if err == nil {
 			row, err = u.complete(ctx, n, row)
 		}
@@ -354,11 +354,14 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 			break
 		}
 	}
-	if u.planted.rowsAllCounted {
+	if u.planted.rowsAllCounted || u.query != nil && u.query.bugs.selectedCounted {
 		// The planted bug.
 		changed = int64(n)
 	}
-	return changed, nil
+	if u.set == nil {
+		return changed, nil
+	}
+	return u.set.cascades.counted(ctx, changed)
 }
 
 // upsert the n-th row, and give the number of rows that it inserted or changed, 1 or 0.
@@ -482,7 +485,8 @@ func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64,
 }
 
 // write the row changed, which DO UPDATE made of the row old of the table: over it, or, where the clause
-// sets another key, as an update does, the old row deleted and the new one inserted.
+// sets another key, as an update does, the old row deleted and the new one inserted, and then the cascades from
+// it.
 func (u *upsert) write(ctx context.Context, old, changed []*s4qlpb.Value) error {
 	name := u.table.GetTable()
 	same, err := sameValues(changed, old, u.key)
@@ -490,11 +494,16 @@ func (u *upsert) write(ctx context.Context, old, changed []*s4qlpb.Value) error 
 		return err
 	}
 	if same {
-		return u.w.upsert(ctx, name, changed)
+		if err := u.w.upsert(ctx, name, changed); err != nil {
+			return err
+		}
+		return u.set.cascades.afterRow(ctx, old, changed)
 	}
 	if _, err := u.w.delete(ctx, name, valuesAt(old, u.key)); err != nil {
 		return err
 	}
-	_, err = u.w.insertNew(ctx, name, changed, core.Conflict{})
-	return err
+	if _, err := u.w.insertNew(ctx, name, changed, core.Conflict{}); err != nil {
+		return err
+	}
+	return u.set.cascades.afterRow(ctx, old, changed)
 }

@@ -1407,6 +1407,29 @@ func joinOutcome(got answer, event map[string]string) stmttest.JoinOutcome {
 	return o
 }
 
+// outcome is [joinOutcome] for the select s, with what its subqueries need on o.
+func (o *oracle) outcome(t testing.TB, s *stmt.Select, got answer, event map[string]string) stmttest.JoinOutcome {
+	t.Helper()
+	outcome := joinOutcome(got, event)
+	outcome.Needs = o.subqueryNeeds(t, s)
+	return outcome
+}
+
+// countNeeds counts, for the select what that runs, how many unique indexes its orders need by the event.
+func countNeeds(what string, got answer, event map[string]string, count func(string)) {
+	needs := event[engine.AttrOrderUnique]
+	if count == nil || needs == "" || got.err != "" {
+		return
+	}
+	count("an order of " + what + " that needs " + map[bool]string{true: "several unique indexes", false: "a unique index"}[strings.Contains(needs, ",")])
+}
+
+// subqueryNeeds is [stmttest.SubqueryNeeds] of s on o.
+func (o *oracle) subqueryNeeds(t testing.TB, s *stmt.Select) string {
+	t.Helper()
+	return stmttest.SubqueryNeeds(s, func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) })
+}
+
 // joinTable gives the columns and the indexes of the table n of o, or none for the inner table of a
 // select of one.
 func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
@@ -1519,6 +1542,20 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		}
 		return ""
 	}
+	if subqueries := *s; subqueries.Subqueries != nil {
+		// The model does not judge the order of a subquery under its LIMIT, which comes before that of the select.
+		subqueries.Limit = stmt.Term{}
+		switch rule := orderRule(t, o, &subqueries); {
+		case rule == "":
+		case got.err == "":
+			return fail("the engine runs it, and the rules refuse it with %v", rule)
+		case got.message == rule:
+			if failure := judgeAdvice(c, got, count); failure != "" {
+				return fail("%v", failure)
+			}
+			return ""
+		}
+	}
 	tables := o.joinTables(t, s)
 	columns := stmttest.ColumnsOf(tables)
 	if c.Names && count != nil && got.err == "" {
@@ -1535,7 +1572,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	if err != nil {
 		return fail("the model of joins does not hold the statement: %v", err)
 	}
-	failure, err := m.Judge(joinOutcome(got, event), count)
+	failure, err := m.Judge(o.outcome(t, s, got, event), count)
 	if got.err == "" && text.err == tooBig && s.OrderBy != nil && stmttest.HasSet(s) && !stmttest.HasSetInOr(s) {
 		// The known difference of slice 13: SQLite refuses the record of what it sorts of a row, as
 		// [pair.sortTooBig] says, so its rows are those without the length limit.
@@ -1563,7 +1600,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		if failure := judgeAdvice(c, got, count); failure != "" {
 			return fail("%v", failure)
 		}
-	} else if c.Follows != "" && count != nil {
+	} else if countNeeds(map[bool]string{true: "a join", false: "a select"}[joins(s)], got, event, count); c.Follows != "" && count != nil {
 		count("advice followed: " + c.Follows)
 	}
 	return ""
@@ -1589,8 +1626,14 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 		prefix, what = form, "select"
 	} else if p.uniques {
 		prefix, what = "unique: ", "select"
+	} else if p.renames {
+		prefix, what = "renames: ", "select"
 	} else if p.foreigns {
-		prefix, what = "foreign keys: ", "select"
+		prefix, what = p.advice, "select"
+	} else if p.uniqueOrders {
+		prefix, what = p.advice, "select"
+	} else if p.lookups {
+		prefix, what = "inlookup: ", "select"
 	} else if p.keys {
 		prefix, what = "keys: ", "select"
 	}
@@ -1609,6 +1652,8 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 func (p *pair) checkModel(c stmttest.Call, prefix, what string, judge func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string) string {
 	t := p.t
 	t.Helper()
+	// looked is the answer by the rules of a sequence of lookups by IN.
+	var looked answer
 	for n, i := range []*instance{p.i, p.other} {
 		var forced *stmttest.Access
 		if n == 1 {
@@ -1649,6 +1694,16 @@ func (p *pair) checkModel(c stmttest.Call, prefix, what string, judge func(got a
 			}
 		}
 		if failure := judge(got, event, forced, count); failure != "" {
+			return failure
+		}
+		if !p.lookups {
+			continue
+		}
+		s, _ := stmt.Check(c.Src)
+		if n == 0 {
+			looked = got
+			p.reachLookups(s, c, got, event)
+		} else if failure := p.againstScan(s, c, looked, got); failure != "" {
 			return failure
 		}
 	}

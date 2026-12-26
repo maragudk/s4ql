@@ -37,6 +37,18 @@ func CheckAddColumn(ac *s4qlpb.AddColumn) error {
 	return checkValidChange(s4qlpb.Change_builder{AddColumn: ac}.Build(), MaxRecordSize)
 }
 
+// CheckRenameColumn returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if rc cannot be
+// written as a rename-column change of a commit object within [MaxRecordSize].
+func CheckRenameColumn(rc *s4qlpb.RenameColumn) error {
+	return checkValidChange(s4qlpb.Change_builder{RenameColumn: rc}.Build(), MaxRecordSize)
+}
+
+// CheckRenameTable returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if rt cannot be
+// written as a rename-table change of a commit object within [MaxRecordSize].
+func CheckRenameTable(rt *s4qlpb.RenameTable) error {
+	return checkValidChange(s4qlpb.Change_builder{RenameTable: rt}.Build(), MaxRecordSize)
+}
+
 // CheckAnnotation returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if a cannot be
 // written as an annotation of a commit object within [MaxRecordSize].
 func CheckAnnotation(a *s4qlpb.Annotation) error {
@@ -306,6 +318,18 @@ func checkChange(c *s4qlpb.Change) error {
 		}
 		return nil
 
+	case s4qlpb.Change_RenameColumn_case:
+		if err := checkRenameColumn(c.GetRenameColumn()); err != nil {
+			return in(err, "rename_column")
+		}
+		return nil
+
+	case s4qlpb.Change_RenameTable_case:
+		if err := checkRenameTable(c.GetRenameTable()); err != nil {
+			return in(err, "rename_table")
+		}
+		return nil
+
 	default:
 		// checkKnown found no field it does not know, so the change holds nothing.
 		return refuse(ErrMalformed, "has no kind")
@@ -313,11 +337,15 @@ func checkChange(c *s4qlpb.Change) error {
 }
 
 // checkOrder of the change c in its commit object, where rows is whether a change before it holds rows: a
-// column is dropped before all rows, whose positions would otherwise count with it. It gives rows for the
+// column is dropped before all rows, whose positions would otherwise count with it, and a table or a column is
+// renamed before them, so that all rows are those of the tables by their last names. It gives rows for the
 // next change.
 func checkOrder(c *s4qlpb.Change, rows bool) (bool, error) {
 	if rows && c.HasDropColumn() {
 		return rows, refuse(ErrMalformed, "drop_column comes after a change of rows")
+	}
+	if rows && (c.HasRenameColumn() || c.HasRenameTable()) {
+		return rows, refuse(ErrMalformed, "renames after a change of a row")
 	}
 	return rows || c.HasUpsertRows() || c.HasDeleteRows(), nil
 }
@@ -405,7 +433,7 @@ func checkForeignKeys(ct *s4qlpb.CreateTable) error {
 }
 
 // checkForeignKey of n child columns: it has the name of a parent table, as many names of its columns,
-// none twice by the case of ASCII letters, and an action.
+// none twice by the case of ASCII letters, and an action for a delete.
 func checkForeignKey(k *s4qlpb.ForeignKey, n int) error {
 	if err := checkIdentifier(k.GetParent()); err != nil {
 		return in(err, "parent")
@@ -522,6 +550,35 @@ func checkAddColumn(ac *s4qlpb.AddColumn) error {
 		if k.GetOnDelete() == s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL && !ac.GetColumn().GetNullable() {
 			return inElement(refuse(ErrMalformed, "sets the column to NULL, which it does not take"), "foreign_keys", i)
 		}
+	}
+	return nil
+}
+
+// checkRenameColumn has the name of a table, a position, and a new name. What needs the table, such as
+// whether it has the position, is not checked here.
+func checkRenameColumn(rc *s4qlpb.RenameColumn) error {
+	if err := checkIdentifier(rc.GetTable()); err != nil {
+		return in(err, "table")
+	}
+	if !rc.HasColumn() {
+		return refuse(ErrMalformed, "has no column")
+	}
+	if err := checkIdentifier(rc.GetName()); err != nil {
+		return in(err, "name")
+	}
+	return nil
+}
+
+// checkRenameTable has the name of a table and another new name.
+func checkRenameTable(rt *s4qlpb.RenameTable) error {
+	if err := checkIdentifier(rt.GetTable()); err != nil {
+		return in(err, "table")
+	}
+	if err := checkIdentifier(rt.GetName()); err != nil {
+		return in(err, "name")
+	}
+	if asciiLower(rt.GetTable()) == asciiLower(rt.GetName()) {
+		return refuse(ErrMalformed, "gives the table %q its own name, %q", rt.GetTable(), rt.GetName())
 	}
 	return nil
 }

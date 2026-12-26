@@ -35,7 +35,7 @@ var allowed = map[string]bool{
 	"TableOption": true, "TableOption.Without": true, "TableOption.Name": true,
 
 	"Insert": true, "Insert.Insert": true, "Insert.Into": true, "Insert.Table": true, "Insert.LParen": true,
-	"Insert.Columns": true, "Insert.RParen": true, "Insert.Select": true,
+	"Insert.Columns": true, "Insert.RParen": true, "Insert.Select": true, "Insert.With": true,
 	"TargetTable": true, "TargetTable.Name.Name": true,
 	"IDList": true, "IDList.Names": true, "IDList.Commas": true,
 	"Select": true, "Select.First": true,
@@ -78,6 +78,9 @@ var allowed = map[string]bool{
 	"AlterTable": true, "AlterTable.Alter": true, "AlterTable.Table": true, "AlterTable.Name.Name": true,
 	"AlterTable.Action": true, "AddColumn": true, "AddColumn.Add": true, "AddColumn.Column": true, "AddColumn.Def": true,
 	"DropColumn": true, "DropColumn.Drop": true, "DropColumn.Column": true, "DropColumn.Name": true,
+	"RenameTable": true, "RenameTable.Rename": true, "RenameTable.To": true, "RenameTable.Name": true,
+	"RenameColumn": true, "RenameColumn.Rename": true, "RenameColumn.Column": true, "RenameColumn.Old": true, "RenameColumn.To": true,
+	"RenameColumn.New": true,
 
 	"SimpleSelect.OrderBy": true, "OrderBy": true, "OrderBy.Order": true, "OrderBy.By": true, "OrderBy.Terms": true,
 	"OrderBy.Commas": true, "SimpleSelect.Limit": true, "Limit": true, "Limit.Limit": true, "Limit.X": true,
@@ -193,6 +196,7 @@ var allowListExtra = []string{
 	"create table t (v int primary key autoincrement) strict, without rowid",
 	"insert into t (v) default values",
 	"insert or ignore into t (v) values (1)",
+	"with c as (select 1 as k) insert into t (k) select k from c",
 	"select g, j, sum(i) from t group by g, j having count(*) > 1",
 }
 

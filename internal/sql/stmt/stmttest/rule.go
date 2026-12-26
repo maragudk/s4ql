@@ -1571,7 +1571,8 @@ func SetCases(columns []TableColumn, u *stmt.Update, args []any) []string {
 // "a scan between two bounds" for the tightest bounds of the conditions on the key with <, <=, >,
 // and >=, where of two bounds at one value the open one is the tighter, and "a scan between two
 // bounds that hold no key" if no key is within them; and otherwise "a scan of every row". It is ""
-// for a table with a key of several columns, whose access is that of [ChosenAccess], and for a select that
+// for a table with a key of several columns, or for an IN of a list on the key that no get leaves to the
+// filter, whose accesses are those of [ChosenAccess], and for a select that
 // SQLite or s4ql refuses: for a column that the table does not have, another
 // number of arguments than parameters, or a value of another type than its column, as
 // [ConditionRule] gives it, and for a select with a scalar subquery of slice 15, whose access depends
@@ -1601,9 +1602,10 @@ func KeyAccess(columns []TableColumn, s *stmt.Select, args []any) string {
 	}
 	var lower, upper *bound
 	get := false
+	points := false
 	for _, c := range s.Where {
 		if isIn(c) {
-			// IN and NOT IN of a list serve no access.
+			points = points || c.Operator == stmt.OpIn && columns[ColumnOf(columns, c.Column)].PrimaryKey
 			continue
 		}
 		isNull := c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull
@@ -1628,6 +1630,8 @@ func KeyAccess(columns []TableColumn, s *stmt.Select, args []any) string {
 	switch {
 	case get:
 		return "a get of one key"
+	case points:
+		return ""
 	case lower != nil && upper != nil:
 		if n := compareValues(lower.value, upper.value); n > 0 || n == 0 && (lower.open || upper.open) {
 			return "a scan between two bounds that hold no key"
@@ -1682,6 +1686,8 @@ func compareValues(a, b any) int {
 type TableIndex struct {
 	Name    string
 	Columns []IndexKeyColumn
+	// Unique is whether no two rows have the same values in the columns, without NULL.
+	Unique bool
 }
 
 // IndexKeyColumn of a [TableIndex].
@@ -1700,8 +1706,13 @@ type Access struct {
 	// Pins are the values that the leading columns of the key are pinned to, in the order of the key,
 	// as [BoundValue] gives them: nil for a column pinned by IS NULL.
 	Pins []any
-	// Lower and Upper bound the column of the key after the pinned ones, if they are not nil, and
-	// leave the bound itself out if open.
+	// Points, if it is not nil, holds the values that the access looks up in the column of the key after
+	// those of Pins, one after the other, in ascending order: those of the list of an IN that are not
+	// NULL, each once, and none for a list of NULL alone, of which the access reads no row. After holds the
+	// values that the columns after that one are pinned to, as Pins.
+	Points, After []any
+	// Lower and Upper bound the column of the key after the pinned ones and that of Points, if they are
+	// not nil, and leave the bound itself out if open.
 	Lower, Upper         any
 	LowerOpen, UpperOpen bool
 	// Delivered reports whether the select has an ORDER BY whose order the key of the access delivers,
@@ -1710,22 +1721,58 @@ type Access struct {
 	Delivered, Backward, Sorted bool
 }
 
-// accessTerm is a condition that can serve an access: of the column at the position with a value.
+// Held is the number of leading columns of the key that hold one value in each lookup of the access.
+func (a Access) Held() int {
+	if a.Points == nil {
+		return len(a.Pins)
+	}
+	return len(a.Pins) + 1 + len(a.After)
+}
+
+// accessTerm is a condition that can serve an access: of the column at the position with a value, or,
+// for IN, with the values of its list.
 type accessTerm struct {
 	position int
 	op       stmt.Operator
 	value    any
+	points   []any
 }
 
-// accessTerms gives the conditions of where that can serve an access. IN and NOT IN of a list serve none.
+// accessTerms gives the conditions of where that can serve an access. NOT IN of a list serves none.
 func accessTerms(columns []TableColumn, where []stmt.Condition, args []any) []accessTerm {
 	var terms []accessTerm
 	for _, c := range where {
-		if !isIn(c) {
+		switch {
+		case c.Operator == stmt.OpIn:
+			terms = append(terms, accessTerm{position: ColumnOf(columns, c.Column), op: c.Operator, points: pointsOf(c.List, args)})
+		case !isIn(c):
 			terms = append(terms, accessTerm{position: ColumnOf(columns, c.Column), op: c.Operator, value: BoundValue(c.Value, args)})
 		}
 	}
 	return terms
+}
+
+// pointsOf the list of an IN: its values that are not NULL, each once, in ascending order, and not nil.
+func pointsOf(list []stmt.Term, args []any) []any {
+	points := []any{}
+	for _, e := range list {
+		v := BoundValue(e, args)
+		if v == nil {
+			continue
+		}
+		at, found := 0, false
+		for _, p := range points {
+			n := compareValues(p, v)
+			if found = n == 0; n >= 0 {
+				break
+			}
+			at++
+		}
+		if !found {
+			points = slices.Insert(points, at, v)
+		}
+	}
+	return points
 }
 
 // pinOf the column at the position: the value of the first of the terms that pins it, by IS NULL only
@@ -1761,7 +1808,15 @@ func fitAccess(columns []TableColumn, terms []accessTerm, key []int) Access {
 	}
 	for _, position := range key {
 		if v, ok := pinOf(columns, terms, position, true); ok {
-			a.Pins = append(a.Pins, v)
+			if a.Points == nil {
+				a.Pins = append(a.Pins, v)
+			} else {
+				a.After = append(a.After, v)
+			}
+			continue
+		}
+		if in := slices.IndexFunc(terms, func(t accessTerm) bool { return t.position == position && t.op == stmt.OpIn }); in >= 0 && a.Points == nil {
+			a.Points = terms[in].points
 			continue
 		}
 		for _, t := range terms {
@@ -1789,6 +1844,12 @@ func fitAccess(columns []TableColumn, terms []accessTerm, key []int) Access {
 // first; and when the primary key wins with nothing pinned and nothing bounded, every row is read.
 // Before these, as in slice 7, a WHERE that compares a column with NULL, or tests the primary key with
 // IS NULL, reads no row.
+//
+// The first IN of a list on a column that nothing else pins holds that column to each value of the list in
+// turn, and counts as a pin of it in the choice. One IN serves an access, and one on a later column of
+// the key ends what the key holds, as a column without a condition does. With = and one IN on every column
+// of the primary key, its rows are read whatever the indexes. Of the candidates that pin as many columns, one
+// without an IN comes first. The column has several values, so in an ORDER BY it is as one that nothing pins.
 //
 // What the roadmap leaves open is as the builder of slice 9 decided it, in the todo: a column is
 // pinned by the first condition in the order of the text that pins it; IS NULL pins only a column
@@ -1837,7 +1898,7 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 		switch {
 		case t.op == stmt.OpIsNull && columns[t.position].PrimaryKey:
 			return Access{None: true, Delivered: ordered}, true
-		case t.op != stmt.OpIsNull && t.op != stmt.OpIsNotNull && t.value == nil:
+		case t.op != stmt.OpIsNull && t.op != stmt.OpIsNotNull && t.op != stmt.OpIn && t.value == nil:
 			return Access{None: true, Delivered: ordered}, true
 		}
 	}
@@ -1906,8 +1967,9 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 		}
 		return a
 	}
-	// score of an access: the pinned columns count first; then, with ORDER BY and LIMIT, the order and
-	// then a range, and otherwise a range and then the order, which only an ORDER BY has.
+	// score of an access: the pinned columns count first, and then that no IN pins one; then, with ORDER BY
+	// and LIMIT, the order and then a range, and otherwise a range and then the order, which only an ORDER BY
+	// has.
 	score := func(a Access) int {
 		ranged, delivered := 0, 0
 		if a.Lower != nil || a.Upper != nil {
@@ -1917,11 +1979,14 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 			delivered = 1
 		}
 		if s.Limited() {
-			return 4*len(a.Pins) + 2*delivered + ranged
+			return a.held() + 2*delivered + ranged
 		}
-		return 4*len(a.Pins) + 2*ranged + delivered
+		return a.held() + 2*ranged + delivered
 	}
 	best := fitted("", primary, make([]bool, len(primary)))
+	if best.Points != nil && best.Held() == len(primary) {
+		return best, true
+	}
 	for _, ix := range indexes {
 		var key []int
 		var descending []bool
@@ -1937,10 +2002,19 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 			best = a
 		}
 	}
-	if best.Index == "" && len(best.Pins) == 0 && best.Lower == nil && best.Upper == nil {
+	if best.Index == "" && best.Held() == 0 && best.Lower == nil && best.Upper == nil {
 		return Access{Full: true, Delivered: best.Delivered, Backward: best.Backward, Sorted: best.Sorted}, true
 	}
 	return best, true
+}
+
+// held is the weight in the choice of the columns that the access pins: the more of them the better, and
+// of as many, without an IN.
+func (a Access) held() int {
+	if a.Points == nil {
+		return 8*a.Held() + 4
+	}
+	return 8 * a.Held()
 }
 
 // Same reports whether the accesses a and b read the same rows: of the same kind, by the same index,
@@ -1953,13 +2027,9 @@ func (a Access) Same(b Access) bool {
 		}
 		return reflect.TypeOf(x) == reflect.TypeOf(y) && compareValues(x, y) == 0
 	}
-	if a.None != b.None || a.Get != b.Get || a.Full != b.Full || nameOf(Quote(a.Index), 0).Fold() != nameOf(Quote(b.Index), 0).Fold() || len(a.Pins) != len(b.Pins) {
+	if a.None != b.None || a.Get != b.Get || a.Full != b.Full || nameOf(Quote(a.Index), 0).Fold() != nameOf(Quote(b.Index), 0).Fold() || (a.Points == nil) != (b.Points == nil) ||
+		!slices.EqualFunc(a.Pins, b.Pins, equal) || !slices.EqualFunc(a.Points, b.Points, equal) || !slices.EqualFunc(a.After, b.After, equal) {
 		return false
-	}
-	for i := range a.Pins {
-		if !equal(a.Pins[i], b.Pins[i]) {
-			return false
-		}
 	}
 	return equal(a.Lower, b.Lower) && equal(a.Upper, b.Upper) && (a.Lower == nil || a.LowerOpen == b.LowerOpen) && (a.Upper == nil || a.UpperOpen == b.UpperOpen) &&
 		a.Delivered == b.Delivered && a.Sorted == b.Sorted && (!a.Delivered || a.Backward == b.Backward)
@@ -1967,7 +2037,7 @@ func (a Access) Same(b Access) bool {
 
 // String of the access in words, with its values: "no row", "a get of one key" and the key, "a scan
 // of every row", or a scan by the primary key or by an index, with the number of columns that it
-// pins and their values, if any, and its bounds, if any, such as `a scan of the index i with 2 pinned
+// pins and their values, if any, the values of an IN that it looks up, if any, and its bounds, if any, such as `a scan of the index i with 2 pinned
 // []interface {}{1, "a"} from a lower bound (3`, where ( and ) are open and [ and ] closed; and for a
 // select with ORDER BY ", delivered forward", ", delivered backward", or ", sorted" after that.
 func (a Access) String() string {
@@ -1986,6 +2056,12 @@ func (a Access) String() string {
 		}
 		if len(a.Pins) > 0 {
 			s += fmt.Sprintf(" with %v pinned %#v", len(a.Pins), a.Pins)
+		}
+		if a.Points != nil {
+			s += fmt.Sprintf(" of each of %#v", a.Points)
+		}
+		if len(a.After) > 0 {
+			s += fmt.Sprintf(" and then %v pinned %#v", len(a.After), a.After)
 		}
 		if a.Lower != nil {
 			s += fmt.Sprintf(" from a lower bound %v%#v", map[bool]string{true: "(", false: "["}[a.LowerOpen], a.Lower)
@@ -2180,12 +2256,13 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 // OrderRule of the select, the update, or the delete s, which SQLite prepares, whose tables columnsOf
 // gives, by the name, as the table stores it, and its columns, in the order of the table: s4ql's "not
 // supported" for the first LIMIT, of a scalar subquery of s in the order of the text and then of the
-// select itself, whose ORDER BY does not hold every column of the primary key of its table, or that
-// has no ORDER BY; or "". The engine gives it after every other refusal of the statement that it
-// makes before the statement reads a row: those of the types of its values and of the argument of
-// a LIMIT. A table that columnsOf does not give, with nil columns, decides nothing, as SQLite does
-// not prepare such a statement.
-func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) string {
+// select itself, whose ORDER BY does not hold every column of the primary key of its table, or of another
+// unique set of which no column takes NULL, as uniqueOf gives those of a table, or that
+// has no ORDER BY; or "". A nil uniqueOf is for tables without another. It comes after
+// every other refusal of the statement before the statement reads a row: those of the types of its values and
+// of the argument of a LIMIT. A table that columnsOf does not give, with nil columns, decides nothing, as
+// SQLite does not prepare such a statement, and neither does a join, which [JoinModel] judges.
+func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableColumn), uniqueOf func(table string, columns []TableColumn) []UniqueSet) string {
 	var limited []*stmt.Select
 	switch s := s.(type) {
 	case *stmt.Select:
@@ -2204,7 +2281,7 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 	}
 	exists := existsOf(s)
 	for i, q := range limited {
-		if !q.Limited() || q.Distinct && slices.Contains(exists, i+1) {
+		if !q.Limited() || len(q.Joins) > 0 || q.Distinct && slices.Contains(exists, i+1) {
 			// The order of the rows of a DISTINCT does not decide whether there is one.
 			continue
 		}
@@ -2212,7 +2289,7 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		if columns == nil {
 			continue
 		}
-		if rule := orderRuleOf(name, columns, Named(q, columns)); rule != "" {
+		if rule := orderRuleOf(name, columns, Named(q, columns), uniqueOf); rule != "" {
 			return rule
 		}
 	}
@@ -2221,7 +2298,7 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 
 // orderRuleOf the select q with a LIMIT, of the table of the name and the columns: its refusal by
 // [OrderRule], or "".
-func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
+func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf func(table string, columns []TableColumn) []UniqueSet) string {
 	if len(q.GroupBy) > 0 {
 		ordered := map[int]bool{}
 		for _, o := range q.OrderBy {
@@ -2234,8 +2311,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		}
 		return ""
 	}
-	var key, missing []string
-	total, qualifier := true, ""
+	qualifier := ""
 	switch {
 	case q.Qualified && q.Alias.Raw != "":
 		qualifier = nameInAdvice(q.Alias.Value) + "."
@@ -2253,7 +2329,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		}
 		return ""
 	}
-	for _, position := range KeyOf(columns) {
+	text := func(position int) string {
 		text := qualifier + nameInAdvice(columns[position].Name)
 		at := slices.IndexFunc(q.Results, func(r stmt.ResultColumn) bool {
 			return r.Alias.Raw != "" && r.Alias.Fold() == asciiFold(columns[position].Name)
@@ -2265,23 +2341,95 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 				text = nameInAdvice(q.Alias.Value) + "." + nameInAdvice(columns[position].Name)
 			}
 		}
-		key = append(key, text)
-		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position }) {
-			total = false
-			missing = append(missing, key[len(key)-1])
+		return text
+	}
+	has := func(position int) bool {
+		return slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position })
+	}
+	var key, missing []string
+	for _, position := range KeyOf(columns) {
+		key = append(key, text(position))
+		if !has(position) {
+			missing = append(missing, text(position))
 		}
 	}
-	if total {
+	if missing == nil {
 		return ""
 	}
-	named := strings.Join(key, ", ")
+	var sets []UniqueSet
+	if uniqueOf != nil {
+		sets = uniqueOf(name, columns)
+	}
+	if _, ok := TellsApart(columns, sets, has); ok {
+		return ""
+	}
+	named, beside := strings.Join(key, ", "), besideKey(columns, sets, has, text)
 	if q.OrderBy == nil {
-		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v%v (at offset %v)", name, named, beside, q.Limit.Span.Start)
 	}
 	if len(missing) < len(key) {
-		return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key %v of %v (at offset %v)", strings.Join(missing, ", "), named, name, q.Limit.Span.Start)
+		return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key %v of %v%v (at offset %v)", strings.Join(missing, ", "), named, name, beside, q.Limit.Span.Start)
 	}
-	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v%v (at offset %v)", name, named, beside, q.Limit.Span.Start)
+}
+
+// TellsApart reports whether columns, those at the positions of which has is true, tell the rows of the table of
+// the columns apart: whether they hold its primary key, or all columns of one of its unique sets, none of which takes
+// NULL. index is the name of that set, and "" where they hold more than one, or the primary key, and need no index.
+func TellsApart(columns []TableColumn, sets []UniqueSet, has func(position int) bool) (index string, ok bool) {
+	held := 0
+	for _, set := range append([]UniqueSet{{Columns: KeyOf(columns)}}, sets...) {
+		n := 0
+		for _, position := range set.Columns {
+			if has(position) && !takesNull(columns[position]) {
+				n++
+			}
+		}
+		if n == len(set.Columns) {
+			held, index = held+1, set.Index
+		}
+	}
+	if held != 1 {
+		index = ""
+	}
+	return index, held > 0
+}
+
+// besideKey is what a refusal says after the primary key of a table: the first unique set without NULL that
+// does in place of what the order lacks of the key, unless the order lacks as much of it too, and the first that the
+// order has and that takes NULL. text gives the name of the column at a position.
+func besideKey(columns []TableColumn, sets []UniqueSet, has func(position int) bool, text func(position int) string) string {
+	var does, not string
+	var missing []string
+	for _, position := range KeyOf(columns) {
+		if !has(position) {
+			missing = append(missing, text(position))
+		}
+	}
+	for _, set := range sets {
+		var names, lacks, with []string
+		null := false
+		for _, position := range set.Columns {
+			names = append(names, text(position))
+			if null = null || takesNull(columns[position]); has(position) {
+				with = append(with, text(position))
+			} else {
+				lacks = append(lacks, text(position))
+			}
+		}
+		are := map[bool]string{true: "are", false: "is"}[len(names) > 1]
+		switch {
+		case null && lacks == nil && not == "":
+			not = "; " + strings.Join(names, ", ") + " " + are + " unique too, but several rows can have NULL there"
+		case !null && does == "" && slices.ContainsFunc(missing, func(name string) bool { return !slices.Contains(lacks, name) }):
+			if with != nil {
+				with = []string{"with " + strings.Join(with, ", ") + " "}
+			}
+			does = fmt.Sprintf("; %v, which %v%v unique and NOT NULL, %v in place of %v", strings.Join(lacks, ", "), strings.Join(with, ""),
+				map[bool]string{true: "are", false: "is"}[len(lacks) > 1], map[bool]string{true: "do", false: "does"}[len(lacks) > 1], strings.Join(missing, ", "))
+		}
+	}
+	return does + not
 }
 
 // nameInAdvice is the name as advice writes it: in double quotes if a statement needs them, and for true

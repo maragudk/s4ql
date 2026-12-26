@@ -48,7 +48,7 @@ const eventStatement = "statement"
 // and underscores inside words.
 const (
 	// attrKind is the kind of the statement: create_table, drop_table, create_index, drop_index,
-	// add_column, insert, update, delete, or select.
+	// add_column, rename_column, rename_table, insert, update, delete, or select.
 	attrKind = "statement.kind"
 	// attrTable is the name of the table that the statement names, as its value. A drop index and a
 	// select without FROM name none, and have the empty name.
@@ -65,6 +65,15 @@ const (
 	// attrIndexUnique is whether the index of a create index is unique. One that failed for the rows of its table
 	// has the extended code of a broken constraint, [attrExtendedCode] 2067.
 	attrIndexUnique = "statement.index.unique"
+	// attrInLookups is the number of values that an IN of a list gave the access of [attrAccess] to look
+	// up in its key, one after the other: those of the list that are not NULL, each once. Beside
+	// [attrRowsRead] it tells a long list from values with many rows. A statement whose access uses no IN
+	// has none, which tells one whose IN is left to test every row that the access reads, and so has one
+	// with [attrArms].
+	attrInLookups = "statement.in.lookups"
+	// attrRenamedTo is the new name that a rename of a table or of a column gives, as its value. The later
+	// statements on a renamed table have it as their [attrTable].
+	attrRenamedTo = "statement.renamed_to"
 	// attrDirection is the direction that the engine drew for a query, forward or backward, as
 	// [Engine.reading] draws it, so that a run whose rows depend on it can be told from its event: the
 	// direction of the scan of a query without ORDER BY, of the rows that tie of a query whose rows are
@@ -80,6 +89,12 @@ const (
 	// of rows or groups, or the storage sorted the whole access first.
 	// A delivered order of groups can still sort within each group.
 	attrOrder = "statement.order"
+	// attrOrderUnique holds the names of the unique indexes without any one of which the statement is refused,
+	// sorted and joined by commas: an order of it that has to be total, of a LIMIT or of the window of a
+	// row_number, holds the columns of the index, and nothing else that tells the rows apart. It need not be
+	// what the statement reads by, so the attribute tells who needs an index before it is dropped. A statement
+	// that needs none, or that is refused for something else, does not have it.
+	attrOrderUnique = "statement.order.unique"
 	// attrJoinKind is the kind of a join, inner or left. A statement with several joins has the word of
 	// each in this attribute and in the other texts beside it here, in the order of the text, joined by
 	// commas. The counts are those of all its joins together.
@@ -146,8 +161,9 @@ const (
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its
 	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also
 	// the row that it reads to check a NULL for a column that does not take it, and each row again that
-	// it changes, and, for a delete with RETURNING through [Conn.Query], each row again that it
-	// deletes, whose values it gives; through [Conn.Exec], which drops them, it reads none again.
+	// it changes; for an insert of the rows of a select, also each row that its DO UPDATE meets; and,
+	// for a delete with RETURNING through [Conn.Query], each row again that it deletes, whose values it
+	// gives; through [Conn.Exec], which drops them, it reads none again.
 	attrRowsRead = "statement.rows_read"
 	// attrOrs is the number of ORs in the conditions of a select, an update, or a delete, those of its
 	// subqueries too, which a statement without one does not have: `a or b or c` is one, and one inside
@@ -216,8 +232,16 @@ const (
 	// attrRows is the number of rows that the statement returned or changed: for an insert, an update,
 	// or a delete with RETURNING, both, which are the same number.
 	attrRows = "statement.rows"
-	// attrInsertRows is the number of rows that the VALUES of an insert has.
+	// attrInsertRows is the number of rows that the VALUES of an insert has, or that its select gave before the insert
+	// wrote the first, which is all of them unless the select failed.
 	attrInsertRows = "statement.insert.rows"
+	// attrInsertSelect is the name of the first table that the select of an insert names, or empty for a select without
+	// FROM. Only an insert of the rows of a select has it. It then has the attributes of a select too, which say how
+	// that read its rows, but for [attrDirection], which is that of its RETURNING as for any insert.
+	attrInsertSelect = "statement.insert.select"
+	// attrInsertDirection is what [attrDirection] is for the select of an insert, which decides the order in which the
+	// rows are inserted where the select has no ORDER BY.
+	attrInsertDirection = "statement.insert.direction"
 	// attrInsertUpdated is the number of times that the DO UPDATE of an insert changed a row. Of an
 	// insert that succeeded, the rest of [attrRows] are rows that it inserted, and the rest of
 	// [attrInsertRows] rows that met a row of their key and changed nothing. It is 0 for an insert that failed, as [attrRows] is. Only an
@@ -227,7 +251,7 @@ const (
 	// values, joined by commas, or empty for a DO NOTHING without one, which takes any key or constraint. It tells an
 	// upsert that takes a conflict on a unique column from one on the key.
 	attrInsertConflict = "statement.insert.conflict"
-	// attrInsertFailedRow is the number, from 1, of the row of VALUES that an insert was checking,
+	// attrInsertFailedRow is the number, from 1, of the row of VALUES, or of the select, that an insert was checking,
 	// writing, or computing the RETURNING of when it failed, which no error of a constraint names. An insert that failed before its
 	// first row, as for a name, for the type of a value, or for what it computes or measures before
 	// it writes, has none.
@@ -238,6 +262,10 @@ const (
 	// that a key with an action references has them.
 	attrDeleteCascaded = "statement.delete.cascaded"
 	attrDeleteNulled   = "statement.delete.nulled"
+	// attrUpdateCascaded is the number of rows that ON UPDATE CASCADE of foreign keys changed for an update, also
+	// one of DO UPDATE, which [attrRows] does not count, a row as often as it changed. It is 0 for one that
+	// failed, as [attrRows] is. Only a statement that sets a column that a key with the action references has it.
+	attrUpdateCascaded = "statement.update.cascaded"
 	// attrPosition is the last commit object of the state that the statement saw: the position of its
 	// read transaction, or the parent of its write transaction.
 	attrPosition = "statement.position"
@@ -334,6 +362,8 @@ type report struct {
 	windows   *windowCounts
 	functions int
 	seen      int64
+	// names of the parameters, for [ofNames].
+	names []string
 	// bodies says how each body of a select ran, as [attrBodies] says, and source is the scan of the
 	// select that gives the rows, once the access is chosen, which leads to those of the bodies.
 	bodies []string
@@ -343,9 +373,11 @@ type report struct {
 
 	spool core.SpoolUsage
 	// sets of the subqueries of IN that the statement holds open.
-	sets  []*valueSet
-	e     *Engine
-	start time.Duration
+	sets []*valueSet
+	// ordered are the unique indexes that make an order of the statement total, as [attrOrderUnique] says.
+	ordered []string
+	e       *Engine
+	start   time.Duration
 	// moment of the statement, which the report carries, since every path of a statement has the
 	// report. It is no attribute of the span or of the event.
 	moment moment
@@ -358,13 +390,19 @@ type report struct {
 	// tx is the kind of the transaction that spans statements in which the statement runs, or empty.
 	tx   string
 	rows int64
-	// given is the number of rows of the VALUES of an insert, or 0 for another statement, upserts
+	// given is the number of rows of the VALUES or of the select of an insert, or 0 for another statement, upserts
 	// whether it has ON CONFLICT, and insert what its sink counted, once that has ended.
 	given   int
 	upserts bool
-	insert  insertCounts
+	// selects is whether an insert inserts the rows of a select, whose first table is from.
+	// scanned is the direction that the engine drew for that select, or empty.
+	selects       bool
+	from, scanned string
+	insert        insertCounts
 	// acts holds what the actions of foreign keys did for a delete, or is nil where none can act.
 	acts *actions
+	// cascades holds what ON UPDATE CASCADE did for an update or an upsert, or is nil where none can act.
+	cascades *cascades
 	// target holds the columns of the conflict target of an insert, as [attrInsertConflict] gives them, and
 	// unique is whether a create index makes a unique one.
 	target string
@@ -374,8 +412,10 @@ type report struct {
 	// access is how the statement reads the rows of its table, once that is chosen, and reader is the
 	// transaction that it reads them in, which had read before rows when it was chosen.
 	access string
-	reader reader
-	before int64
+	// lookups is the number of values that an IN gives the access to look up, or nil for one without.
+	lookups *int
+	reader  reader
+	before  int64
 	// direction is the direction that the engine drew for a query, forward or backward, or empty for a
 	// statement that drew none.
 	direction string
@@ -389,6 +429,8 @@ type report struct {
 	// ors, likes, and jsonReads are the numbers of ORs, of LIKEs, and of -> and ->> in the conditions of the
 	// statement, as [attrOrs], [attrLikes], and [attrJSONReads] say.
 	ors, likes, jsonReads int
+	// renamed is the new name of a rename.
+	renamed string
 	// clause is set for a statement of IF NOT EXISTS or IF EXISTS, looked once its sink is built, and
 	// nothing if that sink does nothing.
 	clause, looked, nothing bool
@@ -408,6 +450,7 @@ func (e *Engine) newReportFrom(sql string, start time.Duration) *report {
 
 // of the statement s, whose kind and table it records.
 func (r *report) of(s stmt.Statement) {
+	r.names = s.ParameterNames()
 	switch s := s.(type) {
 	case *stmt.CreateTable:
 		r.kind, r.table, r.clause = "create_table", s.Table.Value, s.IfNotExists
@@ -422,10 +465,18 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table = "add_column", s.Table.Value
 	case *stmt.DropColumn:
 		r.kind, r.table = "drop_column", s.Table.Value
+	case *stmt.RenameColumn:
+		r.kind, r.table, r.renamed = "rename_column", s.Table.Value, s.New.Value
+	case *stmt.RenameTable:
+		r.kind, r.table, r.renamed = "rename_table", s.Table.Value, s.New.Value
 	case *stmt.Insert:
 		r.kind, r.table, r.given, r.upserts = "insert", s.Table.Value, 1+len(s.More), s.Conflict.Present()
 		for i, name := range s.Conflict.Target {
 			r.target += []string{"", ","}[min(i, 1)] + name.Value
+		}
+		if s.Select != nil {
+			r.selects, r.given, r.grouped = true, 0, len(s.Select.GroupBy) > 0
+			r.from = r.ofSelect(s.Select, map[*stmt.Body]bool{})
 		}
 	case *stmt.Update:
 		r.kind, r.table, r.subqueries = "update", s.Table.Value, len(s.Subqueries)
@@ -527,6 +578,7 @@ func (r *report) reads(rd reader, built any) {
 		r.drawn = r.windows.drawn
 	}
 	r.access, r.index, r.order = s.access.describe()
+	r.lookups = s.access.lookups()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
 	for _, sub := range s.subqueries {
 		r.before -= sub.rows
@@ -568,10 +620,10 @@ func (r *report) readsBodies() []slog.Attr {
 			}
 			r.read = slices.Concat(s.subqueries, r.read)
 		}
-		r.access, r.index = "none", ""
+		r.access, r.index, r.lookups = "none", "", nil
 		if s != nil && !s.streams {
 			r.access, r.index, _ = s.access.describe()
-			r.join = s.join
+			r.join, r.lookups = s.join, s.access.lookups()
 		} else if body.src != nil && s == nil {
 			// The innermost has no FROM.
 			r.access = ""
@@ -662,7 +714,7 @@ func (a *armsRead) of(s *scan) bool {
 
 // readsArms records what the arms of a compound read, and gives the attributes of it.
 func (r *report) readsArms(read *armsRead) []slog.Attr {
-	r.read, r.access, r.index, r.join = slices.Concat(read.subqueries, r.read), "none", "", nil
+	r.read, r.access, r.index, r.join, r.lookups = slices.Concat(read.subqueries, r.read), "none", "", nil, nil
 	r.seen += read.windowed
 	for _, access := range []string{"primary_key", "index", "full_scan"} {
 		if slices.Contains(read.accesses, access) {
@@ -696,6 +748,14 @@ func (a access) describe() (kind, index, order string) {
 	return kind, index, order
 }
 
+// lookups of the access that an IN gives, as [attrInLookups] says, or nil where none serves it.
+func (a access) lookups() *int {
+	if a.points == nil {
+		return nil
+	}
+	return new(len(a.points))
+}
+
 // doesNothing reports whether the sink s of the statement is [nothing], and records it for a
 // statement of IF NOT EXISTS or IF EXISTS.
 func (r *report) doesNothing(s sink) bool {
@@ -708,24 +768,53 @@ func (r *report) doesNothing(s sink) bool {
 
 // drew records the direction of the reading how, if the engine drew it.
 func (r *report) drew(how reading) {
-	switch {
-	case !how.drawn:
-	case how.backward:
-		r.direction = "backward"
-	default:
-		r.direction = "forward"
+	if d := drawnDirection(how); d != "" {
+		r.direction = d
 	}
 }
 
-// wrote records what the sink s counted beside its rows, if it is that of an insert or a delete.
+// drawnDirection is the direction of the reading how, if the engine drew it, or "".
+func drawnDirection(how reading) string {
+	switch {
+	case !how.drawn:
+		return ""
+	case how.backward:
+		return "backward"
+	}
+	return "forward"
+}
+
+// wrote records what the sink s counted beside its rows, if it is that of an insert, an update, or a delete, and how the select of
+// an insert read its rows, if it has one that began.
 func (r *report) wrote(s sink) {
+	var i *insert
 	switch s := s.(type) {
 	case *insert:
-		r.insert = s.insertCounts
+		i = s
 	case *upsert:
-		r.insert = s.insertCounts
+		i = &s.insert
+		if s.set != nil {
+			r.cascades = s.set.cascades
+		}
+	case *update:
+		r.cascades = s.cascades
+		return
 	case *remove:
 		r.acts = s.acts
+		return
+	default:
+		return
+	}
+	r.insert = i.insertCounts
+	q := i.query
+	if q == nil {
+		return
+	}
+	r.given = q.given
+	if q.source.src != nil {
+		r.scanned = drawnDirection(q.source.how)
+		r.reads(q.reader, q.source.src)
+		r.before = q.before
 	}
 }
 
@@ -911,14 +1000,25 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.index != "" {
 		attrs = append(attrs, slog.String(attrIndex, r.index))
 	}
+	if r.lookups != nil {
+		attrs = append(attrs, slog.Int(attrInLookups, *r.lookups))
+	}
+	if r.renamed != "" {
+		attrs = append(attrs, slog.String(attrRenamedTo, r.renamed))
+	}
 	if r.kind == "create_index" {
 		attrs = append(attrs, slog.Bool(attrIndexUnique, r.unique))
 	}
-	if (r.access != "" || r.given > 1) && r.direction != "" && (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil && r.windows == nil || r.drawn) {
+	// ordered reports whether the draw of a select decides something about its rows.
+	ordered := (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil && r.windows == nil || r.drawn)
+	if (r.access != "" && !r.selects || r.given > 1) && r.direction != "" && (ordered || r.selects) {
 		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
 	if r.access != "" && r.order != "" {
 		attrs = append(attrs, slog.String(attrOrder, r.order))
+	}
+	if len(r.ordered) > 0 && outcome != "not_supported" {
+		attrs = append(attrs, slog.String(attrOrderUnique, strings.Join(slices.Sorted(slices.Values(r.ordered)), ",")))
 	}
 	if r.distinct != nil {
 		attrs = append(attrs, slog.Int64(attrDistinctRows, r.distinct.rows))
@@ -948,8 +1048,14 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.access != "" && r.read != nil {
 		attrs = append(attrs, r.subqueryAttrs()...)
 	}
-	if r.given > 0 {
+	if r.given > 0 || r.selects {
 		attrs = append(attrs, slog.Int(attrInsertRows, r.given))
+	}
+	if r.selects {
+		attrs = append(attrs, slog.String(attrInsertSelect, r.from))
+	}
+	if r.access != "" && r.scanned != "" && ordered {
+		attrs = append(attrs, slog.String(attrInsertDirection, r.scanned))
 	}
 	if r.upserts {
 		updated := r.insert.updated
@@ -968,6 +1074,13 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 			cascaded, nulled = 0, 0
 		}
 		attrs = append(attrs, slog.Int64(attrDeleteCascaded, cascaded), slog.Int64(attrDeleteNulled, nulled))
+	}
+	if r.cascades != nil {
+		changed := r.cascades.changed
+		if err != nil {
+			changed = 0
+		}
+		attrs = append(attrs, slog.Int64(attrUpdateCascaded, changed))
 	}
 	if r.looked {
 		attrs = append(attrs, slog.Bool(attrNothing, r.nothing))

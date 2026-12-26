@@ -52,6 +52,11 @@ type writer interface {
 	// too big` for a row whose record is too long once it holds the defaults of columns that were added
 	// after it.
 	dropColumn(ctx context.Context, name string, position int) error
+	// renameColumn at the position of the table with the name, which exists, to a name that no other column of
+	// the table has.
+	renameColumn(ctx context.Context, name string, position int, to string) error
+	// renameTable with the name, which exists, to one that no table and no index has.
+	renameTable(ctx context.Context, name, to string) error
 	// upsert the row into the table with the name: insert it, or replace the row with its key. It
 	// fails with SQLite's `string or blob too big` for a row whose record is too long, and with SQLite's
 	// `UNIQUE constraint failed` for one that has the unique values of another row.
@@ -75,6 +80,9 @@ type writer interface {
 	// children of the reference r that have the values of in its columns, one row after another, each of
 	// which must be gone, or have the values no more, before the next: see [core.Tx.Children].
 	children(ctx context.Context, r core.Reference, of []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error]
+	// childKeys runs f, as keys does, with the primary keys of the children of the reference r that have the
+	// values of in its columns now, and does not run it if there is none: see [core.Tx.ChildKeys].
+	childKeys(ctx context.Context, r core.Reference, of []*s4qlpb.Value, f func(keySet) error) error
 	// foreignKeysBroken reports whether the changes so far leave a row without the row that its foreign key
 	// references.
 	foreignKeysBroken(ctx context.Context) (bool, error)
@@ -94,6 +102,8 @@ type keySet interface {
 	// in the order of the columns by, all gives the primary keys in that order, the table can change
 	// between two keys, and the set takes no key once all has begun.
 	all(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
+	// has reports whether the set, which is in the order of the key, has the key.
+	has(ctx context.Context, key []*s4qlpb.Value) (bool, error)
 }
 
 // database is what the engine needs of the storage core: write transactions, and readers.
@@ -390,6 +400,22 @@ func (c coreTx) dropColumn(ctx context.Context, name string, position int) error
 	return fromCore(c.tx.DropColumn(ctx, name, position))
 }
 
+func (c coreTx) renameColumn(ctx context.Context, name string, position int, to string) error {
+	err := c.tx.RenameColumn(ctx, s4qlpb.RenameColumn_builder{Table: new(name), Column: new(uint32(position)), Name: new(to)}.Build())
+	if errors.Is(err, core.ErrTooLongForCache) {
+		return renameTooLong("column", to)
+	}
+	return fromCore(err)
+}
+
+func (c coreTx) renameTable(ctx context.Context, name, to string) error {
+	err := c.tx.RenameTable(ctx, s4qlpb.RenameTable_builder{Table: new(name), Name: new(to)}.Build())
+	if errors.Is(err, core.ErrTooLongForCache) {
+		return renameTooLong("table", to)
+	}
+	return fromCore(err)
+}
+
 func (c coreTx) createTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
 	err := c.tx.CreateTable(ctx, ct)
 	if errors.Is(err, core.ErrTooLongForCache) {
@@ -433,6 +459,10 @@ func (c coreTx) children(ctx context.Context, r core.Reference, of []*s4qlpb.Val
 	return fromCoreSeq(c.tx.Children(ctx, r, of))
 }
 
+func (c coreTx) childKeys(ctx context.Context, r core.Reference, of []*s4qlpb.Value, f func(keySet) error) error {
+	return fromCore(c.tx.ChildKeys(ctx, r, of, func(k *core.KeySet) error { return f(coreKeys{k: k}) }))
+}
+
 func (c coreTx) foreignKeysBroken(ctx context.Context) (bool, error) {
 	broken, err := c.tx.ForeignKeysBroken(ctx)
 	return broken, fromCore(err)
@@ -449,6 +479,11 @@ func (c coreKeys) add(ctx context.Context, key []*s4qlpb.Value) error {
 
 func (c coreKeys) all(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return fromCoreSeq(c.k.All(ctx))
+}
+
+func (c coreKeys) has(ctx context.Context, key []*s4qlpb.Value) (bool, error) {
+	has, err := c.k.Has(ctx, key)
+	return has, fromCore(err)
 }
 
 func (c coreTx) position() format.Name {

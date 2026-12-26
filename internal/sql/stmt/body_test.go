@@ -27,10 +27,11 @@ func selectOf(t *testing.T, src string) *stmt.Select {
 // reads, or with an error of their names. Every name of it stands in the text where it says, and its
 // parameters have the numbers of their order in the text, with those of [stmt.Select.Unread]. SQLite
 // gives one answer to the text and to its canonical text, on tables of the names that the innermost
-// selects read. For an error of the names, it is SQLite's.
-func checkBodies(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Select) {
+// selects read. For an error of the names, it is SQLite's. The select sel is the statement s itself, or that of an
+// insert, whose table gets the same columns and rows.
+func checkBodies(t testing.TB, open func(testing.TB) *db, src string, s stmt.Statement, sel *stmt.Select) {
 	t.Helper()
-	if e := s.WithError(); e != nil {
+	if e := sel.WithError(); e != nil && s == stmt.Statement(sel) {
 		var got *sqlite.Error
 		if err := open(t).exec(src); !errors.As(err, &got) || got.Message != e.Message || got.Offset != e.Offset || int(got.Code) != e.Code {
 			t.Fatalf("%q: gives %v, SQLite gives %v", src, e, err)
@@ -40,6 +41,10 @@ func checkBodies(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Se
 	type parameter struct{ number, at int }
 	var parameters []parameter
 	var tables []string
+	insert, inserts := s.(*stmt.Insert)
+	if inserts {
+		tables = append(tables, insert.Table.Value)
+	}
 	columns := map[string]stmt.Column{}
 	// read are the bodies that were walked: several arms can read one.
 	read := map[*stmt.Body]bool{}
@@ -104,7 +109,7 @@ func checkBodies(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Se
 	}
 	walk(reflect.ValueOf(s))
 	slices.SortFunc(parameters, func(a, b parameter) int { return a.at - b.at })
-	numbers := slices.Clone(s.Unread)
+	numbers := slices.Clone(sel.Unread)
 	for i, p := range parameters {
 		if i > 0 && p.number <= parameters[i-1].number || src[p.at] != '?' {
 			t.Fatalf("%q: the parameter %v at %v", src, p.number, p.at)
@@ -150,6 +155,10 @@ func checkBodies(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Se
 			args[i] = stmt.Integer(2)
 		}
 		names, rows, err := d.run(sql, args)
+		if inserts && err == nil {
+			_, written, _ := d.run("select * from "+quote(insert.Table.Value), nil)
+			rows = append(rows, written...)
+		}
 		if err != nil {
 			// An error names what it is about as the text spells it, which the canonical text quotes.
 			return len(names), rows, strings.ToLower(strings.Map(func(r rune) rune {
@@ -348,7 +357,7 @@ func TestBody_refusals(t *testing.T) {
 		{"with x as (select k from t where exists (select 1 from u where hex(randomblob(4)) > 'a')) select * from x", "randomblob", random},
 		{"with x as (select nosuch(k) from t) select k from t", "nosuch", unread},
 		{"with x as (select k from t order by k) select k from t", "order", unread},
-		{"with x as (select k from t where k = :a) select k from t", ":a", unread},
+		{"with x as (select k from t where k = #a) select k from t", "#a", unread},
 		{"with x as (select k from t) select k from t where k = (select max(k) from x)", "x)", inCTE},
 		{"with x as (select k from t) select k from t where exists (select 1 from x)", "x)", inCTE},
 		{"select k from t where k = (select max(k) from (select k from u))", "(select k from u", inFrom},

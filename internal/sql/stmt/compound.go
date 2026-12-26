@@ -2,6 +2,7 @@ package stmt
 
 import (
 	"fmt"
+	"slices"
 
 	"maragu.dev/s4ql/internal/sql/ast"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
@@ -46,12 +47,13 @@ func coreAt(sel *ast.Select, i int) ast.SelectCore {
 	return sel.Compounds[i-1].Core
 }
 
+// maxArms of a compound is SQLite's SQLITE_MAX_COMPOUND_SELECT.
+const maxArms = 500
+
 // compoundError is the error that SQLite gives while it parses the compounds of the statement sel, and the
 // offset at which it has read the select of it, or nil: for an ORDER BY or a LIMIT before an operator, and
 // for more than 500 arms.
-func compoundError(sel *ast.Select) (*sqlerr.Error, int) {
-	// SQLite's SQLITE_MAX_COMPOUND_SELECT.
-	const maxArms = 500
+func compoundError(sel ast.Node) (*sqlerr.Error, int) {
 	var first *sqlerr.Error
 	at := 0
 	ast.Walk(sel, func(n ast.Node) bool {
@@ -60,7 +62,8 @@ func compoundError(sel *ast.Select) (*sqlerr.Error, int) {
 			return true
 		}
 		message := ""
-		if _, values := s.Compounds[len(s.Compounds)-1].Core.(*ast.Values); !values && len(s.Compounds)+1 > maxArms {
+		_, values := s.Compounds[len(s.Compounds)-1].Core.(*ast.Values)
+		if !values && len(s.Compounds)+1 > maxArms {
 			message = "too many terms in compound SELECT"
 		}
 		for i := len(s.Compounds) - 1; i >= 0; i-- {
@@ -72,7 +75,7 @@ func compoundError(sel *ast.Select) (*sqlerr.Error, int) {
 			if core.OrderBy == nil {
 				clause = "LIMIT"
 			}
-			if len(s.Compounds)-i+1 <= maxArms {
+			if values || len(s.Compounds)-i+1 <= maxArms {
 				// SQLite counts the arms from the last until it finds one.
 				message = fmt.Sprintf("%v clause should come after %v not before", clause, operatorName(s.Compounds[i]))
 			}
@@ -84,6 +87,83 @@ func compoundError(sel *ast.Select) (*sqlerr.Error, int) {
 		return true
 	})
 	return first, at
+}
+
+// failsBefore reports whether SQLite can give another error while it parses the statement sel, for a part that starts
+// before the offset at. It knows the parts for which SQLite gives none there, and takes every other for one that can
+// fail: a row of values, whose length IN and SET check, several rows of VALUES, which SQLite compiles as it reads
+// them, a window with a frame or on another, DISTINCT in a window function, a join of no known type, and long lists
+// and deep trees among them, whose limits in SQLite count its own nodes.
+func failsBefore(sel ast.Node, at int) bool {
+	parameters := 0
+	var fails func(n ast.Node, depth int) bool
+	fails = func(n ast.Node, depth int) bool {
+		if n.Bounds().Start >= at {
+			return false
+		}
+		sound := true
+		switch n := n.(type) {
+		case *ast.SelectCmd, *ast.With, *ast.CTE, *ast.ColumnNames, *ast.Select, *ast.Compound, *ast.ResultColumn,
+			*ast.TargetTable, *ast.IDList, *ast.TableSource, *ast.SubquerySource, *ast.IndexedBy, *ast.JoinOn, *ast.JoinUsing, *ast.FromItem,
+			*ast.Where, *ast.GroupBy, *ast.Having, *ast.OrderBy, *ast.Limit, *ast.Upsert, *ast.Returning, *ast.ValuesRow,
+			*ast.Literal, *ast.ColumnRef, *ast.Paren, *ast.Subquery, *ast.Exists, *ast.Unary, *ast.Binary, *ast.Is, *ast.NullTest, *ast.Like,
+			*ast.Between, *ast.InList, *ast.InSelect, *ast.Collate, *ast.Cast, *ast.TypeName, *ast.Case, *ast.When, *ast.Over:
+		case *ast.SimpleSelect:
+			sound = n.Window == nil
+		case *ast.Insert:
+			// SQLite's parser holds every ON CONFLICT on its stack until the last.
+			sound = len(n.Upserts) <= 10
+		case *ast.Variable:
+			// SQLite takes 32,766 parameters.
+			parameters++
+			sound = parameters <= 32766
+		case *ast.ColumnName:
+			sound = !n.Collate.Present() && !n.Order.Present()
+		case *ast.OrderingTerm:
+			sound = !n.Nulls.Present()
+		case *ast.Assignment:
+			sound = n.Columns == nil
+		case *ast.Values:
+			sound = len(n.Rows) == 1
+		case *ast.From:
+			// SQLite takes 200 items, and those of a list in parentheses can count.
+			sound = n.Items[0].Constraint == nil && itemsIn(n.Items) <= 200
+		case *ast.NestedFrom:
+			sound = n.Items[0].Constraint == nil
+		case *ast.JoinOp:
+			sided := hasWord(n, "left") || hasWord(n, "right") || hasWord(n, "full")
+			inner := hasWord(n, "inner") || hasWord(n, "cross")
+			unknown := slices.ContainsFunc(n.Words, func(w ast.Token) bool {
+				return !slices.Contains([]string{"natural", "left", "right", "full", "outer", "inner", "cross"}, asciiLower(w.Text))
+			})
+			sound = !unknown && (!inner || !sided) && (sided || !hasWord(n, "outer"))
+		case *ast.FuncCall:
+			sound = len(n.Args) <= 100 && n.OrderBy == nil && n.Filter == nil && (n.Over == nil || !n.Distinct.Present())
+		case *ast.Window:
+			sound = !n.Base.Present() && n.Frame == nil
+		default:
+			sound = false
+		}
+		children := ast.Children(n)
+		// SQLite takes expressions of a depth of 1,000, of which NOT IN of one value is up to three, and lists of 2,000.
+		_, arms := n.(*ast.Select)
+		if !sound || depth > 200 || !arms && len(children) > 200 {
+			return true
+		}
+		return slices.ContainsFunc(children, func(c ast.Node) bool { return fails(c, depth+1) })
+	}
+	return fails(sel, 0)
+}
+
+// itemsIn is the number of the items of a FROM, those of lists in parentheses among them.
+func itemsIn(items []*ast.FromItem) int {
+	n := len(items)
+	for _, item := range items {
+		if nested, ok := item.Source.(*ast.NestedFrom); ok {
+			n += itemsIn(nested.Items)
+		}
+	}
+	return n
 }
 
 func operatorName(c *ast.Compound) string {
@@ -98,10 +178,23 @@ func operatorName(c *ast.Compound) string {
 	return "UNION"
 }
 
+// valuesInCompound is the name of the refusal of VALUES as one of the selects of a compound.
+const valuesInCompound = "VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each"
+
 // compound sel: selects as [recognizer.selectOf] reads one that is a statement, with UNION or UNION ALL
 // between them, and an ORDER BY and a LIMIT of them all, whose terms are names or positions.
 func (r *recognizer) compound(sel *ast.Select) *Select {
 	r.accept(sel)
+	// SQLite fails for these two, and [recognizer.failedCompound] and
+	// [recognizer.failedInsert] do not give its error for every statement.
+	if len(sel.Compounds) >= maxArms {
+		r.reject("compound SELECT of more than 500 SELECTs; write parts of it in subqueries in FROM with the same operator between all, as in SELECT * FROM (SELECT ... UNION SELECT ...) UNION SELECT * FROM (SELECT ... UNION SELECT ...)")
+	}
+	for i := range sel.Compounds {
+		if core, ok := coreAt(sel, i).(*ast.SimpleSelect); ok && (core.OrderBy != nil || core.Limit != nil) {
+			r.reject("ORDER BY or LIMIT before the last SELECT of a compound; leave out an ORDER BY without LIMIT, and write a SELECT with LIMIT in a subquery in FROM, as in SELECT * FROM (SELECT ... ORDER BY k LIMIT 1) UNION ALL SELECT ...")
+		}
+	}
 	around := r.reading
 	var arms []Arm
 	last := sel.Compounds[len(sel.Compounds)-1].Core
@@ -120,7 +213,7 @@ func (r *recognizer) compound(sel *ast.Select) *Select {
 		}
 		core, ok := coreAt(sel, i).(*ast.SimpleSelect)
 		if !ok {
-			r.reject("VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each")
+			r.reject(valuesInCompound)
 		}
 		end := around.bodyEnd
 		if i < len(sel.Compounds) {
@@ -241,14 +334,17 @@ func (r *recognizer) rejectCompound(sel *ast.Select, exists bool) {
 }
 
 // failedCompound gives the statement sel with the error of [compoundError] and with nothing else of its text but the
-// numbers of its parameters, or nil without that error. Two common table expressions of one name that SQLite
-// reads before have their own.
+// numbers of its parameters, or nil without that error, or where [failsBefore] says that another can come
+// first. The error of two common table expressions of one name that SQLite reads before stands in its place.
 func (r *recognizer) failedCompound(sel *ast.Select) *Select {
 	err, at := compoundError(sel)
-	if err == nil || r.tokens[0].Offset != sel.Bounds().Start {
+	if err == nil {
 		return nil
 	}
 	if d, end := duplicateNameAt(sel); d != nil && end < at {
+		err, at = d, end
+	}
+	if r.tokens[0].Offset != sel.Bounds().Start || failsBefore(sel, at) {
 		return nil
 	}
 	span := Span{Start: sel.Bounds().Start, End: sel.Bounds().End}
@@ -260,10 +356,8 @@ func (r *recognizer) failedCompound(sel *ast.Select) *Select {
 		}
 		end++
 		if t.Kind == token.Variable {
-			if t.Text != "?" {
-				return nil
-			}
-			s.Unread = append(s.Unread, len(s.Unread)+1)
+			r.next = end - 1
+			s.Unread = append(s.Unread, r.number(t.Text))
 		}
 	}
 	r.next = end

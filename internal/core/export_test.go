@@ -9,6 +9,9 @@ import (
 	"maragu.dev/s4ql/internal/sqlite"
 )
 
+// MaxScanValues is maxScanValues.
+const MaxScanValues = maxScanValues
+
 // Plant the bug with the given name in o, which is a field of [bugs]. It panics for a name that is
 // none.
 func (o *Options) Plant(name string) {
@@ -62,6 +65,14 @@ var plantable = map[string]func(b *bugs){
 	"nullZero":              func(b *bugs) { b.nullZero = true },
 	"addedAfterRows":        func(b *bugs) { b.addedAfterRows = true },
 	"addedReversed":         func(b *bugs) { b.addedReversed = true },
+	"schemaPerTable":        func(b *bugs) { b.schemaPerTable = true },
+	"renameForgotten":       func(b *bugs) { b.renameForgotten = true },
+	"renamesReversed":       func(b *bugs) { b.renamesReversed = true },
+	"renameUndoneKept":      func(b *bugs) { b.renameUndoneKept = true },
+	"renamedEntryKept":      func(b *bugs) { b.renamedEntryKept = true },
+	"renameLegacy":          func(b *bugs) { b.renameLegacy = true },
+	"parentKept":            func(b *bugs) { b.parentKept = true },
+	"renamedTwice":          func(b *bugs) { b.renamedTwice = true },
 	"addedNull":             func(b *bugs) { b.addedNull = true },
 	"addedRecomputed":       func(b *bugs) { b.addedRecomputed = true },
 	"emptiedTakes":          func(b *bugs) { b.emptiedTakes = true },

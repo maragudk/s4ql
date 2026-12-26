@@ -70,6 +70,16 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 	if !ok {
 		return beside + separately
 	}
+	names := variables(tokens)
+	if misnumbered(names) {
+		// Its arguments are in another order than the names say, and the pass has not read those after the body.
+		return beside + separately
+	}
+	digits := len(names) > 0 && !slices.ContainsFunc(names, func(name string) bool { return !isNumber(name[1:]) })
+	if digits && sameParameters(names, arguments) != "" {
+		// SQLite numbers $1 by its place in the text, and ?1 by its number.
+		sql = asNumbers(sql)
+	}
 	// What else is not supported in the statement is not supported in the rewrite either.
 	if s, err := Check(sql); err != nil || s == nil {
 		return beside + separately
@@ -79,14 +89,77 @@ func bodyAdvice(src string, tree *ast.Statement, tokens []ast.Token, core *ast.S
 	for i, n := range arguments {
 		inOrder = inOrder && n == i+1
 	}
-	if !inOrder {
+	switch {
+	case len(names) > 0 && names[0] != "?":
+		// A name has its number from its first place in the text.
+		if !digits {
+			what += sameParameters(names, arguments)
+		}
+	case !inOrder:
 		what += ", with the arguments in the order " + strings.Trim(strings.ReplaceAll(fmt.Sprint(arguments), " ", ", "), "[]")
 	}
 	what += "; each JOIN needs a primary key or an index of its table that begins with a column that its ON compares by =, outside OR, with a value or a column of an earlier table"
 	if w.core.Limit != nil {
-		what += "; LIMIT needs the primary key of each table in ORDER BY"
+		what += "; LIMIT needs the primary key, or the columns of a unique index that are all NOT NULL, of each table in ORDER BY"
 	}
 	return what + ":\n" + sql + "\n"
+}
+
+// misnumbered reports whether the parameters of the texts names, in the order of the text, are of several kinds,
+// or one is a name of digits that is not its number.
+func misnumbered(names []string) bool {
+	numbers := map[string]int{}
+	for _, name := range names {
+		if parameterKind(name) != parameterKind(names[0]) {
+			return true
+		}
+		if _, ok := numbers[name]; !ok {
+			numbers[name] = len(numbers) + 1
+		}
+		if digits := name[1:]; name[0] != '?' && isNumber(digits) && digits != fmt.Sprint(numbers[name]) {
+			return true
+		}
+	}
+	return false
+}
+
+// asNumbers gives the text sql with ?1 in place of $1, and so on.
+func asNumbers(sql string) string {
+	var b strings.Builder
+	for _, t := range token.Tokens(sql) {
+		text := sql[t.Offset : t.Offset+t.Len]
+		if t.Kind == token.Variable {
+			text = "?" + text[1:]
+		}
+		b.WriteString(text)
+	}
+	return b.String()
+}
+
+// sameParameters says how to pass the arguments of a statement to its rewrite, which has the parameters of
+// the texts names, in the order of the text of the statement, in the given order: "" where each has the number
+// that it has in the statement, as one of a number always has.
+func sameParameters(names []string, order []int) string {
+	if names[0][0] == '?' {
+		return ""
+	}
+	var before, after []string
+	add := func(to []string, name string) []string {
+		if slices.Contains(to, name) {
+			return to
+		}
+		return append(to, name)
+	}
+	for _, name := range names {
+		before = add(before, name)
+	}
+	for _, n := range order {
+		after = add(after, names[n-1])
+	}
+	if slices.Equal(before, after) {
+		return ""
+	}
+	return ", with the arguments by name, or by position in the order " + strings.Join(after, ", ")
 }
 
 // rewriter of a statement with bodies beside other tables.

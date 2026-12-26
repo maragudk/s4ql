@@ -224,6 +224,9 @@ type Profile struct {
 	// Correlated makes every call one of [correlatedSequence]: a statement with a subquery that names a
 	// column of the statement, or a write to its tables. The area of correlated subqueries is off without it.
 	Correlated bool
+	// Lookups makes every call one of [keySequence.lookup]: a statement whose WHERE has an IN of a list on a
+	// column of a key or of an index.
+	Lookups bool
 	// Uniques makes every call one of [uniqueSequence]: a statement on a table with constraints of
 	// uniqueness and unique indexes beside its primary key.
 	Uniques bool
@@ -233,10 +236,15 @@ type Profile struct {
 	// Snapshots makes every call one of [snapshotSequence]: a statement on tables of every form that a
 	// snapshot of a database has to say.
 	Snapshots bool
+	// KeyUpdates makes every call one of [foreignSequence], as ForeignKeys does, where most keys cascade an
+	// update and many statements change a value that a key references.
+	KeyUpdates bool
 	// ReturningExprs makes every call one of [returningSequence]: a write whose RETURNING computes a
 	// value, or a statement on its tables, at the time [Call.At]. The area of the expressions in
 	// RETURNING is off without it.
 	ReturningExprs bool
+	// Params makes every call one of [paramSequence]: a statement whose parameters are numbers or names.
+	Params bool
 	// ValuesExprs makes every call one of [valuesSequence]: an insert with expressions in VALUES, or a
 	// statement on its tables. The area of VALUES is off without it.
 	ValuesExprs bool
@@ -261,9 +269,18 @@ type Profile struct {
 	// DropColumns makes every call one of [dropSequence]: an ALTER TABLE DROP COLUMN, or a statement on its
 	// tables. The area of the columns that are dropped is off without it.
 	DropColumns bool
+	// Renames makes every call one of [renameSequence]: an ALTER TABLE RENAME COLUMN or RENAME TO, or a
+	// statement on its tables. The area of the renames is off without it.
+	Renames bool
 	// Windows makes every call one of [windowSequence]: a select with a window function, or a write to its
 	// tables. The area of the window functions is off without it.
 	Windows bool
+	// UniqueOrders makes every call one of [uniqueOrderSequence]: a statement whose order must tie no two rows, on
+	// tables with unique sets of columns, or a write to them. Its area is off without it.
+	UniqueOrders bool
+	// InsertSelects makes every call one of [selectedSequence]: an insert of the rows of a select, or a write to
+	// its tables. The area of these inserts is off without it.
+	InsertSelects bool
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one
@@ -582,6 +599,21 @@ var (
 	// ORDER BY, and LIMIT; the errors of its names; and the forms that s4ql refuses with advice, each followed
 	// by the statement that the advice leads to.
 	Schema = &Profile{Name: "schema", slot: 48, Weights: weights(8, 3, 20, 3, 1, 1, 5, 3), Indexes: 1, Transactions: 3, Parameters: 1, Schema: true}
+	// Params writes every kind of statement on two tables of its own with parameters as numbers and as names,
+	// by position and by name: a parameter in several places, in the clauses, the subqueries that read the row
+	// around them, the bodies, and the arms of a compound, numbers in any order and with one that no parameter
+	// has, names that differ only in their case, terms that are the same because their parameter is one, texts
+	// of several statements, errors of SQLite and of the evaluation, arguments that are not one for each
+	// parameter, and the parameters that s4ql refuses with advice, each followed by the statement that the
+	// advice leads to.
+	Params = &Profile{Name: "params", slot: 46, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Params: true}
+	// InsertSelect writes inserts of the rows of a select, into the table that the select reads and into another:
+	// of a table, a join, a body before the insert and before the select, groups, DISTINCT, a compound, a window
+	// function, and the rows that the table lacks, with the columns in another order and some left out, with ON CONFLICT
+	// for rows that meet each other and rows of the table, with RETURNING, with an ORDER BY of every row, of some, and none,
+	// and with errors of the select and of a constraint; and the forms that s4ql refuses with advice, each followed
+	// by the statement that the advice leads to.
+	InsertSelect = &Profile{Name: "insertselect", slot: 47, Weights: weights(1, 16, 0, 0, 1, 3, 0, 0), Transactions: 4, Parameters: 1, InsertSelects: true}
 	// JSON writes -> and ->> with a CAST or a test for NULL on two tables of documents: in the select list, WHERE,
 	// ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates and functions, SET, VALUES, an upsert, RETURNING,
 	// subqueries, CTEs, compounds, and windows, over documents of a column, a literal, a parameter, and a string
@@ -611,6 +643,34 @@ var (
 	// tables with rows, foreign keys on a column and after the columns, tables without rows, a table with many,
 	// and drops of all these.
 	Snapshots = &Profile{Name: "snapshots", slot: 62, Weights: weights(2, 12, 8, 1, 4, 4, 2, 1), Indexes: 1, Transactions: 3, Parameters: 1, Snapshots: true}
+	// UniqueOrder writes statements whose order must tie no two rows, on a table with unique constraints and unique
+	// indexes of columns that take NULL and of others, and on its joins with another and with itself: selects,
+	// scalar subqueries and subqueries of IN, also of an update and a delete, common table expressions and subqueries in FROM that show some
+	// of the columns, row_number() over (...), SELECT DISTINCT, and the arms of a UNION, each with an order that has a
+	// whole unique set, a part of one, the key, or neither, beside other columns; with the unique indexes dropped, made
+	// again, and made without UNIQUE; and with the orders that s4ql refuses with advice, each followed by the
+	// statement that the advice leads to.
+	UniqueOrder = &Profile{Name: "uniqueorder", slot: 43, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, UniqueOrders: true}
+	// InLookups writes selects, joins, updates, and deletes with an IN of a list in WHERE, on the tables of
+	// Keys: on a column of the key or of an index, with = before it and with = or a range after it, beside
+	// another IN, NOT IN, and other conditions; of one value and of many, in any order, twice, NULL, and that
+	// no row has, as literals, arguments, and constants that are computed; in every order, with LIMIT, groups,
+	// DISTINCT, and errors; and updates that move a row to another value of the list.
+	InLookups = &Profile{Name: "inlookup", slot: 53, Weights: weights(1, 4, 16, 0, 6, 2, 0, 0), Transactions: 4, Parameters: 1, Lookups: true}
+	// AlterRename writes ALTER TABLE RENAME COLUMN and RENAME TO on three tables whose foreign keys reference
+	// each other and themselves: of columns in every role, in the key, in a unique constraint and a unique
+	// index, in an index, with a default, and in a foreign key of the table and of another; to names of their
+	// own, to another case, to the name that they have, to one that is taken, and back; exchanges of the names
+	// of two columns and of two tables; and a new table under the name that another had. Beside them stands
+	// every kind of statement, which reads and writes by the new names and by the old, and other changes of
+	// the schema. It has more transactions than most profiles.
+	AlterRename = &Profile{Name: "alterrename", slot: 56, Weights: weights(2, 8, 13, 1, 5, 4, 1, 1), Indexes: 1, Transactions: 2, Parameters: 1, Renames: true}
+	// KeyUpdates writes every statement on tables like those of ForeignKeys, most of whose foreign keys say ON
+	// UPDATE CASCADE: updates and upserts that change values which rows reference, of one row and of several, to
+	// values that meet others, to NULL, and to the same; cascades into the primary key of a child and its
+	// unique sets, along chains of rows and of tables, into the table itself, and in a circle; and the forms of
+	// ON UPDATE that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	KeyUpdates = &Profile{Name: "fkupdate", slot: 55, Weights: weights(2, 6, 8, 1, 18, 3, 1, 1), Indexes: 1, Transactions: 3, Parameters: 1, KeyUpdates: true}
 )
 
 // OfJoins reports whether every query of the profile is a join: of [Joins] and [Joins3].
@@ -618,12 +678,16 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
 func (p *Profile) DrawsJoins() bool {
-	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.ForeignKeys || p.TextFns
+	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.OfForeignKeys() || p.Renames || p.TextFns || p.UniqueOrders || p.Lookups
 }
 
 // HasForeignKeys reports whether p draws tables with foreign keys, whose writes need SQLite to enforce them:
-// [ForeignKeys] and [Snapshots].
-func (p *Profile) HasForeignKeys() bool { return p.ForeignKeys || p.Snapshots }
+// those of [Profile.OfForeignKeys], [Snapshots], and [AlterRename].
+func (p *Profile) HasForeignKeys() bool { return p.OfForeignKeys() || p.Snapshots || p.Renames }
+
+// OfForeignKeys reports whether the calls of the profile come from [foreignSequence]: of [ForeignKeys] and
+// [KeyUpdates].
+func (p *Profile) OfForeignKeys() bool { return p.ForeignKeys || p.KeyUpdates }
 
 // AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
 // [Call.JudgeAdvice] counts them.
@@ -639,12 +703,50 @@ func (p *Profile) AdviceKind() string {
 		return "json: "
 	case p.Uniques:
 		return "unique: "
+	case p.Params:
+		return "params: "
 	case p.ForeignKeys:
 		return "foreign keys: "
 	case p.Schema:
 		return "schema: "
+	case p.UniqueOrders:
+		return "uniqueorder: "
+	case p.Lookups:
+		return "inlookup: "
+	case p.Renames:
+		return "renames: "
+	case p.KeyUpdates:
+		return "key updates: "
 	}
 	return "joins: "
+}
+
+// KeyKind is the start of the kinds of what the foreign keys of p reach.
+func (p *Profile) KeyKind() string {
+	switch {
+	case p.DropColumns:
+		return "alterdrop: "
+	case p.Renames, p.KeyUpdates:
+		return p.AdviceKind()
+	}
+	return p.KeyExcuseKind()
+}
+
+// KeyRefusalKind is the start of the kinds of the statements of p that the rules of foreign keys refuse.
+func (p *Profile) KeyRefusalKind() string {
+	if p.DropColumns {
+		return p.KeyKind()
+	}
+	return p.KeyExcuseKind()
+}
+
+// KeyExcuseKind is the start of the kinds of where SQLite's answer to a statement of p on tables with foreign keys
+// is not the one to compare with.
+func (p *Profile) KeyExcuseKind() string {
+	if p.KeyUpdates {
+		return p.AdviceKind()
+	}
+	return ForeignKeys.AdviceKind()
 }
 
 // FormsOf gives what counts the forms of expressions that the profile whose [Profile.AdviceKind] is advice
@@ -665,11 +767,11 @@ func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind strin
 var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates, areaRows}
 
 // Profiles, in the order of their slots: each at the slot of its place in the list, or at the later one
-// that it names, which leaves the slots before it to profiles to come: slots 38, 42 to 47,
-// 50 to 56, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
+// that it names, which leaves the slots before it to profiles to come:
+// slots 38, 42, 44, 45, 50 to 52, 54, 58, 60, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, Schema, JSON, DropColumns, InsertErrors, Snapshots}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, UniqueOrder, Params, InsertSelect, Schema, JSON, InLookups, KeyUpdates, AlterRename, DropColumns, InsertErrors, Snapshots}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -798,14 +900,22 @@ const (
 	areaSets = "sets"
 	// areaCorrelated draws the tables and the calls of [correlatedSequence].
 	areaCorrelated = "correlated"
+	// areaLookups draws the tables of [newLookupSequence].
+	areaLookups = "lookups"
+	// areaInsertSelect draws the tables and the calls of [selectedSequence].
+	areaInsertSelect = "insertselect"
 	// areaUniques draws the tables and the calls of [uniqueSequence].
 	areaUniques = "uniques"
 	// areaForeignKeys draws the tables and the calls of [foreignSequence].
 	areaForeignKeys = "foreignkeys"
 	// areaSnapshots draws the tables and the calls of [snapshotSequence].
 	areaSnapshots = "snapshots"
+	// areaKeyUpdates draws them for [KeyUpdates].
+	areaKeyUpdates = "keyupdates"
 	// areaReturningExprs draws the tables and the calls of [returningSequence].
 	areaReturningExprs = "returningexprs"
+	// areaParams draws the tables and the calls of [paramSequence].
+	areaParams = "params"
 	// areaValuesExprs draws the tables and the calls of [valuesSequence].
 	areaValuesExprs = "valuesexprs"
 	// areaInsertErrors draws the tables and the calls of [insertErrorSequence].
@@ -822,8 +932,12 @@ const (
 	areaSchema = "schema"
 	// areaDropColumns draws the tables and the calls of [dropSequence].
 	areaDropColumns = "alterdrop"
+	// areaRenames draws the tables and the calls of [renameSequence].
+	areaRenames = "alterrename"
 	// areaWindows draws the tables and the calls of [windowSequence].
 	areaWindows = "windows"
+	// areaUniqueOrders draws the tables and the calls of [uniqueOrderSequence].
+	areaUniqueOrders = "uniqueorders"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -898,14 +1012,22 @@ func (p *Profile) on(area string) bool {
 		return p.Sets
 	case areaCorrelated:
 		return p.Correlated
+	case areaLookups:
+		return p.Lookups
+	case areaInsertSelect:
+		return p.InsertSelects
 	case areaUniques:
 		return p.Uniques
 	case areaForeignKeys:
 		return p.ForeignKeys
 	case areaSnapshots:
 		return p.Snapshots
+	case areaKeyUpdates:
+		return p.KeyUpdates
 	case areaReturningExprs:
 		return p.ReturningExprs
+	case areaParams:
+		return p.Params
 	case areaValuesExprs:
 		return p.ValuesExprs
 	case areaInsertErrors:
@@ -920,10 +1042,14 @@ func (p *Profile) on(area string) bool {
 		return p.AddColumns
 	case areaDropColumns:
 		return p.DropColumns
+	case areaRenames:
+		return p.Renames
 	case areaWindows:
 		return p.Windows
 	case areaSchema:
 		return p.Schema
+	case areaUniqueOrders:
+		return p.UniqueOrders
 	}
 	return true
 }

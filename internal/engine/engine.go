@@ -35,8 +35,8 @@
 //     an argument that no column holds and for a value of another type than its column, also one
 //     that a condition compares with a column, an error that matches stmt.ErrNotSupported.
 //   - [ErrNoStatement], for a text that holds no statement.
-//   - An error that matches [ErrArguments], for another number of arguments than the statement has
-//     parameters.
+//   - An error that matches [ErrArguments], for arguments that are not one for each parameter of the
+//     statement, by position or by name.
 //   - [ErrRowsOpen], [ErrTxOpen], [ErrNoTx], or [ErrTxDone], for what the state of the transaction
 //     of the connection does not allow, and an error that matches [ErrTooLarge] for a commit that
 //     the store cannot take.
@@ -106,8 +106,8 @@ type Engine struct {
 	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression, and of
 	// newValueSet.
 	sortBuffer int64
-	// newReturning makes the spool of the rows of a RETURNING, or of the values that an insert computes
-	// before it writes its first row. The spool holds up to returningMemory bytes of them in memory, as
+	// newReturning makes the spool of the rows of a RETURNING, or of the values or the rows of a select that
+	// an insert computes before it writes its first row. The spool holds up to returningMemory bytes of them in memory, as
 	// the limit of the statement counts them. A database for a single row nearly doubles the time of
 	// its statement in a transaction.
 	newReturning    func(*core.SpoolUsage, int64) (*core.ReadSpool, error)
@@ -413,16 +413,25 @@ func (c *Conn) begin(ctx context.Context) (writeTx, error) {
 // SQLite's last insert rowid is not changed by any statement of s4ql, because every table is WITHOUT
 // ROWID, and SQLite does not record an insert into such a table.
 func (c *Conn) Exec(ctx context.Context, src string, args ...*s4qlpb.Value) (Result, error) {
+	return c.ExecNamed(ctx, src, nil, args...)
+}
+
+// ExecNamed is [Conn.Exec] with args for the parameters of the names, each without the first character of its
+// parameter, in any order, or by position for nil names. A name gives its argument to every place that the
+// parameter stands in, and its case counts. It fails with an error that matches [ErrArguments] for an argument
+// without a name beside one with a name, for a name that two arguments have or that no parameter has, for a
+// parameter that no argument has the name of, and for names of a statement whose parameters have none.
+func (c *Conn) ExecNamed(ctx context.Context, src string, names []string, args ...*s4qlpb.Value) (Result, error) {
 	r := c.newReport(src)
 	ctx = r.trace(ctx)
 	// Every statement of Exec has logged its event when exec returns, so one without is a panic.
 	defer r.panicked(ctx)
-	return c.exec(ctx, r, src, args)
+	return c.exec(ctx, r, src, names, args)
 }
 
-// exec is [Conn.Exec] of src with args for the report r.
-func (c *Conn) exec(ctx context.Context, r *report, src string, args []*s4qlpb.Value) (Result, error) {
-	p, text, err := prepare(r, src, args)
+// exec is [Conn.ExecNamed] of src with args of the names for the report r.
+func (c *Conn) exec(ctx context.Context, r *report, src string, names []string, args []*s4qlpb.Value) (Result, error) {
+	p, text, args, err := prepare(r, src, names, args)
 	if err != nil {
 		r.end(ctx, err)
 		return Result{}, err
@@ -447,6 +456,7 @@ func (c *Conn) execPlan(ctx context.Context, r *report, p Plan, text string, arg
 	}
 	// The rows of a RETURNING are dropped, and not held.
 	res, _, err := c.write(ctx, r, p, text, args, false)
+	err = ofNames(err, r.names)
 	r.end(ctx, err)
 	return res, err
 }
@@ -464,6 +474,11 @@ func (c *Conn) execPlan(ctx context.Context, r *report, p Plan, text string, arg
 // [Rows]. Until then, the reader of the connection is taken, and a statement of the connection that
 // reads fails.
 func (c *Conn) Query(ctx context.Context, src string, args ...*s4qlpb.Value) (*Rows, error) {
+	return c.QueryNamed(ctx, src, nil, args...)
+}
+
+// QueryNamed is [Conn.Query] with args for the parameters of the names, as [Conn.ExecNamed] takes them.
+func (c *Conn) QueryNamed(ctx context.Context, src string, names []string, args ...*s4qlpb.Value) (*Rows, error) {
 	r := c.newReport(src)
 	ctx = r.trace(ctx)
 	returned := false
@@ -472,14 +487,14 @@ func (c *Conn) Query(ctx context.Context, src string, args ...*s4qlpb.Value) (*R
 			r.panicked(ctx)
 		}
 	}()
-	rows, err := c.queryText(ctx, r, src, args)
+	rows, err := c.queryText(ctx, r, src, names, args)
 	returned = true
 	return rows, err
 }
 
-// queryText is [Conn.Query] of src with args for the report r.
-func (c *Conn) queryText(ctx context.Context, r *report, src string, args []*s4qlpb.Value) (*Rows, error) {
-	p, text, err := prepare(r, src, args)
+// queryText is [Conn.QueryNamed] of src with args of the names for the report r.
+func (c *Conn) queryText(ctx context.Context, r *report, src string, names []string, args []*s4qlpb.Value) (*Rows, error) {
+	p, text, args, err := prepare(r, src, names, args)
 	if err != nil {
 		r.end(ctx, err)
 		return nil, err
@@ -488,6 +503,7 @@ func (c *Conn) queryText(ctx context.Context, r *report, src string, args []*s4q
 		return c.query(ctx, r, q, args)
 	}
 	res, ret, err := c.write(ctx, r, p, text, args, true)
+	err = ofNames(err, r.names)
 	// A logger or span processor can panic before the rows reach their owner.
 	if ret != nil {
 		defer func() {
@@ -541,11 +557,18 @@ func (c *Conn) newReportFrom(src string, start time.Duration) *report {
 // or the error of [ErrArguments] for another number of arguments than the statement has parameters;
 // otherwise nil. It does not check what the arguments are.
 func Check(src string, n int) error {
+	return CheckNamed(src, nil, n)
+}
+
+// CheckNamed is [Check] for n arguments of the names, or by position for nil names, as [Conn.ExecNamed] and
+// [Conn.QueryNamed] check them.
+func CheckNamed(src string, names []string, n int) error {
 	s, err := check(src)
 	if err != nil {
 		return err
 	}
-	return countArguments(s.Parameters(), n)
+	_, err = placed(s, names, make([]*s4qlpb.Value, n))
+	return err
 }
 
 // check the text src, as [Conn.Exec], [Conn.Query], and [Check] check it: its statement, or its
@@ -571,25 +594,39 @@ func setsChanges(p Plan) bool {
 	return false
 }
 
-// prepare the text src with the arguments args for the report r: check the text, and then the
-// arguments, and give the plan of its statement and the text of the statement. A syntax error is
+// prepare the text src with the arguments args of the names for the report r: check the text, and then the
+// arguments, and give the plan of its statement, the text of the statement, and the arguments in the order of
+// the parameters. A syntax error is
 // the one that SQLite gives for src on an empty database, which [stmt.Check] alone decides, whatever
 // the database holds.
-func prepare(r *report, src string, args []*s4qlpb.Value) (Plan, string, error) {
+func prepare(r *report, src string, names []string, args []*s4qlpb.Value) (Plan, string, []*s4qlpb.Value, error) {
 	s, err := check(src)
 	if err != nil {
 		if r.e.bugs.adviceComputes {
 			err = stmt.PlantBodyAdvice(src, err)
 		}
-		return nil, "", err
+		if r.e.bugs.paramMixed || r.e.bugs.paramPrefixes {
+			s, err = stmt.PlantMix(src, err, r.e.bugs.paramPrefixes)
+		}
+	}
+	if err != nil {
+		return nil, "", nil, err
 	}
 	r.of(s)
 	r.e.bugs.timeFormsOf(s)
-	if err := checkArguments(s.Parameters(), args); err != nil {
-		return nil, "", err
+	if values, ok := r.e.bugs.place(src, s, names, args); ok {
+		args = values
+	} else {
+		args, err = placed(s, names, args)
+	}
+	if err == nil {
+		err = ofNames(checkValues(args), r.names)
+	}
+	if err != nil {
+		return nil, "", nil, err
 	}
 	p, text := planOf(s, src)
-	return p, text, nil
+	return p, text, args, nil
 }
 
 // planOf the statement s of the text src: its plan, and its own text, which its spans give.
@@ -615,7 +652,7 @@ func planOf(s stmt.Statement, src string) (Plan, string) {
 func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []*s4qlpb.Value, returns bool) (_ Result, _ *returned, err error) {
 	if b := &c.e.bugs; b.tableKept || b.accessKept || b.indexesKept || b.columnsKept || b.schemaStale || b.schemaRolledBack {
 		switch p.(type) {
-		case *CreateTable, *DropTable, *CreateIndex, *DropIndex, *AddColumn, *DropColumn:
+		case *CreateTable, *DropTable, *CreateIndex, *DropIndex, *AddColumn, *DropColumn, *RenameColumn, *RenameTable:
 			// The planted bugs miss DDL by a peer. A failed statement
 			// or a no-op leaves the local schema unchanged.
 			defer func() {
@@ -635,7 +672,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 	if nothing, err := c.nothingToWrite(ctx, r, p, args); nothing {
 		return Result{}, nil, err
 	}
-	if insert, ok := p.(*Insert); ok && insert.Conflict == nil && e.bugs.checkOutside {
+	if insert, ok := p.(*Insert); ok && insert.Conflict == nil && insert.Query == nil && e.bugs.checkOutside {
 		// The planted bug: the checks of the insert, in a read transaction of their own.
 		if err := c.checkOutside(ctx, r, p, args); err != nil {
 			return Result{}, nil, err
@@ -661,7 +698,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		args = nextArgs(args)
 	}
 	how := e.reading(false)
-	how.usage, how.sets = &r.spool, &r.sets
+	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
 	ctx = r.spool.Context(ctx)
 	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
@@ -893,10 +930,10 @@ func checked(failed Result, err error) Result {
 }
 
 // ran is the result of a statement whose sink's run failed with err, where failed is the result of a
-// statement that fails after it has started to write: failed, but for an evaluation error, which is
-// s4ql's own and not SQLite's, and leaves the count of changes, as "not supported" does.
+// statement that fails after it has started to write: failed, but for an evaluation error and "not
+// supported", which are s4ql's own and not SQLite's, and leave the count of changes.
 func ran(failed Result, err error) Result {
-	if errors.Is(err, expr.ErrEvaluation) {
+	if errors.Is(err, expr.ErrEvaluation) || errors.Is(err, stmt.ErrNotSupported) {
 		return Result{}
 	}
 	return failed
@@ -953,8 +990,10 @@ func (readOnly) dropIndex(context.Context, string) error                { return
 func (readOnly) addColumn(context.Context, string, *s4qlpb.Column, []*s4qlpb.ForeignKey, error) error {
 	return nil
 }
-func (readOnly) dropColumn(context.Context, string, int) error         { return nil }
-func (readOnly) upsert(context.Context, string, []*s4qlpb.Value) error { return nil }
+func (readOnly) dropColumn(context.Context, string, int) error           { return nil }
+func (readOnly) renameColumn(context.Context, string, int, string) error { return nil }
+func (readOnly) renameTable(context.Context, string, string) error       { return nil }
+func (readOnly) upsert(context.Context, string, []*s4qlpb.Value) error   { return nil }
 func (readOnly) insertNew(context.Context, string, []*s4qlpb.Value, core.Conflict) (bool, error) {
 	return false, nil
 }
@@ -963,6 +1002,9 @@ func (readOnly) keys(context.Context, string, []core.KeyColumn, func(keySet) err
 func (readOnly) references(context.Context, string) ([]core.Reference, error)             { return nil, nil }
 func (readOnly) children(context.Context, core.Reference, []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(func([]*s4qlpb.Value, error) bool) {}
+}
+func (readOnly) childKeys(context.Context, core.Reference, []*s4qlpb.Value, func(keySet) error) error {
+	return nil
 }
 func (readOnly) foreignKeysBroken(context.Context) (bool, error) { return false, nil }
 
@@ -1000,11 +1042,11 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 		return nil, err
 	}
 	how := c.e.queryReading(q)
-	how.usage, how.sets = &r.spool, &r.sets
+	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
 	ctx = r.spool.Context(ctx)
 	src, err := buildQuery(ctx, c.e.bugs.schemaReader(c.e, c.e.bugs.reader(tx), false), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
-		return nil, err
+		return nil, ofNames(err, r.names)
 	}
 	r.reads(tx, src)
 	r.drew(how)
@@ -1119,6 +1161,7 @@ func (r *Rows) All() iter.Seq2[[]*s4qlpb.Value, error] {
 func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 	for row, err := range r.src.rows(r.ctx) {
 		if err != nil {
+			err = ofNames(err, r.report.names)
 			*failed = err
 			yield(nil, err)
 			return

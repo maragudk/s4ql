@@ -35,6 +35,8 @@ type memTable struct {
 	// indexes of the table, in the order in which they were created. A memory holds the definition
 	// of an index and nothing else: a scan by one sorts the rows of the table.
 	indexes []*s4qlpb.CreateIndex
+	// made numbers the tables of the memory in the order in which they were created.
+	made int
 }
 
 // memKeyOf the values of a primary key: each value has its length before it, so that no two keys have one text.
@@ -124,7 +126,7 @@ func (t *memTable) sorted() [][]*s4qlpb.Value {
 func (m *memory) clone() map[string]*memTable {
 	tables := make(map[string]*memTable, len(m.tables))
 	for k, t := range m.tables {
-		tables[k] = &memTable{ct: t.ct, rows: maps.Clone(t.rows), indexes: slices.Clone(t.indexes)}
+		tables[k] = &memTable{ct: t.ct, rows: maps.Clone(t.rows), indexes: slices.Clone(t.indexes), made: t.made}
 	}
 	return tables
 }
@@ -233,7 +235,8 @@ func compareNullable(a, b *s4qlpb.Value) int {
 // scan the rows of the table as the storage core does, by a way of its own: it sorts every row by
 // the key of the index, each column in its direction, and then keeps the rows whose leading columns
 // are equal to the pinned values, NULL to NULL, and whose next column is not NULL and within the
-// bounds. For a scan with an order, it then sorts those rows by the columns of the order, and the
+// bounds; for a scan of several values it keeps those with one of them in their column, which is none of
+// the pinned ones. For a scan with an order, it then sorts those rows by the columns of the order, and the
 // rows that tie by the primary key, or by its reverse for a scan backward, and counts every one of
 // them as read before it gives the first, as the core does.
 func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
@@ -278,9 +281,13 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.S
 		if scan.Backward {
 			slices.Reverse(rows)
 		}
+		in, key := lookedUp(key, scan)
 		var within [][]*s4qlpb.Value
 	rows:
 		for _, row := range rows {
+			if in >= 0 && !slices.ContainsFunc(scan.In, func(v *s4qlpb.Value) bool { return compareNullable(row[in], v) == 0 }) {
+				continue
+			}
 			for i, v := range scan.Equal {
 				if compareNullable(row[key[i]], v) != 0 {
 					continue rows
@@ -335,6 +342,15 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.S
 			}
 		}
 	}
+}
+
+// lookedUp gives the position of the column whose values In of the scan has, or -1, and the other columns of
+// the key, of which Equal pins the first and the bounds are on the next.
+func lookedUp(key []int, scan core.IndexScan) (int, []int) {
+	if len(scan.In) == 0 {
+		return -1, key
+	}
+	return key[scan.InAt], slices.Delete(slices.Clone(key), scan.InAt, scan.InAt+1)
 }
 
 func (x *memTx) get(_ context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
@@ -433,7 +449,56 @@ func (x *memTx) addColumn(_ context.Context, name string, c *s4qlpb.Column, keys
 		}
 		rows[k] = append(slices.Clone(row), v)
 	}
-	x.tables[fold(name)] = &memTable{ct: ct, rows: rows, indexes: t.indexes}
+	x.tables[fold(name)] = &memTable{ct: ct, rows: rows, indexes: t.indexes, made: t.made}
+	return nil
+}
+
+// renamed makes each table again, with every foreign key that references the table of the name changed by
+// key, and that table and its indexes by table. The tables can be shared with other transactions, so none is
+// changed in place.
+func (x *memTx) renamed(name string, key func(k *s4qlpb.ForeignKey), table func(ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex)) {
+	tables := map[string]*memTable{}
+	for folded, t := range x.tables {
+		t = &memTable{ct: proto.CloneOf(t.ct), rows: t.rows, indexes: slices.Clone(t.indexes)}
+		for _, k := range t.ct.GetForeignKeys() {
+			if fold(k.GetParent()) == fold(name) {
+				key(k)
+			}
+		}
+		if folded == fold(name) {
+			for i, ix := range t.indexes {
+				t.indexes[i] = proto.CloneOf(ix)
+			}
+			table(t.ct, t.indexes)
+		}
+		tables[fold(t.ct.GetTable())] = t
+	}
+	x.tables = tables
+}
+
+func (x *memTx) renameColumn(_ context.Context, name string, position int, to string) error {
+	old := x.tables[fold(name)].ct.GetColumns()[position].GetName()
+	x.renamed(name, func(k *s4qlpb.ForeignKey) {
+		columns := k.GetParentColumns()
+		for i, c := range columns {
+			if fold(c) == fold(old) {
+				columns[i] = to
+			}
+		}
+	}, func(ct *s4qlpb.CreateTable, _ []*s4qlpb.CreateIndex) { ct.GetColumns()[position].SetName(to) })
+	return nil
+}
+
+func (x *memTx) renameTable(_ context.Context, name, to string) error {
+	x.renamed(name, func(k *s4qlpb.ForeignKey) { k.SetParent(to) }, func(ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex) {
+		for _, ix := range indexes {
+			ix.SetTable(to)
+			if n, ok := strings.CutPrefix(ix.GetIndex(), "sqlite_autoindex_"+ct.GetTable()+"_"); ok {
+				ix.SetIndex("sqlite_autoindex_" + to + "_" + n)
+			}
+		}
+		ct.SetTable(to)
+	})
 	return nil
 }
 
@@ -445,7 +510,10 @@ func (x *memTx) createTable(_ context.Context, ct *s4qlpb.CreateTable) error {
 			c.SetDefault(s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Real: new(0.0)}.Build()}.Build())
 		}
 	}
-	t := &memTable{ct: ct, rows: map[string][]*s4qlpb.Value{}}
+	t := &memTable{ct: ct, rows: map[string][]*s4qlpb.Value{}, made: 1}
+	for _, other := range x.tables {
+		t.made = max(t.made, other.made+1)
+	}
 	for i, u := range ct.GetUnique() {
 		n := i + 1
 		if i >= int(ct.GetUniqueBeforePrimaryKey()) {
@@ -620,6 +688,11 @@ func (k *memKeys) all(context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	}
 }
 
+func (k *memKeys) has(_ context.Context, key []*s4qlpb.Value) (bool, error) {
+	_, ok := k.keys[memKeyOf(key)]
+	return ok, nil
+}
+
 func (x *memTx) position() format.Name                  { return format.EmptyLog }
 func (x *memTx) annotate(context.Context, string) error { return nil }
 func (x *memTx) rollback(context.Context) error         { return nil }
@@ -718,23 +791,37 @@ func ForeignKeysText(ct *s4qlpb.CreateTable) string {
 			columns = append(columns, ct.GetColumns()[position].GetName())
 		}
 		action := map[s4qlpb.DeleteAction]string{s4qlpb.DeleteAction_DELETE_ACTION_NO_ACTION: "NO ACTION", s4qlpb.DeleteAction_DELETE_ACTION_CASCADE: "CASCADE", s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL: "SET NULL"}[k.GetOnDelete()]
+		if k.GetOnUpdate() == s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE {
+			action += " ON UPDATE CASCADE"
+		}
 		lines = append(lines, fmt.Sprintf("%v (%v) references %v (%v) %v\n", ct.GetTable(), strings.Join(columns, ", "), k.GetParent(), strings.Join(k.GetParentColumns(), ", "), action))
 	}
 	slices.Sort(lines)
 	return strings.Join(lines, "")
 }
 
-// references to the table, in the order of the core.
+// references to the table, in the order of the core: those of the table that was created last first, and of
+// one table first the keys that were written after the columns, the last first.
 func (x *memTx) references(_ context.Context, name string) ([]core.Reference, error) {
 	var references []core.Reference
 	parent := x.tables[fold(name)].ct
-	for _, child := range slices.Sorted(maps.Keys(x.tables)) {
-		ct := x.tables[child].ct
-		for _, k := range slices.Backward(ct.GetForeignKeys()) {
+	for _, t := range slices.SortedFunc(maps.Values(x.tables), func(a, b *memTable) int { return b.made - a.made }) {
+		ct := t.ct
+		keys := slices.Clone(ct.GetForeignKeys())
+		slices.SortStableFunc(keys, func(a, b *s4qlpb.ForeignKey) int {
+			place := func(k *s4qlpb.ForeignKey) int {
+				if k.GetTableConstraint() {
+					return len(ct.GetColumns())
+				}
+				return int(k.GetColumns()[0])
+			}
+			return place(a) - place(b)
+		})
+		for _, k := range slices.Backward(keys) {
 			if fold(k.GetParent()) != fold(name) {
 				continue
 			}
-			r := core.Reference{Child: ct.GetTable(), OnDelete: k.GetOnDelete()}
+			r := core.Reference{Child: ct.GetTable(), OnDelete: k.GetOnDelete(), OnUpdate: k.GetOnUpdate()}
 			for i, position := range k.GetColumns() {
 				r.Columns = append(r.Columns, int(position))
 				r.Parent = append(r.Parent, columnPositions(parent)[fold(k.GetParentColumns()[i])])
@@ -757,6 +844,26 @@ func (x *memTx) children(_ context.Context, r core.Reference, of []*s4qlpb.Value
 			}
 		}
 	}
+}
+
+// childKeys looks at every row of the child.
+func (x *memTx) childKeys(ctx context.Context, r core.Reference, of []*s4qlpb.Value, f func(keySet) error) error {
+	t := x.tables[fold(r.Child)]
+	return x.keys(ctx, r.Child, nil, func(k keySet) error {
+		found := false
+		for _, row := range t.rows {
+			if sameKey(valuesAt(row, r.Columns), of) {
+				found = true
+				if err := k.add(ctx, valuesAt(row, primaryKey(t.ct))); err != nil {
+					return err
+				}
+			}
+		}
+		if !found {
+			return nil
+		}
+		return f(k)
+	})
 }
 
 // sameKey reports whether a and b are the same values, none of them NULL.

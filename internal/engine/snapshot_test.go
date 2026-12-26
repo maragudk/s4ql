@@ -137,7 +137,8 @@ func (s *snapshots) check(taken takenSnapshot, commit format.Name, commits int, 
 
 // decodedText is the state that the snapshot holds, as [oracle.state] gives it. A snapshot says the unique sets of
 // a table and not the indexes that SQLite has for them, whose names give their place among the constraints of
-// the table, from 1, in which the primary key has one.
+// the table, from 1, in which the primary key has one. It lists the tables in the order in which they were
+// created, and the state by name.
 func decodedText(d *coretest.DecodedSnapshot) (string, error) {
 	tables := map[string]coretest.DecodedTable{}
 	var cts []*s4qlpb.CreateTable
@@ -145,6 +146,7 @@ func decodedText(d *coretest.DecodedSnapshot) (string, error) {
 		tables[t.Create.GetTable()] = t
 		cts = append(cts, t.Create)
 	}
+	slices.SortFunc(cts, func(a, b *s4qlpb.CreateTable) int { return strings.Compare(a.GetTable(), b.GetTable()) })
 	return stateText(cts,
 		func(table string) ([]*s4qlpb.CreateIndex, error) {
 			ct := tables[table].Create

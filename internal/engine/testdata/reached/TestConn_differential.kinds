@@ -760,7 +760,6 @@
 11	reached: rows: refused: INSERT OR IGNORE
 9	reached: rows: refused: INSERT OR REPLACE
 10	reached: rows: refused: INSERT OR ROLLBACK
-10	reached: rows: refused: INSERT with SELECT
 9	reached: rows: refused: REPLACE
 10	reached: rows: refused: VALUES
 7	reached: rows: refused: WITH
@@ -1908,9 +1907,7 @@
 12	reached: addcolumn: refused: add the column without UNIQUE
 9	reached: addcolumn: refused: check the values in the application
 12	reached: addcolumn: refused: drop no constraint
-9	reached: addcolumn: refused: make the table under the new name
 12	reached: addcolumn: refused: make the table with NOT NULL
-12	reached: addcolumn: refused: make the table with the new name of the column
 11	reached: addcolumn: refused: make the table without NOT NULL
 10	reached: addcolumn: refused: put the comment after a semicolon
 59	reached: addcolumn: select that names an added column: no such column
@@ -2367,8 +2364,6 @@
 4	reached: foreign keys: advice followed: leave DEFERRABLE INITIALLY DEFERRED out
 4	reached: foreign keys: advice followed: leave MATCH out
 4	reached: foreign keys: advice followed: leave ON DELETE SET DEFAULT out
-4	reached: foreign keys: advice followed: leave ON UPDATE CASCADE out
-6	reached: foreign keys: advice followed: leave ON UPDATE NO ACTION out
 4	reached: foreign keys: advice followed: leave SET NULL out for a NOT NULL column
 7	reached: foreign keys: advice followed: leave one of two actions on a column out
 6	reached: foreign keys: advice followed: leave the name of a FOREIGN KEY out
@@ -2458,8 +2453,6 @@
 7	reached: foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
 6	reached: foreign keys: refused: leave MATCH out
 6	reached: foreign keys: refused: leave ON DELETE SET DEFAULT out
-5	reached: foreign keys: refused: leave ON UPDATE CASCADE out
-9	reached: foreign keys: refused: leave ON UPDATE NO ACTION out
 7	reached: foreign keys: refused: leave SET NULL out for a NOT NULL column
 10	reached: foreign keys: refused: leave one of two actions on a column out
 9	reached: foreign keys: refused: leave the name of a FOREIGN KEY out
@@ -2904,3 +2897,696 @@
 276	reached: snapshots: an index that is not unique
 266	reached: snapshots: an index with DESC
 243	reached: snapshots: indexes in another order than their names
+# Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
+10	reached: distinct: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
+1	reached: distinct: advice followed: distinct: add the primary key after a unique column that takes NULL
+4	reached: distinct: advice followed: distinct: add the primary key to the order
+6	reached: distinct: an order of a DISTINCT that needs a unique index
+10	reached: distinct: refused: distinct: add the other columns of a SELECT DISTINCT to the order
+1	reached: distinct: refused: distinct: add the primary key after a unique column that takes NULL
+4	reached: distinct: refused: distinct: add the primary key to the order
+2	reached: in: advice followed: subquery: add the primary key after a unique column that takes NULL
+2	reached: in: advice followed: subquery: add the primary key to the order
+8	reached: in: an order of a select that needs a unique index
+1	reached: in: an order of a select that needs several unique indexes
+2	reached: in: refused: subquery: add the primary key after a unique column that takes NULL
+2	reached: in: refused: subquery: add the primary key to the order
+8	reached: uniqueorder: LIMIT 0
+2	reached: uniqueorder: LIMIT that cuts a compound
+17	reached: uniqueorder: NULL in the ORDER BY of a window
+10	reached: uniqueorder: SQLite's error of a compound: no such
+12	reached: uniqueorder: UNION ALL as a statement
+9	reached: uniqueorder: UNION as a statement
+29	reached: uniqueorder: a merged body under ORDER BY and LIMIT
+5	reached: uniqueorder: a merged body under a window function
+7	reached: uniqueorder: a streamed body under DISTINCT and LIMIT
+49	reached: uniqueorder: a streamed body under ORDER BY and LIMIT
+9	reached: uniqueorder: a streamed body under a window function
+4	reached: uniqueorder: advice followed: body: add the columns of a unique set without NULL to the order
+3	reached: uniqueorder: advice followed: body: add the other columns of a SELECT DISTINCT to the order
+8	reached: uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
+11	reached: uniqueorder: advice followed: body: add the primary key to the order
+1	reached: uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
+2	reached: uniqueorder: advice followed: join: add the columns of a unique set without NULL to the order
+10	reached: uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
+6	reached: uniqueorder: advice followed: join: add the primary key to the order
+10	reached: uniqueorder: advice followed: name the primary key once a unique index is dropped
+3	reached: uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
+8	reached: uniqueorder: advice followed: select: add the primary key after a unique column that takes NULL
+5	reached: uniqueorder: advice followed: select: add the primary key to the order
+2	reached: uniqueorder: advice followed: window: add the columns of a unique set without NULL to the order
+8	reached: uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
+3	reached: uniqueorder: advice followed: window: add the primary key to the order
+23	reached: uniqueorder: an order of a join that needs a unique index
+8	reached: uniqueorder: an order of a join that needs several unique indexes
+29	reached: uniqueorder: an order of a select over a body that needs a unique index
+2	reached: uniqueorder: an order of a select over a body that needs several unique indexes
+46	reached: uniqueorder: an order of a select that needs a unique index
+23	reached: uniqueorder: an order of a window function that needs a unique index
+1	reached: uniqueorder: an order of a window function that needs several unique indexes
+44	reached: uniqueorder: arm with a body
+35	reached: uniqueorder: body merged
+66	reached: uniqueorder: body streamed
+22	reached: uniqueorder: compound of 2 arms
+5	reached: uniqueorder: compound select in a read-only transaction
+5	reached: uniqueorder: compound select in a write transaction
+4	reached: uniqueorder: compound select in a write transaction after a change of rows
+4	reached: uniqueorder: compound whose rows can come in several orders
+6	reached: uniqueorder: compound with ORDER BY
+5	reached: uniqueorder: compound with ORDER BY and LIMIT
+10	reached: uniqueorder: compound with no ORDER BY
+4	reached: uniqueorder: duplicates that a UNION drops: none
+2	reached: uniqueorder: duplicates that a UNION drops: within an arm, with NULL
+23	reached: uniqueorder: inner join
+2	reached: uniqueorder: inner join in sorted order with LIMIT
+4	reached: uniqueorder: inner join of a table with itself
+3	reached: uniqueorder: inner join that looks up by 1 of 2 columns of the key
+4	reached: uniqueorder: inner join that looks up by an index
+2	reached: uniqueorder: inner join with rows
+2	reached: uniqueorder: inner join without a row
+2	reached: uniqueorder: inner join: a NULL that supplies the lookup
+15	reached: uniqueorder: inner join: lookup by an index
+8	reached: uniqueorder: inner join: lookup by the primary key
+4	reached: uniqueorder: inner join: several matches of one row
+23	reached: uniqueorder: left join
+3	reached: uniqueorder: left join in sorted order with LIMIT
+3	reached: uniqueorder: left join of a table with itself
+3	reached: uniqueorder: left join that looks up by 1 of 2 columns of the key
+2	reached: uniqueorder: left join that looks up by an index
+16	reached: uniqueorder: left join: lookup by an index
+6	reached: uniqueorder: left join: lookup by the primary key
+4	reached: uniqueorder: left join: several matches of one row
+12	reached: uniqueorder: left row with a match
+17	reached: uniqueorder: left row without a match
+6	reached: uniqueorder: partition of NULL with several rows
+15	reached: uniqueorder: partitions of several rows
+21	reached: uniqueorder: refused by the rules: LIMIT
+33	reached: uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
+25	reached: uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
+1	reached: uniqueorder: refused by the rules: LIMIT without ORDER BY
+2	reached: uniqueorder: refused by the rules: row_number over a body whose rows can tie
+18	reached: uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
+4	reached: uniqueorder: refused: body: add the columns of a unique set without NULL to the order
+3	reached: uniqueorder: refused: body: add the other columns of a SELECT DISTINCT to the order
+8	reached: uniqueorder: refused: body: add the primary key after a unique column that takes NULL
+11	reached: uniqueorder: refused: body: add the primary key to the order
+1	reached: uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
+2	reached: uniqueorder: refused: join: add the columns of a unique set without NULL to the order
+10	reached: uniqueorder: refused: join: add the primary key after a unique column that takes NULL
+6	reached: uniqueorder: refused: join: add the primary key to the order
+7	reached: uniqueorder: refused: name the primary key once a unique index is dropped
+3	reached: uniqueorder: refused: select: add the columns of a unique set without NULL to the order
+9	reached: uniqueorder: refused: select: add the primary key after a unique column that takes NULL
+5	reached: uniqueorder: refused: select: add the primary key to the order
+1	reached: uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
+2	reached: uniqueorder: refused: window: add the columns of a unique set without NULL to the order
+9	reached: uniqueorder: refused: window: add the primary key after a unique column that takes NULL
+3	reached: uniqueorder: refused: window: add the primary key to the order
+6	reached: uniqueorder: row_number over a left join
+44	reached: uniqueorder: row_number over a table
+4	reached: uniqueorder: row_number over an inner join
+48	reached: uniqueorder: rows without an ORDER BY
+36	reached: uniqueorder: select by a key of one column
+49	reached: uniqueorder: select by an index
+4	reached: uniqueorder: select by an index and a range
+11	reached: uniqueorder: select by every row
+45	reached: uniqueorder: select in a read-only transaction
+41	reached: uniqueorder: select in a write transaction
+27	reached: uniqueorder: select in a write transaction after a change of rows
+8	reached: uniqueorder: select in delivered order backward with LIMIT
+30	reached: uniqueorder: select in delivered order with LIMIT
+34	reached: uniqueorder: select in sorted order with LIMIT
+27	reached: uniqueorder: select over a body in a read-only transaction
+28	reached: uniqueorder: select over a body in a write transaction
+17	reached: uniqueorder: select over a body in a write transaction after a change of rows
+7	reached: uniqueorder: select that is empty before it reads
+16	reached: uniqueorder: select with rows
+11	reached: uniqueorder: select without a row
+101	reached: uniqueorder: selects in a chain: 2
+19	reached: uniqueorder: sorted order with LIMIT
+34	reached: uniqueorder: streamed body in a drawn direction
+8	reached: uniqueorder: streamed body that is not run
+26	reached: uniqueorder: streamed body with DISTINCT
+20	reached: uniqueorder: streamed body with ORDER BY and LIMIT
+18	reached: uniqueorder: streamed body with a window function
+7	reached: uniqueorder: total of a body whose rows a LIMIT leaves out
+15	reached: uniqueorder: window function in a read-only transaction
+13	reached: uniqueorder: window function in a write transaction
+12	reached: uniqueorder: window function in a write transaction after a change of rows
+3	reached: uniqueorder: window function over no row
+6	reached: uniqueorder: window function with LIMIT
+37	reached: uniqueorder: window in another order than that of the scan
+25	reached: uniqueorder: window whose first term ties
+21	reached: uniqueorder: window with a descending term
+# Lookups by IN of a list, of the profile inlookup: a third of what it reaches.
+1	reached: inlookup: delete by no value of the primary key that fails
+4	reached: inlookup: delete by one value of the primary key
+2	reached: inlookup: delete by one value of the primary key that fails
+1	reached: inlookup: delete by several values of an index
+1	reached: inlookup: delete by several values of an index that fails
+10	reached: inlookup: delete by several values of the primary key
+3	reached: inlookup: delete by several values of the primary key that fails
+10	reached: inlookup: delete whose IN looks nothing up
+2	reached: inlookup: groups that a key gives
+2	reached: inlookup: groups that are sorted
+1	reached: inlookup: inner join in delivered order
+1	reached: inlookup: inner join in sorted order with LIMIT
+5	reached: inlookup: inner join that looks up by 1 of 2 columns of the key
+5	reached: inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+2	reached: inlookup: inner join that looks up by 1 of 3 columns of the key
+1	reached: inlookup: inner join that looks up by 1 of 3 columns of the key and a range
+2	reached: inlookup: inner join that looks up by 2 of 3 columns of the key
+2	reached: inlookup: inner join that looks up by 2 of 3 columns of the key and a range
+3	reached: inlookup: inner join that looks up by a key of one column
+11	reached: inlookup: inner join that looks up by every column of the key
+3	reached: inlookup: inner join with GROUP BY
+5	reached: inlookup: inner join with an aggregate
+3	reached: inlookup: inner join with rows
+17	reached: inlookup: inner join without a row
+2	reached: inlookup: inner join: several matches of one row by 1 of 2 columns of the key
+1	reached: inlookup: join by no value of the primary key
+2	reached: inlookup: join by one value of an index
+12	reached: inlookup: join by one value of the primary key
+5	reached: inlookup: join by several values of an index
+32	reached: inlookup: join by several values of the primary key
+6	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+9	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+1	reached: inlookup: join of 3 tables that looks up by 1 of 3 columns of the key
+1	reached: inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+1	reached: inlookup: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+6	reached: inlookup: join of 3 tables that looks up by a key of one column
+11	reached: inlookup: join of 3 tables that looks up by every column of the key
+2	reached: inlookup: join of 3 tables with GROUP BY
+3	reached: inlookup: join of 3 tables with an aggregate
+1	reached: inlookup: join of 3 tables with rows
+10	reached: inlookup: join of 3 tables without a row
+3	reached: inlookup: join of 3 tables: earlier rows without a match
+28	reached: inlookup: join whose IN looks nothing up
+1	reached: inlookup: left join in sorted order
+2	reached: inlookup: left join that looks up by 1 of 2 columns of the key
+2	reached: inlookup: left join that looks up by 1 of 2 columns of the key and a range
+1	reached: inlookup: left join that looks up by 1 of 3 columns of the key
+1	reached: inlookup: left join that looks up by a key of one column
+4	reached: inlookup: left join that looks up by every column of the key
+2	reached: inlookup: left join with GROUP BY
+1	reached: inlookup: left join with an aggregate
+1	reached: inlookup: left join with rows
+5	reached: inlookup: left join without a row
+3	reached: inlookup: left row without a match
+119	reached: inlookup: list with NULL
+195	reached: inlookup: list with a value twice
+195	reached: inlookup: list with its values out of order
+241	reached: inlookup: list with literals and arguments
+73	reached: inlookup: order delivered
+45	reached: inlookup: order delivered, descending first
+18	reached: inlookup: order delivered, descending first, with LIMIT
+22	reached: inlookup: order delivered, with LIMIT
+32	reached: inlookup: order sorted
+17	reached: inlookup: order sorted, descending first
+8	reached: inlookup: order sorted, descending first, with LIMIT
+8	reached: inlookup: order sorted, with LIMIT
+95	reached: inlookup: scan of every row that gives the same error
+409	reached: inlookup: scan of every row that gives the same rows
+14	reached: inlookup: select by 1 of 2 columns of the key
+14	reached: inlookup: select by 1 of 3 columns of the key
+1	reached: inlookup: select by 1 of 3 columns of the key and a range
+3	reached: inlookup: select by 2 of 3 columns of the key
+72	reached: inlookup: select by a key of one column
+4	reached: inlookup: select by a range of the first column of the key
+60	reached: inlookup: select by an index
+3	reached: inlookup: select by an index and a range
+108	reached: inlookup: select by every row
+8	reached: inlookup: select by many values of the primary key
+8	reached: inlookup: select by no row
+2	reached: inlookup: select by no value of an index
+3	reached: inlookup: select by no value of the primary key
+12	reached: inlookup: select by one value of an index
+37	reached: inlookup: select by one value of the primary key
+1	reached: inlookup: select by one value of the primary key that fails
+43	reached: inlookup: select by several values of an index
+1	reached: inlookup: select by several values of an index that fails
+115	reached: inlookup: select by several values of the primary key
+2	reached: inlookup: select by several values of the primary key that fails
+84	reached: inlookup: select in a read-only transaction
+73	reached: inlookup: select in a write transaction
+77	reached: inlookup: select in a write transaction after a change of rows
+39	reached: inlookup: select in delivered order
+27	reached: inlookup: select in delivered order backward
+8	reached: inlookup: select in delivered order backward with LIMIT
+8	reached: inlookup: select in delivered order with LIMIT
+31	reached: inlookup: select in sorted order
+3	reached: inlookup: select in sorted order with LIMIT
+7	reached: inlookup: select that fails: s4ql: division by zero
+4	reached: inlookup: select that is empty before it reads
+101	reached: inlookup: select whose IN looks nothing up
+12	reached: inlookup: select with GROUP BY
+13	reached: inlookup: select with an aggregate
+62	reached: inlookup: select with rows
+4	reached: inlookup: select with rows before its error
+79	reached: inlookup: select without a row
+1	reached: inlookup: update by no value of the primary key
+5	reached: inlookup: update by one value of the primary key
+2	reached: inlookup: update by one value of the primary key that fails
+1	reached: inlookup: update by several values of an index
+1	reached: inlookup: update by several values of an index that fails
+15	reached: inlookup: update by several values of the primary key
+5	reached: inlookup: update by several values of the primary key that fails
+1	reached: inlookup: update of the column of IN by many values of the primary key that fails
+4	reached: inlookup: update of the column of IN by one value of an index
+1	reached: inlookup: update of the column of IN by one value of an index that fails
+3	reached: inlookup: update of the column of IN by one value of the primary key
+2	reached: inlookup: update of the column of IN by one value of the primary key that fails
+6	reached: inlookup: update of the column of IN by several values of an index
+1	reached: inlookup: update of the column of IN by several values of an index that fails
+5	reached: inlookup: update of the column of IN by several values of the primary key
+8	reached: inlookup: update of the column of IN by several values of the primary key that fails
+30	reached: inlookup: update of the column of IN whose IN looks nothing up
+16	reached: inlookup: update whose IN looks nothing up
+18	reached: params: advice followed: write : for #
+17	reached: params: advice followed: write a name of ASCII letters
+21	reached: params: advice followed: write numbers for names of digits
+67	reached: params: advice followed: write one kind
+21	reached: params: advice followed: write the number without 0
+6	reached: params: delete with a number that no parameter has
+26	reached: params: delete with a parameter in two places
+5	reached: params: delete with arguments by name in another order
+7	reached: params: delete with numbers in another order than the text
+6	reached: params: delete, named by name: SQLite's error
+8	reached: params: delete, named by name: ok
+6	reached: params: delete, named by position: SQLite's error
+12	reached: params: delete, named by position: ok
+6	reached: params: delete, numbered: SQLite's error
+11	reached: params: delete, numbered: ok
+8	reached: params: insert with a number that no parameter has
+58	reached: params: insert with a parameter in two places
+22	reached: params: insert with arguments by name in another order
+10	reached: params: insert with names that differ in their case
+18	reached: params: insert with numbers in another order than the text
+14	reached: params: insert, named by name: SQLite's error
+24	reached: params: insert, named by name: ok
+17	reached: params: insert, named by position: SQLite's error
+22	reached: params: insert, named by position: ok
+21	reached: params: insert, numbered: SQLite's error
+20	reached: params: insert, numbered: ok
+18	reached: params: refused: write : for #
+19	reached: params: refused: write a name of ASCII letters
+24	reached: params: refused: write numbers for names of digits
+73	reached: params: refused: write one kind
+23	reached: params: refused: write the number without 0
+93	reached: params: select with a number that no parameter has
+410	reached: params: select with a parameter in two places
+49	reached: params: select with a parameter in two places and a subquery that reads the row around it
+113	reached: params: select with arguments by name in another order
+23	reached: params: select with names that differ in their case
+128	reached: params: select with numbers in another order than the text
+46	reached: params: select, named by name: SQLite's error
+11	reached: params: select, named by name: not supported
+180	reached: params: select, named by name: ok
+46	reached: params: select, named by position: SQLite's error
+9	reached: params: select, named by position: not supported
+193	reached: params: select, named by position: ok
+50	reached: params: select, numbered: SQLite's error
+9	reached: params: select, numbered: not supported
+185	reached: params: select, numbered: ok
+18	reached: params: several statements, named by name: SQLite's error
+9	reached: params: several statements, named by name: ok
+21	reached: params: several statements, named by position: SQLite's error
+10	reached: params: several statements, named by position: ok
+18	reached: params: several statements, numbered: SQLite's error
+10	reached: params: several statements, numbered: ok
+152	reached: params: terms that are the same by their parameter
+13	reached: params: update with a number that no parameter has
+56	reached: params: update with a parameter in two places
+15	reached: params: update with a parameter in two places and a subquery that reads the row around it
+17	reached: params: update with arguments by name in another order
+4	reached: params: update with names that differ in their case
+23	reached: params: update with numbers in another order than the text
+12	reached: params: update, named by name: SQLite's error
+20	reached: params: update, named by name: ok
+14	reached: params: update, named by position: SQLite's error
+25	reached: params: update, named by position: ok
+11	reached: params: update, numbered: SQLite's error
+25	reached: params: update, numbered: ok
+20	reached: params: wrong arguments: a name in another case
+23	reached: params: wrong arguments: a name twice
+18	reached: params: wrong arguments: an argument of another name
+21	reached: params: wrong arguments: arguments with and without names
+20	reached: params: wrong arguments: named arguments for numbers
+21	reached: params: wrong arguments: no argument of a name
+40	reached: params: wrong arguments: one argument too many
+78	reached: params: wrong arguments: too few arguments
+10	reached: rows: refused: VALUES in a compound SELECT
+# Inserts of the rows of a select, of the profile insertselect: a third of what it reaches.
+19	reached: insertselect: DO UPDATE of some rows beside inserted ones
+85	reached: insertselect: a column left out with a default
+75	reached: insertselect: a column left out with a default that is an expression
+2	reached: insertselect: a later row fails: NOT NULL constraint failed
+33	reached: insertselect: a later row fails: UNIQUE constraint failed
+248	reached: insertselect: a read-only transaction
+48	reached: insertselect: a result column with the name of another column
+6	reached: insertselect: advice followed: cast a number for a column of text
+7	reached: insertselect: advice followed: cast in the list around a window function
+5	reached: insertselect: advice followed: move the order out of the body
+5	reached: insertselect: advice followed: order the rows of a LIMIT
+6	reached: insertselect: advice followed: write ON CONFLICT DO NOTHING for OR IGNORE
+5	reached: insertselect: advice followed: write VALUES in a compound as SELECT
+5	reached: insertselect: an order of the rows that the engine draws decides
+623	reached: insertselect: as SQLite does the text
+128	reached: insertselect: columns in another order
+3	reached: insertselect: do nothing with RETURNING: a row meets one of the statement
+20	reached: insertselect: do nothing with RETURNING: no row
+23	reached: insertselect: do nothing with RETURNING: ok
+2	reached: insertselect: do nothing: UNIQUE constraint failed
+5	reached: insertselect: do nothing: a row meets one of the statement
+2	reached: insertselect: do nothing: an evaluation error of the select
+20	reached: insertselect: do nothing: no row
+49	reached: insertselect: do nothing: ok
+2	reached: insertselect: do update with RETURNING: NOT NULL constraint failed
+3	reached: insertselect: do update with RETURNING: UNIQUE constraint failed
+3	reached: insertselect: do update with RETURNING: a row meets one of the statement
+2	reached: insertselect: do update with RETURNING: an evaluation error of the select
+45	reached: insertselect: do update with RETURNING: no row
+50	reached: insertselect: do update with RETURNING: ok
+2	reached: insertselect: do update: NOT NULL constraint failed
+5	reached: insertselect: do update: UNIQUE constraint failed
+7	reached: insertselect: do update: a row meets one of the statement
+2	reached: insertselect: do update: an evaluation error of the select
+39	reached: insertselect: do update: no row
+45	reached: insertselect: do update: ok
+76	reached: insertselect: insert in a write transaction: fails
+293	reached: insertselect: insert in a write transaction: ok
+4	reached: insertselect: insert with RETURNING: NOT NULL constraint failed
+32	reached: insertselect: insert with RETURNING: UNIQUE constraint failed
+4	reached: insertselect: insert with RETURNING: an evaluation error of the select
+68	reached: insertselect: insert with RETURNING: no row
+45	reached: insertselect: insert with RETURNING: ok
+2	reached: insertselect: insert: NOT NULL constraint failed
+34	reached: insertselect: insert: UNIQUE constraint failed
+2	reached: insertselect: insert: an evaluation error of the select
+65	reached: insertselect: insert: no row
+50	reached: insertselect: insert: ok
+266	reached: insertselect: names: no such table
+14	reached: insertselect: not held by a model
+58	reached: insertselect: order: ORDER BY
+26	reached: insertselect: order: ORDER BY and LIMIT
+92	reached: insertselect: order: none
+6	reached: insertselect: refused: cast a number for a column of text
+8	reached: insertselect: refused: cast in the list around a window function
+7	reached: insertselect: refused: move the order out of the body
+5	reached: insertselect: refused: order the rows of a LIMIT
+10	reached: insertselect: refused: write ON CONFLICT DO NOTHING for OR IGNORE
+10	reached: insertselect: refused: write VALUES in a compound as SELECT
+49	reached: insertselect: rows of the table that the insert writes, read in FROM
+33	reached: insertselect: rows of the table that the insert writes, read in a body
+22	reached: insertselect: rows of the table that the insert writes, read in a join
+19	reached: insertselect: rows of the table that the insert writes, read in a subquery
+30	reached: insertselect: rows of the table that the insert writes, read in an arm
+86	reached: insertselect: rows: one
+176	reached: insertselect: rows: several
+16	reached: insertselect: select: DISTINCT: fails
+49	reached: insertselect: select: DISTINCT: ok
+10	reached: insertselect: select: GROUP BY: fails
+46	reached: insertselect: select: GROUP BY: ok
+11	reached: insertselect: select: UNION ALL: fails
+36	reached: insertselect: select: UNION ALL: ok
+5	reached: insertselect: select: UNION: fails
+16	reached: insertselect: select: UNION: ok
+10	reached: insertselect: select: a common table expression: fails
+52	reached: insertselect: select: a common table expression: ok
+7	reached: insertselect: select: a join: fails
+43	reached: insertselect: select: a join: ok
+4	reached: insertselect: select: a subquery in FROM: fails
+30	reached: insertselect: select: a subquery in FROM: ok
+7	reached: insertselect: select: a subquery in WHERE: fails
+68	reached: insertselect: select: a subquery in WHERE: ok
+24	reached: insertselect: select: a table: fails
+129	reached: insertselect: select: a table: ok
+5	reached: insertselect: select: a window function: fails
+23	reached: insertselect: select: a window function: ok
+6	reached: insertselect: select: no table: fails
+25	reached: insertselect: select: no table: ok
+11	reached: insertselect: the error of the select, where SQLite gives that of a row before it
+5	reached: insertselect: the select fails after a row
+9	reached: addcolumn: refused: choose a name that is not reserved
+12	reached: addcolumn: refused: write the name without single quotes
+# Renames, of the profile alterrename: a third of what it reaches.
+3	reached: renames: column of a unique set, of an index: renamed
+2	reached: renames: column of a unique set, that is referenced: renamed
+3	reached: renames: column of a unique set, that references: renamed
+14	reached: renames: column of a unique set: renamed
+2	reached: renames: column of an index, that references: attempt to write a readonly database
+5	reached: renames: column of an index, that references: renamed
+3	reached: renames: column of an index, with a default: attempt to write a readonly database
+2	reached: renames: column of an index, with a default: duplicate column name
+11	reached: renames: column of an index, with a default: renamed
+2	reached: renames: column of an index: attempt to write a readonly database
+16	reached: renames: column of an index: renamed
+5	reached: renames: column of the key, that is referenced: attempt to write a readonly database
+4	reached: renames: column of the key, that is referenced: duplicate column name
+2	reached: renames: column of the key, that is referenced: given the name that it has
+14	reached: renames: column of the key, that is referenced: renamed
+3	reached: renames: column of the key: attempt to write a readonly database
+19	reached: renames: column of the key: renamed
+2	reached: renames: column of the key: renamed to another case
+9	reached: renames: column that references: renamed
+6	reached: renames: column with a default: attempt to write a readonly database
+22	reached: renames: column with a default: renamed
+5	reached: renames: column: attempt to write a readonly database
+3	reached: renames: column: duplicate column name
+2	reached: renames: column: given the name that it has
+16	reached: renames: column: no such column
+90	reached: renames: column: no such table
+10	reached: renames: column: renamed
+2	reached: renames: createindex that names what a rename named: no such table
+7	reached: renames: delete from a child that changes no row
+4	reached: renames: delete from a child that changes rows
+5	reached: renames: delete from a parent, with cascade that changes no row
+4	reached: renames: delete from a parent, with cascade that changes rows
+3	reached: renames: delete from a parent, with cascade whose actions delete rows
+5	reached: renames: delete from a parent, with no action that changes no row
+5	reached: renames: delete from a parent, with no action that changes rows
+3	reached: renames: delete from a parent, with set null that changes no row
+2	reached: renames: delete that names what a rename named: attempt to write a readonly database
+9	reached: renames: delete that names what a rename named: no such table
+3	reached: renames: delete that names what a rename named: ok
+12	reached: renames: do nothing into a child and parent of several rows that changes no row
+40	reached: renames: do nothing into a child and parent of several rows that changes rows
+3	reached: renames: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+2	reached: renames: do nothing into a child and parent of several rows that fails: NOT NULL constraint failed
+2	reached: renames: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+9	reached: renames: do nothing into a child of several rows that changes no row
+33	reached: renames: do nothing into a child of several rows that changes rows
+4	reached: renames: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+30	reached: renames: do nothing into a parent of several rows that changes no row
+34	reached: renames: do nothing into a parent of several rows that changes rows
+2	reached: renames: do nothing into a parent that changes no row
+13	reached: renames: inner join
+6	reached: renames: inner join: lookup by an index
+7	reached: renames: inner join: lookup by the primary key
+3	reached: renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+3	reached: renames: insert into a child and parent of several rows that fails: NOT NULL constraint failed
+7	reached: renames: insert into a child and parent that changes rows
+6	reached: renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+4	reached: renames: insert into a child and parent that fails: NOT NULL constraint failed
+2	reached: renames: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+5	reached: renames: insert into a child that changes rows
+4	reached: renames: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+2	reached: renames: insert into a child that fails: UNIQUE constraint failed of the key
+2	reached: renames: insert into a parent of several rows that changes rows
+7	reached: renames: insert into a parent that changes rows
+3	reached: renames: insert that names what a rename named: FOREIGN KEY constraint failed
+2	reached: renames: insert that names what a rename named: NOT NULL constraint failed
+11	reached: renames: insert that names what a rename named: attempt to write a readonly database
+9	reached: renames: insert that names what a rename named: has no column named
+46	reached: renames: insert that names what a rename named: no such table
+42	reached: renames: insert that names what a rename named: ok
+15	reached: renames: left join
+6	reached: renames: left join: lookup by an index
+8	reached: renames: left join: lookup by the primary key
+11	reached: renames: left row with a match
+6	reached: renames: loops backward and backward
+4	reached: renames: loops backward and forward
+4	reached: renames: loops forward and backward
+5	reached: renames: loops forward and forward
+7	reached: renames: refused: that are not unique together
+4	reached: renames: refused: which the table p does not have
+6	reached: renames: select by 1 of 2 columns of the key
+156	reached: renames: select by a key of one column
+4	reached: renames: select by a range of the first column of the key
+54	reached: renames: select by an index
+16	reached: renames: select by an index and a range
+59	reached: renames: select by every row
+11	reached: renames: select by no row
+77	reached: renames: select in a read-only transaction
+82	reached: renames: select in a write transaction
+109	reached: renames: select in a write transaction after a change of rows
+26	reached: renames: select in sorted order
+18	reached: renames: select that names what a rename named: no such column
+80	reached: renames: select that names what a rename named: no such table
+91	reached: renames: select that names what a rename named: ok
+38	reached: renames: select with an aggregate
+163	reached: renames: select with rows
+80	reached: renames: select without a row
+6	reached: renames: table that is referenced: attempt to write a readonly database
+22	reached: renames: table that is referenced: renamed
+8	reached: renames: table that is referenced: there is already another table or index with this name
+7	reached: renames: table that references and is referenced: attempt to write a readonly database
+24	reached: renames: table that references and is referenced: renamed
+12	reached: renames: table that references and is referenced: there is already another table or index with this name
+5	reached: renames: table that references: attempt to write a readonly database
+25	reached: renames: table that references: renamed
+13	reached: renames: table that references: there is already another table or index with this name
+4	reached: renames: table: attempt to write a readonly database
+78	reached: renames: table: no such table
+25	reached: renames: table: renamed
+4	reached: renames: table: there is already another table or index with this name
+5	reached: renames: update of columns that are referenced that changes no row
+2	reached: renames: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+5	reached: renames: update of columns that reference that changes no row
+2	reached: renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+7	reached: renames: update of no column of a key that changes no row
+9	reached: renames: update of no column of a key that changes rows
+2	reached: renames: update that names what a rename named: attempt to write a readonly database
+3	reached: renames: update that names what a rename named: no such column
+9	reached: renames: update that names what a rename named: no such table
+6	reached: renames: update that names what a rename named: ok
+2	reached: renames: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+4	reached: renames: upsert of no column of a key of several rows that changes rows
+5	reached: renames: upsert of no column of a key that changes rows
+6	reached: foreign keys: advice followed: leave ON UPDATE RESTRICT out
+4	reached: foreign keys: advice followed: leave ON UPDATE SET NULL out
+9	reached: foreign keys: refused: leave ON UPDATE RESTRICT out
+5	reached: foreign keys: refused: leave ON UPDATE SET NULL out
+# Foreign keys with ON UPDATE CASCADE, of the profile fkupdate: a third of what it reaches.
+9	reached: key updates: advice followed: leave ON UPDATE RESTRICT out
+9	reached: key updates: advice followed: leave ON UPDATE SET DEFAULT out
+9	reached: key updates: advice followed: leave ON UPDATE SET NULL out
+8	reached: key updates: advice followed: write the last ON UPDATE alone
+41	reached: key updates: cascade into a primary key
+39	reached: key updates: cascade into the table itself
+40	reached: key updates: cascade of a key of several columns
+7	reached: key updates: cascade onward from a child
+12	reached: key updates: delete from a child that changes no row
+15	reached: key updates: delete from a child that changes rows
+6	reached: key updates: delete from a parent, with cascade and set null that changes no row
+3	reached: key updates: delete from a parent, with cascade and set null that changes rows
+3	reached: key updates: delete from a parent, with cascade and set null whose actions delete rows
+2	reached: key updates: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+4	reached: key updates: delete from a parent, with cascade and set null whose actions set rows to NULL
+19	reached: key updates: delete from a parent, with cascade that changes no row
+7	reached: key updates: delete from a parent, with cascade that changes rows
+6	reached: key updates: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+18	reached: key updates: delete from a parent, with cascade whose actions delete rows
+8	reached: key updates: delete from a parent, with no action that changes no row
+6	reached: key updates: delete from a parent, with no action that changes rows
+8	reached: key updates: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+7	reached: key updates: delete from a parent, with set null that changes no row
+3	reached: key updates: delete from a parent, with set null that changes rows
+5	reached: key updates: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+4	reached: key updates: delete from a parent, with set null whose actions set rows to NULL
+14	reached: key updates: delivered order
+69	reached: key updates: do nothing into a child and parent of several rows that changes no row
+100	reached: key updates: do nothing into a child and parent of several rows that changes rows
+20	reached: key updates: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+14	reached: key updates: do nothing into a child and parent that changes no row
+25	reached: key updates: do nothing into a child and parent that changes rows
+8	reached: key updates: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+29	reached: key updates: do nothing into a child of several rows that changes no row
+65	reached: key updates: do nothing into a child of several rows that changes rows
+20	reached: key updates: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+17	reached: key updates: do nothing into a parent of several rows that changes no row
+29	reached: key updates: do nothing into a parent of several rows that changes rows
+9	reached: key updates: do nothing into a parent that changes no row
+22	reached: key updates: do nothing into a parent that changes rows
+8	reached: key updates: inner join
+6	reached: key updates: inner join in delivered order
+4	reached: key updates: inner join of a table with itself
+4	reached: key updates: inner join that looks up by an index
+3	reached: key updates: inner join that looks up by every column of the key
+3	reached: key updates: inner join: a NULL that supplies the lookup
+2	reached: key updates: inner join: lookup by an index
+6	reached: key updates: inner join: lookup by the primary key
+35	reached: key updates: insert into a child and parent of several rows that changes rows
+4	reached: key updates: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+5	reached: key updates: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+9	reached: key updates: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+11	reached: key updates: insert into a child and parent that changes rows
+6	reached: key updates: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+4	reached: key updates: insert into a child and parent that fails: UNIQUE constraint failed of a unique set
+12	reached: key updates: insert into a child and parent that fails: UNIQUE constraint failed of the key
+2	reached: key updates: insert into a child of several rows that changes rows
+7	reached: key updates: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+6	reached: key updates: insert into a child of several rows that fails: UNIQUE constraint failed of the key
+6	reached: key updates: insert into a child that changes rows
+6	reached: key updates: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
+2	reached: key updates: insert into a child that fails: UNIQUE constraint failed of the key
+3	reached: key updates: insert into a parent of several rows that changes rows
+6	reached: key updates: insert into a parent that changes rows
+29	reached: key updates: left join
+5	reached: key updates: left join in delivered order
+8	reached: key updates: left join of a table with itself
+4	reached: key updates: left join that looks up by a key of one column
+13	reached: key updates: left join that looks up by an index
+7	reached: key updates: left join that looks up by every column of the key
+19	reached: key updates: left join without a row
+4	reached: key updates: left join: a NULL that supplies the lookup
+13	reached: key updates: left join: lookup by an index
+15	reached: key updates: left join: lookup by the primary key
+21	reached: key updates: left row with a match
+6	reached: key updates: left row without a match
+11	reached: key updates: lookup by two columns
+2	reached: key updates: refused where SQLite fails: changes the primary key of another before the UPDATE comes to it
+2	reached: key updates: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
+8	reached: key updates: refused: DROP TABLE of a table that a FOREIGN KEY references
+2	reached: key updates: refused: give the two the same type
+11	reached: key updates: refused: leave ON UPDATE RESTRICT out
+11	reached: key updates: refused: leave ON UPDATE SET DEFAULT out
+15	reached: key updates: refused: leave ON UPDATE SET NULL out
+17	reached: key updates: refused: that are not unique together
+4	reached: key updates: refused: which does not exist; create it first
+10	reached: key updates: refused: write the last ON UPDATE alone
+16	reached: key updates: select by 1 of 2 columns of the key
+58	reached: key updates: select by a key of one column
+4	reached: key updates: select by a range of the first column of the key
+3	reached: key updates: select by an index
+6	reached: key updates: select by every row
+51	reached: key updates: select in a read-only transaction
+21	reached: key updates: select in a write transaction
+48	reached: key updates: select in a write transaction after a change of rows
+2	reached: key updates: select in delivered order backward
+31	reached: key updates: select with an aggregate
+28	reached: key updates: select with rows
+26	reached: key updates: select without a row
+4	reached: key updates: update of columns that are referenced that changes no row
+20	reached: key updates: update of columns that are referenced that changes rows
+27	reached: key updates: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+22	reached: key updates: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+118	reached: key updates: update of columns that are referenced, with a cascade that changes no row
+64	reached: key updates: update of columns that are referenced, with a cascade that changes rows
+52	reached: key updates: update of columns that are referenced, with a cascade that fails: 19/787: FOREIGN KEY constraint failed
+6	reached: key updates: update of columns that are referenced, with a cascade that fails: NOT NULL constraint failed
+20	reached: key updates: update of columns that are referenced, with a cascade that fails: UNIQUE constraint failed of a unique set
+39	reached: key updates: update of columns that are referenced, with a cascade that fails: UNIQUE constraint failed of the key
+91	reached: key updates: update of columns that are referenced, with a cascade whose cascades change rows
+46	reached: key updates: update of columns that reference and are referenced, with a cascade that changes no row
+12	reached: key updates: update of columns that reference and are referenced, with a cascade that changes rows
+57	reached: key updates: update of columns that reference and are referenced, with a cascade that fails: 19/787: FOREIGN KEY constraint failed
+3	reached: key updates: update of columns that reference and are referenced, with a cascade that fails: NOT NULL constraint failed
+6	reached: key updates: update of columns that reference and are referenced, with a cascade that fails: UNIQUE constraint failed of a unique set
+17	reached: key updates: update of columns that reference and are referenced, with a cascade that fails: UNIQUE constraint failed of the key
+4	reached: key updates: update of columns that reference and are referenced, with a cascade whose cascades change rows
+17	reached: key updates: update of columns that reference that changes no row
+35	reached: key updates: update of columns that reference that changes rows
+6	reached: key updates: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+3	reached: key updates: update of columns that reference that fails: UNIQUE constraint failed of the key
+8	reached: key updates: update of no column of a key that changes no row
+13	reached: key updates: update of no column of a key that changes rows
+3	reached: key updates: update of no column of a key that fails: UNIQUE constraint failed of the key
+2	reached: key updates: upsert of columns that are referenced, with a cascade that changes rows
+2	reached: key updates: upsert of columns that reference of several rows that changes rows
+4	reached: key updates: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
+2	reached: key updates: upsert of columns that reference that changes rows
+2	reached: key updates: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+3	reached: key updates: upsert of no column of a key of several rows that changes rows
+2	reached: key updates: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
+4	reached: key updates: upsert of no column of a key that changes rows

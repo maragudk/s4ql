@@ -623,7 +623,7 @@ func TestAggregates(t *testing.T) {
 			s, err := stmt.Check(tc.src)
 			is.NotError(t, err, tc.src)
 			got := slices.Concat(
-				ArithmeticRefusals("t", cols, s, tc.args, false, lookup),
+				ArithmeticRefusals("t", cols, s, tc.args, false, lookup, nil),
 				SelectListRefusals("t", cols, s, tc.args, lookup),
 			)
 			if tc.want == "" {

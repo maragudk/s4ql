@@ -400,6 +400,10 @@ func (d *joinDraw) output() {
 // adviceIndex is the one advice whose join needs a call before it, which can fail.
 const adviceIndex = "create an index"
 
+// adviceDropped is the one refusal of a statement that needs an index that a call before it drops, which a
+// roll back can bring back.
+const adviceDropped = "name the primary key once a unique index is dropped"
+
 // JudgeAdvice checks that s4ql refuses the statement of the call c with its advice, if its Refusal is not
 // "", and that it does not refuse a statement that follows an advice. refused is the message of the refusal, or ""
 // for another outcome. It counts the refusal with count, unless count is nil, and gives what differs, or
@@ -408,7 +412,7 @@ func (c Call) JudgeAdvice(refused string, count func(kind string)) string {
 	switch {
 	case c.Follows != "" && c.Follows != adviceIndex && refused != "":
 		return fmt.Sprintf("the engine refuses the statement that follows its advice %q with %q", c.Follows, refused)
-	case c.Refusal == "":
+	case c.Refusal == "", c.Refusal == adviceDropped && refused == "":
 		return ""
 	case refused == "" || !strings.Contains(refused, c.Advice):
 		return fmt.Sprintf("the engine refuses the statement with %q, and the advice is %q", refused, c.Advice)

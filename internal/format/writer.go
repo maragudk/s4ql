@@ -56,7 +56,7 @@ type CommitWriter struct {
 	// annotating is true after the first annotation, after which no change can follow.
 	annotating bool
 
-	// rows is true after the first row or key, after which no change drops a column.
+	// rows is true after the first row or key, after which no change drops a column or renames.
 	rows bool
 
 	// batch is the batch of rows or keys that is not written yet.
@@ -174,6 +174,16 @@ func (w *CommitWriter) AddColumn(ac *s4qlpb.AddColumn) error {
 // DropColumn at the position in the columns of the table as the next change, which no row comes before.
 func (w *CommitWriter) DropColumn(table string, column uint32) error {
 	return w.change(s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: &table, Column: &column}.Build()}.Build())
+}
+
+// RenameColumn as the next change, before any row.
+func (w *CommitWriter) RenameColumn(rc *s4qlpb.RenameColumn) error {
+	return w.change(s4qlpb.Change_builder{RenameColumn: rc}.Build())
+}
+
+// RenameTable as the next change, before any row.
+func (w *CommitWriter) RenameTable(rt *s4qlpb.RenameTable) error {
+	return w.change(s4qlpb.Change_builder{RenameTable: rt}.Build())
 }
 
 // change that is not a batch: write the batch before it, then the change.

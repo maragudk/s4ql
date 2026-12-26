@@ -240,7 +240,6 @@ func TestReadSnapshot(t *testing.T) {
 		{"no commit objects", func(s *s4qlpb.Snapshot) { s.GetHeader().SetCommits(0) }, format.ErrMalformed, "counts 0 commit objects"},
 		{"fewer bytes than commit objects", func(s *s4qlpb.Snapshot) { s.GetHeader().SetLogBytes(2) }, format.ErrMalformed, "counts 3 commit objects of 2 bytes"},
 		{"more bytes than 63 bits hold", func(s *s4qlpb.Snapshot) { s.GetHeader().SetLogBytes(1 << 63) }, format.ErrMalformed, "of 9223372036854775808 bytes"},
-		{"tables that are not in the order of their names", func(s *s4qlpb.Snapshot) { s.GetTables()[0], s.GetTables()[1] = s.GetTables()[1], s.GetTables()[0] }, format.ErrMalformed, `tables[1] is "docs", after "users"`},
 		{"two tables of one name", func(s *s4qlpb.Snapshot) { s.GetTables()[1].GetTable().SetTable("DOCS") }, format.ErrMalformed, `has the name "DOCS"`},
 		{"an index of the name of a table", func(s *s4qlpb.Snapshot) { s.GetTables()[1].GetIndexes()[0].SetIndex("Docs") }, format.ErrMalformed, `tables[1].indexes[0] has the name "Docs"`},
 		{"two indexes of one name", func(s *s4qlpb.Snapshot) { s.GetTables()[1].GetIndexes()[0].SetIndex("USERS_B") }, format.ErrMalformed, `tables[1].indexes[1] has the name "users_b"`},

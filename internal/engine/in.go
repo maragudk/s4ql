@@ -19,7 +19,7 @@ import (
 // [build.node] builds it as such, in the transaction of the statement, reading forward. Its rows are
 // read once, where [build.compute] computes the subqueries of the statement, into a [valueSet], in
 // which each row of the statement then looks its value up. The condition is a filter: it serves no
-// access, as IN of a list serves none.
+// access, unlike IN of a list.
 //
 // The query is built when the walk over the statement reaches it, since SQLite resolves its names
 // there. The errors that SQLite gives later are kept in the [inSet], and come with those of the same

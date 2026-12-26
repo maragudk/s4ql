@@ -134,7 +134,7 @@ func TestArithmeticRefusals(t *testing.T) {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err)
 			is.True(t, stmttest.HasExpression(s))
-			got := stmttest.ArithmeticRefusals("t", arithmeticColumns, s, test.args, test.readOnly, arithmeticColumnsOf)
+			got := stmttest.ArithmeticRefusals("t", arithmeticColumns, s, test.args, test.readOnly, arithmeticColumnsOf, nil)
 			is.Equal(t, fmt.Sprintf("%q", test.want), fmt.Sprintf("%q", got))
 			for _, refusal := range got {
 				is.True(t, stmttest.ArithmeticRefusal(refusal), refusal)
@@ -165,7 +165,7 @@ func TestArithmeticRefusals(t *testing.T) {
 		} {
 			s, err := stmt.Check(c.src)
 			is.NotError(t, err, c.src)
-			is.Equal(t, fmt.Sprintf("%q", c.want), fmt.Sprintf("%q", stmttest.ArithmeticRefusals("t", arithmeticColumns, s, c.args, false, arithmeticColumnsOf)), c.src)
+			is.Equal(t, fmt.Sprintf("%q", c.want), fmt.Sprintf("%q", stmttest.ArithmeticRefusals("t", arithmeticColumns, s, c.args, false, arithmeticColumnsOf, nil)), c.src)
 		}
 	})
 
@@ -185,7 +185,7 @@ func TestArithmeticRefusals(t *testing.T) {
 		} {
 			s, err := stmt.Check(c.src)
 			is.NotError(t, err, c.src)
-			got := stmttest.ArithmeticRefusals("t", arithmeticColumns, s, c.args, false, arithmeticColumnsOf)
+			got := stmttest.ArithmeticRefusals("t", arithmeticColumns, s, c.args, false, arithmeticColumnsOf, nil)
 			is.True(t, got == nil, c.src)
 		}
 	})
@@ -1169,7 +1169,7 @@ func TestArithmeticRefusals_aggregate(t *testing.T) {
 		} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err, src)
-			refusals := stmttest.ArithmeticRefusals("t", cols, s, nil, false, func(string) (string, []stmttest.TableColumn) { return "", nil })
+			refusals := stmttest.ArithmeticRefusals("t", cols, s, nil, false, func(string) (string, []stmttest.TableColumn) { return "", nil }, nil)
 			is.Equal(t, 0, len(refusals), src)
 		}
 	})

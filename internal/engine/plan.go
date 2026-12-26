@@ -17,7 +17,7 @@ import (
 // the statement writes them, and nothing of the catalogue: the operators look the names up in the
 // transaction that runs the plan, which is where SQLite's errors about names come from.
 //
-// A plan is a [*CreateTable], a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn],
+// A plan is a [*CreateTable], a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], a [*RenameColumn], a [*RenameTable],
 // an [*Insert], an [*Update], a [*Delete], or a [*Query]. An insert, an update, a delete, and a query read their
 // rows from a tree of [Node]s.
 type Plan interface {
@@ -127,6 +127,17 @@ type DropColumn struct {
 	Table, Column stmt.Name
 }
 
+// RenameColumn gives a column of a table, which must have it, the name New, which no other column of the
+// table can have.
+type RenameColumn struct {
+	Table, Column, New stmt.Name
+}
+
+// RenameTable gives a table, which must exist, the name New, which no table and no index can have.
+type RenameTable struct {
+	Table, New stmt.Name
+}
+
 // Insert inserts the rows of Source into a table, each as a new row. Source gives a value for each
 // of Columns, in their order, or, if Columns is nil, for each column of the table, in the order of
 // the table. It gives each row that it inserts, as the table stores it, if Returning is not nil. An
@@ -138,6 +149,13 @@ type Insert struct {
 	Source    Node
 	Conflict  *Conflict
 	Returning *Returning
+	// Unread holds the numbers below the largest that no parameter has, whose arguments SQLite binds as any
+	// other.
+	Unread []int
+	// Query gives the rows in place of Source, which is nil then, or is nil. ParseError is the error of the select
+	// that SQLite gives before it looks for the table, or nil.
+	Query      *Query
+	ParseError *sqlerr.Error
 }
 
 // Conflict is the ON CONFLICT clause of an upsert, an [Insert]: the columns of its Target, as the
@@ -166,6 +184,8 @@ type Update struct {
 	Source     Node
 	Returning  *Returning
 	Subqueries []*Query
+	// Unread is that of an [Insert].
+	Unread []int
 }
 
 // Returning of an [Insert], an [Update], or a [Delete]: the columns of each row that the statement
@@ -194,6 +214,8 @@ type Delete struct {
 	Source     Node
 	Returning  *Returning
 	Subqueries []*Query
+	// Unread is that of an [Insert].
+	Unread []int
 }
 
 // Query gives the rows of Root: a [*Project], over a [*Limit] if the select has a LIMIT, over an
@@ -223,7 +245,8 @@ type Query struct {
 	// query with one, and a subquery have the Select that they are planned from.
 	Body   *Body
 	Select *stmt.Select
-	// Unread holds the numbers of the parameters of the common table expressions that nothing reads,
+	// Unread holds the numbers of the parameters of the common table expressions that nothing reads and those
+	// below the largest that no parameter has, whose arguments SQLite binds as any other,
 	// and WithError is SQLite's error for the names of those of the statement, or nil.
 	Unread    []int
 	WithError *sqlerr.Error
@@ -274,7 +297,7 @@ type OrderColumn struct {
 
 // Limit gives the first rows of Source, at most as many as Count says, of the LIMIT of a select:
 // an [*Integer] from 0, or a [*Parameter], whose argument must be an integer from 0. Its Source must
-// give its rows in an order that ties no two of them, as [totalOrder] says. Offset is that of Count
+// give its rows in an order that ties no two of them, as [build.totalOrder] says. Offset is that of Count
 // in the text, which [Format] does not print.
 type Limit struct {
 	Source Node
@@ -517,32 +540,34 @@ type Exists struct {
 	Offset int
 }
 
-func (*CreateTable) plan() {}
-func (*DropTable) plan()   {}
-func (*CreateIndex) plan() {}
-func (*DropIndex) plan()   {}
-func (*AddColumn) plan()   {}
-func (*DropColumn) plan()  {}
-func (*Insert) plan()      {}
-func (*Update) plan()      {}
-func (*Delete) plan()      {}
-func (*Query) plan()       {}
-func (*Scan) node()        {}
-func (*Filter) node()      {}
-func (*Aggregate) node()   {}
-func (*Order) node()       {}
-func (*Limit) node()       {}
-func (*Values) node()      {}
-func (*Project) node()     {}
-func (*Integer) expr()     {}
-func (*Real) expr()        {}
-func (*Text) expr()        {}
-func (*Blob) expr()        {}
-func (*Null) expr()        {}
-func (*Parameter) expr()   {}
-func (*Subquery) expr()    {}
-func (*Exists) expr()      {}
-func (*Arithmetic) expr()  {}
+func (*CreateTable) plan()  {}
+func (*DropTable) plan()    {}
+func (*CreateIndex) plan()  {}
+func (*DropIndex) plan()    {}
+func (*AddColumn) plan()    {}
+func (*RenameColumn) plan() {}
+func (*RenameTable) plan()  {}
+func (*DropColumn) plan()   {}
+func (*Insert) plan()       {}
+func (*Update) plan()       {}
+func (*Delete) plan()       {}
+func (*Query) plan()        {}
+func (*Scan) node()         {}
+func (*Filter) node()       {}
+func (*Aggregate) node()    {}
+func (*Order) node()        {}
+func (*Limit) node()        {}
+func (*Values) node()       {}
+func (*Project) node()      {}
+func (*Integer) expr()      {}
+func (*Real) expr()         {}
+func (*Text) expr()         {}
+func (*Blob) expr()         {}
+func (*Null) expr()         {}
+func (*Parameter) expr()    {}
+func (*Subquery) expr()     {}
+func (*Exists) expr()       {}
+func (*Arithmetic) expr()   {}
 
 // NewPlan of the statement s, which [stmt.Check] gives. It panics for a statement of another type. A
 // column that is not the primary key and does not say NOT NULL is Nullable. The primary key is NOT
@@ -582,7 +607,19 @@ func NewPlan(s stmt.Statement) Plan {
 		return p
 	case *stmt.DropColumn:
 		return &DropColumn{Table: s.Table, Column: s.Column}
+	case *stmt.RenameColumn:
+		return &RenameColumn{Table: s.Table, Column: s.Column, New: s.New}
+	case *stmt.RenameTable:
+		return &RenameTable{Table: s.Table, New: s.New}
 	case *stmt.Insert:
+		p := &Insert{Table: s.Table, Columns: s.Columns, Returning: returningOf(s.Returning), Unread: gaps(s.ParameterNames())}
+		if c := s.Conflict; c.Present() {
+			p.Conflict = &Conflict{Target: c.Target, Action: c.Action, Set: assignmentsOf(c.Set), Where: conditionsOf(c.Where)}
+		}
+		if s.Select != nil {
+			p.Query, p.ParseError = selectedOf(s.Select), s.RowsError()
+			return p
+		}
 		v := &Values{}
 		for _, terms := range s.Rows() {
 			row := make([]Expr, len(terms))
@@ -591,18 +628,15 @@ func NewPlan(s stmt.Statement) Plan {
 			}
 			v.Rows = append(v.Rows, row)
 		}
-		p := &Insert{Table: s.Table, Columns: s.Columns, Source: v, Returning: returningOf(s.Returning)}
-		if c := s.Conflict; c.Present() {
-			p.Conflict = &Conflict{Target: c.Target, Action: c.Action, Set: assignmentsOf(c.Set), Where: conditionsOf(c.Where)}
-		}
+		p.Source = v
 		return p
 	case *stmt.Update:
-		return &Update{Table: s.Table, Set: assignmentsOf(s.Set), Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries)}
+		return &Update{Table: s.Table, Set: assignmentsOf(s.Set), Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries), Unread: gaps(s.ParameterNames())}
 	case *stmt.Delete:
-		return &Delete{Table: s.Table, Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries)}
+		return &Delete{Table: s.Table, Source: rowsOf(s.Table, s.Where), Returning: returningOf(s.Returning), Subqueries: subqueriesOf(s.Subqueries), Unread: gaps(s.ParameterNames())}
 	case *stmt.Select:
 		q := selectOf(s)
-		q.Unread, q.WithError = s.Unread, s.WithError()
+		q.Unread, q.WithError = append(gaps(s.ParameterNames()), s.Unread...), s.WithError()
 		return q
 	}
 	panic(fmt.Sprintf("engine: a statement of type %T", s))
@@ -931,9 +965,13 @@ func formatColumn(b *strings.Builder, c ColumnDef) {
 	}
 }
 
-// formatReferences writes what the foreign key k references and its action, as [Format] prints it.
+// formatReferences writes what the foreign key k references and its actions, that of an update where it has one, as [Format] prints it.
 func formatReferences(k stmt.ForeignKey) string {
-	return fmt.Sprint(" references ", k.Parent.Raw, " (", names(k.ParentColumns), ") on delete ", strings.ToLower(k.OnDelete.String()))
+	text := fmt.Sprint(" references ", k.Parent.Raw, " (", names(k.ParentColumns), ") on delete ", strings.ToLower(k.OnDelete.String()))
+	if k.OnUpdate != stmt.UpdateNoAction {
+		text += " on update " + strings.ToLower(k.OnUpdate.String())
+	}
+	return text
 }
 
 // Format the plan p as text: a line for each statement and node, with the nodes that a node reads
@@ -941,7 +979,7 @@ func formatReferences(k stmt.ForeignKey) string {
 // NULL has NULL after its type, and every other column is NOT NULL; a column with a default has
 // DEFAULT and its literal or its expression after that, or DEFAULT not constant. The constraints of
 // uniqueness come after the columns, before the primary key or after it as SQLite makes their indexes, and
-// the foreign keys after those, each with its action. An upsert has its ON CONFLICT clause after its columns, with its
+// the foreign keys after those, each with its actions. An upsert has its ON CONFLICT clause after its columns, with its
 // WHERE as a filter prints its conditions.
 func Format(p Plan) string {
 	var b strings.Builder
@@ -1001,6 +1039,10 @@ func Format(p Plan) string {
 		b.WriteString("\n")
 	case *DropColumn:
 		fmt.Fprint(&b, "alter table ", p.Table.Raw, " drop column ", p.Column.Raw, "\n")
+	case *RenameColumn:
+		fmt.Fprint(&b, "alter table ", p.Table.Raw, " rename column ", p.Column.Raw, " to ", p.New.Raw, "\n")
+	case *RenameTable:
+		fmt.Fprint(&b, "alter table ", p.Table.Raw, " rename to ", p.New.Raw, "\n")
 	case *Insert:
 		fmt.Fprint(&b, "insert into ", p.Table.Raw)
 		if p.Columns != nil {
@@ -1020,6 +1062,10 @@ func Format(p Plan) string {
 			}
 		}
 		fmt.Fprint(&b, formatReturning(p.Returning), "\n")
+		if p.Query != nil {
+			b.WriteString(Format(p.Query))
+			break
+		}
 		formatNode(&b, p.Source, 1)
 	case *Update:
 		fmt.Fprint(&b, "update ", p.Table.Raw, " set ", formatSet(p.Set), formatReturning(p.Returning), "\n")

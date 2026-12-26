@@ -54,10 +54,10 @@ func hasAggregateSubquery(s stmt.Statement) bool {
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
 // has a value or an alias, a select without FROM, a DISTINCT, a select over a body, a join, or a select, an update, or a delete with
-// EXISTS, an aggregate scalar subquery, an OR, or a LIKE, or a write with an expression in its RETURNING or in VALUES.
+// EXISTS, an aggregate scalar subquery, an OR, or a LIKE, or a write with an expression in its RETURNING or in VALUES, or an insert of the rows of a select.
 func listedStatement(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && (sel.Results != nil || sel.Table.Raw == "" || modelled(s)) || hasExists(s) || hasAggregateSubquery(s) || filterChange(s) || returnsMore(s) || stmttest.HasValueExpressions(s)
+	return ok && (sel.Results != nil || sel.Table.Raw == "" || modelled(s)) || hasExists(s) || hasAggregateSubquery(s) || filterChange(s) || returnsMore(s) || stmttest.HasValueExpressions(s) || insertsSelect(s)
 }
 
 // stages of the call c: the step that fails where a run fails before it gives a row, and the one that
@@ -192,6 +192,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 	if p.modelled(s) || p.valued(s) {
 		return p.joinOutcome(src, c, s.(*stmt.Select), bound, args, r, o)
 	}
+	if insertsSelect(s) {
+		return p.selectedOutcome(src, c, s.(*stmt.Insert), bound, args, r, o)
+	}
 	if returnsMore(s) {
 		return p.returningOutcome(src, c, s, bound, args, r, o)
 	}
@@ -275,7 +278,7 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 		}
 	}
 	if tooBigName || aggMisuse {
-		if best := named(slices.Concat(stmttest.ArithmeticRefusals(name, columns, s, bound, p.tx != nil && p.tx.readOnly, lookup), listed())); best != "" {
+		if best := named(slices.Concat(stmttest.ArithmeticRefusals(name, columns, s, bound, p.tx != nil && p.tx.readOnly, lookup, p.uniqueOn(o)), listed())); best != "" {
 			if aggMisuse {
 				if rule := stmttest.CompetingWriteRefusal(s, lookup); rule != "" {
 					return want, []string{rule}
@@ -746,19 +749,40 @@ func (p *pair) listedAccess(s *stmt.Select, args []any, o runner) (stmttest.Acce
 	if s.Limited() {
 		chosen.Limit = stmttest.LiteralTerm(stmttest.BoundValue(s.Limit, args))
 	}
+	// literal of the term, or false where SQLite fails to compute it.
+	literal := func(term stmt.Term) (stmt.Term, bool) {
+		if !term.Expression.Present() {
+			return stmttest.LiteralTerm(stmttest.BoundValue(term, args)), true
+		}
+		text, bound := stmttest.ExpressionText(term.Expression, args)
+		var v any
+		if err := o.QueryRowContext(tb.Context(), "select "+text, bound...).Scan(&v); err != nil {
+			return stmt.Term{}, false
+		}
+		return stmttest.LiteralTerm(v), true
+	}
 	for _, c := range s.Where {
-		if c.Expression.Present() || c.Value.Expression.PerRow() || c.List != nil {
-			// A list of IN serves no access.
+		perRow := func(e stmt.Term) bool { return e.Expression.PerRow() }
+		if c.Expression.Present() || perRow(c.Value) || c.List != nil && (c.Operator != stmt.OpIn || slices.ContainsFunc(c.List, perRow)) {
 			continue
 		}
 		switch {
+		case c.List != nil:
+			var list []stmt.Term
+			for _, e := range c.List {
+				v, ok := literal(e)
+				if !ok {
+					return stmttest.Access{}, false
+				}
+				list = append(list, v)
+			}
+			c.List = list
 		case c.Value.Expression.Present():
-			text, bound := stmttest.ExpressionText(c.Value.Expression, args)
-			var v any
-			if err := o.QueryRowContext(tb.Context(), "select "+text, bound...).Scan(&v); err != nil {
+			v, ok := literal(c.Value)
+			if !ok {
 				return stmttest.Access{}, false
 			}
-			c.Value = stmttest.LiteralTerm(v)
+			c.Value = v
 		case c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull:
 			c.Value = stmttest.LiteralTerm(stmttest.BoundValue(c.Value, args))
 		}
@@ -778,17 +802,18 @@ func (p *pair) tableOf(name string, o runner) ([]stmttest.TableColumn, []stmttes
 	if table == stmttest.SchemaTable {
 		return columns, stmttest.SchemaIndexes()
 	}
-	rows, err := o.QueryContext(tb.Context(), `select m.name, x.cid, x."desc" from sqlite_schema m, pragma_index_xinfo(m.name) x
+	rows, err := o.QueryContext(tb.Context(), `select m.name, x.cid, x."desc", (select l."unique" from pragma_index_list(?1) l where l.name = m.name) from sqlite_schema m, pragma_index_xinfo(m.name) x
 		where m.type = 'index' and m.tbl_name = ?1 and x.key and m.name in (select name from pragma_index_list(?1) where origin <> 'pk') order by m.rowid, x.seqno`, table)
 	is.NotError(tb, err)
 	defer func() { is.NotError(tb, rows.Close()) }()
 	var indexes []stmttest.TableIndex
 	for rows.Next() {
 		var index string
+		var unique bool
 		var c stmttest.IndexKeyColumn
-		is.NotError(tb, rows.Scan(&index, &c.Position, &c.Descending))
+		is.NotError(tb, rows.Scan(&index, &c.Position, &c.Descending, &unique))
 		if len(indexes) == 0 || indexes[len(indexes)-1].Name != index {
-			indexes = append(indexes, stmttest.TableIndex{Name: index})
+			indexes = append(indexes, stmttest.TableIndex{Name: index, Unique: unique})
 		}
 		indexes[len(indexes)-1].Columns = append(indexes[len(indexes)-1].Columns, c)
 	}

@@ -38,10 +38,10 @@ type recognizer struct {
 	// accepted nodes, which the recognizer has read as part of a supported form, besides the root.
 	// The name of a token that stops it comes from them; see [recognizer.describe].
 	accepted []ast.Node
-	// parameters that the recognizer has taken so far. SQLite numbers a plain ? one more than the one
-	// before it in the text, and the recognizer takes the tokens in the order of the text, inside a
-	// subquery too.
+	// parameters is the largest number of a parameter that the recognizer has taken so far, by the numbering
+	// of the statement. The recognizer takes the tokens in the order of the text, inside a subquery too.
 	parameters int
+	numbering  numbering
 	// bodies of the common table expressions that the statement reads, and withError, as
 	// [recognizer.resolveBodies] finds them, unreadParameters of those that it does not read, and the
 	// scope of the select that the recognizer reads.
@@ -66,6 +66,10 @@ type recognizer struct {
 	// aggregates is the number of aggregates recognized in the statement so far, counted as they
 	// stand in the text.
 	aggregates int
+	// selectEnd is the token after the select of an insert, or the absent token, and always holds the WHERE
+	// clauses of its selects, which can be WHERE TRUE: see [recognizer.alwaysTrue].
+	selectEnd ast.Token
+	always    []*ast.Where
 	reading
 }
 
@@ -143,14 +147,19 @@ type stop struct {
 
 // recognize the statement of tree, which the parser read from src, or say why it is not supported.
 func recognize(src string, tree *ast.Statement) (s Statement, err *NotSupportedError) {
-	r := &recognizer{src: src, tree: tree, tokens: parser.Tokens(src, tree)}
+	return recognizeMixed(src, tree, unmixed)
+}
+
+// recognizeMixed is [recognize] with the planted bug of [PlantMix] that mixed says, or none.
+func recognizeMixed(src string, tree *ast.Statement, mixed mixing) (s Statement, err *NotSupportedError) {
+	r := &recognizer{src: src, tree: tree, tokens: parser.Tokens(src, tree), numbering: numbering{mixed: mixed}}
 	defer func() {
 		if v := recover(); v != nil {
 			st, ok := v.(stop)
 			if !ok {
 				panic(v)
 			}
-			s, err = nil, st.err
+			s, err = nil, inKind(st.err, variables(r.tokens))
 		}
 	}()
 	s = r.statement()
@@ -161,6 +170,9 @@ func recognize(src string, tree *ast.Statement) (s Statement, err *NotSupportedE
 		r.unexpected()
 	}
 	s.setSpan(Span{Start: r.tokens[0].Offset, End: r.tokens[len(r.tokens)-1].End()})
+	if r.numbering.names != nil {
+		s.setParameterNames(r.numbering.names, r.parameters)
+	}
 	return s, nil
 }
 
@@ -713,7 +725,7 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	r.parentheses++
 	r.inDefault = true
 	r.rejectJSONInDefault(d.X)
-	before := r.parameters
+	before := len(r.numbering.taken)
 	var def Default
 	switch x := d.X.(type) {
 	case *ast.Subquery:
@@ -738,7 +750,7 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	r.inDefault = false
 	r.parentheses--
 	if def.NotConstant {
-		def.Parameters = r.parameters - before
+		def.Parameters = len(r.numbering.taken) - before
 	}
 	// SQLite keeps the text between the parentheses, without the spaces at its ends, and with its
 	// comments.
@@ -884,8 +896,27 @@ func isWord(t ast.Token, w string) bool {
 // insert: INSERT INTO table, an optional list of columns, VALUES with one or more rows of values,
 // where each value is a literal, a parameter, or an expression, an optional ON CONFLICT, and an
 // optional RETURNING.
+//
+// In place of VALUES, a select as [recognizer.wholeSelect] reads one that is a statement. A WITH stands
+// before the INSERT or before the SELECT, or both, and the select sees the common table expressions of both,
+// the inner ones first.
 func (r *recognizer) insert(c *ast.Insert) *Insert {
+	if s := r.failedInsert(c); s != nil {
+		return s
+	}
 	r.accept(c)
+	sel := selectOfInsert(c)
+	if c.With != nil {
+		if sel == nil {
+			// VALUES reads no table.
+			r.unexpected()
+		}
+		r.scope = &scope{with: c.With}
+		r.resolveBodies(sel, c)
+		r.with(c.With)
+	} else if sel != nil {
+		r.resolveBodies(sel, c)
+	}
 	// The row that an ON CONFLICT clause proposes has the default of each column that the statement
 	// leaves out, so setting every column from excluded gives the row that REPLACE gives.
 	const replace = "REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
@@ -954,14 +985,24 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 		}
 		r.unexpected()
 	}
-	r.accept(c.Select)
-	values, ok := c.Select.First.(*ast.Values)
-	if !ok {
-		if r.at() == c.Select.First.Bounds().Start {
-			r.reject("INSERT with SELECT; read the rows with SELECT and insert them with one INSERT of several rows")
-		}
-		r.unexpected()
+	if sel != nil {
+		s.Select = r.selectToInsert(c)
+		// SQLite gives this error while it parses, before it looks for the table.
+		s.failed = s.Select.withError != nil && duplicateName(c) != nil
+	} else {
+		r.values(c.Select, s)
 	}
+	if c.Upserts != nil {
+		s.Conflict = r.conflict(s.Table, c.Upserts)
+	}
+	s.Returning = r.returning(c.Returning)
+	return s
+}
+
+// values of the insert s: VALUES with one or more rows.
+func (r *recognizer) values(sel *ast.Select, s *Insert) {
+	r.accept(sel)
+	values := sel.First.(*ast.Values)
 	r.accept(values)
 	r.take(values.Values)
 	for i, row := range values.Rows {
@@ -978,11 +1019,9 @@ func (r *recognizer) insert(c *ast.Insert) *Insert {
 		}
 		s.More = append(s.More, terms)
 	}
-	if c.Upserts != nil {
-		s.Conflict = r.conflict(s.Table, c.Upserts)
+	if len(sel.Compounds) > 0 && r.isNext(sel.Compounds[0].Op) {
+		r.reject(valuesInCompound)
 	}
-	s.Returning = r.returning(c.Returning)
-	return s
 }
 
 // row of VALUES: one or more values in parentheses, each as [recognizer.setValue] reads the value of
@@ -1020,8 +1059,6 @@ func (r *recognizer) insteadInValues(what string, offset int) string {
 	switch what {
 	case "name in brackets", "name in backticks", "single-quoted name", "empty name", "schema name", "column with the name of a table", "parameter", "infinite real number":
 		return ""
-	case "numbered parameter", "named parameter":
-		return "; write ? for each place that it stands in, and pass the values in the order of the text"
 	case "parameter beyond SQLite's limit":
 		return "; insert the rows in several statements, in one transaction"
 	case "parentheses":
@@ -1376,25 +1413,16 @@ func (r *recognizer) term(e ast.Expr) Term {
 // internal/sqlite keeps at its default.
 const maxParameters = 32766
 
-// parameter v: a plain ?, after the parameters that the recognizer has taken. SQLite numbers a ? one
-// more than the largest number before it, and each parameter before it is a plain ? too, so its
-// number is one more than theirs. After [maxParameters] parameters, it is `parameter beyond SQLite's
-// limit`.
+// parameter v: its number, as [recognizer.number] gives it.
 func (r *recognizer) parameter(v *ast.Variable) (int, Span) {
-	if r.isNext(v.Name) && v.Name.Text != "?" {
-		if v.Name.Text[0] == '?' {
-			r.reject("numbered parameter")
-		}
-		r.reject("named parameter")
-	}
-	if r.parameters == maxParameters && r.isNext(v.Name) {
-		// SQLite gives `too many SQL variables` while it parses, whatever the database holds.
-		r.reject("parameter beyond SQLite's limit")
+	number := 0
+	if r.isNext(v.Name) {
+		number = r.number(v.Name.Text)
 	}
 	r.accept(v)
 	r.take(v.Name)
-	r.parameters++
-	return r.parameters, Span{Start: v.Name.Offset, End: v.Name.End()}
+	r.numbering.taken = append(r.numbering.taken, number)
+	return number, Span{Start: v.Name.Offset, End: v.Name.End()}
 }
 
 // literal value: a decimal integer literal that fits in 64 bits or a real literal, with at most one
@@ -1630,15 +1658,20 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 	if s := r.failedCompound(c.Select); s != nil {
 		return s
 	}
-	r.resolveBodies(c.Select)
-	s := r.statementSelect(c.Select)
+	r.resolveBodies(c.Select, c.Select)
+	return r.wholeSelect(c.Select)
+}
+
+// wholeSelect sel of a statement, whose bodies [recognizer.resolveBodies] has resolved: the select with
+// SQLite's error for the names of its common table expressions, and with the parameters of those that nothing
+// reads.
+func (r *recognizer) wholeSelect(sel *ast.Select) *Select {
+	s := r.statementSelect(sel)
 	if r.withError != nil {
 		// Its bodies can go in a circle.
 		value := Term{Value: Integer(1), Span: s.Span}
 		s = &Select{Results: []ResultColumn{{Value: value}}, Span: s.Span, withError: r.withError}
-		for n := range r.parameters {
-			s.Unread = append(s.Unread, n+1)
-		}
+		s.Unread = r.numbering.taken
 		return s
 	}
 	if s.bodiesDeep() > 100 {
@@ -1772,7 +1805,12 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	if core.Where == nil && len(onDepths) > 1 {
 		r.whereHeight = r.checkOnDepth(s, onDepths[0], onDepths[1:])
 	}
-	if core.Where != nil {
+	if core.Where != nil && r.alwaysTrue(core.Where) {
+		s.Always = true
+		if len(onDepths) > 1 {
+			r.whereHeight = r.checkOnDepth(s, onDepths[0], onDepths[1:])
+		}
+	} else if core.Where != nil {
 		if r.inner.Present() {
 			r.inAggWhere = aggregate
 			var where int
@@ -2247,7 +2285,7 @@ func (r *recognizer) withoutFrom(core *ast.SimpleSelect, start int, columns []Na
 		r.reject("ORDER BY without FROM")
 	case core.Limit != nil && r.isNext(core.Limit.Limit):
 		r.reject("LIMIT without FROM")
-	case hasAggregate(results) && (r.next == len(r.tokens) || r.isNext(r.tree.Semi) || r.isNext(r.bodyEnd)):
+	case hasAggregate(results) && (r.next == len(r.tokens) || r.isNext(r.tree.Semi) || r.isNext(r.bodyEnd) || r.isNext(r.selectEnd)):
 		r.reject("aggregate without FROM")
 	}
 	return &Select{Columns: columns, Results: results, Subqueries: r.subqueries, Span: Span{Start: start, End: r.tokens[r.next-1].End()}}
@@ -2643,7 +2681,7 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, s *S
 }
 
 // limit: LIMIT and the number of rows: a decimal integer
-// literal without a sign that fits in 64 bits, or a plain ?. SQLite takes any expression there,
+// literal without a sign that fits in 64 bits, or a parameter. SQLite takes any expression there,
 // which it converts to an integer when the select runs: a real or a text that holds an integer is
 // that integer, and any other value is `datatype mismatch`; a negative number is no limit. By the
 // exact types of s4ql, only an integer that is a limit is supported. LIMIT with OFFSET, also as
@@ -5908,27 +5946,25 @@ func (r *recognizer) drop(c *ast.Drop) Statement {
 	return nil
 }
 
-// alterTable: ALTER TABLE name ADD, an optional COLUMN, and a column, as CREATE TABLE declares one, or
-// ALTER TABLE name DROP, an optional COLUMN, and the name of a column. Every other action is not
-// supported, by its own name and with what to write in its place, at the first token of the statement.
+// alterTable: ALTER TABLE name and one of four actions: ADD, an optional COLUMN, and a column, as CREATE
+// TABLE declares one; DROP, an optional COLUMN, and the name of a column; RENAME, an optional COLUMN, a
+// column, TO, and its new name; or RENAME TO and the new name of the table, which CREATE TABLE must take.
+// Every other action is not supported, by its own name and with what to write in its place, at the
+// first token of the statement.
 //
-// PRIMARY KEY and a default that is not constant are part of the form, since SQLite gives them an
+// PRIMARY KEY and a default that is not constant are part of the form of ADD, since SQLite gives them an
 // error of its own once it has found the table: see [AddColumn.ColumnError].
 func (r *recognizer) alterTable(c *ast.AlterTable) Statement {
-	// The rows are read in full before the table is dropped, since the drop deletes them.
-	const rebuild = "; in one transaction, read all rows, drop the table, create it "
+	// The rows are in a second table while the table is dropped.
+	const rebuild = "; in one transaction, create a second table like it but without its foreign keys, copy the rows there with INSERT INTO ... SELECT, drop the table, create it "
 	// A table that another references cannot be dropped.
-	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT"
+	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way"
 	switch a := c.Action.(type) {
-	case *ast.RenameTable:
-		r.reject("ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one" + children)
-	case *ast.RenameColumn:
-		r.reject("ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again" + children)
 	case *ast.AlterColumnNotNull:
 		if a.Set.Present() {
-			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again" + children)
+			r.reject("ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again" + children)
 		}
-		r.reject("ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again" + children)
+		r.reject("ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again" + children)
 	case *ast.AddCheck:
 		r.reject("ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write")
 	case *ast.DropConstraint:
@@ -5937,16 +5973,38 @@ func (r *recognizer) alterTable(c *ast.AlterTable) Statement {
 	r.accept(c)
 	r.take(c.Alter)
 	r.take(c.Table)
-	table := r.tableName(c.Name)
-	if d, ok := c.Action.(*ast.DropColumn); ok {
-		r.accept(d)
-		r.take(d.Drop)
-		if d.Column.Present() {
-			r.take(d.Column)
+	name := r.tableName(c.Name)
+	switch a := c.Action.(type) {
+	case *ast.DropColumn:
+		r.accept(a)
+		r.take(a.Drop)
+		if a.Column.Present() {
+			r.take(a.Column)
 		}
-		return &DropColumn{Table: table, Column: r.name(d.Name)}
+		return &DropColumn{Table: name, Column: r.name(a.Name)}
+	case *ast.RenameColumn:
+		r.accept(a)
+		r.take(a.Rename)
+		if a.Column.Present() {
+			r.take(a.Column)
+		}
+		s := &RenameColumn{Table: name, Column: r.name(a.Old)}
+		r.take(a.To)
+		if slices.Contains([]string{"current_date", "current_time", "current_timestamp", "cast", "raise"}, asciiLower(a.New.Text)) {
+			// Where an expression can stand, these are a value or the start of one. SQLite writes a name
+			// without quotes into the statements that it keeps for the table and its indexes, and refuses it
+			// where one names the column in a key: `error in index i after rename`.
+			r.reject("new name of a column that is a keyword; write it in double quotes")
+		}
+		s.New = r.name(a.New)
+		return s
+	case *ast.RenameTable:
+		r.accept(a)
+		r.take(a.Rename)
+		r.take(a.To)
+		return &RenameTable{Table: name, New: r.tableName(ast.QualifiedName{Name: a.Name})}
 	}
-	return r.addColumn(c.Action.(*ast.AddColumn), table)
+	return r.addColumn(c.Action.(*ast.AddColumn), name)
 }
 
 // addColumn a to the table with the name, as [recognizer.alterTable] says.

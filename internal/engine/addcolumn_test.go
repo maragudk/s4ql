@@ -426,7 +426,7 @@ func TestEngine_addColumn(t *testing.T) {
 			{"alter table T add c int; -- end", "add_column T ok"},
 			{"alter table t add c int", "add_column t sqlite_error"},
 			{"alter table t add d int not null", "add_column t sqlite_error"},
-			{"alter table t rename column c to d", "  not_supported"},
+			{"alter table t alter column c set not null", "  not_supported"},
 		} {
 			_ = i.exec(c.src)
 			e, _ := h.last(t)
@@ -440,31 +440,19 @@ func TestEngine_addColumn(t *testing.T) {
 // TestEngine_alterRewrites follows what the refusal of each other form of ALTER TABLE says to write,
 // and compares the table with what SQLite's own form gives.
 func TestEngine_alterRewrites(t *testing.T) {
-	const rebuild = "; in one transaction, read all rows, drop the table, create it "
-	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT"
+	const rebuild = "; in one transaction, create a second table like it but without its foreign keys, copy the rows there with INSERT INTO ... SELECT, drop the table, create it "
+	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way"
 	for _, c := range []struct {
 		name, src, message string
-		// texts are what s4ql runs in one transaction in place of src: one with %v inserts the rows that
-		// read gives, each in the place of %v.
-		read  string
+		// texts are what s4ql runs in one transaction in place of src.
 		texts []string
 	}{
-		{"rename the table", "alter table t rename to u",
-			"ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one" + children,
-			"select * from t",
-			[]string{"create table u (k int primary key, a int not null default 5, b text) strict, without rowid", "insert into u values (%v)", "drop table t", "create index i on u (a desc, b)"}},
-		{"rename a column", "alter table t rename column a to c",
-			"ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again" + children,
-			"select * from t",
-			[]string{"drop table t", "create table t (k int primary key, c int not null default 5, b text) strict, without rowid", "insert into t values (%v)", "create index i on t (c desc, b)"}},
 		{"set not null", "alter table t alter column b set not null",
-			"ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again" + children,
-			"select * from t",
-			[]string{"drop table t", "create table t (k int primary key, a int not null default 5, b text not null) strict, without rowid", "insert into t values (%v)", "create index i on t (a desc, b)"}},
+			"ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again" + children,
+			[]string{"create table t2 (k int primary key, a int not null default 5, b text) strict, without rowid", "insert into t2 select * from t", "drop table t", "create table t (k int primary key, a int not null default 5, b text not null) strict, without rowid", "insert into t select * from t2", "drop table t2", "create index i on t (a desc, b)"}},
 		{"drop not null", "alter table t alter a drop not null",
-			"ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, insert the rows, and create its indexes again" + children,
-			"select * from t",
-			[]string{"drop table t", "create table t (k int primary key, a int default 5, b text) strict, without rowid", "insert into t values (%v)", "create index i on t (a desc, b)"}},
+			"ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again" + children,
+			[]string{"create table t2 (k int primary key, a int not null default 5, b text) strict, without rowid", "insert into t2 select * from t", "drop table t", "create table t (k int primary key, a int default 5, b text) strict, without rowid", "insert into t select * from t2", "drop table t2", "create index i on t (a desc, b)"}},
 	} {
 		t.Run("should "+c.name+" by the statements that the refusal says", func(t *testing.T) {
 			p := newIndexPair(t, 0, "create table t (k int primary key, a int not null default 5, b text) strict, without rowid", "create index i on t (a desc, b)",
@@ -477,23 +465,13 @@ func TestEngine_alterRewrites(t *testing.T) {
 
 			is.Equal(t, "", p.o.run(t, c.src).err, c.src)
 			is.NotError(t, p.i.c.Begin(t.Context()))
-			rows := p.i.query(c.read)
-			is.Equal(t, 3, len(rows.rows))
 			for _, text := range c.texts {
-				if !strings.Contains(text, "%v") {
-					is.Equal(t, "", p.i.exec(text).err, text)
-					continue
-				}
-				for _, row := range rows.rows {
-					// The rows hold their text in double quotes, as Go writes it.
-					text := fmt.Sprintf(text, strings.ReplaceAll(strings.ReplaceAll(row, "'", "''"), `"`, "'"))
-					is.Equal(t, "", p.i.exec(text).err, text)
-				}
+				is.Equal(t, "", p.i.exec(text).err, text)
 			}
 			is.NotError(t, p.i.c.Commit(t.Context()))
 
 			p.same("the rewrite of " + c.src)
-			p.run("insert into " + map[bool]string{true: "u", false: "t"}[c.name == "rename the table"] + " (k) values (4)")
+			p.run("insert into t (k) values (4)")
 			p.i.restart(true, engine.Options{})
 			p.same("a replay of the log into an empty cache")
 		})

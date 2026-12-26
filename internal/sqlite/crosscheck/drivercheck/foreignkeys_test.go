@@ -1,8 +1,10 @@
 package drivercheck_test
 
 import (
+	"database/sql"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"maragu.dev/is"
@@ -18,9 +20,10 @@ const excusedKey = "a statement refused for a foreign key, checked against s4ql'
 // advisedKeys matches the text of s4ql's error for a broken foreign key.
 var advisedKeys = func() *regexp.Regexp {
 	const (
-		// A name can hold a space and a quote, as `f "g`.
-		names   = `[\w "]+(, [\w "]+)*`
-		key     = `\w+ \(` + names + `\) REFERENCES \w+ \(` + names + `\)`
+		// A rename gives a name of any characters.
+		name    = `[\pL\w "]+`
+		names   = name + `(, ` + name + `)*`
+		key     = name + ` \(` + names + `\) REFERENCES ` + name + ` \(` + names + `\)`
 		child   = `a row with the values must be in the table that is referenced when the statement ends: ` + key + `(, ` + key + `)*`
 		parent  = `before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: ` + key + `(, ` + key + `)*`
 		message = `FOREIGN KEY constraint failed; `
@@ -54,10 +57,10 @@ func (k keyed) Keys() (keys []stmttest.TableKey) {
 	is.NotError(tb, err)
 	defer func() { is.NotError(tb, rows.Close()) }()
 	for rows.Next() {
-		var child, parent, onDelete string
+		var child, parent, onDelete, onUpdate string
 		var id, column, references int
-		is.NotError(tb, rows.Scan(&child, &parent, &id, &column, &references, &onDelete))
-		keys = stmttest.AddKeyColumn(keys, child, parent, id, column, references, onDelete)
+		is.NotError(tb, rows.Scan(&child, &parent, &id, &column, &references, &onDelete, &onUpdate))
+		keys = stmttest.AddKeyColumn(keys, child, parent, id, column, references, onDelete, onUpdate)
 	}
 	is.NotError(tb, rows.Err())
 	return keys
@@ -94,11 +97,14 @@ func addsKey(s stmt.Statement) bool {
 
 // keyRefused checks the outcome got of s, where s4ql refuses it for a foreign key or its rule does. It gives
 // what is wrong, and whether it decided.
-func (p *pair) keyRefused(src string, s stmt.Statement, got outcome, o runner) (failure string, decided bool) {
+func (p *pair) keyRefused(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) (failure string, decided bool) {
 	p.tb.Helper()
 	rule := p.keyRefusal(s, o)
 	if rule == "" {
-		return "", false
+		if failure, decided = p.moveRefused(src, c, s, runs, got, o); !decided {
+			failure, decided = p.miscounted(src, c, s, runs, got, o)
+		}
+		return failure, decided
 	}
 	for _, r := range got.runs() {
 		if !r.notSupported() || !strings.Contains(r.err, rule) {
@@ -107,9 +113,118 @@ func (p *pair) keyRefused(src string, s stmt.Statement, got outcome, o runner) (
 	}
 	p.y.excused(excusedKey)
 	if p.y != nil {
-		p.y.reached(map[bool]string{true: "alterdrop: ", false: "foreign keys: "}[p.drops] + "refused: " + rule)
+		p.y.reached(p.refusedPrefix + "refused: " + rule)
 	}
 	return "", true
+}
+
+// moveRefused checks the outcome got of s where s4ql refuses it since a cascade of an update gives another
+// primary key to a row that the update has yet to change, which only an update whose cascades reach the key of
+// its own table can do. It does not look at the rows of the moment. SQLite runs the
+// runs that s4ql did not refuse. It gives what is wrong, and whether it decided.
+func (p *pair) moveRefused(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) (failure string, decided bool) {
+	p.tb.Helper()
+	u, ok := s.(*stmt.Update)
+	if !ok || !p.foreigns {
+		return "", false
+	}
+	refused := func(r outcome) bool {
+		return r.notSupported() && strings.Contains(r.err, "changes the primary key of another before the UPDATE comes to it")
+	}
+	if !slices.ContainsFunc(got.runs(), refused) {
+		return "", false
+	}
+	table, columns := p.columnsIn(o, u.Table.Value)
+	if _, moves := stmttest.CascadeKinds(u.Set, table, columns, keyed{p, o}.Keys(), func(table string) []int {
+		_, columns := p.columnsIn(o, table)
+		return stmttest.KeyOf(columns)
+	}); !moves {
+		return fmt.Sprintf("%q: s4ql gives %v, and no cascade can change a primary key of the table", src, got), true
+	}
+	p.y.excused("an update whose cascade changes the primary key of a row that it has yet to change")
+	return p.compareRuns(src, c, s, runs, got, o, func(i int) bool { return !refused(got.runs()[i]) }), true
+}
+
+// compareRuns compares the runs of s in the outcome got that ran picks with SQLite's.
+func (p *pair) compareRuns(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner, ran func(int) bool) string {
+	p.tb.Helper()
+	var picked []outcome
+	var with [][]any
+	for i, r := range got.runs() {
+		if ran(i) {
+			r.next = nil
+			picked, with = append(picked, r), append(with, runs[i])
+		}
+	}
+	if picked == nil {
+		return ""
+	}
+	picked[0].call, picked[0].next = c, picked[1:]
+	if want := p.poolAffected(s, p.runSQLite(o, c, s, firstStatement(src), with)); p.poolAffected(s, picked[0]).full() != want.full() {
+		return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, with, picked[0].full(), want.full())
+	}
+	return ""
+}
+
+// miscounted checks the outcome got of the write s against the rows without their parent that SQLite's own check
+// finds. SQLite counts such rows as it goes, and its count can miss one after an update of a table that references
+// itself, also by a cascade. So miscounted tries each run in SQLite in a savepoint that it takes back. Where SQLite
+// lets a run pass that leaves such a row, s4ql must give its error of a broken key, and the other runs are compared
+// as ever. It gives what is wrong, and whether it decided.
+func (p *pair) miscounted(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) (failure string, decided bool) {
+	tb := p.tb
+	tb.Helper()
+	switch s.(type) {
+	case *stmt.Update, *stmt.Insert:
+	default:
+		return "", false
+	}
+	if !p.foreigns || p.tx != nil && p.tx.readOnly || len(got.runs()) > len(runs) {
+		return "", false
+	}
+	on := o
+	if db, ok := o.(*sql.DB); ok {
+		// The savepoints need one connection.
+		conn, err := db.Conn(tb.Context())
+		is.NotError(tb, err)
+		defer func() { is.NotError(tb, conn.Close()) }()
+		on = conn
+	}
+	exec := func(src string) {
+		_, err := on.ExecContext(tb.Context(), src)
+		is.NotError(tb, err)
+	}
+	orphans := func() (found bool) {
+		is.NotError(tb, on.QueryRowContext(tb.Context(), "select exists (select * from pragma_foreign_key_check)").Scan(&found))
+		return found
+	}
+	if orphans() {
+		return fmt.Sprintf("%q: a row of SQLite lacks its parent before it", src), true
+	}
+	// The trial counts nothing.
+	y := p.y
+	p.y = nil
+	exec("savepoint s4ql_keys")
+	missed := map[int]bool{}
+	for i, r := range got.runs() {
+		exec("savepoint s4ql_run")
+		if want := p.runSQLite(on, callExec, s, firstStatement(src), [][]any{runs[i]}); want.failed == "" && orphans() {
+			missed[i] = true
+			exec("rollback to s4ql_run")
+			if r.err != "19/787: FOREIGN KEY constraint failed" || r.failed == "prepare" || r.failed == "rows" || len(r.rows)+len(r.before) > 0 {
+				failure = fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand in SQLite, whose count misses it, a row lacks its parent", src, runs[i], r.full())
+			}
+		}
+		exec("release s4ql_run")
+	}
+	exec("rollback to s4ql_keys")
+	exec("release s4ql_keys")
+	p.y = y
+	if len(missed) == 0 || failure != "" {
+		return failure, failure != ""
+	}
+	p.y.excused("SQLite's count of broken keys misses a row without its parent, which its own check finds")
+	return p.compareRuns(src, c, s, runs, got, o, func(i int) bool { return !missed[i] }), true
 }
 
 // reachForeign counts what the write s, whose outcome is got, does with the foreign keys on o, as
@@ -131,10 +246,10 @@ func (p *pair) reachForeign(s stmt.Statement, got outcome, o runner) {
 	switch {
 	case what == "":
 	case got.failed == "":
-		p.y.reached("foreign keys: " + what)
+		p.y.reached(p.keyPrefix + what)
 	case strings.HasPrefix(got.err, "19/787: "):
-		p.y.reached("foreign keys: " + what + " that fails: FOREIGN KEY constraint failed")
+		p.y.reached(p.keyPrefix + what + " that fails: FOREIGN KEY constraint failed")
 	default:
-		p.y.reached("foreign keys: " + what + " that fails")
+		p.y.reached(p.keyPrefix + what + " that fails")
 	}
 }

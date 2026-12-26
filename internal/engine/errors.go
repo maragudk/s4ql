@@ -24,8 +24,9 @@ var (
 	// is never SQLite's error.
 	ErrInternal = errors.New("s4ql: internal error")
 
-	// ErrArguments is matched by the error of a statement that is given another number of arguments
-	// than it has parameters. Its message says both numbers. SQLite binds NULL to a parameter that is
+	// ErrArguments is matched by the error of a statement whose arguments are not one for each of its
+	// parameters: another number of them, or a name that no parameter has, that two arguments have, or that
+	// no argument has. Its message says both numbers, or the name. SQLite binds NULL to a parameter that is
 	// given no argument, and refuses an argument for a parameter that the statement does not have;
 	// s4ql refuses both, and runs nothing. It is not SQLite's error, and not "not supported".
 	ErrArguments = errors.New("s4ql: wrong number of arguments")
@@ -65,18 +66,10 @@ var (
 	errTxPanicked = fmt.Errorf("%w: the transaction panicked", ErrInternal)
 )
 
-// checkArguments of a statement with the given number of parameters: the error of [countArguments],
-// and then "not supported" for the first argument that is not a value that a column can hold, as
-// [checkArgument] says. Whether it is of the type of its column is checked when the statement runs,
-// after SQLite's errors of the names. No value of an argument is in an error.
-func checkArguments(parameters int, args []*s4qlpb.Value) error {
-	if err := countArguments(parameters, len(args)); err != nil {
-		return err
-	}
-	return checkValues(args)
-}
-
-// checkValues args, the arguments of a statement, as [checkArgument] checks each, by its number.
+// checkValues args, the arguments of a statement in the order of its parameters: "not supported" for the first
+// one that is not a value that a column can hold, as [checkArgument] says, by its number. Whether it is of the
+// type of its column is checked when the statement runs, after SQLite's errors of the names. No value of an
+// argument is in an error.
 func checkValues(args []*s4qlpb.Value) error {
 	for i, a := range args {
 		if err := checkArgument(i+1, a); err != nil {
@@ -238,15 +231,6 @@ func kindName(v *s4qlpb.Value) string {
 		return "NULL"
 	}
 	return fmt.Sprint("a value of kind ", v.WhichKind())
-}
-
-// countArguments: [ErrArguments] if n arguments are not one for each of the given number of
-// parameters, with both numbers in its message, and nil otherwise.
-func countArguments(parameters, n int) error {
-	if n == parameters {
-		return nil
-	}
-	return fmt.Errorf("%w: %v for a statement with %v %v", ErrArguments, n, parameters, parameterNoun(parameters))
 }
 
 // internalError that matches [ErrInternal], and wraps nothing else.
@@ -462,6 +446,42 @@ func columnTooLong(table, column string) error {
 // the index.
 func tooLongForCache(what, name string) error {
 	return fmt.Errorf("%w: the %v %v, whose statement in the cache is longer than the length limit", stmt.ErrNotSupported, what, name)
+}
+
+// renameTooLong is s4ql's "not supported" for the new name of a table or a column, what, with which a
+// statement of the cache is longer than the length limit, that of the table, of one of its indexes, or of a
+// table that references it, or with which one that SQLite writes to rename it may be.
+func renameTooLong(what, name string) error {
+	return fmt.Errorf("%w: the name %v of the %v, with which a statement in the cache or one of SQLite's may be longer than the length limit; choose a shorter one", stmt.ErrNotSupported, name, what)
+}
+
+// renameTooBig is the error of a rename of a table to the name to, or of one of its columns, what, for which
+// SQLite may write a statement that is too long under the length limit, or nil. SQLite renames with UPDATE
+// statements of sqlite_schema whose text it formats under the limit, with the name of the table and the new
+// name in single quotes and with every single quote doubled, and it can give `string or blob too big` if such
+// a text is limit bytes or longer. For a table, 3.55.0 has both names there four times beside less than 720
+// bytes, and 3.54.1 at most three times beside less than 320. For a column, both have the table there twice
+// and the new name once beside less than 300.
+//
+// SQLite also refuses a rename after which the statement of the table as it was written is too long, which
+// only SQLite knows.
+func renameTooBig(what, table, to string, limit int) error {
+	quoted := func(s string) int { return len(s) + strings.Count(s, "'") + 2 }
+	size := func(to string) int {
+		if what == "column" {
+			return 300 + 2*quoted(table) + quoted(to)
+		}
+		return 720 + 4*quoted(table) + 4*quoted(to)
+	}
+	switch {
+	case size(to) < limit:
+		return nil
+	case what == "table" && size("x") >= limit:
+		// No other name helps. For a column, one always does, since a table whose name is too long for that
+		// has no room in the schema.
+		return fmt.Errorf("%w: the rename of the table %v, for whose name a statement of SQLite's may be longer than the length limit", stmt.ErrNotSupported, table)
+	}
+	return renameTooLong(what, to)
 }
 
 // columnOfCast is s4ql's "not supported" for a column whose default is a CAST of a literal, on a table

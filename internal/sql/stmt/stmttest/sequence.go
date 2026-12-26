@@ -183,15 +183,17 @@ type Sequence struct {
 	ors *orSequence
 	// conditional draws the calls of [Profile.Conditional], or is nil.
 	conditional *conditionalSequence
-	// keys draws the calls of [Profile.KeyColumns], or is nil.
+	// keys draws the calls of [Profile.KeyColumns] and of [Profile.Lookups], or is nil.
 	keys *keySequence
 	// sets draws every call of [InSubquery], on the tables of joins, or is nil.
 	sets *setSequence
 	// correlated draws every call of [CorrelatedSubqueries], on the tables of joins, or is nil.
 	correlated *correlatedSequence
+	// inserting draws every call of [InsertSelect], or is nil.
+	inserting *selectedSequence
 	// uniques draws the calls of [Profile.Uniques], or is nil.
 	uniques *uniqueSequence
-	// foreigns draws the calls of [Profile.ForeignKeys], or is nil.
+	// foreigns draws the calls of [Profile.ForeignKeys] and [Profile.KeyUpdates], or is nil.
 	foreigns *foreignSequence
 	// snapshots draws the calls of [Profile.Snapshots], or is nil.
 	snapshots *snapshotSequence
@@ -203,10 +205,14 @@ type Sequence struct {
 	schemas *schemaSequence
 	// insertErrors draws the calls of [Profile.InsertErrors], or is nil.
 	insertErrors *insertErrorSequence
+	// params draws every call of a sequence of [Profile.Params], or is nil.
+	params *paramSequence
 	// adds draws every call of a sequence of [Profile.AddColumns], or is nil.
 	adds *addSequence
 	// drops draws every call of a sequence of [Profile.DropColumns], or is nil.
 	drops *dropSequence
+	// renames draws every call of a sequence of [Profile.Renames], or is nil.
+	renames *renameSequence
 	// likes draws every call of a profile of LIKE, whose setup and queue are those of joins, or is nil.
 	likes *likeSequence
 	// textFns draws the calls of [Profile.TextFns], or is nil.
@@ -215,6 +221,8 @@ type Sequence struct {
 	json *jsonSequence
 	// windows draws every call of a profile of window functions, or is nil.
 	windows *windowSequence
+	// uniqueOrders draws every call of a sequence of [Profile.UniqueOrders], or is nil.
+	uniqueOrders *uniqueOrderSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
 	// since then no drop table, whether SQLite took the statement or not. The texts of [Others] are
 	// not followed, of which one creates a table and one drops one.
@@ -286,6 +294,9 @@ func (q *Sequence) IndexNames() []string {
 	if q.windows != nil {
 		names = append(names, q.windows.indexes...)
 	}
+	if q.uniqueOrders != nil {
+		names = append(names, q.uniqueOrders.indexes...)
+	}
 	if q.cte != nil {
 		names = append(names, q.cte.indexes...)
 	}
@@ -297,6 +308,12 @@ func (q *Sequence) IndexNames() []string {
 		for _, ix := range SchemaIndexes() {
 			names = append(names, ix.Name)
 		}
+	}
+	if q.params != nil {
+		names = append(names, "p_n", "q_p")
+	}
+	if q.inserting != nil {
+		names = append(names, q.inserting.indexes...)
 	}
 	return names
 }
@@ -551,9 +568,15 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaKeys) {
 		q.keys = newKeySequence(q.entity(areaKeys, "tables"))
 	}
+	if p.on(areaLookups) {
+		q.keys = newLookupSequence(q.entity(areaLookups, "tables"))
+	}
 	if p.on(areaSets) {
 		q.sets = newSetSequence(q.entity(areaSets, "tables"))
 		q.joins = q.sets.tables
+	}
+	if p.on(areaInsertSelect) {
+		q.inserting = newSelectedSequence(q.entity(areaInsertSelect, "tables"))
 	}
 	if p.on(areaCorrelated) {
 		q.correlated = newCorrelatedSequence(q.entity(areaCorrelated, "tables"))
@@ -562,8 +585,14 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaUniques) {
 		q.uniques = newUniqueSequence(q.entity(areaUniques, "tables"))
 	}
+	if p.on(areaParams) {
+		q.params = newParamSequence(q.entity(areaParams, "tables"))
+	}
 	if p.on(areaForeignKeys) {
-		q.foreigns = newForeignSequence(q.entity(areaForeignKeys, "tables"))
+		q.foreigns = newForeignSequence(q.entity(areaForeignKeys, "tables"), false)
+	}
+	if p.on(areaKeyUpdates) {
+		q.foreigns = newForeignSequence(q.entity(areaKeyUpdates, "tables"), true)
 	}
 	if p.on(areaSnapshots) {
 		q.snapshots = newSnapshotSequence(q.entity(areaSnapshots, "tables"))
@@ -583,6 +612,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaDropColumns) {
 		q.drops = newDropSequence(q.entity(areaDropColumns, "tables"))
 	}
+	if p.on(areaRenames) {
+		q.renames = newRenameSequence(q.entity(areaRenames, "tables"))
+	}
 	if p.on(areaLikes) {
 		q.likes = newLikeSequence(q.entity(areaLikes, "tables"))
 		q.joins = q.likes.tables
@@ -595,6 +627,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaWindows) {
 		q.windows = newWindowSequence(q.entity(areaWindows, "tables"))
+	}
+	if p.on(areaUniqueOrders) {
+		q.uniqueOrders = newUniqueOrderSequence(q.entity(areaUniqueOrders, "tables"))
 	}
 	return q, nil
 }
@@ -2578,10 +2613,10 @@ var Others = []string{
 	`create table %[1]v ("" int primary key) strict, without rowid`,
 	"insert into %[1]v (%[2]v) values (%[3]v), (%[3]v)",
 	"insert into %[1]v (%[2]v) values (?), (?)",
-	"insert into %[1]v (%[2]v) values (?1)",
-	"insert into %[1]v (%[2]v) values (:a)",
-	"insert into %[1]v (%[2]v) values (@a)",
-	"insert into %[1]v (%[2]v) values ($a)",
+	"insert into %[1]v (%[2]v) values (?01)",
+	"insert into %[1]v (%[2]v) values (:é)",
+	"insert into %[1]v (%[2]v) values (#a)",
+	"insert into %[1]v (%[2]v) values ($a::b)",
 	"insert into %[1]v (%[2]v) values (+?)",
 	"insert into %[1]v (%[2]v) values (? ?)",
 	"select * from %[1]v where %[2]v = ?",
@@ -2648,6 +2683,18 @@ type Call struct {
 	Besides *Besides
 	// Errors names the errors that the text of an insert of [Profile.InsertErrors] has, of which SQLite gives one.
 	Errors []string
+	// Typed is Src with its parameters as numbers or names, or nil for a call that [Retype] can write anew.
+	Typed *Typed
+	// Ordered reports whether the ORDER BY of a query of [Params] leaves no two rows tied.
+	Ordered bool
+	// Mistyped are the arguments of a call of [Params], by their number from 1, that their place refuses for
+	// their type, or as a NULL for a LIMIT.
+	Mistyped []int
+	// Wrong is the error of s4ql for the arguments of a call of [Params], which are not one for each parameter,
+	// or "", Fault says what is wrong with them, and Named are their names, "" for one without, or nil for
+	// arguments by position.
+	Wrong, Fault string
+	Named        []string
 	// At is the time at which the call runs, or the zero time for a call that runs at any time.
 	At time.Time
 	// Sound reports whether no value that the call reads can fail an expression of it.
@@ -2726,6 +2773,9 @@ func (q *Sequence) OpeningLen() int {
 	}
 	if q.windows != nil {
 		return len(q.windows.queue)
+	}
+	if q.uniqueOrders != nil {
+		return len(q.uniqueOrders.queue)
 	}
 	if q.cte != nil {
 		return len(q.cte.queue)
@@ -2938,11 +2988,17 @@ func (q *Sequence) next() Call {
 	if q.sets != nil {
 		return q.sets.next(q.stream(areaSets))
 	}
+	if q.inserting != nil {
+		return q.inserting.next(q.stream(areaInsertSelect))
+	}
 	if q.correlated != nil {
 		return q.correlated.next(q.stream(areaCorrelated))
 	}
 	if q.likes != nil {
 		return q.likes.next(q.stream(areaLikes))
+	}
+	if q.params != nil {
+		return q.params.next(q.stream(areaParams))
 	}
 	if q.values != nil {
 		return q.values.next(q.stream(areaValuesExprs))
@@ -2959,8 +3015,14 @@ func (q *Sequence) next() Call {
 	if q.drops != nil {
 		return q.drops.next(q.stream(areaDropColumns))
 	}
+	if q.renames != nil {
+		return q.renames.next(q.stream(areaRenames))
+	}
 	if q.windows != nil {
 		return q.windows.next(q.stream(areaWindows))
+	}
+	if q.uniqueOrders != nil {
+		return q.uniqueOrders.next(q.stream(areaUniqueOrders))
 	}
 	if q.joins != nil && q.joins.chained {
 		return q.joins.next(q.stream(areaChains))
@@ -2986,13 +3048,20 @@ func (q *Sequence) next() Call {
 		return q.conditional.next(q.stream(areaConditional))
 	}
 	if q.keys != nil {
+		if q.keys.lookups {
+			return q.keys.next(q.stream(areaLookups))
+		}
 		return q.keys.next(q.stream(areaKeys))
 	}
 	if q.uniques != nil {
 		return q.uniques.next(q.stream(areaUniques))
 	}
 	if q.foreigns != nil {
-		return q.foreigns.next(q.stream(areaForeignKeys))
+		area := areaForeignKeys
+		if q.foreigns.updates {
+			area = areaKeyUpdates
+		}
+		return q.foreigns.next(q.stream(area))
 	}
 	if q.snapshots != nil {
 		return q.snapshots.next(q.stream(areaSnapshots))

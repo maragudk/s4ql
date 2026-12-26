@@ -22,7 +22,7 @@ func (p *pair) inOrder(s stmt.Statement, first string, runs [][]any, o runner) s
 	if p.foreigns {
 		// SQLite's count of broken keys is wrong for some updates of a table that references itself.
 		if counted := stmttest.CountedRight(s, first, keyed{p, o}); counted != "" {
-			p.y.reached("foreign keys: update that SQLite runs with a column of the key set to itself")
+			p.y.reached(p.keyPrefix + "update that SQLite runs with a column of the key set to itself")
 			return counted
 		}
 	}
@@ -62,6 +62,9 @@ func (p *pair) inOrder(s stmt.Statement, first string, runs [][]any, o runner) s
 type orderedText struct {
 	src   string
 	parts []stmt.Part
+	// failedAt gives the outcome of s4ql as that of the statement of a number, from 0, by which the error of a
+	// text with numbers or names in place of a plain ? says which argument it is of. It is nil for a plain text.
+	failedAt func(i int) outcome
 }
 
 // replace the text of the part at i, and move the spans of the parts after it.
@@ -97,6 +100,13 @@ func (p *pair) uniqueSets(table string, columns []stmttest.TableColumn, o runner
 	}
 	is.NotError(tb, rows.Err())
 	return sets
+}
+
+// uniqueOn gives the unique sets of a table on o beside its primary key, as [stmttest.OrderRule] asks for them.
+func (p *pair) uniqueOn(o runner) func(table string, columns []stmttest.TableColumn) []stmttest.UniqueSet {
+	return func(table string, columns []stmttest.TableColumn) []stmttest.UniqueSet {
+		return p.uniqueSets(table, columns, o)[1:]
+	}
 }
 
 // reachUnique counts what the write s, whose outcome is got, did with the unique sets of its table on o, as
@@ -139,14 +149,18 @@ func uniqueOutcome(got outcome) string {
 }
 
 // advised reports whether err, an error of s4ql with SQLite's message and codes, may give the text of its
-// error, which is the message and after it the advice for an update whose own order of rows made it fail, or the
-// foreign keys that the statement breaks and what mends them, and nothing else.
+// error, which is the message and after it the advice for an update whose own order of rows made it fail, the
+// foreign keys that the statement breaks and what mends them, or that for the ON CONFLICT of an insert of the rows
+// of a select, and nothing else.
 func advised(err error, e *s4ql.Error) bool {
 	if err.Error() == e.Message {
 		return true
 	}
 	if e.ExtendedCode == 787 {
 		return advisedKeys.MatchString(err.Error())
+	}
+	if err.Error() == e.Message+"; write WHERE TRUE before the ON CONFLICT of an INSERT with SELECT, since an ON after the FROM is read as that of a join" {
+		return e.ExtendedCode == 1 && strings.EqualFold(e.Message, `near "do": syntax error`)
 	}
 	advice, ok := strings.CutPrefix(err.Error(), e.Message+"; the UPDATE changes the row that has these values after this one; ")
 	return ok && slices.Contains([]int{1555, 2067}, e.ExtendedCode) && slices.Contains([]string{

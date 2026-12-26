@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -173,6 +174,27 @@ func TestTable_scanSQL(t *testing.T) {
 			is.EqualSlice(t, test.args, cargs)
 		})
 	}
+
+	t.Run("should fill a list of values up to a power of two with NULL, and with none of the values, which can be long", func(t *testing.T) {
+		for n, want := range map[int]string{1: "9", 2: "1 9", 3: "1 2 9 null", 5: "1 2 3 4 9 null null null"} {
+			scan := IndexScan{Order: []KeyColumn{{Position: 1}}}
+			for i := range n - 1 {
+				scan.In = append(scan.In, s4qlpb.Value_builder{Integer: new(int64(i + 1))}.Build())
+			}
+			scan.In = append(scan.In, v9)
+			_, args, _, err := tb.scanSQL(nil, scan, bugs{})
+			is.NotError(t, err)
+			var got []string
+			for _, a := range args {
+				if v := a.(*s4qlpb.Value); v.HasNull() {
+					got = append(got, "null")
+				} else {
+					got = append(got, fmt.Sprint(v.GetInteger()))
+				}
+			}
+			is.Equal(t, want, strings.Join(got, " "))
+		}
+	})
 }
 
 // stepSort opens a connection of the cache through a VFS of faultvfs, with a length limit of 1000

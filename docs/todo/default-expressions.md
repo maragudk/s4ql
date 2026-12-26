@@ -40,7 +40,7 @@ Each with s4ql's `not supported` error, by a name of its own. The names are rows
 - A function that s4ql does not have, such as `quote(...)`: `function that s4ql does not have; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT`.
 - A function that expressions have and that `defaultFunctions` does not list: `function that a DEFAULT does not take`. No statement gets this message today, since the list holds every function of the pass. It waits for the next function that expressions get before a decision puts it among the functions of a default, and `TestRecognize_defaultFunctions` reaches it by taking `hex` out of the list.
 - A comparison, such as `default (1 = 1)`: `comparison in a DEFAULT`. `and`: `AND in a DEFAULT`. `or`: `OR in a DEFAULT`. `is null` and `is not null`: `IS`. `not`, so also `not exists`: `NOT operator`.
-- What an expression refuses anywhere keeps its name: `parentheses` for `((1))`, `+ sign`, `hex literal`, `division by zero` for a literal zero as the divisor, `string in arithmetic`, `number in a concatenation`, `number as an argument`, `numbered parameter`, `named parameter`, and `subquery` for a subquery as an operand.
+- What an expression refuses anywhere keeps its name: `parentheses` for `((1))`, `+ sign`, `hex literal`, `division by zero` for a literal zero as the divisor, `string in arithmetic`, `number in a concatenation`, `number as an argument`, and `subquery` for a subquery as an operand.
 - A second DEFAULT of the column, also after one in parentheses: `second DEFAULT`. A default on a generated column: `generated column`.
 
 ## The rules decided
@@ -72,7 +72,7 @@ Each with s4ql's `not supported` error, by a name of its own. The names are rows
 ## Differences from SQLite
 
 - **SQLite computes what s4ql fails.** `default (9223372036854775807 + 1)` on an `int` column gives `cannot store REAL value in INT column t.v` in SQLite, `default (1 / (1 - 1))` stores NULL or gives `NOT NULL constraint failed`, and `default (1e308 * 10.0)` stores an infinity. s4ql gives its evaluation error for each, as everywhere.
-- **A refusal of s4ql's own stays** where SQLite would say "not constant": a numbered parameter, `t.k`, a subquery as an operand, and a column in a second pair of parentheses keep the names above.
+- **A refusal of s4ql's own stays** where SQLite would say "not constant": `t.k`, a subquery as an operand, and a column in a second pair of parentheses keep the names above.
 - **A syntax error after a default that is not constant.** SQLite gives "not constant" also where a syntax error follows later in the text, and s4ql gives the syntax error. This is the known gap that `duplicate column name` has.
 
 ## How it is checked

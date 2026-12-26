@@ -379,10 +379,11 @@ func TestCommitReader(t *testing.T) {
 		}())},
 		{name: "should refuse a field it does not know in a foreign key as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := foreignKeys(createTable("t", []string{"a", "b"}, []uint32{0}), foreignKey("p", noAction, []uint32{1}, "x"))
-			withUnknown(c.GetCreateTable().GetForeignKeys()[0], 6, protowire.VarintType)
+			withUnknown(c.GetCreateTable().GetForeignKeys()[0], 7, protowire.VarintType)
 			return c
 		}())},
 		{name: "should refuse an action of a foreign key that it does not know as newer", b: changeRecord(foreignKeys(createTable("t", []string{"a", "b"}, []uint32{0}), foreignKey("p", 4, []uint32{1}, "x")))},
+		{name: "should refuse an action for an update of a foreign key that it does not know as newer", b: changeRecord(foreignKeys(createTable("t", []string{"a", "b"}, []uint32{0}), onUpdate(foreignKey("p", noAction, []uint32{1}, "x"), 2)))},
 		{name: "should refuse a field it does not know in a constraint of uniqueness as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := unique(createTable("t", []string{"a", "b"}, []uint32{0}), 0, []uint32{1})
 			withUnknown(c.GetCreateTable().GetUnique()[0], 2, protowire.VarintType)
@@ -439,6 +440,16 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse a field it does not know in the column of add column as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := addColumn("t", "b", s4qlpb.Type_TYPE_INT, nil)
 			withUnknown(c.GetAddColumn().GetColumn(), 6, protowire.VarintType)
+			return c
+		}())},
+		{name: "should refuse a field it does not know in rename column as newer", b: changeRecord(func() *s4qlpb.Change {
+			c := renameColumn("t", 1, "b")
+			withUnknown(c.GetRenameColumn(), 4, protowire.VarintType)
+			return c
+		}())},
+		{name: "should refuse a field it does not know in rename table as newer", b: changeRecord(func() *s4qlpb.Change {
+			c := renameTable("t", "u")
+			withUnknown(c.GetRenameTable(), 3, protowire.VarintType)
 			return c
 		}())},
 		{name: "should refuse a field it does not know in drop table as newer", b: changeRecord(func() *s4qlpb.Change {
@@ -817,6 +828,20 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse a drop index without a name", b: changeRecord(dropIndex("")), why: "drop_index.index is empty"},
 		{name: "should refuse a drop index whose name holds NUL", b: changeRecord(dropIndex("a\x00b")), why: "holds the character NUL"},
 		{name: "should refuse a drop index whose name is not valid UTF-8", b: changeRecord(rawChange(6, protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte("\xff")))), why: "record 2: string field contains invalid UTF-8"},
+		{name: "should refuse a rename column without a table name", b: changeRecord(renameColumn("", 1, "b")), why: "rename_column.table is empty"},
+		{name: "should refuse a rename column without a position", b: changeRecord(func() *s4qlpb.Change {
+			c := renameColumn("t", 1, "b")
+			c.GetRenameColumn().ClearColumn()
+			return c
+		}()), why: "rename_column has no column"},
+		{name: "should refuse a rename column without a new name", b: changeRecord(renameColumn("t", 0, "")), why: "rename_column.name is empty"},
+		{name: "should refuse a rename column whose new name holds NUL", b: changeRecord(renameColumn("t", 0, "a\x00")), why: "holds the character NUL"},
+		{name: "should refuse a rename table without a table name", b: changeRecord(renameTable("", "u")), why: "rename_table.table is empty"},
+		{name: "should refuse a rename table without a new name", b: changeRecord(renameTable("t", "")), why: "rename_table.name is empty"},
+		{name: "should refuse a rename table whose new name holds NUL", b: changeRecord(renameTable("t", "\x00")), why: "holds the character NUL"},
+		{name: "should refuse a rename table to its own name in another case of ASCII letters", b: changeRecord(renameTable("Ab", "aB")), why: "gives the table \"Ab\" its own name, \"aB\""},
+		{name: "should refuse a rename column after an upserted row", b: join(changeRecord(upsertRows("t", []uint32{0}, []*s4qlpb.Value{integer(1)})), record(2, dropTable("u")), record(2, renameColumn("t", 0, "b"))), why: "record 4 renames after a change of a row"},
+		{name: "should refuse a rename table after a deleted row", b: join(changeRecord(deleteRows("t", []*s4qlpb.Value{integer(1)})), record(2, renameTable("t", "u"))), why: "record 3 renames after a change of a row"},
 		{name: "should refuse an empty add column", b: changeRecord(s4qlpb.Change_builder{AddColumn: &s4qlpb.AddColumn{}}.Build()), why: "add_column.table is empty"},
 		{name: "should refuse an add column without a table name", b: changeRecord(addColumn("", "b", s4qlpb.Type_TYPE_INT, nil)), why: "add_column.table is empty"},
 		{name: "should refuse an add column whose table name holds NUL", b: changeRecord(addColumn("a\x00", "b", s4qlpb.Type_TYPE_INT, nil)), why: "holds the character NUL"},
@@ -1104,6 +1129,8 @@ const (
 	noAction = s4qlpb.DeleteAction_DELETE_ACTION_NO_ACTION
 	cascade  = s4qlpb.DeleteAction_DELETE_ACTION_CASCADE
 	setNull  = s4qlpb.DeleteAction_DELETE_ACTION_SET_NULL
+
+	updateCascade = s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE
 )
 
 // foreignKey of the columns at the given positions, which references the parent columns of the table
@@ -1120,6 +1147,19 @@ func foreignKey(parent string, action s4qlpb.DeleteAction, columns []uint32, par
 func tableConstraint(k *s4qlpb.ForeignKey) *s4qlpb.ForeignKey {
 	k.SetTableConstraint(true)
 	return k
+}
+
+// onUpdate gives the foreign key k the action for an update, and returns k.
+func onUpdate(k *s4qlpb.ForeignKey, action s4qlpb.UpdateAction) *s4qlpb.ForeignKey {
+	k.SetOnUpdate(action)
+	return k
+}
+
+// updating is the create table of a table with two foreign keys whose action for an update is a cascade, one
+// of them of two columns and to the table itself, and one key without it.
+func updating() *s4qlpb.Change {
+	return foreignKeys(nullable(createTable("child", []string{"org", "id", "up"}, []uint32{0, 1}), 2),
+		onUpdate(foreignKey("orgs", cascade, []uint32{0}, "id"), updateCascade), onUpdate(foreignKey("child", noAction, []uint32{0, 2}, "org", "id"), updateCascade), foreignKey("n", noAction, []uint32{1}, "id"))
 }
 
 // foreignKeys gives the create table c the foreign keys, and returns c.
@@ -1288,6 +1328,14 @@ func addColumn(table, name string, typ s4qlpb.Type, dflt *s4qlpb.Expression) *s4
 
 func dropColumn(table string, column uint32) *s4qlpb.Change {
 	return s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: &table, Column: &column}.Build()}.Build()
+}
+
+func renameColumn(table string, column uint32, name string) *s4qlpb.Change {
+	return s4qlpb.Change_builder{RenameColumn: s4qlpb.RenameColumn_builder{Table: &table, Column: &column, Name: &name}.Build()}.Build()
+}
+
+func renameTable(table, name string) *s4qlpb.Change {
+	return s4qlpb.Change_builder{RenameTable: s4qlpb.RenameTable_builder{Table: &table, Name: &name}.Build()}.Build()
 }
 
 func upsertRows(table string, columns []uint32, rows ...[]*s4qlpb.Value) *s4qlpb.Change {
@@ -1567,6 +1615,48 @@ func commitSamples() []commitSample {
 				{change: deleteRows("t", []*s4qlpb.Value{integer(1)})},
 				{change: upsertRows("t", []uint32{0, 1}, []*s4qlpb.Value{integer(2), text("two")})},
 				{annotation: statement("alter table t drop column b")},
+			},
+		},
+		{
+			file:       "commit-v0-renames.bin",
+			parent:     format.Name(sha256.Sum256([]byte("commit-v0-foreign-keys.bin"))),
+			commitTime: time.Date(2026, 12, 25, 21, 40, 0, 0, time.UTC),
+			random:     format.Random{0x5c, 0x02, 0xf7, 0x88, 0x3e, 0xd9, 0x11, 0xa6, 0x70, 0xcb, 0x4f, 0x95, 0x2d, 0xe8, 0x06, 0xb3},
+			write: func(w *format.CommitWriter) error {
+				return errors.Join(
+					w.RenameTable(renameTable("t", "t \"old\"").GetRenameTable()),
+					w.CreateTable(createTable("t", []string{"id"}, []uint32{0}).GetCreateTable()),
+					w.RenameColumn(renameColumn("users", 2, "é").GetRenameColumn()),
+					w.RenameColumn(renameColumn("users", 0, "email").GetRenameColumn()),
+					w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{integer(1)}),
+					w.Annotate(statement("alter table t rename to \"t \"\"old\"\"\"")),
+				)
+			},
+			want: []item{
+				{change: renameTable("t", "t \"old\"")},
+				{change: createTable("t", []string{"id"}, []uint32{0})},
+				{change: renameColumn("users", 2, "é")},
+				{change: renameColumn("users", 0, "email")},
+				{change: upsertRows("t", []uint32{0}, []*s4qlpb.Value{integer(1)})},
+				{annotation: statement("alter table t rename to \"t \"\"old\"\"\"")},
+			},
+		},
+		{
+			file:       "commit-v0-on-update.bin",
+			parent:     format.Name(sha256.Sum256([]byte("commit-v0-foreign-keys.bin"))),
+			commitTime: time.Date(2026, 12, 25, 18, 5, 0, 0, time.UTC),
+			random:     format.Random{0x1c, 0x77, 0xd0, 0x4e, 0x92, 0x05, 0xeb, 0x3f, 0xa8, 0x61, 0x2d, 0xf4, 0x59, 0x86, 0x13, 0xbe},
+			write: func(w *format.CommitWriter) error {
+				return errors.Join(
+					w.CreateTable(updating().GetCreateTable()),
+					w.AddColumn(addedKey(onUpdate(foreignKey("users", noAction, nil, "id"), updateCascade)).GetAddColumn()),
+					w.Annotate(statement("alter table t add column b int references users (id) on update cascade")),
+				)
+			},
+			want: []item{
+				{change: updating()},
+				{change: addedKey(onUpdate(foreignKey("users", noAction, nil, "id"), updateCascade))},
+				{annotation: statement("alter table t add column b int references users (id) on update cascade")},
 			},
 		},
 	}

@@ -101,10 +101,10 @@ func plainName(t stmt.Term, args []any) string {
 // it, and, but in a read-only transaction, which refuses the write first, of the values of SET of
 // another class than their columns. columnsOf gives the name
 // and the columns of the table of a subquery, as for the table of s, or nil columns for a table that
-// SQLite does not have. A condition of a subquery with a column that its table does not have, which
+// SQLite does not have, and uniqueOf the unique sets of a table, as for [OrderRule]. A condition of a subquery with a column that its table does not have, which
 // is correlated, has no refusal of its types. With another number of arguments than parameters,
 // there are none.
-func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, args []any, readOnly bool, columnsOf func(name string) (string, []TableColumn)) []string {
+func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, args []any, readOnly bool, columnsOf func(name string) (string, []TableColumn), uniqueOf func(table string, columns []TableColumn) []UniqueSet) []string {
 	if len(args) != s.Parameters() {
 		return nil
 	}
@@ -128,7 +128,7 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			refusals = append(refusals, setRefusals(table, columns, s.Set, args)...)
 		}
 	}
-	if rule := OrderRule(s, columnsOf); rule != "" {
+	if rule := OrderRule(s, columnsOf, uniqueOf); rule != "" {
 		refusals = append(refusals, rule)
 	}
 	return refusals
@@ -301,7 +301,7 @@ func whereOf(s stmt.Statement) ([]stmt.Condition, []stmt.Select) {
 // subqueries are subs, with the arguments args, as [ArithmeticRefusals] gives them.
 func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, subs []stmt.Select, args []any, columnsOf func(string) (string, []TableColumn)) []string {
 	var refusals []string
-	for _, c := range inComparisons(where) {
+	for _, c := range inComparisons(Leaves(where)) {
 		if c.Operator == stmt.OpExists {
 			continue
 		}
@@ -332,6 +332,12 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 			tested, testedName = ColumnClass(columns[position].Type), columnNamed(name, columns[position])
 		}
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {
+			continue
+		}
+		if isLike(c.Operator) {
+			for _, v := range c.List {
+				refusals = append(refusals, termSide(v, columns, subs, args, columnsOf).refusals...)
+			}
 			continue
 		}
 		var value, valueName string

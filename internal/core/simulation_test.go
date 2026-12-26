@@ -1282,7 +1282,7 @@ func (r *run) addColumn(ctx context.Context, n *node, tx *core.Tx, m *mtx, t *mt
 		}
 	}
 	older := len(t.rows)
-	ch := m.changed[foldName(name)]
+	ch := m.changed(name)
 	changed := ch != nil && len(ch.touched) > 0
 	want := m.addColumn(name, c)
 	err := tx.AddColumn(ctx, addColumnOf(strings.ToUpper(name), c))
@@ -1319,7 +1319,7 @@ func (r *run) dropColumn(ctx context.Context, n *node, tx *core.Tx, m *mtx, t *m
 	if len(t.rows) > 0 {
 		marks += " [with rows]"
 	}
-	if ch := m.changed[foldName(name)]; ch != nil && len(ch.touched) > 0 {
+	if ch := m.changed(name); ch != nil && len(ch.touched) > 0 {
 		marks += " [rows changed]"
 	}
 	want := m.dropColumn(name, uint32(position))

@@ -82,6 +82,10 @@ message Change {
     AddColumn add_column = 7;
     // Drops a column of a table.
     DropColumn drop_column = 10;
+    // Gives a column of a table that is there another name.
+    RenameColumn rename_column = 8;
+    // Gives a table that is there another name.
+    RenameTable rename_table = 9;
   }
 }
 
@@ -105,7 +109,9 @@ message CreateTable {
   // the type INTEGER, whose index comes last. Where a row breaks several
   // constraints, the last made gives the error, so this decides which one.
   uint32 unique_before_primary_key = 5;
-  // The foreign keys of the table. Their order means nothing.
+  // The foreign keys of the table. The actions of the keys to one parent run
+  // from the table that was created last to the first, and in one table from
+  // the last of these keys to the first, as table_constraint says.
   repeated ForeignKey foreign_keys = 6;
 }
 
@@ -144,11 +150,16 @@ message ForeignKey {
   // deleted.
   DeleteAction on_delete = 4;
   // Whether the key was written after the columns, as FOREIGN KEY (a) ..., and
-  // not with its one column, as a INT REFERENCES .... The two mean the same for
-  // the rows, but only the second kind goes with its column when the column is
+  // not with its one column, as a INT REFERENCES .... The actions of the
+  // first kind run before those of the second, which run from the last column
+  // to the first. Only the second kind goes with its column when the column is
   // dropped: see DropColumn. A reader refuses a key of several columns without
-  // it, and a key of an added column with it.
+  // it, and a key
+  // of an added column with it.
   bool table_constraint = 5;
+  // What happens to the rows of the child when an update changes the parent
+  // columns of their row of the parent. Only written where it is not nothing.
+  UpdateAction on_update = 6;
 }
 
 // What the delete of a row of the parent does to the rows of the child that
@@ -163,6 +174,17 @@ enum DeleteAction {
   DELETE_ACTION_CASCADE = 2;
   // Sets their child columns to NULL, each of which takes NULL.
   DELETE_ACTION_SET_NULL = 3;
+}
+
+// What an update of the parent columns of a row of the parent of a foreign key
+// does to the rows of the child that have its values. The commit object of the
+// update has every row that the action changed, and a replay runs no action.
+enum UpdateAction {
+  // Not set: nothing, and the statement fails if a row of the child is left
+  // without its parent at its end.
+  UPDATE_ACTION_UNSPECIFIED = 0;
+  // Gives their child columns the new values.
+  UPDATE_ACTION_CASCADE = 1;
 }
 
 // One column of a table.
@@ -594,6 +616,37 @@ message DropColumn {
   // The column, as a position in the table's columns, starting at 0. A reader
   // refuses the change without it.
   uint32 column = 2;
+}
+
+// Gives a column of a table that is there another name. No row changes, and no
+// position does. Whatever names the column by its position keeps it: the
+// primary key, the constraints, and the indexes of the table, and the child
+// columns of its foreign keys. Every foreign key that references the column by
+// its name, of this table or of another, references the new name from here on.
+//
+// The changes of the schema of the tables of a commit object, those that
+// create, drop, and rename a table and those that add and rename a column, are
+// in the order in which the transaction made them, over all tables: a name
+// means what it means at that point. A RenameColumn or a RenameTable never
+// comes after a change of a row in its commit object, and a reader refuses one
+// that does, since the rows are those of the tables by their last names.
+message RenameColumn {
+  // The name of the table.
+  string table = 1;
+  // The column, as a position in the table's columns, starting at 0.
+  uint32 column = 2;
+  // The new name of the column. No other column of the table has it.
+  string name = 3;
+}
+
+// Gives a table that is there another name. Its rows, its columns, its
+// constraints, and its indexes stay. Every foreign key that references the
+// table, its own among them, references the new name from here on.
+message RenameTable {
+  // The name of the table until now.
+  string table = 1;
+  // The new name of the table. No table and no index has it.
+  string name = 2;
 }
 
 // Creates an index on a table that is there. The commit object holds the

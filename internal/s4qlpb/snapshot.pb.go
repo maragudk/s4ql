@@ -111,8 +111,9 @@ type Snapshot_builder struct {
 
 	// What the snapshot is.
 	Header *SnapshotHeader
-	// The tables, in the order of their names as bytes. No two tables or
-	// indexes of the snapshot have one name, by the case of ASCII letters.
+	// The tables, in the order in which they were created, which decides the
+	// order of the actions of their foreign keys: see CreateTable. No two tables
+	// or indexes of the snapshot have one name, by the case of ASCII letters.
 	Tables []*SnapshotTable
 }
 

@@ -101,10 +101,10 @@ func unquote(t ast.Token) string {
 // resolveBodies of the statement sel before the recognizer reads it: which common table expressions
 // its FROM reads, directly or through others, each with the [Body] that the recognizer fills, and
 // the error of their names. It follows the selects of a compound from the last to the first, as SQLite
-// does.
-func (r *recognizer) resolveBodies(sel *ast.Select) {
+// does. The select is that of the statement in, in the scope of the recognizer, and can be the whole of it.
+func (r *recognizer) resolveBodies(sel *ast.Select, in ast.Node) {
 	r.bodies = map[*ast.CTE]*Body{}
-	r.withError = duplicateName(sel)
+	r.withError = duplicateName(in)
 	reading := map[*ast.CTE]bool{}
 	// Two arms that read one common table expression, whose two arms read another, and so on, double the
 	// selects with each.
@@ -144,18 +144,18 @@ func (r *recognizer) resolveBodies(sel *ast.Select) {
 			}
 		}
 	}
-	follow(nil, sel)
+	follow(r.scope, sel)
 }
 
-// duplicateName of two common table expressions of one WITH in sel, as SQLite reports it while it
+// duplicateName of two common table expressions of one WITH in the statement sel, as SQLite reports it while it
 // parses: for the one that it reads first to its end.
-func duplicateName(sel *ast.Select) *sqlerr.Error {
+func duplicateName(sel ast.Node) *sqlerr.Error {
 	err, _ := duplicateNameAt(sel)
 	return err
 }
 
 // duplicateNameAt is [duplicateName] with the offset at which SQLite finds it.
-func duplicateNameAt(sel *ast.Select) (*sqlerr.Error, int) {
+func duplicateNameAt(sel ast.Node) (*sqlerr.Error, int) {
 	var first *ast.CTE
 	ast.Walk(sel, func(n ast.Node) bool {
 		if w, ok := n.(*ast.With); ok {
@@ -193,13 +193,11 @@ func (r *recognizer) with(w *ast.With) {
 			r.cte(c, body)
 			continue
 		}
-		from, outer := r.parameters, len(r.unreadParameters)
+		from, outer := len(r.numbering.taken), len(r.unreadParameters)
 		r.unread(c)
 		// Those of a WITH inside it are among them.
 		r.unreadParameters = r.unreadParameters[:outer]
-		for n := from + 1; n <= r.parameters; n++ {
-			r.unreadParameters = append(r.unreadParameters, n)
-		}
+		r.unreadParameters = append(r.unreadParameters, r.numbering.taken[from:]...)
 	}
 }
 

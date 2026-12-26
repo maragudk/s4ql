@@ -10,8 +10,8 @@
 //     not valid UTF-8, or that has a NUL byte, is not supported either, and is rejected before it is
 //     parsed.
 //   - A supported statement: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-//     a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], or a [*DropColumn]. Its
-//     [Statement.Parameters] says how many arguments it takes.
+//     a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], a [*DropColumn], a
+//     [*RenameColumn], or a [*RenameTable]. Its [Statement.Parameters] says how many arguments it takes.
 //   - No statement, for a text of only spaces, comments, and semicolons, which SQLite prepares into no
 //     statement and no error.
 //
@@ -20,8 +20,8 @@
 // UPDATE and DELETE of slice 8, the CREATE INDEX and DROP INDEX of slice 9, the IF NOT EXISTS and
 // IF EXISTS of slice 10, the DEFAULT of slice 11, the value on the left of a comparison of slice 12,
 // the ORDER BY and LIMIT of a select of slice 13, the RETURNING of an insert, an update, and a
-// delete of slice 14, the scalar subquery in a WHERE of slice 15, and ALTER TABLE ADD COLUMN. The README next to this file
-// defines them token for token, and lists the names that a "not supported" error gives.
+// delete of slice 14, the scalar subquery in a WHERE of slice 15, and ALTER TABLE ADD COLUMN, RENAME COLUMN, and RENAME TO. The
+// README next to this file defines them token for token, and lists the names that a "not supported" error gives.
 //
 // Names compare as SQLite compares them, by [Name.Fold]. What a statement means for a table, such as
 // whether its columns exist, its values are as many as the columns, or a value has the type of its
@@ -116,23 +116,31 @@ func asciiLower(s string) string {
 }
 
 // Statement that s4ql supports: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-// a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], or a [*DropColumn].
+// a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], a [*DropColumn], a [*RenameColumn], or a
+// [*RenameTable].
 type Statement interface {
 	// Bounds of the statement in the text, from its first token to the end of its semicolon, or of
 	// its last token if it has none.
 	Bounds() Span
 
 	// Parameters of the statement: how many arguments it takes, as sqlite3_bind_parameter_count
-	// gives it. Every parameter is a plain ?, so this is the number of them.
+	// gives it: the largest number of a parameter, which for plain ? is the number of them.
 	Parameters() int
 
+	// ParameterNames of the statement by their number less one, as [parameterNames.ParameterNames] says, or
+	// nil for a statement whose parameters are plain, or that has none.
+	ParameterNames() []string
+
 	setSpan(Span)
+	setParameterNames(names []numberedName, number int)
 }
 
 // CreateTable of one table, with one or more columns, of which one or more are its primary key. The
 // table is STRICT and WITHOUT ROWID. A column outside the primary key takes NULL unless it is
 // declared NOT NULL. A column may have a DEFAULT.
 type CreateTable struct {
+	parameterNames
+
 	Span Span
 	// IfNotExists reports whether the statement says IF NOT EXISTS. With it, SQLite does nothing and
 	// gives no error when a table of the name exists, whatever its columns are: not the error of
@@ -590,6 +598,8 @@ func (Null) isValue()    {}
 // Insert of one or more rows, which [Insert.Rows] gives. Without a list of columns, the values are for
 // the columns of the table, in the order of the table.
 type Insert struct {
+	parameterNames
+
 	Span  Span
 	Table Name
 	// Columns of the list of columns, in the order of the text, or nil if the statement has none. No
@@ -604,6 +614,12 @@ type Insert struct {
 	// insert of one row. A row may have another number of values than the first, which SQLite refuses as
 	// [RowsError] and [NamesError] say.
 	More [][]Term
+	// Select whose rows the statement inserts in place of those of Values, which is then nil, or nil. Its value
+	// at a position goes to the column at that position, whatever the names of the two. The number of its result
+	// columns may differ from that of the columns, which SQLite refuses once it has every name of the select.
+	Select *Select
+	// failed reports whether the error of Select is one that SQLite gives before it looks for the table.
+	failed bool
 	// Conflict of the ON CONFLICT clause, after the values, which says what the statement does in
 	// place of the insert of a row that has the key of a row of the table, or the zero Conflict if the
 	// statement has none; see [Conflict.Present].
@@ -711,15 +727,15 @@ func (r Returning) parameters() int {
 // or the value of an expression if Expression is present.
 //
 // A Term without an Expression is a plain value, as it was before expressions: a literal, with at
-// most one - before a number, a plain ?, or a subquery. Only the value of an [Assignment], the value
+// most one - before a number, a parameter, or a subquery. Only the value of an [Assignment], the value
 // of a comparison of a [Condition], and the value of a [ResultColumn] can be an expression.
 type Term struct {
 	// Value of the literal, and nil for a parameter or a subquery. The literal NULL has the value
 	// [Null], never nil.
 	Value Value
 	// Parameter is the number of the parameter that gives the value, from 1 as SQLite counts them, or
-	// 0 if the value is a literal or a subquery. Every parameter is a plain ?, which SQLite numbers
-	// one more than the one before it, in the order of the text, also inside a subquery.
+	// 0 if the value is a literal or a subquery. SQLite numbers a plain ? one more than the one before it, in
+	// the order of the text, also inside a subquery, and gives a name that it has met its number again.
 	Parameter int
 	// Subquery is the number of the scalar subquery that gives the value, from 1, in the Subqueries
 	// of the statement, or 0 if the value is a literal or a parameter. Only the value of a condition
@@ -846,7 +862,7 @@ type ExpressionKind int
 const (
 	// ExprValue is a literal: an integer or a real, or a string or a blob in text.
 	ExprValue ExpressionKind = iota + 1
-	// ExprParameter is a plain ?.
+	// ExprParameter is a parameter of any kind.
 	ExprParameter
 	// ExprColumn is the value of a column of the row.
 	ExprColumn
@@ -1416,6 +1432,8 @@ func (e Expression) setParameters(subqueries []Select) int {
 // the columns that it names, or every column, in the order of its ORDER BY clause, and at most as
 // many as its LIMIT clause says. A select without FROM has no table, and gives one row.
 type Select struct {
+	parameterNames
+
 	Alias Name
 	// Joins holds the tables after the first, in the order of the text.
 	Joins []Join
@@ -1469,6 +1487,10 @@ type Select struct {
 	// AND, so that a row is read only if it meets every one, or nil if the statement has no WHERE.
 	// Two of them may test one column.
 	Where []Condition
+	// Always reports whether the WHERE clause is WHERE TRUE, which only a select of an [Insert] has, not a body or a
+	// subquery of it. Where is then nil. SQLite reads TRUE as the column of that name of a table that has one,
+	// or as the result column with that alias, which is not decided here.
+	Always bool
 	// GroupBy holds the distinct grouping expressions, in text order. A term that is the position of a
 	// result column holds the column or the expression of that result column, and so does one that is an
 	// alias, once [Select.ResolveGroups] has told it from a column of the table. A position that no
@@ -1786,6 +1808,8 @@ func (o Operator) Swapped() Operator {
 // Update of the rows of one table that meet the conditions of its WHERE clause, or of every row: each
 // gets the values of the assignments of its SET clause.
 type Update struct {
+	parameterNames
+
 	Span  Span
 	Table Name
 	// Set holds the assignments of the SET clause, in the order of the text, one or more. No two of
@@ -1816,6 +1840,8 @@ type Assignment struct {
 
 // Delete of the rows of one table that meet the conditions of its WHERE clause, or of every row.
 type Delete struct {
+	parameterNames
+
 	Span  Span
 	Table Name
 	// Where holds the conditions of the WHERE clause, in the order of the text, as for a [Select], or
@@ -1831,6 +1857,8 @@ type Delete struct {
 
 // DropTable of one table.
 type DropTable struct {
+	parameterNames
+
 	Span Span
 	// IfExists reports whether the statement says IF EXISTS. With it, SQLite does nothing and gives
 	// no error when no table of the name exists, also when an index has the name.
@@ -1840,6 +1868,8 @@ type DropTable struct {
 
 // CreateIndex of one index on one table, by one or more of its columns.
 type CreateIndex struct {
+	parameterNames
+
 	Span Span
 	// Unique reports whether the statement says UNIQUE: no two rows of the table have the same values in
 	// the columns, unless one of the values is NULL.
@@ -1875,6 +1905,8 @@ type IndexColumn struct {
 
 // DropIndex of one index.
 type DropIndex struct {
+	parameterNames
+
 	Span Span
 	// IfExists reports whether the statement says IF EXISTS. With it, SQLite does nothing and gives
 	// no error when no index of the name exists, also when a table has the name.
@@ -1885,6 +1917,8 @@ type DropIndex struct {
 // AddColumn is ALTER TABLE ADD COLUMN: it adds one column to a table, after its last one. Every row
 // that the table has then holds the default of the column there, or NULL if it has none.
 type AddColumn struct {
+	parameterNames
+
 	Span  Span
 	Table Name
 	// Column to add. It may be one that SQLite refuses, with the error of [AddColumn.ColumnError]
@@ -1900,6 +1934,8 @@ type AddColumn struct {
 
 // DropColumn is ALTER TABLE DROP COLUMN: it drops one column of a table, with its value in every row.
 type DropColumn struct {
+	parameterNames
+
 	Span  Span
 	Table Name
 	// Column to drop. Whether the table has it, and nothing holds it, is not decided here.
@@ -1971,6 +2007,84 @@ func (s *AddColumn) RowsError() *sqlerr.Error {
 	return nil
 }
 
+// RenameColumn is ALTER TABLE RENAME COLUMN: it gives one column of a table another name. No row changes, and
+// whatever names the column follows: the constraints and the indexes of the table, and the foreign keys
+// that reference the column.
+type RenameColumn struct {
+	parameterNames
+
+	Span  Span
+	Table Name
+	// Column to rename, and New, its new name, which can be that of the column in another case, or the same.
+	Column, New Name
+}
+
+// ColumnError of the statement on a table with the columns of the given names: the error that SQLite gives,
+// when it prepares the statement and has found the table, for a column that the table does not have, or nil.
+// It holds the name as the text writes it, in one more pair of double quotes, and its offset.
+func (s *RenameColumn) ColumnError(columns []string) *sqlerr.Error {
+	if s.position(columns) < 0 {
+		e := addError(`no such column: "` + s.Column.Raw + `"`)
+		e.Offset = s.Column.Offset
+		return e
+	}
+	return nil
+}
+
+// NameError of the statement on the table of the given name, as it was created, with the columns of the
+// given names, of which [RenameColumn.ColumnError] gives none: the error that SQLite gives when it runs the
+// statement for a new name that another column has, as [Name.Fold] compares names, or nil. It names the
+// table by its new form, whose second column of the name, in the order of the table, is the one that SQLite
+// refuses. The offset is -1.
+func (s *RenameColumn) NameError(table string, columns []string) *sqlerr.Error {
+	position := s.position(columns)
+	for i, c := range columns {
+		if i == position || (Name{Value: c}).Fold() != s.New.Fold() {
+			continue
+		}
+		if i < position {
+			c = s.New.Value
+		}
+		return addError("error in table " + table + " after rename: duplicate column name: " + c)
+	}
+	return nil
+}
+
+// position of the column to rename among the columns of the given names, or -1.
+func (s *RenameColumn) position(columns []string) int {
+	return slices.IndexFunc(columns, func(c string) bool { return Name{Value: c}.Fold() == s.Column.Fold() })
+}
+
+// Bounds of the statement in the text.
+func (s *RenameColumn) Bounds() Span { return s.Span }
+
+// Parameters of the statement, which has none.
+func (s *RenameColumn) Parameters() int { return 0 }
+
+// RenameTable is ALTER TABLE RENAME TO: it gives a table another name. Its rows, columns, constraints, and
+// indexes stay, and the foreign keys that reference it follow.
+type RenameTable struct {
+	parameterNames
+
+	Span Span
+	// Table to rename, and New, its new name.
+	Table, New Name
+}
+
+// TakenError of the statement: the error that SQLite gives, when it prepares the statement and has found the
+// table, for a new name that a table or an index has, as [Name.Fold] compares names. The table itself is
+// one of them, so SQLite renames no table to another case of its name, nor to the name that it has. The
+// offset is -1.
+func (s *RenameTable) TakenError() *sqlerr.Error {
+	return addError("there is already another table or index with this name: " + s.New.Value)
+}
+
+// Bounds of the statement in the text.
+func (s *RenameTable) Bounds() Span { return s.Span }
+
+// Parameters of the statement, which has none.
+func (s *RenameTable) Parameters() int { return 0 }
+
 func addError(message string) *sqlerr.Error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
 }
@@ -1983,7 +2097,12 @@ func (s *DropColumn) Bounds() Span { return s.Span }
 
 // Parameters of the statement: those of its default that is not constant, as [Default.Parameters]
 // counts them. A statement with one always fails, with an error of [AddColumn.ColumnError].
-func (s *AddColumn) Parameters() int { return s.Column.Default.Parameters }
+func (s *AddColumn) Parameters() int {
+	if s.names != nil {
+		return s.number
+	}
+	return s.Column.Default.Parameters
+}
 
 // Bounds of the statement in the text.
 func (s *CreateTable) Bounds() Span { return s.Span }
@@ -2014,6 +2133,9 @@ func (s *DropIndex) Bounds() Span { return s.Span }
 // [CreateTable.ColumnsError], unless it says IF NOT EXISTS and a table of the name exists: SQLite then
 // does nothing, and the statement still takes its arguments.
 func (s *CreateTable) Parameters() int {
+	if s.names != nil {
+		return s.number
+	}
 	n := 0
 	for _, c := range s.Columns {
 		n += c.Default.Parameters
@@ -2021,14 +2143,22 @@ func (s *CreateTable) Parameters() int {
 	return n
 }
 
-// Rows of the insert, one or more, each with its values in the order of the text.
+// Rows of the insert, one or more, each with its values in the order of the text, or nil for an insert of the
+// rows of a [Insert.Select].
 func (s *Insert) Rows() [][]Term {
+	if s.Select != nil {
+		return nil
+	}
 	return append([][]Term{s.Values}, s.More...)
 }
 
 // RowsError of the statement: that of the numbers of values of its rows which SQLite gives before it
-// looks for the table, as [RowsError] gives it.
+// looks for the table, as [RowsError] gives it. For the rows of a [Insert.Select], it is the error of a compound or of
+// two common table expressions of one name, which SQLite gives there too.
 func (s *Insert) RowsError() *sqlerr.Error {
+	if s.failed {
+		return s.Select.withError
+	}
 	return RowsError(s.shapes())
 }
 
@@ -2146,10 +2276,16 @@ func NamesError(rows []RowShape, names func(row int) error) error {
 	return nil
 }
 
-// Parameters of the statement: the number of those of its values, and of the parameters of the
+// Parameters of the statement: the number of those of its values, or of its select, and of the parameters of the
 // assignments and the conditions of its ON CONFLICT, which come after them in the text.
 func (s *Insert) Parameters() int {
+	if s.names != nil {
+		return s.number
+	}
 	n := 0
+	if s.Select != nil {
+		n = s.Select.Parameters()
+	}
 	for _, row := range s.Rows() {
 		for _, v := range row {
 			n += parametersOf(v, nil)
@@ -2167,6 +2303,9 @@ func (s *Insert) Parameters() int {
 // those of its [Select.Body], once for one that several arms read, and of the common table expressions that
 // nothing reads.
 func (s *Select) Parameters() int {
+	if s.names != nil {
+		return s.number
+	}
 	return s.parameters(map[*Body]bool{})
 }
 
@@ -2209,6 +2348,9 @@ func (s *Select) parameters(counted map[*Body]bool) int {
 // that are a parameter, with those of its subqueries and its expressions. Those of the assignments
 // come first, as SQLite numbers them in the order of the text.
 func (s *Update) Parameters() int {
+	if s.names != nil {
+		return s.number
+	}
 	n := 0
 	for _, a := range s.Set {
 		n += parametersOf(a.Value, s.Subqueries)
@@ -2219,6 +2361,9 @@ func (s *Update) Parameters() int {
 // Parameters of the statement: the number of the values of its conditions that are a parameter, with
 // those of its subqueries.
 func (s *Delete) Parameters() int {
+	if s.names != nil {
+		return s.number
+	}
 	return conditionParameters(s.Where, s.Subqueries) + s.Returning.parameters()
 }
 
@@ -2251,13 +2396,15 @@ func (s *DropIndex) Parameters() int { return 0 }
 // Parameters of the statement, which has none.
 func (s *DropColumn) Parameters() int { return 0 }
 
-func (s *CreateTable) setSpan(sp Span) { s.Span = sp }
-func (s *Insert) setSpan(sp Span)      { s.Span = sp }
-func (s *Select) setSpan(sp Span)      { s.Span = sp }
-func (s *Update) setSpan(sp Span)      { s.Span = sp }
-func (s *Delete) setSpan(sp Span)      { s.Span = sp }
-func (s *DropTable) setSpan(sp Span)   { s.Span = sp }
-func (s *CreateIndex) setSpan(sp Span) { s.Span = sp }
-func (s *DropIndex) setSpan(sp Span)   { s.Span = sp }
-func (s *AddColumn) setSpan(sp Span)   { s.Span = sp }
-func (s *DropColumn) setSpan(sp Span)  { s.Span = sp }
+func (s *CreateTable) setSpan(sp Span)  { s.Span = sp }
+func (s *Insert) setSpan(sp Span)       { s.Span = sp }
+func (s *Select) setSpan(sp Span)       { s.Span = sp }
+func (s *Update) setSpan(sp Span)       { s.Span = sp }
+func (s *Delete) setSpan(sp Span)       { s.Span = sp }
+func (s *DropTable) setSpan(sp Span)    { s.Span = sp }
+func (s *CreateIndex) setSpan(sp Span)  { s.Span = sp }
+func (s *DropIndex) setSpan(sp Span)    { s.Span = sp }
+func (s *AddColumn) setSpan(sp Span)    { s.Span = sp }
+func (s *RenameColumn) setSpan(sp Span) { s.Span = sp }
+func (s *RenameTable) setSpan(sp Span)  { s.Span = sp }
+func (s *DropColumn) setSpan(sp Span)   { s.Span = sp }

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"slices"
+	"sync"
 	"time"
 
 	"maragu.dev/s4ql/internal/core"
@@ -13,6 +15,10 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
+
+func newRenamedNames() *renamedNames {
+	return &renamedNames{tables: map[string]string{}, columns: map[string]bool{}}
+}
 
 // Plant the bug with the given name in o, which is a field of [bugs]. It panics for a name that is
 // none.
@@ -225,6 +231,9 @@ type Access struct {
 	Index string
 	// Equal holds the values that the scan pins the leading columns of its key to.
 	Equal []*s4qlpb.Value
+	// Points, if it is not nil, holds the values of the list of an IN that the scan looks up in the
+	// column after those of Equal, and After the values that it pins the columns after that one to.
+	Points, After []*s4qlpb.Value
 	// Lower and Upper bound the column after the pinned ones, if they are not nil, and leave the
 	// bound itself out if open.
 	Lower, Upper         *s4qlpb.Value
@@ -238,18 +247,24 @@ type Access struct {
 	// rows or groups. Sorted means the storage sorts by the columns By.
 	Delivered, Sorted bool
 	By                []core.KeyColumn
+	// Scans are those that the access asks the storage for, in their order, and nil for no row and a get.
+	Scans []core.IndexScan
 }
 
-// Pinned is the number of leading columns of its key that the access pins.
+// Pinned is the number of leading columns of its key that each lookup of the access holds to a value.
 func (a Access) Pinned() int {
-	if a.Point != nil {
+	switch {
+	case a.Point != nil:
 		return len(a.Point)
+	case a.Points != nil:
+		return len(a.Equal) + 1 + len(a.After)
 	}
 	return len(a.Equal)
 }
 
 // String of the access in words: "no row", "a get of one key", "a scan of every row", or a scan by
-// the primary key or by an index, with the number of columns that it pins, if any, and its bounds,
+// the primary key or by an index, with the number of columns that it pins, if any, the number of values
+// of an IN that it looks up, if it does, and its bounds,
 // if any, such as "a scan of the index i with 2 pinned from a lower bound". A scan by the primary key
 // that pins nothing is "a scan from a lower bound", "a scan to an upper bound", or "a scan between
 // two bounds". A scan of a statement with ORDER BY has ", in order" after that if its key delivers
@@ -276,6 +291,12 @@ func (a Access) scanString() string {
 	if len(a.Equal) > 0 {
 		s += fmt.Sprint(" with ", len(a.Equal), " pinned")
 	}
+	if a.Points != nil {
+		s += fmt.Sprint(" of ", len(a.Points), " values")
+	}
+	if len(a.After) > 0 {
+		s += fmt.Sprint(" and ", len(a.After), " pinned after them")
+	}
 	switch {
 	case a.Lower != nil && a.Upper != nil:
 		s += " between two bounds"
@@ -287,15 +308,12 @@ func (a Access) scanString() string {
 	return s
 }
 
-// Scan of the access, a scan by the primary key or by an index, as the engine gives it to the
-// storage.
-func (a Access) Scan() core.IndexScan {
-	return core.IndexScan{Index: a.Index, Equal: a.Equal, Lower: core.Bound{Value: a.Lower, Open: a.LowerOpen},
-		Upper: core.Bound{Value: a.Upper, Open: a.UpperOpen}, Backward: a.Backward, Order: a.By, ReverseFrom: a.ReverseFrom, ReverseTo: a.ReverseTo}
-}
-
 func exported(a access) Access {
-	return Access{None: a.none, Point: a.point, Full: a.full(), Index: a.index, Equal: a.equal,
+	var scans []core.IndexScan
+	if !a.none && a.point == nil {
+		scans = slices.Collect(a.scans())
+	}
+	return Access{Scans: scans, Points: a.points, After: a.after, None: a.none, Point: a.point, Full: a.full(), Index: a.index, Equal: a.equal,
 		Lower: a.lower.value, Upper: a.upper.value, LowerOpen: a.lower.open, UpperOpen: a.upper.open, Backward: a.backward,
 		Delivered: a.order == delivered, Sorted: a.order == sorted, By: a.by, ReverseFrom: a.reverseFrom, ReverseTo: a.reverseTo}
 }
@@ -461,6 +479,16 @@ var plantable = map[string]func(b *bugs){
 	"openBound":             func(b *bugs) { b.openBound = true },
 	"changeNothing":         func(b *bugs) { b.changeNothing = true },
 	"keepOldKey":            func(b *bugs) { b.keepOldKey = true },
+	"pointsTwice":           func(b *bugs) { b.pointsTwice = true },
+	"pointsNull":            func(b *bugs) { b.pointsNull = true },
+	"pointsAsWritten":       func(b *bugs) { b.pointsAsWritten = true },
+	"pointsLast":            func(b *bugs) { b.pointsLast = true },
+	"pointsPin":             func(b *bugs) { b.pointsPin = true },
+	"pointsForward":         func(b *bugs) { b.pointsForward = true },
+	"pointsDescending":      func(b *bugs) { b.pointsDescending = true },
+	"pointsWrongColumn":     func(b *bugs) { b.pointsWrongColumn = true },
+	"pointsOneRow":          func(b *bugs) { b.pointsOneRow = true },
+	"pointsTrusted":         func(b *bugs) { b.pointsTrusted = true },
 	"keyTableOrder":         func(b *bugs) { b.keyTableOrder = true },
 	"keyFirstFinds":         func(b *bugs) { b.keyFirstFinds = true },
 	"keyRangePast":          func(b *bugs) { b.keyRangePast = true },
@@ -568,6 +596,27 @@ var plantable = map[string]func(b *bugs){
 	"insertCountFirst":      func(b *bugs) { b.insertCountFirst = true },
 	"insertTargetFirst":     func(b *bugs) { b.insertTargetFirst = true },
 	"insertReturningFirst":  func(b *bugs) { b.insertReturningFirst = true },
+	"orderNullable":         func(b *bugs) { b.orderNullable = true },
+	"orderFirstColumn":      func(b *bugs) { b.orderFirstColumn = true },
+	"orderPlainIndex":       func(b *bugs) { b.orderPlainIndex = true },
+	"orderAnyTable":         func(b *bugs) { b.orderAnyTable = true },
+	"orderFirstTable":       func(b *bugs) { b.orderFirstTable = true },
+	"orderPartShown":        func(b *bugs) { b.orderPartShown = true },
+	"orderDistinctAny":      func(b *bugs) { b.orderDistinctAny = true },
+	"orderPartitionLeft":    func(b *bugs) { b.orderPartitionLeft = true },
+	"orderFirstNamed":       func(b *bugs) { b.orderFirstNamed = true },
+	"orderDropped":          func(b *bugs) { b.orderDropped = new(sync.Map) },
+	"updateSkipped":         func(b *bugs) { b.updateSkipped = true },
+	"updateColumns":         func(b *bugs) { b.updateColumns = true },
+	"updateOneLevel":        func(b *bugs) { b.updateOneLevel = true },
+	"updateFirstChild":      func(b *bugs) { b.updateFirstChild = true },
+	"updateLost":            func(b *bugs) { b.updateLost = true },
+	"updateTwice":           func(b *bugs) { b.updateTwice = true },
+	"updateCollides":        func(b *bugs) { b.updateCollides = true },
+	"updateKept":            func(b *bugs) { b.updateKept = true },
+	"updateLoops":           func(b *bugs) { b.updateLoops = true },
+	"updateDeletes":         func(b *bugs) { b.updateDeletes = true },
+	"updateCounted":         func(b *bugs) { b.updateCounted = true },
 	"uniqueFirst":           func(b *bugs) { b.uniqueFirst = true },
 	"accessKept":            func(b *bugs) { b.accessKept = true },
 	"addedEarly":            func(b *bugs) { b.addedEarly = true },
@@ -576,6 +625,10 @@ var plantable = map[string]func(b *bugs){
 	"addedDefaultLost":      func(b *bugs) { b.addedDefaultLost = true },
 	"dropByPlace":           func(b *bugs) { b.dropByPlace = true },
 	"dropFirstHeld":         func(b *bugs) { b.dropFirstHeld = true },
+	"renamedReadable":       func(b *bugs) { b.renamedReadable, b.renamed = true, newRenamedNames() },
+	"renamedIndexLost":      func(b *bugs) { b.renamedIndexLost, b.renamed = true, newRenamedNames() },
+	"renamedUniqueLost":     func(b *bugs) { b.renamedUniqueLost, b.renamed = true, newRenamedNames() },
+	"renamedDefaultLost":    func(b *bugs) { b.renamedDefaultLost, b.renamed = true, newRenamedNames() },
 	"tableKept":             func(b *bugs) { b.tableKept = true },
 	"indexesKept":           func(b *bugs) { b.indexesKept = true },
 	"columnsKept":           func(b *bugs) { b.columnsKept = true },
@@ -784,6 +837,17 @@ var plantable = map[string]func(b *bugs){
 	"unionLimitPerArm":         func(b *bugs) { b.unionLimitPerArm = true },
 	"unionOrderFirst":          func(b *bugs) { b.unionOrderFirst = true },
 	"unionUncharged":           func(b *bugs) { b.unionUncharged = true },
+	"paramRepeated":            func(b *bugs) { b.paramRepeated = true },
+	"paramAppearance":          func(b *bugs) { b.paramAppearance = true },
+	"paramFolded":              func(b *bugs) { b.paramFolded = true },
+	"paramPacked":              func(b *bugs) { b.paramPacked = true },
+	"paramNamesUnread":         func(b *bugs) { b.paramNamesUnread = true },
+	"paramMissingNull":         func(b *bugs) { b.paramMissingNull = true },
+	"paramUnknownTaken":        func(b *bugs) { b.paramUnknownTaken = true },
+	"paramTwiceLast":           func(b *bugs) { b.paramTwiceLast = true },
+	"paramMixed":               func(b *bugs) { b.paramMixed = true },
+	"paramPrefixes":            func(b *bugs) { b.paramPrefixes = true },
+	"paramOuterCollides":       func(b *bugs) { b.paramOuterCollides = true },
 	"bodyWindowMerged":         func(b *bugs) { b.bodyWindowMerged = true },
 	"bodyNumberOnce":           func(b *bugs) { b.bodyNumberOnce = true },
 	"bodyTotalLimited":         func(b *bugs) { b.bodyTotalLimited = true },
@@ -815,6 +879,18 @@ var plantable = map[string]func(b *bugs){
 	"chainOnMatches":      func(b *bugs) { b.chainOnMatches = true },
 	"chainOrderCrossed":   func(b *bugs) { b.chainOrderCrossed = true },
 	"chainLaterOnFirst":   func(b *bugs) { b.chainLaterOnFirst = true },
+
+	"selectedReadsOwn":        func(b *bugs) { b.selectedReadsOwn = true },
+	"selectedPartial":         func(b *bugs) { b.selectedPartial = true },
+	"selectedByName":          func(b *bugs) { b.selectedByName = true },
+	"selectedReversed":        func(b *bugs) { b.selectedReversed = true },
+	"selectedUncharged":       func(b *bugs) { b.selectedUncharged = true },
+	"selectedReturningTurned": func(b *bugs) { b.selectedReturningTurned = true },
+	"selectedDefaultNull":     func(b *bugs) { b.selectedDefaultNull = true },
+	"selectedUnchecked":       func(b *bugs) { b.selectedUnchecked = true },
+	"selectedDeduplicated":    func(b *bugs) { b.selectedDeduplicated = true },
+	"selectedCounted":         func(b *bugs) { b.selectedCounted = true },
+	"selectedUnordered":       func(b *bugs) { b.selectedUnordered = true },
 
 	"valuesTimePerRow":       func(b *bugs) { b.valuesTimePerRow = true },
 	"valuesTimeApart":        func(b *bugs) { b.valuesTimeApart = true },
@@ -894,13 +970,16 @@ var plantable = map[string]func(b *bugs){
 const (
 	EventStatement   = eventStatement
 	AttrKind         = attrKind
+	AttrRenamedTo    = attrRenamedTo
 	AttrTable        = attrTable
 	AttrSQL          = attrSQL
 	AttrRows         = attrRows
 	AttrFailedRow    = attrInsertFailedRow
 	AttrAccess       = attrAccess
+	AttrInLookups    = attrInLookups
 	AttrIndex        = attrIndex
 	AttrDirection    = attrDirection
+	AttrOrderUnique  = attrOrderUnique
 	AttrOrder        = attrOrder
 	AttrRowsRead     = attrRowsRead
 	AttrPosition     = attrPosition

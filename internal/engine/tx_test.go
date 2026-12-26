@@ -520,14 +520,14 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.CorrelatedSubqueries:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
-		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
+		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
 			// Include each error.
 			times = 4
 		case stmttest.AddColumns, stmttest.DropColumns:
 			// Include each refusal of a column for a table that the transaction emptied.
 			times = 6
-		case stmttest.CTE, stmttest.Union:
-			// Include each form of a body, and each error over one.
+		case stmttest.CTE, stmttest.Union, stmttest.InsertSelect:
+			// Include each form of a body or of the select of an insert, and each error over one.
 			times = 8
 		case stmttest.ValuesExprs, stmttest.InsertErrors:
 			// Include each error, and each advice that is followed.
@@ -535,7 +535,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Time, stmttest.ReturningExprs:
 			// Include each form in each place in both kinds of transactions, or each error of each statement.
 			times = 4
-		case stmttest.Conditional, stmttest.Keys, stmttest.TextFns, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.JSON, stmttest.Snapshots:
+		case stmttest.Conditional, stmttest.Keys, stmttest.TextFns, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.JSON, stmttest.Snapshots, stmttest.InLookups, stmttest.Params, stmttest.AlterRename, stmttest.KeyUpdates:
 			// Include an upsert that chooses, and each advice that is followed.
 			times = 6
 		}
@@ -586,7 +586,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	p.rnd = rand.New(rand.NewPCG(seed, 0x9a7))
 	p.of(q.Profile())
 	p.returnings = q.Profile() == stmttest.ReturningExprs
-	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows
+	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows || p.uniqueOrders
 	p.dropsColumns(q.Profile())
 	p.addsColumns(q.Profile())
 	defer p.other.close()
@@ -915,6 +915,7 @@ func TestConn_isolation(t *testing.T) {
 func TestConn_Commit(t *testing.T) {
 	t.Run("should write one commit object for a transaction, annotated in order with each statement that succeeded and wrote, by its text", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
+		i.asWritten = true
 		is.Equal(t, "", i.exec(t1).err)
 		is.NotError(t, i.c.Begin(t.Context()))
 		for _, s := range []txStep{

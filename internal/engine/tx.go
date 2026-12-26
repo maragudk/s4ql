@@ -457,6 +457,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		return Result{}, nil, err
 	}
 	kept := false
+	var run sink
 	defer func() {
 		// Also when an operator panics. A rollback to the savepoint that fails leaves a transaction
 		// that the core lets only roll back.
@@ -465,6 +466,9 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		case c.e.bugs.keepFailed:
 			// The planted bug: the statement is kept as if it had succeeded.
 			_ = w.annotate(ctx, sql)
+			_ = w.release(ctx)
+		case c.e.bugs.updateKept && cascadedOf(run) > 0:
+			// The planted bug.
 			_ = w.release(ctx)
 		default:
 			_ = w.rollbackTo(ctx)
@@ -484,9 +488,11 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.timeWithDate, planted.timeYearUnsigned = c.e.bugs.timeWithDate, c.e.bugs.timeYearUnsigned
 	planted.rowBugs, planted.nameBugs, planted.valueBugs, planted.returningBugs, planted.columnBugs = c.e.bugs.rowBugs, c.e.bugs.nameBugs, c.e.bugs.valueBugs, c.e.bugs.returningBugs, c.e.bugs.columnBugs
 	planted.foreignKeyBugs, planted.insertBugs = c.e.bugs.foreignKeyBugs, c.e.bugs.insertBugs
+	planted.selectedBugs = c.e.bugs.selectedBugs
+	planted.renameBugs = c.e.bugs.renameBugs
 	order := c.e.order(p)
 	how := c.e.reading(false)
-	how.usage, how.sets = &r.spool, &r.sets
+	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
 	ctx = r.spool.Context(ctx)
 	if c.e.bugs.outsideTx || c.e.bugs.aggSubqueryOutsideTx || c.e.bugs.groupScalarOutside {
 		// The planted bug: subqueries (or aggregate subqueries) read the newest committed state on a
@@ -513,6 +519,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	if err != nil {
 		return built(p, err), nil, err
 	}
+	run = s
 	r.reads(w, s)
 	defer func() { r.wrote(s) }()
 	if returns {
@@ -575,7 +582,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		return nil, err
 	}
 	how := c.e.queryReading(q)
-	how.usage, how.sets = &r.spool, &r.sets
+	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
 	ctx = r.spool.Context(ctx)
 	var endTx interface{ end(context.Context) error } = inTx{}
 	if a, _ := q.aggregate(); c.e.bugs.countOutsideTx && a != nil && t.write != nil {
@@ -621,6 +628,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 	c.plantTime(r)
 	src, err := buildQuery(ctx, c.e.bugs.schemaReader(c.e, c.e.bugs.reader(rd), t.write != nil), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
+		err = ofNames(err, r.names)
 		r.end(ctx, err)
 		return nil, err
 	}

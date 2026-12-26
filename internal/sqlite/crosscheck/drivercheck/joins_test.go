@@ -73,6 +73,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 			return ""
 		}
 		reached = func(kind string) { p.y.reached("alterdrop: " + kind) }
+	case p.uniqueOrders:
 	case p.timed:
 		reached = p.timeReached
 	case p.countDistinct:
@@ -97,8 +98,12 @@ func (p *pair) judgeAdvice(got outcome) string {
 }
 
 // joinReached counts what the text src reached, of a select over a body, of a DISTINCT, or of an OR or a LIKE where
-// it has one or stands for one, and else of a count(distinct x) in the profile of those.
+// it has one or stands for one, and else of a count(distinct x) in the profile of those. All of that of the orders by
+// unique sets has its prefix.
 func (p *pair) joinReached(src string) func(string) {
+	if p.uniqueOrders {
+		return func(kind string) { p.y.reached(stmttest.UniqueOrder.AdviceKind() + kind) }
+	}
 	switch {
 	case p.correlated:
 		return func(kind string) { p.y.reached("correlated: " + kind) }
@@ -448,6 +453,24 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	if p.timed || p.json {
 		return p.timeJoinOutcome(src, c, s, args, raw, r, o)
 	}
+	if subqueries := *s; subqueries.Subqueries != nil {
+		// The model does not judge the order of a subquery under its LIMIT, which comes before that of the select.
+		subqueries.Limit = stmt.Term{}
+		before, _ := stages(c)
+		switch rule := p.orderRefusal(&subqueries, o); {
+		case rule == "":
+		case r.err != rule || r.failed != before:
+			return fmt.Sprintf("the rules refuse it with %q", rule)
+		default:
+			if p.join.Src == src {
+				if why := p.join.JudgeAdvice(r.err, p.joinReached(src)); why != "" {
+					return why
+				}
+			}
+			p.y.excused(excusedListedRefusal)
+			return ""
+		}
+	}
 	side := func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }
 	tables := []stmttest.JoinTable{side(s.Table)}
 	for _, j := range s.Joins {
@@ -470,7 +493,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			p.y.excused(excusedListedRefusal)
 			return ""
 		}
-		if !p.union {
+		if !p.union && !p.uniqueOrders {
 			return p.unorderedOutcome(src, c, args, raw, r, o, "listed: a compound select outside its profile")
 		}
 		refusals, err := b.Refusals()
@@ -581,8 +604,13 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	if p.keys && r.event == nil {
 		return "the statement has no event"
 	}
+	if p.lookups && p.y != nil {
+		for _, kind := range stmttest.LookupKinds(s, args, r.event, r.failed != "") {
+			p.y.reached(p.advice + kind)
+		}
+	}
 	reached := p.joinReached(src)
-	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow}
+	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow, Needs: stmttest.SubqueryNeeds(s, side)}
 	before, at := stages(c)
 	want := at
 	switch {

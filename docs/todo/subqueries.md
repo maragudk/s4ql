@@ -98,6 +98,7 @@ The profile `correlated` of the generator writes correlated subqueries in select
 
 ### Open after correlated subqueries
 
+- **Open.** Correlated subqueries whose `order by` holds [a unique set](schema.md#orders-by-a-unique-set) in place of the key in the generated checks. The tables of `correlated` have no unique constraint, and `uniqueorder` writes no correlated subquery, so `TestEngine_uniqueOrder` alone covers them.
 - **Open.** A second level of correlation, and any subquery in a subquery.
 - **Open.** A join in a scalar subquery or in `exists`. `exists` has its rewrite with `in`. A scalar subquery needs the keys of the rows from a statement before it.
 - **Open.** A subquery in `returning`, in `values`, and as an operand.

@@ -52,12 +52,12 @@ func (t *table) position(name string) int {
 // there. The step fails for it all the same, as [sqlite.Stmt.Step] says, so the instance stops.
 func (c *conn) addColumn(t *table, col column, keys []foreignKey) (*table, error) {
 	with := &table{name: t.name, columns: append(slices.Clone(t.columns), col), key: t.key, inKey: append(slices.Clone(t.inKey), false), unique: t.unique, uniqueBefore: t.uniqueBefore}
-	// The keys of the column come after those of every other column, and before those of several.
-	single := 0
-	for single < len(t.foreignKeys) && len(t.foreignKeys[single].columns) == 1 {
-		single++
+	// The keys of the column come after those of every other column, and before those after the columns.
+	n := 0
+	for n < len(t.foreignKeys) && !t.foreignKeys[n].tableConstraint {
+		n++
 	}
-	with.foreignKeys = slices.Concat(t.foreignKeys[:single], keys, t.foreignKeys[single:])
+	with.foreignKeys = slices.Concat(t.foreignKeys[:n], keys, t.foreignKeys[n:])
 	sql, err := with.createSQL(c.bugs.cacheActs)
 	if err != nil {
 		return nil, err
@@ -79,7 +79,7 @@ func (c *conn) addColumn(t *table, col column, keys []foreignKey) (*table, error
 		return nil, err
 	}
 	if len(keys) > 0 {
-		// The numbers of the keys of several columns change.
+		// The numbers of the keys after the columns change.
 		if err := c.recordForeignKeys(with); err != nil {
 			return nil, err
 		}
@@ -345,7 +345,7 @@ func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col col
 	for _, k := range added.keysOf(len(added.columns) - 1) {
 		ac.ForeignKeys = append(ac.ForeignKeys, k.data(true))
 	}
-	tx.changedSchema(added.name, s4qlpb.Change_builder{AddColumn: ac.Build()}.Build())
+	tx.changedSchema(e, s4qlpb.Change_builder{AddColumn: ac.Build()}.Build())
 	return nil
 }
 
@@ -443,7 +443,7 @@ func (tx *Tx) DropColumn(ctx context.Context, name string, position int) error {
 	if refused != nil {
 		return refused
 	}
-	tx.changed(t.name)
+	e := tx.changed(t.name)
 	if tx.d.bugs.dropForgotten {
 		// The planted bug.
 		return nil
@@ -452,7 +452,7 @@ func (tx *Tx) DropColumn(ctx context.Context, name string, position int) error {
 		// The planted bug.
 		position = t.neighbour(position)
 	}
-	tx.changedSchema(t.name, s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: new(t.name), Column: new(uint32(position))}.Build()}.Build())
+	tx.changedSchema(e, s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: new(t.name), Column: new(uint32(position))}.Build()}.Build())
 	return nil
 }
 

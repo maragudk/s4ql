@@ -40,13 +40,14 @@ type Tx struct {
 	// commit object follows.
 	parent format.Name
 
-	// tables that the transaction has changed, by their folded names, and in the order in which it
-	// first changed them.
+	// tables that the transaction has changed and that are there now, by the fold of the name that each
+	// has now, and all that it has changed, in the order in which it first changed them: a table that it
+	// dropped is only in order.
 	tables map[string]*txTable
 	order  []*txTable
-	// schema holds the changes of the tables themselves, but not of their indexes, in the order in which
-	// the transaction made them, without those of a table that it created and dropped. It is never
-	// changed in place, so that a savepoint keeps the slice as it is.
+	// schema holds what the transaction has done to the schema of the tables, in the order in which it
+	// did it, over all tables, without the changes of most tables that it created and dropped, as
+	// [Tx.pruneSchema] says.
 	schema []schemaChange
 	// temps counts the temporary tables that the transaction has made.
 	temps int
@@ -98,7 +99,7 @@ type leaseEnd struct {
 // savepoint is what [Tx.RollbackTo] restores of a transaction, beside the cache, which SQLite's
 // savepoint restores: what it had done to each table, and the number of its annotations.
 type savepoint struct {
-	// tables are copies of the entries of [Tx.order], in their order, and schema is [Tx.schema].
+	// tables are copies of the entries of [Tx.order], in their order, and schema a copy of [Tx.schema].
 	tables      []txTable
 	schema      []schemaChange
 	annotations int
@@ -107,21 +108,26 @@ type savepoint struct {
 	createdIndexes map[string]bool
 }
 
-// schemaChange is one change of a table that a transaction made: that it created or dropped the table, or
-// changed its columns.
+// schemaChange is a change of the schema of a table that a transaction made: a create, a drop, or a
+// rename of the table, or an added, a renamed, or a dropped column, as the commit object holds it.
 type schemaChange struct {
-	// table is the folded name of the table.
-	table  string
+	// table is the place of the table in [Tx.order].
+	table  int
 	change *s4qlpb.Change
 }
 
-// txTable is what a transaction has done to the rows of the table of one name, which is all that it needs
-// to write the net effect of its changes to those rows when it commits.
+// txTable is what a transaction has done to one table, which keeps its entry when it is renamed. With
+// the changes of the table in [Tx.schema], it is all that the transaction needs to write its changes of
+// the table when it commits.
 type txTable struct {
-	// folded is the folded name.
+	// place of the entry in [Tx.order].
+	place int
+	// folded is the fold of the name that the table has now, or had when the transaction dropped it.
 	folded string
-	// created is whether the transaction created the table that exists now. All its rows are new.
+	// created is whether the transaction created the table. All its rows are new.
 	created bool
+	// dropped is whether the transaction dropped the table.
+	dropped bool
 	// touched and existed are the names of the two temporary tables that hold primary keys of the
 	// rows that the transaction upserted or deleted in a table that existed when it began: touched
 	// all of them, and existed those of the rows that existed then. Both are empty if there are
@@ -404,11 +410,12 @@ func (tx *Tx) Savepoint(ctx context.Context) error {
 	if err := tx.c.c.Exec("savepoint s4ql_statement"); err != nil {
 		return tx.fail(ctx, operation, err)
 	}
-	sp := &savepoint{annotations: tx.annotations, schema: tx.schema}
+	sp := &savepoint{annotations: tx.annotations}
 	tx.saveIndexes(sp)
 	for _, e := range tx.order {
 		sp.tables = append(sp.tables, *e)
 	}
+	sp.schema = slices.Clone(tx.schema)
 	tx.saved = sp
 	return nil
 }
@@ -461,16 +468,30 @@ func (tx *Tx) RollbackTo(ctx context.Context) error {
 		return tx.fail(ctx, operation, err)
 	}
 	tx.c.forget()
+	changed := tx.order
 	tx.tables = make(map[string]*txTable, len(sp.tables))
 	tx.order = make([]*txTable, len(sp.tables))
 	for i := range sp.tables {
 		e := sp.tables[i]
-		tx.tables[e.folded], tx.order[i] = &e, &e
+		tx.order[i] = &e
+		if !e.dropped {
+			tx.tables[e.folded] = &e
+		}
 	}
-	if !tx.d.bugs.dropNotRolledBack || !hasDrop(tx.schema[min(len(sp.schema), len(tx.schema)):]) {
-		// The planted bug keeps the changes.
-		tx.schema = sp.schema
+	if tx.d.bugs.renameUndoneKept {
+		// The planted bug.
+		for _, c := range tx.schema[min(len(sp.schema), len(tx.schema)):] {
+			if (c.change.HasRenameColumn() || c.change.HasRenameTable()) && c.table < len(sp.tables) {
+				sp.schema = append(sp.schema, c)
+			}
+		}
 	}
+	if since := tx.schema[min(len(sp.schema), len(tx.schema)):]; tx.d.bugs.dropNotRolledBack && hasDrop(since) {
+		// The planted bug.
+		tx.keepChanged(changed)
+		sp.schema = append(sp.schema, since...)
+	}
+	tx.schema = sp.schema
 	tx.restoreIndexes(sp)
 	return nil
 }
@@ -558,23 +579,65 @@ func (tx *Tx) table(ctx context.Context, operation, name string) (*table, error)
 	return tableFor(ctx, tx, operation, name)
 }
 
-// changed is what the transaction has done to the table with the given name, which it is about to
-// change.
+// changed is what the transaction has done to the table with the given name, which is there and which it
+// is about to change, or has just created.
 func (tx *Tx) changed(name string) *txTable {
 	folded := fold(name)
 	e, ok := tx.tables[folded]
 	if !ok {
-		e = &txTable{folded: folded}
+		e = &txTable{place: len(tx.order), folded: folded}
 		tx.tables[folded] = e
 		tx.order = append(tx.order, e)
 	}
 	return e
 }
 
-// changedSchema records the change of the table with the given name, which the transaction has made.
-func (tx *Tx) changedSchema(name string, change *s4qlpb.Change) {
-	// A savepoint can hold the slice, so this appends to a copy.
-	tx.schema = append(slices.Clip(tx.schema), schemaChange{table: fold(name), change: change})
+// pruneSchema takes the changes of the tables that the transaction created and dropped again out of
+// [Tx.schema]. All those of such a table stay if a change that stays has a foreign key to a name that the
+// table had at any time. No table that is there references a dropped one, but a table that has since been
+// dropped can have been given a column that did, and a name can have been that of another table when it was
+// referenced, for which the changes stay without need.
+func (tx *Tx) pruneSchema() {
+	// had are the places of the tables that had each name, and parents what the changes of each table
+	// reference.
+	had, parents := map[string][]int{}, map[int][]string{}
+	for _, c := range tx.schema {
+		for _, name := range []string{c.change.GetCreateTable().GetTable(), c.change.GetRenameTable().GetName()} {
+			if name != "" {
+				had[fold(name)] = append(had[fold(name)], c.table)
+			}
+		}
+		for _, k := range slices.Concat(c.change.GetCreateTable().GetForeignKeys(), c.change.GetAddColumn().GetForeignKeys()) {
+			parents[c.table] = append(parents[c.table], fold(k.GetParent()))
+		}
+	}
+	stays := map[int]bool{}
+	var stay func(place int)
+	stay = func(place int) {
+		if stays[place] {
+			return
+		}
+		stays[place] = true
+		for _, name := range parents[place] {
+			owners := had[name]
+			// Once is enough, also where many tables had the name.
+			delete(had, name)
+			for _, parent := range owners {
+				stay(parent)
+			}
+		}
+	}
+	for _, e := range tx.order {
+		if !e.created || !e.dropped {
+			stay(e.place)
+		}
+	}
+	tx.schema = slices.DeleteFunc(tx.schema, func(c schemaChange) bool { return !stays[c.table] })
+}
+
+// changedSchema records the change of the schema of the table of e, which the transaction has made.
+func (tx *Tx) changedSchema(e *txTable, change *s4qlpb.Change) {
+	tx.schema = append(tx.schema, schemaChange{table: e.place, change: change})
 }
 
 // maxKeyColumns is the largest number of columns of a primary key, and of a constraint of uniqueness: see
@@ -647,10 +710,11 @@ func (tx *Tx) CreateTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
 		}
 		return tx.fail(ctx, operation, err)
 	}
+	e := tx.changed(ct.GetTable())
+	e.created = true
 	// The commit object holds the table as the cache gives it back, without a field that is set to
 	// its zero value, such as a nullable of false, and with copies of the defaults.
-	tx.changed(t.name).created = true
-	tx.changedSchema(t.name, s4qlpb.Change_builder{CreateTable: t.createTable()}.Build())
+	tx.changedSchema(e, s4qlpb.Change_builder{CreateTable: t.createTable()}.Build())
 	return nil
 }
 
@@ -692,18 +756,12 @@ func (tx *Tx) DropTable(ctx context.Context, name string) error {
 	if err := tx.dropTouched(e); err != nil {
 		return tx.fail(ctx, operation, err)
 	}
-	// What the transaction did to the table since it created it, or since it began, is gone with it.
-	from := 0
+	e.dropped = true
+	delete(tx.tables, e.folded)
+	tx.changedSchema(e, s4qlpb.Change_builder{DropTable: s4qlpb.DropTable_builder{Table: new(t.name)}.Build()}.Build())
 	if e.created {
-		from = slices.IndexFunc(tx.schema, func(c schemaChange) bool { return c.table == e.folded && c.change.HasCreateTable() })
+		tx.pruneSchema()
 	}
-	tx.schema = append(slices.Clone(tx.schema[:from]), slices.DeleteFunc(slices.Clone(tx.schema[from:]), func(c schemaChange) bool { return c.table == e.folded })...)
-	if !e.created {
-		tx.changedSchema(t.name, s4qlpb.Change_builder{DropTable: s4qlpb.DropTable_builder{Table: new(t.name)}.Build()}.Build())
-	}
-	// A table that the transaction created leaves what was there before: nothing, or the drop of the table
-	// that the transaction dropped first.
-	e.created = false
 	return nil
 }
 
@@ -978,6 +1036,8 @@ type KeySet struct {
 	// add, first, and next are the statements of [KeySet.Add] and [KeySet.All], each on the
 	// temporary table of the set. For a set with by, first is unused and next reads the sorted table.
 	add, first, next string
+	// has is the statement of [KeySet.Has].
+	has string
 	// sorted is the temporary table of a set with by, in which the first read of [KeySet.All]
 	// numbers its keys in their order with the statement sort, and in which next reads them.
 	sorted, sort string
@@ -1052,6 +1112,7 @@ func (tx *Tx) keys(ctx context.Context, name string, by []KeyColumn, f func(*Key
 		columns := keyColumns("", len(t.key))
 		from := fmt.Sprint(" from temp.", quote(temp))
 		k.add = fmt.Sprint("insert or ignore into temp.", quote(temp), " values (", placeholders(len(t.key)), ")")
+		k.has = fmt.Sprint("select 1", from, " where (", columns, ") = (", placeholders(len(t.key)), ")")
 		k.first = fmt.Sprint("select ", columns, from, " order by ", columns, " limit 1")
 		k.next = fmt.Sprint("select ", columns, from, " where (", columns, ") > (", placeholders(len(t.key)), ") order by ", columns, " limit 1")
 	} else {
@@ -1114,7 +1175,7 @@ func (tx *Tx) dropKeys(ctx context.Context, temp string, k *KeySet) error {
 		return tx.d.stoppedError()
 	}
 	defer tx.leave(ctx)
-	for _, sql := range []string{k.add, k.first, k.next, k.sort} {
+	for _, sql := range []string{k.add, k.has, k.first, k.next, k.sort} {
 		if s, ok := tx.c.stmts[sql]; ok {
 			delete(tx.c.stmts, sql)
 			if err := s.Finalize(); err != nil {
@@ -1162,6 +1223,24 @@ func (k *KeySet) Add(ctx context.Context, key []*s4qlpb.Value) error {
 		return tx.fail(ctx, operation, err)
 	}
 	return nil
+}
+
+// Has reports whether the set, which is one of [Tx.Keys], has the key. It fails as [KeySet.Add] does.
+func (k *KeySet) Has(ctx context.Context, key []*s4qlpb.Value) (bool, error) {
+	const operation = "find key"
+	if k.gone || k.by != nil {
+		return false, invalidf("a key looked for in a set that is gone, or that is in an order of its own")
+	}
+	tx := k.tx
+	if err := tx.check(ctx, operation); err != nil {
+		return false, err
+	}
+	defer tx.leave(ctx)
+	if err := k.checkKey(key, tx.c.limit); err != nil {
+		return false, err
+	}
+	n, err := tx.c.count(k.has, values(key)...)
+	return n > 0, tx.fail(ctx, operation, err)
 }
 
 // checkKey that [KeySet.Add] takes: a valid value of the table for each column of the primary key,
@@ -1453,37 +1532,41 @@ func (tx *Tx) end(ctx context.Context) {
 type spooled struct {
 	spool *spool
 	name  format.Name
-	// changes is the number of tables and indexes created and dropped, of columns added and dropped, and of rows
-	// upserted and deleted.
+	// changes is the number of tables and indexes created and dropped, of tables renamed, of columns added,
+	// renamed, and dropped, and of rows upserted and deleted.
 	changes int
 }
 
-// spoolCommit writes the commit object of the transaction to a spool file: the net effect of what
-// the transaction did, and then its annotations.
+// spoolCommit writes the commit object of the transaction to a spool file: what the transaction did,
+// and then its annotations.
 //
-// The net effect is, first, the drops of the indexes that were there when the transaction began
+// First come the drops of the indexes that were there when the transaction began
 // and that it dropped, in the order in which it dropped them. An index that went with its table,
 // which the transaction dropped, is not among them: the drop of the table drops it.
 //
-// Then come the changes of the tables themselves, across all tables, in the order in which the
-// transaction made them: each table that it created, as it was created, each that was there when the
-// transaction began and that it dropped, and each column that it added or dropped. A table that it
-// created and dropped leaves nothing, nor does what it did to a table that it dropped.
+// Then come the changes of the schema of the tables, over all tables, in the order in which the
+// transaction made them: the creates, the drops, and the renames of tables, and the added, renamed, and
+// dropped columns. They have no net effect that could be written without that order, since a rename frees a
+// name for another table or column, and changes the names in the foreign keys that are there when it is made
+// and in no later one. So the tables that it created also have the same order on every instance, which that of
+// [Tx.References] is. A table that the transaction created and dropped leaves nothing, unless a change that
+// stays names it in a foreign key, as [Tx.pruneSchema] says.
 //
-// Then come the rows, of each table that is there and that the transaction changed, in the order in which
-// it first changed the tables: all rows of a table that it created, and otherwise the keys of the rows that
-// it changed, that were there when it began, and that are gone, and then the rows that it changed and
-// that are there now. Each has a value for every column that the table has at the end of the transaction,
-// so a primary key appears at most once for each table.
+// Then come the rows of each table that is there, under its last name and with all its last columns, in
+// the order in which the transaction first changed the tables: every row of a table that the transaction
+// created, and otherwise the keys of the rows that it changed, that were there when it began, and that
+// are gone, and then the rows that it changed and that are there now. So a primary
+// key appears at most once for each table, whatever names the table had.
 //
 // Last come the indexes that the transaction created and that are there now, in the order in which
 // it created them, which is the order that they have among the indexes of their table on every
-// instance. An index that is created and dropped leaves nothing, and one that is dropped and
+// instance, on the tables by their last names. An index that is created and dropped leaves nothing, and one that is dropped and
 // created again is a drop and a create, and is then the last of its table's.
 //
 // Applied in this order to the state before the transaction, every change finds what it needs: a
-// dropped index is there, because nothing before it has dropped its table; a name is free for a
-// table, because the index or the table that had it was dropped before; a change of a table finds the
+// dropped index is there, because nothing before it has dropped its table; every change of the schema
+// meets the tables and the names that it met in the transaction, but for fewer indexes and fewer
+// tables that would hold a name; a change of a table finds the
 // tables as the transaction left them before it, since replay makes the same changes in the same order; and the table and the
 // columns of a created index are there, with all their rows, so that the index is built once. An
 // added column finds the rows that its table held when the transaction began, and [Tx.AddColumn]
@@ -1530,10 +1613,10 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 		out.changes++
 	}
 
-	schema, late := tx.schema, []schemaChange(nil)
+	schema, late := tx.plantSchema(), []schemaChange(nil)
 	if d.bugs.addedAfterRows {
 		// The planted bug.
-		schema, late = tx.addedLast()
+		schema, late = tx.addedLast(schema)
 	}
 	if err := tx.spoolSchema(w, out, schema); err != nil {
 		return nil, fail(err)
@@ -1567,17 +1650,8 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 
 // spoolSchema writes changes of the tables themselves, in their order.
 func (tx *Tx) spoolSchema(w *format.CommitWriter, out *spooled, changes []schemaChange) error {
-	bugs := tx.d.bugs
-	if bugs.addedReversed {
-		// The planted bug.
-		changes = addedReversed(changes)
-	}
-	if bugs.dropsReversed {
-		// The planted bug.
-		changes = dropsReversed(changes)
-	}
 	for _, c := range changes {
-		if err := w.Change(bugs.forgetSchema(c.change)); err != nil {
+		if err := w.Change(tx.d.bugs.forgetSchema(c.change)); err != nil {
 			return err
 		}
 		out.changes++
@@ -1590,37 +1664,73 @@ func (tx *Tx) spoolSchema(w *format.CommitWriter, out *spooled, changes []schema
 // it touched, as [Tx.spoolTouched] says.
 func (tx *Tx) spoolRows(ctx context.Context, w *format.CommitWriter, out *spooled) error {
 	for _, e := range tx.order {
-		if !e.created {
-			if e.touched == "" {
-				continue
-			}
-			n, err := tx.spoolTouched(w, e)
-			out.changes += n
-			if err != nil {
-				return err
-			}
-			continue
+		var n int
+		var err error
+		switch {
+		case e.dropped:
+		case e.created:
+			n, err = tx.spoolCreated(ctx, w, e)
+		case e.touched != "":
+			n, err = tx.spoolTouched(w, e)
 		}
-		t, err := tx.c.lookUp(e.folded)
+		out.changes += n
 		if err != nil {
 			return err
 		}
-		if t == nil {
-			return fmt.Errorf("%w: a table that the transaction created is gone", ErrCacheVersion)
-		}
-		columns := positions(len(t.columns))
-		// The scan of a commit runs to its end, whatever the context.
-		for row, err := range tx.c.scan(context.WithoutCancel(ctx), t) {
-			if err != nil {
-				return err
-			}
-			if err := w.UpsertRow(t.name, columns, tx.committed(t, row)); err != nil {
-				return err
-			}
-			out.changes++
-		}
 	}
 	return nil
+}
+
+// spoolCreated writes every row of the table of e, which the transaction created, and returns their number.
+func (tx *Tx) spoolCreated(ctx context.Context, w *format.CommitWriter, e *txTable) (int, error) {
+	t, err := tx.c.lookUp(e.folded)
+	if err != nil {
+		return 0, err
+	}
+	if t == nil {
+		return 0, fmt.Errorf("%w: the table %q that the transaction created is gone", ErrCacheVersion, e.folded)
+	}
+	columns := positions(len(t.columns))
+	var changes int
+	// The scan of a commit runs to its end, whatever the context.
+	for row, err := range tx.c.scan(context.WithoutCancel(ctx), t) {
+		if err != nil {
+			return 0, err
+		}
+		if err := w.UpsertRow(t.name, columns, tx.committed(t, row)); err != nil {
+			return 0, err
+		}
+		changes++
+	}
+	return changes, nil
+}
+
+// plantSchema is [Tx.schema] with the planted bugs of the order in which a commit object holds it, and of
+// what it leaves out.
+func (tx *Tx) plantSchema() []schemaChange {
+	b := tx.d.bugs
+	schema := slices.Clone(tx.schema)
+	if b.addedReversed {
+		// The planted bug.
+		schema = reversedByTable(schema, (*s4qlpb.Change).HasAddColumn)
+	}
+	if b.dropsReversed {
+		// The planted bug.
+		schema = reversedByTable(schema, (*s4qlpb.Change).HasDropColumn)
+	}
+	if b.renamesReversed {
+		// The planted bug.
+		schema = reversedByTable(schema, (*s4qlpb.Change).HasRenameColumn)
+	}
+	if b.schemaPerTable {
+		// The planted bug.
+		slices.SortStableFunc(schema, func(a, b schemaChange) int { return cmp.Compare(a.table, b.table) })
+	}
+	if b.renameForgotten {
+		// The planted bug.
+		schema = slices.DeleteFunc(schema, func(c schemaChange) bool { return c.change.HasRenameColumn() })
+	}
+	return schema
 }
 
 // commitRandom is a new random value for the header of a commit object, from the host's source of

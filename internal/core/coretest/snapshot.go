@@ -65,8 +65,8 @@ type DecodedTable struct {
 // compare with the one of the package format, and with what a snapshot is loaded into: it takes the
 // objects for the messages that they are, and shares no code with the writer, the reader, or the load. It
 // fails for anything that a writer does not do: a name that is not the checksum of the bytes, counts that
-// are not those of the rows and the bytes, a batch without every column in the order of the table, tables
-// that are not in the order of their names, and rows that are not in the order of their keys.
+// are not those of the rows and the bytes, a batch without every column in the order of the table, and
+// rows that are not in the order of their keys. The tables are in the order in which they were created.
 func (o SnapshotObjects) Decode(name format.Name) (*DecodedSnapshot, error) {
 	head := &s4qlpb.Snapshot{}
 	if err := o.unmarshal(name[:], head); err != nil {
@@ -77,11 +77,8 @@ func (o SnapshotObjects) Decode(name format.Name) (*DecodedSnapshot, error) {
 		return nil, fmt.Errorf("the header is %v", h)
 	}
 	s := &DecodedSnapshot{Commit: format.Name(h.GetCommit()), Commits: h.GetCommits(), LogBytes: h.GetLogBytes()}
-	for i, st := range head.GetTables() {
+	for _, st := range head.GetTables() {
 		t := DecodedTable{Create: st.GetTable(), Indexes: st.GetIndexes(), Parts: len(st.GetParts())}
-		if i > 0 && head.GetTables()[i-1].GetTable().GetTable() >= t.Create.GetTable() {
-			return nil, fmt.Errorf("the table %q is not after the one before it", t.Create.GetTable())
-		}
 		for j, ref := range st.GetParts() {
 			rows, err := o.part(t.Create, ref)
 			if err != nil {

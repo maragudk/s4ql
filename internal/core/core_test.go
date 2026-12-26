@@ -360,8 +360,8 @@ func describe(ct *s4qlpb.CreateTable) string {
 }
 
 // describeKeys as " [1]->p(k)", with " constraint" for a key of one column that was written after the columns, and
-// " cascade" or " set null" for the action, sorted, since their order
-// says nothing.
+// " cascade" or " set null" for the action of a delete and " on update cascade" for that of an update, sorted, since
+// their order says nothing.
 func describeKeys(keys []*s4qlpb.ForeignKey) string {
 	var parts []string
 	for _, k := range keys {
@@ -377,6 +377,9 @@ func describeKeys(keys []*s4qlpb.ForeignKey) string {
 			part += " set null"
 		default:
 			part += " ?"
+		}
+		if k.HasOnUpdate() {
+			part += map[s4qlpb.UpdateAction]string{s4qlpb.UpdateAction_UPDATE_ACTION_CASCADE: " on update cascade"}[k.GetOnUpdate()]
 		}
 		parts = append(parts, part)
 	}

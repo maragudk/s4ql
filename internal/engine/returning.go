@@ -49,11 +49,13 @@ type returning struct {
 	gone    bool
 	drawn   map[int]*s4qlpb.Value
 	late    error
+	// turned is the planted bug selectedReturningTurned.
+	turned bool
 }
 
-// defaultReturningMemory is the number of bytes that the rows of a RETURNING take in Go before they
+// defaultReturningMemory is the number of bytes that the rows of [Engine.newReturning] take in Go before they
 // move to a temporary database, as [core.ReadSpool.Bytes] counts them. It is smaller than
-// [defaultSortBuffer] because the rows stay until they are read or closed, however long that takes.
+// [defaultSortBuffer] because the rows of a RETURNING stay until they are read or closed, however long that takes.
 const defaultReturningMemory = 64 << 10
 
 // buildReturning is the [returning] of a statement with the RETURNING r on the table t, which SQLite
@@ -366,7 +368,7 @@ func (r *returning) seal(ctx context.Context, backward bool) error {
 	if r == nil || r.spool == nil {
 		return nil
 	}
-	return r.spool.SealReturning(ctx, backward)
+	return r.spool.SealReturning(ctx, backward != r.turned)
 }
 
 // columns of the rows, as a select of the same result columns gives them: for a column of the table

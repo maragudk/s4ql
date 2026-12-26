@@ -1167,14 +1167,15 @@ func wantPlan(ct *s4qlpb.CreateTable, ci *s4qlpb.CreateIndex, scan core.IndexSca
 	key := keyParts(ct, ci)
 	name := func(i int) string { return ct.GetColumns()[key[i].position].GetName() }
 	var constraints []string
-	for i := range scan.Equal {
+	pinned := len(scan.Equal) + min(len(scan.In), 1)
+	for i := range pinned {
 		constraints = append(constraints, name(i)+"=?")
 	}
 	if scan.Lower.Value != nil {
-		constraints = append(constraints, name(len(scan.Equal))+">?")
+		constraints = append(constraints, name(pinned)+">?")
 	}
 	if scan.Upper.Value != nil {
-		constraints = append(constraints, name(len(scan.Equal))+"<?")
+		constraints = append(constraints, name(pinned)+"<?")
 	}
 	by := "PRIMARY KEY"
 	if ci != nil {
@@ -1249,17 +1250,30 @@ func plainScan(t *testing.T, c *sqlite.Conn, ct *s4qlpb.CreateTable, ci *s4qlpb.
 	name := func(i int) string { return sqlName(ct.GetColumns()[key[i].position].GetName()) }
 	var conditions, order []string
 	var args []*s4qlpb.Value
+	pinned := len(scan.Equal) + min(len(scan.In), 1)
 	for i, v := range scan.Equal {
+		at := i
+		if len(scan.In) > 0 && i >= scan.InAt {
+			at++
+		}
 		args = append(args, v)
-		conditions = append(conditions, fmt.Sprint(name(i), " is ?", len(args)))
+		conditions = append(conditions, fmt.Sprint(name(at), " is ?", len(args)))
+	}
+	if len(scan.In) > 0 {
+		var either []string
+		for _, v := range scan.In {
+			args = append(args, v)
+			either = append(either, fmt.Sprint(name(scan.InAt), " = ?", len(args)))
+		}
+		conditions = append(conditions, "("+strings.Join(either, " or ")+")")
 	}
 	if scan.Lower.Value != nil {
 		args = append(args, scan.Lower.Value)
-		conditions = append(conditions, fmt.Sprint(name(len(scan.Equal)), map[bool]string{false: " >= ?", true: " > ?"}[scan.Lower.Open], len(args)))
+		conditions = append(conditions, fmt.Sprint(name(pinned), map[bool]string{false: " >= ?", true: " > ?"}[scan.Lower.Open], len(args)))
 	}
 	if scan.Upper.Value != nil {
 		args = append(args, scan.Upper.Value)
-		conditions = append(conditions, fmt.Sprint(name(len(scan.Equal)), map[bool]string{false: " <= ?", true: " < ?"}[scan.Upper.Open], len(args)))
+		conditions = append(conditions, fmt.Sprint(name(pinned), map[bool]string{false: " <= ?", true: " < ?"}[scan.Upper.Open], len(args)))
 	}
 	for i, part := range key {
 		backward := scan.Backward || scan.ReverseFrom <= i && i < scan.ReverseTo
@@ -1315,6 +1329,9 @@ func describeScan(scan core.IndexScan) string {
 	desc := fmt.Sprintf("index %q equal [%v] lower %v upper %v backward %v", scan.Index, text(scan.Equal), bound(scan.Lower), bound(scan.Upper), scan.Backward)
 	if scan.ReverseTo != 0 {
 		desc += fmt.Sprintf(" reverse [%d,%d)", scan.ReverseFrom, scan.ReverseTo)
+	}
+	if len(scan.In) > 0 {
+		desc += fmt.Sprintf(" in [%v] at %d", text(scan.In), scan.InAt)
 	}
 	return desc
 }
@@ -2330,6 +2347,10 @@ func TestScanIndex_order(t *testing.T) {
 					{}, {Lower: closed(3)}, {Index: "i"}, {Index: "i", Equal: row(1)}, {Index: "i", Equal: row(nil)},
 					{Index: "i", Equal: row(1), Lower: closed("a"), Upper: closed("b")}, {Index: "i", Equal: row(1, "b")},
 					{Index: "j"}, {Index: "j", Lower: closed(1.5)}, {Index: "j", Equal: row(9.5)},
+					{Index: "i", In: row(1)}, {In: row(1, 3, 4, 9)}, {Index: "i", In: row(1, 2, 8)}, {Index: "i", In: row(1, 2), Equal: row("a")},
+					{Index: "i", In: row(1, 2), Lower: closed("b")}, {Index: "i", Equal: row(1), InAt: 1, In: row("a", "b", "c")},
+					{Index: "i", Equal: row(nil), InAt: 1, In: row("a", "x")}, {Index: "i", Equal: row(1), InAt: 1, In: row("a", "b"), Upper: closed(4)},
+					{Index: "i", Equal: row("b", 4), In: row(1, 2)}, {Index: "j", In: row(-1.5, 0.5, 1.5)}, {Index: "j", Equal: row(1.5), InAt: 1, In: row(1, 6)},
 				},
 				orders: [][]core.KeyColumn{
 					orderOf(1), orderOf(desc(1)), orderOf(2), orderOf(desc(2)), orderOf(3), orderOf(desc(3), 1),
@@ -2345,7 +2366,7 @@ func TestScanIndex_order(t *testing.T) {
 				},
 			},
 			{
-				ct: cu, rows: uRows, scans: []core.IndexScan{{}, {Equal: row(1)}, {Equal: row(1), Lower: closed(2)}},
+				ct: cu, rows: uRows, scans: []core.IndexScan{{}, {Equal: row(1)}, {Equal: row(1), Lower: closed(2)}, {In: row(1, 2), Equal: row(1)}, {Equal: row(1), InAt: 1, In: row(1, 3, 4)}},
 				orders: [][]core.KeyColumn{orderOf(2), orderOf(1), orderOf(desc(1)), orderOf(desc(0)), orderOf(1, 0), orderOf(desc(1), desc(0)), orderOf(2, 1, 0)},
 			},
 		}
@@ -2380,17 +2401,73 @@ func TestScanIndex_order(t *testing.T) {
 						is.NotError(t, err)
 						// SQLite's plan has one row for a sort of all the rows of the statement by its ORDER BY.
 						is.EqualSlice(t, []string{wantPlan(table.ct, ci, scan), "USE TEMP B-TREE FOR ORDER BY"}, plan, sql)
+						checked++
+						if len(scan.In) > 0 {
+							continue
+						}
 						// The same scan without the order reads the same index and sorts nothing.
 						scan.Order = nil
 						sql, plan, err = r.ScanPlan(t.Context(), name, scan)
 						is.NotError(t, err)
 						is.EqualSlice(t, []string{wantPlan(table.ct, ci, scan)}, plan, sql)
-						checked++
 					}
 				}
 			}
 		}
-		is.Equal(t, 2*(10*15+2*10+3*7), checked)
+		is.Equal(t, 2*(21*15+2*10+5*7), checked)
+	})
+
+	t.Run("should read the rows of one of several values by a search for each, and those of very many between the first and the last", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, start...)
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+
+		// The even numbers from 2 on. One more than the statement binds makes it a range.
+		even := func(n int) []*s4qlpb.Value {
+			vs := make([]*s4qlpb.Value, n)
+			for i := range vs {
+				vs[i] = row(2*i + 2)[0]
+			}
+			return vs
+		}
+		for _, test := range []struct {
+			in, stop int
+			want     string
+			read     int64
+		}{
+			{in: 1, want: "2", read: 1}, {in: 3, want: "4 2 6", read: 3}, {in: core.MaxScanValues, want: "4 2 6", read: 3},
+			{in: core.MaxScanValues + 1, want: "4 2 6", read: 6}, {in: 3, stop: 1, want: "4", read: 3},
+			{in: core.MaxScanValues + 1, stop: 1, want: "4", read: 6},
+		} {
+			before := r.RowsRead()
+			var rows []string
+			for values, err := range r.ScanIndex(t.Context(), "t", core.IndexScan{In: even(test.in), Order: orderOf(desc(3))}) {
+				is.NotError(t, err)
+				if rows = append(rows, text(values)); len(rows) == test.stop {
+					break
+				}
+			}
+			is.Equal(t, test.want, keys(rows), fmt.Sprint(test.in))
+			is.Equal(t, test.read, r.RowsRead()-before, fmt.Sprint(test.in, " ", test.stop))
+		}
+
+		for _, scan := range []core.IndexScan{
+			{In: row(1)},
+			{In: row(2, 1), Order: orderOf(1)},
+			{In: row(1, 1), Order: orderOf(1)},
+			{In: row(0.0, math.Copysign(0, -1)), Index: "j", Order: orderOf(1)},
+			{In: row(nil), Index: "i", Order: orderOf(1)},
+			{In: row("a"), Order: orderOf(1)},
+			{In: row(1), InAt: 1, Order: orderOf(1)},
+			{In: row(1), InAt: -1, Order: orderOf(1)},
+			{In: row(1), Equal: row(1), Order: orderOf(1)},
+			{In: row(1), Lower: closed(1), Order: orderOf(1)},
+		} {
+			is.Error(t, core.ErrInvalid, onlyErr(t, r.ScanIndex(t.Context(), "t", scan)), describeScan(scan))
+		}
 	})
 
 	t.Run("should select each column of the order as the term that it orders by, and sort nothing for a scan that pins the whole primary key", func(t *testing.T) {

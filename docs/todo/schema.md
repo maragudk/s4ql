@@ -1,6 +1,6 @@
 # The schema
 
-**Agreed** with Markus on 2026-12-23. Primary keys of several columns, `unique` constraints, `alter table ... add column`, `alter table ... drop column`, and foreign keys are built, and so is reading the schema, agreed on 2026-12-25. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). Formats still break freely (see [AGENTS.md](../../AGENTS.md)).
+**Agreed** with Markus on 2026-12-23. Primary keys of several columns, `unique` constraints, `alter table ... add column`, `drop column`, `rename column`, and `rename to`, and foreign keys are built, and so is reading the schema, agreed on 2026-12-25. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). Formats still break freely (see [AGENTS.md](../../AGENTS.md)).
 
 ## `unique` constraints
 
@@ -36,13 +36,45 @@ With `t (k int primary key, n int unique, v int)`, an index on `(v desc)`, and t
 
 - `update t set n = n + 1 where v > 0` succeeds in s4ql, which reads the rows by the index on `v` and so changes the row of 2 first. SQLite's planner may read by the key, and then fails with `UNIQUE constraint failed: t.n`. With `n = n - 1` it is the reverse.
 - `insert into t values (3, 1, 1) on conflict (n) do update set n = 5` is refused as `assignment to a column of the conflict target`, where SQLite moves the row.
-- `select * from t order by n limit 1` is refused, as before: `n` takes `null`, so two rows can tie.
+- `select * from t order by n limit 1` is refused: `n` takes `null`, so two rows can tie. With `n int not null unique` it runs.
 
 ### Open
 
-- **`limit` with an `order by` of unique columns that do not take `null`.** The roadmap says that such columns count as a total order, and s4ql still asks for the primary key. If they count, `drop index` can turn a query that runs into one that is refused.
 - **`distinct` over unique columns** still compares the rows, and a lookup that pins a unique index is a scan that ends after one row.
 - Lookups by the elements of an `in` on a unique column, which is the [open question of `in`](in-list.md).
+
+## Orders by a unique set
+
+Built on 2026-12-25. An order that must tie no two rows, that of a `limit` or of the window of a `row_number()`, may hold the columns of a unique set in place of the primary key: those of one `unique` constraint or unique index of which no column takes `null`. The rule is in [the roadmap](../roadmap.md#slice-13-order-by-and-limit-on-select), and how the engine does it in [its README](../../internal/engine/README.md#the-order-under-a-limit).
+
+### Decisions of the builder
+
+- **One set must be whole.** Columns of two sets do not add up, and the first column of `unique (a, b)` is not enough. Each table of a join needs a key or a set of its own, and one table can bring its key where the other brings a set.
+- **A body passes on what it shows.** `select e from (select e, v from t) order by e limit 2` runs if `e` is unique and `not null`, though the body hides the key. A set of which the body shows one column does not count.
+- **The columns of `partition by` count,** as those of the key do.
+- **An expression counts for no column,** also where it has the name of one: `select lower(e) as e, k from t order by e limit 2` orders by the expression, and is refused.
+- **A `distinct` is asked for each column that its `order by` leaves out:** the order must hold the key or a unique set of the table that has the column.
+- **The rule of groups and of a compound is unchanged:** every grouping term, and every column.
+- **A refusal names the primary key first, then the first unique set that would do,** `add u.k, v.k to the ORDER BY of its window; u.email, which is unique and NOT NULL, does in place of u.k`, and says why a set that the order has is not enough: `; u.n is unique too, but several rows can have NULL there`. Of a set that the order has in part it names the rest, `; b, which with a is unique and NOT NULL, does in place of k`, since a column named twice is refused. Over a body it says `; e does in place of k` alone: a join in the body can repeat a unique value or fill it with `null`, and the order with `e` still ties nothing. Each names an order that runs. The refusal of a `distinct` says which columns to add, and that of a body that hides its key says to list the key; neither names another set.
+- **The indexes are those of the transaction.** A `drop index` in a transaction makes the statement refused there, and `rollback` lets it run again. The index of a constraint cannot be dropped.
+- **The event says which unique indexes the statement cannot lose,** in `statement.order.unique`, sorted, also where it reads by another index. So a query over the events finds what a `drop index` would break. An order that holds the primary key, two unique sets, or a `row_number()` needs no index, and neither does one of every column of a `distinct` body, also under a second `distinct`. A statement that is refused for something else names none.
+- **No access path changed.** An index that delivers the order was read before, too.
+
+### Known differences from SQLite
+
+SQLite runs every one of these, and gives rows by its plan where they tie. With `t (k int primary key, e text not null unique, n int unique, a int not null, b int not null, unique (a, b))`:
+
+- `select k from t order by n limit 2` is refused. Write `order by n, k`.
+- `select k from t order by a limit 2` is refused. Write `order by a, b` or `order by a, k`.
+- `select k from t where a = 1 order by b limit 2` is refused, though `a` is pinned and no two rows tie. Write `order by a, b`.
+- `select k from t where n is not null order by n limit 2` is refused, though no `null` is left. Write `order by n, k`.
+- `select y from (select e as x, e as y from t) order by y limit 2` is refused, as it is for the primary key: a body that shows a column twice passes on the first. Write `order by y, x`.
+- `select distinct e, n from (select t.e, t.n, s.k as s from t join s on s.t = t.k) order by e limit 2` is refused, as it is for the primary key, though `e` decides `n`: for a body that is a join, each column counts as one of every table. Write `order by e, n`.
+
+### Open
+
+- **A `where` that pins or excludes.** `a = 1` beside `order by b`, and `n is not null` beside `order by n`, would make both orders total from the text alone.
+- **A shorter sort.** `order by e, a` with a unique `e` that takes no `null` sorts, though the index on `e` gives the order, since the engine does not cut an order after a set that decides it.
 
 ## Primary keys of several columns
 
@@ -74,7 +106,7 @@ Built on 2026-12-24 in #390. 15 of 24. What runs is in [the roadmap](../roadmap.
 
 ## `alter table ... add column`
 
-Built on 2026-12-24. 18 of 24. What runs is in [the roadmap](../roadmap.md#schema). Every other `alter table` form but [`drop column`](#alter-table--drop-column) stays refused, with a message that names the rewrite.
+Built on 2026-12-24. 18 of 24. What runs is in [the roadmap](../roadmap.md#schema). The forms other than this one, [`drop column`](#alter-table--drop-column), and [the renames](#alter-table--rename) stay refused, with a message that names the rewrite.
 
 The design study is [add-column-2026-12-23.md](../research/add-column-2026-12-23.md).
 
@@ -98,7 +130,7 @@ Decided by the lead: a transaction that empties a table and then adds a `not nul
 - **SQLite's order of errors is kept:** the table, too many columns, the name, a default that is not constant, `primary key`, a read-only transaction, and then the two errors of a table with rows. The last two come when the statement runs, and the others when it is planned.
 - **`unique` is refused with a rewrite that runs:** the column without `unique`, without `not null`, and without a default, which would give each older row the same value, and then `create unique index` on it. The older rows hold `null` there, and two of them are no violation. SQLite refuses `unique` here too.
 - **A comment that ends the column is refused,** as in `alter table t add c int -- why`. SQLite copies the text up to the end of the statement into the table, so the comment swallows the rest of the text, and SQLite gives `error in table t after add column: incomplete input`. After a semicolon the comment runs.
-- **The rewrites of the other forms read the rows and insert them again,** since s4ql has no `insert into ... select`. `rename to` needs no change of the rows. `TestEngine_alterRewrites` runs each and compares the table with the one that SQLite's own form gives.
+- **The rewrites of the other forms copy the rows with `insert into ... select`,** since 2026-12-25. They copy them to a second table and back, around a drop and a create of the first. `TestEngine_alterRewrites` runs each and compares the table with the one that SQLite's own form gives.
 - **Telemetry:** the event of the statement has `add_column` as its kind, and its table, and no attribute came with it. The statement changes no row, and its time and its error say what an operator needs.
 - **The checks have a model and a twin.** SQLite pads the older rows on both sides of a comparison, so a wrong default would agree with itself. `stmttest.RuleOfAdd` says in Go what a statement gives and what the older rows hold. The oracle also holds a second database, whose tables are created with every column from the start and filled again, and each statement must give the same on both.
 
@@ -211,11 +243,42 @@ Built on 2026-12-25. 8 of 24, by [gaps-2026-12-25.md](../research/gaps-2026-12-2
 - The profile `alterdrop` draws no foreign key that references a column with a unique index, so the refusal for it is checked by `TestEngine_dropColumnRewrites` and by the search only.
 - Mutation testing of the new code, in the workflow in CI.
 
+## `alter table ... rename`
+
+Built on 2026-12-25: `rename column` and `rename to`. What runs is in [the roadmap](../roadmap.md#schema), and the study of other engines in [alter-rename-drop-2026-12-25.md](../research/alter-rename-drop-2026-12-25.md).
+
+### Decisions of the builder of the renames
+
+- **The commit records the rename:** `RenameColumn` with the table, the position of the column, and the new name, and `RenameTable` with the two names, members 8 and 9 of the change of a commit object. No row is in the commit for them. The version of the format stayed, and an s4ql from before refuses the log at the first commit object with one, with the error for a newer version. The version of the cache stayed too.
+- **The changes of the schema are in the order in which the transaction made them, over all tables.** `t` to `u` and then a new `t`, or an exchange of two names through a third, has another meaning in every other order. Until now a commit grouped them by table. The rows come after all of them, each table once under its last name, and the created indexes last. An index that existed before and was dropped comes first. A reader refuses a commit object with a rename after a row.
+- **A table that the transaction created and dropped again leaves nothing in the commit,** unless a change of another table in the commit has a foreign key to a name that it had at any time. Then all its changes stay, since the replay of that change may need it. What the transaction did to an older table that it then dropped stays too, such as a column that it added, where a commit used to hold the drop alone.
+- **SQLite rewrites the cache,** in the transaction and at replay, and the core checks that the statements are those that it writes itself for the new names. The record of the foreign keys, which holds names, follows in the core.
+- **`rename to` the same name in another case is SQLite's error** `there is already another table or index with this name`. Two renames through a third name do it.
+- **A column that gets the name that it has, in the same case, changes nothing,** and such a statement alone makes no commit object. In another case it is a rename.
+- **A new name goes through the rules of `create table`,** so a name that cannot be created cannot come from a rename. For a column that needs nothing of its own.
+- **A rename that makes a statement of the cache longer than a lowered length limit is refused** as not supported, and undone.
+- **The planning of a statement reads no old name:** a prepared statement looks its names up when it runs, so it needs no invalidation. An old name that another table has by then means that table.
+- **Telemetry:** the event of the statement has the kind `rename_column` or `rename_table`, the table by its old name, and `statement.renamed_to` with the new one, which joins the events before the rename with those after it.
+- **The checks have a model.** `stmttest.RuleOfRename` says in Go what each rename gives, and SQLite is asked for the names and the rows after it. The profile `alterrename` draws the renames of columns with every role beside other changes of the schema, writes, and reads by the new and by the old names.
+
+### Known differences from SQLite of the renames
+
+- `alter table t rename to sqlite_x` is refused as `reserved table name`, where SQLite gives `object name reserved for internal use: sqlite_x`, and so is `alter table t rename to s4ql_x`, which SQLite takes.
+- `alter table t rename a to cast` is refused, and so are `raise`, `current_date`, `current_time`, and `current_timestamp` without quotes, with the advice to write the name in double quotes. SQLite takes them, unless an index or a key names the column without quotes.
+- `alter table t rename to 'u'` and `alter table t rename a to [b]` are refused, as in every statement, and SQLite takes them.
+- `alter table t rename a to <a long name>`, and `rename to` with a long name before or after it, under a lowered length limit is refused where a statement in the cache, or one with which SQLite renames, could then be longer than the limit. That of an unrelated table that is close to the limit is one of them. SQLite takes such a rename, or gives `string or blob too big`, or its error of a new name that is taken, which it looks for first. The other way round, SQLite gives `string or blob too big` where the statement of the table as it was written gets too long, with its comments, for example, and s4ql, which keeps only its own, runs the rename.
+- `alter table nosuch rename a to b x` gives `near "x": syntax error`, where SQLite gives `no such table: nosuch`: the [gap of a syntax error](sql-front-end.md) that every statement has.
+
+### Open for the renames
+
+- Mutation testing of the new code, in the workflow in CI.
+- The simulation of the core draws no rename. `TestTx_Commit_schemas_random` of the core and the simulation of the engine do.
+
 ## Foreign keys
 
 Built on 2026-12-25. 15 of 24, 13 with `on delete cascade`. **Agreed** with Markus on 2026-12-23: enforced always, as SQLite does with `pragma foreign_keys = on`, never accepted and ignored. What runs and the rule are in [the roadmap](../roadmap.md#schema), the design in [the study](../research/foreign-keys-2026-12-25.md), and what the core does in [its README](../../internal/core/README.md).
 
-Decided by the lead: the three actions of this step; a parent that is missing, or that has no key with the columns, is refused where the child is created; a referenced table cannot be dropped; and replay trusts the log, with no check there and none at an open.
+Decided by the lead: the three actions of `on delete`; a parent that is missing, or that has no key with the columns, is refused where the child is created; a referenced table cannot be dropped; and replay trusts the log, with no check there and none at an open.
 
 ### Decisions of the builder of foreign keys
 
@@ -228,11 +291,28 @@ Decided by the lead: the three actions of this step; a parent that is missing, o
 - **What an action reads is found by an index of the child** whose first columns are those of the key, in any order. The columns of the primary key follow those of an index. The statement names the index, since SQLite can choose another with only some of the columns, and then reads the same rows for each child. Without such an index, each deleted row reads the child, as in SQLite. s4ql does not require the index, since the answer does not depend on it. It reads the child up to the first row that references the deleted one, and then once more to the end, however many there are.
 - **An action holds one row for each level,** at most 1,000. The changed rows count against the size of the commit as those of any `delete`, and the time against the context of the statement, which ends an action between two rows. Nothing goes to a spool.
 - **Two keys that would make the order of the actions matter are refused.** The study asks for the same action on both, which is not enough: the rows that stay also depend on the order where both set a column in common to `null`, and where a key references a column that another sets to `null`.
-- **The rewrite of `on update cascade`** sets the referencing columns to `null` or moves them to a copy of the row. Where other rows reference those columns in turn, the first statement fails, and the same has to be done for them first.
 - **`drop table` of a table that references itself** deletes its rows 100 at a time first, by an index on each such key that has none, which goes with the table. SQLite would read the whole table for each row, in one step that no context ends. A context that ends between two steps ends the statement, and the table is as it was. Replay drops the table at once, since nothing is counted there.
 - **The advice of the refused `alter table` forms and of `drop table`** says what to do with the tables that reference the one that is rebuilt.
 - **The error has the keys beside it:** `Error.Message` is SQLite's text, and the advice names the keys that the statement can break and what to do. SQLite names none, and s4ql does not know which one broke.
 - **Telemetry:** `statement.delete.cascaded` and `statement.delete.nulled`, the rows that the actions changed, for a `delete` from a table that a key with an action references. The duration, the size of the commit, and the count of changes do not explain each other without them.
+
+### Decisions of the builder of `on update cascade`
+
+Built on 2026-12-25. The rule on the order is in [the roadmap](../roadmap.md#order-of-rows-and-expressions). SQLite 3.54.1 and 3.55.0 give the same answers for it.
+
+- **The engine runs the cascades,** as it runs the actions of `on delete`, so every changed row is in the commit object. Replay applies the rows and runs no cascade.
+- **The formats.** A foreign key of a commit object got the optional field `on_update`, which is absent for `no action`. An s4ql from before refuses a log at the first key that has it, by the rule for unknown fields. A log of before reads as it did. The layout of the cache went from version 8 to 9, for the column `on_update` of `s4ql_foreign_keys`, so a cache of before is refused and built again from the log.
+- **The children of a changed row are found before the first of them changes,** as a set of primary keys in a temporary table, which `Tx.ChildKeys` of the core makes. The actions of `on delete` read one child after another, but a child that changes can come to reference what a later child is looked for by. A row without a child costs one lookup and no table.
+- **Two keys that would make the order of the cascades matter are refused** where they are declared: both cascade, and a column that they share gets its value from two columns of one table, over any number of keys. With `p (id, u)` and `c (a references p (id) on update cascade references p (u) on update cascade)`, an update of both leaves the one or the other, where other rows have the values too. SQLite's answer then hangs on the order of the declarations, which nobody means to say something with, so the refusal is for strictness. Two keys that share the column of a tenant take it from one column, and run.
+- **The keys come in SQLite's order,** since the rows, and whether a statement fails, can depend on it for other keys too. With the keys `(a, b)` and `(a)` on one table, the first cascade can make the second find no row, and with a `null` in a key of two columns further down, one of two cascades finds a row only after the other. An independent review found both, after a search that had declared its keys in one order only had found neither. SQLite reads the tables in the order in which they were created, also after an `add column`, and keeps its list of the keys to a table with the newest first. For the same order in an empty cache, a commit object has its created tables in the order of their creation, and the cache declares a key of one column where the user wrote it. A [snapshot](snapshots.md) has its tables in the same order (`TestEngine_foreignKeyOrder`). A log written before that drops a table and creates it again in one transaction can give it another age than SQLite would, but the same one on every instance. The actions of `on delete` take the same order, where they had that of the names of the tables.
+- **An `update` whose cascade moves a row that it has yet to change is refused.** SQLite finds the rows of the `update` first, by their primary keys. If the cascade of one row then changes the primary key of a later one, SQLite does not find that row again, leaves it out, and says nothing. The refusal comes only for an `update` that meets such a row.
+- **A correlated subquery in `set` that reads a table which a cascade of the `update` changes is refused,** as one that reads the table of the `update` is. SQLite runs it on the rows as they are by then.
+- **`on update set null`, `set default`, and `restrict` stay refused.** The first two are an `update` before the statement. `restrict` differs from no action only in when it fails.
+- **The depth** counts as that of `on delete`: SQLite nests 1,000 triggers, and gives the error before it looks for a child of the 1,000th row. The advice is to cut the chain in the middle.
+- **A cascade holds one row, and one temporary table of keys, for each level.** The changed rows count against the size of the commit, and the context of the statement ends a cascade between two rows.
+- **What a cascade costs.** On 2026-12-25, on a loaded Mac Mini, an `update` of 2,000 rows took 0.3 s without a child, 2.0 s with one child for each row, and 2.7 s with five. Most of the difference is the temporary table for each changed row that has children. A direct path for a row with one child would save it, and is not built.
+- **The advice of `FOREIGN KEY constraint failed`** names, for an `update`, only the keys whose columns it can change, over the cascades too. Before, it named every key that references the table.
+- **Telemetry:** `statement.update.cascaded`, the rows that the cascades changed, for an `update` or an upsert that sets a column which a key with `on update cascade` references. `statement.rows` does not count them, so without it a large commit of an `update` of one row has no explanation.
 
 ### Known differences from SQLite of foreign keys
 
@@ -241,12 +321,16 @@ With `p (id int primary key, u int unique)`:
 - **SQLite 3.54.1, the pinned version, counts wrongly for some updates of a table that references itself,** which set a referenced column and no column of the key. s4ql follows the rule in both directions. The shell of macOS, 3.54.0, does the same, and SQLite 3.55.0 gives s4ql's answer in each case below, though its release notes do not name the fix. When the pin moves to 3.55.0, `TestEngine_foreignKeyMiscounted` fails, and the excuse of the checks (`stmttest.CountedRight`) and the whole write of a row go.
   - It refuses a statement that breaks nothing. With `t (k int primary key, a int, b int unique, d int references t (b))` and the rows `(1, 1, 1, 1)` and `(2, 2, 2, 1)`, `update t set b = a` changes no value, and SQLite gives `FOREIGN KEY constraint failed`. `update t set b = a, d = d` runs there.
   - It takes one that breaks a key. With `t (k int primary key, u int, a int, unique (k, u), foreign key (a, k) references t (u, k))` and the rows `(3, 1, 1)` and `(4, 0, 0)`, `update t set u = 0` leaves the row of 3 without its parent, as `pragma foreign_key_check` then says.
+  - A cascade into such a table brings the same fault to a statement on another table. With `g (x, y, z references h (q))`, and `f (a, b, k, d)` with the keys `(k, d)` to `f (a, b)`, and `(b, a)` and `(k, d)` to `g (x, y)` with `on update cascade`, `update g set x = 11, y = 11, z = 9` is taken, though no row of `h` has 9.
+  - Over a cascade it also refuses a statement that breaks nothing. With `t (k int primary key, id int unique references p (id) on update cascade, q int references t (id))`, the rows 1, 2, 3, and 5 of `p`, and `(0, 1, 1)` and `(1, 2, 1)` of `t`, `update p set id = id - 1` gives `FOREIGN KEY constraint failed`. The generated checks do not excuse this one, since `stmttest.CountedRight` cannot rewrite the cascade, so a new seed of the nightly can report it until the pin moves.
 - `create table c (k int primary key, a int references nosuch (id))` is refused, as are a key to columns that are not unique together, to a column that the parent does not have, and to one of another type, such as `a text references p (id)`. SQLite takes them all.
 - `drop table p` with a table `c` that references it is refused. SQLite deletes the rows first, and drops the table if that breaks no key.
 - `drop index` of the last unique index of referenced columns is refused. SQLite drops it.
 - `changes()` after `drop table t` of a table that references itself is what it was before. SQLite gives the number of its rows.
 - `drop table t` of a table whose rows reference each other over more than 1,000 levels by `on delete cascade` runs. SQLite gives `triggers nested too deep`.
-- Where two ways lead to the same row, of which only one is deeper than 1,000 rows, whether a `delete` gives `triggers nested too deep` depends on which way comes first, and the orders of the two differ. So one can delete the rows where the other fails and keeps them. SQLite takes the key declared last first, those of several tables in the order in which it read the tables, which changes when the database is opened again, and the rows of a key by their primary key.
+- Where two ways lead to the same row, of which only one is deeper than 1,000 rows, whether a `delete` gives `triggers nested too deep` depends on which way comes first. The keys come in one order in both, but where an index of the child columns has more columns, s4ql takes the rows of a key in its order, and SQLite by their primary key. So one can delete the rows where the other fails and keeps them.
+- `create table c (k int primary key, a int references p (id) on update cascade references p (u) on update cascade)` is refused. SQLite takes it. With the rows `(1, 1)` and `(6, 5)` of `p` and `(1, 1)` of `c`, `update p set id = 5, u = 6 where id = 1` then leaves 6 in `a`, and 5 if the two keys are declared the other way round.
+- With `t (o int, id int, up int, primary key (o, id), foreign key (o, up) references t (o, id) on update cascade)` and the rows `(1, 1, null)` and `(1, 2, 1)`, `update t set o = 9` is refused. SQLite counts one row of the two that the statement found.
 - `on delete set null` on a `not null` column is refused. SQLite takes the declaration, and gives `NOT NULL constraint failed` for each `delete` of a referenced row.
 
 ### Why replay runs without SQLite's enforcement
@@ -260,6 +344,5 @@ So a commit object that leaves a row without its parent, which only a fault of t
 
 ### Open for foreign keys
 
-- **`on update cascade`,** which the lead has put to Markus. Its rewrite takes four statements where the parent has another unique column.
 - `statement.rows_read` counts the rows that an action reads. Those that SQLite reads to count a broken key, which is the whole child without an index on the key, show only in the duration.
 - Mutation testing of the new code, in the workflow in CI.

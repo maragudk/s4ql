@@ -168,7 +168,7 @@ func TestEngine_box(t *testing.T) {
 		for _, text := range []string{
 			"insert into barcodes (code) values (1)", "delete from barcodes", "update BarCodes set code = 1",
 			`drop table "barcodes"`, "create table if not exists barcodes (k integer primary key) strict, without rowid",
-			"create index i on barcodes (code)", "create index barcodes on t (k)", "drop index barcodes",
+			"create index i on barcodes (code)", "create index barcodes on t (k)", "drop index barcodes", "alter table barcodes rename to b", "alter table t rename to barcodes", "alter table barcodes rename column code to c",
 		} {
 			body, err := json.Marshal(simulator.Action{Do: "sql", SQL: text})
 			is.NotError(t, err)

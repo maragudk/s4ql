@@ -676,7 +676,7 @@ stmt/recognize.go recognizer.indexColumn remove statement: r.accept(x) =>
 	A column reference without a table name has one token, its column, which is the next one: name rejects it at once or takes it, so describe never looks inside the node, and names it the same whether it was accepted or not.
 
 # The indexes of slice 9 in the engine, internal/engine.
-internal/engine/access.go forcedAccess swap arguments: max(p.pins, 0) => max(0, p.pins)
+internal/engine/access.go access.limitedTo swap arguments: max(n, 0) => max(0, n)
 	max is commutative.
 internal/engine/operator.go buildCreateIndex swap arguments: indexTooBig(p.Index.Value, t.GetTable(), p.SQL, limit) => indexTooBig(t.GetTable(), p.Index.Value, p.SQL, limit)
 	indexTooBig adds the quoted lengths of the name, the table, and the text alike, so their order does not change the sum.
@@ -830,13 +830,13 @@ internal/core/index.go applyDropIndex constant: return 1, c.dropIndex(ix) => ret
 	The number of changes that replay adds up from apply is read by no caller: catchUp reads only the bytes of what replay applied.
 internal/core/index.go applyDropIndex constant: return 1, c.dropIndex(ix) => return 0, c.dropIndex(ix)
 	The number of changes that replay adds up from apply is read by no caller: catchUp reads only the bytes of what replay applied.
-internal/core/index.go scanConditions condition: key[len(scan.Equal)].Descending => true
+internal/core/index.go scanConditions condition: key[scan.pinned()].Descending => true
 	The planted bug turnDescBound: the bounds change places on every column, also an ascending one, another wrong scan, and the bug is found by it.
-internal/core/index.go scanConditions condition: key[len(scan.Equal)].Descending => !key[len(scan.Equal)].Descending
+internal/core/index.go scanConditions condition: key[scan.pinned()].Descending => !key[scan.pinned()].Descending
 	The planted bug turnDescBound: the bounds change places on an ascending column and not on a descending one, another wrong scan, and the bug is found by it.
-internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[len(scan.Equal)], " ", op, " ?", len(args)) => fmt.Sprint(names[len(scan.Equal)], op, " ", " ?", len(args))
+internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[scan.pinned()], " ", op, " ?", len(args)) => fmt.Sprint(names[scan.pinned()], op, " ", " ?", len(args))
 	The condition differs only in its spaces, and a quoted name, an operator, and a parameter read the same without a space between them.
-internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[len(scan.Equal)], " ", op, " ?", len(args)) => fmt.Sprint(" ", names[len(scan.Equal)], op, " ?", len(args))
+internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[scan.pinned()], " ", op, " ?", len(args)) => fmt.Sprint(" ", names[scan.pinned()], op, " ?", len(args))
 	The condition differs only in its spaces, and a quoted name, an operator, and a parameter read the same without a space between them.
 internal/core/index.go conn.scanRows condition: err != nil => false
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
@@ -931,7 +931,7 @@ internal/engine/tx.go Conn.writeIn remove statement: planted.nullDefault = c.e.b
 	The planted bug nullDefault left out of a write in a transaction, which statements of their own find, as for skipUnique and convertReal.
 
 # DEFAULT of slice 11 in the core, internal/core.
-internal/core/cache.go cacheVersion constant: 8 => 9
+internal/core/cache.go cacheVersion constant: 9 => 10
 	The version is only compared with itself and written into a new cache; a cache of each earlier layout (1, 2, 3, 4, 5, 6, 7) is still refused, and no cache of version 9 exists.
 internal/core/default.go defaultSQL constant: -1 => -2
 	strconv.FormatFloat writes the shortest form for every negative precision (prec < 0 in internal/strconv/ftoa.go), as for -1.
@@ -957,8 +957,8 @@ stmt/recognize.go recognizer.limit remove statement: r.accept(l) =>
 # ORDER BY and LIMIT of slice 13 in the engine, internal/engine.
 internal/engine/access.go delivered constant: iota + 1 => iota + 2
 	The values of ordering are only compared with delivered and sorted by name, and its zero value, of a statement without ORDER BY, is neither of them for either start; no value is printed or stored.
-internal/engine/access.go orderBy.better operator: len(a.equal) > len(best.equal) => len(a.equal) >= len(best.equal)
-	The comparison is made only where the two lengths differ, so > and >= agree.
+internal/engine/access.go orderBy.better operator: a.pins() > best.pins() => a.pins() >= best.pins()
+	The comparison is made only where the two numbers differ, so > and >= agree.
 internal/engine/access.go orderBy.place condition: !ok => true #2
 	Where the key delivers the order, skippedGaps leaves out of the key only columns after the first that the ORDER BY names and that it does not name, which are pinned ones, which delivers skips anyway, or ones after the end of the ORDER BY, so delivers gives the same answer for it.
 internal/engine/operator.go build.ordered condition: f != nil => true #6
@@ -1385,7 +1385,7 @@ internal/engine/expression.go columnClass neighbour: return classAny => return c
 	Every column of a table has one of the five types, which the storage formats check, so the default is never reached.
 
 # The bounds of the access.
-internal/engine/operator.go bounds condition: !slices.ContainsFunc(conditions, condition.perRow) => false
+internal/engine/operator.go bounds condition: !slices.ContainsFunc(conditions, func(c condition) bool { return !c.serves() }) => false
 	Without the shortcut the loop gives a copy of the same conditions in the same order, which the access only reads.
 internal/engine/operator.go bounds remove statement: return conditions =>
 	As the mutant above: the loop after it gives the same conditions.
@@ -1563,7 +1563,7 @@ internal/engine/bugs.go Conn.inOneCommit constant: len(parts) < 2 => len(parts) 
 	As for <= 2: its tests find it by the texts of three statements or more.
 internal/engine/bugs.go Conn.inOneCommit constant: len(parts) < 2 => len(parts) < 1
 	oneCommit then wraps a text of one statement too, and its tests find it by the texts of several as before.
-internal/engine/bugs.go Conn.inOneCommit remove statement: return c.execAll(ctx, src, args) =>
+internal/engine/bugs.go Conn.inOneCommit remove statement: return c.execAll(ctx, src, names, args) =>
 	Without the return, the code after it runs the text with c.execAll and, with no transaction open, since none was begun or the begin failed, returns its result and its error, which is what the return gave.
 internal/engine/bugs.go Conn.inOneCommit condition: c.tx == nil => false
 	The transaction that it began is open after the text: s4ql refuses BEGIN, COMMIT, and ROLLBACK, and a statement that fails in a transaction leaves it open, so c.tx is never nil here.
@@ -1586,7 +1586,7 @@ internal/engine/engine.go Conn.write remove statement: t.later = func(ctx contex
 	commitLater then never commits a write that another statement follows, which loses it, another wrong answer that its tests find.
 internal/engine/engine.go Conn.write remove statement: _ = tx.commit(ctx) =>
 	As for the removal of t.later: commitLater never commits a write that another statement follows, which its tests find.
-internal/engine/several.go Conn.ExecAll condition: c.tx == nil => true
+internal/engine/several.go Conn.ExecAllNamed condition: c.tx == nil => true
 	In a transaction, oneCommit's begin fails with ErrTxOpen, and inOneCommit then runs the text as without the bug, so the bug stays outside a transaction.
 
 # Conn.execAll: the text of the planted bugs, and their hooks in the loop.
@@ -1646,10 +1646,6 @@ internal/engine/several.go Conn.execAll remove statement: return res, first => #
 	As for the condition false: first is set only with goOn planted, whose tests find the other error.
 internal/engine/several.go Conn.split remove statement: defer r.panicked(ctx) =>
 	It logs an event only if stmt.Split panics, which it does on no text: FuzzSplit, TestSplit_differential, and every check of the engine and the driver give it texts. The guard is kept so that a fault of Split is logged as a panic of the check of Exec is.
-internal/engine/several.go before swap cases: case len(parts) == 1 && failed == nil: return nil case failed != nil: // The statements before one that failed to check leave the arguments after theirs to i... => case len(parts) == 1 && failed == nil: // The statements before one that failed to check leave the arguments after theirs to it. return nil case failed != ni...
-	The two cases swap their bodies, which are both return nil; only the comment moves.
-internal/engine/several.go before condition: failed == nil => true
-	A text of one statement that Split refused after it then returns nil at that case, which the next case returns for it anyway.
 
 # The split of a text into its statements, internal/sql/stmt.
 stmt/check.go Check operator: err != nil || s == nil => err != nil && s == nil

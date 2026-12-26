@@ -31,8 +31,13 @@ type WindowModel struct {
 	total   bool
 	refusal string
 	// missing are the columns of the keys that the window at the offset refusedAt lacks, if it is refused,
-	// each after the name of its table.
-	missing   [][2]string
+	// each after the name of its table, and beside what the message says of other unique columns, where text writes
+	// a column as in missing.
+	missing [][2]string
+	beside  func(text func(side, position int) string) string
+	// needs are the names of the unique indexes that tell the rows apart in a window or under the LIMIT, as
+	// [JoinModel.Needs].
+	needs     string
 	refusedAt int
 	limit     int64 // -1 for none
 	// from is the text after FROM of the rows that the windows see where they are those of a body, with its
@@ -59,11 +64,18 @@ func (w *WindowModel) refusalNames(got string) bool {
 		bare = append(bare, nameInAdvice(m[1]))
 		qualified = append(qualified, nameInAdvice(m[0])+"."+nameInAdvice(m[1]))
 	}
-	is := func(columns []string) bool {
-		return asciiFold(got) == asciiFold(fmt.Sprintf("%vadd %v to the ORDER BY of its window (at offset %v)", refusedWindow, strings.Join(columns, ", "), w.refusedAt))
+	is := func(columns []string, table bool) bool {
+		beside := w.beside(func(side, position int) string {
+			name := nameInAdvice(w.visits.tables[side].Columns[position].Name)
+			if table {
+				name = nameInAdvice(w.visits.names[side]) + "." + name
+			}
+			return name
+		})
+		return asciiFold(got) == asciiFold(fmt.Sprintf("%vadd %v to the ORDER BY of its window%v (at offset %v)", refusedWindow, strings.Join(columns, ", "), beside, w.refusedAt))
 	}
 	// A select of one table can leave its columns unqualified.
-	return is(qualified) || len(w.visits.tables) == 1 && is(bare)
+	return is(qualified, true) || len(w.visits.tables) == 1 && is(bare, false)
 }
 
 // ZerosError is the error of [PlanWindow] for a select whose GROUP BY computes a real that no min or max
@@ -320,20 +332,28 @@ func (w *WindowModel) at(side, position int) int {
 	return position
 }
 
-// keyed reports whether the expressions have the primary key of each table.
-func (w *WindowModel) keyed(es []stmt.Expression) bool {
-	for side := range w.visits.tables {
-		for _, position := range KeyOf(w.visits.tables[side].Columns) {
-			if !slices.ContainsFunc(es, func(e stmt.Expression) bool { return w.column(e) == w.at(side, position) }) {
-				return false
-			}
+// keyed reports whether the expressions tell the rows of each table apart, and gives the unique indexes that they need
+// for it, as [JoinModel.Needs].
+func (w *WindowModel) keyed(es []stmt.Expression) (needs string, ok bool) {
+	for side, t := range w.visits.tables {
+		index, ok := t.tellsApart(w.has(es, side))
+		if !ok {
+			return "", false
 		}
+		needs = addNeed(needs, index)
 	}
-	return true
+	return needs, true
+}
+
+// has reports whether the column at a position of the table at side is one of the expressions.
+func (w *WindowModel) has(es []stmt.Expression, side int) func(position int) bool {
+	return func(position int) bool {
+		return slices.ContainsFunc(es, func(e stmt.Expression) bool { return w.column(e) == w.at(side, position) })
+	}
 }
 
 // order finds the terms of the ORDER BY and whether they are a total order, also where it gives an error:
-// they have each primary key, or a number with each term of its PARTITION BY, a column or the expression of a result column.
+// they tell the rows of each table apart, as [TellsApart] says, or they have a number with each term of its PARTITION BY, a column or the expression of a result column.
 func (w *WindowModel) order() error {
 	var es []stmt.Expression
 	var err error
@@ -358,13 +378,17 @@ func (w *WindowModel) order() error {
 		}
 		w.by, es = append(w.by, t), append(es, t.expression)
 	}
-	w.total = w.keyed(es) || slices.ContainsFunc(es, func(n stmt.Expression) bool {
+	numbered := slices.ContainsFunc(es, func(n stmt.Expression) bool {
 		return n.Kind == stmt.ExprWindow && !slices.ContainsFunc(n.PartitionBy(), func(p stmt.Expression) bool {
 			return !slices.ContainsFunc(w.by, func(t windowTerm) bool {
 				return w.column(p) >= 0 && w.column(t.expression) == w.column(p) || p.Kind != stmt.ExprColumn && t.expression.Equal(p)
 			})
 		})
 	})
+	needs, keyed := w.keyed(es)
+	if w.total = keyed || numbered; keyed && !numbered && w.limit >= 0 {
+		w.needs = needs
+	}
 	return err
 }
 
@@ -384,18 +408,32 @@ func (w *WindowModel) refuse() {
 		windows = nil
 	}
 	for _, e := range windows {
-		var missing [][2]string
+		if needs, ok := w.keyed(e.Operands); ok {
+			w.needs = addNeeds(needs, w.needs)
+			continue
+		}
+		w.refusal, w.refusedAt = refusedWindow, e.Span.Start
+		var tied []int
 		for side, t := range w.visits.tables {
+			if _, ok := t.tellsApart(w.has(e.Operands, side)); ok {
+				continue
+			}
+			tied = append(tied, side)
 			for _, position := range KeyOf(t.Columns) {
-				if !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.column(o) == w.at(side, position) }) {
-					missing = append(missing, [2]string{w.visits.names[side], t.Columns[position].Name})
+				if !w.has(e.Operands, side)(position) {
+					w.missing = append(w.missing, [2]string{w.visits.names[side], t.Columns[position].Name})
 				}
 			}
 		}
-		if missing != nil {
-			w.refusal, w.missing, w.refusedAt = refusedWindow, missing, e.Span.Start
-			return
+		w.beside = func(text func(side, position int) string) string {
+			beside := ""
+			for _, side := range tied {
+				t := w.visits.tables[side]
+				beside += besideKey(t.Columns, t.uniqueSets(), w.has(e.Operands, side), func(position int) string { return text(side, position) })
+			}
+			return beside
 		}
+		return
 	}
 	m := *w.visits
 	m.q = w.q
@@ -837,6 +875,7 @@ func (w *WindowModel) judgeEvent(got JoinOutcome, o windowOutcome) string {
 		return ""
 	}
 	want := w.Event()
+	want["statement.order.unique"] = addNeeds(w.needs, got.Needs)
 	if got.Err == "" && w.limit != 0 {
 		want["statement.windows.rows"] = fmt.Sprint(o.seen)
 		if !got.First {

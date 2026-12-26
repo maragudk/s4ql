@@ -98,7 +98,7 @@ func resultWidth(p *Project, width int) int {
 // all subqueries of EXISTS, in the order of the text, as [subqueries.tables] gives them; then `no
 // such column` for the first name in the text, of [Project.Columns] or, in [Project.Results], as
 // [newResultList] gives it on a table of no columns; then the lengths and the types of the list, as
-// for a select with FROM, and the order under the LIMIT of each subquery, as [totalOrder] says. Each
+// for a select with FROM, and the order under the LIMIT of each subquery, as [build.totalOrder] says. Each
 // value is computed as there: a literal or a parameter alone here, the subqueries of EXISTS here,
 // after every check, and an expression when the row is given. What the subqueries read is not
 // recorded, since the statement has no scan.
@@ -162,7 +162,7 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	if err := list.bind(b, none); err != nil {
 		return nil, err
 	}
-	if err := b.subs.total(); err != nil {
+	if err := b.totalSubqueries(ctx); err != nil {
 		return nil, err
 	}
 	if b.level.reached(stageChecks, none, list) || b.level.reached(stagePlanned, none, list) {
@@ -615,7 +615,7 @@ func (r *resultList) refuse(refusal *stmt.NotSupportedError) {
 // by that column. An alias of a literal or a parameter orders by one value for every row, so it
 // orders nothing and has no key. columns are the keys of the access, which delivers or sorts them,
 // and nil if an alias of an expression is among them, which keys holds then, to be sorted as
-// [spooledRows] sorts them. total holds the columns among them, by which [totalOrder] decides whether
+// [spooledRows] sorts them. total holds the columns among them, by which [build.totalOrder] decides whether
 // the order is total.
 func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total []core.KeyColumn, keys []sortKey, err error) {
 	of := columnPositions(t)
