@@ -55,6 +55,9 @@ type CommitWriter struct {
 	// annotating is true after the first annotation, after which no change can follow.
 	annotating bool
 
+	// rows is true after the first row or key, after which no change drops a column.
+	rows bool
+
 	// batch is the batch of rows or keys that is not written yet.
 	batch batch
 }
@@ -118,6 +121,12 @@ func NewCommitWriter(w io.Writer, parent Name, commitTime time.Time, random Rand
 	return cw, nil
 }
 
+// Change of a table or an index as the next change, and no change of rows, which UpsertRow and DeleteRow
+// batch.
+func (w *CommitWriter) Change(c *s4qlpb.Change) error {
+	return w.change(c)
+}
+
 // CreateTable as the next change.
 func (w *CommitWriter) CreateTable(ct *s4qlpb.CreateTable) error {
 	return w.change(s4qlpb.Change_builder{CreateTable: ct}.Build())
@@ -143,6 +152,11 @@ func (w *CommitWriter) AddColumn(ac *s4qlpb.AddColumn) error {
 	return w.change(s4qlpb.Change_builder{AddColumn: ac}.Build())
 }
 
+// DropColumn at the position in the columns of the table as the next change, which no row comes before.
+func (w *CommitWriter) DropColumn(table string, column uint32) error {
+	return w.change(s4qlpb.Change_builder{DropColumn: s4qlpb.DropColumn_builder{Table: &table, Column: &column}.Build()}.Build())
+}
+
 // change that is not a batch: write the batch before it, then the change.
 func (w *CommitWriter) change(c *s4qlpb.Change) error {
 	if err := w.startChange(); err != nil {
@@ -151,6 +165,11 @@ func (w *CommitWriter) change(c *s4qlpb.Change) error {
 	if err := checkValidChange(c, w.maxRecordSize); err != nil {
 		return w.fail(err)
 	}
+	rows, err := checkOrder(c, w.rows)
+	if err != nil {
+		return w.fail(in(err, "change"))
+	}
+	w.rows = rows
 	if err := w.flush(); err != nil {
 		return err
 	}
@@ -233,7 +252,7 @@ func (w *CommitWriter) add(same bool, field protowire.Number, m proto.Message, m
 		if err := w.flush(); err != nil {
 			return err
 		}
-		w.batch = b
+		w.batch, w.rows = b, true
 	}
 
 	buf := slices.Grow(w.batch.buf, encodedSize)

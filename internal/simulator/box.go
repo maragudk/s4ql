@@ -113,6 +113,8 @@ func namesApp(text string) bool {
 		names = []stmt.Name{s.Index}
 	case *stmt.AddColumn:
 		names = []stmt.Name{s.Table}
+	case *stmt.DropColumn:
+		names = []stmt.Name{s.Table}
 	}
 	for _, n := range names {
 		if n.Fold() == tableName {

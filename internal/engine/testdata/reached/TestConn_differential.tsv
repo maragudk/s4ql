@@ -3692,12 +3692,14 @@ addcolumn	327	109	addcolumn no such table
 addcolumn	21	7	addcolumn not supported
 addcolumn	703	234	addcolumn ok
 addcolumn	57	19	delete attempt to write a readonly database
+addcolumn	8	2	dropcolumn no such column
+addcolumn	7	2	dropcolumn no such table
+addcolumn	8	2	dropcolumn ok
 addcolumn	21	=	excused: a column that only a table without rows takes, on one that the transaction emptied, checked against s4ql's rule
-addcolumn	6	=	excused: a value of another type than its column, checked against s4ql's rule
-addcolumn	1	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+addcolumn	5	=	excused: a value of another type than its column, checked against s4ql's rule
 addcolumn	3	1	reached: LIMIT that cuts
 addcolumn	18	6	reached: ORDER BY that gives rows in a write transaction after a change of rows
-addcolumn	209	69	reached: WHERE run by every path on a table with an index
+addcolumn	208	69	reached: WHERE run by every path on a table with an index
 addcolumn	12	4	reached: addcolumn: advice followed: add the column without UNIQUE
 addcolumn	13	4	reached: addcolumn: advice followed: give the column a constant default
 addcolumn	14	4	reached: addcolumn: advice followed: put the comment after a semicolon
@@ -3816,14 +3818,16 @@ addcolumn	25	8	reached: addcolumn: delete that names an added column: attempt to
 addcolumn	114	38	reached: addcolumn: delete that names an added column: no such column
 addcolumn	35	11	reached: addcolumn: delete that names an added column: no such table
 addcolumn	87	29	reached: addcolumn: delete that names an added column: ok
-addcolumn	33	11	reached: addcolumn: insert that names an added column: NOT NULL constraint failed
+addcolumn	8	2	reached: addcolumn: dropcolumn that names an added column: no such column
+addcolumn	3	1	reached: addcolumn: dropcolumn that names an added column: ok
+addcolumn	32	10	reached: addcolumn: insert that names an added column: NOT NULL constraint failed
 addcolumn	11	3	reached: addcolumn: insert that names an added column: UNIQUE constraint failed
-addcolumn	51	17	reached: addcolumn: insert that names an added column: attempt to write a readonly database
-addcolumn	260	86	reached: addcolumn: insert that names an added column: has no column named
-addcolumn	56	18	reached: addcolumn: insert that names an added column: no such column
+addcolumn	50	16	reached: addcolumn: insert that names an added column: attempt to write a readonly database
+addcolumn	262	87	reached: addcolumn: insert that names an added column: has no column named
+addcolumn	57	19	reached: addcolumn: insert that names an added column: no such column
 addcolumn	100	33	reached: addcolumn: insert that names an added column: no such table
-addcolumn	103	34	reached: addcolumn: insert that names an added column: ok
-addcolumn	89	29	reached: addcolumn: insert that names an added column: values were supplied
+addcolumn	100	33	reached: addcolumn: insert that names an added column: ok
+addcolumn	92	30	reached: addcolumn: insert that names an added column: values were supplied
 addcolumn	36	12	reached: addcolumn: refused: add the column without UNIQUE
 addcolumn	29	9	reached: addcolumn: refused: check the values in the application
 addcolumn	36	12	reached: addcolumn: refused: drop no constraint
@@ -3831,15 +3835,14 @@ addcolumn	29	9	reached: addcolumn: refused: make the table under the new name
 addcolumn	38	12	reached: addcolumn: refused: make the table with NOT NULL
 addcolumn	36	12	reached: addcolumn: refused: make the table with the new name of the column
 addcolumn	33	11	reached: addcolumn: refused: make the table without NOT NULL
-addcolumn	25	8	reached: addcolumn: refused: make the table without the column
 addcolumn	31	10	reached: addcolumn: refused: put the comment after a semicolon
 addcolumn	212	70	reached: addcolumn: select that names an added column: no such column
 addcolumn	75	25	reached: addcolumn: select that names an added column: no such table
 addcolumn	220	73	reached: addcolumn: select that names an added column: ok
 addcolumn	46	15	reached: addcolumn: update that names an added column: attempt to write a readonly database
-addcolumn	234	78	reached: addcolumn: update that names an added column: no such column
+addcolumn	235	78	reached: addcolumn: update that names an added column: no such column
 addcolumn	80	26	reached: addcolumn: update that names an added column: no such table
-addcolumn	173	57	reached: addcolumn: update that names an added column: ok
+addcolumn	172	57	reached: addcolumn: update that names an added column: ok
 addcolumn	7	2	reached: aggregates: count(x) all NULL
 addcolumn	3	1	reached: aggregates: count(x) blob
 addcolumn	9	3	reached: aggregates: count(x) integer
@@ -3865,6 +3868,9 @@ addcolumn	13	4	reached: aggregates: min/max tie at winner
 addcolumn	6	2	reached: aggregates: min/max winner first
 addcolumn	3	1	reached: aggregates: min/max winner in the middle
 addcolumn	20	6	reached: aggregates: ok in a write transaction after its own writes
+addcolumn	3	1	reached: alterdrop: dropped: a column in the middle, on a table without rows
+addcolumn	8	2	reached: alterdrop: fails: no such column
+addcolumn	7	2	reached: alterdrop: fails: no such table
 addcolumn	27	9	reached: arithmetic: update that sets a column from itself that changed rows
 addcolumn	880	293	reached: changed both ways
 addcolumn	282	94	reached: changed both ways in a read-only transaction
@@ -3894,12 +3900,12 @@ addcolumn	5	1	reached: drop index if exists did its work in a write transaction
 addcolumn	23	7	reached: drop index if exists did nothing: no index of the name exists in a read-only transaction
 addcolumn	31	10	reached: drop index if exists did nothing: no index of the name exists in a write transaction
 addcolumn	75	25	reached: exact write errors: an update or a delete judged by the rules of order
-addcolumn	13	4	reached: groups: NULL key
-addcolumn	17	5	reached: groups: after own writes
+addcolumn	11	3	reached: groups: NULL key
+addcolumn	15	5	reached: groups: after own writes
 addcolumn	42	14	reached: groups: no result
 addcolumn	22	7	reached: groups: one result
-addcolumn	11	3	reached: groups: several results
-addcolumn	10	3	reached: groups: shared NULL key
+addcolumn	9	3	reached: groups: several results
+addcolumn	8	2	reached: groups: shared NULL key
 addcolumn	26	8	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
 addcolumn	37	12	reached: insert that computes a default expression in a write transaction: ok
 addcolumn	10	3	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
@@ -3912,11 +3918,11 @@ addcolumn	5	1	reached: path that delivers the order
 addcolumn	281	93	reached: path that sorts
 addcolumn	287	95	reached: read both ways
 addcolumn	84	28	reached: read both ways in a read-only transaction
-addcolumn	31	10	reached: roll back of a transaction whose statement with RETURNING gave rows
-addcolumn	25	8	reached: roll back of a transaction whose update or delete changed rows
+addcolumn	30	10	reached: roll back of a transaction whose statement with RETURNING gave rows
+addcolumn	24	8	reached: roll back of a transaction whose update or delete changed rows
 addcolumn	39	13	reached: roll back of a transaction with a create index or a drop index
 addcolumn	33	11	reached: rows: RETURNING in the order of the text
-addcolumn	27	9	reached: rows: RETURNING in the reverse of the order of the text
+addcolumn	26	8	reached: rows: RETURNING in the reverse of the order of the text
 addcolumn	6	2	reached: rows: do nothing that writes some of its rows
 addcolumn	3	1	reached: rows: do nothing whose row meets an earlier one
 addcolumn	4	1	reached: rows: do nothing with RETURNING that writes some of its rows
@@ -3928,42 +3934,42 @@ addcolumn	6	2	reached: rows: do nothing: fails on a later row: NOT NULL constrai
 addcolumn	34	11	reached: rows: do nothing: ok
 addcolumn	13	4	reached: rows: do update that changes a row
 addcolumn	10	3	reached: rows: do update whose row meets an earlier one
-addcolumn	11	3	reached: rows: do update with RETURNING that changes a row
-addcolumn	7	2	reached: rows: do update with RETURNING whose row meets an earlier one
-addcolumn	29	9	reached: rows: do update with RETURNING with parameters
+addcolumn	10	3	reached: rows: do update with RETURNING that changes a row
+addcolumn	6	2	reached: rows: do update with RETURNING whose row meets an earlier one
+addcolumn	28	9	reached: rows: do update with RETURNING with parameters
 addcolumn	3	1	reached: rows: do update with RETURNING: fails on a later row
-addcolumn	29	9	reached: rows: do update with RETURNING: ok
-addcolumn	41	13	reached: rows: do update with parameters
+addcolumn	28	9	reached: rows: do update with RETURNING: ok
+addcolumn	40	13	reached: rows: do update with parameters
 addcolumn	3	1	reached: rows: do update: fails on a later row
 addcolumn	6	2	reached: rows: do update: fails on a later row: NOT NULL constraint failed
 addcolumn	8	2	reached: rows: do update: fails on the first row: NOT NULL constraint failed
-addcolumn	41	13	reached: rows: do update: ok
-addcolumn	87	29	reached: rows: fails before its rows: attempt to write a readonly database
-addcolumn	129	43	reached: rows: fails before its rows: has no column named
-addcolumn	28	9	reached: rows: fails before its rows: no such column
+addcolumn	40	13	reached: rows: do update: ok
+addcolumn	86	28	reached: rows: fails before its rows: attempt to write a readonly database
+addcolumn	131	43	reached: rows: fails before its rows: has no column named
+addcolumn	29	9	reached: rows: fails before its rows: no such column
 addcolumn	120	40	reached: rows: fails before its rows: no such table
-addcolumn	100	33	reached: rows: fails before its rows: values were supplied
-addcolumn	87	29	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+addcolumn	102	34	reached: rows: fails before its rows: values were supplied
+addcolumn	86	28	reached: rows: insert in a read-only transaction: attempt to write a readonly database
 addcolumn	51	17	reached: rows: insert in a read-only transaction: no such table
 addcolumn	25	8	reached: rows: insert in a write transaction: NOT NULL constraint failed
 addcolumn	23	7	reached: rows: insert in a write transaction: UNIQUE constraint failed
-addcolumn	47	15	reached: rows: insert in a write transaction: has no column named
-addcolumn	20	6	reached: rows: insert in a write transaction: no such column
+addcolumn	48	16	reached: rows: insert in a write transaction: has no column named
+addcolumn	21	7	reached: rows: insert in a write transaction: no such column
 addcolumn	55	18	reached: rows: insert in a write transaction: no such table
-addcolumn	134	44	reached: rows: insert in a write transaction: ok
-addcolumn	40	13	reached: rows: insert in a write transaction: values were supplied
+addcolumn	131	43	reached: rows: insert in a write transaction: ok
+addcolumn	42	14	reached: rows: insert in a write transaction: values were supplied
 addcolumn	20	6	reached: rows: insert with RETURNING with parameters
 addcolumn	9	3	reached: rows: insert with RETURNING: fails on a later row
 addcolumn	7	2	reached: rows: insert with RETURNING: fails on the first row
 addcolumn	20	6	reached: rows: insert with RETURNING: ok
-addcolumn	32	10	reached: rows: insert with parameters
+addcolumn	31	10	reached: rows: insert with parameters
 addcolumn	19	6	reached: rows: insert: fails on a later row
 addcolumn	5	1	reached: rows: insert: fails on a later row: NOT NULL constraint failed
 addcolumn	23	7	reached: rows: insert: fails on a later row: UNIQUE constraint failed
 addcolumn	8	2	reached: rows: insert: fails on the first row
 addcolumn	8	2	reached: rows: insert: fails on the first row: NOT NULL constraint failed
 addcolumn	7	2	reached: rows: insert: fails on the first row: UNIQUE constraint failed
-addcolumn	32	10	reached: rows: insert: ok
+addcolumn	31	10	reached: rows: insert: ok
 addcolumn	9	3	reached: rows: table read back in a write transaction after a later row failed: NOT NULL constraint failed
 addcolumn	18	6	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
 addcolumn	650	216	reached: select read by the access that the model chooses
@@ -3971,12 +3977,12 @@ addcolumn	41	13	reached: select without ORDER BY whose rows came in the order of
 addcolumn	40	13	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 addcolumn	3	1	reached: update with RETURNING * that gives a row of a table with a column without a default after one with a default
 addcolumn	31	10	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
-addcolumn	49	16	reached: update with RETURNING through Query ok in a write transaction
-addcolumn	7	2	reached: update with RETURNING whose rows came in the order of the key
+addcolumn	48	16	reached: update with RETURNING through Query ok in a write transaction
+addcolumn	6	2	reached: update with RETURNING whose rows came in the order of the key
 addcolumn	8	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
 addcolumn	3	1	reached: upsert do update on a conflict in a write transaction ok
 addcolumn	35	11	reached: upsert in a read-only transaction attempt to write a readonly database
-addcolumn	8	2	reached: upsert on a conflict ok
+addcolumn	7	2	reached: upsert on a conflict ok
 addcolumn	107	35	reached: upsert without a conflict ok
 addcolumn	13	4	update attempt to write a readonly database
 addcolumn	71	23	update with a parameter attempt to write a readonly database
@@ -5271,3 +5277,151 @@ inserterrors	747	249	reached: values: names: no such column
 inserterrors	855	285	reached: values: names: no such table
 inserterrors	155	51	reached: values: the first row fails: NOT NULL constraint failed
 inserterrors	79	26	reached: values: the first row fails: UNIQUE constraint failed
+alterdrop	10	3	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
+alterdrop	96	32	addcolumn attempt to write a readonly database
+alterdrop	162	54	addcolumn duplicate column name
+alterdrop	174	58	addcolumn no such table
+alterdrop	339	113	addcolumn ok
+alterdrop	31	10	delete attempt to write a readonly database
+alterdrop	24	8	dropcolumn 1/1: cannot drop PRIMARY KEY column: "K"
+alterdrop	5	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
+alterdrop	226	75	dropcolumn attempt to write a readonly database
+alterdrop	140	46	dropcolumn no such column
+alterdrop	311	103	dropcolumn no such table
+alterdrop	154	51	dropcolumn not supported
+alterdrop	401	133	dropcolumn ok
+alterdrop	154	=	excused: a column that a constraint or an index holds, which SQLite does not drop either, checked against s4ql's rule
+alterdrop	40	=	excused: a value of another type than its column, checked against s4ql's rule
+alterdrop	10	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+alterdrop	1	=	excused: arithmetic refused by the rule of exact types
+alterdrop	3	=	excused: evaluation error that SQLite's result of its operator justifies
+alterdrop	5	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
+alterdrop	11	3	reached: LIMIT that cuts
+alterdrop	13	4	reached: ORDER BY that gives rows in a write transaction after a change of rows
+alterdrop	716	238	reached: WHERE run by every path on a table with an index
+alterdrop	9	3	reached: aggregates: count(x) all NULL
+alterdrop	49	16	reached: aggregates: count(x) integer
+alterdrop	48	16	reached: aggregates: count(x) no rows
+alterdrop	6	2	reached: aggregates: count(x) real
+alterdrop	10	3	reached: aggregates: count(x) text
+alterdrop	14	4	reached: aggregates: count(x) with NULL left out
+alterdrop	9	3	reached: aggregates: max(x) all NULL
+alterdrop	49	16	reached: aggregates: max(x) integer
+alterdrop	48	16	reached: aggregates: max(x) no rows
+alterdrop	6	2	reached: aggregates: max(x) real
+alterdrop	10	3	reached: aggregates: max(x) text
+alterdrop	14	4	reached: aggregates: max(x) with NULL left out
+alterdrop	9	3	reached: aggregates: min(x) all NULL
+alterdrop	49	16	reached: aggregates: min(x) integer
+alterdrop	48	16	reached: aggregates: min(x) no rows
+alterdrop	6	2	reached: aggregates: min(x) real
+alterdrop	10	3	reached: aggregates: min(x) text
+alterdrop	14	4	reached: aggregates: min(x) with NULL left out
+alterdrop	18	6	reached: aggregates: min/max tie at winner
+alterdrop	22	7	reached: aggregates: min/max winner first
+alterdrop	12	4	reached: aggregates: min/max winner in the middle
+alterdrop	19	6	reached: aggregates: min/max winner last
+alterdrop	28	9	reached: aggregates: ok in a write transaction after its own writes
+alterdrop	64	21	reached: alterdrop: added again: a column of another type with a default
+alterdrop	40	13	reached: alterdrop: added again: a column of another type without a default
+alterdrop	24	8	reached: alterdrop: added again: a column of the same type with a default
+alterdrop	29	9	reached: alterdrop: added again: a column of the same type without a default
+alterdrop	65	21	reached: alterdrop: advice followed: drop the indexes that hold the column
+alterdrop	123	41	reached: alterdrop: dropped: a column in the middle, on a table with rows
+alterdrop	63	21	reached: alterdrop: dropped: a column in the middle, on a table without rows
+alterdrop	48	16	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
+alterdrop	23	7	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
+alterdrop	26	8	reached: alterdrop: dropped: the first column, on a table with rows
+alterdrop	8	2	reached: alterdrop: dropped: the first column, on a table without rows
+alterdrop	11	3	reached: alterdrop: dropped: the first column, with its foreign key, on a table with rows
+alterdrop	5	1	reached: alterdrop: dropped: the first column, with its foreign key, on a table without rows
+alterdrop	50	16	reached: alterdrop: dropped: the last column, on a table with rows
+alterdrop	23	7	reached: alterdrop: dropped: the last column, on a table without rows
+alterdrop	10	3	reached: alterdrop: dropped: the last column, with its foreign key, on a table with rows
+alterdrop	7	2	reached: alterdrop: dropped: the last column, with its foreign key, on a table without rows
+alterdrop	29	9	reached: alterdrop: fails: column of the primary key
+alterdrop	140	46	reached: alterdrop: fails: no such column
+alterdrop	311	103	reached: alterdrop: fails: no such table
+alterdrop	226	75	reached: alterdrop: fails: read-only transaction
+alterdrop	4	1	reached: alterdrop: refused: column that a FOREIGN KEY of the table holds
+alterdrop	27	9	reached: alterdrop: refused: column that a UNIQUE of the table holds
+alterdrop	103	34	reached: alterdrop: refused: column that one index holds
+alterdrop	20	6	reached: alterdrop: refused: column that several indexes hold
+alterdrop	3	1	reached: arithmetic: s4ql: integer overflow in SET
+alterdrop	3	1	reached: arithmetic: s4ql: integer overflow in SET of an expression with a column
+alterdrop	5	1	reached: arithmetic: update that sets a column from itself that changed rows
+alterdrop	895	298	reached: changed both ways
+alterdrop	307	102	reached: changed both ways in a read-only transaction
+alterdrop	47	15	reached: chosen every row, sorted
+alterdrop	46	15	reached: commit of a transaction whose statement with RETURNING gave rows
+alterdrop	65	21	reached: commit of a transaction whose update or delete changed rows
+alterdrop	110	36	reached: commit of a transaction with a create index or a drop index
+alterdrop	124	41	reached: count(*): by full table scan
+alterdrop	36	12	reached: count(*): ok in a read-only transaction
+alterdrop	28	9	reached: count(*): ok in a write transaction after its own writes
+alterdrop	34	11	reached: count(*): ok in a write transaction before writes
+alterdrop	48	16	reached: count(*): ok, 0 rows on an empty table
+alterdrop	76	25	reached: count(*): ok, all rows without WHERE
+alterdrop	74	24	reached: create index attempt to write a readonly database
+alterdrop	74	24	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+alterdrop	249	83	reached: create index if not exists did its work in a write transaction
+alterdrop	81	27	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+alterdrop	81	27	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+alterdrop	37	12	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
+alterdrop	61	20	reached: delete with RETURNING through Query ok in a write transaction
+alterdrop	8	2	reached: delete with RETURNING whose rows came in the order of the key
+alterdrop	7	2	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+alterdrop	17	5	reached: exact write errors: an update or a delete judged by the rules of order
+alterdrop	3	1	reached: exact write errors: the first failure by the rules of order, due and given
+alterdrop	3	1	reached: goqite's receive by id: an update of the row of a key by an argument that gives the row by RETURNING
+alterdrop	26	8	reached: groups: NULL key
+alterdrop	20	6	reached: groups: after own writes
+alterdrop	42	14	reached: groups: no result
+alterdrop	18	6	reached: groups: one result
+alterdrop	45	15	reached: groups: several results
+alterdrop	13	4	reached: groups: shared NULL key
+alterdrop	5	1	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
+alterdrop	5	1	reached: insert that leaves out a column with a default of integer ok in a write transaction
+alterdrop	4	1	reached: insert that leaves out a column with a default that an index holds ok
+alterdrop	7	2	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
+alterdrop	24	8	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+alterdrop	19	6	reached: insert with RETURNING through Query ok in a write transaction
+alterdrop	26	8	reached: path that delivers the order
+alterdrop	311	103	reached: path that sorts
+alterdrop	332	110	reached: read both ways
+alterdrop	106	35	reached: read both ways in a read-only transaction
+alterdrop	24	8	reached: roll back of a transaction whose statement with RETURNING gave rows
+alterdrop	23	7	reached: roll back of a transaction whose update or delete changed rows
+alterdrop	55	18	reached: roll back of a transaction with a create index or a drop index
+alterdrop	797	265	reached: select read by the access that the model chooses
+alterdrop	71	23	reached: select without ORDER BY whose rows came in the order of the key of its access
+alterdrop	96	32	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+alterdrop	79	26	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+alterdrop	133	44	reached: several statements: a text in a read-only transaction
+alterdrop	176	58	reached: several statements: a text in a write transaction
+alterdrop	38	12	reached: several statements: a text of 2 statements that ran to its end
+alterdrop	41	13	reached: several statements: a text of 3 statements that ran to its end
+alterdrop	56	18	reached: several statements: a text of 4 statements that ran to its end
+alterdrop	65	21	reached: several statements: a text of 5 statements that ran to its end
+alterdrop	62	20	reached: several statements: commit of a read-only transaction in which a text failed
+alterdrop	17	5	reached: several statements: commit of a write transaction in which a text failed
+alterdrop	8	2	reached: several statements: one commit of a text outside a transaction
+alterdrop	26	8	reached: several statements: roll back of a read-only transaction in which a text failed
+alterdrop	10	3	reached: several statements: roll back of a write transaction in which a text failed
+alterdrop	12	4	reached: several statements: stopped after a statement ran, in a read-only transaction
+alterdrop	13	4	reached: several statements: stopped after a statement ran, in a write transaction
+alterdrop	19	6	reached: several statements: stopped at a middle statement: SQLite's error
+alterdrop	115	38	reached: several statements: stopped at the first statement: SQLite's error
+alterdrop	3	1	reached: several statements: stopped at the first statement: not supported
+alterdrop	10	3	reached: several statements: stopped at the last statement: SQLite's error
+alterdrop	4	1	reached: update with RETURNING * that gives a row of a table with a column without a default after one with a default
+alterdrop	26	8	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
+alterdrop	34	11	reached: update with RETURNING through Query ok in a write transaction
+alterdrop	4	1	reached: update with RETURNING whose rows came in the order of the key
+alterdrop	11	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
+alterdrop	6	2	reached: upsert do update on a conflict in a write transaction ok
+alterdrop	91	30	reached: upsert in a read-only transaction attempt to write a readonly database
+alterdrop	51	17	reached: upsert on a conflict ok
+alterdrop	219	73	reached: upsert without a conflict ok
+alterdrop	9	3	update attempt to write a readonly database
+alterdrop	63	21	update with a parameter attempt to write a readonly database

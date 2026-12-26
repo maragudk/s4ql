@@ -255,6 +255,9 @@ type Profile struct {
 	// Schema makes every call one of [schemaSequence]: a read of [SchemaTable], a change of the schema, or a
 	// write to the tables that the reads join. The area of the schema is off without it.
 	Schema bool
+	// DropColumns makes every call one of [dropSequence]: an ALTER TABLE DROP COLUMN, or a statement on its
+	// tables. The area of the columns that are dropped is off without it.
+	DropColumns bool
 	// Windows makes every call one of [windowSequence]: a select with a window function, or a write to its
 	// tables. The area of the window functions is off without it.
 	Windows bool
@@ -584,6 +587,13 @@ var (
 	// that are no JSON, and writes the forms that s4ql refuses with advice, each followed by the statement that the
 	// advice leads to.
 	JSON = &Profile{Name: "json", slot: 49, Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, JSON: true}
+	// DropColumns writes ALTER TABLE DROP COLUMN on two tables of its own, of a column at every position, also
+	// the last one besides the key, of one that the key, a constraint, or an index holds, and of one with a
+	// foreign key to a third table; ALTER TABLE ADD COLUMN after it, mostly with the name of a column that was
+	// dropped and with another type and default; and beside them every kind of statement on the columns that
+	// are left, in the same transaction and in others. What s4ql refuses is followed by the statements that
+	// its advice leads to.
+	DropColumns = &Profile{Name: "alterdrop", slot: 57, Weights: weights(1, 8, 10, 1, 5, 4, 1, 1), Indexes: 1, Transactions: 2, Parameters: 1, DropColumns: true}
 	// InsertErrors writes inserts whose text has none, one, or several of the errors that SQLite finds before
 	// it runs an insert: rows of other numbers of values, a table or a column of the list that is not there, a
 	// name in VALUES, another number of values than columns, a wrong conflict target, and a wrong name in DO
@@ -646,7 +656,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, Schema, JSON, InsertErrors}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, Schema, JSON, DropColumns, InsertErrors}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -795,6 +805,8 @@ const (
 	areaAddColumns = "addcolumn"
 	// areaSchema draws the tables and the calls of [schemaSequence].
 	areaSchema = "schema"
+	// areaDropColumns draws the tables and the calls of [dropSequence].
+	areaDropColumns = "alterdrop"
 	// areaWindows draws the tables and the calls of [windowSequence].
 	areaWindows = "windows"
 	// areaOthers draws the texts of [Others].
@@ -889,6 +901,8 @@ func (p *Profile) on(area string) bool {
 		return p.JSON
 	case areaAddColumns:
 		return p.AddColumns
+	case areaDropColumns:
+		return p.DropColumns
 	case areaWindows:
 		return p.Windows
 	case areaSchema:

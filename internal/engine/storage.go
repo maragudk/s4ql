@@ -47,6 +47,11 @@ type writer interface {
 	// name of c, after its last column. It fails with withRows if the table has a row and c is a column that only a
 	// table without rows takes, and with "not supported" if the transaction deleted the rows.
 	addColumn(ctx context.Context, name string, c *s4qlpb.Column, keys []*s4qlpb.ForeignKey, withRows error) error
+	// dropColumn at the position, from 0, in the columns of the table with the name, which exists and has
+	// it, and which nothing else of the table or of another holds. It fails with SQLite's `string or blob
+	// too big` for a row whose record is too long once it holds the defaults of columns that were added
+	// after it.
+	dropColumn(ctx context.Context, name string, position int) error
 	// upsert the row into the table with the name: insert it, or replace the row with its key. It
 	// fails with SQLite's `string or blob too big` for a row whose record is too long, and with SQLite's
 	// `UNIQUE constraint failed` for one that has the unique values of another row.
@@ -379,6 +384,10 @@ func (c coreTx) addColumn(ctx context.Context, name string, column *s4qlpb.Colum
 		return columnTooLong(name, column.GetName())
 	}
 	return fromCore(err)
+}
+
+func (c coreTx) dropColumn(ctx context.Context, name string, position int) error {
+	return fromCore(c.tx.DropColumn(ctx, name, position))
 }
 
 func (c coreTx) createTable(ctx context.Context, ct *s4qlpb.CreateTable) error {

@@ -1,6 +1,6 @@
 # The schema
 
-**Agreed** with Markus on 2026-12-23. Primary keys of several columns, `unique` constraints, `alter table ... add column`, and foreign keys are built, and so is reading the schema, agreed on 2026-12-25. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). Formats still break freely (see [AGENTS.md](../../AGENTS.md)).
+**Agreed** with Markus on 2026-12-23. Primary keys of several columns, `unique` constraints, `alter table ... add column`, `alter table ... drop column`, and foreign keys are built, and so is reading the schema, agreed on 2026-12-25. The counts are of the 24 sampled applications in [next-forms-2026-12-23.md](../research/next-forms-2026-12-23.md). Formats still break freely (see [AGENTS.md](../../AGENTS.md)).
 
 ## `unique` constraints
 
@@ -74,7 +74,7 @@ Built on 2026-12-24 in #390. 15 of 24. What runs is in [the roadmap](../roadmap.
 
 ## `alter table ... add column`
 
-Built on 2026-12-24. 18 of 24. What runs is in [the roadmap](../roadmap.md#schema). Every other `alter table` form stays refused, with a message that names the rewrite.
+Built on 2026-12-24. 18 of 24. What runs is in [the roadmap](../roadmap.md#schema). Every other `alter table` form but [`drop column`](#alter-table--drop-column) stays refused, with a message that names the rewrite.
 
 The design study is [add-column-2026-12-23.md](../research/add-column-2026-12-23.md).
 
@@ -177,6 +177,40 @@ The statements of glue and goqite run as they are.
 
 - `collate nocase` names no rewrite in its message.
 
+## `alter table ... drop column`
+
+Built on 2026-12-25. 8 of 24, by [gaps-2026-12-25.md](../research/gaps-2026-12-25.md). Markus decided on 2026-12-25 that it runs. What runs and the rule are in [the roadmap](../roadmap.md#schema), the design in [the study](../research/alter-rename-drop-2026-12-25.md), and what the core does in [its README](../../internal/core/README.md).
+
+### Decisions of the builder of drop column
+
+- **The change is `DropColumn`, member 10 of the change of a commit object:** the table and the position that the column has at that point of the log, and no row. The version of the format stayed 0. Logs of before still read. An s4ql from before refuses a log at its first drop, with the error for a newer version. The layout of the cache did not change.
+- **Positions count from one shape of a table.** All changes of tables come before all rows of a commit object, in the order in which the transaction made them, and the rows are those of the table as it is at the end. The reader and the writer refuse a drop after a row.
+- **SQLite drops the column,** in the transaction and at replay. It writes every row of the cache's table again: 613 ms for 300,000 rows of about 80 bytes on a busy machine, where `add column` took 148 ms.
+- **Rejected: a dropped position that stays taken.** No position would move, but every batch, key, and index would need a translation between the positions of the log and those of the cache. A drop and a create of the table with every row was rejected too, since the commit would list the whole table.
+- **A foreign key that is written on the column goes with it,** as in SQLite, whose documentation says that such a column is not dropped. The other keys keep their actions: the core numbers the rows of `s4ql_foreign_keys` again.
+- **What holds a column is refused by s4ql, with a rewrite that runs.** For an index it is `drop index`, and then the drop of the column. For a `unique`, and for a `foreign key (...)` after the columns, the table is made again without the column. So it is for an index through which a foreign key references the column, since `drop index` is refused there too. For a column that several hold, the message names the constraint before the index, since making the table again takes its indexes with it. `TestEngine_dropColumnRewrites` follows each message and compares the table with SQLite's.
+- **A column that a foreign key references is always held,** by the primary key, a `unique`, or a unique index, so no drop leaves a key without its parent.
+- **SQLite's order of errors is kept:** the table, the column, the primary key, a `unique` that holds the column, a read-only transaction, and then what else holds it. `string or blob too big` comes when the statement runs, for a row that is longer than a lowered length limit once it holds the defaults of the columns added after it. The transaction goes on.
+- **`drop table` in a circle names the way out.** Where two tables reference each other, or more do in a circle, the message names the column of a key to drop: `first break the cycle with ALTER TABLE a DROP COLUMN b`. Where an index holds that column, the message first names what goes before it: the columns or the tables whose keys reference it, and then the index. Of the keys that can go without the drop of a table, or of all where there is none, it takes the one that references the table to drop, or else the one with the fewest statements. There always is such a column, since the last key of a circle comes from `alter table ... add column`.
+- **Telemetry:** the event and the span have `drop_column` as the kind of the statement, and its table. The text names the column, and the duration shows the rows that SQLite writes again. A count of them would cost a scan.
+- **The checks have a model.** `stmttest.RuleOfDrop` says in Go what a statement gives, and the checks compare the values that each row holds before and after. A search of 75,951 drops against SQLite 3.54.1, which is not committed, found no difference. Of these, 17,553 ran and 11,793 were refused, each of which SQLite refuses too. The advice to drop the indexes first was followed 1,684 times, and the drop then ran.
+
+### Known differences from SQLite of drop column
+
+- **The text for a column that something holds.** The storage holds neither where a `unique` was written nor how the constraint or the index spells the column, so s4ql cannot give SQLite's text. It gives a "not supported" with the rewrite, where SQLite fails too:
+  - `create table t (k int primary key, a int unique) strict, without rowid` and `alter table t drop column a`: `cannot drop UNIQUE column: "a"`.
+  - The same with `unique (a)` after the columns: `error in table t after drop column: no such column: a`.
+  - With `foreign key (a) references p (id)` after the columns: `error in table t after drop column: unknown column "a" in foreign key definition`.
+  - With `create index i on t (a)`: `error in index i after drop column: no such column: a`.
+- **In a read-only transaction,** a drop of a column that a `unique (a)` after the columns holds gives s4ql's refusal, where SQLite gives `attempt to write a readonly database`. For a `unique` on the column SQLite too gives its own error first, and s4ql does not tell the two apart. For an index and a `foreign key (...)` s4ql gives SQLite's error.
+
+### Open for drop column
+
+- A replay fails for a row of about 1,000,000,000 bytes, with the defaults of its added columns, that the same transaction deleted before the drop ([internal/core/README.md](../../internal/core/README.md)).
+- The way to make a table again does not fit two schemas. Where the table keeps a foreign key to itself through a unique index, that key has to come after the index, with `alter table ... add column`: `t (k int primary key, a int unique, x int)`, `create unique index ux on t (x)`, `alter table t add up int references t (x)`, and then `alter table t drop a`. And where the table that references the column is in a circle with this one, the `drop table` that comes first is refused, and its message names the way out. The rewrites of the other `alter table` forms have the same limits.
+- The profile `alterdrop` draws no foreign key that references a column with a unique index, so the refusal for it is checked by `TestEngine_dropColumnRewrites` and by the search only.
+- Mutation testing of the new code, in the workflow in CI.
+
 ## Foreign keys
 
 Built on 2026-12-25. 15 of 24, 13 with `on delete cascade`. **Agreed** with Markus on 2026-12-23: enforced always, as SQLite does with `pragma foreign_keys = on`, never accepted and ignored. What runs and the rule are in [the roadmap](../roadmap.md#schema), the design in [the study](../research/foreign-keys-2026-12-25.md), and what the core does in [its README](../../internal/core/README.md).
@@ -188,7 +222,7 @@ Decided by the lead: the three actions of this step; a parent that is missing, o
 - **SQLite counts, and s4ql judges.** The cache declares each key `deferrable initially deferred` and without its action, which it keeps in the table `s4ql_foreign_keys`. A write of the cache then never fails for a key. SQLite counts the broken ones of the transaction, and the engine reads the count when a statement ends. The core refuses a commit while the count is above zero, which only a fault of the engine can cause.
 - **The engine runs the actions,** so every row that they change is in the commit object. The cache fires none.
 - **Replay switches the enforcement off** with `pragma foreign_keys = off` before its transaction and on again after it, and reads the setting back both times, since SQLite ignores the pragma inside a transaction. If it cannot, the instance stops.
-- **The formats.** `CreateTable` and `AddColumn` of a commit object got the list of foreign keys. Each says in `table_constraint` whether it was written after the columns, and the cache keeps that in `s4ql_foreign_keys`. Nothing reads it yet: `drop column` will, since SQLite drops a column with its own `references` and refuses one of a `foreign key (...)` ([the study](../research/alter-rename-drop-2026-12-25.md)). The layout of the cache went from version 6 to 7, so a cache of before is refused and built again from the log. Logs of before still read. An s4ql from before refuses a log at its first foreign key, with the error for a newer version.
+- **The formats.** `CreateTable` and `AddColumn` of a commit object got the list of foreign keys. Each says in `table_constraint` whether it was written after the columns, and the cache keeps that in `s4ql_foreign_keys`. [`drop column`](#alter-table--drop-column) reads it, since SQLite drops a column with its own `references` and refuses one of a `foreign key (...)`. The layout of the cache went from version 6 to 7, so a cache of before is refused and built again from the log. Logs of before still read. An s4ql from before refuses a log at its first foreign key, with the error for a newer version.
 - **The cache writes a row whole** where an update sets a referenced column of a table that references itself, since SQLite's count is wrong otherwise. See the known differences.
 - **`on delete no action` is not exact for `on delete restrict`,** and the message says so. `restrict` fails as soon as the row goes, also when the same statement deletes the rows that reference it. The oracle cannot be followed there without a second rule of when a key is judged.
 - **What an action reads is found by an index of the child** whose first columns are those of the key, in any order. The columns of the primary key follow those of an index. The statement names the index, since SQLite can choose another with only some of the columns, and then reads the same rows for each child. Without such an index, each deleted row reads the child, as in SQLite. s4ql does not require the index, since the answer does not depend on it. It reads the child up to the first row that references the deleted one, and then once more to the end, however many there are.
@@ -226,7 +260,6 @@ So a commit object that leaves a row without its parent, which only a fault of t
 
 ### Open for foreign keys
 
-- **Two tables that reference each other cannot be dropped,** and no rewrite is known, since s4ql cannot drop a column or a key. `alter table ... drop column`, or a `drop table` of several tables in one statement, would solve it.
 - **`on update cascade`,** which the lead has put to Markus. Its rewrite takes four statements where the parent has another unique column.
 - `statement.rows_read` counts the rows that an action reads. Those that SQLite reads to count a broken key, which is the whole child without an index on the key, show only in the duration.
 - Mutation testing of the new code, in the workflow in CI.

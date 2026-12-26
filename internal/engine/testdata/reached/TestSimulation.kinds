@@ -1884,7 +1884,6 @@
 10	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
 3	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: duplicate column name
-1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 12	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
 3	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: attempt to write a readonly database
 6	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
@@ -1936,7 +1935,6 @@
 7	addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
 7	addcolumn: column with a default of real and NOT NULL, on no table: no such table
 4	addcolumn: column with a default of real, on a table with rows: added
-1	addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
 2	addcolumn: column with a default of real, on a table with rows: duplicate column name
 7	addcolumn: column with a default of real, on a table without rows: added
 3	addcolumn: column with a default of real, on a table without rows: attempt to write a readonly database
@@ -2015,7 +2013,6 @@
 23	addcolumn: refused: make the table with NOT NULL
 22	addcolumn: refused: make the table with the new name of the column
 26	addcolumn: refused: make the table without NOT NULL
-25	addcolumn: refused: make the table without the column
 30	addcolumn: refused: put the comment after a semicolon
 149	addcolumn: select that names an added column: no such column
 63	addcolumn: select that names an added column: no such table
@@ -2929,3 +2926,41 @@
 #   keys: left join that looks up by 2 of 3 columns of the key and a range
 #   unique: left join: lookup by the primary key
 #   windows: advice followed: number the groups around them
+# Left out on 2026-12-25, when the drop of a column came to run in the profile addcolumn, which moves its
+# draws. Each was reached three or four times by one environment before, and by none three times now:
+#   addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
+#   addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
+# ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
+1	addcolumn: dropcolumn that names an added column: attempt to write a readonly database
+7	addcolumn: dropcolumn that names an added column: no such column
+3	addcolumn: dropcolumn that names an added column: no such table
+6	addcolumn: dropcolumn that names an added column: ok
+5	alterdrop: a drop beside rows of its table in a commit
+26	alterdrop: advice followed: drop the indexes that hold the column
+30	alterdrop: dropped: a column in the middle, on a table with rows
+73	alterdrop: dropped: a column in the middle, on a table without rows
+6	alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
+30	alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
+3	alterdrop: dropped: the first column, on a table with rows
+21	alterdrop: dropped: the first column, on a table without rows
+1	alterdrop: dropped: the first column, with its foreign key, on a table with rows
+8	alterdrop: dropped: the first column, with its foreign key, on a table without rows
+24	alterdrop: dropped: the last column, on a table with rows
+40	alterdrop: dropped: the last column, on a table without rows
+4	alterdrop: dropped: the last column, with its foreign key, on a table with rows
+10	alterdrop: dropped: the last column, with its foreign key, on a table without rows
+22	alterdrop: fails: column of the primary key
+149	alterdrop: fails: no such column
+225	alterdrop: fails: no such table
+95	alterdrop: fails: read-only transaction
+5	alterdrop: refused: column that a FOREIGN KEY of the table holds
+27	alterdrop: refused: column that a UNIQUE of the table holds
+73	alterdrop: refused: column that one index holds
+11	alterdrop: refused: column that several indexes hold
+66	alterdrop: the name of a dropped column added again in a later commit
+31	alterdrop: the name of a dropped column added again in its commit
+204	columns dropped in a read-only transaction, judged by the rules
+504	columns dropped in a write transaction, judged by the rules
+72	columns dropped of its own that changes nothing, judged by the rules
+26	columns dropped of its own that fails, judged by the rules
+56	columns dropped of the log, judged by the rules

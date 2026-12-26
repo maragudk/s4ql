@@ -1133,6 +1133,15 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 				return err
 			}
 		}
+		if pick < 31 {
+			return nil
+		}
+		// And one column less, or two, among them an added one now and then.
+		for range 1 + intn(h, 2) {
+			if err := r.dropColumn(ctx, n, tx, m, t, refused, abandon); err != nil {
+				return err
+			}
+		}
 
 	default:
 		t := m.now.tables[existing[intn(h, len(existing))]]
@@ -1294,6 +1303,37 @@ func (r *run) addColumn(ctx context.Context, n *node, tx *core.Tx, m *mtx, t *mt
 	default:
 		if err == nil || !expected(err) {
 			r.o.violate(ctx, r.c.world, "add the column %v to %q: %v, and the model: %v", describeColumn(c), name, err, want)
+		}
+		return abandon(err)
+	}
+	return nil
+}
+
+// dropColumn drops a random column of the table t of n, in the core and in the model, or is refused in both
+// for one that something holds, for [run.statement], whose refused and abandon it takes.
+func (r *run) dropColumn(ctx context.Context, n *node, tx *core.Tx, m *mtx, t *mtable, refused func(what string, err error) error, abandon func(err error) error) error {
+	name := t.create.GetTable()
+	position := intn(n.host, len(t.create.GetColumns()))
+	column := describeColumn(t.create.GetColumns()[position])
+	var marks string
+	if len(t.rows) > 0 {
+		marks += " [with rows]"
+	}
+	if ch := m.changed[foldName(name)]; ch != nil && len(ch.touched) > 0 {
+		marks += " [rows changed]"
+	}
+	want := m.dropColumn(name, uint32(position))
+	err := tx.DropColumn(ctx, strings.ToUpper(name), position)
+	switch {
+	case want == nil && err == nil:
+		r.c.world.Trace(ctx, "dropped the column %v, at %v, of %q%v", column, position, name, marks)
+	case want == nil:
+		return refused("drop column", err)
+	case errors.Is(err, want):
+		r.c.world.Trace(ctx, "no drop of the column %v of %q: %v", column, name, err)
+	default:
+		if err == nil || !expected(err) {
+			r.o.violate(ctx, r.c.world, "drop the column %v of %q: %v, and the model: %v", column, name, err, want)
 		}
 		return abandon(err)
 	}

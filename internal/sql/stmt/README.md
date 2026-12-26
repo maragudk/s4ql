@@ -11,7 +11,7 @@ The function is `stmt.Check(src) (stmt.Statement, error)`. The rule of the proje
 
 ## The typed form
 
-A supported statement is one of nine types. The engine is built on them and never reads the syntax tree.
+A supported statement is one of ten types. The engine is built on them and never reads the syntax tree.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
@@ -24,6 +24,7 @@ A supported statement is one of nine types. The engine is built on them and neve
 | `CreateIndex` | `Unique`, `IfNotExists`, `Index`, `Table`, `Columns []stmt.IndexColumn`, `SQL` | Create one index on one table. `Unique` reports whether the statement says UNIQUE. `IfNotExists` reports whether the statement says IF NOT EXISTS. With it, SQLite does nothing and gives no error when an index of the name exists, on any table, whatever its columns are, also when the table after ON lacks a column of the statement. The errors that SQLite gives before it looks for the index stay: `no such table` and `there is already a table named i`. `Index` is the name of the index, and `Table` the name of the table after ON. `Columns` holds the columns of the index, in the order of the text, from 1 to 2,000. No two of them have one name, as `Name.Fold` compares names. `SQL` is the text that SQLite keeps for the index in `sqlite_schema`: `CREATE INDEX ` or `CREATE UNIQUE INDEX `, and the text from the name of the index to the semicolon, or to the end of the text, dropping one final `;` byte when no semicolon token ends the statement (as in `/*x;` or `--;`), with its spaces and comments; the tests compare it with SQLite's. It never holds IF NOT EXISTS, which comes before the name. |
 | `DropIndex` | `IfExists`, `Index` | Drop one index. `IfExists` reports whether the statement says IF EXISTS. With it, SQLite does nothing and gives no error when no index of the name exists, also when a table has the name. |
 | `AddColumn` | `Table`, `Column stmt.Column`, `ForeignKeys []stmt.ForeignKey` | Add one column to one table, after its last one. Every row that the table has then reads the default of the column there, or NULL. `Column` is as in `CreateTable`, and can be one that SQLite refuses: `ColumnError(table, columns)` gives the error of the column beside those of the table, and `RowsError()` that on a table with a row. `ForeignKeys` holds the constraints REFERENCES of the column. |
+| `DropColumn` | `Table`, `Column stmt.Name` | Drop one column of one table, with its value in every row. |
 
 Every type has `Span`, the bytes of the statement from its first token to the end of its semicolon, or of its last token if it has none.
 
@@ -1547,9 +1548,29 @@ Not supported:
 - A comment that is open at the end of the column, as in `alter table t add c int -- why` and with the semicolon on the next line, at the comment. SQLite's own answer is an error that does not name the comment.
 - What CREATE TABLE does not support on a column, by the same names.
 - A schema on the name of the table, as `schema name`, and EXPLAIN before the statement.
-- Every other form of ALTER TABLE, each by its own name, with the statements that do the same, at ALTER. The engine's tests run these statements and compare the table with the one that SQLite's form makes.
+- Every form of ALTER TABLE but this one and [DROP COLUMN](#alter-table-drop-column), each by its own name, with the statements that do the same, at ALTER. The engine's tests run these statements and compare the table with the one that SQLite's form makes.
 
 SQLite has no IF NOT EXISTS here: `alter table t add column if not exists c int` is `near "exists": syntax error`.
+
+### ALTER TABLE DROP COLUMN
+
+```
+ALTER TABLE table DROP [COLUMN] column
+```
+
+- COLUMN after DROP can be left out. A bare word `column` after DROP is that keyword, so a column named `column` needs both: `alter table t drop column column`.
+- Whether the table has the column, and what holds it, is for the engine, which also has the [refusals](../../engine/README.md#errors) of a column that an index or a constraint holds.
+
+These facts of SQLite are for the engine. `checkDropColumn` in the tests checks the errors and the schema against SQLite.
+
+- SQLite gives these when it prepares the statement, in this order, each with the result code 1: `no such table: t`, with the value of the name; `no such column: "c"`, with the name as the statement writes it, so that `"No""such"` gives `no such column: ""No""such""`, and with the offset of the name, also for `rowid`; and `cannot drop PRIMARY KEY column: "k"`, with the value of the name and the offset -1.
+- The schema that it leaves is that of a table that was created without the column.
+
+Not supported:
+
+- A schema on the name of the table, as `schema name`, and EXPLAIN before the statement.
+
+SQLite has no IF EXISTS here, no CASCADE, and no second DROP after a comma: `alter table t drop column if exists a` is `near "exists": syntax error`.
 
 ### Names
 
@@ -1769,9 +1790,8 @@ Nothing comes after `name in brackets`, `name in backticks`, `single-quoted name
 | `comment /*; at the end of CREATE INDEX` | CREATE INDEX without a semicolon token ends in the three-byte comment `/*;`. SQLite drops one final `;` byte from the kept text, turning `/*;` into an unclosed `/*` that it cannot parse again: it gives `malformed database schema (i) - near "/": syntax error` (code 11) and creates nothing. The offset is the start of that comment. |
 | `UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and then write CREATE UNIQUE INDEX on it` | The column of ALTER TABLE ADD COLUMN is UNIQUE. SQLite gives `Cannot add a UNIQUE column`. Without a default the rows of the table hold NULL there, which are never equal, so the index can be made on any table. The offset is that of UNIQUE. |
 | `comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon` | The text of the added column ends in a comment that is not closed there: `--` with nothing but spaces after its line, before the semicolon or the end of the text, or a `/*` without its `*/`. SQLite writes the text into the statement that it keeps for the table, without the spaces at its end, so the comment swallows the rest of that statement: it gives `error in table t after add column: incomplete input` when it runs the statement, and adds nothing. The offset is that of the comment. |
-| `ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT` | ALTER TABLE with RENAME TO. The offset of this name and of the next seven is that of ALTER. |
+| `ALTER TABLE RENAME TO; in one transaction, create the table under the new name, read all rows of the old one, insert them into the new one, drop the old one, and create its indexes on the new one, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT` | ALTER TABLE with RENAME TO. The offset of this name and of the next five is that of ALTER. |
 | `ALTER TABLE RENAME COLUMN; in one transaction, read all rows, drop the table, create it with the new name of the column, insert the rows, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT` | ALTER TABLE with RENAME COLUMN, or RENAME and a column. |
-| `ALTER TABLE DROP COLUMN; in one transaction, read all rows, drop the table, create it without the column, insert the rows without its value, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT` | ALTER TABLE with DROP COLUMN, or DROP and a column. |
 | `ALTER TABLE ALTER COLUMN SET NOT NULL; in one transaction, read all rows, drop the table, create it with NOT NULL on the column, insert the rows, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT` | ALTER TABLE with ALTER COLUMN and SET NOT NULL. |
 | `ALTER TABLE ALTER COLUMN DROP NOT NULL; in one transaction, read all rows, drop the table, create it without NOT NULL on the column, insert the rows, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and if one references the table itself, insert all rows in one INSERT` | ALTER TABLE with ALTER COLUMN and DROP NOT NULL. |
 | `ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write` | ALTER TABLE with ADD CHECK, or ADD CONSTRAINT and a name before CHECK. |

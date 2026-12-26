@@ -2109,13 +2109,94 @@ func TestAddColumn(t *testing.T) {
 		for src, want := range map[string]string{
 			"alter table x rename to y":      "ALTER TABLE RENAME TO; in one transaction, ",
 			"alter table x rename s to z":    "ALTER TABLE RENAME COLUMN; in one transaction, ",
-			"alter table x drop column s":    "ALTER TABLE DROP COLUMN; in one transaction, ",
 			"alter table x add n int unique": "UNIQUE on an added column; ",
 		} {
 			_, err := db.PrepareContext(t.Context(), src)
 			is.True(t, strings.HasPrefix(notSupported(t, err), want), fmt.Sprint(src, ": ", err))
 		}
 		is.Equal(t, "k INT, s TEXT: 1 a", rowsText(t, db, "select * from x"))
+	})
+}
+
+func TestDropColumn(t *testing.T) {
+	const create = "create table x (k int primary key, s text, n int default 5) strict, without rowid"
+
+	t.Run("should run statements that were prepared before a column was dropped without the column, on their connection and on another, and after a roll back with it", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, create, "create index i on x (n)", "insert into x values (1, 'a', 1), (2, 'b', 2)")
+		prepare := func(src string) *sql.Stmt {
+			t.Helper()
+			p, err := db.PrepareContext(t.Context(), src)
+			is.NotError(t, err)
+			t.Cleanup(func() { is.NotError(t, p.Close()) })
+			return p
+		}
+		read := func(p *sql.Stmt, args ...any) string {
+			t.Helper()
+			rows, err := p.QueryContext(t.Context(), args...)
+			is.NotError(t, err)
+			return textOf(t, rows)
+		}
+		all, named, every := prepare("select * from x"), prepare("select n, s from x where n > ? order by n"), prepare("insert into x values (?, ?)")
+		drop, set, back := prepare("alter table x drop column s"), prepare("update x set s = ? where k = ?"), prepare("insert into x (n, k) values (?, ?) returning *")
+		_, err := every.ExecContext(t.Context(), 3, 4)
+		sqliteError(t, 1, 1, "table x has 3 columns but 2 values were supplied", err)
+		is.Equal(t, "n INT, s TEXT: 1 a; 2 b", read(named, 0))
+
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		_, err = tx.StmtContext(t.Context(), drop).ExecContext(t.Context())
+		is.NotError(t, err)
+		rows, err := tx.StmtContext(t.Context(), all).QueryContext(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, "k INT, n INT: 1 1; 2 2", textOf(t, rows))
+		is.Equal(t, "k INT, s TEXT, n INT: 1 a 1; 2 b 2", read(all))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "k INT, s TEXT, n INT: 1 a 1; 2 b 2", read(all))
+
+		_, err = drop.ExecContext(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, "k INT, n INT: 1 1; 2 2", read(all))
+		_, err = every.ExecContext(t.Context(), 3, 4)
+		is.NotError(t, err)
+		_, err = named.QueryContext(t.Context(), 0)
+		sqliteError(t, 1, 1, "no such column: s", err)
+		_, err = set.ExecContext(t.Context(), "c", 1)
+		sqliteError(t, 1, 1, "no such column: s", err)
+		_, err = drop.ExecContext(t.Context())
+		sqliteError(t, 1, 1, `no such column: "s"`, err)
+		is.Equal(t, "k INT, n INT: 5 <nil>", read(back, nil, 5))
+
+		// A column of the name that is added again is another one, for the statements that were prepared too.
+		exec(t, db, "alter table x add s int default 9")
+		is.Equal(t, "n INT, s INT: 1 9; 2 9; 4 9", read(named, 0))
+		_, err = set.ExecContext(t.Context(), 7, 1)
+		is.NotError(t, err)
+
+		// Another instance replays the drop.
+		want := "k INT, n INT, s INT: 1 1 7; 2 2 9; 3 4 9; 5 <nil> 9"
+		is.Equal(t, want, read(all))
+		is.NotError(t, db.Close())
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select * from x"))
+	})
+
+	t.Run("should give SQLite's errors, and refuse a column that something holds when the statement runs", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, create, "create index i on x (n)", "insert into x values (1, 'a', 1)")
+		for src, want := range map[string]string{
+			"alter table nosuch drop n":           "no such table: nosuch",
+			"alter table x drop nosuch":           `no such column: "nosuch"`,
+			"alter table x drop K":                `cannot drop PRIMARY KEY column: "K"`,
+			"alter table x drop column n cascade": "near \"cascade\": syntax error",
+		} {
+			_, err := db.ExecContext(t.Context(), src)
+			sqliteError(t, 1, 1, want, err)
+		}
+		_, err := db.ExecContext(t.Context(), "alter table x drop n")
+		is.Equal(t, "ALTER TABLE DROP COLUMN of the column n, which an index holds; first write DROP INDEX i", strings.TrimSuffix(notSupported(t, err), " (at offset 19)"))
+		is.Equal(t, "k INT, s TEXT, n INT: 1 a 1", rowsText(t, db, "select * from x"))
 	})
 }
 

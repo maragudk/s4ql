@@ -77,6 +77,7 @@ var allowed = map[string]bool{
 
 	"AlterTable": true, "AlterTable.Alter": true, "AlterTable.Table": true, "AlterTable.Name.Name": true,
 	"AlterTable.Action": true, "AddColumn": true, "AddColumn.Add": true, "AddColumn.Column": true, "AddColumn.Def": true,
+	"DropColumn": true, "DropColumn.Drop": true, "DropColumn.Column": true, "DropColumn.Name": true,
 
 	"SimpleSelect.OrderBy": true, "OrderBy": true, "OrderBy.Order": true, "OrderBy.By": true, "OrderBy.Terms": true,
 	"OrderBy.Commas": true, "SimpleSelect.Limit": true, "Limit": true, "Limit.Limit": true, "Limit.X": true,

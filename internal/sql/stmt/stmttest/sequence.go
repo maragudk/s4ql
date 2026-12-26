@@ -203,6 +203,8 @@ type Sequence struct {
 	insertErrors *insertErrorSequence
 	// adds draws every call of a sequence of [Profile.AddColumns], or is nil.
 	adds *addSequence
+	// drops draws every call of a sequence of [Profile.DropColumns], or is nil.
+	drops *dropSequence
 	// likes draws every call of a profile of LIKE, whose setup and queue are those of joins, or is nil.
 	likes *likeSequence
 	// textFns draws the calls of [Profile.TextFns], or is nil.
@@ -572,6 +574,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaSchema) {
 		q.schemas = newSchemaSequence(q.entity(areaSchema, "tables"))
+	}
+	if p.on(areaDropColumns) {
+		q.drops = newDropSequence(q.entity(areaDropColumns, "tables"))
 	}
 	if p.on(areaLikes) {
 		q.likes = newLikeSequence(q.entity(areaLikes, "tables"))
@@ -2942,6 +2947,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.schemas != nil {
 		return q.schemas.next(q.stream(areaSchema))
+	}
+	if q.drops != nil {
+		return q.drops.next(q.stream(areaDropColumns))
 	}
 	if q.windows != nil {
 		return q.windows.next(q.stream(areaWindows))

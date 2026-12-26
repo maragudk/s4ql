@@ -1046,6 +1046,18 @@ func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 	return p.checkKeyed(c), true
 }
 
+// keyedSchema reports whether the foreign keys of the moment can refuse the statement s for what it does to the
+// schema: one that creates or drops a table, adds a column with a key, or drops an index.
+func keyedSchema(s stmt.Statement) bool {
+	switch s := s.(type) {
+	case *stmt.CreateTable, *stmt.DropTable, *stmt.DropIndex:
+		return true
+	case *stmt.AddColumn:
+		return s.ForeignKeys != nil
+	}
+	return false
+}
+
 // checkKeyed runs the call c of the profile of foreign keys, which is no select, on both instances of the pair
 // and in SQLite, and compares what each gives: the rows of a RETURNING, the error with its offset, the count of
 // changes, and the rows that the event says the actions of a delete changed. A statement on the schema that the
@@ -1080,7 +1092,9 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 		}
 		count := func(string) {}
 		if n == 0 {
-			count = func(kind string) { p.count("foreign keys: " + kind) }
+			count = func(kind string) {
+				p.count(map[bool]string{true: "alterdrop: ", false: "foreign keys: "}[p.drops] + kind)
+			}
 			p.last = got
 			p.y.add(c.Src, got)
 			if c.Refusal == "" {

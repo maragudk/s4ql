@@ -52,6 +52,10 @@ type conn struct {
 	// bugs planted in the instance of the connection: a copy of those of its [Options], which no
 	// instance changes after its start.
 	bugs bugs
+	// kept and lost are the state of the planted bugs dropKept and dropDefaultLost, by the folded names of
+	// the tables: the column whose values are kept, and the folded name of the one that lost its default.
+	kept map[string]keptColumn
+	lost map[string]string
 	// schemaReads counts the statements with which [conn.load] and [conn.loadIndexes] have read
 	// tables and their indexes from the schema of the cache, so that a test can pin what a call
 	// reads of it.

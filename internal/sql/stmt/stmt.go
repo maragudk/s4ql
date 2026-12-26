@@ -10,7 +10,7 @@
 //     not valid UTF-8, or that has a NUL byte, is not supported either, and is rejected before it is
 //     parsed.
 //   - A supported statement: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-//     a [*DropTable], a [*CreateIndex], a [*DropIndex], or an [*AddColumn]. Its
+//     a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], or a [*DropColumn]. Its
 //     [Statement.Parameters] says how many arguments it takes.
 //   - No statement, for a text of only spaces, comments, and semicolons, which SQLite prepares into no
 //     statement and no error.
@@ -116,7 +116,7 @@ func asciiLower(s string) string {
 }
 
 // Statement that s4ql supports: a [*CreateTable], an [*Insert], a [*Select], an [*Update], a [*Delete],
-// a [*DropTable], a [*CreateIndex], a [*DropIndex], or an [*AddColumn].
+// a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*AddColumn], or a [*DropColumn].
 type Statement interface {
 	// Bounds of the statement in the text, from its first token to the end of its semicolon, or of
 	// its last token if it has none.
@@ -1898,6 +1898,14 @@ type AddColumn struct {
 	SQL string
 }
 
+// DropColumn is ALTER TABLE DROP COLUMN: it drops one column of a table, with its value in every row.
+type DropColumn struct {
+	Span  Span
+	Table Name
+	// Column to drop. Whether the table has it, and nothing holds it, is not decided here.
+	Column Name
+}
+
 // ColumnError of the statement on the table of the given name, as it was created, with the columns of
 // the given names: the error that SQLite gives for its column when it prepares the statement, once it
 // has found the table, or nil. SQLite refuses, in this order, a column after the 2000th, a column whose
@@ -1969,6 +1977,9 @@ func addError(message string) *sqlerr.Error {
 
 // Bounds of the statement in the text.
 func (s *AddColumn) Bounds() Span { return s.Span }
+
+// Bounds of the statement.
+func (s *DropColumn) Bounds() Span { return s.Span }
 
 // Parameters of the statement: those of its default that is not constant, as [Default.Parameters]
 // counts them. A statement with one always fails, with an error of [AddColumn.ColumnError].
@@ -2237,6 +2248,9 @@ func (s *CreateIndex) Parameters() int { return 0 }
 // Parameters of the statement, which has none.
 func (s *DropIndex) Parameters() int { return 0 }
 
+// Parameters of the statement, which has none.
+func (s *DropColumn) Parameters() int { return 0 }
+
 func (s *CreateTable) setSpan(sp Span) { s.Span = sp }
 func (s *Insert) setSpan(sp Span)      { s.Span = sp }
 func (s *Select) setSpan(sp Span)      { s.Span = sp }
@@ -2246,3 +2260,4 @@ func (s *DropTable) setSpan(sp Span)   { s.Span = sp }
 func (s *CreateIndex) setSpan(sp Span) { s.Span = sp }
 func (s *DropIndex) setSpan(sp Span)   { s.Span = sp }
 func (s *AddColumn) setSpan(sp Span)   { s.Span = sp }
+func (s *DropColumn) setSpan(sp Span)  { s.Span = sp }

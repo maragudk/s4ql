@@ -426,7 +426,7 @@ func TestEngine_addColumn(t *testing.T) {
 			{"alter table T add c int; -- end", "add_column T ok"},
 			{"alter table t add c int", "add_column t sqlite_error"},
 			{"alter table t add d int not null", "add_column t sqlite_error"},
-			{"alter table t drop column c", "  not_supported"},
+			{"alter table t rename column c to d", "  not_supported"},
 		} {
 			_ = i.exec(c.src)
 			e, _ := h.last(t)
@@ -457,10 +457,6 @@ func TestEngine_alterRewrites(t *testing.T) {
 			"ALTER TABLE RENAME COLUMN" + rebuild + "with the new name of the column, insert the rows, and create its indexes again" + children,
 			"select * from t",
 			[]string{"drop table t", "create table t (k int primary key, c int not null default 5, b text) strict, without rowid", "insert into t values (%v)", "create index i on t (c desc, b)"}},
-		{"drop a column", "alter table t drop column b",
-			"ALTER TABLE DROP COLUMN" + rebuild + "without the column, insert the rows without its value, and create its indexes again" + children,
-			"select k, a from t",
-			[]string{"drop table t", "create table t (k int primary key, a int not null default 5) strict, without rowid", "insert into t values (%v)", "create index i on t (a desc)"}},
 		{"set not null", "alter table t alter column b set not null",
 			"ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, insert the rows, and create its indexes again" + children,
 			"select * from t",
@@ -471,12 +467,7 @@ func TestEngine_alterRewrites(t *testing.T) {
 			[]string{"drop table t", "create table t (k int primary key, a int default 5, b text) strict, without rowid", "insert into t values (%v)", "create index i on t (a desc, b)"}},
 	} {
 		t.Run("should "+c.name+" by the statements that the refusal says", func(t *testing.T) {
-			index := "create index i on t (a desc, b)"
-			if c.name == "drop a column" {
-				// SQLite refuses to drop a column of an index.
-				index = "create index i on t (a desc)"
-			}
-			p := newIndexPair(t, 0, "create table t (k int primary key, a int not null default 5, b text) strict, without rowid", index,
+			p := newIndexPair(t, 0, "create table t (k int primary key, a int not null default 5, b text) strict, without rowid", "create index i on t (a desc, b)",
 				"insert into t values (1, 10, 'x'), (2, 20, 'it''s'), (3, 10, '')")
 			_, err := p.i.c.Exec(t.Context(), c.src)
 			ns, ok := errors.AsType[*stmt.NotSupportedError](err)
@@ -776,13 +767,39 @@ func (p *pair) checkAddColumn(c stmttest.Call, s *stmt.AddColumn) string {
 	if p.adds {
 		count = func(kind string) { p.count("addcolumn: " + kind) }
 	}
-	instances := []*instance{p.i, p.other}
+	got, event, instances, failure := p.runOnSchema(c, "add_column", s.Table.Value)
+	if failure != "" {
+		return failure
+	}
+	if failure := judgeAdvice(c, got, func(string) {}); failure != "" && !strings.Contains(got.message, "whose rows the transaction deleted") {
+		return fmt.Sprintf("%q: %v", c.Src, failure)
+	}
+	if kind, failure := checkArguments(c, got); kind != "" {
+		return failure
+	}
+	rows, failure := judgeAdd(t, p.o, c.Src, s, true, got, event, p.readOnly, count)
+	if failure != "" {
+		return failure
+	}
+	if got.err == "not supported" {
+		p.y.excused("a column that only a table without rows takes, on one that the transaction emptied, checked against s4ql's rule")
+	} else {
+		p.y.compared()
+	}
+	return p.afterSchema(c, s.Table.Value, got, rows, instances)
+}
+
+// runOnSchema runs the call c of an ALTER TABLE of the table on both instances of the pair, which must give the
+// same answer, and gives it, the event of the statement, whose kind is kind, the instances that ran it, and what
+// is wrong, or "".
+func (p *pair) runOnSchema(c stmttest.Call, kind, table string) (got answer, event map[string]string, instances []*instance, failure string) {
+	p.t.Helper()
+	instances = []*instance{p.i, p.other}
 	if p.walking {
 		// The other instance runs the whole text, after the instance has run its statements.
 		instances = instances[:1]
 	}
 	var answers []answer
-	var event map[string]string
 	for n, i := range instances {
 		if i.events != nil {
 			i.events.keep(true)
@@ -794,9 +811,9 @@ func (p *pair) checkAddColumn(c stmttest.Call, s *stmt.AddColumn) string {
 		}
 		if n > 0 {
 			if answers[n].String() != answers[0].String() || answers[n].message != answers[0].message {
-				return fmt.Sprintf("%q: an engine gives %v (%q), and the other %v (%q)", c.Src, answers[0], answers[0].message, answers[n], answers[n].message)
+				return got, event, instances, fmt.Sprintf("%q: an engine gives %v (%q), and the other %v (%q)", c.Src, answers[0], answers[0].message, answers[n], answers[n].message)
 			}
-		} else if event = (map[string]string{engine.AttrKind: "add_column", engine.AttrTable: s.Table.Value}); i.events != nil {
+		} else if event = (map[string]string{engine.AttrKind: kind, engine.AttrTable: table}); i.events != nil {
 			event = i.events.keep(false)
 		}
 		if i.events == nil {
@@ -809,33 +826,27 @@ func (p *pair) checkAddColumn(c stmttest.Call, s *stmt.AddColumn) string {
 			i.events.keep(false)
 		}
 	}
-	got := answers[0]
+	got = answers[0]
 	p.last = got
 	p.y.add(c.Src, got)
-	if failure := judgeAdvice(c, got, func(string) {}); failure != "" && !strings.Contains(got.message, "whose rows the transaction deleted") {
-		return fmt.Sprintf("%q: %v", c.Src, failure)
-	}
-	if kind, failure := checkArguments(c, got); kind != "" {
-		return failure
-	}
-	rows, failure := judgeAdd(t, p.o, c.Src, s, true, got, event, p.readOnly, count)
-	if failure != "" {
-		return failure
-	}
+	return got, event, instances, ""
+}
+
+// afterSchema checks what the call c of an ALTER TABLE of the table left, whose answer is got: no count of
+// changes, no rows of its own, and in each of the instances the rows of the table, unless they are nil. It gives
+// what is wrong, or "".
+func (p *pair) afterSchema(c stmttest.Call, table string, got answer, rows []string, instances []*instance) string {
+	p.t.Helper()
 	if got.result.SetsChanges {
 		return fmt.Sprintf("%q: the engine's result sets the count of changes, %+v", c.Src, got.result)
 	}
 	if got.columns != "" || len(got.rows) > 0 {
 		return fmt.Sprintf("%q: the engine gives the columns %q and the rows %v", c.Src, got.columns, got.rows)
 	}
-	if got.err == "not supported" {
-		p.y.excused("a column that only a table without rows takes, on one that the transaction emptied, checked against s4ql's rule")
-	} else {
-		p.y.compared()
-	}
-	if rows != nil {
-		read := "select * from " + stmttest.Quote(s.Table.Value)
-		columns := p.o.runAsWritten(t, read+" limit 0").columns
+	// A statement of a text of several runs beside no other, whose event and count the text would not have.
+	if rows != nil && !p.walking {
+		read := "select * from " + stmttest.Quote(table)
+		columns := p.o.runAsWritten(p.t, read+" limit 0").columns
 		for _, i := range instances {
 			held := i.queryValues(read, nil)
 			if held.err != "" || held.columns != columns || !slices.Equal(slices.Sorted(slices.Values(held.rows)), slices.Sorted(slices.Values(rows))) {
@@ -843,7 +854,7 @@ func (p *pair) checkAddColumn(c stmttest.Call, s *stmt.AddColumn) string {
 			}
 		}
 	}
-	if changes, _ := p.o.changes(t); changes != p.prev || changes != p.i.changes {
+	if changes, _ := p.o.changes(p.t); changes != p.prev || changes != p.i.changes {
 		return fmt.Sprintf("%q: SQLite counts %v changes, and %v before it, and the engine's results %v", c.Src, changes, p.prev, p.i.changes)
 	}
 	return ""

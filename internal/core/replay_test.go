@@ -180,20 +180,17 @@ func TestReplay(t *testing.T) {
 			is.NotError(t, cw.UpsertRow("t3", []uint32{2, 0, 1}, row(nil, 1, 1)))
 			is.NotError(t, cw.Annotate(s4qlpb.Annotation_builder{Statement: s4qlpb.Statement_builder{Sql: new("insert")}.Build()}.Build()))
 		})
-		// Rows that list only some columns: only those change, in rows that are there.
 		l.commit(func(cw *format.CommitWriter) {
 			is.NotError(t, cw.UpsertRow("t2", []uint32{2, 1, 0}, row(7, 1, 1)))
 			is.NotError(t, cw.UpsertRow("t2", []uint32{0, 1, 2}, row(1, 2, 120)))
-			is.NotError(t, cw.UpsertRow("t2", []uint32{0, 1}, row(2, 2)))
-			is.NotError(t, cw.UpsertRow("t2", []uint32{1, 0}, row(1, 1)))
 			is.NotError(t, cw.DeleteRow("t1", row(2)))
 		})
 		l.commit(func(cw *format.CommitWriter) {
 			is.NotError(t, cw.UpsertRow("t2", []uint32{1, 2, 0}, row(2, 220, 2)))
 			is.NotError(t, cw.UpsertRow("t2", []uint32{0, 1, 2}, row(1, 1, 110)))
 			is.NotError(t, cw.UpsertRow("t3", []uint32{0, 1, 2}, row(2, 2, 2)))
-			is.NotError(t, cw.UpsertRow("t3", []uint32{2, 0}, row(5, 1)))
-			is.NotError(t, cw.UpsertRow("t3", []uint32{2, 0}, row(nil, 2)))
+			is.NotError(t, cw.UpsertRow("t3", []uint32{1, 2, 0}, row(1, 5, 1)))
+			is.NotError(t, cw.UpsertRow("t3", []uint32{2, 0, 1}, row(nil, 2, 2)))
 		})
 		// Names in another case than the table was created with, a table that is dropped and created
 		// again, an annotation of a kind that this version does not know, and a field that it does
@@ -218,19 +215,6 @@ func TestReplay(t *testing.T) {
 		// The core goes on from there.
 		transact(t, d, upsert("t1", 6, 60), remove("T2", true, 9))
 		is.Equal(t, "T2(x*0): \nt1(k*0,v): 1,11 | 5,50 | 6,60\nt3(k*0,x,y?): 1,1,5 | 2,2,null", read(t, d))
-	})
-
-	t.Run("should apply the intermediate states of the rows that list only some columns", func(t *testing.T) {
-		w := newWorld(t)
-		l := newHandLog(t, w)
-		l.base()
-		l.commit(func(cw *format.CommitWriter) {
-			is.NotError(t, cw.UpsertRow("t2", []uint32{2, 1, 0}, row(7, 1, 1)))
-			is.NotError(t, cw.UpsertRow("t2", []uint32{0, 1}, row(1, 1)))
-		})
-		l.publish()
-		d := w.serve(t, "a", core.Options{})
-		is.Equal(t, "t1(k*0,v): 1,10 | 2,20\nt2(a*0,b*1,c): 1,1,7", read(t, d))
 	})
 
 	t.Run("should give the test that plants a change of the rows each change of a commit object with its annotations, and apply what the test leaves", func(t *testing.T) {
@@ -278,18 +262,16 @@ func TestReplay(t *testing.T) {
 		"upserts rows of a table that does not exist":                     {changes: []*s4qlpb.Change{upsertRows("t3", []uint32{0}, row(1))}, reason: `it upserts rows of the table "t3", which does not exist`},
 		"upserts a column position outside the table's columns":           {changes: []*s4qlpb.Change{upsertRows("t1", []uint32{0, 2}, row(1, 1))}, reason: `it upserts column 2 of the table "t1", which has 2 columns`},
 		"upserts more columns than the table has":                         {changes: []*s4qlpb.Change{upsertRows("t1", []uint32{0, 1, 2}, row(1, 1, 1))}, reason: `it upserts column 2 of the table "t1", which has 2 columns`},
-		"changes some columns of rows without the primary-key columns":    {changes: []*s4qlpb.Change{upsertRows("t2", []uint32{0, 2}, row(1, 5))}, reason: `it changes some columns of rows of the table "t2" without the primary-key column "b"`},
-		"changes some columns of a row that is not there":                 {changes: []*s4qlpb.Change{upsertRows("t2", []uint32{0, 1}, row(1, 1)), upsertRows("t2", []uint32{0, 1}, row(5, 5))}, reason: `it changes some columns of a row of the table "t2" that is not there, row 0 of its batch`},
-		"changes a column of a row that is not there":                     {changes: []*s4qlpb.Change{createTable(tableOf("t3", 1, "k", "x", "y")), upsertRows("t3", []uint32{0, 1, 2}, row(1, 1, 1)), upsertRows("t3", []uint32{2, 0}, row(5, 1), row(5, 2))}, reason: `it changes some columns of a row of the table "t3" that is not there, row 1 of its batch`},
+		"changes some columns of a row that is there":                     {changes: []*s4qlpb.Change{upsertRows("t2", []uint32{0, 1}, row(1, 1))}, reason: `it upserts 2 columns of rows of the table "t2", which has 3 columns`},
 		"upserts text into an integer column":                             {changes: []*s4qlpb.Change{upsertRows("t1", []uint32{0, 1}, row(3, "30"))}, reason: `row 0 that it upserts: invalid: a value of kind text in the column "v" of the table "t1", whose type is TYPE_INT`},
 		"upserts a real into an integer column":                           {changes: []*s4qlpb.Change{upsertRows("t1", []uint32{0, 1}, row(3, 30.0))}, reason: `row 0 that it upserts: invalid: a value of kind real in the column "v" of the table "t1", whose type is TYPE_INT`},
 		"upserts a blob into an integer column":                           {changes: []*s4qlpb.Change{upsertRows("t1", []uint32{0, 1}, row(3, []byte{30}))}, reason: `row 0 that it upserts: invalid: a value of kind blob in the column "v" of the table "t1", whose type is TYPE_INT`},
 		"upserts text that looks like an integer into the primary key":    {changes: []*s4qlpb.Change{upsertRows("t1", []uint32{0, 1}, row("3", 30))}, reason: `row 0 that it upserts: invalid: a value of kind text in the column "k" of the table "t1", whose type is TYPE_INT`},
 		"upserts NULL into the primary key":                               {changes: []*s4qlpb.Change{upsertRows("t1", []uint32{0, 1}, row(nil, 30))}, reason: `row 0 that it upserts: invalid: NULL in the primary-key column "k" of the table "t1"`},
 		"upserts NULL into a column that does not take NULL":              {changes: []*s4qlpb.Change{upsertRows("t1", []uint32{0, 1}, row(3, nil))}, reason: `row 0 that it upserts: invalid: NULL in the column "v" of the table "t1", which does not take NULL`},
-		"changes a column that does not take NULL to NULL":                {changes: []*s4qlpb.Change{createTable(tableOf("t3", 1, "k", "x", "y")), upsertRows("t3", []uint32{0, 1, 2}, row(1, 1, 1)), upsertRows("t3", []uint32{2, 0}, row(nil, 1))}, reason: `row 0 that it upserts: invalid: NULL in the column "y" of the table "t3", which does not take NULL`},
+		"changes a column that does not take NULL to NULL":                {changes: []*s4qlpb.Change{createTable(tableOf("t3", 1, "k", "x", "y")), upsertRows("t3", []uint32{0, 1, 2}, row(1, 1, 1)), upsertRows("t3", []uint32{2, 0, 1}, row(nil, 1, 1))}, reason: `row 0 that it upserts: invalid: NULL in the column "y" of the table "t3", which does not take NULL`},
 		"upserts NULL into the primary key of a table that it creates":    {changes: []*s4qlpb.Change{createTable(nullableTable(tableOf("t3", 1, "k", "v"), 1)), upsertRows("t3", []uint32{0, 1}, row(nil, nil))}, reason: `row 0 that it upserts: invalid: NULL in the primary-key column "k" of the table "t3"`},
-		"changes a column to text in a row that is there":                 {changes: []*s4qlpb.Change{createTable(tableOf("t3", 1, "k", "x", "y")), upsertRows("t3", []uint32{0, 1, 2}, row(1, 1, 1)), upsertRows("t3", []uint32{2, 0}, row("7", 1))}, reason: `row 0 that it upserts: invalid: a value of kind text in the column "y" of the table "t3", whose type is TYPE_INT`},
+		"changes a column to text in a row that is there":                 {changes: []*s4qlpb.Change{createTable(tableOf("t3", 1, "k", "x", "y")), upsertRows("t3", []uint32{0, 1, 2}, row(1, 1, 1)), upsertRows("t3", []uint32{2, 0, 1}, row("7", 1, 1))}, reason: `row 0 that it upserts: invalid: a value of kind text in the column "y" of the table "t3", whose type is TYPE_INT`},
 		"deletes rows of a table that does not exist":                     {changes: []*s4qlpb.Change{deleteRows("t3", row(1))}, reason: `it deletes rows of the table "t3", which does not exist`},
 		"deletes a row that is not there":                                 {changes: []*s4qlpb.Change{deleteRows("t1", row(1), row(3))}, reason: `it deletes a row of the table "t1" that is not there, key 1 of its batch`},
 		"deletes with a key of more values than the primary key has":      {changes: []*s4qlpb.Change{deleteRows("t1", row(1, 10))}, reason: `key 0 that it deletes: invalid: a key of 2 values for the table "t1", whose primary key has 1 columns`},

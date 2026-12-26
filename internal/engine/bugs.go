@@ -1848,7 +1848,7 @@ func (b bugs) fault() expr.Fault {
 	return 0
 }
 
-// columnBugs are the planted bugs of ALTER TABLE ADD COLUMN.
+// columnBugs are the planted bugs of ALTER TABLE ADD COLUMN and DROP COLUMN.
 type columnBugs struct {
 	// addedEarly makes a query read a table of four columns or more with its last two columns in the
 	// other order, as one does that puts a column that was added in another position.
@@ -1860,6 +1860,11 @@ type columnBugs struct {
 	addedNullable bool
 	// addedDefaultLost adds the column without its default.
 	addedDefaultLost bool
+	// dropByPlace makes a drop of a column take its place among the columns outside the primary key for its
+	// position in the table.
+	dropByPlace bool
+	// dropFirstHeld makes a drop of a column see an index only by the first of its columns.
+	dropFirstHeld bool
 }
 
 // rowBugs are the planted bugs of an insert of several rows, which change nothing for one row.
@@ -3362,6 +3367,22 @@ func (b bugs) like() expr.LikeFunc {
 		return giving(func(x, pattern, v expr.Value) bool { return !v.Null() && (number(x) || number(pattern)) })
 	}
 	return nil
+}
+
+// firstHeld gives those of the indexes with the names whose first column is the one at the position of the table
+// t, or nil, for the planted bug dropFirstHeld.
+func firstHeld(ctx context.Context, r reader, t *s4qlpb.CreateTable, position int, names []string) ([]string, error) {
+	indexes, err := r.indexes(ctx, t.GetTable())
+	if err != nil {
+		return nil, err
+	}
+	var held []string
+	for _, ix := range indexes {
+		if slices.Contains(names, ix.GetIndex()) && ix.GetColumns()[0].GetColumn() == uint32(position) {
+			held = append(held, ix.GetIndex())
+		}
+	}
+	return held, nil
 }
 
 // plantShapes changes the shapes of the rows of v for the planted bugs of the order of the errors of an insert.

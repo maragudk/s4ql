@@ -523,7 +523,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 			// Include each error.
 			times = 4
-		case stmttest.AddColumns:
+		case stmttest.AddColumns, stmttest.DropColumns:
 			// Include each refusal of a column for a table that the transaction emptied.
 			times = 6
 		case stmttest.CTE, stmttest.Union:
@@ -587,6 +587,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	p.of(q.Profile())
 	p.returnings = q.Profile() == stmttest.ReturningExprs
 	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows
+	p.dropsColumns(q.Profile())
 	p.addsColumns(q.Profile())
 	defer p.other.close()
 	var log []string

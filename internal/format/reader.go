@@ -107,7 +107,9 @@ type CommitReader struct {
 
 	header  *s4qlpb.Header
 	records int
-	err     error
+	// rows is whether a change that was read holds rows.
+	rows bool
+	err  error
 }
 
 // NewCommitReader of the commit object with the given name, from r. It reads nothing until the first
@@ -188,6 +190,10 @@ func (r *CommitReader) Next() (*s4qlpb.Change, *s4qlpb.Annotation, error) {
 				return nil, nil, r.fail(fmt.Errorf("%w: %v: %v", ErrMalformed, path, err))
 			}
 			if err := checkChange(c); err != nil {
+				return nil, nil, r.fail(in(err, path))
+			}
+			var err error
+			if r.rows, err = checkOrder(c, r.rows); err != nil {
 				return nil, nil, r.fail(in(err, path))
 			}
 			return c, nil, nil

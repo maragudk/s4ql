@@ -380,6 +380,8 @@ func changesText(t *testing.T, c logCommit) string {
 			lines = append(lines, "drop "+ch.GetDropTable().GetTable())
 		case ch.HasAddColumn():
 			lines = append(lines, "add "+ch.GetAddColumn().GetTable()+"."+ch.GetAddColumn().GetColumn().GetName())
+		case ch.HasDropColumn():
+			lines = append(lines, fmt.Sprint("drop column ", ch.GetDropColumn().GetTable(), ".", ch.GetDropColumn().GetColumn()))
 		case ch.HasCreateIndex():
 			lines = append(lines, "index "+ch.GetCreateIndex().GetIndex())
 		case ch.HasDropIndex():
