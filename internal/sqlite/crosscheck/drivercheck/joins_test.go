@@ -940,8 +940,9 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		limited = limited && limit >= 0
 	}
 	// QueryRow reads one row, and a LIMIT can stop s4ql at the last one that it allows. A window function reads all first.
-	if isSelect && stmttest.HasWindow(sel) || (c != callQueryRow || r.err == "no rows") && (!limited || int64(len(r.rows)) < limit) {
-		form := stmttest.RaisedForm{Sorted: true, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
+	all := (c != callQueryRow || r.err == "no rows") && (!limited || int64(len(r.rows)) < limit)
+	if all || isSelect && stmttest.HasWindow(sel) {
+		form := stmttest.RaisedForm{Sorted: true, Windowed: !all, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
 		for _, text := range raised.Demands(form) {
 			if failure := p.trial(o, text, args); failure != "" {
 				return fmt.Sprintf("a value of the text has the error %q", cmp.Or(raised.Raised(failure), failure))

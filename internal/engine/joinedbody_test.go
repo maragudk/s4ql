@@ -688,6 +688,9 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			{"aggregate", "min", "select min(k * 0.0) from " + q + " as q"},
 			{"DISTINCT", "distinct", "select distinct k * 0.0 from " + q + " as q"},
 			{"GROUP BY", "k * 0.0", "select max(k) from " + q + " as q group by k * 0.0"},
+			// A subquery gives the zero, and a function without a column a real.
+			{"LIMIT", "1", "select (select b.z from o where k = 1) as a from (select k * 0.0 as z from " + q + " as q union all select 2.0) as b order by b.z limit 1"},
+			{"aggregate", "sum", "select sum(v * julianday()) from " + q + " as q"},
 			// The rows of the next item come in the order of the body.
 			{"aggregate", "min", "select min(b.a) from " + q + " as q cross join (select k, a from s union select k, a from s) as b on b.k = q.k"},
 			// The row that stands for a group computes a column.
@@ -722,6 +725,8 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			"select max(z + 0.0), min(abs(z)) from (select p.a, x.z, count(*) over () as n from zeros as p join " + u + " as x on x.a = p.a) as q",
 			"select z + 0.0, count(*) from (select p.a, x.z, count(*) over () as n from zeros as p join " + u + " as x on x.a = p.a) as q group by z + 0.0",
 			"select p.a from " + u + " as p join " + u + " as x on x.a = p.a order by p.a, p.z, x.a, x.z limit 3",
+			"select x.* from " + u + " as p join (select a, k from zeros union all select a, k from zeros) as x on x.a = p.a order by p.a, p.z, x.a, x.k limit 3",
+			"select sum(case when z > 0.5 then 1 else 0 end), sum(coalesce(a, 1)) from (select p.a, x.z, count(*) over () as n from zeros as p join " + u + " as x on x.a = p.a) as q",
 			"select distinct p.z, x.z from " + sound + " as p cross join " + sound + " as x on x.a = p.a",
 		} {
 			d.draws(false, src)

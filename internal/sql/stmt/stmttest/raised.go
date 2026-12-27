@@ -605,6 +605,8 @@ type RaisedForm struct {
 	Escapes bool
 	// Sorted leaves out the LIMIT of the statement itself, as for one whose rows s4ql sorts before it gives the first.
 	Sorted bool
+	// Windowed has [Raised.Demands] leave out what [Raised.Windowed] does.
+	Windowed bool
 	// Totals has SQLite add the integers of each sum in two halves, so that none overflows: a sum that is no integer of
 	// 64 bits is NULL.
 	Totals bool
@@ -724,6 +726,33 @@ func Used(src string, args []any) []any {
 // the innermost last, and of every body that s4ql runs as a select of its own, which computes also what nothing reads. One that names a column of the select around it does not prepare.
 func (r *Raised) Subqueries(i int) []string {
 	return r.queries(r.Operators[i].node, RaisedForm{Hard: []int{i}})
+}
+
+// Windowed gives the operators, by their place in [Raised.Operators], that s4ql computes for every row before it gives the
+// first of a select with a window function: all but those of the result columns that are in no window function, which it
+// computes for the rows that a LIMIT keeps alone.
+func (r *Raised) Windowed() []int {
+	late := map[int]bool{}
+	if s := r.outer(); s != nil {
+		for _, c := range s.Columns {
+			ast.Walk(c, func(n ast.Node) bool {
+				if f, ok := n.(*ast.FuncCall); ok && f.Over != nil {
+					return false
+				}
+				if i, ok := r.number[n]; ok {
+					late[i] = true
+				}
+				return true
+			})
+		}
+	}
+	places := []int{}
+	for i := range r.Operators {
+		if !late[i] {
+			places = append(places, i)
+		}
+	}
+	return places
 }
 
 // Bodies gives the text of every select, the whole statement first, that holds the operator at the place i, each alone. A body
@@ -1518,6 +1547,10 @@ func (r *Raised) Demands(f RaisedForm) []string {
 	f.last, f.behind, f.Hard = nil, "", nil
 	for _, c := range computed {
 		f.Hard = append(f.Hard, within(c)...)
+	}
+	if f.Windowed {
+		all := r.Windowed()
+		f.Hard = slices.DeleteFunc(f.Hard, func(i int) bool { return !slices.Contains(all, i) })
 	}
 	if len(f.Hard) > 0 {
 		texts = append(texts, r.Text(f))

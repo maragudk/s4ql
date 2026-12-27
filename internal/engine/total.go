@@ -389,6 +389,11 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	// SQLite counts ORDER BY fields in both sorter records even in
 	// a scalar subquery, where it adds LIMIT 1. Without an explicit
 	// LIMIT the engine still visits groups in GROUP BY order.
+	if b.how.bugs.groupRepeatedOnce {
+		for i := range list.keys {
+			list.keys[i].repeated = 0
+		}
+	}
 	keys := list.keys
 	if o.scalar && !o.limited {
 		list.keys = nil

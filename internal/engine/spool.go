@@ -499,7 +499,13 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			return err
 		}
 	}
-	if g.recordLength(key[:g.explicit], out, sequence) > int64(g.limit) {
+	fields := key[:g.explicit:g.explicit]
+	for i, k := range r.keys[:g.explicit] {
+		if !k.several(r.repeatedTerms) {
+			fields = append(fields, slices.Repeat(key[i:i+1], k.repeated)...)
+		}
+	}
+	if g.recordLength(fields, out, sequence) > int64(g.limit) {
 		return &stepError{err: tooBig()}
 	}
 	if r.repeatedTerms != nil {
@@ -507,7 +513,7 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 		for i, k := range r.keys[:g.explicit] {
 			fields = append(fields, slices.Repeat(key[i:i+1], k.copies(r.repeatedTerms))...)
 		}
-		if sorterLength(fields, nil, nil, g.limited, sequence) > int64(g.limit) {
+		if sorterLength(fields, nil, nil, g.limited, math.MaxInt64) > int64(g.limit) {
 			return longOrder(r.offset)
 		}
 	}
@@ -605,6 +611,9 @@ func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) er
 		if k.result == 0 {
 			fields = append(fields, group[k.group-1])
 		}
+		if k.group > 0 && !k.several(r.repeated) {
+			fields = append(fields, slices.Repeat(group[k.group-1:][:1], k.repeated)...)
+		}
 	}
 	if sorterLength(fields, nil, nil, r.limited, sequence) > int64(r.limit) {
 		if r.optional {
@@ -619,7 +628,7 @@ func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) er
 				fields = append(fields, slices.Repeat(group[k.group-1:][:1], k.copies(r.repeated))...)
 			}
 		}
-		if sorterLength(fields, nil, nil, r.limited, sequence) > int64(r.limit) {
+		if sorterLength(fields, nil, nil, r.limited, math.MaxInt64) > int64(r.limit) {
 			return longOrder(r.offset)
 		}
 	}
@@ -630,10 +639,16 @@ func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) er
 // repeated is the [stmt.Select.GroupRepeated] of the groups. A term whose value has several names is a result column of
 // one of them alone, and does not say of which.
 func (k groupKey) copies(repeated []int) int {
-	if k.result == 0 || k.group > 0 && repeated[k.group-1] > 0 {
+	if k.result == 0 || k.several(repeated) {
 		return 1 + k.repeated
 	}
 	return k.repeated
+}
+
+// several reports whether the value of the term is that of several terms of the groups, by their
+// [stmt.Select.GroupRepeated].
+func (k groupKey) several(repeated []int) bool {
+	return k.group > 0 && repeated != nil && repeated[k.group-1] > 0
 }
 
 // longOrder refuses a finished group whose record is over the length limit for some way that SQLite can take.

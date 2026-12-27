@@ -337,11 +337,13 @@ func (l *level) shows(among []int) bool {
 		return ok && column(at)
 	}
 	s := l.query.Select
-	if l.list == nil || s.Results == nil && s.Columns == nil || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Star }) {
-		for at := range l.table.GetColumns() {
-			if column(at) {
-				return true
-			}
+	all := l.list == nil || s.Results == nil && s.Columns == nil
+	for at, c := range l.table.GetColumns() {
+		table, _, _ := strings.Cut(c.GetName(), "\x00")
+		if column(at) && (all || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
+			return r.Star && (r.StarTable.Raw == "" || fold(table) == r.StarTable.Fold())
+		})) {
+			return true
 		}
 	}
 	return slices.ContainsFunc(s.Columns, named) || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
@@ -358,7 +360,8 @@ func (l *level) showsZero(e stmt.Expression, among []int) bool {
 	var names func(e stmt.Expression) bool
 	names = func(e stmt.Expression) bool {
 		at, ok := of[e.Column.Fold()]
-		return e.Kind == stmt.ExprColumn && ok && slices.Contains(among, at) || slices.ContainsFunc(e.Operands, names)
+		// A subquery can give a column of the level.
+		return e.Kind == stmt.ExprSubquery || e.Kind == stmt.ExprColumn && ok && slices.Contains(among, at) || slices.ContainsFunc(e.Operands, names)
 	}
 	return l.hasReal(e) && l.signed(e) && (among == nil || names(e)) || l.bugs.unionsJoinedUnsigned
 }
@@ -374,8 +377,11 @@ func (l *level) signedAt(position int) bool {
 	return l.within[position]&reals != 0 && l.computes(position)
 }
 
-// hasReal reports whether a part of e can be a real.
+// hasReal reports whether a part of e that its value comes from can be a real.
 func (l *level) hasReal(e stmt.Expression) bool {
+	if e.Chooses() {
+		return slices.ContainsFunc(e.Choices(), func(i int) bool { return l.hasReal(e.Operands[i]) })
+	}
 	switch e.Kind {
 	case stmt.ExprColumn:
 		at, ok := columnPositions(l.table)[e.Column.Fold()]
@@ -392,7 +398,8 @@ func (l *level) hasReal(e stmt.Expression) bool {
 	case stmt.ExprParameter, stmt.ExprSubquery:
 		return true
 	case stmt.ExprCall:
-		if e.Function == stmt.FuncCastReal || e.Function == stmt.FuncJSONValue || e.Function == stmt.FuncRound {
+		switch e.Function {
+		case stmt.FuncCastReal, stmt.FuncJSONValue, stmt.FuncRound, stmt.FuncJulianday:
 			return true
 		}
 	}

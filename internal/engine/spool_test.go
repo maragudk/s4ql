@@ -280,6 +280,7 @@ func TestEngine_repeatedGroupTerms(t *testing.T) {
 		"select max(s), min(s), max(r) from (select k, s, s as r from t) group by s, r, k order by k",
 		"select max(s), min(s), max(s) from (select k + 1.0 as a, k + 1.00 as b, s from t) group by a, b order by b, a",
 		"select a, max(a) from (select s as a, s as b from t) group by a, b order by b",
+		"select count(*) from (select k, s as a, s as b, s as c from t) group by k order by max(a), max(b), max(c)",
 		"select max(q.s), min(q.s) from t as q join t as j on j.k = q.k group by q.s, q.k order by q.s, q.k",
 	} {
 		t.Run("should fail for the length of "+src, func(t *testing.T) {

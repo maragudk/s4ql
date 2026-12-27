@@ -489,3 +489,14 @@ func TestRaised_Bodies(t *testing.T) {
 		is.True(t, strings.Contains(bodies[1], "from t") && !strings.Contains(bodies[1], "join"), bodies[1])
 	})
 }
+
+func TestRaised_Windowed(t *testing.T) {
+	t.Run("should leave out the result columns that are in no window function", func(t *testing.T) {
+		r, err := stmttest.Raise("select 1 / k, row_number() over (order by 2 / k, k) from t where 3 / k > 0 limit 1", 0)
+		is.NotError(t, err)
+		is.Equal(t, 3, len(r.Operators))
+		text := r.Text(stmttest.RaisedForm{Hard: r.Windowed(), Sorted: true})
+		is.Equal(t, 2, len(r.Windowed()))
+		is.True(t, !strings.Contains(text, "limit"), text)
+	})
+}
