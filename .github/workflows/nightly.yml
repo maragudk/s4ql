@@ -5,7 +5,9 @@ name: Nightly
 # planted bugs of the simulations of the core and of the engine on many more seeds than CI's jobs
 # run, without a stop at the first seeds that find a bug, and the generated checks of the engine on
 # more sequences and seeds of each profile, and the site's Bombadil specification for BOMBADILTIME a
-# run, ten times the 30 seconds of CI's job bombadil. Under the sanitizer, a heavy fuzz test such
+# run, ten times the 30 seconds of CI's job bombadil. The planted bugs run only on a night when
+# something that they cover has changed since their last run that passed, and at least every 14 days:
+# see the job planted-bugs. Everything else runs every night. Under the sanitizer, a heavy fuzz test such
 # as FuzzDifferential_core of the engine makes about 70 executions in 30 seconds, so it needs
 # minutes to do real work. A failure opens an issue with the label nightly, or comments on the one
 # that is open; it is never closed by a later run that passes, since a fuzz test may not find the
@@ -26,6 +28,10 @@ on:
       bombadiltime:
         description: The time of each run of Bombadil, from each page at each size, such as 5m; the timeout of the job bombadil holds up to about 6m.
         default: 5m
+      force:
+        description: Run the planted bugs even if nothing that they cover has changed since their last run that passed.
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name }}
@@ -40,6 +46,48 @@ env:
   BOMBADILTIME: ${{ inputs.bombadiltime || '5m' }}
 
 jobs:
+  # Decides whether the planted bugs run, the jobs simulation-core and simulation-engine: they take
+  # most of the workflow's time, about 2,700 of 3,100 runner-minutes on 2026-12-27, and their seeds
+  # are fixed, so on an unchanged tree they repeat their last result. The rule is in
+  # .github/scripts/planted-bugs.sh: they are skipped only if nothing but documents and the site has
+  # changed since the last run of them on main that passed, less than 14 days ago. The summary of the
+  # run says what was decided and why. The two jobs skip only when this job succeeds with an output
+  # of exactly 'false', and run with !cancelled() even when it fails, so that a failure here runs
+  # them rather than nothing. The whole history is fetched, so that the commit of the last run is in
+  # the checkout.
+  planted-bugs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      full: ${{ steps.decide.outputs.full }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Test the rule
+        run: sh .github/scripts/planted-bugs_test.sh
+
+      - name: Decide whether the planted bugs run
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+          # The default of SEEDS: only a run with this number counts as one that passed.
+          FULLSEEDS: "1000"
+          HEAD: ${{ github.sha }}
+        run: |
+          sh .github/scripts/planted-bugs.sh >"$RUNNER_TEMP/planted-bugs"
+          cat "$RUNNER_TEMP/planted-bugs"
+          cat "$RUNNER_TEMP/planted-bugs" >>"$GITHUB_OUTPUT"
+          sed -n 's/^summary=//p' "$RUNNER_TEMP/planted-bugs" >>"$GITHUB_STEP_SUMMARY"
+
   # The fuzz tests that link C, under the address sanitizer, in shards, as CI's job asan-fuzz runs
   # them for 30 seconds each. Each shard takes about its fuzz tests times FUZZTIME.
   asan-fuzz:
@@ -96,13 +144,10 @@ jobs:
   # the seeds and counts how many find it, where CI stops at the fourth of at most 200, and its
   # control and its run without the bug run all the seeds too, where CI runs 10. Without the race
   # detector and the sanitizer, which slow the simulation down and change nothing in its trace, in
-  # shards by internal/testshard. The shard that took the least time, the fourth, then runs
-  # TestSimulation of the core with S4QL_SIM_SEEDS, each workload on all the seeds, where CI runs 10
-  # to 40 of each, and each seed twice: that two runs of a seed agree, that no two seeds give the same
-  # trace, that no seed finds anything, and the least numbers of CI's run, whose seeds are among
-  # these. At 1,000 seeds it took 8 minutes on a developer's machine on 2026-12-01, and 15 with the
-  # machine busy, as long as its longest workload, the late writes, with the workloads in parallel.
+  # shards by internal/testshard. The job planted-bugs decides whether it runs.
   simulation-core:
+    needs: planted-bugs
+    if: ${{ !cancelled() && (needs.planted-bugs.result != 'success' || needs.planted-bugs.outputs.run != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -125,8 +170,25 @@ jobs:
           S4QL_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v ./internal/core/
 
+  # TestSimulation of the core with S4QL_SIM_SEEDS, each workload on all the seeds, where CI runs 10
+  # to 40 of each, and each seed twice: that two runs of a seed agree, that no two seeds give the same
+  # trace, that no seed finds anything, and the least numbers of CI's run, whose seeds are among
+  # these. At 1,000 seeds it took 8 minutes on a developer's machine on 2026-12-01, and 15 with the
+  # machine busy, as long as its longest workload, the late writes, with the workloads in parallel.
+  workloads-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/go
+        with:
+          cache: sql-engine
+
       - name: Run the simulation of the core on many seeds of each workload
-        if: ${{ !cancelled() && matrix.shard == 4 }}
         env:
           S4QL_SIM_SEEDS: ${{ env.SEEDS }}
         run: go test -count=1 -run '^TestSimulation$' -timeout 150m ./internal/core/
@@ -136,7 +198,10 @@ jobs:
   # violation. Each shard checks a detecting seed once without the bug per workload. At ten shards
   # the longest took 86 minutes for 155 bugs on 2026-12-23, against the 150-minute timeout. At fifteen
   # one passed the timeout on 2026-12-26, with 574 bugs that run in parallel. See docs/todo/ci.md.
+  # The job planted-bugs decides whether it runs.
   simulation-engine:
+    needs: planted-bugs
+    if: ${{ !cancelled() && (needs.planted-bugs.result != 'success' || needs.planted-bugs.outputs.run != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -158,6 +223,19 @@ jobs:
           S4QL_ENGINE_SIM_SEEDS: ${{ env.SEEDS }}
           S4QL_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v ./internal/engine/
+
+  # Marks a run in which every planted bug passed on the full number of seeds. planted-bugs.sh looks
+  # for this job in the runs on main, so its name and those of the two jobs before it are part of
+  # the rule. It is skipped where the planted bugs were, so that such a night does not count.
+  planted-bugs-passed:
+    needs: [planted-bugs, simulation-core, simulation-engine]
+    if: ${{ !cancelled() && needs.planted-bugs.outputs.full == 'true' && needs.simulation-core.result == 'success' && needs.simulation-engine.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Say so
+        run: echo "Every planted bug passed on $SEEDS seeds." >>"$GITHUB_STEP_SUMMARY"
 
   # The generated checks of the engine on more sequences and seeds of each profile than CI's jobs
   # run, for breadth: TestDifferential with ten times the sequences, each compared with SQLite
@@ -243,9 +321,10 @@ jobs:
           retention-days: 14
 
   # Opens an issue when a job above failed, or comments on the open one, so that a failure at night
-  # is seen in the morning.
+  # is seen in the morning. A job that was skipped, as the planted bugs are on an unchanged tree, is
+  # neither.
   report:
-    needs: [asan-fuzz, fuzz, simulation-core, simulation-engine, generated-engine, bombadil]
+    needs: [planted-bugs, asan-fuzz, fuzz, simulation-core, workloads-core, simulation-engine, planted-bugs-passed, generated-engine, bombadil]
     # A job that runs past its timeout-minutes can end as cancelled rather than failed, so both count.
     if: ${{ always() && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest

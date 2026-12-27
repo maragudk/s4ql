@@ -55,10 +55,14 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # What make test-changes runs. The job has no Go set up, and make would run go env when it reads
+      # The two commands of make test-changes: the rule of this job, and that of the nightly's planted
+      # bugs, which uses it. The job has no Go set up, and make would run go env when it reads
       # the Makefile, which may download the toolchain that go.mod names.
       - name: Test the rule
         run: sh .github/scripts/changes_test.sh
+
+      - name: Test the rule of the nightly's planted bugs
+        run: sh .github/scripts/planted-bugs_test.sh
 
       # A pull request is compared with its base, and a push with the commit before it, which takes
       # in all the commits of the push.
