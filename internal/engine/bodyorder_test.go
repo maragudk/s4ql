@@ -16,6 +16,8 @@ func TestEngine_groupsTogether(t *testing.T) {
 		"insert into t values (1, 9223372036854775807, null), (2, 1, 1), (3, -1, null)",
 		"create table p (a int, b int, v int not null, primary key (a, b)) strict, without rowid",
 		"insert into p values (1, 1, 9223372036854775807), (1, 2, 1), (1, 3, -1), (2, 0, -1), (2, 3, 1), (3, 3, -9223372036854775808)",
+		"create table q (a int, b int, v int not null, primary key (a, b)) strict, without rowid",
+		"insert into q values (1, 1, -1), (2, 1, 1), (3, 1, 9223372036854775807), (4, 1, -2)",
 		"create table r (k int primary key, g int not null, x real not null) strict, without rowid",
 		"insert into r values (1, 1, -1e100), (2, 1, 1e16), (3, 1, -1e16), (4, 1, 1.0), (5, 1, 1e100), (6, 2, 0.5)")
 	var many strings.Builder
@@ -47,6 +49,21 @@ func TestEngine_groupsTogether(t *testing.T) {
 		"select sum(n) from (select max(v) as n from t where n is null group by v, k, n)",
 		"select sum(n) from (select max(x.v) as n from p as x left join p as y on y.a = x.a and x.a = 1 group by x.b, x.a)",
 		"select sum(n) from (select max(x.v) as n from p as x join p as y on y.a = x.a and x.a = 1 group by x.b, x.a)",
+		// What SQLite knows of a column from other conditions than one of the statement's own with a value.
+		"select sum(n) from (select max(v) as n from q where a in (a, 1) and b = 1 group by -v, a)",
+		"select sum(n) from (select max(v) as n from (select a, b, b as c, v from q where a < 4 order by a desc, b desc limit 3) where b = c and c = 1 group by b, a)",
+		"select sum(n) from (select max(v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) group by b, a having b = 1)",
+		"select sum(n) from (select max(v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) group by b, a having b in (1) and max(v) is not null)",
+		"select sum(n) from (select max(v) as n, b from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) group by b, a) where b = 1",
+		"select sum(n) from (select max(v) as n from (select a, b, b + 0 as c, v from q where a > 1 order by a desc, b desc limit 3) where c = cast(1 as integer) group by c, a)",
+		"select sum(n) from (select max(v) as n from (select a, b, b + 0 as c, v from q where a > 1 order by a desc, b desc limit 3) where c = 1 group by c, a)",
+		"select sum(n) from (select max(y.v) as n from q as x left join q as y on y.a = x.a and y.b = x.b + 0 where x.a > 1 group by y.v, x.a, x.b)",
+		"select sum(n) from (select max(v) as n, max(b) as b from (select a, b, v from q order by b desc, a desc limit 9) group by a, b union all select 1, 1) where b = 1",
+		"select sum(n) from (select max(v) as n, b from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) group by b, a union all select 1, 1) where b = 1",
+		// A body after a table of which one row is read.
+		"select sum(n) from (select max(y.v) as n from q as x left join (select a, b, v from q where a < 4 order by a desc, b desc limit 3) as y on y.b = x.a where x.a = 1 and x.b = 1 group by y.a)",
+		// A body after a table whose rows the terms tell apart.
+		"select sum(n) from (select max(x.v) as n from t as x left join (select a, b from q order by a desc, b desc limit 9) as y on y.a = x.k group by y.a, -x.v, x.k)",
 		// 63 terms, and 64.
 		kept + "max(g) as g, x from r group by x, k" + many.String() + best,
 		kept + "max(g) as g, x from r group by x, k" + many.String() + ", k + 62" + best,

@@ -252,7 +252,10 @@ func apartByDefault(c *s4qlpb.Column) (bool, error) {
 func showsRandom(e stmt.Expression) bool {
 	switch {
 	case e.Kind == stmt.ExprConcat:
-		return slices.ContainsFunc(e.Operands, showsRandom)
+		// A NULL beside it takes the bits away.
+		return slices.ContainsFunc(e.Operands, showsRandom) && !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool {
+			return !showsRandom(o) && (o.Value == nil || o.Value == stmt.Null{})
+		})
 	case e.Kind != stmt.ExprCall:
 		return false
 	case e.Function == stmt.FuncRandomblob:

@@ -1027,6 +1027,7 @@ func conflictDuo(t *testing.T) *duo {
 		"create table d (k int primary key, v int, z real) strict, without rowid",
 		"create table u (k int primary key, v int, w int unique) strict, without rowid",
 		"create table i (id text primary key default (lower(hex(randomblob(16)))), v int, w int default 3) strict, without rowid",
+		"create table o (id text primary key default (hex(hex(randomblob(8)) || nullif('x', 'x'))), v int) strict, without rowid",
 		"create table l (id int primary key default (length(randomblob(1))), v int) strict, without rowid",
 		"insert into s values (1, 1, 5, 0.0, 'e'), (2, 1, 9, -0.0, 'd'), (3, 2, 7, 1.0, 'c'), (4, 2, null, 1.0, 'b'), (5, 1, 7, -0.0, 'a')",
 		"insert into j values (1, 1, 10), (1, 2, 20), (2, 1, 30), (3, 1, 40)",
@@ -1116,6 +1117,7 @@ func TestEngine_insertSelectOnConflict(t *testing.T) {
 			{none, "insert into d (k, z) select 1, z from s where true on conflict (k) do nothing"},
 			// The default is random, and one for every row.
 			{none, "insert into l (v) select distinct v from s where true on conflict (id) do nothing"},
+			{none, "insert into o (v) select distinct v from s where true on conflict (id) do nothing"},
 			// The equal rows of a UNION ALL get different numbers.
 			{none, "insert into d (k, v) select k, row_number() over (order by k) from (select 1 as k union all select 1) where true on conflict (k) do nothing"},
 			// Neither body shows what tells its rows apart.

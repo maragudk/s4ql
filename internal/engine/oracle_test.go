@@ -512,8 +512,12 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 				// SQLite computes what names no table of a join before it reads a row, unless it is an operator of r.
 				e = raised.err
 			}
-			if e != "" && (e != "1/1: integer overflow" || kind != otherSumKind) {
-				// SQLite adds the integers of got without an overflow on another path.
+			if e == "1/1: integer overflow" && isSelect && (kind == otherSumKind || sel.Body != nil && o.trial(t, c.Src, args, false).err == "") {
+				// SQLite adds the integers of got without an overflow, on another path or in the text of the statement itself, whose
+				// rows a body can give in another order than that of this text.
+				continue
+			}
+			if e != "" {
 				return fail("the engine gives %v, and a value of the text has the error %q", got, e)
 			}
 		}

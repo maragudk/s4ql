@@ -71,6 +71,8 @@ type compoundRows struct {
 	// number of rows of which the UNION that the select is drops the duplicates.
 	given    []int
 	compared int
+	// uncounted is whether given can be off, since the model does not know in which order an arm that fails gives its groups.
+	uncounted bool
 	// none is whether no arm in it was asked for a row.
 	none bool
 	// ends has, while the rows of the arms are put together, how many there are up to the end of each arm.
@@ -256,7 +258,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 		m.refuses, m.loose, m.mixes = m.refuses || b.refuses, m.loose || b.loose, m.mixes || b.mixes()
 		o := compoundRows{rows: out.Rows, err: out.Err, given: []int{len(out.Rows)}}
 		if names != nil {
-			o.given = slices.Clone(given.given)
+			o.given, o.uncounted = slices.Clone(given.given), given.uncounted
 			none := slices.ContainsFunc(ran, func(r *bodyRows) bool { return r.none })
 			for i := range o.given {
 				switch {
@@ -267,6 +269,10 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 				}
 			}
 			o.none = none
+		}
+		if names == nil && settled && out.Err != "" && slices.ContainsFunc(b.segments, func(g *bodySegment) bool { return g.sel.GroupBy != nil }) {
+			// How many groups come before the one that fails is a matter of SQLite's order of the groups.
+			o.uncounted = true
 		}
 		a.add(o)
 	}
@@ -308,7 +314,7 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 				continue
 			}
 			for _, p := range next.outcomes {
-				a.add(compoundRows{rows: slices.Concat(o.rows, p.rows), err: p.err, given: slices.Concat(o.given, p.given), ends: append(slices.Clone(o.ends), len(o.rows)+len(p.rows))})
+				a.add(compoundRows{rows: slices.Concat(o.rows, p.rows), err: p.err, given: slices.Concat(o.given, p.given), uncounted: o.uncounted || p.uncounted, ends: append(slices.Clone(o.ends), len(o.rows)+len(p.rows))})
 			}
 		}
 		if len(a.outcomes) > 400 {
@@ -720,7 +726,7 @@ func (m *CompoundModel) judgeEvent(got JoinOutcome, o compoundRows) string {
 		// It fails before it has a source, or a condition without a column is false, and the event says less.
 		return ""
 	}
-	if !got.First && !slices.Contains(o.given, -1) {
+	if !got.First && !o.uncounted && !slices.Contains(o.given, -1) {
 		var rows []string
 		for _, n := range o.given {
 			rows = append(rows, fmt.Sprint(n))

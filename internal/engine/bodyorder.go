@@ -4,6 +4,7 @@ import (
 	"context"
 	"iter"
 	"slices"
+	"strings"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -116,42 +117,18 @@ func (b build) groupsOf(s *scan, conditions []condition) groupOrder {
 	if l == nil || l.last || b.how.bugs.bodyGroupsAscend {
 		return groupOrder{}
 	}
-	of := columnPositions(s.table)
 	// repeated are the terms that have the value of an earlier one.
 	var repeated []stmt.Expression
 	for i, n := range b.agg.GroupRepeated {
 		repeated = append(repeated, slices.Repeat(b.agg.GroupBy[i:i+1], n)...)
 	}
-	at := func(i int) int {
-		if e := b.agg.GroupBy[i]; e.Kind == stmt.ExprColumn {
-			return of[e.Column.Fold()]
-		}
-		return -1
-	}
 	terms := len(b.agg.GroupBy)
 	// SQLite finds the rows of a group together for 63 terms at most.
 	together := terms+len(repeated) < 64
-	if first := l.firstBody(s); first != nil && together && repeated == nil {
-		// SQLite takes a term that = gives one value for sorted, and matches the others with the ORDER BY of the body one by one.
-		done, turned := make([]bool, terms), make([]bool, terms)
-		for i := range done {
-			done[i] = at(i) >= 0 && oneValue(conditions, at(i), 0, 0)
-		}
-		i := max(slices.Index(done, false), 0)
-		for _, o := range first.orderedBy() {
-			if i == terms || at(i) != o.result {
-				break
-			}
-			done[i], turned[i] = true, o.descending
-			i++
-		}
-		if !slices.Contains(done, false) {
-			return groupOrder{turned: turned}
-		}
-	}
+	known := l.equalities(conditions)
 	if together {
-		if by := loopedTerms(s, conditions, slices.Concat(b.agg.GroupBy, repeated)); by != nil {
-			return groupOrder{terms: slices.DeleteFunc(by, func(i int) bool { return i >= terms })}
+		if order, ok := l.looped(s, known, conditions, slices.Concat(b.agg.GroupBy, repeated), terms); ok {
+			return order
 		}
 	}
 	c := l.around
@@ -180,38 +157,231 @@ func (b build) groupsOf(s *scan, conditions []condition) groupOrder {
 	return groupOrder{turned: turned}
 }
 
-// firstBody gives the level of the body that the scan s, or the first loop of its join, reads, or nil.
-func (l *level) firstBody(s *scan) *level {
-	if s.join == nil {
-		if s.streams && len(l.in) == 1 {
-			return l.in[0]
-		}
-		return nil
-	}
-	if i := slices.IndexFunc(l.in, func(in *level) bool { return in.item == 0 }); i >= 0 && s.join.first().outer.streams {
-		return l.in[i]
-	}
-	return nil
+// equality is what a condition says of the column at a position: that it is equal to an expression, or NULL.
+type equality struct {
+	column int
+	// reads are the positions of the columns of the expression, and affinity is that of it as SQLite has it, or "" for none.
+	reads    []int
+	affinity string
+	// other is the column that the expression is alone, or -1.
+	other int
+	// on is the number of the left join whose ON has the condition, from 1, or 0.
+	on int
 }
 
-// oneValue reports whether the conditions leave one value in the column at the position p of a table, for each row of the
-// loops before it: the loop over the table is the number loop, from 0, and its columns are those from start on. The ON of a
-// left join leaves out no row of an earlier table. SQLite reads an IN of one value as =.
-func oneValue(conditions []condition, p, start, loop int) bool {
-	return slices.ContainsFunc(conditions, func(c condition) bool {
-		if c.match && c.on != loop {
-			return false
+// equalities are what SQLite knows of the columns of a select when it looks for an order of its rows.
+type equalities struct {
+	all []equality
+	// affinity gives that of the column at a position.
+	affinity func(position int) string
+}
+
+// equal adds that the expressions x and y are equal in the rows of the join on, over a table with the columns of, with the
+// result columns at the positions that to gives, or -1 for a column that stands for none.
+func (q *equalities) equal(x, y stmt.Expression, on int, of map[string]int, to func(position int) int) {
+	reads := func(e stmt.Expression) []int {
+		positions := expressionPositions(e, of)
+		for i, p := range positions {
+			positions[i] = to(p)
 		}
-		switch c.op {
-		case stmt.OpEqual:
-			return c.position == p && (c.value != nil || c.paired && c.pair < start) || c.paired && c.pair == p && c.position < start
-		case stmt.OpIn:
-			return c.position == p && len(c.list) == 1 && len(c.points) == 1
-		case stmt.OpIsNull:
-			return c.position == p
+		return positions
+	}
+	for _, side := range [][2]stmt.Expression{{x, y}, {y, x}} {
+		if side[0].Kind != stmt.ExprColumn || side[1].HasAggregate() || side[1].Kind == stmt.ExprSubquery {
+			continue
 		}
-		return false
-	})
+		e := equality{column: reads(side[0])[0], reads: reads(side[1]), other: -1, on: on}
+		if e.column < 0 || slices.Contains(e.reads, -1) {
+			continue
+		}
+		if e.affinity = castAffinity(side[1]); side[1].Kind == stmt.ExprColumn {
+			e.other = e.reads[0]
+			e.affinity = q.affinity(e.other)
+		}
+		q.all = append(q.all, e)
+	}
+}
+
+// castAffinity is the affinity that SQLite gives the expression e, which is no column: that of a CAST, or "".
+func castAffinity(e stmt.Expression) string {
+	if e.Kind != stmt.ExprCall {
+		return ""
+	}
+	return map[stmt.Function]string{stmt.FuncCastInteger: "INT", stmt.FuncCastReal: "REAL", stmt.FuncCastText: "TEXT", stmt.FuncCastBlob: "BLOB"}[e.Function]
+}
+
+// where adds what the expression e of a HAVING or a WHERE says, if it has no aggregate.
+func (q *equalities) where(e stmt.Expression, of map[string]int, to func(position int) int) {
+	switch {
+	case e.Kind == stmt.ExprAnd:
+		for _, o := range e.Operands {
+			q.where(o, of, to)
+		}
+	case e.HasAggregate():
+	case e.Kind == stmt.ExprCompare && e.Operator == stmt.OpEqual, e.Kind == stmt.ExprIn && e.Operator == stmt.OpIn && len(e.Operands) == 2 && !e.Operands[1].HasColumn():
+		q.equal(e.Operands[0], e.Operands[1], 0, of, to)
+	case e.Kind == stmt.ExprIsNull && e.Operator == stmt.OpIsNull && e.Operands[0].Kind == stmt.ExprColumn:
+		if p := to(of[e.Operands[0].Column.Fold()]); p >= 0 {
+			q.all = append(q.all, equality{column: p, other: -1})
+		}
+	}
+}
+
+// tests adds what the condition c of the text of the join on says.
+func (q *equalities) tests(c stmt.Condition, on int, of map[string]int, to func(position int) int) {
+	x := c.Expression
+	if c.Column != (stmt.Name{}) {
+		x = stmt.Expression{Kind: stmt.ExprColumn, Column: c.Column}
+	} else if c.TestsValue() {
+		x = valueOfTerm(c.Tested)
+	}
+	switch {
+	case c.Operator == stmt.OpEqual && c.Value.Subquery == 0 && c.Tested.Subquery == 0:
+		q.equal(x, valueOfTerm(c.Value), on, of, to)
+	case c.Operator == stmt.OpIn && len(c.List) == 1 && !c.List[0].Expression.HasColumn():
+		q.equal(x, valueOfTerm(c.List[0]), on, of, to)
+	case c.Operator == stmt.OpIsNull && x.Kind == stmt.ExprColumn:
+		if p := to(of[x.Column.Fold()]); p >= 0 {
+			q.all = append(q.all, equality{column: p, other: -1, on: on})
+		}
+	}
+}
+
+// valueOfTerm is the term t as an expression.
+func valueOfTerm(t stmt.Term) stmt.Expression {
+	switch {
+	case t.Expression.Present():
+		return t.Expression
+	case t.Parameter > 0:
+		return stmt.Expression{Kind: stmt.ExprParameter, Parameter: t.Parameter}
+	}
+	return stmt.Expression{Kind: stmt.ExprValue, Value: t.Value}
+}
+
+// affinity is that of the column at the position of the table of the level, as SQLite gives it to the column of a table and, of
+// a body, to one that has it from there or from a CAST, or "".
+func (l *level) affinity(position int) string {
+	in, at := l.bodyOf(position)
+	if in == nil {
+		return strings.TrimPrefix(l.table.GetColumns()[position].GetType().String(), "TYPE_")
+	}
+	for in.compound() {
+		in = in.in[0]
+	}
+	if p := in.columnOf(at); p >= 0 {
+		return in.affinity(p)
+	}
+	if results := in.expanded(nameBugs{}).Results; at < len(results) {
+		return castAffinity(results[at].Value.Expression)
+	}
+	return ""
+}
+
+// columnOf gives the position of the column of the table of the level that its result column at the position is alone, or -1.
+func (l *level) columnOf(at int) int {
+	results := l.expanded(nameBugs{}).Results
+	if at >= len(results) {
+		return -1
+	}
+	name := results[at].Column
+	if e := results[at].Value.Expression; e.Kind == stmt.ExprColumn {
+		name = e.Column
+	}
+	if p, ok := columnPositions(l.table)[name.Fold()]; ok && name != (stmt.Name{}) {
+		return p
+	}
+	return -1
+}
+
+// equalities gives what SQLite knows of the columns of the table of the level: from its conditions, from what its HAVING says
+// without an aggregate, which SQLite tests before it groups, and from what the levels around it say of its result columns,
+// which SQLite tests in it.
+func (l *level) equalities(conditions []condition) *equalities {
+	q := &equalities{affinity: l.affinity}
+	for _, c := range conditions {
+		if on := 0; c.position >= 0 && c.op == stmt.OpEqual && c.value != nil && c.constant == nil {
+			if c.match {
+				on = c.on
+			}
+			q.all = append(q.all, equality{column: c.position, other: -1, on: on})
+		}
+	}
+	of, same := columnPositions(l.table), func(p int) int { return p }
+	add := func(s *stmt.Select, of map[string]int, to func(position int) int) {
+		for _, c := range s.Where {
+			q.tests(c, 0, of, to)
+		}
+		for i, j := range s.Joins {
+			for _, c := range j.On {
+				if on := i + 1; j.Left {
+					q.tests(c, on, of, to)
+				} else {
+					q.tests(c, 0, of, to)
+				}
+			}
+		}
+		for _, h := range s.Having {
+			q.where(h, of, to)
+		}
+	}
+	add(l.query.Select, of, same)
+	// to gives the column of the table of the level that a result column of in shows, or -1.
+	to := l.columnOf
+	for in := l; in.around != nil && !in.query.Select.Limited() && !in.held() && !slices.ContainsFunc(in.query.Select.Results, isWindow); in = in.around {
+		out, shows := in.around, to
+		if out.compound() {
+			continue
+		}
+		if out.table == nil || in.item > 0 && in.item <= len(out.query.Select.Joins) && out.query.Select.Joins[in.item-1].Left {
+			break
+		}
+		from := in
+		read := func(p int) int {
+			if body, at := out.bodyOf(p); body == from {
+				return shows(at)
+			}
+			return -1
+		}
+		s := *out.query.Select
+		// The ON of a left join says nothing of the rows before it.
+		s.Joins = slices.Clone(s.Joins)
+		for i := range s.Joins {
+			if s.Joins[i].Left {
+				s.Joins[i].On = nil
+			}
+		}
+		add(&s, columnPositions(out.table), read)
+		to = func(at int) int {
+			if p := out.columnOf(at); p >= 0 {
+				return read(p)
+			}
+			return -1
+		}
+	}
+	return q
+}
+
+// one reports whether SQLite knows that the column at the position p of a table has one value for each row of the loops before
+// it: the loop over the table is the number loop, from 0, and its columns are those from start on. The ON of a left join leaves
+// out no row of an earlier table. SQLite reads an IN of one value as =.
+func (q *equalities) one(p, start, loop int) bool {
+	numeric := func(affinity string) bool { return affinity == "INT" || affinity == "REAL" }
+	same := []int{p}
+	for i := 0; i < len(same); i++ {
+		affinity := q.affinity(same[i])
+		for _, e := range q.all {
+			if e.column != same[i] || e.on > 0 && e.on != loop {
+				continue
+			}
+			if !slices.ContainsFunc(e.reads, func(p int) bool { return p >= start }) && (e.affinity == "" || e.affinity == affinity) {
+				return true
+			}
+			if e.other >= 0 && e.on == 0 && !slices.Contains(same, e.other) && (e.affinity == affinity || numeric(e.affinity) && numeric(affinity)) {
+				same = append(same, e.other)
+			}
+		}
+	}
+	return false
 }
 
 // orderGroups gives the sort of the access a of a table the order of the groups.
@@ -237,17 +407,19 @@ func (g groupOrder) of(by []core.KeyColumn) []core.KeyColumn {
 	return sorts
 }
 
-// loopedTerms gives the terms of a GROUP BY in the order in which the loops of s over its tables, each forward in its primary key,
-// come to their groups, if SQLite can tell that they find the rows of each group together, or nil. The columns of a table
-// come in the order in which it stores them, those of its primary key and then the others. So SQLite knows it where the terms
-// are the first of those of a table, in any order, and where a row of a table is a group of its own.
-func loopedTerms(s *scan, conditions []condition, terms []stmt.Expression) []int {
+// looped gives the order in which the loops of s over what the level reads, each table forward in its primary key and each body in
+// its order, come to the groups of the terms, if SQLite can tell that they find the rows of each group together. The terms from the
+// number written on repeat an earlier one. The columns of a table come in the order in which it stores them, those of its primary key
+// and then the others. So SQLite knows it where the terms are the first of those of a table, in any order, and where a row of a table
+// is a group of its own. A body ends the search: its ORDER BY has to have the terms that are left, one by one.
+func (l *level) looped(s *scan, known *equalities, conditions []condition, terms []stmt.Expression, written int) (groupOrder, bool) {
 	of := columnPositions(s.table)
 	reads := make([][]int, len(terms))
 	for i, e := range terms {
 		reads[i] = expressionPositions(e, of)
 	}
 	done := make([]bool, len(terms))
+	turned := make([]bool, written)
 	var order, rest []int
 	starts, streams := []int{0}, []bool{s.streams}
 	if s.join != nil {
@@ -263,15 +435,29 @@ func loopedTerms(s *scan, conditions []condition, terms []stmt.Expression) []int
 		if n+1 < len(starts) {
 			end = starts[n+1]
 		}
-		if streams[n] {
-			return nil
-		}
 		in := func(p int) bool { return p >= start && p < end }
-		given := func(p int) bool { return oneValue(conditions, p, start, n) }
+		given := func(p int) bool { return known.one(p, start, n) }
 		for i, e := range terms {
 			if e.Kind == stmt.ExprColumn && in(reads[i][0]) && given(reads[i][0]) {
 				done[i], rest = true, append(rest, i)
 			}
+		}
+		if streams[n] {
+			i := slices.Index(done, false)
+			at := slices.IndexFunc(l.in, func(in *level) bool { return s.join == nil || in.item == n })
+			if i < 0 || at < 0 || written < len(terms) {
+				break
+			}
+			for _, o := range l.in[at].orderedBy() {
+				if i == len(terms) || terms[i].Kind != stmt.ExprColumn || reads[i][0] != start+o.result {
+					break
+				}
+				if !done[i] {
+					done[i], turned[i], order = true, o.descending, append(order, i)
+				}
+				i++
+			}
+			break
 		}
 		var stored []int
 		for _, k := range s.table.GetPrimaryKey() {
@@ -292,7 +478,9 @@ func loopedTerms(s *scan, conditions []condition, terms []stmt.Expression) []int
 				if searched = searched && j < key; searched && given(p) {
 					continue
 				}
-				searched = searched && slices.ContainsFunc(conditions, func(c condition) bool { return c.op == stmt.OpIn && c.position == p && (!c.match || c.on == n) })
+				searched = searched && slices.ContainsFunc(conditions, func(c condition) bool {
+					return c.op == stmt.OpIn && c.position == p && (!c.match || c.on == n) && (c.listed() || c.set != nil && c.set.lateral == nil)
+				})
 				apart = apart && (j < key || !s.table.GetColumns()[p].GetNullable())
 				i := slices.IndexFunc(terms, func(e stmt.Expression) bool { return e.Kind == stmt.ExprColumn && of[e.Column.Fold()] == p })
 				if i < 0 || done[i] {
@@ -309,7 +497,7 @@ func loopedTerms(s *scan, conditions []condition, terms []stmt.Expression) []int
 		}
 	}
 	if slices.Contains(done, false) {
-		return nil
+		return groupOrder{}, false
 	}
-	return append(order, rest...)
+	return groupOrder{turned: turned, terms: slices.DeleteFunc(append(order, rest...), func(i int) bool { return i >= written })}, true
 }
