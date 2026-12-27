@@ -7269,7 +7269,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// ties are the violations of a bug that takes an order for total that is not.
 	ties := []string{` with "", and the rules with "`, ` with "", and the rules with [`, ` with "", and the form is "`, `has statement.order.unique "`,
 		// The write of a subquery of IN.
-		`, and the rules refuse it with "LIMIT under an ORDER BY that can tie"`}
+		`, and the rules refuse it with "LIMIT under an ORDER BY that can tie"`, ", and the rules refuse it with s4ql: not supported: LIMIT under an ORDER BY that can tie",
+		`the rule for the type of a value "s4ql: not supported: LIMIT under an ORDER BY that can tie`}
 	// turned are the differences that a wrong direction of the inner table causes: the same rows in
 	// another order, and so other ones before an error, or another first error. Only the LIMIT of a join in
 	// delivered order gives other rows, since a sort reads every row first. joinOuterDirection changes no
@@ -8109,7 +8110,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In 6963 it misses keyed, created by transaction 22.
 		// In 7027 it misses the table of a GROUP BY without a function.
 		// In 19 it misses the table read by the scalar subquery.
-		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "no matching group order: [backward true: got access a scan of every row, sorted, want ", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow",
+		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "no matching group order: [backward true: got access a scan of every row, sorted, want ", "aggregate query in a write transaction: gives ", "aggregate query in a write transaction: with the arguments ",
+			// In 20019 the committed table lacks the column that a subquery names, which is then one of the statement.
+			`the engine refuses the join with "", and the rules with "correlated subquery in the select list beside an aggregate or a GROUP BY"`, "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow",
 			"grouped query reported no access", "by the rules of order subquery 2 fails first, s4ql: division by zero in /",
 			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index parts, delivered",
 			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index rising, delivered",
@@ -8199,8 +8202,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In 9779 moving a singleton into the next group leaves one max(d).
 		{"groupCarry", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", missingSecondGroup}},
 		{"groupTrimBlob", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
-		{"groupDropFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "aggregate finalization requires 1/1: integer overflow after []"}},
-		{"groupDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
+		{"groupDropFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "aggregate finalization requires 1/1: integer overflow after []", "and by the rules it fails, s4ql: subquery used as a value gave more than one row"}},
+		{"groupDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "and by the rules it fails, s4ql: subquery used as a value gave more than one row"}},
 		{"groupReverseRows", hammerWorkload, "hammer", stmttest.Aggregates, []string{"reversed inputs within groups"}},
 		{"groupPinForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"forward suffix after pin"}},
 		{"groupReverseExplicit", hammerWorkload, "hammer", stmttest.Aggregates, []string{"reversed explicit order"}},
@@ -8799,7 +8802,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of the rule of total orders by a unique set in place of the key. The first run a statement whose rows can
 		// tie, or name its wrong set in the event.
 		{"orderNullable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		{"orderFirstColumn", defaultWorkload, "default", stmttest.UniqueOrder, append(slices.Clone(ties), ", and the rules refuse it with s4ql: not supported: LIMIT under an ORDER BY that can tie")},
+		{"orderFirstColumn", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderDropped", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderAnyTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
@@ -8857,7 +8860,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"dropAfterRows", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: "}, droppedRead...)},
 		{"dropActionsStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", childAccepted, orphanCommitted, "it deletes the key ["}, droppedRead...)},
 		{"dropDefaultLost", defaultWorkload, "default", stmttest.DropColumns, append([]string{"NOT NULL constraint failed: "}, droppedRead...)},
-		{"dropIndexStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", " lists column ", "the log is broken: ", ", which an index holds; first write DROP INDEX "}, droppedRead...)},
+		{"dropIndexStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", " lists column ", "the log is broken: ", ", which an index holds"}, droppedRead...)},
 		{"dropsReversed", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: ", " which the log does not have there or which its key holds", " which does not take NULL"}, droppedRead...)},
 		// The wrong column is gone from a later insert, and from a later drop.
 		{"dropByPlace", defaultWorkload, "default", stmttest.DropColumns, append([]string{"a key, a constraint, or an index holds the column: ", " has no column named ", "the engine gives 1/1: no such column: "}, droppedRead...)},
@@ -9023,7 +9026,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"columnsKept":             "from relay where v >= 0",
 		"countBackward":           "aggregate query",
 		"timePerSubquery":         "(select ",
-		"countOutsideTx":          "aggregate query in a write transaction: ",
+		"countOutsideTx":          " (write), which began at commit ",
 		"aggSubqueryOutsideTx":    "aggregate subquery in a write transaction: ",
 		"groupScalarOutside":      "aggregate subquery in a write transaction: ",
 		"groupHavingZero":         "a select of LIMIT 0 computes nothing and gives no row",

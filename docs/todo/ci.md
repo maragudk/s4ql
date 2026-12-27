@@ -4,6 +4,8 @@
 
 - **No job is within three minutes of its limit.** On `main`, in [run 52057338169](https://github.com/maragudk/s4ql/actions/runs/52057338169), the longest `go test` of each job against 1,200 s took 838 s in `test-core`, 828 s in `test-engine`, 794 s in `asan-drivercheck`, 745 s in `crosscheck-drivercheck`, 631 s in `asan-engine`, and 589 s in `sql-engine`.
 - **To watch: the first shard of `asan-drivercheck` and of `crosscheck-drivercheck`,** where 100 more sequences of `forward` fall. At the times of that run they add about 80 s to 501 and 608 s.
+- **Fixed: four shards of the nightly's `simulation-engine` ran into their timeout of 150 minutes** in [run 52082447493](https://github.com/maragudk/s4ql/actions/runs/52082447493), and the others took 85 to 146. A bug that failed its test used to end after four seeds, and most of the bugs that did so now run all of their 1,000. There are 28 shards, for 611 planted bugs. The 20 took 2,640 runner-minutes of the run's 3,296.
+- **Open: whether each planted bug is worth 1,000 seeds a night.** Most are found by more than one seed in ten, and would tell as much on 200. Only the rare ones need the count, and only after a change of their profile's draws.
 
 ## A third shard for the driver check under the address sanitizer, 2026-12-26
 
