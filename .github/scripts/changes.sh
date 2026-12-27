@@ -39,6 +39,10 @@
 # commit that the run checks. A pull request is compared with its base, since HEAD is the commit
 # that merges it into the base; a push is compared with the commit before it, which takes in all the
 # commits of the push. The tests are in changes_test.sh; run make test-changes.
+#
+# planted-bugs.sh runs the mode event too, to decide whether the planted bugs of the workflow Nightly
+# run, so the list must hold no path that one of them reads. It counts the lines on standard error
+# that start with "changes: code: ".
 
 set -u
 

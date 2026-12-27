@@ -43,19 +43,18 @@ permissions:
 env:
   FUZZTIME: ${{ inputs.fuzztime || '5m' }}
   SEEDS: ${{ inputs.seeds || '1000' }}
-  # The full number of seeds of the planted bugs: only a run with it counts as one that passed.
-  FULLSEEDS: "1000"
   BOMBADILTIME: ${{ inputs.bombadiltime || '5m' }}
 
 jobs:
   # Decides whether the planted bugs run, the jobs simulation-core and simulation-engine: they take
-  # most of the workflow's time, about 2,700 of 3,100 runner-minutes on 2026-12-27, and their seeds are fixed, so on
-  # an unchanged tree they repeat their last result. The rule is in .github/scripts/planted-bugs.sh:
-  # they are skipped only if nothing but documents and the site has changed since the last run of
-  # them on main that passed, less than 14 days ago. The summary of the run says what was decided and
-  # why. The two jobs skip only on an output of exactly 'false', and run with !cancelled() even when
-  # this job fails, so that a failure here runs them rather than nothing. The whole history is
-  # fetched, so that the commit of the last run is in the checkout.
+  # most of the workflow's time, about 2,700 of 3,100 runner-minutes on 2026-12-27, and their seeds
+  # are fixed, so on an unchanged tree they repeat their last result. The rule is in
+  # .github/scripts/planted-bugs.sh: they are skipped only if nothing but documents and the site has
+  # changed since the last run of them on main that passed, less than 14 days ago. The summary of the
+  # run says what was decided and why. The two jobs skip only when this job succeeds with an output
+  # of exactly 'false', and run with !cancelled() even when it fails, so that a failure here runs
+  # them rather than nothing. The whole history is fetched, so that the commit of the last run is in
+  # the checkout.
   planted-bugs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -80,6 +79,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force }}
+          # The default of SEEDS: only a run with this number counts as one that passed.
+          FULLSEEDS: "1000"
           HEAD: ${{ github.sha }}
         run: |
           sh .github/scripts/planted-bugs.sh >"$RUNNER_TEMP/planted-bugs"
@@ -146,7 +147,7 @@ jobs:
   # shards by internal/testshard. The job planted-bugs decides whether it runs.
   simulation-core:
     needs: planted-bugs
-    if: ${{ !cancelled() && needs.planted-bugs.outputs.run != 'false' }}
+    if: ${{ !cancelled() && (needs.planted-bugs.result != 'success' || needs.planted-bugs.outputs.run != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -200,7 +201,7 @@ jobs:
   # The job planted-bugs decides whether it runs.
   simulation-engine:
     needs: planted-bugs
-    if: ${{ !cancelled() && needs.planted-bugs.outputs.run != 'false' }}
+    if: ${{ !cancelled() && (needs.planted-bugs.result != 'success' || needs.planted-bugs.outputs.run != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -321,9 +322,9 @@ jobs:
 
   # Opens an issue when a job above failed, or comments on the open one, so that a failure at night
   # is seen in the morning. A job that was skipped, as the planted bugs are on an unchanged tree, is
-  # neither. planted-bugs-passed is left out, since the jobs that it needs are here.
+  # neither.
   report:
-    needs: [planted-bugs, asan-fuzz, fuzz, simulation-core, workloads-core, simulation-engine, generated-engine, bombadil]
+    needs: [planted-bugs, asan-fuzz, fuzz, simulation-core, workloads-core, simulation-engine, planted-bugs-passed, generated-engine, bombadil]
     # A job that runs past its timeout-minutes can end as cancelled rather than failed, so both count.
     if: ${{ always() && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest

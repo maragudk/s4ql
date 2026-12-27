@@ -15,7 +15,7 @@ count=0
 GIT_CONFIG_GLOBAL=/dev/null
 GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
-dir=$(mktemp -d)
+dir=$(mktemp -d) || exit 1
 trap 'rm -rf "$dir"' EXIT
 repo=$dir/repo
 g() { git -C "$repo" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
@@ -75,9 +75,10 @@ history() {
 }
 
 # run adds the run $1 of the commit $2 on the day $3, with the jobs of $4, each as name=conclusion,
-# where an underscore stands for a space. $5 and $6 are its branch and its event.
+# where an underscore stands for a space. $5 and $6 are its branch and its event, and $7 is the day
+# of its last attempt, if it was rerun.
 run() {
-	runs="$runs${runs:+,}{\"id\":$1,\"head_sha\":\"$2\",\"created_at\":\"$3T02:25:51Z\",\"head_branch\":\"${5:-main}\",\"event\":\"${6:-schedule}\"}"
+	runs="$runs${runs:+,}{\"id\":$1,\"head_sha\":\"$2\",\"created_at\":\"$3T02:25:51Z\",\"head_branch\":\"${5:-main}\",\"event\":\"${6:-schedule}\",\"run_started_at\":\"${7:-$3}T02:25:51Z\"}"
 	echo "{\"total_count\":1,\"workflow_runs\":[$runs]}" >"$dir/fake/runs"
 	printf '%s\n' $4 | jq -R -n '[inputs | select(. != "") | split("=") | {name: (.[0] | gsub("_"; " ")), conclusion: .[1]}]
 		| {total_count: length, jobs: .}' >"$dir/fake/jobs-$1"
@@ -99,7 +100,7 @@ unmarked="$rest simulation-core_(1)=success simulation-engine_(1)=success simula
 decide() {
 	count=$((count + 1))
 	got=$(cd "$repo" && env PATH="$dir/bin:$PATH" FAKE="$dir/fake" GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=https://github.com \
-		GITHUB_RUN_ID=99 NOW=2026-12-27T02:25:51Z FORCE= SEEDS=1000 FULLSEEDS=1000 HEAD="$2" ${5:-} $SH "$script" 2>"$dir/log")
+		GITHUB_RUN_ID=99 GITHUB_RUN_ATTEMPT=1 NOW=2026-12-27T02:25:51Z FORCE= SEEDS=1000 FULLSEEDS=1000 HEAD="$2" ${5:-} $SH "$script" 2>"$dir/log")
 	status=$?
 	ok=true
 	[ "$status" = 0 ] || ok=false
@@ -136,6 +137,7 @@ decide 'not forced' "$base" false 'unchanged' FORCE=false
 decide 'other seeds than the full number' "$base" true '200 seeds' SEEDS=200 false
 decide 'more seeds than the full number' "$base" true '5000 seeds' SEEDS=5000 false
 decide 'forced with other seeds' "$base" true 'asked for' 'FORCE=true SEEDS=200' false
+decide 'a rerun of this run, whose first attempt may have failed' "$base" true 'a rerun' GITHUB_RUN_ATTEMPT=2
 decide 'no commit to decide for' '' true 'not an ancestor'
 decide 'another repository, whose runs cannot be listed' "$base" true 'cannot be read' GITHUB_REPOSITORY=o/other
 
@@ -194,6 +196,23 @@ run 1 "$base" 2026-12-25 "$passed"
 decide 'a run on few seeds passed after the engine changed' "$engine" true "1 path changed since $base"
 
 history
+run 2 "$base" 2026-12-24 "$passed"
+run 1 "$base" 2026-12-23 "$broken" main schedule 2026-12-25
+decide 'an older run was rerun after the one that passed, and failed' "$base" true 'run 1 of them did not pass'
+history
+run 2 "$base" 2026-12-24 "$passed"
+run 1 "$base" 2026-12-02 "$broken" main schedule 2026-12-25
+decide 'a run older than 14 days was rerun after the one that passed, and failed' "$base" true 'run 1 of them did not pass'
+history
+run 2 "$base" 2026-12-24 "$passed"
+run 1 "$base" 2026-12-22 "$broken" main schedule 2026-12-23
+decide 'an older run was rerun before the one that passed, and failed' "$base" false "unchanged since $base ([run 2]"
+history
+run 2 "$base" 2026-12-24 "$passed"
+run 1 "$gomod" 2026-12-23 "$passed" main schedule 2026-12-25
+decide 'an older run was rerun after the one that passed, and passed' "$base" false "unchanged since $base ([run 2]"
+
+history
 run 1 "$base" 2026-12-14 "$passed"
 decide 'the run that passed is 13 days old' "$base" false 'unchanged'
 history
@@ -223,6 +242,10 @@ history
 run 1 "$base" 2026-12-24 "$passed"
 run 2 "$base" 2026-12-26 "$broken"
 decide 'the runs are not listed in their order' "$base" true 'run 2 of them did not pass'
+history
+run 1 "$base" 2026-11-20 "$passed"
+run 2 "$base" 2026-12-26 "$passed"
+decide 'an old run is listed before the one that passed' "$base" false "unchanged since $base ([run 2]"
 
 history
 run 1 "$base" 2026-12-26 "$passed"

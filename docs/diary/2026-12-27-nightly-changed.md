@@ -89,3 +89,49 @@ The conditions of `simulation-core`, `simulation-engine`, and `planted-bugs-pass
 ### Future work
 
 None beyond step 1.
+
+## Step 3: The review
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** As in step 1.
+
+**Interpretation:** Review the change with one Claude reviewer on Opus and one codex reviewer on `gpt-6.3-astra`, with attention to any way a real change could be skipped.
+
+**Inferred intent:** Find the wrong skip before a night does.
+
+### What I did
+
+Both reviewed the first commit of the branch. Neither found a way in which a change of code is skipped, and both found the same two ways in which the failure of an earlier run is lost through a rerun. I fixed both, with a case for each. A rerun of all jobs now runs the planted bugs, since its first attempt may have failed. A run from before the one that passed now ends the search if it failed in a rerun that was started later.
+
+I also fixed smaller findings of one reviewer each. A skip now needs the deciding job to succeed, the report also waits for `planted-bugs-passed`, `FULLSEEDS` is in the one step that reads it, the test stops when it gets no temporary directory, and the header of `changes.sh` names its second user.
+
+### Why
+
+GitHub keeps the creation time of a run when it is rerun, and lists only the jobs of the latest attempt.
+
+### What worked
+
+Three more planted faults, one for each condition on reruns, each fail a case.
+
+### What didn't work
+
+My first table had no rerun at all, so every case passed with both holes open. After the fix, one of the earlier planted faults passed all cases: a script that trusts the order in which the API lists the runs. The rule on reruns catches the case that had failed it. Another case, with an old run listed first, fails it now.
+
+### What I learned
+
+Sorting by the start of the last attempt would have been wrong too, as the Claude reviewer pointed out: a rerun of one fuzz test would move an old pass ahead of a newer failure.
+
+### What was tricky
+
+An older failure must count only if its rerun came after the pass. Otherwise a failure that was fixed would keep the planted bugs running for 14 days.
+
+### What warrants review
+
+The loop over the runs in `/.github/scripts/planted-bugs.sh`.
+
+### Future work
+
+None.
