@@ -65,6 +65,13 @@ func TestSplitSums(t *testing.T) {
 	})
 }
 
+func TestUnordered(t *testing.T) {
+	t.Run("should cut the last ORDER BY", func(t *testing.T) {
+		is.Equal(t, "select a from (select a from t order by a) group by a", stmttest.Unordered("select a from (select a from t order by a) group by a order by a desc, b"))
+		is.Equal(t, "select a from t group by a", stmttest.Unordered("select a from t group by a"))
+	})
+}
+
 func TestSortsApart(t *testing.T) {
 	t.Run("should write the terms of the last ORDER BY so that no order of the groups gives them", func(t *testing.T) {
 		is.Equal(t, "select a, b from t group by a, b order by +a desc, +b", stmttest.SortsApart("select a, b from t group by a, b order by a desc, b"))

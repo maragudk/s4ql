@@ -19,7 +19,8 @@ import (
 //
 //   - The arms run one after the other, in the order of the text. Each starts when its first row is
 //     asked for, so an error of a later arm comes after the rows of an earlier one, unless the rows are
-//     sorted: an ORDER BY of the compound, and a UNION, read every arm to its end before they give a row.
+//     sorted: an ORDER BY of the compound, and a UNION, read every arm to its end before they give a row, and so
+//     does [level.sortsArms].
 //   - UNION is a DISTINCT of the rows of the arms, and ORDER BY and LIMIT are those of a select over a
 //     body. Their spools are under the budget of the statement.
 //   - A term of ORDER BY is a position, or a name that [level.orderCompound] looks up in the arms.
@@ -48,7 +49,7 @@ func mixed(s *stmt.Select) bool {
 
 // sortsArms reports whether the rows of the compound come sorted by every column, though it has no ORDER BY: it is
 // [mixed] and a body. SQLite merges its arms, each sorted so, and of equal rows gives those of an earlier arm first. The
-// order of the rows of a statement decides nothing, so there the rows of the later arms come last, and need no spool.
+// order of the rows of a statement is open, so there the rows of the later arms come last, and need no spool.
 func (l *level) sortsArms() bool {
 	return l != nil && !l.last && mixed(l.query.Select) && l.query.Select.OrderBy == nil && !l.bugs.unionAllLast
 }

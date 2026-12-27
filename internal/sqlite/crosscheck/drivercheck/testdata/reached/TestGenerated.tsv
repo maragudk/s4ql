@@ -11024,7 +11024,7 @@ union	48	16	reached: union: refused: write one type for ORDER BY
 union	44	14	reached: union: refused: write one type for UNION
 union	32	10	reached: union: refused: write one type in a body
 union	18	6	reached: union: refused: write one type in an arm of a body
-union	85	28	reached: union: rows before the error of a compound
+union	83	27	reached: union: rows before the error of a compound
 union	118	39	reached: union: select over a compound with DISTINCT
 union	292	97	reached: union: select over a compound with GROUP BY
 union	102	34	reached: union: select over a compound with ORDER BY and LIMIT
@@ -16029,3 +16029,108 @@ bodyanswers	42	14	write transaction: reached: several statements: ok
 bodyanswers	223	74	write transaction: rows left open
 bodyanswers	192	64	write transaction: select ok with rows after a write of the transaction
 bodyanswers	106	35	write transaction: select while rows are open
+unionorder	446	148	begin ok
+unionorder	18	6	beside a write transaction: select ok with rows
+unionorder	365	121	call begin
+unionorder	18	6	call begin in a transaction
+unionorder	9	3	call begin read-only in a transaction
+unionorder	1516	505	call exec
+unionorder	657	219	call prepare, exec
+unionorder	339	113	call prepare, exec several times
+unionorder	756	252	call prepare, query
+unionorder	1391	463	call query
+unionorder	704	234	call query row
+unionorder	6136	2045	compared with SQLite
+unionorder	6	2	createindex attempt to write a readonly database
+unionorder	24	8	createindex no such table
+unionorder	350	116	createindex ok
+unionorder	1165	388	createtable ok
+unionorder	55	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+unionorder	25	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+unionorder	8	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+unionorder	146	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+unionorder	681	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+unionorder	35	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+unionorder	77	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+unionorder	2	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+unionorder	62	20	insert no such table
+unionorder	876	292	insert ok
+unionorder	3	1	reached: create index if not exists attempt to write a readonly database
+unionorder	143	47	reached: create index if not exists did its work
+unionorder	131	43	reached: create index if not exists did nothing: an index of the name exists
+unionorder	19	6	reached: create index if not exists no such table
+unionorder	16	5	reached: create table if not exists attempt to write a readonly database
+unionorder	438	146	reached: create table if not exists did its work
+unionorder	463	154	reached: create table if not exists did nothing: a table of the name exists
+unionorder	108	36	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+unionorder	18	6	reached: delete with WHERE attempt to write a readonly database
+unionorder	63	21	reached: delete with WHERE ok, no row found
+unionorder	108	36	reached: delete with WHERE ok, rows changed
+unionorder	358	119	reached: listed: SQLite's error when it prepares the text
+unionorder	328	109	reached: listed: in a read-only transaction
+unionorder	660	220	reached: listed: in a write transaction
+unionorder	146	48	reached: rows: do nothing: fails
+unionorder	876	292	reached: rows: do nothing: ok
+unionorder	84	28	reached: rows: insert: attempt to write a readonly database
+unionorder	62	20	reached: rows: insert: no such table
+unionorder	876	292	reached: rows: insert: ok
+unionorder	69	23	reached: rows: through exec: fails
+unionorder	402	134	reached: rows: through exec: ok
+unionorder	19	6	reached: rows: through prepare outside, exec in the transaction: fails
+unionorder	28	9	reached: rows: through prepare, exec several times: fails
+unionorder	249	83	reached: rows: through prepare, exec several times: ok
+unionorder	30	10	reached: rows: through prepare, exec: fails
+unionorder	207	69	reached: rows: through prepare, exec: ok
+unionorder	536	178	reached: table read back after an update or a delete
+unionorder	191	63	reached: unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+unionorder	129	43	reached: unionorder: body of a UNION and a UNION ALL with a sum: ran
+unionorder	210	70	reached: unionorder: body of a UNION and a UNION ALL with a sum: refused
+unionorder	533	177	reached: unionorder: body of a UNION and a UNION ALL: ran
+unionorder	335	111	reached: unionorder: body of a UNION and a UNION ALL: refused
+unionorder	522	174	reached: unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+unionorder	307	102	reached: unionorder: body of a join of a UNION ALL with a sum: ran
+unionorder	105	35	reached: unionorder: body of a join of a UNION ALL: ran
+unionorder	669	223	reached: unionorder: groups of a repeated term: ran
+unionorder	210	70	reached: unionorder: statement of a UNION and a UNION ALL: ran
+unionorder	136	45	reached: unionorder: statement of a UNION and a UNION ALL: refused
+unionorder	284	94	reached: update WHERE that reads a get of one key ok, rows changed
+unionorder	34	11	reached: update with WHERE attempt to write a readonly database
+unionorder	114	38	reached: update with WHERE ok, no row found
+unionorder	284	94	reached: update with WHERE ok, rows changed
+unionorder	132	44	read-only transaction begin ok
+unionorder	39	13	read-only transaction commit ok on a pinned connection
+unionorder	49	16	read-only transaction commit ok through the pool
+unionorder	22	7	read-only transaction rollback ok on a pinned connection
+unionorder	22	7	read-only transaction rollback ok through the pool
+unionorder	36	12	read-only transaction: call prepare outside, exec in the transaction
+unionorder	43	14	read-only transaction: call prepare outside, query in the transaction
+unionorder	19	6	read-only transaction: createtable attempt to write a readonly database
+unionorder	84	28	read-only transaction: insert attempt to write a readonly database
+unionorder	13	4	read-only transaction: insert no such table
+unionorder	74	24	read-only transaction: rows left open
+unionorder	131	43	read-only transaction: select ok with rows
+unionorder	30	10	select no rows
+unionorder	358	119	select no such table
+unionorder	1766	588	select ok
+unionorder	1334	444	select ok with rows
+unionorder	314	104	write transaction begin ok
+unionorder	45	15	write transaction commit ok after a create table
+unionorder	105	35	write transaction commit ok after a failed call
+unionorder	46	15	write transaction commit ok after an insert
+unionorder	98	32	write transaction commit ok on a pinned connection
+unionorder	118	39	write transaction commit ok through the pool
+unionorder	30	10	write transaction commit ok while rows are open
+unionorder	19	6	write transaction rollback ok after a create table
+unionorder	43	14	write transaction rollback ok after a failed call
+unionorder	27	9	write transaction rollback ok after an insert
+unionorder	56	18	write transaction rollback ok on a pinned connection
+unionorder	42	14	write transaction rollback ok through the pool
+unionorder	23	7	write transaction rollback ok while rows are open
+unionorder	49	16	write transaction: call query beside the transaction
+unionorder	386	128	write transaction: call query, rows left open
+unionorder	171	57	write transaction: createtable ok
+unionorder	19	6	write transaction: insert no such table
+unionorder	190	63	write transaction: insert ok
+unionorder	162	54	write transaction: rows left open
+unionorder	54	18	write transaction: select ok with rows after a write of the transaction
+unionorder	87	29	write transaction: select while rows are open

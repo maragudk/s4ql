@@ -436,7 +436,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	// Even a matching multi-column order may need a second sort
 	// when an index keeps groups together in a different order.
-	if len(list.keys) == 0 && (separate || len(keys) > 1 || len(keys) > 0 && list.repeatedTerms != nil) {
+	if !b.how.bugs.longGroupsGiven && len(list.keys) == 0 && (separate || len(keys) > 1 || len(keys) > 0 && list.repeatedTerms != nil) {
 		list.record = &groupResultRecord{
 			keys: keys, limited: o.limited || o.scalar, limit: b.limit,
 			repeated: list.repeatedTerms, refused: b.how.bugs.longGroupsRefused,

@@ -8945,6 +8945,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"divisionOverflows", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
 		{"failureEnds", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost, noDifference}},
 		{"refusalShifted", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},
+		{"longGroupsGiven", defaultWorkload, "default", stmttest.UnionOrder, []string{", and SQLite's record of a finished group is too long: "}},
 		// The bugs of the joins of bodies, beside a window function and of a UNION ALL.
 		{"groupRepeatedOnce", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite's record of a row has the value of two names twice: "}},
 		{"carriedItemsLost", defaultWorkload, "default", stmttest.Crossed, []string{lost, ", and SQLite fails on every path: "}},
@@ -9050,6 +9051,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"armsUnsorted":            " * 0.0",
 		"sumsOneOrder":            "sum(",
 		"longGroupsRefused":       " group by ",
+		"longGroupsGiven":         " group by ",
 		"unionsJoinedUnsigned":    " union all ",
 		"carriedLate":             " over (",
 		"carriedUnnamed":          " over (",

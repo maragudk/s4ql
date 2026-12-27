@@ -2681,6 +2681,8 @@ type bodyBugs struct {
 	callsRefused bool
 	// longGroupsRefused refuses the groups with a record over the length limit once it reads the first of them.
 	longGroupsRefused bool
+	// longGroupsGiven checks the length of no such record.
+	longGroupsGiven bool
 	// groupRepeatedOnce counts two names of one value in a GROUP BY once for the length of a record.
 	groupRepeatedOnce bool
 	// carriedItemsLost carries no column of the bodies of a join for a window function.

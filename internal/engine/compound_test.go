@@ -458,7 +458,7 @@ func TestEngine_compoundMixed(t *testing.T) {
 	// ties has the zeros of the rows 3 and 4 in another order than its arms, and sums an overflow that only the sorted rows have.
 	const (
 		ties = "select a, z, v from t where k < 3 union select a, z, v from t where k = 3 union all select a, z, v from t where k = 4"
-		sums = "select 1 as g, v from t where k = 1 union select 1, 0 union all select 1, v from t where k = 5 union all select 1, 5"
+		sums = "select 1 as g, v from t where k = 1 union select 1, -2 union all select 1, v from t where k = 5 union all select 1, 5"
 	)
 
 	t.Run("should give the rows of a UNION and those of the arms after it sorted together, in a body", func(t *testing.T) {

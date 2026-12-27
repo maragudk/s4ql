@@ -708,8 +708,8 @@ var (
 	// UnionOrder writes selects over the rows of a compound that has a UNION ALL after a UNION, which SQLite sorts in a
 	// body, and over those of a join with a UNION ALL, which SQLite writes once for each arm: the order shows in the sign
 	// of the zero of a DISTINCT, a group, a MIN, or a MAX, and in a sum of integers that overflows. It also groups by a
-	// long text with several names, whose record is over the length limit after other groups. Its tables have no index, and
-	// a check judges each statement by its text.
+	// long text with several names, whose record is over the length limit after other groups. The tables of the compounds
+	// have no index, and a check judges each statement by its text.
 	UnionOrder = &Profile{Name: "unionorder", slot: 65, Weights: weights(2, 2, 24, 0, 2, 1, 0, 0), Transactions: 4, UnionOrders: true}
 	// Crossed writes the operators that fail, in arithmetic, a long text, a LIKE, a CASE, and an IN of a list,
 	// beside conditions that are true, false, and NULL, in and out of an OR and of a subquery, over the row around

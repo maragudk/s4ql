@@ -906,7 +906,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	is.NotError(tb, err, src)
 	if isSelect {
 		// The rows without an error, or those before it.
-		if failure := p.strayRows(raised, args, r, o, stmttest.ShowsOne(sel)); failure != "" {
+		if failure := p.strayRows(raised, args, r, o, sel); failure != "" {
 			return failure
 		}
 	}
@@ -984,10 +984,10 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	return p.rowsOutcome(src, c, args, raw, r, o, p.crosses.Name+": "+p.crosses.TextForm(s)+": ran", want)
 }
 
-// strayRows is [stmttest.Strays] of the rows of r, those of the select of raised with the arguments args as SQLite binds
-// them, or those before its error, against those of o with NULL for what fails. If unsigned, the sign of a zero can
-// differ: the rows of a DISTINCT or a group decide it.
-func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runner, unsigned bool) string {
+// strayRows is [stmttest.Strays] of the rows of r, those of the select sel of raised with the arguments args as SQLite
+// binds them, or those before its error, against those of o with NULL for what fails. The sign of a zero can differ where
+// [stmttest.ShowsOne] says so.
+func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runner, sel *stmt.Select) string {
 	tb := p.tb
 	tb.Helper()
 	if len(r.before) == 0 && len(r.rows) == 0 {
@@ -1007,7 +1007,7 @@ func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runne
 				is.NotError(tb, err, row)
 				value, err := strconv.Unquote(quoted)
 				is.NotError(tb, err, row)
-				if unsigned && value == "float64:-0" {
+				if stmttest.ShowsOne(sel) && value == "float64:-0" {
 					value = "float64:0"
 				}
 				values, rest = append(values, value), rest[len(quoted):]
@@ -1017,7 +1017,7 @@ func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runne
 		return all
 	}
 	want := run(tb, o, callQuery, text, [][]any{stmttest.Used(text, args)}, mattnText)
-	if want.err == stmttest.GivenOverflow {
+	if want.err == stmttest.GivenOverflow && sel.GroupBy != nil {
 		// A group has a sum that overflows, whose row s4ql can reach after others.
 		form.Totals = true
 		if text, keys = raised.Keyed(form); text == "" {

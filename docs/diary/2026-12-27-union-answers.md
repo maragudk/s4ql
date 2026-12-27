@@ -62,10 +62,13 @@ Reading `sqlite3.c` before measuring: the merge explained the sorted arms too, w
 - The first planted bug of the long record was found by 0 of 60 seeds. My draw grouped by two names of one text, whose record is already too long for the `group by`, so the check of the finished group never ran. A list that repeats the text, over an index in another order, reaches it.
 - `go test` of the whole engine package beside the planted bugs at 1,000 seeds hit its timeout: `panic: test timed out after 20m0s`.
 - The driver's check failed with `database is locked` and `cannot start a transaction within a transaction`: `pair.trial` took a text that starts with `with` for a write.
+- The fixture of the overflow in `TestEngine_compoundMixed` did not overflow in either order, so the test held nothing there. A reviewer worked the sums out. `-2` in place of `0` does.
 
 ### What I learned
 
 An integer `avg` over the same join gave the same bits in every order of 4 to 1,000 values that I tried, so it needs no rule.
+
+SQLite's order is fixed in the select of an `insert` as well, which decides a state under `on conflict`. The rule that the order there is drawn is older than this branch, so I left it and wrote it down.
 
 ### What was tricky
 
@@ -74,3 +77,15 @@ Telling a fault from another path. Each statement that differed ran again withou
 ### What warrants review
 
 `level.sortsArms` and `Body.merges`, the refusal that now covers the arms of such a compound also in a statement, and the two rules of `judgeText`: `SplitSums` and `sortsTooBig`.
+
+**Self-review.** One Claude reviewer on Opus read the branch at `19c48f1b` and the commit `4d7c3742`, and ran 149,000 statements of its own against SQLite. One codex reviewer on `gpt-6.3-astra` read them in three runs, by topic: the engine, the checks, and the earlier commit.
+
+Neither found another answer in the three items. What they found in the checks is fixed: the driver's check took the row of a sum without a `group by` that overflows; the check took rows for ordered groups where SQLite's record is too long, which the new planted bug `longGroupsGiven` holds now; and `Raised.Windowed` left out an aggregate and a result column that the `order by` names, both of which s4ql computes for every row. `SumsJoined` for the whole statement is written down.
+
+Both found that the length of SQLite's sort of an arm is not checked, which is the known difference `sorted-record`. Claude found that a `row_number` in a body also decides the sign of a zero, that the rows of an `insert ... select` with a `union` have a fixed order in SQLite, and that the refusal of a long `distinct` can come after rows. Codex worked out an integer `avg` of 18 million values that depends on the order. These are older than this branch, or beyond its three items, and are open items in `/docs/todo/`.
+
+### Future work
+
+- Decide whether an `insert ... select` with a `union` and an `on conflict` takes SQLite's order.
+- Decide what a body with a `row_number()` does where its order shows.
+- Give SQLite's error for a long `distinct`, as for the groups.

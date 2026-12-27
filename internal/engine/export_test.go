@@ -879,6 +879,7 @@ var plantable = map[string]func(b *bugs){
 	"armsUnsorted":             func(b *bugs) { b.armsUnsorted = true },
 	"sumsOneOrder":             func(b *bugs) { b.sumsOneOrder = true },
 	"longGroupsRefused":        func(b *bugs) { b.longGroupsRefused = true },
+	"longGroupsGiven":          func(b *bugs) { b.longGroupsGiven = true },
 	"unionsJoined":             func(b *bugs) { b.unionsJoined = true },
 	"unionKeeps":               func(b *bugs) { b.unionKeeps = true },
 	"unionWithinArms":          func(b *bugs) { b.unionWithinArms = true },

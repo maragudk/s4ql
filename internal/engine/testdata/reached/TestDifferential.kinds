@@ -4788,3 +4788,16 @@
 16	reached: ordered: upsert: several rows backward
 12	reached: ordered: upsert: several rows forward
 70000	compared with SQLite
+# The order of a UNION beside a UNION ALL, of the profile unionorder: a third of what it reaches.
+80	reached: unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+72	reached: unionorder: body of a UNION and a UNION ALL with a sum: refused
+23	reached: unionorder: body of a UNION and a UNION ALL with a sum: rows
+117	reached: unionorder: body of a UNION and a UNION ALL: refused
+177	reached: unionorder: body of a UNION and a UNION ALL: rows
+223	reached: unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+70	reached: unionorder: body of a join of a UNION ALL with a sum: rows
+33	reached: unionorder: body of a join of a UNION ALL: rows
+135	reached: unionorder: groups of a repeated term: rows
+83	reached: unionorder: groups of a repeated term: too big
+47	reached: unionorder: statement of a UNION and a UNION ALL: refused
+66	reached: unionorder: statement of a UNION and a UNION ALL: rows

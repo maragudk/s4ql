@@ -181,6 +181,14 @@ func SortsApart(src string) string {
 	return src[:at] + orderTerm.ReplaceAllString(src[at:], "$0+")
 }
 
+// Unordered gives the text src of a select with an ORDER BY without it, whose groups SQLite does not sort.
+func Unordered(src string) string {
+	if at := strings.LastIndex(src, " order by "); at >= 0 {
+		return src[:at]
+	}
+	return src
+}
+
 // SumsJoined reports whether the statement s adds the rows of a body up that gives those of a join with a UNION ALL.
 // SQLite writes such a join once for each arm, so s4ql fails where some order of them overflows an integer.
 func SumsJoined(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) bool {

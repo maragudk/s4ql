@@ -290,7 +290,7 @@ Each line has what draws, what takes the rows, and whether their order can chang
 
 ### Known differences from SQLite
 
-- **A sum over a body with `row_number()`.** `select sum(r) from (select r, row_number() over (order by h) as n from t)`: SQLite gives the rows of the body in the order of the window, and s4ql in that of the table. The last bits can differ, and one of the two can overflow.
+- **A sum over a body with `row_number()`.** `select sum(r) from (select r, row_number() over (order by h) as n from t)`: SQLite gives the rows of the body in the order of the window, and s4ql in that of the table. The last bits can differ, and one of the two can overflow. So can the sign of the zero that a `distinct`, a `min`, a `max`, or a `group by` over such a body shows, also over a table without an index: `select min(z) from (select z, row_number() over (order by k desc) as n from t)`.
 - **What reads a `distinct`.** `select sum(r) from (select distinct g, r from t)`: SQLite adds the rows in the order of its scan, and s4ql in that of the listed columns, where a spool compares them. The same holds for the zero that a `distinct`, a `group by`, a `min`, or a `max` over it shows. SQLite gives s4ql's answer for the body with `order by 1, 2 limit 1000000`.
 - **An `order by` without a `limit` in a body.** s4ql refuses it. Without it, a sum in the `select` around the body is that of the forward order. `order by k desc limit 1000` in the body keeps the order, and gives SQLite's sum for it.
 
