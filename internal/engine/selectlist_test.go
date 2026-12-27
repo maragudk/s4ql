@@ -423,6 +423,8 @@ func listedRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []str
 // prepareRefusals checks the refusals that precede a SQLite prepare error.
 // A SELECT stops at a wide scalar before checking competing errors or
 // deferred names. On writes competing errors precede deferred names.
+// A column beside an aggregate in a correlated subquery of the select list comes before the WHERE,
+// but for a subquery of several columns after a comparison.
 func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOnly bool, message string) []string {
 	t.Helper()
 	tooBigName := message == "string or blob too big"
@@ -438,6 +440,11 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 	table, _ := tableWhere(s)
 	if table.Raw != "" {
 		_, columns = o.columns(t, table.Value)
+	}
+	if table.Raw != "" && isSelect && (aggMisuse || strings.HasPrefix(message, "sub-select returns ")) {
+		if first := stmttest.UngroupedRefusals(s, columns, lookup); first != nil {
+			return first[:1]
+		}
 	}
 	// SQLite takes an aggregate of the columns of the statement alone for one of the statement, which then misuses
 	// another.
@@ -2259,6 +2266,17 @@ func TestPrepareRefusals_names(t *testing.T) {
 				}
 			}
 			statements = append(statements, fmt.Sprintf("select max(i) as n from t where n = 1 and k = (%v)", a), fmt.Sprintf("select max(i) as n from t where k = (%v) and n = 1", a))
+			for _, exists := range []string{"exists (select k from u where x = i)", "exists (select k from u where x = 1), exists (select k from u where x <> i and x = i)"} {
+				statements = append(statements,
+					fmt.Sprintf("select max(i) as n, %v as e from t where k = (%v) and n = 1", exists, a),
+					fmt.Sprintf("select max(i), %v as e from t where k = (%v) and i in (select * from u)", exists, a),
+					fmt.Sprintf("select k, %v as e from t where k = (%v) and max(k) > 0 group by k", exists, a),
+				)
+				if !strings.Contains(a, "min(m)") {
+					// The rule for two misuses of an aggregate does not hold a refusal between them.
+					statements = append(statements, fmt.Sprintf("select %v as e, max(i) from t where max(k) > 0 and k = (%v)", exists, a))
+				}
+			}
 		}
 		judged, refused := 0, 0
 		for _, src := range statements {

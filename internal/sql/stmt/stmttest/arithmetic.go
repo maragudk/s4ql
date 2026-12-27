@@ -185,13 +185,14 @@ func CorrelatedRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(
 			refusals = append(refusals, r.String())
 		}
 	}
-	return append(refusals, ungroupedRefusals(s, columns, columnsOf)...)
+	return append(refusals, UngroupedRefusals(s, columns, columnsOf)...)
 }
 
-// ungroupedRefusals of the statement s, of a table of the columns: those of a correlated subquery of the select list or
+// UngroupedRefusals of the statement s, of a table of the columns: those of a correlated subquery of the select list or
 // the HAVING of a select with groups or an aggregate, at the first column of that table in it that is in no term of
-// GROUP BY.
-func ungroupedRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(name string) (string, []TableColumn)) []string {
+// GROUP BY. They come before the WHERE is read, and so before SQLite's error for an aggregate in it. columnsOf is as for
+// [ArithmeticRefusals].
+func UngroupedRefusals(s stmt.Statement, columns []TableColumn, columnsOf func(name string) (string, []TableColumn)) []string {
 	sel, ok := s.(*stmt.Select)
 	if !ok || sel.Body != nil || sel.Joins != nil || sel.GroupBy == nil && !sel.HasAggregate() {
 		return nil
