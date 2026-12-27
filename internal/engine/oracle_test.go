@@ -404,7 +404,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		if sel, ok := s.(*stmt.Select); ok && theirs.err == tooBig && stmttest.GroupsRepeated(sel) && o.trial(t, stmttest.Unordered(c.Src), args, true).err == tooBig {
 			return fail("the engine gives %v, and SQLite's record of a row has the value of two names twice: %v", got, theirs)
 		}
-		if sel, ok := s.(*stmt.Select); ok && theirs.err == tooBig && sel.GroupBy != nil && sel.OrderBy != nil && !sel.Limited() && !sel.HasWindow() {
+		if sel, ok := s.(*stmt.Select); ok && theirs.err == tooBig && sel.GroupBy != nil && sel.OrderBy != nil && !sel.Limited() && !sel.HasWindow() && o.trial(t, stmttest.Unordered(c.Src), args, true).err != tooBig {
 			return fail("the engine gives %v, and SQLite's record of a finished group is too long: %v", got, theirs)
 		}
 		if sel, ok := s.(*stmt.Select); ok && ofValue(want.err) && stmttest.ComputesGroups(sel) {

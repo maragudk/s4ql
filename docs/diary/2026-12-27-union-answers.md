@@ -63,6 +63,7 @@ Reading `sqlite3.c` before measuring: the merge explained the sorted arms too, w
 - `go test` of the whole engine package beside the planted bugs at 1,000 seeds hit its timeout: `panic: test timed out after 20m0s`.
 - The driver's check failed with `database is locked` and `cannot start a transaction within a transaction`: `pair.trial` took a text that starts with `with` for a write.
 - The fixture of the overflow in `TestEngine_compoundMixed` did not overflow in either order, so the test held nothing there. A reviewer worked the sums out. `-2` in place of `0` does.
+- My rule for ordered groups in the check took any `string or blob too big` of SQLite for that of the record. `TestEngine_valueSearch` drew a `randomblob(1001)` in a scalar subquery that SQLite computes and s4ql does not. The rule asks now whether the statement has the error without its `order by` too.
 
 ### What I learned
 

@@ -1031,7 +1031,7 @@ The other profiles draw what their model holds, so where two features meet, few 
 - **Six read a body with a join of a UNION ALL** (`orderDraw.joined`), mostly for the `sum` of its integers.
 - **Four group by a long text** (`orderDraw.repeated`), under two names, or twice in the list and in the ORDER BY. The groups of `texts` can come out of an index in another order than that of the ORDER BY.
 - **The others are writes to `m`.** `OrderForm` names the form of a select for the counts.
-- **A check judges each by its text,** as it does those of [two features](#two-features-in-one-statement) (`Profile.JudgedByText`). `SumsJoined` says whether a sum is one that s4ql adds in any order, and `SplitSums` writes it as two that overflow where some order does. `SortsApart` writes the ORDER BY so that SQLite sorts the groups for it, and `Unordered` leaves it out. Rows of ordered groups for which SQLite has `string or blob too big` fail the check, where another sort lets them pass.
+- **A check judges each by its text,** as it does those of [two features](#two-features-in-one-statement) (`Profile.JudgedByText`). `SumsJoined` says whether a sum is one that s4ql adds in any order, and `SplitSums` writes it as two that overflow where some order does. `SortsApart` writes the ORDER BY so that SQLite sorts the groups for it, and `Unordered` leaves it out. Rows of ordered groups for which SQLite has `string or blob too big` with the ORDER BY alone fail the check, where another sort lets them pass.
 
 ### Rows in an order, and errors after rows
 
