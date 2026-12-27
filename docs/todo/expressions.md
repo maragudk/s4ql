@@ -55,7 +55,6 @@ select id, unixepoch() from posts where created <= current_timestamp;
   - A time out of range is an error. At a clock past the year 9999, `select date('now')` gives NULL in SQLite, and `select date()` a value from a date of no time at all.
 - **The checks.** `TestEngine_currentTime` compares every form in every place with SQLite at nine instants, after a replay too, and counts one read of the clock for each statement. `TestBound_Eval_current` compares the values over the whole range. The profile `time` of [the generator](../../internal/sql/stmt/stmttest/README.md#the-current-time) writes the forms at the last millisecond of a second, an hour, or a day, on a clock that moves within the statement, so that a second read shows. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` run it. Twelve bugs of the time are planted for good; the [engine's README](../../internal/engine/README.md#how-it-is-tested) lists them.
 - **Open, all refused today:**
-  - an expression in `returning`, the time among them;
   - the time in the select list of a scalar subquery outside an aggregate;
   - a time value other than `'now'`, such as `date(created)`, which grouping by day needs;
   - modifiers, such as `'utc'` and `'+1 day'`;

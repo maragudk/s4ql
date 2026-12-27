@@ -58,7 +58,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [date-functions.md](todo/date-functions.md): the piece of work date functions, `strftime`, `current_timestamp`, `date()`, and the others of the current time, read from the host's clock once for each statement.
 - [randomness.md](todo/randomness.md): the piece of work randomness, `randomblob` with the host's random bytes, computed anew for each row and each call.
 - [in-list.md](todo/in-list.md): the piece of work IN of a list, `x in (a, b, ...)` and `x not in (...)` in a `where` and as a value, and then IN of a subquery, `x in (select ...)`, as a condition.
-- [key-lookups.md](todo/key-lookups.md): lookups by key for `in` of a list, built, and for `min` and `max`, and the `limit`s that the text decides, with the rule that a `limit` runs where tied rows cannot be told apart.
+- [key-lookups.md](todo/key-lookups.md): lookups by key for `in` of a list, built, and the rule that a `limit` runs where tied rows cannot be told apart, agreed and not built.
 - [subqueries.md](todo/subqueries.md): the piece of work correlated subqueries, subqueries that name columns of the statement around them, in `where`, `on`, the select list, and `set`.
 - [aggregates.md](todo/aggregates.md): the piece of work aggregates, `count`, `min`, `max`, `sum`, and `avg`, then `group by` with `having`, and the window functions `count(*) over ()` and `row_number()`.
 - [joins.md](todo/joins.md) covers inner and left joins of two to eight tables, the order of the loops, and the index required for the inner lookup.
@@ -77,4 +77,4 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [schema.md](todo/schema.md): the decisions on foreign keys, primary keys of several columns, `unique` constraints, `alter table ... add column`, `drop column`, `rename column`, and `rename to`, and on reading the schema from `sqlite_master`, all built, and what is open for each.
 - [review-fixes.md](todo/review-fixes.md): what was done about the findings of the deep reviews, their known differences from SQLite, and what is open.
 - [review-codex-core.md](todo/review-codex-core.md): what was done about the findings of the second review by codex on the lease, the commit, and the cache, the decisions, and what is open.
-- [next-forms.md](todo/next-forms.md): the order of the next forms of queries, and the forms that stay refused, agreed and not built.
+- [next-forms.md](todo/next-forms.md): the next forms of queries, all built, and the forms that stay refused.

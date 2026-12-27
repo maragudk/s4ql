@@ -87,8 +87,6 @@ Of its low findings, `resultList.first` was removed: an ORDER BY of an alias aft
 
 ### Open
 
-- **The excuse of the fuzzed pairs is replaced by rules in both pairs**: in the engine's in [step 4](#step-4-the-workload-and-the-judgement-by-rules), and in `drivercheck`'s in [step 5](#step-5-the-drivers-generated-test-judges-by-rules), where what stays loose is listed.
-- **A comparison or `is` as a result column** was built in step 3, with `exists`; see [Step 3](#step-3-comparisons-and-exists-as-values).
 - **`(v)` alone stays refused.** SQLite makes no node for parentheses, so `select (k) from t` is named `k`, with the declared type of `k`; named by its text, as other expressions are, it would be `(k)` with no declared type. Supporting it means unwrapping parentheses around a bare column to the column, with its name and declared type, and naming every other expression in parentheses by its text.
 - **Mutation testing** of this step is not done. The planted bugs of the simulation are in [step 6](#step-6-the-simulation-runs-the-select-list-with-planted-bugs).
 - **Two forms of a select list.** `stmt.Select.Columns` and `Select.Results`, and the plan's `Project.Columns` and `Project.Results`, stand side by side, with two operators and two lookups of `order by`. The models of the generated checks read `Columns == nil` as `*`, which a select with `Results` breaks once the generators write one. Since formats break freely, `Results` could become the only form.
@@ -240,7 +238,7 @@ Each with s4ql's `not supported` error, at the first token of the refused form u
 - **In a `where`,** `exists` is a condition of its own (`stmt.OpExists`). Where it is 0, the statement reads by no access (`none`).
 - **A select without `from`** gives its errors in SQLite's order, as above (`build.withoutTable`; `inner.find` gives those of each subquery), and computes its subqueries before its one row. Its event records no access, so nothing of what its subqueries read.
 - **`and` as a value stays refused,** and is open.
-- **A scalar subquery as a result column is not built.** glue does not need it, and its name, its declared type, and its errors in a select list would be rules of its own. It came with [correlated subqueries](subqueries.md#correlated-subqueries-2026-12-24).
+- **A scalar subquery as a result column** was left out of this step. It came with [correlated subqueries](subqueries.md#correlated-subqueries-2026-12-24).
 - **Telemetry.** No new attributes; `statement.subqueries` and its attributes count `exists` too.
 - **The plan.** `engine.Exists`, which `Format` prints as `exists (subquery N)`. A comparison prints as `(v = 1)`, and a test for `null` as `v IS NULL`. `engine.NewPlan` no longer panics for a select without `from` that has subqueries.
 - **The value of a comparison** comes from the evaluator in `internal/expr` (`placeCompare`, `compare`).
@@ -292,7 +290,6 @@ Each with s4ql's `not supported` error, at the first token of the refused form u
 ### Open
 
 - **`and`, `or`, `not`, and parentheses as values,** and `in (select ...)` as a value, stay refused. `in (select ...)` is a condition since [IN of a subquery](in-list.md#step-4-x-in-select--and-x-not-in-select-). `in` and `not in` of a list are values since the piece of work [IN of a list](in-list.md).
-- **A scalar subquery as a result column** is not built, for the reason under the rules above.
 - **Mutation testing** of step 3 is not done. The planted bugs of the simulation are in [step 6](#step-6-the-simulation-runs-the-select-list-with-planted-bugs).
 - **`totalOrder` is stricter than `exists` needs.** It refuses a `limit` in `exists` without a total order, though the value of `exists` does not depend on which rows a `limit` of 1 or more keeps. It could take any such `limit`.
 - **The type refusals inside `exists` come in another order than the outer select's.** Inside `exists` the order is its `where`, its `limit`, then its select list (`subqueries.existsTypes`); the outer select checks its select list before its `where`. This is a detail of s4ql's own refusals, since SQLite gives none of them.

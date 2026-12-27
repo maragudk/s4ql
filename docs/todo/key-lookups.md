@@ -11,7 +11,7 @@ Markus on 2026-12-25, asked whether a `limit` should also run where rows can tie
 - A `limit` inside `exists` needs no order.
 - **Check:** every such statement gives the same answer, bit for bit, with its rows read in both directions.
 - **Measured:** 40 of 132 refused `limit` statements of real applications are decided this way, 17 of them by rule 2.
-- Built after the branches `unique-order` and `aggregate-forward` have landed.
+- **Ready to build:** the two pieces of work that it waited for, [orders by a unique set](schema.md#orders-by-a-unique-set) and [aggregates that read forward](aggregates.md#read-forward-at-every-level-2026-12-25), are merged.
 - **To settle before rule 2 is built:** SQLite keeps `-0.0` in a `real` column, so a stored column can hold both zeros, which tie and differ in their bits. Rule 2 then holds for a `real` column only if the engine shows that it cannot be told apart, or leaves `real` columns out.
 
 ## `in` of a list

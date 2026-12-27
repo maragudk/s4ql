@@ -19,7 +19,7 @@ A second review of s4ql by codex on 2026-12-25, at 1964588a, checked claim by cl
 | 13 | A writer that waits for the lock got its own deadline when the wall clock jumped. | It gets the lease error when another call finds that, unless the renewal comes first. See the open point below. |
 | 14 | `Tx.Serving` could pass for a transaction that had been ended. | One critical section. |
 | 15 | The second opener of a new cache failed with `database is locked`. | It looks again whether the cache has been made. |
-| 16 | Columns added to two tables in turn are logged by table. | Not fixed here: the branch `alter-rename` records the changes of the schema in one list. |
+| 16 | Columns added to two tables in turn are logged by table. | One list has the changes of the schema of all tables, in the order in which the transaction made them (#432). |
 
 The four plausible ones are all true, each shown by a run:
 
@@ -51,8 +51,6 @@ The renewal task moves the draws of the seeds of the engine's simulation, as one
 ### Open
 
 - **A writer that waits for the lock behind an open transaction, while no other call looks at the clock, still waits by the monotonic clock** (the rest of 13). It gets its own deadline and not the lease error. Judged not worth a timer that looks at the wall clock again and again: the writer in front must sit idle, the wall clock must jump past the lease, and nothing else may call the instance. No answer is wrong.
-- **A write transaction can keep the writer lock for good** when its last call leaves at the moment at which the lease task ends the transaction (`Tx.leave` looks and gives back the connection in two critical sections). The branch `review-fixes-2` has the fix, so it is not made here a second time. A scan that ends as soon as the lease is lost leaves near that moment, so that branch should be merged with this one or before it.
 - **A commit, or a statement, while the loss of the lease is still being logged gives the plain error of an instance without a lease,** which does not match `core.ErrTxLeaseLost`, and the event of the transaction then says `refused` and not `lease_lost`. Both errors match `core.ErrNoLease`, nothing is committed, and the window is as long as the logger takes. A rollback in that window is recorded as `lease_lost`.
 - **A loss of the lease does not cut off a download of a catch-up.** The instance finds the loss while the download goes on, and watches the lease again only when it ends, as before. The holder serves meanwhile. Only if the holder leaves within that download is there a wait. Its bytes are of no use then, since the next catch-up walks the log again. Not changed: with the holder gone, a rare case costs the rest of one download.
 - **A file that replaces the cache and has a table `s4ql_cache` with other columns gives SQLite's raw error,** and the instance does not stop. No version of s4ql has written such a table.
-- **16 is open until `alter-rename` is merged.** Its result is the same today, because no change of the schema depends on the order across two tables.

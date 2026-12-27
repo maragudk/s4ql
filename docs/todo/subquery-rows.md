@@ -43,8 +43,6 @@ Each was run once at its default size on this branch (`go test -count=1 ./...` i
 
 ### Open
 
-- **The generated checks**, above, one builder each, as the brief says: the workload with the engine's differential test (`TestDifferential`, `TestConn_differential`), the simulation and its planted bugs, and the driver check. The branch must not be merged before they pass. A planted bug of the new rule is wanted, such as "a subquery takes its first row and does not fail at its second". `orderIgnored` now changes a value only with `limit 1` and an ORDER BY that its access does not deliver (with a LIMIT of 2 or more it fails at the second row either way, and without a LIMIT the ORDER BY is not built), so its pinned counts (`differential_test.go`, the README's table of the simulation's bugs) need generated subqueries of that shape, or the bug a new shape; `lastRow` hides the error, which may be its new own failure.
-- **Excuses that this rule makes unreachable**, for those builders to remove: the subquery tie kinds and `subqueryShapes` ("reached: subquery ... with rows that tie for the first ..."), the candidates of several rows in `subqueryCandidates`, and those listed as finding 5 in [limit-order.md](limit-order.md) that concern subqueries. The three kinds of finding 2 there, which fell to zero, are still to be regained.
 - **A sentence for the spec**, proposed to Markus in the report of this step, since the spec lists what "SQLite's answer or an error" refuses, and says that unspecified row order varies.
 
 ## Step 2: the engine's differential checks judge the rule exactly (builder subquery-rows-2, branch `subquery-rows`)
