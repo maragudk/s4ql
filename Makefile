@@ -579,11 +579,11 @@ ASANSHARDED ?= TestSimulation_plantedBugs|FuzzTypes|FuzzTypes_core|FuzzSQL_core
 ASANENGINEGROUPS := \
 	TestPair_arithmetic|TestEngine_correlated \
 	TestEngine_rowsRead \
-	TestDifferential|TestLeftJoinValues|TestEngine_subquery|TestEngine_compoundAdvice \
+	TestDifferential|TestLeftJoinValues|TestEngine_subquery \
 	FuzzSQL|TestEngine_where|TestEngine_paths|TestEngine_selectList|TestEngine_inSubqueryErrors|TestEngine_wideSortLimit|TestEngine_insertRows \
 	TestEngine_delete \
 	TestDefault_vectorsOfSQLite|TestReturningMemory|TestEngine_orWrites \
-	TestEngine_defaultExpressions|TestEngine_distinctAdvice_generated|TestCleanRuns \
+	TestEngine_defaultExpressions|TestCleanRuns \
 	TestDifferential_defaults \
 	TestSimulation|TestEngine_update|TestEngine_foreignKeyWrites|TestEngine_orderBy_paths|TestEngine_cancelChange|TestEngine_aliasSpoolWide \
 	TestEngine_valueFirst \

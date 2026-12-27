@@ -3193,8 +3193,8 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `paramMissingNull` | 588 of 1,000, 588 of them by its own violation, ", and the rule is s4ql: wrong arguments: no argument named " | none, a bug of parameters | 0 |
 | `paramUnknownTaken` | 119 of 200, 119 of them by its own violation, ", and the rule is s4ql: wrong arguments: the argument named " | none, a bug of parameters | 0 |
 | `paramTwiceLast` | 116 of 200, 116 of them by its own violation, ", and the rule is s4ql: wrong arguments: two arguments named " | none, a bug of parameters | 0 |
-| `paramMixed` | 936 of 1,000, 936 of them by its own violation, ", whose parameters the rule refuses with \"parameters of two kinds, " | none, a bug of parameters | 0 |
-| `paramPrefixes` | 752 of 1,000, 752 of them by its own violation, ", whose parameters the rule refuses with \"parameters of two kinds, " | none, a bug of parameters | 0 |
+| `paramMixed` | 935 of 1,000, 935 of them by its own violation, ", whose parameters the rule refuses with \"parameters of two kinds, " | none, a bug of parameters | 0 |
+| `paramPrefixes` | 747 of 1,000, 571 of them by its own violation, ", whose parameters the rule refuses with \"parameters of two kinds, " | none, a bug of parameters | 0 |
 | `paramOuterCollides` | 129 of 1,000, 63 of them by its own violation, "s4ql: not supported: argument " | none, a bug of parameters | 0 |
 | `selectedReadsOwn` | 772 of 1,000, 738 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
 | `selectedPartial` | 120 of 1,000, each by its own violation, "and the select fails with" | none, a bug of `insert ... select` | 0 |

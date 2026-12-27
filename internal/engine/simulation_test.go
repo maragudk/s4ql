@@ -8601,7 +8601,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"paramUnknownTaken", defaultWorkload, "default", stmttest.Params, []string{misnamedArgument + "the argument named ", "it deletes the key [", "the replay of the log holds"}},
 		{"paramTwiceLast", defaultWorkload, "default", stmttest.Params, []string{misnamedArgument + "two arguments named ", "it deletes the key [", "the replay of the log holds"}},
 		{"paramMixed", defaultWorkload, "default", stmttest.Params, []string{twoKinds}},
-		{"paramPrefixes", defaultWorkload, "default", stmttest.Params, []string{twoKinds}},
+		{"paramPrefixes", defaultWorkload, "default", stmttest.Params, []string{twoKinds, ", and the pass with s4ql: not supported: parameters of two kinds, "}},
 		{"paramOuterCollides", defaultWorkload, "default", stmttest.Params, given},
 		// The bugs of a body as a table of a join.
 		{"joinedPerRow", defaultWorkload, "default", stmttest.BodyJoins, []string{"the event of the join has statement.rows_read "}},

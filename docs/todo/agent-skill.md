@@ -680,7 +680,7 @@ Where the obvious rewrite gives other rows:
 - `EXISTS in an expression`
   - EXISTS or NOT EXISTS is in a CASE or a function of an UPDATE or a DELETE. **Instead:** Select the primary keys first, with EXISTS (...) as a result column, in the same transaction, compute in the application, and write the rows by their keys.
 - `TRUE or FALSE`
-  - The value of INSERT or of an assignment of UPDATE, an operand of arithmetic, the literal of a DEFAULT, a result column of SELECT or of RETURNING, a column of CREATE INDEX or of the target of ON CONFLICT, a condition of WHERE, its column, or its value, a column of ORDER BY, or the count of LIMIT is the bare word TRUE or FALSE, which SQLite reads as 1 or 0. As the column of an assignment it is a name. WHERE TRUE of a select of an INSERT is [supported](#insert-with-select).
+  - The value of INSERT or of an assignment of UPDATE, an operand of arithmetic, the literal of a DEFAULT, a result column of SELECT or of RETURNING, a column of CREATE INDEX or of the target of ON CONFLICT, a condition of WHERE, its column, or its value, a column of ORDER BY, or the count of LIMIT is the bare word TRUE or FALSE, which SQLite reads as 1 or 0. As the column of an assignment it is a name. WHERE TRUE of a select of an INSERT is [supported](../../internal/sql/stmt/README.md#insert-with-select).
   - **Instead:** Write 1 for TRUE and 0 for FALSE, and 1 = 1 or 1 = 0 where it is the whole condition.
   - `select id from users where active = true` → `select id from users where active = 1`, if no table of it has a column named true or false
 - `comparison as an operand`
