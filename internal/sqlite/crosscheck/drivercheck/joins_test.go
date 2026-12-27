@@ -744,7 +744,7 @@ var randomLength = regexp.MustCompile(`randomblob\(([\w +]+)\)`)
 // textRows compares the rows of the run r of the call c of the select src, with the arguments args, which a model
 // has taken, with those that SQLite gives for the text on o, so that the model cannot drift from the text. Where
 // SQLite fails, by its own order of evaluation, they are those of the text with NULL for what fails, and
-// where a sum of it overflows even so, those with its sums in reals. It gives what differs, or "".
+// where a sum of it overflows even so, those with sums that do not. It gives what differs, or "".
 func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -761,7 +761,6 @@ func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) str
 			form.Totals = true
 			soft = raised.Text(form)
 			want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
-			got, want = reals(got), reals(want)
 		}
 		is.NotError(tb, err, soft)
 	}
@@ -775,22 +774,6 @@ func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) str
 		return ""
 	}
 	return fmt.Sprintf("SQLite gives the rows %q for the text", want)
-}
-
-// reals gives the rows, each of [joinTexts], with each integer as a real, up to what that holds of it.
-func reals(rows []string) []string {
-	value := regexp.MustCompile(`"([^"\\]|\\.)*"|[^,]+`)
-	var texts []string
-	for _, row := range rows {
-		texts = append(texts, value.ReplaceAllStringFunc(row, func(value string) string {
-			n, err := strconv.ParseInt(value, 10, 64)
-			if err != nil {
-				return value
-			}
-			return fmt.Sprintf("real %v", float64(n))
-		}))
-	}
-	return texts
 }
 
 // unsigned gives the rows, each of [joinTexts], with every zero positive.
@@ -901,6 +884,10 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		return fmt.Sprintf("the rules refuse it with one of %q", rules)
 	}
 	if r.notSupported() {
+		columnsOf := func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }
+		rules = append(rules, stmttest.UnionJoinRefusals(leaves, columnsOf)...)
+		rules = append(rules, stmttest.ZeroKeyRefusals(leaves, columnsOf)...)
+		rules = append(rules, stmttest.ExtremeCallRefusals(leaves)...)
 		if r.failed != before || !slices.Contains(rules, r.err) {
 			return fmt.Sprintf("the rules refuse it with one of %q", rules)
 		}
@@ -923,6 +910,18 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	}
 	if (r.failed == at || r.failed == before) && r.err != "no rows" {
 		if !p.textFails(src, s, args, r.err, o) {
+			ofBody := false
+			for i := range raised.Operators {
+				ofBody = ofBody || slices.ContainsFunc(raised.Bodies(i), func(text string) bool {
+					got := p.trial(o, text, args)
+					return got != "" && (got == r.err || raised.Raised(got) == r.err)
+				})
+			}
+			if isSelect && stmttest.ComputesGroups(sel) && ofBody {
+				// Of the rows of a group that tie, one whose body fails can stand for it by another access than SQLite's.
+				p.y.excused(excusedEvaluation)
+				return count("failed by another row of a group")
+			}
 			return "no operator of the text has the error for a row that SQLite reaches"
 		}
 		if e, ok := stmttest.EvaluationOf(r.err); ok {
@@ -940,9 +939,10 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		limit, limited = stmttest.BoundValue(sel.Limit, args).(int64)
 		limited = limited && limit >= 0
 	}
-	// QueryRow reads one row, and a LIMIT can stop s4ql at the last one that it allows.
-	if (c != callQueryRow || r.err == "no rows") && (!limited || int64(len(r.rows)) < limit) {
-		form := stmttest.RaisedForm{Sorted: true, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
+	// QueryRow reads one row, and a LIMIT can stop s4ql at the last one that it allows. A window function reads all first.
+	all := (c != callQueryRow || r.err == "no rows") && (!limited || int64(len(r.rows)) < limit)
+	if all || isSelect && stmttest.HasWindow(sel) {
+		form := stmttest.RaisedForm{Sorted: true, Windowed: !all, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
 		for _, text := range raised.Demands(form) {
 			if failure := p.trial(o, text, args); failure != "" {
 				return fmt.Sprintf("a value of the text has the error %q", cmp.Or(raised.Raised(failure), failure))

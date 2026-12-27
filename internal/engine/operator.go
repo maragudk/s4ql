@@ -329,6 +329,8 @@ type aggregate struct {
 	// inputs give the rows, each with the number of its failure after its keys, as [groupInputs.failed] gives it,
 	// or are nil. A group has that of the row that stands for it.
 	inputs *groupInputs
+	// repeated checks the length of the rows of a group by columns that names one of them more than once, or is nil.
+	repeated *groupInputs
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
 	// shownLast makes that the last row of each group.
 	firstRow, shownLast bool
@@ -341,7 +343,7 @@ type aggregate struct {
 // aggregate detects boundaries before evaluating WHERE so that a LIMIT
 // can stop at the next key without computing anything from the next group.
 func (r *resultList) aggregate(src source, bugs bugs) *aggregate {
-	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, extremum: r.extremum, keyed: r.inputs != nil, having: r.having, bugs: bugs}
+	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, extremum: r.extremum, keyed: r.inputs != nil, repeated: r.repeated, having: r.having, bugs: bugs}
 	if f, ok := src.(*filter); ok && len(r.group) > 0 {
 		a.src, a.where = f.src, f
 	}
@@ -603,6 +605,12 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				return
 			} else if !ok {
 				continue
+			}
+			if a.repeated != nil {
+				if err := a.repeated.checkStored(row); err != nil {
+					yield(nil, err)
+					return
+				}
 			}
 			if a.bugs.groupLastKey {
 				// The planted bug copies the key again on every input.

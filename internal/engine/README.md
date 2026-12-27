@@ -2567,6 +2567,14 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `failureEnds` | The rows of a query end at the first evaluation error, without the error. | Default, `crossed` |
    | `refusalShifted` | The refusal of a type names a place one byte further on. | Default, `crossed` |
    | `keepTooBig` | A write that fails with `string or blob too big` keeps the rows that it changed before. | Default, `crossed` |
+   | `unionsJoined` | What shows the order of a join with a `union all` runs. | Default, `crossed` |
+   | `unionsJoinedUnsigned` | It is refused also where no zero can be `-0.0`. | Default, `crossed` |
+   | `carriedItemsLost` | A window function carries nothing out of the bodies of a join. | Default, `crossed` |
+   | `differenceUnsigned` | No difference counts as one that can be `-0.0`. | Default, `crossed` |
+   | `differenceSigned` | Every difference of such a value counts as one, also `z - 1`. | Default, `crossed` |
+   | `callsTaken` | Two `min` or `max` of one value from the right of a left join run although another call between them decides on the row. | Default, `crossed` |
+   | `callsRefused` | They are refused also without another call between them. | Default, `crossed` |
+   | `groupRepeatedOnce` | Two names of one value in a `group by` count once for the length of a record. | Default, `crossed` |
    | `returningFilterSwaps` | The first two rows of the RETURNING of an update or a delete with an OR or a LIKE come in each other's place. | Default, `ordered` |
    | `returningNestedSwaps` | So do those of an update or a delete with a subquery. | Default, `ordered` |
    | `returningInsertSwaps` | So do those of an insert, also of an upsert. | Default, `ordered` |

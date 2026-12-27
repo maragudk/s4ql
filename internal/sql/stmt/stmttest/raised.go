@@ -3,6 +3,7 @@ package stmttest
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"regexp"
 	"slices"
 	"strconv"
@@ -604,8 +605,10 @@ type RaisedForm struct {
 	Escapes bool
 	// Sorted leaves out the LIMIT of the statement itself, as for one whose rows s4ql sorts before it gives the first.
 	Sorted bool
-	// Totals has SQLite add the values of each sum as reals, so that none overflows: a sum of integers is an integer
-	// near its value.
+	// Windowed has [Raised.Demands] leave out what [Raised.Windowed] does.
+	Windowed bool
+	// Totals has SQLite add the integers of each sum in two halves, so that none overflows: a sum that is no integer of
+	// 64 bits is NULL.
 	Totals bool
 
 	// failing has the WHERE that is written keep the rows of [RaisedForm.Failing].
@@ -723,6 +726,51 @@ func Used(src string, args []any) []any {
 // the innermost last, and of every body that s4ql runs as a select of its own, which computes also what nothing reads. One that names a column of the select around it does not prepare.
 func (r *Raised) Subqueries(i int) []string {
 	return r.queries(r.Operators[i].node, RaisedForm{Hard: []int{i}})
+}
+
+// Windowed gives the operators, by their place in [Raised.Operators], that s4ql computes for every row before it gives the
+// first of a select with a window function: all but those of the result columns that are in no window function, which it
+// computes for the rows that a LIMIT keeps alone.
+func (r *Raised) Windowed() []int {
+	late := map[int]bool{}
+	if s := r.outer(); s != nil {
+		for _, c := range s.Columns {
+			ast.Walk(c, func(n ast.Node) bool {
+				if f, ok := n.(*ast.FuncCall); ok && f.Over != nil {
+					return false
+				}
+				if i, ok := r.number[n]; ok {
+					late[i] = true
+				}
+				return true
+			})
+		}
+	}
+	places := []int{}
+	for i := range r.Operators {
+		if !late[i] {
+			places = append(places, i)
+		}
+	}
+	return places
+}
+
+// Bodies gives the text of every select, the whole statement first, that holds the operator at the place i, each alone. A body
+// computes there what the statement around it reads of one row alone.
+func (r *Raised) Bodies(i int) []string {
+	var texts []string
+	of := r.Operators[i].node.Bounds()
+	ast.Walk(r.root, func(n ast.Node) bool {
+		b := n.Bounds()
+		if of.Start < b.Start || of.End > b.End {
+			return false
+		}
+		if sel, ok := n.(*ast.Select); ok {
+			texts = append(texts, r.text(sel, RaisedForm{Hard: []int{i}}))
+		}
+		return true
+	})
+	return texts
 }
 
 // Queries gives the text of every select in parentheses, each alone.
@@ -1033,11 +1081,8 @@ func (r *Raised) write(n ast.Node, f RaisedForm) string {
 		// SQLite leaves out an operand with a subquery where the other is NULL, and s4ql computes both.
 		hard = "(case when typeof(" + r.text(b.X, f) + ") is null or typeof(" + r.text(b.Y, f) + ") is null then null else " + r.splice(n, f.soft()) + " end)"
 	}
-	if call, ok := n.(*ast.FuncCall); ok && f.Totals {
-		if a, ok := aggregateOf(call); ok && a == stmt.AggSum && len(call.Args) == 1 {
-			x := r.text(call.Args[0], f)
-			return fmt.Sprintf("(case typeof(max(%[1]v)) when 'integer' then cast(total(%[1]v) as int) when 'real' then total(%[1]v) end)", x)
-		}
+	if total := r.total(n, f); total != "" {
+		return total
 	}
 	i, ok := r.number[n]
 	if !ok {
@@ -1097,6 +1142,22 @@ func (r *Raised) write(n ast.Node, f RaisedForm) string {
 		text += fmt.Sprintf(" when %v then %v", c, raise)
 	}
 	return text + " end end)"
+}
+
+// total gives the text of the node n in the form [RaisedForm.Totals], or "" for one that is no sum or in another form.
+func (r *Raised) total(n ast.Node, f RaisedForm) string {
+	call, ok := n.(*ast.FuncCall)
+	if !ok || !f.Totals {
+		return ""
+	}
+	if a, ok := aggregateOf(call); !ok || a != stmt.AggSum || len(call.Args) != 1 {
+		return ""
+	}
+	x := "(" + r.text(call.Args[0], f) + ")"
+	// The halves of a value are its upper 32 bits with its sign, and its lower ones, whose sum carries.
+	low := fmt.Sprintf("sum(%v & 4294967295)", x)
+	high := fmt.Sprintf("(sum(%v >> 32) + (%v >> 32))", x, low)
+	return fmt.Sprintf("(case typeof(max(%[1]v)) when 'integer' then case when %[2]v between -2147483648 and 2147483647 then (%[2]v << 32) | (%[3]v & 4294967295) end when 'real' then total(%[1]v) end)", x, high, low)
 }
 
 // rests reports whether s4ql tests the condition x of an ON of the statement itself after the WHERE: it names the last
@@ -1174,6 +1235,10 @@ func (r *Raised) quirk(n ast.Node, f RaisedForm) raisedQuirk {
 		q.code, q.codes = fmt.Sprintf("case when (select count(*) from %v) > 1 then %v end", q.plain, rowsCode), []int{rowsCode}
 		return q
 	case stmt.ExprAggregate:
+		if total := r.total(n, f); total != "" {
+			q.code, q.codes = fmt.Sprintf("case when %[1]v in (9e999, -9e999) or %[1]v is null and count(%[2]v) > 0 then 3 end", total, operands[0]), []int{3}
+			return q
+		}
 		// A sum or an average that is not finite has the code of a real result that is not.
 		q.code, q.codes = fmt.Sprintf("case when %v in (9e999, -9e999) then 3 end", q.plain), []int{3}
 		return q
@@ -1410,8 +1475,9 @@ func (r *Raised) lastColumn() *ast.ResultColumn {
 
 // Demands gives texts of the statement that each fail only where s4ql must fail, whatever the order in which it reads
 // the rows and tests their conditions: one for each condition of its WHERE that can fail, for the rows for which every
-// other condition is true, one for each such condition of an ON where no join is a left one, and one for the result
-// columns of the rows that it gives or the values of its SET. A select that is limited does not read every row, and has
+// other condition is true, one for each such condition of an ON where no join is a left one, one for the result
+// columns of the rows that it gives or the values of its SET, and one for each value that a window function carries out
+// of a body in a join, as [Raised.carried] has them. A select that is limited does not read every row, and has
 // none unless f is Sorted, which leaves out the LIMIT. f is the form of the rest.
 func (r *Raised) Demands(f RaisedForm) []string {
 	f.last, f.behind = nil, ""
@@ -1482,10 +1548,72 @@ func (r *Raised) Demands(f RaisedForm) []string {
 	for _, c := range computed {
 		f.Hard = append(f.Hard, within(c)...)
 	}
+	if f.Windowed {
+		all := r.Windowed()
+		f.Hard = slices.DeleteFunc(f.Hard, func(i int) bool { return !slices.Contains(all, i) })
+	}
 	if len(f.Hard) > 0 {
 		texts = append(texts, r.Text(f))
 	}
+	if s := r.outer(); joined && !grouped && !s.Distinct.Present() {
+		for c, of := range r.carried(s) {
+			if f.Hard = within(of); len(f.Hard) > 0 {
+				f.behind = ", typeof(" + r.text(c, f) + ")"
+				texts = append(texts, r.Text(f))
+			}
+		}
+	}
 	return texts
+}
+
+// carried gives each column of a body that a result column of the select s names beside a window function, with the
+// value that the body has for it. SQLite computes these for every row of the join, whatever the expression around one
+// reads. The body is a subquery in the FROM of s that is written into the join, and not on the right of a left join.
+func (r *Raised) carried(s *ast.SimpleSelect) iter.Seq2[*ast.ColumnRef, ast.Expr] {
+	return func(yield func(*ast.ColumnRef, ast.Expr) bool) {
+		windowed := func(n ast.Node) bool {
+			found := false
+			ast.Walk(n, func(n ast.Node) bool {
+				call, ok := n.(*ast.FuncCall)
+				found = found || ok && call.Over != nil
+				return !found
+			})
+			return found
+		}
+		if !slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return windowed(c) }) {
+			return
+		}
+		values := map[string]ast.Expr{}
+		for _, item := range s.From.Items {
+			body, ok := item.Source.(*ast.SubquerySource)
+			if !ok || apart(body.Select) || item.Join != nil && slices.ContainsFunc(item.Join.Words, func(w ast.Token) bool { return strings.EqualFold(w.Text, "left") }) {
+				continue
+			}
+			for _, c := range body.Select.First.(*ast.SimpleSelect).Columns {
+				if c.Expr != nil && c.Alias.Present() {
+					values[unquoted(item.Alias.Text)+"."+unquoted(c.Alias.Text)] = c.Expr
+				}
+			}
+		}
+		for _, c := range s.Columns {
+			if c.Expr == nil || windowed(c) {
+				continue
+			}
+			more := true
+			ast.Walk(c, func(n ast.Node) bool {
+				if ref, ok := n.(*ast.ColumnRef); ok && more {
+					if of := values[unquoted(ref.Table.Text)+"."+unquoted(ref.Column.Text)]; of != nil {
+						more = yield(ref, of)
+					}
+				}
+				_, inner := n.(*ast.Subquery)
+				return more && !inner
+			})
+			if !more {
+				return
+			}
+		}
+	}
 }
 
 // aggregates reports whether s has one row for several, by a GROUP BY or an aggregate.

@@ -341,7 +341,25 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		if len(got.before) > 0 {
 			return fail("the engine refuses it after the rows %q", got.before)
 		}
-		if rules := ruledRefusals(t, o, s, args, readOnly); !slices.Contains(rules, got.message) {
+		columnsOf := func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }
+		// These have rules of what they can be. The others are due where they come.
+		var due []string
+		ruled := true
+		switch {
+		case strings.Contains(got.message, stmttest.UnionJoined):
+			due = stmttest.UnionJoinRefusals(s, columnsOf)
+		case strings.Contains(got.message, stmttest.MixedZeros):
+			due = stmttest.ZeroKeyRefusals(s, columnsOf)
+		case strings.Contains(got.message, stmttest.ExtremeCalls):
+			due = stmttest.ExtremeCallRefusals(s)
+		default:
+			ruled = false
+		}
+		if ruled {
+			if !slices.Contains(due, got.message) {
+				return fail("the engine refuses it with %q, and the rules with %q", got.message, due)
+			}
+		} else if rules := ruledRefusals(t, o, s, args, readOnly); !slices.Contains(rules, got.message) {
 			model := modelRefuses(t, o, c, got)
 			if model != "" {
 				return fail("the engine refuses it with %q, and the rules with %q, and %v", got.message, rules, model)
@@ -375,6 +393,20 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		return unknown
 	}
 	if got.err == "" {
+		if sel, ok := s.(*stmt.Select); ok && theirs.err == tooBig && stmttest.GroupsRepeated(sel) {
+			return fail("the engine gives %v, and SQLite's record of a row has the value of two names twice: %v", got, theirs)
+		}
+		if sel, ok := s.(*stmt.Select); ok && ofValue(want.err) && stmttest.ComputesGroups(sel) {
+			fails := true
+			for _, a := range pathAnswers(t, o, c.Src, args, sel) {
+				if fails = a.err != ""; !fails {
+					break
+				}
+			}
+			if fails {
+				return fail("the engine gives %v, and SQLite fails on every path: %v", got, want)
+			}
+		}
 		if ofValue(want.err) {
 			if c.Query {
 				want.columns = columnsOf(t, o, c.Src)
@@ -390,29 +422,32 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			want.columns, want.rows = "", nil
 		}
 		sel, isSelect := s.(*stmt.Select)
-		summed := false
+		kind := ""
 		if got.String() != want.String() {
-			kind := ""
 			switch {
 			case !isSelect || got.columns != want.columns:
 			case stmttest.ShowsOne(sel) && sameButZeros(zeroColumns(t, o, sel, args), false, got.rows, want.rows) && otherZero(t, o, c.Src, args, sel, got, want):
 				kind = otherZeroKind
 			default:
 				kind = ordersOtherwise(t, o, c.Src, args, sel, got, want)
-				summed = kind != ""
 			}
 			if kind == "" {
 				return fail("the engine gives %v, and SQLite %v", got, want)
 			}
 			o.y.excused(kind)
 		}
-		// The reals of a sum can be those of another path, as [ordersOtherwise] says.
-		var sums *stmt.Select
-		if summed {
-			sums = sel
-		}
 		if isSelect && len(got.rows) > 0 {
-			if failure := o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel), sums); failure != "" {
+			// The reals of a sum can be those of another path, as [ordersOtherwise] says.
+			failure := ""
+			switch kind {
+			case otherSumKind:
+				failure = o.straysOtherwise(t, c.Src, args, sel, got)
+			case "", otherZeroKind:
+				failure = o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel), nil)
+			default:
+				failure = o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel), sel)
+			}
+			if failure != "" {
 				return fail("the engine gives the rows %q in order, and SQLite %q: %v", got.rows, want.rows, failure)
 			}
 		}
@@ -435,7 +470,10 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			}
 			// Fewer rows than a LIMIT allows have s4ql read them all.
 			if limit, ok := stmttest.BoundValue(sel.Limit, args).(int64); ok && limit >= 0 && int64(len(got.rows)) >= limit {
-				return ""
+				if !stmttest.HasWindow(sel) {
+					return ""
+				}
+				form.Windowed, form.Hard = true, r.Windowed()
 			}
 			form.Sorted = true
 		}
@@ -500,6 +538,14 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	if o.due(t, r, s, args, message) {
 		return given()
 	}
+	if sel, ok := s.(*stmt.Select); ok && stmttest.ComputesGroups(sel) {
+		for _, a := range pathAnswers(t, o, c.Src, args, sel) {
+			if a.err == message {
+				// Of the rows of a group that tie, another one stands for it on that path.
+				return given()
+			}
+		}
+	}
 	return fail("the engine gives %q, which no operator of the text has for a row that SQLite reaches; SQLite gives %v", message, want)
 }
 
@@ -517,9 +563,13 @@ func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []str
 		text = r.Text(form)
 	}
 	all := o.trial(t, text, args, false)
-	if all.err != "" && summed != nil {
-		// The sum overflows on this path.
-		return ""
+	if all.err == "1/1: integer overflow" {
+		// A group has a sum that overflows, whose row s4ql can reach after others, or on this path alone.
+		form.Totals = true
+		if text, keys = r.Keyed(form); text == "" {
+			text = r.Text(form)
+		}
+		all = o.trial(t, text, args, false)
 	}
 	if all.err != "" {
 		return fmt.Sprintf("SQLite gives %v for %q", all, text)
@@ -531,7 +581,9 @@ func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []str
 		// of reals has another value in another order.
 		moves := func(key int) bool {
 			c := summed.OrderBy[key]
-			if sums != nil && !slices.Contains(sums, c.Result-1) && !slices.Contains(sums, c.Position-1) && !addsIn(c.Expression) {
+			term := *summed
+			term.Columns, term.Results = nil, []stmt.ResultColumn{{Column: c.Name, Value: stmt.Term{Expression: c.Expression}}}
+			if at := max(c.Result, c.Position); at > 0 && sums != nil && !slices.Contains(sums, at-1) || at == 0 && len(sumsOf(&term)) == 0 {
 				return false
 			}
 			return slices.ContainsFunc(all.rows, func(row string) bool {
@@ -569,6 +621,24 @@ func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []str
 		return all
 	}
 	return stmttest.Strays(valuesOf(rows), valuesOf(all.rows), keys)
+}
+
+// straysOtherwise is [oracle.strays] of the rows of the answer got for the select s with the text src, against those of
+// each path that gives them all to the bit: one of these must have them in order.
+func (o *oracle) straysOtherwise(t testing.TB, src string, args []any, s *stmt.Select, got answer) string {
+	t.Helper()
+	failure := ""
+	for text, a := range pathAnswers(t, o, src, args, s) {
+		if a.String() != got.String() {
+			continue
+		}
+		r, err := stmttest.Raise(text, o.limit)
+		is.NotError(t, err, text)
+		if failure = o.strays(t, r, args, got.rows, stmttest.ShowsOne(s), nil); failure == "" {
+			return ""
+		}
+	}
+	return failure
 }
 
 // trial runs the text src with those of args that it names, without the length limit unless limited, and leaves

@@ -283,6 +283,11 @@ type resultList struct {
 	// holds their values after the aggregate slots.
 	group  []int
 	inputs *groupInputs
+	// repeated is the [aggregate.repeated] of a select without inputs.
+	repeated *groupInputs
+	// repeatedTerms is the [groupResultRecord.repeated] of the groups, and offset that of their first term.
+	repeatedTerms []int
+	offset        int
 	// extremum is the [aggregate.extremum] of the groups.
 	extremum int
 	record   *groupResultRecord
@@ -908,6 +913,11 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			}
 		}
 		if err := r.inputs.bind(b, t, agg, of, r); err != nil {
+			return err
+		}
+	} else if slices.ContainsFunc(agg.GroupRepeated, func(n int) bool { return n > 0 }) {
+		r.repeated = &groupInputs{keys: agg.GroupBy, width: len(t.GetColumns()), limit: b.limit}
+		if err := r.repeated.bind(b, t, agg, of, r); err != nil {
 			return err
 		}
 	}
