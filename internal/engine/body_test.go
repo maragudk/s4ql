@@ -1048,7 +1048,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 
 // pathAnswers gives SQLite's answers for the select s with the text src when it reads the tables by another path than
 // the ones that its planner chose: each table, also that of a subquery, by its primary key or by one of its indexes,
-// every pair of them, the loops of the joins in the order of the text or in its own, and what no path orders in
+// every pair of them, the loops of the joins in the order of the text or in its own, and, if one has an index, what no path orders in
 // either direction. The orders of the engine's rows are among these. Each comes with its text, which gives that answer
 // until the next one.
 func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select) iter.Seq2[string, answer] {
@@ -1107,7 +1107,12 @@ func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select
 	slices.SortFunc(tables, func(a, b named) int { return b.at - a.at })
 	return func(yield func(string, answer) bool) {
 		defer func() { is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = off").err) }()
-		for _, reverse := range []string{"off", "on"} {
+		reverses := []string{"off"}
+		if all > 1 {
+			// A table without an index has one order, which s4ql has where it shows.
+			reverses = append(reverses, "on")
+		}
+		for _, reverse := range reverses {
 			is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = "+reverse).err)
 			for path := range min(all, 200) {
 				varied := src

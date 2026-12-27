@@ -187,7 +187,10 @@ func ascending(s *stmt.Select, width int, args []any, table func(n stmt.Name) Jo
 	return &full, nil
 }
 
-// meets is the start of the message with which s4ql refuses the insert because of its ON CONFLICT, and whether the model is
+// randomBytes is a call of randomblob with its length.
+var randomBytes = regexp.MustCompile(`(?i)randomblob\((\d+)\)`)
+
+// meets is the message with which s4ql refuses the insert because of its ON CONFLICT, at the offset of that, and whether the model is
 // sure of it, or "": two rows of the select can have the same values in a unique set of the table, and nothing in the text decides which of them
 // SQLite writes first. The model asks the rule of a LIMIT: rows that do not meet, or are in an order, are those that
 // a LIMIT 1 of the select would take with the columns of the set at the end of its ORDER BY.
@@ -196,6 +199,7 @@ func (p *SelectedPlan) meets(positions []int, args []any, table func(n stmt.Name
 	if p.s.Select.OrderBy != nil {
 		refusal = meetsTied
 	}
+	refusal = fmt.Sprintf("%v (at offset %v)", refusal, p.s.Conflict.Span.Start)
 	sets := [][]int{KeyOf(p.columns)}
 	for _, ix := range table(p.s.Table).Indexes {
 		if ix.Unique {
@@ -222,8 +226,16 @@ func (p *SelectedPlan) meets(positions []int, args []any, table func(n stmt.Name
 				continue
 			}
 			c := p.columns[position]
-			e, _ := DefaultExpression(c.Type, c.Default)
-			apart = apart || defaultIsNull(c) || e.Random()
+			apart = apart || defaultIsNull(c)
+			if e, _ := DefaultExpression(c.Type, c.Default); e.Random() && !apart {
+				// SQLite says whether two values of the random blob give two values of the default.
+				bytes := func(blob string) string { return randomBytes.ReplaceAllString(c.Default, blob) }
+				got, err := query("select ("+bytes("zeroblob($1)")+"\n) = ("+bytes("cast(substr(hex(zeroblob($1)), 1, $1) as blob)")+"\n)", nil)
+				if err != nil || !randomBytes.MatchString(c.Default) {
+					return refusal, false
+				}
+				apart = slices.Equal(got, []string{"0"})
+			}
 		}
 		if apart {
 			continue
@@ -249,7 +261,11 @@ func decides(s *stmt.Select, set []int, width int, reals func(k int) bool, args 
 	if s.Compound {
 		if s.OrderBy == nil && !s.Limited() && !s.Distinct && !mixes(s) {
 			held = true
-			for _, arm := range Arms(s) {
+			arms := []*stmt.Select{s.Body.Select}
+			for _, a := range s.Body.Arms {
+				arms = append(arms, a.Select)
+			}
+			for _, arm := range arms {
 				d, h := decides(arm, set, width, reals, args, table, query)
 				if h && !d {
 					return false, true
@@ -403,7 +419,7 @@ func sameWhereTied(q *stmt.Select, set []int, width int, reals func(k int) bool)
 			return false, false, false
 		}
 		zero = zero || reals(k)
-		// The engine follows a zero through a body, and through an expression.
+		// Whether a body or an expression can give -0.0 is not decided here.
 		unsure = unsure || reals(k) && (c == (stmt.Name{}) || q.Body != nil)
 	}
 	return true, zero, unsure

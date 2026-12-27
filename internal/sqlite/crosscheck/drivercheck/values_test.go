@@ -113,13 +113,13 @@ func (p *pair) valuesOutcome(src string, c call, s *stmt.Insert, args, raw []any
 		want = run(tb, o, single, first, [][]any{raw}, mattnText)
 	}
 	want.call, r.call = "", ""
-	if c == callQueryRow && r.failed == "" && want.failed == "" && gaveFirst(s, r, want.rows) {
+	if c == callQueryRow && r.failed == "" && want.failed == "" && p.gaveFirst(s, r, want.rows, o) {
 		want.rows = r.rows
 	}
 	if got, want := p.poolAffected(s, r), p.poolAffected(s, want); got.full() != want.full() {
 		return fmt.Sprintf("SQLite gives %v", want.full())
 	}
-	if failure := returnedAs(s, r, want); failure != "" {
+	if failure := p.returnedAs(s, r, want, o); failure != "" {
 		return failure
 	}
 	return ""

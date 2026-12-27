@@ -816,7 +816,7 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 		}
 		zeros := promised && got.err == "" && want.err == "" && sameButZeros(nil, false, got.rows, want.rows) && sameButZeros(nil, true, tables[0], o.unlimited(t, table).rows)
 		end(true)
-		if zeros && insertsOnPath(t, o, c.Src, args, s, table, got, tables[0]) {
+		if zeros && insertsOnPath(t, o, c.Src, args, s, table, got, p.i.changes, tables[0]) {
 			count(otherZeroKind)
 			o.setRows(t, name, tables[0])
 			break
@@ -833,6 +833,9 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 		return fail("the engine gives %v, and the other instance %v", got, answers[1])
 	}
 	if !slices.Equal(tables[0], tables[1]) {
+		if unheld != "" && s.Conflict.Present() && len(tables[0]) == len(tables[1]) && !sameButZeros(nil, true, tables[0], tables[1]) {
+			return fail("the engine leaves the rows %v in the table, and the other instance %v", tables[0], tables[1])
+		}
 		p.other.setRows(name, tables[0])
 		p.repaired = true
 	}
@@ -850,13 +853,14 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 }
 
 // insertsOnPath reports whether SQLite, on one of the paths of [pathAnswers] of the select of the insert s of the text src, gives the
-// rows of the answer got in any order, and leaves the rows that the query table gives as stored. The database stays as it was.
-func insertsOnPath(t testing.TB, o *oracle, src string, args []any, s *stmt.Insert, table string, got answer, stored []string) bool {
+// rows of the answer got in any order and as many changes as given, and leaves the rows that the query table gives as stored. The database stays as it was.
+func insertsOnPath(t testing.TB, o *oracle, src string, args []any, s *stmt.Insert, table string, got answer, given int64, stored []string) bool {
 	t.Helper()
 	is.Equal(t, "", o.run(t, "savepoint s4ql_path").err)
 	defer func() { is.Equal(t, "", o.run(t, "release s4ql_path").err) }()
 	for _, want := range pathAnswers(t, o, src, args, s.Select) {
-		same := want.err == "" && slices.Equal(slices.Sorted(slices.Values(got.rows)), slices.Sorted(slices.Values(want.rows))) && slices.Equal(stored, o.unlimited(t, table).rows)
+		changes, _ := o.changes(t)
+		same := want.err == "" && got.columns == want.columns && given == changes && slices.Equal(slices.Sorted(slices.Values(got.rows)), slices.Sorted(slices.Values(want.rows))) && slices.Equal(stored, o.unlimited(t, table).rows)
 		is.Equal(t, "", o.run(t, "rollback to s4ql_path").err)
 		if same {
 			return true
@@ -1043,6 +1047,8 @@ func TestEngine_insertSelectOnConflict(t *testing.T) {
 			"insert into d (k, v) select g, count(*) from s group by g" + update,
 			"insert into d (k, v) select g, max(v) from s group by g order by max(v)" + update,
 			"insert into d (k, v) select distinct g, 4 from s where true on conflict (k) do nothing",
+			"insert into d (k, v) select distinct s.k, s.v from s left join j on j.a = s.g where true" + update,
+			"insert into d (k, v) select distinct s.k, s.v from s join j on j.a = s.g order by s.v" + update,
 			"insert into d (k, v) select max(k), 4 from s where true" + update,
 			"insert into d (k, v) select 2, 4" + update,
 			"insert into d (v, k) select v, k from (select k, v from s where g = 1) where true" + update,
@@ -1100,6 +1106,7 @@ func TestEngine_insertSelectOnConflict(t *testing.T) {
 			{none, "insert into d (k, v) select g, v from s where true" + update},
 			{none, "insert into d (k, v) select g, v from s where true on conflict do nothing"},
 			{none, "insert into d (k, v) select distinct g, v from s where true" + update},
+			{none, "insert into d (k, v) select distinct s.k, j.v from s join j on j.a = s.g where true" + update},
 			{none, "insert into d (k, v) select g, max(v) from s group by g, x" + update},
 			{none, "insert into d (k, v) select s.k, j.v from s join j on j.a = s.g where true" + update},
 			{none, "insert into d (k, v) select k + 1, v from s where true" + update},

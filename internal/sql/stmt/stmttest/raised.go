@@ -737,7 +737,10 @@ func (r *Raised) Windowed() []int {
 		for at, c := range s.Columns {
 			if s.OrderBy != nil && slices.ContainsFunc(s.OrderBy.Terms, func(t *ast.OrderingTerm) bool {
 				name := r.src[t.X.Bounds().Start:t.X.Bounds().End]
-				return name == fmt.Sprint(at+1) || c.Alias.Present() && unquoted(name) == unquoted(c.Alias.Text)
+				if strings.Trim(name, "0123456789") == "" {
+					return name == fmt.Sprint(at+1)
+				}
+				return c.Alias.Present() && unquoted(name) == unquoted(c.Alias.Text)
 			}) {
 				continue
 			}

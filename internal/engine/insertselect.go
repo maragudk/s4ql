@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -278,7 +280,7 @@ func (l *level) meet(m *meeting) {
 // those of [build.ordered].
 func (b build) decides(ctx context.Context, s *scan, d *distinct, o *Order, total []core.KeyColumn) error {
 	m := b.level.meets
-	if m == nil || b.how.bugs.meetsTaken || b.level.one || b.agg != nil && len(b.agg.GroupBy) == 0 {
+	if m == nil || b.how.bugs.meetsTaken || b.how.bugs.mergedDrawn && b.level.compound() || b.level.one || b.agg != nil && len(b.agg.GroupBy) == 0 {
 		return nil
 	}
 	var terms []OrderColumn
@@ -355,7 +357,28 @@ func (b build) apart(ctx context.Context, s *scan, d *distinct, set []int, terms
 	if ok {
 		b.how.needs(indexes)
 	}
-	return ok, err
+	if ok || err != nil || d == nil {
+		return ok, err
+	}
+	// The rows of a DISTINCT need less, as under a LIMIT: only what decides the columns that it lists.
+	listed := *d
+	listed.keys = slices.Clone(d.keys)
+	in := func(k distinctKey) bool {
+		return slices.ContainsFunc(set, func(i int) bool { return i == k.item || k.position >= 0 && r.items[i].position == k.position })
+	}
+	slices.SortStableFunc(listed.keys[d.explicit:], func(a, b distinctKey) int {
+		return cmp.Compare(map[bool]int{true: 0, false: 1}[in(a)], map[bool]int{true: 0, false: 1}[in(b)])
+	})
+	for listed.explicit < len(listed.keys) && in(listed.keys[listed.explicit]) {
+		listed.explicit++
+	}
+	var tied *stmt.NotSupportedError
+	if err := b.totalDistinct(ctx, s, &listed, &Limit{}); errors.As(err, &tied) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // ofConstants reports whether the expression e has literals, parameters, and calls of them alone, and so one value for every

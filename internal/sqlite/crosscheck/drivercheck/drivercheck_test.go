@@ -2867,7 +2867,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 		want.failed = "rows"
 	}
 	if got.full() == want.full() {
-		if failure := returnedAs(s, got, want); failure != "" {
+		if failure := p.returnedAs(s, got, want, o); failure != "" {
 			return fmt.Sprintf("%q with the arguments %#v: %v", src, runs, failure)
 		}
 		if ct, ok := s.(*stmt.CreateTable); ok && got.failed == "" {
@@ -2952,7 +2952,7 @@ func (p *pair) matchQueryRow(src string, c call, s stmt.Statement, first string,
 	if !returns(s) {
 		all = run(tb, o, callQuery, first, mattnRuns, mattnText)
 	}
-	if all.failed != "" || !gaveFirst(s, got, all.rows) {
+	if all.failed != "" || !p.gaveFirst(s, got, all.rows, o) {
 		return fmt.Sprintf("%q with the arguments %#v: s4ql's QueryRow gives\n%v\nwhose row is not the first of the rows that SQLite gives, or none of them:\n%v", src, runs, got, all)
 	}
 	want.rows = got.rows
@@ -3007,12 +3007,17 @@ func (p *pair) poolAffected(s stmt.Statement, o outcome) outcome {
 	return o
 }
 
+// decidesOrder is [stmttest.DecidesOrder] with the tables of o.
+func (p *pair) decidesOrder(s *stmt.Insert, o runner) bool {
+	return stmttest.DecidesOrder(s, func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) })
+}
+
 // returnedAs gives what differs in the order of the rows that s4ql gives for each run of the write s with
 // RETURNING from that of SQLite, or "": SQLite gives them in the order of the keys, or of the text of an insert,
 // and s4ql in that or its reverse, by the direction in its event. Nothing decides that of the rows that a select without ORDER BY gives
 // to an insert.
-func returnedAs(s stmt.Statement, got, want outcome) string {
-	if insert, ok := s.(*stmt.Insert); s == nil || !returningOf(s).Present() || ok && !stmttest.DecidesOrder(insert) {
+func (p *pair) returnedAs(s stmt.Statement, got, want outcome, o runner) string {
+	if insert, ok := s.(*stmt.Insert); s == nil || !returningOf(s).Present() || ok && !p.decidesOrder(insert, o) {
 		return ""
 	}
 	wants := want.runs()
@@ -3029,11 +3034,11 @@ func returnedAs(s stmt.Statement, got, want outcome) string {
 // gaveFirst reports whether the one row of the QueryRow got of the statement s can come first of the rows that
 // SQLite gives for it: the first or the last of a write with RETURNING, by the direction of the event, and any
 // row of a select, also of one without ORDER BY that an insert reads.
-func gaveFirst(s stmt.Statement, got outcome, rows []string) bool {
+func (p *pair) gaveFirst(s stmt.Statement, got outcome, rows []string, o runner) bool {
 	if len(got.rows) != 1 || !slices.Contains(rows, got.rows[0]) {
 		return false
 	}
-	if insert, ok := s.(*stmt.Insert); s == nil || !returningOf(s).Present() || len(rows) == 1 || ok && !stmttest.DecidesOrder(insert) {
+	if insert, ok := s.(*stmt.Insert); s == nil || !returningOf(s).Present() || len(rows) == 1 || ok && !p.decidesOrder(insert, o) {
 		return true
 	}
 	switch got.event["statement.direction"] {

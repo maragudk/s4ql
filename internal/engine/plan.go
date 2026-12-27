@@ -334,8 +334,8 @@ type Aggregate struct {
 	GroupReads []stmt.GroupRead
 	// GroupRepeated and GroupPlaces are the [stmt.Select.GroupRepeated] and the [stmt.Select.GroupPlaces] of the terms.
 	GroupRepeated, GroupPlaces []int
-	Extremum      int // one-based aggregate selecting the representative row
-	Having        []stmt.Expression
+	Extremum                   int // one-based aggregate selecting the representative row
+	Having                     []stmt.Expression
 	// InvalidHaving records HAVING on a non-aggregate query for name resolution.
 	InvalidHaving bool
 	// Refused is what is not supported in the grouping terms, of which one is an alias, or nil. It comes

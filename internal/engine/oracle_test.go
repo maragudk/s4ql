@@ -474,7 +474,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			}
 		}
 		// Nothing decides the order of the rows that a select without ORDER BY gives to an insert.
-		if failure := returnedAs(got, want); stmttest.ReturningOf(s).Present() && (!inserts || stmttest.DecidesOrder(insert)) && failure != "" {
+		if failure := returnedAs(got, want); stmttest.ReturningOf(s).Present() && (!inserts || stmttest.DecidesOrder(insert, func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) })) && failure != "" {
 			return fail("%v", failure)
 		}
 		for i, op := range r.Operators {
@@ -530,6 +530,9 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			return ""
 		}
 		sel, _ := s.(*stmt.Select)
+		if sel != nil && stmttest.AddsUpAll(sel) {
+			return fail("the engine gives the rows %q before its error, and the select has one row", got.before)
+		}
 		if failure := o.strays(t, r, args, got.before, sel != nil && stmttest.ShowsOne(sel)); failure != "" {
 			return fail("the engine gives the rows %q before its error, and SQLite no row like that: %v", got.before, failure)
 		}

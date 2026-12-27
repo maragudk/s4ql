@@ -229,6 +229,11 @@ func TestEngine_distinct(t *testing.T) {
 				d.i.e.SetSeed(seed)
 				got := d.i.query(src)
 				is.Equal(t, "18/18: string or blob too big", got.err, src+" "+got.message)
+				if strings.Contains(src, "union") {
+					is.Equal(t, `0,"",""`, got.before[0], src)
+				}
+				is.True(t, len(got.before) <= strings.Count(src, "select"), src)
+				is.True(t, len(got.before) == 0 || slices.Contains([]string{`0,"",""`, `1,"a","a"`}, got.before[len(got.before)-1]), src)
 			}
 			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src+" order by 2, 1, 3").err, src)
 		}

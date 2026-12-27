@@ -1032,8 +1032,8 @@ func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runne
 		return all
 	}
 	want := run(tb, o, callQuery, text, [][]any{stmttest.Used(text, args)}, mattnText)
-	if want.err == stmttest.GivenOverflow && sel.GroupBy != nil {
-		// A group has a sum that overflows, whose row s4ql can reach after others.
+	if want.err == stmttest.GivenOverflow && sel != nil && !stmttest.AddsUpAll(sel) {
+		// A group or an arm has a sum that overflows, whose row s4ql can reach after others.
 		form.Totals = true
 		if text, keys = raised.Keyed(form); text == "" {
 			text = raised.Text(form)

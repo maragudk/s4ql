@@ -124,7 +124,7 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		plan, err := planSelected(t, nil, "insert into b select 9, k, h from a where k in (1, 4) on conflict (k) do nothing")
 		is.NotError(t, err)
 		is.Equal(t, 1, len(plan.Refusals))
-		is.True(t, stmttest.Meets(plan.Refusals[0]+" (at offset 57)"), plan.Refusals[0])
+		is.True(t, strings.HasSuffix(plan.Refusals[0], " (at offset 54)") && stmttest.Meets(plan.Refusals[0]), plan.Refusals[0])
 	})
 
 	t.Run("should put the rows of a UNION in ascending order", func(t *testing.T) {

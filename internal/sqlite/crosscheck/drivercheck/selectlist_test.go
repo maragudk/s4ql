@@ -1468,7 +1468,7 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 		w = run(tb, o, single, first, [][]any{raw}, mattnText)
 	}
 	w.call, r.call = "", ""
-	if c == callQueryRow && r.failed == "" && w.failed == "" && gaveFirst(s, r, w.rows) {
+	if c == callQueryRow && r.failed == "" && w.failed == "" && p.gaveFirst(s, r, w.rows, o) {
 		w.rows = r.rows
 	}
 	if strings.HasPrefix(kind, "listed: loose") {
@@ -1481,7 +1481,7 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 	if got, want := p.poolAffected(s, r), p.poolAffected(s, w); got.full() != want.full() {
 		return fmt.Sprintf("SQLite gives %v", want.full())
 	}
-	if failure := returnedAs(s, r, w); failure != "" {
+	if failure := p.returnedAs(s, r, w, o); failure != "" {
 		return failure
 	}
 	p.y.reached(kind)

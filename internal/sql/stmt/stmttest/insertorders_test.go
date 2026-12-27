@@ -2,6 +2,7 @@ package stmttest_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -19,6 +20,9 @@ func TestMeetRefusal(t *testing.T) {
 	d := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "v", Type: "INT", Nullable: true}, {Name: "z", Type: "REAL", Nullable: true}}}
 	w := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "v", Type: "INT", Nullable: true}, {Name: "u", Type: "INT", Nullable: true}},
 		Indexes: []stmttest.TableIndex{{Name: "sqlite_autoindex_w_2", Unique: true, Columns: []stmttest.IndexKeyColumn{{Position: 2}}}}}
+	random := func(dflt string) stmttest.JoinTable {
+		return stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "id", Type: "TEXT", PrimaryKey: true, Default: dflt}, {Name: "v", Type: "INT", Nullable: true}}}
+	}
 	query := joinQuery(t, "create table m (k int primary key, g int not null, z real not null, v int not null) strict, without rowid")
 	for _, test := range []struct {
 		name, src, refusal string
@@ -39,17 +43,23 @@ func TestMeetRefusal(t *testing.T) {
 		{"should refuse groups that meet in a unique column of one value", "insert into w select g, max(v), 1 from m where true group by g on conflict (k) do nothing", unordered},
 		{"should take the rows of a DISTINCT in the order of all of them", "insert into d select distinct g, v, z from m order by 1, 2, 3 on conflict do nothing", ""},
 		{"should take one row", "insert into w select max(g), 7, 1 from m where true on conflict do nothing", ""},
+		{"should take a UNION ALL of one row for each arm, over a compound of another width", "insert into d select max(k), count(*), 0.0 from (select k from m union all select k from m) union all select 9, 3, 0.5 on conflict (k) do nothing", ""},
+		{"should refuse rows with a random default that is the same in each", "insert into r (v) select k from m where true on conflict (id) do nothing", unordered},
+		{"should take rows with a random default that differs", "insert into b (v) select g from m where true on conflict (id) do nothing", ""},
 		{"should take rows without ON CONFLICT", "insert into d select g, v, z from m", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err)
 			refusal, sure := stmttest.MeetRefusal(s.(*stmt.Insert), nil, func(n stmt.Name) stmttest.JoinTable {
-				return map[string]stmttest.JoinTable{"m": m, "d": d, "w": w}[n.Value]
+				return map[string]stmttest.JoinTable{"m": m, "d": d, "w": w, "r": random("hex(length(randomblob(4)) || 'x')"), "b": random("'b_' || lower(hex(randomblob(16)))")}[n.Value]
 			}, query)
 			is.True(t, sure)
+			if test.refusal != "" {
+				test.refusal = fmt.Sprintf("%v (at offset %v)", test.refusal, strings.Index(test.src, "on conflict"))
+				is.True(t, stmttest.Meets(test.refusal))
+			}
 			is.Equal(t, test.refusal, refusal)
-			is.True(t, test.refusal == "" || stmttest.Meets(test.refusal+" (at offset 7)"))
 		})
 	}
 }
@@ -86,17 +96,22 @@ func TestDecidesOrder(t *testing.T) {
 		decides   bool
 	}{
 		{"should say so of VALUES", "insert into d values (1), (2)", true},
-		{"should say so of an ORDER BY", "insert into d select k from m order by k", true},
+		{"should say so of an ORDER BY of the key", "insert into d select k, v from m order by v, k", true},
+		{"should say so of an ORDER BY of every result column", "insert into d select g, v from m order by v desc, 1", true},
+		{"should not say so of an ORDER BY that can tie", "insert into d select k, v from m order by v on conflict (k) do nothing", false},
 		{"should not say so of a table", "insert into d select k from m where true on conflict do nothing", false},
 		{"should say so of a UNION under ON CONFLICT", "insert into d select k from m union select 1 on conflict do nothing", true},
 		{"should not say so of a UNION without ON CONFLICT", "insert into d select k from m union select 1", false},
 		{"should say so of a UNION before a UNION ALL under ON CONFLICT", "insert into d select k from m union select 1 union all select 2 on conflict do nothing", true},
+		{"should say so of a UNION ALL of single rows", "insert into d select 1 union all select max(k) from m union all select 1 on conflict do nothing", true},
 		{"should not say so of a UNION ALL", "insert into d select k from m union all select 1 on conflict do nothing", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err)
-			is.Equal(t, test.decides, stmttest.DecidesOrder(s.(*stmt.Insert)))
+			is.Equal(t, test.decides, stmttest.DecidesOrder(s.(*stmt.Insert), func(stmt.Name) stmttest.JoinTable {
+				return stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT"}, {Name: "v", Type: "INT"}}}
+			}))
 		})
 	}
 }

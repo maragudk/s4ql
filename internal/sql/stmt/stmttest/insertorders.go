@@ -132,7 +132,7 @@ func (d *orderDraw) met(table string) string {
 		return d.pick("select k, v, "+last+" from m"+where(), "select g, max(v), "+one+" from m"+where()+" group by g", "select distinct g, 7, "+one+" from m"+where(),
 			"select row_number() over (order by z, k), v, "+last+" from m"+where(), "select max(g), 7, "+one+" from m"+where(), "select g, v, "+last+" from m"+where()+" order by 1, 2, 3")
 	case 9:
-		return "select g, v, " + last + " from (select g, v, z, k as n from m) order by n" + d.pick("", " desc")
+		return "select g, v, " + map[string]string{"d": "z", "w": "n / 3"}[table] + " from (select g, v, z, k as n from m) order by n" + d.pick("", " desc")
 	}
 	return d.pick("select g, v, "+last+" from m"+where(), "select g, v, "+last+" from m"+where()+" order by "+d.pick("g", "v", "z"), "select distinct g, v, "+last+" from m"+where(),
 		"select g, max(v), "+one+" from m"+where()+" group by g, v", arm()+" union all "+arm(), "select g, k, "+one+" from m"+where())
@@ -149,9 +149,16 @@ func (d *orderDraw) settled() string {
 		body = d.pick("select distinct z, v, g from m"+where, "select distinct v, z, g from m"+where, "select distinct m.z, m.v, p.a as g from m join p on p.k = m.g", "select distinct z, v, g from (select z * 1.0 as z, v, g, k from m order by k desc limit 9)")
 	case 3, 4, 5:
 		body = "select max(z) as z, max(v) as v, max(g) as g from "
-		if d.r.IntN(3) == 0 {
+		switch d.r.IntN(7) {
+		case 0:
+			// Two names of the key.
+			body += "(select z, v, g, k as a, k as b from m" + where + ") as q group by " + d.pick("v, a, b", "a, v, b", "g, b, a", "v, b, a")
+		case 1:
+			// The order of the first body of a join.
+			body += "(select k as c from m order by " + d.pick("g desc", "v desc", "z desc") + ", k desc limit 9) as q join m on m.k = q.c group by q.c"
+		case 2, 3:
 			body += "(select * from m order by " + d.pick("g desc", "g desc", "v desc", "z desc") + ", k limit 9) as q group by " + d.pick("g", "v", "g, k")
-		} else {
+		default:
 			body += "m" + where + " group by " + d.pick("g, k", "v, k", "z, g, k", "v, k", "g + 0, k", "k + 0, k", "k, g", "g, v")
 		}
 	default:
@@ -192,7 +199,7 @@ func InsertOrderForm(s stmt.Statement) string {
 	return "body"
 }
 
-// MeetRefusal is the start of the message with which s4ql refuses the insert s for its ON CONFLICT, since two rows of its select can
+// MeetRefusal is the message with which s4ql refuses the insert s for its ON CONFLICT, since two rows of its select can
 // meet in an order that the text does not decide, or "", and whether the model is sure of it.
 func MeetRefusal(s *stmt.Insert, args []any, table func(n stmt.Name) JoinTable, query JoinQuery) (refusal string, sure bool) {
 	if s.Select == nil || !s.Conflict.Present() {
@@ -211,11 +218,33 @@ func MeetRefusal(s *stmt.Insert, args []any, table func(n stmt.Name) JoinTable, 
 	}, query)
 }
 
-// DecidesOrder reports whether the text of the insert s of the rows of a select decides their order: by an ORDER BY, or by a UNION, whose rows
-// SQLite inserts ascending under ON CONFLICT.
-func DecidesOrder(s *stmt.Insert) bool {
-	return s.Select == nil || s.Select.OrderBy != nil || s.Conflict.Present() && s.Select.Compound && (s.Select.Distinct || mixes(s.Select))
+// DecidesOrder reports whether the text of the insert s of the rows of a select decides the order of all of them: by an ORDER BY that leaves
+// no two different rows tied, by a UNION, whose rows SQLite inserts ascending under ON CONFLICT, or by a UNION ALL of one row for each arm. table gives
+// the columns of a table.
+func DecidesOrder(s *stmt.Insert, table func(n stmt.Name) JoinTable) bool {
+	q := s.Select
+	switch {
+	case q == nil || givesOne(q):
+		return true
+	case q.Compound && (q.Distinct || mixes(q)) && s.Conflict.Present():
+		return true
+	case q.Compound:
+		return q.OrderBy == nil && givesOne(q.Body.Select) && !slices.ContainsFunc(q.Body.Arms, func(a stmt.Arm) bool { return !givesOne(a.Select) })
+	case q.OrderBy == nil:
+		return false
+	}
+	if same, _, _ := sameWhereTied(q, nil, len(q.Results)+len(q.Columns), func(int) bool { return false }); same {
+		return true
+	}
+	return q.Body == nil && q.Joins == nil && q.GroupBy == nil && !q.Distinct && !slices.ContainsFunc(table(q.Table).Columns, func(c TableColumn) bool {
+		return c.PrimaryKey && !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool {
+			return !o.Expression.Present() && o.Result == 0 && asciiFold(o.Name.Value) == asciiFold(c.Name)
+		})
+	})
 }
+
+// AddsUpAll reports whether the select s gives one row that takes up all that it reads, so that no row comes before an error of it.
+func AddsUpAll(s *stmt.Select) bool { return !s.Compound && s.GroupBy == nil && s.HasAggregate() }
 
 // Meets reports whether message is a refusal of [MeetRefusal].
 func Meets(message string) bool {
