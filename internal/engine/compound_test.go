@@ -140,6 +140,7 @@ func TestEngine_compoundErrors(t *testing.T) {
 
 	t.Run("should take 500 arms and no more", func(t *testing.T) {
 		d.run("select 1" + strings.Repeat(" union all select 1", 499)).ok()
+		d.run("select 1 as k order by k" + strings.Repeat(" union all select 1", 499)).is("1/1: ORDER BY clause should come after UNION ALL not before")
 		d.run("select 1" + strings.Repeat(" union all select 1", 500)).is("1/1: too many terms in compound SELECT")
 	})
 

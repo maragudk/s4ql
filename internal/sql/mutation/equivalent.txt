@@ -1756,3 +1756,5 @@ internal/engine/operator.go insert.run condition: collided(err) != nil => false
 	The planted bug rowsBlind then acts in an upsert alone, whose rows find it.
 stmt/recognize.go starBefore constant: k-1 => k-0
 	The result column that an ORDER BY names by its alias, its expression, or its position is no *: orderPosition tests that one itself.
+internal/expr/function.go firstCharacter operator: c < 0xfe => c <= 0xfe
+	0xfe has no low bit, so the mask of the case gives 0, as the default does.
