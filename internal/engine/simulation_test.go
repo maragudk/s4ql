@@ -8200,7 +8200,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// dropping the first group hides its overflowing sum.
 		{"groupFoldText", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", missingSecondGroup, "for subquery 1, and the rules ["}},
 		// In 9779 moving a singleton into the next group leaves one max(d).
-		{"groupCarry", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", missingSecondGroup}},
+		{"groupCarry", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", missingSecondGroup, "for subquery 1, and the rules ["}},
 		{"groupTrimBlob", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
 		{"groupDropFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "aggregate finalization requires 1/1: integer overflow after []", "and by the rules it fails, s4ql: subquery used as a value gave more than one row"}},
 		{"groupDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "and by the rules it fails, s4ql: subquery used as a value gave more than one row"}},
@@ -8924,7 +8924,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"forwardInner", defaultWorkload, "default", stmttest.Forward, drawnFinds},
 		{"forwardSubquery", defaultWorkload, "default", stmttest.Forward, drawnFinds},
 		// One direction on every run gives one answer, and the models have another.
-		{"forwardBackward", defaultWorkload, "default", stmttest.Forward, drawnFinds[1:]},
+		{"forwardBackward", defaultWorkload, "default", stmttest.Forward, append(slices.Clone(drawnFinds[1:]), otherZeroShown)},
 		// 0.0 and -0.0 in the arms of a UNION, of which one row shows.
 		{"unionArmDrawn", hammerWorkload, "hammer", stmttest.Forward, drawnFinds},
 		{"unionFirstArm", hammerWorkload, "hammer", stmttest.Forward, []string{" with other rows: the engine gives"}},
@@ -8936,9 +8936,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupColumnFirst", hammerWorkload, "hammer", stmttest.Forward, append(slices.Clone(drawnFinds[1:]), otherZeroShown)},
 		{"groupZerosTaken", defaultWorkload, "default", stmttest.Forward, []string{"a compound that is not refused, a select of which has groups with zeros of both signs: ", otherZeroShown}},
 		// A correlated subquery in WHERE compares the sum with a number.
-		{"sumPlain of forward", defaultWorkload, "default", stmttest.Forward, append(slices.Clone(drawnFinds[1:]), "select of one table in the drawn order without some rows: the engine gives", "select of one table in the drawn order with rows too many: the engine gives")},
+		{"sumPlain of forward", defaultWorkload, "default", stmttest.Forward, append(slices.Clone(drawnFinds[1:]), " without some rows: the engine gives", " with rows too many: the engine gives")},
 		// An integer sum that overflows in one order alone is what most seeds find.
-		{"sumReverse of forward", defaultWorkload, "default", stmttest.Forward, []string{" with another error: the engine gives", " with other rows: the engine gives", " with other rows before its error: the engine gives"}},
+		{"sumReverse of forward", defaultWorkload, "default", stmttest.Forward, []string{" with another error: the engine gives", " with other rows: the engine gives", " with other rows before its error: the engine gives",
+			// An arm that no longer overflows gives another number of rows.
+			"the event of the compound select has statement.arms.rows "}},
 		// The bugs of the names of a subquery, and of a value, a condition, or a DISTINCT where it does not stand alone.
 		{"nestedNameOutward", defaultWorkload, "default", stmttest.Nested, []string{"\nand SQLite\n1/1: ambiguous column name: "}},
 		{"nestedNameArgument", defaultWorkload, "default", stmttest.Nested, []string{"\nand SQLite\n1/1: ambiguous column name: ", ": SQLite gives 1/1: ambiguous column name: ", "the engine refuses it: s4ql: not supported: column outside a subquery in its "}},
@@ -8953,7 +8955,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"nestedOrderDropped", defaultWorkload, "default", stmttest.Nested, []string{`the engine refuses the statement with "", and the form is "ORDER BY outside the list of SELECT DISTINCT"`}},
 		{"nestedAscending", defaultWorkload, "default", stmttest.Nested, []string{" in order, and SQLite "}},
 		// The bugs of what fails, and of what SQLite cannot show, in statements that cross the forms.
-		{"conditionsTurned", defaultWorkload, "default", stmttest.Crossed, []string{invented, lost}},
+		{"conditionsTurned", defaultWorkload, "default", stmttest.Crossed, []string{invented, lost, `: SQLite does not have the row "`}},
 		{"conditionsAll", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
 		{"tooLongIsFalse", defaultWorkload, "default", stmttest.Crossed, []string{lost, ", and SQLite ", noDifference, invented}},
 		{"failedRowGiven", defaultWorkload, "default", stmttest.Crossed, []string{" before its error, and SQLite no row like that", noDifference,
@@ -8976,7 +8978,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"unionsJoined", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite "}},
 		{"unionsJoinedUnsigned", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},
 		// The rows that stay are in the commit too, as in seed 4611686018427415698.
-		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds", " for its key after the statements of the commit"}},
+		// A later select of the transaction can count or add it too.
+		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds", " for its key after the statements of the commit", `, and SQLite columns "`}},
 		// The bugs of the order of rows, of the rows before an error, and of the columns of REAL and BLOB.
 		{"returningFilterSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
 		{"returningNestedSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
@@ -9015,7 +9018,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// must hold for the bug to cause it.
 	causes := map[string]map[string]*regexp.Regexp{
 		"sumEmptyZero":      {`, and SQLite columns "`: regexp.MustCompile(`\bsum\(`)},
-		"sumPlain":          {"in the drawn order with": regexp.MustCompile(`\bsum\(`)},
+		"sumPlain":          {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`)},
 		"foreignFirstChild": {" in SQLite, and its caller read columns ": regexp.MustCompile(`\bdelete `)},
 		"pointsLast":        {": NOT NULL constraint failed: ": regexp.MustCompile(` in \(`)},
 		"pointsWrongColumn": {": NOT NULL constraint failed: ": regexp.MustCompile(` in \(`)},

@@ -2872,29 +2872,29 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 
 | Bug | Seeds that found it | Before the profiles | Seeds that found anything without the bug |
 | --- | --- | --- | --- |
-| `skipUnique` | 180 of 200, 178 of them by its own violation, a commit that fails in SQLite with `UNIQUE constraint failed` | 122 (111) | 0 |
-| `ackUnknown` | 48 of 200, each by its own violation, "is not in the log" | 44 | 0 |
-| `checkOutside` | 79 of 200, each by its own violation, a commit that fails in SQLite with `UNIQUE constraint failed` | 35 | 0 |
-| `heldRowsGoOn` | 58 of 1,000, each by its own violation, "gave a row after its instance had ended the transaction for the lease" (on 2026-12-25, in the held environment) | not run: only an idler that holds rows can find it | 0 |
-| `keepOpen` | 196 of 200, each by its own violation, "no instance runs a write" | 200 | 0 |
-| `keepRead` | 149 of 200, 78 of them by its own violation, a read transaction left open after the workload | 55 (27) | 0 |
-| `keepFailed` | 198 of 200, each by its own violation, "whose statements that succeeded and write are" | 186 | 0 |
-| `readNewest` | 194 of 200, 173 of them by its own violation, "(read-only), which began at commit" | 183 (142) | 0 |
-| `rollbackKeeps` | 109 of 200, each by its own violation, "and its caller rolled it back" | 79 | 0 |
-| `convertReal` | 119 of 200, 114 of them by its own violation, "stores a value of another type than its column" | 60 (57) | 0 |
-| `listOrder` | 127 of 200, 35 of them by its own violation, "the replay of the log holds" | 81 (8) | 0 |
-| `zeroLeftOut` | 64 of 200, 60 of them by its own violation, ", and in SQLite" | 20 (17) | 0 |
-| `openBound` | 134 of 200, each by its own violation, ", and in SQLite" | 11 | 0 |
-| `pinByPlace` | 81 of 200, 66 of them by its own violation, "the storage core refused a call that the engine had checked" | 15 (11), in the default workload | 0 |
-| `changeNothing` | 192 of 200, 178 of them by its own violation, "is in no commit, and changes" | 136 (77) | 0 |
-| `keepOldKey` | 90 of 200, 38 of them by its own violation, "the replay of the log holds" | 17 (7) | 0 |
-| `replaceExisting` | 183 of 200, 106 of them by its own violation, "the replay of the log holds" | 127 (85) | 0 |
-| `nullDefault` | 137 of 200, each by its own violation, ", and in SQLite" | 70 (63) | 0 |
-| `unturnedBound` | 130 of 200, 92 of them by its own violation, ", and in SQLite" | 53 (28) | 0 |
-| `argsNext` | 97 of 200, 95 of them by its own violation, "for its key after the statements of the commit" | none, a bug of the annotation as text only | 0 |
-| `turnMixed` | 49 of 200, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
-| `limitFirst` | 82 of 200, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
-| `ascendLast` | 118 of 200, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
+| `skipUnique` | 917 of 1,000, 893 of them by its own violation, "fails in SQLite: 19/1555: UNIQUE constraint failed" | 122 (111) | 0 |
+| `ackUnknown` | 281 of 1,000, each by its own violation, "is not in the log" | 44 | 0 |
+| `checkOutside` | 426 of 1,000, each by its own violation, "fails in SQLite: 19/1555: UNIQUE constraint failed" | 35 | 0 |
+| `heldRowsGoOn` | 173 of 1,000, each by its own violation, "gave a row after its instance had ended the transaction for the lease" (on 2026-12-27, in the held environment) | not run: only an idler that holds rows can find it | 0 |
+| `keepOpen` | 981 of 1,000, each by its own violation, "no instance runs a write" | 200 | 0 |
+| `keepRead` | 742 of 1,000, 443 of them by its own violation, "a read transaction left open after the end of the workload" | 55 (27) | 0 |
+| `keepFailed` | 989 of 1,000, each by its own violation, "whose statements that succeeded and write are" | 186 | 0 |
+| `readNewest` | 984 of 1,000, 864 of them by its own violation, "(read-only), which began at commit" | 183 (142) | 0 |
+| `rollbackKeeps` | 576 of 1,000, each by its own violation, "and its caller rolled it back" | 79 | 0 |
+| `convertReal` | 628 of 1,000, 510 of them by its own violation, "stores a value of another type than its column" | 60 (57) | 0 |
+| `listOrder` | 659 of 1,000, 147 of them by its own violation, "the replay of the log holds" | 81 (8) | 0 |
+| `zeroLeftOut` | 373 of 1,000, 314 of them by its own violation, ", and in SQLite" | 20 (17) | 0 |
+| `openBound` | 705 of 1,000, each by its own violation, ", and in SQLite" | 11 | 0 |
+| `pinByPlace` | 415 of 1,000, 361 of them by its own violation, "the storage core refused a call that the engine had checked" | 15 (11), in the default workload | 0 |
+| `changeNothing` | 940 of 1,000, 860 of them by its own violation, "is in no commit, and changes" | 136 (77) | 0 |
+| `keepOldKey` | 429 of 1,000, 177 of them by its own violation, "the replay of the log holds" | 17 (7) | 0 |
+| `replaceExisting` | 901 of 1,000, 562 of them by its own violation, "the replay of the log holds" | 127 (85) | 0 |
+| `nullDefault` | 680 of 1,000, 668 of them by its own violation, ", and in SQLite" | 70 (63) | 0 |
+| `unturnedBound` | 683 of 1,000, 521 of them by its own violation, ", and in SQLite" | 53 (28) | 0 |
+| `argsNext` | 455 of 1,000, 447 of them by its own violation, "for its key after the statements of the commit" | none, a bug of the annotation as text only | 0 |
+| `turnMixed` | 217 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
+| `limitFirst` | 394 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
+| `ascendLast` | 516 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
 | `rowsOfFailed` | 375 of 1,000, each by its own violation, "is not in the log" | none, a bug of slice 14 | 0 |
 | `oldValues` | 785 of 1,000, 285 of them by its own violation, "gives the rows of RETURNING" | none, a bug of slice 14 | 0 |
 | `dropLast` | 727 of 1,000, 645 of them by its own violation, ", and in SQLite" | none, a bug of slice 14 | 0 |
@@ -2928,21 +2928,21 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `returnProposed` | 178 of 1,000, 123 of them by its own violation, ", and in SQLite" | none, a bug of upserts | 0 |
 | `partsOnConflict` | 244 of 1,000, each by its own violation, "by the rules of order the first failure is" | none, a bug of upserts | 0 |
 | `anyTarget` | 484 of 1,000, 420 of them by its own violation, ", and in SQLite" | none, a bug of upserts | 0 |
-| `unsortedAlias` | 162 of 1,000, 120 of them by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
-| `descAscends` | 124 of 1,000, 97 of them by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
-| `tiesForward` | 37 of 1,000, 24 of them by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
-| `listBeforeLimit` | 203 of 1,000, 99 of them by its own violation, "before its failure, and the rules" | none, a bug of the select list | 0 |
-| `keyFailsLate` | 93 of 1,000, 65 of them by its own violation, "before a key of the sort fails" | none, a bug of the select list | 0 |
-| `nullComparesZero` | 271 of 1,000, 249 of them by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
-| `notNullIsNull` | 359 of 1,000, 337 of them by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
+| `unsortedAlias` | 321 of 1,000, 292 of them by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
+| `descAscends` | 256 of 1,000, 234 of them by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
+| `tiesForward` | 199 of 1,000, 185 of them by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
+| `listBeforeLimit` | 175 of 1,000, 83 of them by its own violation, "before its failure, and the rules" | none, a bug of the select list | 0 |
+| `keyFailsLate` | 108 of 1,000, 82 of them by its own violation, "before a key of the sort fails" | none, a bug of the select list | 0 |
+| `nullComparesZero` | 234 of 1,000, 221 of them by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
+| `notNullIsNull` | 338 of 1,000, 308 of them by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
 | `existsAlways` | 945 of 1,000, 903 of them by its own violation, "and the model chooses no row" | none, a bug of the select list | 0 |
-| `existsComputesList` | 228 of 1,000, 125 of them by its own violation, "the engine reports no access of a query that failed on no subquery" | none, a bug of the select list | 0 |
-| `existsReadsOn` | 121 of 1,000, 60 of them by its own violation, "the engine reports no access of a query that failed on no subquery" | none, a bug of the select list | 0 |
-| `limitZeroComputes` | 174 of 1,000, 164 of them by its own violation, "a select of LIMIT 0 computes nothing" | none, a bug of the select list | 0 |
-| `subqueriesReversed` | 55 of 1,000, 40 of them by its own violation, "by the rules of order subquery" | none, a bug of the select list | 0 |
-| `existsAgain` | 72 of 1,000, 58 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of the select list | 0 |
-| `noFromTwice` | 755 of 1,000, each by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
-| `aliasLost` | 983 of 1,000, each by its own violation, "and the columns are" | none, a bug of the select list | 0 |
+| `existsComputesList` | 217 of 1,000, 112 of them by its own violation, "the engine reports no access of a query that failed on no subquery" | none, a bug of the select list | 0 |
+| `existsReadsOn` | 127 of 1,000, 67 of them by its own violation, "the engine reports no access of a query that failed on no subquery" | none, a bug of the select list | 0 |
+| `limitZeroComputes` | 176 of 1,000, 171 of them by its own violation, "a select of LIMIT 0 computes nothing" | none, a bug of the select list | 0 |
+| `subqueriesReversed` | 50 of 1,000, 39 of them by its own violation, "by the rules of order subquery" | none, a bug of the select list | 0 |
+| `existsAgain` | 366 of 1,000, 350 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of the select list | 0 |
+| `noFromTwice` | 710 of 1,000, each by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
+| `aliasLost` | 993 of 1,000, each by its own violation, "and the columns are" | none, a bug of the select list | 0 |
 | `nullTakesDefault` | 357 of 1,000, 234 of them by its own violation, "for its key after the statements of the commit" | none, a bug of the defaults | 0 |
 | `uniqueFirst` | 77 of 1,000, 67 of them by its own violation, "and by the rules the default of the column" | none, a bug of the defaults | 0 |
 | `defaultErrorNull` | 208 of 1,000, each by its own violation, "and by the rules the default of the column" | none, a bug of the defaults | 0 |
@@ -2950,75 +2950,75 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `excludedNoDefault` | 82 of 1,000, 50 of them by its own violation, ", and in SQLite" | none, a bug of the defaults | 0 |
 | `randomOnce` | 180 of 1,000, each by its own violation, "which SQLite's result of its operator justifies it for no row" | none, a bug of `randomblob` | 0 |
 | `randomServes` | 270 of 1,000, each by its own violation, "which SQLite's result of its operator justifies it for no row" | none, a bug of `randomblob` | 0 |
-| `countBeforeFilter` | 763 of 1,000, 642 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
-| `countDropLast` | 725 of 1,000, 683 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
-| `countNoEmptyRow` | 964 of 1,000, 955 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
-| `countOutsideTx` | 746 of 1,000, 321 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
-| `countBackward` | 947 of 1,000, each by its own violation, "the engine ran an aggregate query backward" | none, a bug of `count(*)` | 0 |
-| `countArgCountsNull` | 366 of 1,000, 333 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `minTakesNull` | 202 of 1,000, 122 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `maxByLength` | 128 of 1,000, 45 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `maxDropLast` | 624 of 1,000, 451 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `aggNoCopyWinner` | 644 of 1,000, 404 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `aggExprFromFirst` | 597 of 1,000, 512 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `aggSubqueryOutsideTx` | 336 of 1,000, 261 of them by its own violation, "the engine computes " | none, a bug of aggregates | 0 |
-| `aggSubqueryOwnChanges` | 419 of 1,000, 255 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of aggregates | 0 |
-| `aggSubqueryNullZero` | 469 of 1,000, each by its own violation, "the engine computes 0 for subquery " | none, a bug of aggregates | 0 |
-| `sumPlain` | 377 of 1,000, 372 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `sumReverse` | 392 of 1,000, 344 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `sumWrap` | 357 of 1,000, 339 of them by its own violation, "aggregate finalization requires 1/1: integer overflow" | none, a bug of aggregates | 0 |
-| `sumFinalOverflow` | 250 of 1,000, 230 of them by its own violation, "aggregate finalization requires 1/1: integer overflow" | none, a bug of aggregates | 0 |
-| `avgInteger` | 68 of 1,000, 61 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `avgCountsNull` | 227 of 1,000, 220 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `sumEmptyZero` | 580 of 1,000, 510 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `maxLastReal` | 326 of 1,000, each by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `groupNull` | 182 of 1,000, each by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
-| `groupNullTail` | 156 of 1,000, each by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
-| `groupFoldText` | 137 of 1,000, 135 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
-| `groupCarry` | 200 of 1,000, 198 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
-| `groupTrimBlob` | 105 of 1,000, 103 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
-| `groupDropFirst` | 206 of 1,000, 193 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
-| `groupDropLast` | 203 of 1,000, 193 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
-| `groupReverseRows` | 127 of 1,000, each by its own violation, "reversed inputs within groups" | none, a bug of grouping | 0 |
-| `groupPinForward` | 53 of 1,000, each by its own violation, "forward suffix after pin" | none, a bug of grouping | 0 |
-| `groupReverseExplicit` | 166 of 1,000, each by its own violation, "reversed explicit order" | none, a bug of grouping | 0 |
-| `groupSortForward` | 143 of 1,000, each by its own violation, "forward suffix under sort" | none, a bug of grouping | 0 |
-| `groupPrefixForward` | 94 of 1,000, each by its own violation, "forward suffix under distinct prefix" | none, a bug of grouping | 0 |
-| `groupIgnoreDraw` | 175 of 1,000, 167 of them by its own violation, "ignored unordered draw" | none, a bug of grouping | 0 |
-| `groupHavingLate` | 118 of 1,000, each by its own violation, "(1/1: integer overflow), and the rules, in their order," | none, a bug of grouping | 0 |
-| `groupHavingNull` | 139 of 1,000, 134 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
-| `groupHavingZero` | 151 of 1,000, each by its own violation, "s4ql: division by zero in /" | none, a bug of grouping | 0 |
-| `groupLimitRejected` | 141 of 1,000, each by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
-| `groupErrorFirst` | 96 of 1,000, 83 of them by its own violation, "before 1/1: integer overflow got" | none, a bug of grouping | 0 |
-| `groupScalarFirst` | 146 of 1,000, 145 of them by its own violation, "for subquery 1, and by the rules it fails, s4ql: subquery used as a value gave more than one row" | none, a bug of grouping | 0 |
-| `groupScalarDraw` | 46 of 1,000, each by its own violation, "by the rules subquery 1 fails first, 1/1: integer overflow" | none, a bug of grouping | 0 |
-| `groupScalarOutside` | 140 of 1,000, 116 of them by its own violation, "for subquery 1, and the rules [" | none, a bug of grouping | 0 |
-| `groupRankReverse` | 182 of 1,000, each by its own violation, "rows reversed aggregate direction" | none, a bug of grouping | 0 |
-| `groupRankNull` | 126 of 1,000, each by its own violation, "rows high NULL score" | none, a bug of grouping | 0 |
-| `groupRankSecond` | 127 of 1,000, 124 of them by its own violation, "rows ascending second rank term" | none, a bug of grouping | 0 |
-| `groupRankAlias` | 160 of 1,000, each by its own violation, "rows first result for aggregate alias" | none, a bug of grouping | 0 |
-| `groupRankTies` | 75 of 1,000, each by its own violation, "rows forward rank ties" | none, a bug of grouping | 0 |
-| `groupRankDraw` | 154 of 1,000, each by its own violation, "rows reversed explicit rank" | none, a bug of grouping | 0 |
-| `groupRankLimitFirst` | 167 of 1,000, each by its own violation, "rows limited before ranking" | none, a bug of grouping | 0 |
-| `groupRankShort` | 170 of 1,000, each by its own violation, "rows short ranked limit" | none, a bug of grouping | 0 |
-| `groupRankZero` | 139 of 1,000, each by its own violation, "s4ql: division by zero in /" | none, a bug of grouping | 0 |
-| `groupRankExpr` | 121 of 1,000, each by its own violation, "rows first aggregate for expression" | none, a bug of grouping | 0 |
-| `groupSignedZero` | 116 of 1,000, each by its own violation, "rows split signed zero" | none, a bug of grouping | 0 |
-| `groupLastKey` | 117 of 1,000, each by its own violation, "rows last key sign" | none, a bug of grouping | 0 |
-| `groupNoWinner` | 114 of 1,000, each by its own violation, "rows first row instead of extremum" | none, a bug of grouping | 0 |
-| `groupUnstable` | 156 of 1,000, each by its own violation, "rows reversed inputs within computed groups" | none, a bug of grouping | 0 |
-| `groupHavingIgnored` | 177 of 1,000, 155 of them by its own violation, "rows ignored aggregate HAVING" | none, a bug of grouping | 0 |
-| `groupKeyLate` | 110 of 1,000, 56 of them by its own violation, "before s4ql: division by zero in /" | none, a bug of grouping | 0 |
-| `groupInputForward` | 117 of 1,000, each by its own violation, "rows forward input keys" | none, a bug of grouping | 0 |
-| `groupRankLast` | 139 of 1,000, each by its own violation, "scalar last ranked group" | none, a bug of grouping | 0 |
-| `spoolReverseTies` | 334 of 1,000, 158 of them by its own violation, "rows reversed inputs within computed groups" | none, a bug of the read spool | 0 |
-| `spoolFirstDirection` | 159 of 1,000, 157 of them by its own violation, "rows ascending spool suffix" | none, a bug of the read spool | 0 |
-| `spoolEvictBest` | 395 of 1,000, 163 of them by its own violation, "rows evicted best candidate" | none, a bug of the read spool | 0 |
+| `countBeforeFilter` | 745 of 1,000, 640 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
+| `countDropLast` | 727 of 1,000, 695 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
+| `countNoEmptyRow` | 916 of 1,000, 905 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
+| `countOutsideTx` | 750 of 1,000, 325 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
+| `countBackward` | 893 of 1,000, each by its own violation, "the engine ran an aggregate query backward" | none, a bug of `count(*)` | 0 |
+| `countArgCountsNull` | 441 of 1,000, 415 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `minTakesNull` | 167 of 1,000, 110 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `maxByLength` | 98 of 1,000, 37 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `maxDropLast` | 644 of 1,000, 517 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `aggNoCopyWinner` | 645 of 1,000, 457 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `aggExprFromFirst` | 536 of 1,000, 471 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `aggSubqueryOutsideTx` | 402 of 1,000, 309 of them by its own violation, "the engine computes" | none, a bug of aggregates | 0 |
+| `aggSubqueryOwnChanges` | 489 of 1,000, 337 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of aggregates | 0 |
+| `aggSubqueryNullZero` | 543 of 1,000, each by its own violation, "the engine computes 0 for subquery" | none, a bug of aggregates | 0 |
+| `sumPlain` | 442 of 1,000, 436 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `sumReverse` | 467 of 1,000, 411 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `sumWrap` | 407 of 1,000, 374 of them by its own violation, "aggregate finalization requires 1/1: integer overflow" | none, a bug of aggregates | 0 |
+| `sumFinalOverflow` | 303 of 1,000, 272 of them by its own violation, "aggregate finalization requires 1/1: integer overflow" | none, a bug of aggregates | 0 |
+| `avgInteger` | 215 of 1,000, 213 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `avgCountsNull` | 221 of 1,000, 216 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `sumEmptyZero` | 537 of 1,000, 469 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `maxLastReal` | 392 of 1,000, each by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `groupNull` | 276 of 1,000, 275 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupNullTail` | 254 of 1,000, each by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupFoldText` | 202 of 1,000, 200 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupCarry` | 297 of 1,000, 290 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupTrimBlob` | 147 of 1,000, 141 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupDropFirst` | 313 of 1,000, 296 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupDropLast` | 308 of 1,000, 292 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupReverseRows` | 226 of 1,000, each by its own violation, "reversed inputs within groups" | none, a bug of grouping | 0 |
+| `groupPinForward` | 77 of 1,000, each by its own violation, "forward suffix after pin" | none, a bug of grouping | 0 |
+| `groupReverseExplicit` | 279 of 1,000, each by its own violation, "reversed explicit order" | none, a bug of grouping | 0 |
+| `groupSortForward` | 257 of 1,000, each by its own violation, "forward suffix under sort" | none, a bug of grouping | 0 |
+| `groupPrefixForward` | 157 of 1,000, each by its own violation, "forward suffix under distinct prefix" | none, a bug of grouping | 0 |
+| `groupIgnoreDraw` | 297 of 1,000, 280 of them by its own violation, "ignored unordered draw" | none, a bug of grouping | 0 |
+| `groupHavingLate` | 150 of 1,000, each by its own violation, "(1/1: integer overflow), and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupHavingNull` | 222 of 1,000, 221 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupHavingZero` | 246 of 1,000, each by its own violation, "s4ql: division by zero in /" | none, a bug of grouping | 0 |
+| `groupLimitRejected` | 206 of 1,000, each by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupErrorFirst` | 130 of 1,000, 115 of them by its own violation, "before 1/1: integer overflow got" | none, a bug of grouping | 0 |
+| `groupScalarFirst` | 237 of 1,000, each by its own violation, "for subquery 1, and by the rules it fails, s4ql: subquery used as a value gave more than one row" | none, a bug of grouping | 0 |
+| `groupScalarDraw` | 73 of 1,000, each by its own violation, "by the rules subquery 1 fails first, 1/1: integer overflow" | none, a bug of grouping | 0 |
+| `groupScalarOutside` | 227 of 1,000, 190 of them by its own violation, "for subquery 1, and the rules [" | none, a bug of grouping | 0 |
+| `groupRankReverse` | 264 of 1,000, each by its own violation, "rows reversed aggregate direction" | none, a bug of grouping | 0 |
+| `groupRankNull` | 174 of 1,000, each by its own violation, "rows high NULL score" | none, a bug of grouping | 0 |
+| `groupRankSecond` | 209 of 1,000, 204 of them by its own violation, "rows ascending second rank term" | none, a bug of grouping | 0 |
+| `groupRankAlias` | 234 of 1,000, each by its own violation, "rows first result for aggregate alias" | none, a bug of grouping | 0 |
+| `groupRankTies` | 148 of 1,000, each by its own violation, "rows forward rank ties" | none, a bug of grouping | 0 |
+| `groupRankDraw` | 234 of 1,000, each by its own violation, "rows reversed explicit rank" | none, a bug of grouping | 0 |
+| `groupRankLimitFirst` | 246 of 1,000, each by its own violation, "rows limited before ranking" | none, a bug of grouping | 0 |
+| `groupRankShort` | 251 of 1,000, each by its own violation, "rows short ranked limit" | none, a bug of grouping | 0 |
+| `groupRankZero` | 196 of 1,000, each by its own violation, "s4ql: division by zero in /" | none, a bug of grouping | 0 |
+| `groupRankExpr` | 165 of 1,000, each by its own violation, "rows first aggregate for expression" | none, a bug of grouping | 0 |
+| `groupSignedZero` | 179 of 1,000, each by its own violation, "rows split signed zero" | none, a bug of grouping | 0 |
+| `groupLastKey` | 180 of 1,000, each by its own violation, "rows last key sign" | none, a bug of grouping | 0 |
+| `groupNoWinner` | 180 of 1,000, each by its own violation, "rows first row instead of extremum" | none, a bug of grouping | 0 |
+| `groupUnstable` | 229 of 1,000, each by its own violation, "rows reversed inputs within computed groups" | none, a bug of grouping | 0 |
+| `groupHavingIgnored` | 256 of 1,000, 250 of them by its own violation, "rows ignored aggregate HAVING" | none, a bug of grouping | 0 |
+| `groupKeyLate` | 165 of 1,000, 79 of them by its own violation, "before s4ql: division by zero in /" | none, a bug of grouping | 0 |
+| `groupInputForward` | 193 of 1,000, each by its own violation, "rows forward input keys" | none, a bug of grouping | 0 |
+| `groupRankLast` | 205 of 1,000, each by its own violation, "scalar last ranked group" | none, a bug of grouping | 0 |
+| `spoolReverseTies` | 385 of 1,000, 229 of them by its own violation, "rows reversed inputs within computed groups" | none, a bug of the read spool | 0 |
+| `spoolFirstDirection` | 246 of 1,000, 245 of them by its own violation, "rows ascending spool suffix" | none, a bug of the read spool | 0 |
+| `spoolEvictBest` | 452 of 1,000, 242 of them by its own violation, "rows evicted best candidate" | none, a bug of the read spool | 0 |
 | `spoolSeparate` | 276 of 1,000, each by its own violation, "two read spools exceeded" | none, a bug of the read spool | 0 |
 | `spoolKeepCharge` | 276 of 1,000, each by its own violation, "retained winner fits but was refused" | none, a bug of the read spool | 0 |
 | `spoolSeparateSorter` | 65 of 1,000, each by its own violation, "sorter and spool exceeded" | none, a bug of the read spool | 0 |
 | `spoolDoubleRelease` | 276 of 1,000, each by its own violation, "late wide winner exceeded" | none, a bug of the read spool | 0 |
-| `spoolFirstTerm` | 115 of 1,000, each by its own violation, "rows ranked by the first term alone" | none, a bug of the read spool | 0 |
+| `spoolFirstTerm` | 178 of 1,000, 177 of them by its own violation, "rows ranked by the first term alone" | none, a bug of the read spool | 0 |
 | `sortUncharged` | 276 of 1,000, each by its own violation, "alias sort in Go exceeded" | none, a bug of the read spool | 0 |
 | `returningUncharged` | 276 of 1,000, each by its own violation, "returning in Go exceeded" | none, a bug of the read spool | 0 |
 | `joinUnmatchedLost` | 842 of 1,000, 665 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of joins | 0 |
@@ -3079,21 +3079,21 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `orOuterLoop` | 205 of 1,000, 94 of them by its own violation, "the event of the join has statement.join.unmatched" | none, a bug of `or` | 0 |
 | `orOnWhere` | 501 of 1,000, 185 of them by its own violation, "left join in the drawn order without some rows" | none, a bug of `or` | 0 |
 | `orEager` | 809 of 1,000, 298 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of `or` | 0 |
-| `returningOld` | 505 of 1,000, 487 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
-| `returningGone` | 914 of 1,000, 896 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
-| `returningNothing` | 446 of 1,000, 424 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
-| `returningClock` | 771 of 1,000, 511 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
-| `returningDrawsOnce` | 236 of 1,000, 179 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
-| `returningErrorKept` | 897 of 1,000, 895 of them by its own violation, "the engine gives the error" | none, a bug of `returning` | 0 |
-| `returningErrorLate` | 620 of 1,000, 587 of them by its own violation, "its event has the row" | none, a bug of `returning` | 0 |
-| `returningDivisionNull` | 156 of 1,000, 154 of them by its own violation, "the engine gives the error" | none, a bug of `returning` | 0 |
-| `returningConstantLate` | 538 of 1,000, 258 of them by its own violation, "the engine gives the error" | none, a bug of `returning` | 0 |
-| `returningLikeEarly` | 317 of 1,000, 130 of them by its own violation, "the engine gives the error 1/1: ESCAPE expression must be a single character" | none, a bug of `returning` | 0 |
-| `returningPartEarly` | 261 of 1,000, 112 of them by its own violation, "the engine gives the error" | none, a bug of `returning` | 0 |
-| `returningExecBlind` | 184 of 1,000, 182 of them by its own violation, "the engine gives the error" | none, a bug of `returning` | 0 |
-| `returningAliasLost` | 950 of 1,000, 950 of them by its own violation, "the engine names the columns" | none, a bug of `returning` | 0 |
-| `returningStarLast` | 903 of 1,000, 903 of them by its own violation, "the engine names the columns" | none, a bug of `returning` | 0 |
-| `returningWholeReal` | 437 of 1,000, 111 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningOld` | 525 of 1,000, 500 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningGone` | 900 of 1,000, 880 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningNothing` | 507 of 1,000, 437 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningClock` | 724 of 1,000, 467 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningDrawsOnce` | 227 of 1,000, 175 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningErrorKept` | 920 of 1,000, each by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
+| `returningErrorLate` | 705 of 1,000, 676 of them by its own violation, "its event has the row" | none, a bug of `returning` | 0 |
+| `returningDivisionNull` | 214 of 1,000, 212 of them by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
+| `returningConstantLate` | 522 of 1,000, 260 of them by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
+| `returningLikeEarly` | 324 of 1,000, 148 of them by its own violation, "the engine gives the error "1/1: ESCAPE expression must be a single character"" | none, a bug of `returning` | 0 |
+| `returningPartEarly` | 255 of 1,000, 110 of them by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
+| `returningExecBlind` | 268 of 1,000, 266 of them by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
+| `returningAliasLost` | 946 of 1,000, each by its own violation, "the engine names the columns" | none, a bug of `returning` | 0 |
+| `returningStarLast` | 895 of 1,000, each by its own violation, "the engine names the columns" | none, a bug of `returning` | 0 |
+| `returningWholeReal` | 439 of 1,000, 97 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
 | `chainNullsSurvive` | 540 of 1,000, 290 of them by its own violation, "chain of joins in the drawn order with rows too many" | none, a bug of joins | 0 |
 | `chainEarlierRow` | 635 of 1,000, 324 of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
 | `chainProbeShifted` | 623 of 1,000, 211 of them by its own violation, "chain of joins in the drawn order without some rows" | none, a bug of joins | 0 |
@@ -3112,10 +3112,10 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `nameTableColumns` | 638 of 1,000, 171 of them by its own violation, "join in sorted order with its rows in another order: the engine gives" | none, a bug of names | 0 |
 | `nameStarOne` | 495 of 1,000, 317 of them by its own violation, "join in sorted order with another error: the engine gives" | none, a bug of names | 0 |
 | `nameStarLast` | 239 of 1,000, 151 of them by its own violation, "in sorted order with its rows in another order: the engine gives" | none, a bug of names | 0 |
-| `nameGroupAlias` | 192 of 1,000, 192 of them by its own violation, "aggregate functions are not allowed in the GROUP BY clause" | none, a bug of names | 0 |
-| `nameGroupRange` | 175 of 1,000, 174 of them by its own violation, " GROUP BY term out of range - should be between " | none, a bug of names | 0 |
-| `nameOrderColumn` | 181 of 1,000, 124 of them by its own violation, "and the rules, in their order, [" | none, a bug of names | 0 |
-| `nameValuePosition` | 115 of 1,000, 115 of them by its own violation, "and the rules, in their order, [" | none, a bug of names | 0 |
+| `nameGroupAlias` | 277 of 1,000, each by its own violation, "aggregate functions are not allowed in the GROUP BY clause" | none, a bug of names | 0 |
+| `nameGroupRange` | 248 of 1,000, each by its own violation, "GROUP BY term out of range - should be between" | none, a bug of names | 0 |
+| `nameOrderColumn` | 264 of 1,000, 172 of them by its own violation, "and the rules, in their order, [" | none, a bug of names | 0 |
+| `nameValuePosition` | 154 of 1,000, each by its own violation, "and the rules, in their order, [" | none, a bug of names | 0 |
 | `nameOneSpelling` | 397 of 1,000, 231 of them by its own violation, "s4ql: internal error: a result column outside the group" | none, a bug of names | 0 |
 | `choiceEager` | 348 of 1,000, 216 of them by its own violation, "by the rules of order" | none, a bug of `case` and its functions | 0 |
 | `coalesceLast` | 923 of 1,000, 746 of them by its own violation, "and the rules, in their order" | none, a bug of `case` and its functions | 0 |
@@ -3135,9 +3135,26 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `castRounds` | 256 of 1,000, 184 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
 | `castHex` | 191 of 1,000, 129 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
 | `instrBytes` | 247 of 1,000, 171 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `lowerUnicode` | 198 of 1,000, 166 of them by its own violation, "the engine gives the rows" | none, a bug of the functions of text | 0 |
+| `hexNull` | 235 of 1,000, 100 of them by its own violation, "the engine gives the rows" | none, a bug of the functions of text | 0 |
+| `hexLower` | 763 of 1,000, 748 of them by its own violation, "for its key after the statements of the commit" | none, a bug of the functions of text | 0 |
+| `concatTurned` | 992 of 1,000, each by its own violation, "for its key after the statements of the commit" | none, a bug of the functions of text | 0 |
+| `concatNull` | 460 of 1,000, 369 of them by its own violation, "for its key after the statements of the commit" | none, a bug of the functions of text | 0 |
 | `nullArgument` | 887 of 1,000, 858 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
 | `extremeNull` | 608 of 1,000, 517 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
 | `roundEven` | 377 of 1,000, 222 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
+| `jsonComma` | 149 of 1,000, 114 of them by its own violation, "by the rules of order" | none, a bug of JSON | 0 |
+| `jsonFirstName` | 159 of 1,000, 116 of them by its own violation, "by the rules of order" | none, a bug of JSON | 0 |
+| `jsonMalformedNull` | 697 of 1,000, 183 of them by its own violation, "and the rules, in their order" | none, a bug of JSON | 0 |
+| `jsonLastOff` | 630 of 1,000, 437 of them by its own violation, "and the rules, in their order" | none, a bug of JSON | 0 |
+| `jsonSplitName` | 522 of 1,000, 300 of them by its own violation, "and the rules, in their order" | none, a bug of JSON | 0 |
+| `jsonMissingNull` | 862 of 1,000, 768 of them by its own violation, "and the rules, in their order" | none, a bug of JSON | 0 |
+| `jsonSpace` | 701 of 1,000, 510 of them by its own violation, "and the rules, in their order" | none, a bug of JSON | 0 |
+| `jsonCanonical` | 699 of 1,000, 517 of them by its own violation, "and the rules, in their order" | none, a bug of JSON | 0 |
+| `jsonEscaped` | 758 of 1,000, 382 of them by its own violation, "and the rules, in their order" | none, a bug of JSON | 0 |
+| `jsonNullText` | 464 of 1,000, 279 of them by its own violation, "and the rules, in their order" | none, a bug of JSON | 0 |
+| `jsonTrueAny` | 163 of 1,000, 132 of them by its own violation, "by the rules of order" | none, a bug of JSON | 0 |
+| `jsonWide` | 104 of 1,000, 88 of them by its own violation, "by the rules of order" | none, a bug of JSON | 0 |
 | `countDistinctNull` | 840 of 1,000, 642 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
 | `countDistinctIgnored` | 897 of 1,000, 778 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
 | `countDistinctNeighbors` | 894 of 1,000, 705 of them by its own violation, "count(distinct x) over a table with a higher count: the engine gives" | none, a bug of `count(distinct x)` | 0 |
@@ -3199,39 +3216,39 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `joinedLazy` | 760 of 1,000, 757 of them by its own violation, `` the event of the select over a body has statement.bodies.held_rows " `` | none, a bug of a body as a table of a join | 0 |
 | `joinedTurned` | 178 of 1,000, 178 of them by its own violation, "join of a held body with its rows in another order: the engine gives" | none, a bug of a body as a table of a join | 0 |
 | `joinedUncharged` | 235 of 1,000, 235 of them by its own violation, "held bodies of a join exceeded" | none, a bug of a body as a table of a join | 0 |
-| `paramRepeated` | 82 of 200, 32 of them by its own violation, "s4ql: not supported: argument " | none, a bug of parameters | 0 |
+| `paramRepeated` | 430 of 1,000, 372 of them by its own violation, "s4ql: not supported: argument" | none, a bug of parameters | 0 |
 | `paramAppearance` | 798 of 1,000, 794 of them by its own violation, "s4ql: not supported: argument " | none, a bug of parameters | 0 |
-| `paramFolded` | 136 of 200, 111 of them by its own violation, ", and the rule is s4ql: wrong arguments: the argument named " | none, a bug of parameters | 0 |
-| `paramPacked` | 118 of 200, 97 of them by its own violation, "s4ql: not supported: argument " | none, a bug of parameters | 0 |
-| `paramNamesUnread` | 196 of 200, 196 of them by its own violation, "s4ql: not supported: argument " | none, a bug of parameters | 0 |
+| `paramFolded` | 694 of 1,000, 561 of them by its own violation, ", and the rule is s4ql: wrong arguments: the argument named" | none, a bug of parameters | 0 |
+| `paramPacked` | 632 of 1,000, 627 of them by its own violation, "s4ql: not supported: argument" | none, a bug of parameters | 0 |
+| `paramNamesUnread` | 975 of 1,000, 786 of them by its own violation, "s4ql: not supported: argument" | none, a bug of parameters | 0 |
 | `paramMissingNull` | 588 of 1,000, 588 of them by its own violation, ", and the rule is s4ql: wrong arguments: no argument named " | none, a bug of parameters | 0 |
-| `paramUnknownTaken` | 119 of 200, 119 of them by its own violation, ", and the rule is s4ql: wrong arguments: the argument named " | none, a bug of parameters | 0 |
-| `paramTwiceLast` | 116 of 200, 116 of them by its own violation, ", and the rule is s4ql: wrong arguments: two arguments named " | none, a bug of parameters | 0 |
+| `paramUnknownTaken` | 623 of 1,000, 622 of them by its own violation, ", and the rule is s4ql: wrong arguments: the argument named" | none, a bug of parameters | 0 |
+| `paramTwiceLast` | 591 of 1,000, each by its own violation, ", and the rule is s4ql: wrong arguments: two arguments named" | none, a bug of parameters | 0 |
 | `paramMixed` | 935 of 1,000, 935 of them by its own violation, ", whose parameters the rule refuses with \"parameters of two kinds, " | none, a bug of parameters | 0 |
 | `paramPrefixes` | 747 of 1,000, 571 of them by its own violation, ", whose parameters the rule refuses with \"parameters of two kinds, " | none, a bug of parameters | 0 |
 | `paramOuterCollides` | 129 of 1,000, 63 of them by its own violation, "s4ql: not supported: argument " | none, a bug of parameters | 0 |
 | `selectedReadsOwn` | 772 of 1,000, 738 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
 | `selectedPartial` | 120 of 1,000, each by its own violation, "and the select fails with" | none, a bug of `insert ... select` | 0 |
-| `selectedByName` | 87 of 200, 22 of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
+| `selectedByName` | 480 of 1,000, 117 of them by its own violation, ", the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
 | `selectedReversed` | 700 of 1,000, 553 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
 | `selectedReturningTurned` | 577 of 1,000, each by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
-| `selectedDefaultNull` | 124 of 200, 53 of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
+| `selectedDefaultNull` | 685 of 1,000, 305 of them by its own violation, ", the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
 | `selectedUnchecked` | 253 of 1,000, each by its own violation, "the storage core refused a call that the engine had checked: invalid: NULL in the" | none, a bug of `insert ... select` | 0 |
 | `selectedDeduplicated` | 412 of 1,000, 250 of them by its own violation, "the insert gives the error "" | none, a bug of `insert ... select` | 0 |
 | `selectedCounted` | 552 of 1,000, 474 of them by its own violation, "the insert counts" | none, a bug of `insert ... select` | 0 |
 | `selectedUnordered` | 400 of 1,000, 273 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
 | `selectedUncharged` | 265 of 1,000, each by its own violation, "rows of the select of an insert and its groups exceeded" | none, a bug of `insert ... select` | 0 |
-| `valuesTimePerRow` | 809 of 1,000, 620 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
-| `valuesTimeApart` | 751 of 1,000, 521 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
-| `valuesRandomOnce` | 568 of 1,000, 242 of them by its own violation, "the insert gives the rows [" | none, a bug of expressions in `values` | 0 |
-| `valuesAllFirst` | 298 of 1,000, each by its own violation, "the insert gives the error " | none, a bug of expressions in `values` | 0 |
-| `valuesUnchecked` | 792 of 1,000, 498 of them by its own violation, "and the rules refuse it with" | none, a bug of expressions in `values` | 0 |
-| `valuesExcludedNull` | 887 of 1,000, 755 of them by its own violation, "the insert gives the error " | none, a bug of expressions in `values` | 0 |
-| `valuesArgumentsOfFirst` | 994 of 1,000, 367 of them by its own violation, "the insert gives the rows [" | none, a bug of expressions in `values` | 0 |
-| `valuesErrorNull` | 948 of 1,000, 946 of them by its own violation, ", and by the rules an expression fails with one of " | none, a bug of expressions in `values` | 0 |
-| `valuesKeptOnError` | 468 of 1,000, 467 of them by its own violation, ", and by the rules an expression fails with one of " | none, a bug of expressions in `values` | 0 |
-| `valuesDefaultForNull` | 182 of 1,000, 75 of them by its own violation, "the insert gives the rows [" | none, a bug of expressions in `values` | 0 |
-| `valuesRecomputed` | 301 of 1,000, 282 of them by its own violation, "the replay of the log holds" | none, a bug of expressions in `values` | 0 |
+| `valuesTimePerRow` | 818 of 1,000, 629 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
+| `valuesTimeApart` | 748 of 1,000, 526 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
+| `valuesRandomOnce` | 593 of 1,000, 262 of them by its own violation, "the insert gives the rows [" | none, a bug of expressions in `values` | 0 |
+| `valuesAllFirst` | 323 of 1,000, 322 of them by its own violation, "the insert gives the error" | none, a bug of expressions in `values` | 0 |
+| `valuesUnchecked` | 784 of 1,000, 486 of them by its own violation, "and the rules refuse it with" | none, a bug of expressions in `values` | 0 |
+| `valuesExcludedNull` | 894 of 1,000, 765 of them by its own violation, "the insert gives the error" | none, a bug of expressions in `values` | 0 |
+| `valuesArgumentsOfFirst` | 992 of 1,000, 374 of them by its own violation, "the insert gives the rows [" | none, a bug of expressions in `values` | 0 |
+| `valuesErrorNull` | 959 of 1,000, 958 of them by its own violation, ", and by the rules an expression fails with one of" | none, a bug of expressions in `values` | 0 |
+| `valuesKeptOnError` | 493 of 1,000, 490 of them by its own violation, ", and by the rules an expression fails with one of" | none, a bug of expressions in `values` | 0 |
+| `valuesDefaultForNull` | 176 of 1,000, 67 of them by its own violation, "the insert gives the rows [" | none, a bug of expressions in `values` | 0 |
+| `valuesRecomputed` | 309 of 1,000, 287 of them by its own violation, "the replay of the log holds" | none, a bug of expressions in `values` | 0 |
 | `inNullForgotten` | 529 of 1,000, 207 of them by its own violation, "select of one table in the drawn order with rows too many" | none, a bug of IN of a subquery | 0 |
 | `inNullFound` | 611 of 1,000, 371 of them by its own violation, "select of one table in the drawn order with rows too many" | none, a bug of IN of a subquery | 0 |
 | `inEmptyNull` | 467 of 1,000, 130 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of IN of a subquery | 0 |
@@ -3244,18 +3261,18 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `inLimitDropped` | 822 of 1,000, 141 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of IN of a subquery | 0 |
 | `inErrorLost` | 418 of 1,000, 153 of them by its own violation, "select of one table in the drawn order with another error" | none, a bug of IN of a subquery | 0 |
 | `inHavingEarly` | 240 of 1,000, 238 of them by its own violation, "select of one table with aggregates with another error" | none, a bug of IN of a subquery | 0 |
-| `lateralOnce` | 856 of 1,000, 490 of them by its own violation, "select of one table in the drawn order with other rows" | none, a bug of correlated subqueries | 0 |
-| `lateralPrevious` | 848 of 1,000, 589 of them by its own violation, "select of one table in the drawn order with other rows" | none, a bug of correlated subqueries | 0 |
-| `lateralNullMatches` | 663 of 1,000, 117 of them by its own violation, "select of one table in the drawn order with rows too many" | none, a bug of correlated subqueries | 0 |
-| `lateralNullExists` | 474 of 1,000, 144 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of correlated subqueries | 0 |
-| `lateralTurned` | 525 of 1,000, 168 of them by its own violation, "select of one table in the drawn order with other rows" | none, a bug of correlated subqueries | 0 |
-| `lateralOutward` | 136 of 1,000, 36 of them by its own violation, "the event of the join has statement.access" | none, a bug of correlated subqueries | 0 |
-| `lateralCommitted` | 621 of 1,000, 135 of them by its own violation, "select of one table in the drawn order with other rows" | none, a bug of correlated subqueries | 0 |
-| `lateralUncharged` | 249 of 1,000, 249 of them by its own violation, "spools of a run of a subquery and of the statement exceeded" | none, a bug of correlated subqueries | 0 |
-| `lateralKeepsCharge` | 249 of 1,000, 249 of them by its own violation, "the sort of each run of a subquery fits but was refused" | none, a bug of correlated subqueries | 0 |
-| `lateralRowKept` | 610 of 1,000, 232 of them by its own violation, "select of one table in the drawn order with other rows" | none, a bug of correlated subqueries | 0 |
-| `lateralFirstTaken` | 78 of 1,000, 59 of them by its own violation, "with another error: the engine gives the error "" and the rows" | none, a bug of correlated subqueries | 0 |
-| `lateralEager` | 451 of 1,000, 441 of them by its own violation, "the event of the join has statement.subqueries.runs" | none, a bug of correlated subqueries | 0 |
+| `lateralOnce` | 856 of 1,000, 472 of them by its own violation, "select of one table in the drawn order with other rows: the engine gives" | none, a bug of correlated subqueries | 0 |
+| `lateralPrevious` | 849 of 1,000, 578 of them by its own violation, "select of one table in the drawn order with other rows: the engine gives" | none, a bug of correlated subqueries | 0 |
+| `lateralNullMatches` | 645 of 1,000, 113 of them by its own violation, "select of one table in the drawn order with rows too many: the engine gives" | none, a bug of correlated subqueries | 0 |
+| `lateralNullExists` | 450 of 1,000, 136 of them by its own violation, "select of one table in the drawn order without some rows: the engine gives" | none, a bug of correlated subqueries | 0 |
+| `lateralTurned` | 537 of 1,000, 171 of them by its own violation, "select of one table in the drawn order with other rows: the engine gives" | none, a bug of correlated subqueries | 0 |
+| `lateralOutward` | 134 of 1,000, 46 of them by its own violation, "the event of the join has statement.access \" | none, a bug of correlated subqueries | 0 |
+| `lateralCommitted` | 629 of 1,000, 137 of them by its own violation, "select of one table in the drawn order with other rows: the engine gives" | none, a bug of correlated subqueries | 0 |
+| `lateralUncharged` | 249 of 1,000, each by its own violation, "spools of a run of a subquery and of the statement exceeded" | none, a bug of correlated subqueries | 0 |
+| `lateralKeepsCharge` | 249 of 1,000, each by its own violation, "the sort of each run of a subquery fits but was refused:" | none, a bug of correlated subqueries | 0 |
+| `lateralRowKept` | 604 of 1,000, 228 of them by its own violation, "select of one table in the drawn order with other rows: the engine gives" | none, a bug of correlated subqueries | 0 |
+| `lateralFirstTaken` | 152 of 1,000, 118 of them by its own violation, "with another error: the engine gives the error "" and the rows" | none, a bug of correlated subqueries | 0 |
+| `lateralEager` | 427 of 1,000, 416 of them by its own violation, "the event of the join has statement.subqueries.runs \" | none, a bug of correlated subqueries | 0 |
 | `schemaDroppedKept` | 744 of 1,000, 640 of them by its own violation, "select of one table in the drawn order with rows too many" | none, a bug of reading the schema | 0 |
 | `schemaOwnerNext` | 986 of 1,000, 930 of them by its own violation, "select of one table in the drawn order with other rows" | none, a bug of reading the schema | 0 |
 | `schemaOwnerFolded` | 912 of 1,000, 841 of them by its own violation, "select of one table in the drawn order with other rows" | none, a bug of reading the schema | 0 |
@@ -3263,26 +3280,29 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `schemaAutomaticNumbered` | 820 of 1,000, 673 of them by its own violation, "select of one table in the drawn order with other rows" | none, a bug of reading the schema | 0 |
 | `schemaKeyListed` | 999 of 1,000, 897 of them by its own violation, "select of one table in the drawn order with rows too many" | none, a bug of reading the schema | 0 |
 | `schemaOutside` | 734 of 1,000, 281 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of reading the schema | 0 |
-| `schemaRolledBack` | 36 of 100, 10 of them by its own violation, "select of one table in the drawn order with rows too many" | none, a bug of reading the schema | 0 |
-| `schemaStale` | 50 of 100, 9 of them by its own violation, "select of one table in the drawn order with other rows" | none, a bug of reading the schema | 0 |
+| `schemaRolledBack` | 324 of 1,000, 104 of them by its own violation, "select of one table in the drawn order with rows too many: the engine gives" | none, a bug of reading the schema | 0 |
+| `schemaStale` | 528 of 1,000, 138 of them by its own violation, "select of one table in the drawn order with other rows: the engine gives" | none, a bug of reading the schema | 0 |
 | `schemaBoundOpen` | 108 of 1,000, 26 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of reading the schema | 0 |
 | `schemaOrderFirst` | 404 of 1,000, 299 of them by its own violation, "select of one table in sorted order with its rows in another order" | none, a bug of reading the schema | 0 |
-| `forwardAggregate` | 950 of 1,000, 525 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
-| `forwardDistinct` | 702 of 1,000, 473 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
-| `forwardLimit` | 802 of 1,000, 730 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
-| `forwardOneLevel` | 12 of 100, 12 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
-| `forwardInner` | 175 of 1,000, 174 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
-| `forwardSubquery` | 244 of 1,000, 230 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
-| `forwardBackward` | 723 of 1,000, 616 of them by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
-| `groupColumnFirst` | 29 of 100, 29 of them by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
-| `unionArmDrawn` | 85 of 100, 84 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
+| `forwardAggregate` | 950 of 1,000, 435 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
+| `forwardDistinct` | 687 of 1,000, 476 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
+| `forwardLimit` | 844 of 1,000, 701 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
+| `forwardOneLevel` | 917 of 1,000, 266 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
+| `forwardInner` | 140 of 1,000, 136 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
+| `forwardSubquery` | 217 of 1,000, 204 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
+| `forwardBackward` | 730 of 1,000, 596 of them by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `groupColumnFirst` | 206 of 1,000, 201 of them by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `unionArmDrawn` | 845 of 1,000, 826 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
 | `zeroSignLost` | 568 of 1,000, 568 of them by its own violation, "a compound select with other rows: the engine gives" | none, a bug of the order of rows | 0 |
 | `zeroSignLost` in `distinct` | 769 of 1,000, 727 of them by its own violation, "DISTINCT over a table in sorted order with another row of a group" | none, a bug of the order of rows | 0 |
-| `forwardGroup` | 6 of 8 in the default run, 2 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
-| `forwardNumber` | 2 of 4 in the default run, 2 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
-| `forwardFirstArm` | 2 of 2 in the default run, 2 of them by its own violation, "the answer depends on the draw of a direction" | none, a bug of the order of rows | 0 |
-| `groupZerosTaken` | 2 of 7 in the default run, 2 of them by its own violation, "a compound that is not refused, a select of which has groups with zeros of both signs" | none, a bug of the order of rows | 0 |
-| `unionFirstArm` | 34 of 100, 34 of them by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `zeroSignLost` in `aggregates` | 505 of 1,000, 495 of them by its own violation, "and the rules, in their order" | none, a bug of the order of rows | 0 |
+| `forwardGroup` | 829 of 1,000, 244 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
+| `forwardNumber` | 600 of 1,000, 585 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
+| `forwardFirstArm` | 643 of 1,000, 614 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
+| `groupZerosTaken` | 132 of 1,000, 130 of them by its own violation, "a compound that is not refused, a select of which has groups with zeros of both signs:" | none, a bug of the order of rows | 0 |
+| `sumPlain` in `forward` | 451 of 1,000, 444 of them by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `sumReverse` in `forward` | 299 of 1,000, 268 of them by its own violation, "with another error: the engine gives" | none, a bug of the order of rows | 0 |
+| `unionFirstArm` | 328 of 1,000, each by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
 | `keyTableOrder` | 469 of 1,000, 365 of them by its own violation, "the event of the join has statement.access" | none, a bug of keys of several columns | 0 |
 | `keyFirstFinds` | 376 of 1,000, 71 of them by its own violation, "inner join in delivered order without some rows" | none, a bug of keys of several columns | 0 |
 | `keyRangePast` | 401 of 1,000, 186 of them by its own violation, "select of one table in delivered order with rows too many" | none, a bug of keys of several columns | 0 |
@@ -3337,16 +3357,16 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `uniqueTargetIsKey` | 210 of 1,000, 199 of them by its own violation, ") do update set" | none, a bug of uniqueness | 0 |
 | `uniqueAnyIsKey` | 505 of 1,000, each by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
 | `uniqueOrderTotal` | 227 of 1,000, 126 of them by its own violation, `` the event of the join has statement.access " `` | none, a bug of uniqueness | 0 |
-| `orderNullable` | 603 of 1,000 before the profile drew a join in a subquery, 507 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderFirstColumn` | 688 of 1,000 before the profile drew a join in a subquery, 520 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderPlainIndex` | 280 of 1,000, 152 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderDropped` | 301 of 1,000, 240 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderAnyTable` | 367 of 1,000, 313 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderFirstTable` | 438 of 1,000, 260 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderPartShown` | 200 of 1,000 before the profile drew a join in a subquery, 131 of them by its own violation, `` ", and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "" `` | none, a bug of the rule of total orders | 0 |
-| `orderDistinctAny` | 61 of 1,000, 61 of them by its own violation, `` " with "", and the rules with "" `` | none, a bug of the rule of total orders | 0 |
-| `orderPartitionLeft` | 167 of 1,000, 108 of them by its own violation, "row_number under an ORDER BY that can tie" | none, a bug of the rule of total orders | 0 |
-| `orderFirstNamed` | 167 of 1,000, 167 of them by its own violation, `` "has statement.order.unique" `` | none, a bug of the rule of total orders | 0 |
+| `orderNullable` | 549 of 1,000, 436 of them by its own violation, "with "", and the rules with \" | none, a bug of the rule of total orders | 0 |
+| `orderFirstColumn` | 610 of 1,000, 466 of them by its own violation, "with "", and the rules with \" | none, a bug of the rule of total orders | 0 |
+| `orderPlainIndex` | 229 of 1,000, 143 of them by its own violation, "with "", and the rules with \" | none, a bug of the rule of total orders | 0 |
+| `orderDropped` | 278 of 1,000, 239 of them by its own violation, "with "", and the rules with \" | none, a bug of the rule of total orders | 0 |
+| `orderAnyTable` | 380 of 1,000, 310 of them by its own violation, "with "", and the rules with \" | none, a bug of the rule of total orders | 0 |
+| `orderFirstTable` | 455 of 1,000, 274 of them by its own violation, "with "", and the rules with \" | none, a bug of the rule of total orders | 0 |
+| `orderPartShown` | 222 of 1,000, 92 of them by its own violation, ", and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY" at offset" | none, a bug of the rule of total orders | 0 |
+| `orderDistinctAny` | 108 of 1,000, each by its own violation, "with "", and the rules with \" | none, a bug of the rule of total orders | 0 |
+| `orderPartitionLeft` | 131 of 1,000, 72 of them by its own violation, "row_number under an ORDER BY that can tie" | none, a bug of the rule of total orders | 0 |
+| `orderFirstNamed` | 173 of 1,000, each by its own violation, "has statement.order.unique \" | none, a bug of the rule of total orders | 0 |
 | `deletesLast` | 395 of 1,000, each by its own violation, ": the log is broken: it deletes a row of the table" | none, a bug of uniqueness | 0 |
 | `swapRefused` | 209 of 1,000, each by its own violation, ": the log is broken: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
 | `uniqueForgotten` | 897 of 1,000, 894 of them by its own violation, "the replay of the log holds" | none, a bug of uniqueness | 0 |
@@ -3375,6 +3395,23 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `nestedSpellings` | 377 of 1,000, each by its own violation, "the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add" | none, a bug of names in subqueries | 0 |
 | `nestedOrderDropped` | 370 of 1,000, each by its own violation, "the engine refuses the statement with "", and the form is "ORDER BY outside the list of SELECT DISTINCT"" | none, a bug of names in subqueries | 0 |
 | `nestedAscending` | 205 of 1,000, each by its own violation, "in order, and SQLite" | none, a bug of names in subqueries | 0 |
+| `conditionsTurned` | 387 of 1,000, 274 of them by its own violation, ", which no operator of the text has for a row that SQLite reaches;" | none, a bug of two features in one statement | 0 |
+| `conditionsAll` | 260 of 1,000, each by its own violation, ", which no operator of the text has for a row that SQLite reaches;" | none, a bug of two features in one statement | 0 |
+| `tooLongIsFalse` | 338 of 1,000, 150 of them by its own violation, ", and a value of the text has the error" | none, a bug of two features in one statement | 0 |
+| `failedRowGiven` | 392 of 1,000, 361 of them by its own violation, "before its error, and SQLite no row like that" | none, a bug of two features in one statement | 0 |
+| `longDropsLast` | 342 of 1,000, 325 of them by its own violation, ", and SQLite" | none, a bug of two features in one statement | 0 |
+| `divisionOverflows` | 502 of 1,000, each by its own violation, ", which no operator of the text has for a row that SQLite reaches;" | none, a bug of two features in one statement | 0 |
+| `failureEnds` | 637 of 1,000, 561 of them by its own violation, ", and SQLite" | none, a bug of two features in one statement | 0 |
+| `refusalShifted` | 878 of 1,000, each by its own violation, ": the engine refuses it with" | none, a bug of two features in one statement | 0 |
+| `groupRepeatedOnce` | 156 of 1,000, each by its own violation, ", and SQLite's record of a row has the value of two names twice:" | none, a bug of two features in one statement | 0 |
+| `carriedItemsLost` | 217 of 1,000, 62 of them by its own violation, ", and a value of the text has the error" | none, a bug of two features in one statement | 0 |
+| `differenceUnsigned` | 56 of 1,000, each by its own violation, ", and SQLite" | none, a bug of two features in one statement | 0 |
+| `differenceSigned` | 318 of 1,000, each by its own violation, ": the engine refuses it with" | none, a bug of two features in one statement | 0 |
+| `callsTaken` | 89 of 1,000, 73 of them by its own violation, ", and SQLite fails on every path:" | none, a bug of two features in one statement | 0 |
+| `callsRefused` | 281 of 1,000, each by its own violation, ": the engine refuses it with" | none, a bug of two features in one statement | 0 |
+| `unionsJoined` | 78 of 1,000, each by its own violation, ", and SQLite" | none, a bug of two features in one statement | 0 |
+| `unionsJoinedUnsigned` | 460 of 1,000, each by its own violation, ": the engine refuses it with" | none, a bug of two features in one statement | 0 |
+| `keepTooBig` | 44 of 1,000, 43 of them by its own violation, "the replay of the log holds" | none, a bug of two features in one statement | 0 |
 | `keysForgotten` | 981 of 1,000, 978 of them by its own violation, "the replay of the log holds" | none, a bug of foreign keys | 0 |
 | `dropKept` | 126 of 1,000, 87 of them by its own violation, "the replay of the log holds" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
 | `dropForgotten` | 893 of 1,000, 606 of them by its own violation, "the log is broken: it adds the column" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
@@ -3397,16 +3434,16 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `insertCountFirst` | 581 of 1,000, 386 of them by its own violation, "the engine does not give the error of SQLite, 1/1: no such column: " | none, a bug of the errors of an insert | 0 |
 | `insertTargetFirst` | 312 of 1,000, 104 of them by its own violation, "the engine does not give the error of SQLite, 1/1: table " | none, a bug of the errors of an insert | 0 |
 | `insertReturningFirst` | 261 of 1,000, 107 of them by its own violation, "the engine does not give the error of SQLite, 1/1: no such column: " | none, a bug of the errors of an insert | 0 |
-| `pointsTwice` | 196 of 300, 175 of them by its own violation, "with rows too many: the engine gives" | none, a bug of the lookups of an IN | 0 |
-| `pointsNull` | 13 of 100, 11 of them by its own violation, "with rows too many: the engine gives" | none, a bug of the lookups of an IN | 0 |
-| `pointsAsWritten` | 49 of 100, 46 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
-| `pointsLast` | 70 of 100, 61 of them by its own violation, "without some rows: the engine gives" | none, a bug of the lookups of an IN | 0 |
-| `pointsPin` | 50 of 100, 19 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
-| `pointsForward` | 48 of 100, 45 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
-| `pointsDescending` | 15 of 100, 12 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
-| `pointsWrongColumn` | 28 of 100, 18 of them by its own violation, "without some rows: the engine gives" | none, a bug of the lookups of an IN | 0 |
-| `pointsOneRow` | 33 of 100, 5 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
-| `pointsTrusted` | 26 of 100, 21 of them by its own violation, "with rows too many: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsTwice` | 618 of 1,000, 570 of them by its own violation, "with rows too many: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsNull` | 223 of 1,000, 188 of them by its own violation, "with rows too many: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsAsWritten` | 520 of 1,000, 477 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsLast` | 691 of 1,000, 628 of them by its own violation, "without some rows: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsPin` | 405 of 1,000, 192 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsForward` | 435 of 1,000, 387 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsDescending` | 127 of 1,000, 108 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsWrongColumn` | 290 of 1,000, 198 of them by its own violation, "without some rows: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsOneRow` | 289 of 1,000, 58 of them by its own violation, "with its rows in another order: the engine gives" | none, a bug of the lookups of an IN | 0 |
+| `pointsTrusted` | 253 of 1,000, 204 of them by its own violation, "with rows too many: the engine gives" | none, a bug of the lookups of an IN | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 995 of 1,000, 988 by a successful read on the spare and seven by a missing table | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |
@@ -3424,6 +3461,17 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `loadPosition` | 974 of 1,000, 500 of them by its own violation, another snapshot after the rest of the log, and 474 by a cache that does not serve or does not open | none, a bug of snapshots | 0 |
 | `loadUnchecked` | 655 of 1,000, each by its own violation, "… loads although its object … is damaged" | none, a bug of snapshots | 0 |
 | `loadCommitsEarly` | 524 of 1,000, each by its own violation, a cache that is not empty after a load that failed | none, a bug of snapshots | 0 |
+| `updateSkipped` | 842 of 1,000, 839 of them by its own violation, "gives 19/787: FOREIGN KEY constraint failed" | none, a bug of the updates of keys | 0 |
+| `updateColumns` | 463 of 1,000, 326 of them by its own violation, "gives 19/787: FOREIGN KEY constraint failed" | none, a bug of the updates of keys | 0 |
+| `updateOneLevel` | 125 of 1,000, 124 of them by its own violation, "gives 19/787: FOREIGN KEY constraint failed" | none, a bug of the updates of keys | 0 |
+| `updateFirstChild` | 577 of 1,000, 567 of them by its own violation, "gives 19/787: FOREIGN KEY constraint failed" | none, a bug of the updates of keys | 0 |
+| `updateLost` | 835 of 1,000, 572 of them by its own violation, "the replay of the log holds" | none, a bug of the updates of keys | 0 |
+| `updateTwice` | 279 of 1,000, 128 of them by its own violation, "it upserts the row" | none, a bug of the updates of keys | 0 |
+| `updateCollides` | 170 of 1,000, 131 of them by its own violation, "gives 19/787: FOREIGN KEY constraint failed" | none, a bug of the updates of keys | 0 |
+| `updateKept` | 481 of 1,000, 406 of them by its own violation, "a commit with a row whose foreign key has no parent" | none, a bug of the updates of keys | 0 |
+| `updateLoops` | 514 of 1,000, each by its own violation, "gives 1/1: triggers nested too deep" | none, a bug of the updates of keys | 0 |
+| `updateDeletes` | 507 of 1,000, 283 of them by its own violation, "gives 19/787: FOREIGN KEY constraint failed" | none, a bug of the updates of keys | 0 |
+| `updateCounted` | 805 of 1,000, each by its own violation, "rows in SQLite, and its caller was told" | none, a bug of the updates of keys | 0 |
 | `bodyRandomTwice` | 762 of 1,000, each by its own violation, "the engine refuses the statement with" | none, a bug of the columns of a body | 0 |
 | `bodyRandomWritten` | 157 of 1,000, each by its own violation, ": the engine gives not supported, and SQLite columns" | none, a bug of the columns of a body | 0 |
 | `bodyRandomOnce` | 767 of 1,000, each by its own violation, ": the engine gives columns" | none, a bug of the columns of a body | 0 |
@@ -3448,7 +3496,7 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `joinWholeReal` | 290 of 1,000, each by its own violation, "with other rows:" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `subqueryBlobEmpty` | 104 of 1,000, each by its own violation, "with other rows:" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 
-We measured the first 200 seeds on 2026-11-21 and repeated the checks for slice 14 on 2026-11-23 with `S4QL_ENGINE_SIM_SEEDS=200`. With `S4QL_ENGINE_SIM_SEEDS=1000`, we measured several statements on 2026-11-26, slice 15, `firstOfSeveral`, and arithmetic on 2026-11-30 after subqueries began failing at the second row and the generators began targeting those rows, upserts on 2026-12-03, the select list on 2026-12-04, and defaults and `randomblob` on 2026-12-08. We ran the seven bugs of `turns` on 2026-12-21 at 1,000 seeds each. On 2026-12-22 we ran all 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, three of `returning`, and the fifteen bugs of joins of two tables. On 2026-12-23 we ran the twelve bugs of DISTINCT, the twelve of the time, the nine of inserts of several rows, and the ten of `count(distinct x)`. On the same day we ran `keepValue`, `noRowMatches`, and `swapSubqueries` again, the ten bugs of `or`, and the eleven of joins of three tables or more. On 2026-12-24 we ran the eleven bugs of a CTE or a subquery in FROM and the eleven of expressions in `values`. On the same day we ran the thirteen of the expressions in `returning`, the sixteen of window functions, three of them in a body, and the twelve of IN of a subquery, and ran `descAscends`, `groupUnstable`, `groupKeyLate`, and `groupInputForward` again. Those twelve ran on seeds from 1<<40, before the profile `insubquery` took its seeds from 1<<62 and drew more of the statements that fail or are refused, so their figures are not those of today's seeds. On the same day we ran the ten bugs of `like`, before the merge with the bugs of 2026-12-23 and 2026-12-24. On the same day we ran the twelve bugs of the functions of text and numbers, on the seeds of slot 34 from 1<<62. On 2026-12-24 we also ran the ten of `alter table ... add column`. We also ran `nameOneSpelling`, `returningLikeEarly`, and `returningWholeReal`, and again `listBeforeLimit`, `nameFromZero`, `nameGroupAlias`, `nameGroupRange`, `returningConstantLate`, and `returningPartEarly`, whose profiles or code had changed. On the evening of that day we ran the eleven bugs of `union` and `union all`, and those of a CTE or a subquery in FROM again. Two of the latter, `bodyConditionBeforeLimit` and `bodyListByName`, ran on 2026-12-25, after each had met a symptom that its list did not have. On 2026-12-25 we also ran the twelve bugs of correlated subqueries. On the same day we ran `returningWholeReal` again, whose generator had changed, and the thirteen bugs of a body as a table of a join. On 2026-12-25 we also ran the fifteen bugs of foreign keys. On the same day we ran the thirteen bugs of a body as a table of a join. Nine of them had met symptoms that their lists did not have, each on fewer than ten seeds, and we ran them again with these in their lists. On the same day we ran the eleven bugs of reading the schema. Two of them, `schemaStale` and `schemaRolledBack`, ran on 100 seeds. `schemaOutside` and `schemaBoundOpen` ran on today's statements, and the other seven at 1,000 seeds before the profile drew the last of its refusals and of its reads. On the same day we ran the ten bugs of `alter table ... drop column`, `dropKept` again after it had met symptoms that its list did not have. On the same day we ran the eleven bugs of parameters. Five of them ran 1,000 seeds. The other six met symptoms that their lists did not have, each on one seed, at which the run stops, and their counts are those of the first 200 seeds. Their lists have these symptoms now, and the nightly runs 1,000. On the same day we ran nine of the eleven bugs of `insert ... select`, and `selectedByName` and `selectedDefaultNull` on 200 seeds. That evening we ran the eleven bugs of `on update cascade`, and `updateKept` twice again for the same reason. The fifteen ran again on 100 seeds after the keys had taken SQLite's order, and each was found about as often. The twelve bugs of JSON are not in the table: on that day each was found by more than one in ten of 60 to 150 seeds of `json`, and the nightly runs 1,000. On 2026-12-26 we ran the fourteen bugs of the columns of a body beside a window function.
+We measured the first 200 seeds on 2026-11-21 and repeated the checks for slice 14 on 2026-11-23 with `S4QL_ENGINE_SIM_SEEDS=200`. With `S4QL_ENGINE_SIM_SEEDS=1000`, we measured several statements on 2026-11-26, slice 15, `firstOfSeveral`, and arithmetic on 2026-11-30 after subqueries began failing at the second row and the generators began targeting those rows, upserts on 2026-12-03, the select list on 2026-12-04, and defaults and `randomblob` on 2026-12-08. We ran the seven bugs of `turns` on 2026-12-21 at 1,000 seeds each. On 2026-12-22 we ran all 71 bugs of the `aggregates` profile, `keyFailsLate`, `listBeforeLimit`, three of `returning`, and the fifteen bugs of joins of two tables. On 2026-12-23 we ran the twelve bugs of DISTINCT, the twelve of the time, the nine of inserts of several rows, and the ten of `count(distinct x)`. On the same day we ran `keepValue`, `noRowMatches`, and `swapSubqueries` again, the ten bugs of `or`, and the eleven of joins of three tables or more. On 2026-12-24 we ran the eleven bugs of a CTE or a subquery in FROM and the eleven of expressions in `values`. On the same day we ran the thirteen of the expressions in `returning`, the sixteen of window functions, three of them in a body, and the twelve of IN of a subquery, and ran `descAscends`, `groupUnstable`, `groupKeyLate`, and `groupInputForward` again. Those twelve ran on seeds from 1<<40, before the profile `insubquery` took its seeds from 1<<62 and drew more of the statements that fail or are refused, so their figures are not those of today's seeds. On the same day we ran the ten bugs of `like`, before the merge with the bugs of 2026-12-23 and 2026-12-24. On the same day we ran the twelve bugs of the functions of text and numbers, on the seeds of slot 34 from 1<<62. On 2026-12-24 we also ran the ten of `alter table ... add column`. We also ran `nameOneSpelling`, `returningLikeEarly`, and `returningWholeReal`, and again `listBeforeLimit`, `nameFromZero`, `nameGroupAlias`, `nameGroupRange`, `returningConstantLate`, and `returningPartEarly`, whose profiles or code had changed. On the evening of that day we ran the eleven bugs of `union` and `union all`, and those of a CTE or a subquery in FROM again. Two of the latter, `bodyConditionBeforeLimit` and `bodyListByName`, ran on 2026-12-25, after each had met a symptom that its list did not have. On 2026-12-25 we also ran the twelve bugs of correlated subqueries. On the same day we ran `returningWholeReal` again, whose generator had changed, and the thirteen bugs of a body as a table of a join. On 2026-12-25 we also ran the fifteen bugs of foreign keys. On the same day we ran the thirteen bugs of a body as a table of a join. Nine of them had met symptoms that their lists did not have, each on fewer than ten seeds, and we ran them again with these in their lists. On the same day we ran the eleven bugs of reading the schema. Two of them, `schemaStale` and `schemaRolledBack`, ran on 100 seeds. `schemaOutside` and `schemaBoundOpen` ran on today's statements, and the other seven at 1,000 seeds before the profile drew the last of its refusals and of its reads. On the same day we ran the ten bugs of `alter table ... drop column`, `dropKept` again after it had met symptoms that its list did not have. On the same day we ran the eleven bugs of parameters. Five of them ran 1,000 seeds. The other six met symptoms that their lists did not have, each on one seed, at which the run stops, and their counts are those of the first 200 seeds. Their lists have these symptoms now, and the nightly runs 1,000. On the same day we ran nine of the eleven bugs of `insert ... select`, and `selectedByName` and `selectedDefaultNull` on 200 seeds. That evening we ran the eleven bugs of `on update cascade`, and `updateKept` twice again for the same reason. The fifteen ran again on 100 seeds after the keys had taken SQLite's order, and each was found about as often. On 2026-12-26 we ran the fourteen bugs of the columns of a body beside a window function. The rows of the profiles `forward`, `selectlist`, `aggregates`, `uniqueorder`, `correlated`, `crossed`, `returningexprs`, and `valuesexprs`, whose draws had changed, and of the bugs that had no count, are of the [nightly of 2026-12-27](https://github.com/maragudk/s4ql/actions/runs/52102526612) on the branch `test-debt`.
 
 For the first three bugs of `turns`, we also tried the same 1,000 seeds of `computed` in default and hammer. Neither found `defaultKept` or `leaseKept`. With `positionKept`, 186 seeds in default and 403 in hammer showed a violation. These two counts include any violation, and each detecting seed passed without the bug. Even hammer's single instance can fall behind its own log. If a manifest swap succeeds after the caller gives up, [the lease task](../core/lease.go) discovers the commit and catches up the cache before serving again.
 
