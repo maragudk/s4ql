@@ -139,6 +139,7 @@ func TestEngine_compoundErrors(t *testing.T) {
 
 	t.Run("should take 500 arms and no more", func(t *testing.T) {
 		d.run("select 1" + strings.Repeat(" union all select 1", 499)).ok()
+		d.run("select 1 as k order by k" + strings.Repeat(" union all select 1", 499)).is("1/1: ORDER BY clause should come after UNION ALL not before")
 		d.run("select 1" + strings.Repeat(" union all select 1", 500)).is("1/1: too many terms in compound SELECT")
 	})
 
@@ -469,7 +470,7 @@ func TestEngine_compoundAccess(t *testing.T) {
 				"statement.arms.rows": "2,1,3", "statement.access": "full_scan", "statement.index": "", "statement.rows_read": "6", "statement.rows": "6",
 				"statement.bodies": "", "statement.direction": "", "statement.distinct.rows": ""}},
 		{"should count the rows that a UNION compares", "select k from t union select k from u",
-			map[string]string{"statement.arms": "2", "statement.arms.rows": "4,3", "statement.distinct.rows": "7", "statement.rows_read": "7", "statement.rows": "4", "statement.spool_rows": "4"}},
+			map[string]string{"statement.arms": "2", "statement.arms.rows": "4,3", "statement.distinct.rows": "7", "statement.rows_read": "7", "statement.rows": "4", "statement.spool_rows": "4", "statement.spool_bytes": "84"}},
 		{"should have the arms before the last UNION and after it", "select k from t where k = 1 union select k from u where k = 1 union all select 7",
 			map[string]string{"statement.arms": "3", "statement.arms.table": "t,u,", "statement.arms.access": "primary_key,primary_key,", "statement.arms.rows": "1,1,1", "statement.rows": "2"}},
 		{"should read no arm for LIMIT 0", "select k from t union all select k from u order by k limit 0",

@@ -16,7 +16,8 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [storage-core.md](todo/storage-core.md): what is open or not built in the storage core.
 - [snapshots.md](todo/snapshots.md): the piece of work snapshots, which shorten the open of an empty cache: the format, and a write and a load for tests, are built; writing by the holder and opening from one are agreed and not built.
 - [storage-core-tests.md](todo/storage-core-tests.md): what the tests of the storage core and the simulation harness do not show yet.
-- [ci.md](todo/ci.md): faults seen in CI's jobs that are not fixed, and what is open in the rounds of mutation testing in CI.
+- [ci.md](todo/ci.md): faults seen in CI's jobs that are not fixed.
+- [mutation.md](todo/mutation.md): mutation testing: what is open in its rounds in CI, and the survivors of the last one.
 - [performance.md](todo/performance.md): performance measurement.
 - [wal-index.md](todo/wal-index.md): the memory-mapped wal-index.
 - [storage-formats.md](todo/storage-formats.md): the manifest and the commit object.

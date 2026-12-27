@@ -424,6 +424,17 @@ func TestEngine_distinctEvent(t *testing.T) {
 		is.Equal(t, tc.spooled, ev["statement.spool_rows"], tc.q)
 		is.Equal(t, tc.drawn, ev[engine.AttrDirection] != "", tc.q)
 	}
+	// Equal rows without a REAL are the same, so the first of a group is given before the others are read.
+	i.e.SetPath(engine.Path{Backward: true})
+	rows, err := i.c.Query(t.Context(), "select distinct a from t")
+	is.NotError(t, err)
+	for _, err := range rows.All() {
+		is.NotError(t, err)
+		break
+	}
+	is.NotError(t, rows.Close())
+	ev, _ := h.last(t)
+	is.Equal(t, "1", ev["statement.distinct.rows"])
 }
 
 // distincts reports whether s is a SELECT DISTINCT.

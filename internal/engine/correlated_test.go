@@ -363,6 +363,13 @@ func TestEngine_correlated(t *testing.T) {
 		}
 	})
 
+	t.Run("should give SQLite's error for a subquery that groups by an alias of an aggregate outside it, whatever it groups by after that", func(t *testing.T) {
+		d := newDuo(t, 0, inSubquerySetUp...)
+		for _, terms := range []string{"c", "c, m", "m, c", "c, k"} {
+			d.run("select count(*) as c, k as m from t where (select 1 from u group by " + terms + ") = 1 group by k").is("1/1: aggregate functions are not allowed in the GROUP BY clause")
+		}
+	})
+
 	t.Run("should refuse two subqueries of SET that both fail in SQLite, which changes the columns in the order of the table", func(t *testing.T) {
 		d := newDuo(t, 0, inSubquerySetUp...)
 		d.refused("second subquery of * of more than one column", "(select * from t", "update t set n = (select * from u), a = (select * from t as o)")

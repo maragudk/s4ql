@@ -1702,6 +1702,14 @@ func TestBuild(t *testing.T) {
 		is.Equal(t, "[table t]", fmt.Sprint(f.calls))
 	})
 
+	t.Run("should pass on an error of the read of the indexes of the table of a drop of a column, and drop nothing", func(t *testing.T) {
+		f := newFake().with("t", []string{"k", "v"})
+		f.indexesFails = errors.New("the indexes fail")
+		err := sink(f, "alter table t drop column v")
+		is.True(t, errors.Is(err, f.indexesFails))
+		is.Equal(t, "[table t indexes t]", fmt.Sprint(f.calls))
+	})
+
 	t.Run("should pass on an error of the lookup of a table and of an index of a create index and a drop index, and create and drop nothing", func(t *testing.T) {
 		f := newFake().with("t", []string{"k", "v"})
 		f.tableFails = errors.New("the lookup of the table fails")

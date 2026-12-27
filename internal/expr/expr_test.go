@@ -1185,6 +1185,10 @@ func TestCheck(t *testing.T) {
 			{stmt.Expression{Kind: stmt.ExprIsNull, Operator: stmt.OpIsNull, Operands: []stmt.Expression{column, column}}, "IS NULL with 2 operands"},
 			{stmt.Expression{Kind: stmt.ExprNegate, Operands: []stmt.Expression{{Kind: stmt.ExprIsNull, Operator: stmt.OpIsNull, Operands: []stmt.Expression{column}}}},
 				"IS NULL of the operator 7 in arithmetic"},
+			{stmt.Expression{Kind: stmt.ExprNegate, Operands: []stmt.Expression{{Kind: stmt.ExprIn, Operator: stmt.OpIn, Operands: []stmt.Expression{column, column}}}},
+				"IN of the operator 10 with 2 operands in arithmetic"},
+			{stmt.Expression{Kind: stmt.ExprNegate, Operands: []stmt.Expression{{Kind: stmt.ExprLike, Operator: stmt.OpLike, Operands: []stmt.Expression{text, text}}}},
+				"LIKE of the operator 13 with 2 operands in arithmetic"},
 			{stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{column,
 				{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{column, column}}}}, "comparison of the operator 1 in a comparison"},
 			{stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{column, {Kind: stmt.ExprValue, Value: stmt.Null{}}}}, "a literal of stmt.Null in arithmetic"},
@@ -1743,6 +1747,7 @@ func TestBound_Long(t *testing.T) {
 		{src: "null || cast(x'ff' as text) || (? || ?)", args: []*s4qlpb.Value{long, long}, want: expr.ErrTooLong},
 		{src: "1 / ? + cast(cast(? || ? as text) as real)", args: []*s4qlpb.Value{integer(0), long, long}, want: expr.ErrTooLong},
 		{src: "cast(x'ff' as text) || ? || ?", args: []*s4qlpb.Value{long, long}, want: expr.ErrInvalidText},
+		{src: "cast(1 / ? as text) || ?", args: []*s4qlpb.Value{integer(0), text(strings.Repeat("a", 80))}, want: expr.ErrDivisionByZero},
 		{src: "cast(? as text) || ?", args: []*s4qlpb.Value{blob([]byte(strings.Repeat("\xff", 60))), long}, want: expr.ErrInvalidText},
 	} {
 		t.Run("should find whether a concatenation is too long in "+test.src, func(t *testing.T) {
