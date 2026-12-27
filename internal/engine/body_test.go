@@ -238,7 +238,6 @@ func TestEngine_bodyForms(t *testing.T) {
 
 // TestEngine_bodySeveralTypes reads a column of a body whose values are of several types, which no table has.
 func TestEngine_bodySeveralTypes(t *testing.T) {
-	const oneType = "; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real"
 	bodies := []struct{ name, src string }{
 		{"merged", "(select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p) as x"},
 		{"streamed", "(select k, coalesce(r, a) as n, coalesce(s, k) as m, coalesce(a, 0) as i from p order by k limit 6) as x"},
@@ -265,23 +264,23 @@ func TestEngine_bodySeveralTypes(t *testing.T) {
 		t.Run("should refuse to compare or order the values over a body that is "+body.name, func(t *testing.T) {
 			d := distinctDuo(t, 0)
 			for _, tc := range []struct{ src, message string }{
-				{"select k from BODY where n = 1", "an integer literal compared with the column x.n of type integer or real" + oneType},
-				{"select k from BODY where 1.5 < n", "a real literal compared with the column x.n of type integer or real" + oneType},
-				{"select k from BODY where m = 'x'", "a string literal compared with the column x.m of type one of several" + oneType},
-				{"select k from BODY where k = 1 or n = 1", "an integer literal compared with the column x.n of type integer or real" + oneType},
-				{"select k from BODY where n = n", "the column x.n of type integer or real compared with the column x.n of type integer or real" + oneType},
-				{"select k from BODY where i = n", "the column x.n of type integer or real compared with the column x.i of type INTEGER" + oneType},
-				{"select k from BODY where n in (1, 2)", "an integer literal compared with the column x.n of type integer or real" + oneType},
-				{"select k, n from BODY order by n, k", "values of several types in ORDER BY" + oneType},
-				{"select k, m as z from BODY order by z, k", "values of several types in ORDER BY" + oneType},
-				{"select distinct n from BODY", "values of several types in DISTINCT" + oneType},
-				{"select n, count(*) from BODY group by n", "values of several types in GROUP BY" + oneType},
-				{"select max(n) from BODY", "values of several types in max" + oneType},
-				{"select k, row_number() over (order by n, k) from BODY", "values of several types in ORDER BY" + oneType},
-				{"select k, row_number() over (partition by i, m order by k) from BODY", "values of several types in PARTITION BY" + oneType},
-				{"select sum(m) from BODY", "values of several types in sum" + oneType},
-				{"select m + 1 from BODY", "column of values of several types in arithmetic" + oneType},
-				{"select case when m = 'x' then 1 end from BODY", "values of several types compared with text" + oneType},
+				{"select k from BODY where n = 1", "an integer literal compared with the column x.n of type integer or real"},
+				{"select k from BODY where 1.5 < n", "a real literal compared with the column x.n of type integer or real"},
+				{"select k from BODY where m = 'x'", "a string literal compared with the column x.m of type one of several"},
+				{"select k from BODY where k = 1 or n = 1", "an integer literal compared with the column x.n of type integer or real"},
+				{"select k from BODY where n = n", "the column x.n of type integer or real compared with the column x.n of type integer or real"},
+				{"select k from BODY where i = n", "the column x.n of type integer or real compared with the column x.i of type INTEGER"},
+				{"select k from BODY where n in (1, 2)", "an integer literal compared with the column x.n of type integer or real"},
+				{"select k, n from BODY order by n, k", "values of several types in ORDER BY"},
+				{"select k, m as z from BODY order by z, k", "values of several types in ORDER BY"},
+				{"select distinct n from BODY", "values of several types in DISTINCT"},
+				{"select n, count(*) from BODY group by n", "values of several types in GROUP BY"},
+				{"select max(n) from BODY", "values of several types in max"},
+				{"select k, row_number() over (order by n, k) from BODY", "values of several types in ORDER BY"},
+				{"select k, row_number() over (partition by i, m order by k) from BODY", "values of several types in PARTITION BY"},
+				{"select sum(m) from BODY", "values of several types in sum"},
+				{"select m + 1 from BODY", "column of values of several types in arithmetic"},
+				{"select case when m = 'x' then 1 end from BODY", "values of several types compared with text"},
 			} {
 				src := strings.ReplaceAll(tc.src, "BODY", body.src)
 				got := d.i.query(src)
@@ -746,154 +745,65 @@ func TestEngine_bodySpool(t *testing.T) {
 	})
 }
 
-// TestEngine_bodyRefusals has the refusals of the engine and of the statement pass, and runs what each
-// says to write instead, whose rows must be those that SQLite gives for the refused statement.
+// TestEngine_bodyRefusals has the refusals of the engine and of the statement pass.
 func TestEngine_bodyRefusals(t *testing.T) {
-	const ties = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "
-	for _, tc := range []struct{ name, refused, message, follow string }{
-		{"should name the key that the body does not show", "select a from (select a from p) as x order by a limit 2", ties + "add k to its list, and order by it too",
-			"select a from (select a, k from p) as x order by a, k limit 2"},
-		{"should name the key that the ORDER BY leaves out", "select a from (select a, k from p) as x order by a limit 3", ties + "order by k too",
-			"select a from (select a, k from p) as x order by a, k limit 3"},
-		{"should name the key by the name that the body gives it", "with x(b, c) as (select a, k from p) select b from x order by b limit 3", ties + "order by c too",
-			"with x(b, c) as (select a, k from p) select b from x order by b, c limit 3"},
-		{"should name the keys of both tables of a join", "select v from (select v from p join c on c.p = p.k) as x order by v limit 2", ties + "add p.k, c.k to its list, under a name of its own, and order by it too",
-			"select v from (select v, p.k as pk, c.k as ck from p join c on c.p = p.k) as x order by v, pk, ck limit 2"},
-		{"should name a grouping term that the body does not show", "select n from (select count(*) as n from p group by a) as x order by n limit 2", ties + "add a to its list, and order by it too",
-			"select n from (select count(*) as n, a from p group by a) as x order by n, a limit 2"},
-		{"should name a grouping term that the ORDER BY leaves out", "select n from (select count(*) as n, a from p group by a) as x order by n limit 2", ties + "order by a too",
-			"select n from (select count(*) as n, a from p group by a) as x order by n, a limit 2"},
-		{"should say to show an expression of GROUP BY", "select n from (select count(*) as n from p group by a + 1) as x order by n limit 2", ties + "add the expression of its GROUP BY to its list, and order by it too",
-			"select n from (select count(*) as n, a + 1 as g from p group by a + 1) as x order by n, g limit 2"},
-		{"should name the columns of a DISTINCT", "select a from (select distinct a, s from p) as x order by a limit 4", ties + "order by s too",
-			"select a from (select distinct a, s from p) as x order by a, s limit 4"},
-		{"should name the number of a row, which tells the equal rows of a UNION ALL apart", "with u as (select a from p union all select a from p), x as (select a, row_number() over (order by a) as rn from u) select a, rn from x order by a limit 1", ties + "order by rn too",
-			"with u as (select a from p union all select a from p), x as (select a, row_number() over (order by a) as rn from u) select a, rn from x order by a, rn limit 1"},
-		{"should name the hidden column and the number of a row over a UNION ALL", "with u as (select a from p union all select a from p), x as (select row_number() over (order by a) as rn from u) select rn from x limit 1", ties + "add a to its list, and order by it and rn too",
-			"with u as (select a from p union all select a from p), x as (select row_number() over (order by a) as rn, a from u) select rn from x order by a, rn limit 1"},
-		{"should say to give a sixth column of one name an alias", "select k from (select k, a, a, a, a, a, a from p) as x where k = 1", "more than five columns of one name in a CTE or a subquery in FROM; give each an alias of its own",
-			"select k from (select k, a, a, a, a, a, a as g from p) as x where k = 1"},
-		{"should say to move an ORDER BY without LIMIT", "select k, a from (select k, a from p order by a desc, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
-			"select k, a from (select k, a from p) as x order by a desc, k"},
-		{"should say to leave out RECURSIVE", "with recursive x as (select k from p) select k from x", "WITH RECURSIVE; leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next",
-			"with x as (select k from p) select k from x"},
-		{"should say to leave out a hint", "with x as materialized (select k from p) select k from x", "MATERIALIZED; leave out the hint, which changes no row",
-			"with x as (select k from p) select k from x"},
-		{"should say to write SELECT for VALUES", "with x(a, b) as (values (1, 'x')) select b, a from x", "VALUES in a CTE or a subquery in FROM; write SELECT with the values of one row, without FROM",
-			"with x(a, b) as (select 1, 'x') select b, a from x"},
-		{"should name the keys of every table of a join", "select v from (select c.v from p left join c on c.p = p.k join p as q on q.k = p.k) as x order by v limit 2", ties + "add p.k, c.k, q.k to its list, under a name of its own, and order by it too",
-			"select v from (select c.v, p.k as pk, c.k as ck, q.k as qk from p left join c on c.p = p.k join p as q on q.k = p.k) as x order by v, pk, ck, qk limit 2"},
-		{"should refuse an ON of a body that names a later table, though the conditions of a merged join filter together", "select v from (select c.v, q.a from p join c on c.p = p.k and q.a = 1 join p as q on q.k = p.k) as x where a = 1", "ON that names q, a table after its join; move the condition into WHERE for the same rows",
-			"select v from (select c.v, q.a from p join c on c.p = p.k join p as q on q.k = p.k where q.a = 1) as x where a = 1"},
-		{"should say to leave out an ORDER BY under an aggregate", "select sum(a) from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
-			"select sum(a) from (select a from p)"},
-		{"should say to leave out an ORDER BY under a DISTINCT", "select distinct a from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
-			"select distinct a from (select a from p)"},
-		{"should say to move the ORDER BY of a DISTINCT by its own columns", "select a from (select distinct a from p order by a desc)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list",
-			"select a from (select distinct a from p) order by a desc"},
-		{"should say to group for the ORDER BY of a DISTINCT by another column", "select a from (select distinct a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list",
-			"select a from (select a, min(k) as first from p group by a) order by first"},
-		{"should say to show the column of an ORDER BY", "select k from (select k from p order by a, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY",
-			"select k from (select k, a from p) as x order by a, k"},
-		{"should name a grouping term of a join by its table", "select n from (select count(*) as n from p join c on c.p = p.k group by p.k) as x order by n limit 2", ties + "add p.k to its list, and order by it too",
-			"select n from (select count(*) as n, p.k as g from p join c on c.p = p.k group by p.k) as x order by n, g limit 2"},
-		{"should say to show a key through each body", "select a from (select a from (select a from p) as y) as x order by a limit 2", ties + "add k to its list and to that of each body inside it that lacks it, under a name of its own, and order by it too",
-			"select a from (select a, k from (select a, k from p) as y) as x order by a, k limit 2"},
-		{"should say to show a key under another name than that of a result column", "select a as k from (select a from p) as x order by a limit 2", ties + "add k to its list, under a name of its own, and order by it too",
-			"select a as k from (select a, k as key from p) as x order by a, key limit 2"},
-		{"should say to show a key of a join under another name than that of a result column", "select v as k from (select c.v from p join c on c.p = p.k) order by v limit 2", ties + "add p.k, c.k to its list, under a name of its own, and order by it too",
-			"select v as k from (select c.v, p.k as first, c.k as second from p join c on c.p = p.k) order by v, first, second limit 2"},
-		{"should say to show a key under another name than that of a column of the body", "select k from (select a as k from p) as x order by k limit 2", ties + "add k to its list, under a name of its own, and order by it too",
-			"select k from (select a as k, k as first from p) as x order by k, first limit 2"},
-		{"should say to show a key only where a body lacks it", "select n from (select n from (select count(*) as n, a as v from p group by a, k) as y) as x order by n limit 2", ties + "add k, v to its list and to that of each body inside it that lacks it, under a name of its own, and order by it too",
-			"select n from (select n, k, v from (select count(*) as n, a as v, k from p group by a, k) as y) as x order by n, k, v limit 2"},
-		{"should name a grouping term as GROUP BY does", "select n from (select count(*) as n from p join c on c.p = p.k group by a) as x order by n limit 2", ties + "add a to its list, and order by it too",
-			"select n from (select count(*) as n, a from p join c on c.p = p.k group by a) as x order by n, a limit 2"},
-		{"should say to show a key in quotes under another name than that of a result column", "select a as \"order\" from (select a from (select k as \"order\", a from p) as y) order by a limit 1", ties + "add \"order\" to its list, under a name of its own, and order by it too",
-			"select a as \"order\" from (select a, \"order\" as first from (select k as \"order\", a from p) as y) order by a, first limit 1"},
-		{"should say to leave out the ORDER BY of a DISTINCT under an aggregate", "select count(*) from (select distinct a from p order by a)", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list",
-			"select count(*) from (select distinct a from p)"},
-		{"should name a key by its table where an alias after a * has its name", "select *, k as k from (select k, a from p) as x order by a limit 2", ties + "order by x.k too",
-			"select *, k as k from (select k, a from p) as x order by a, x.k limit 2"},
-		{"should say to name a subquery whose key a result column of a DISTINCT hides", "select distinct k, a as k from (select k, a from p) order by a limit 2", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add x.k to the ORDER BY, with x as the alias of the subquery",
-			"select distinct k, a as k from (select k, a from p) as x order by a, x.k limit 2"},
-		{"should name also the rest of a key that a body shows in part two bodies down", "select n from (select n, a from (select count(*) as n, a from p group by a, s) as y) as x order by n limit 2", ties + "add s to its list and to that of each body inside it that lacks it, under a name of its own, and order by it and a too",
-			"select n from (select n, a, s from (select count(*) as n, a, s from p group by a, s) as y) as x order by n, s, a limit 2"},
-		{"should name also the rest of a key that the body shows in part", "select n from (select a, count(*) as n from p group by a, s) as x order by n limit 2", ties + "add s to its list, and order by it and a too",
-			"select n from (select a, count(*) as n, s from p group by a, s) as x order by n, s, a limit 2"},
-		{"should name a key that a result column hides by its table", "select a as k from (select k, a from p) as x order by a limit 2", ties + "order by x.k too",
-			"select a as k from (select k, a from p) as x order by a, x.k limit 2"},
-		{"should say to name a subquery whose key a result column hides", "select a as k from (select k, a from p) order by a limit 2", ties + "order by x.k too, with x as the alias of the subquery",
-			"select a as k from (select k, a from p) as x order by a, x.k limit 2"},
-		{"should say to leave out a CTE that nothing reads", "with x as (select k from p order by k) select a from p", "part of a CTE that nothing reads; leave out the CTE",
-			"select a from p"},
+
+	for _, tc := range []struct{ refused, message string }{
+		{"select a from (select a from p) as x order by a limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select a from (select a, k from p) as x order by a limit 3", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"with x(b, c) as (select a, k from p) select b from x order by b limit 3", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select v from (select v from p join c on c.p = p.k) as x order by v limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select n from (select count(*) as n from p group by a) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select n from (select count(*) as n, a from p group by a) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select n from (select count(*) as n from p group by a + 1) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select a from (select distinct a, s from p) as x order by a limit 4", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"with u as (select a from p union all select a from p), x as (select a, row_number() over (order by a) as rn from u) select a, rn from x order by a limit 1", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"with u as (select a from p union all select a from p), x as (select row_number() over (order by a) as rn from u) select rn from x limit 1", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select k from (select k, a, a, a, a, a, a from p) as x where k = 1", "more than five columns of one name in a CTE or a subquery in FROM"},
+		{"select k, a from (select k, a from p order by a desc, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
+		{"with recursive x as (select k from p) select k from x", "WITH RECURSIVE"},
+		{"with x as materialized (select k from p) select k from x", "MATERIALIZED"},
+		{"with x(a, b) as (values (1, 'x')) select b, a from x", "VALUES in a CTE or a subquery in FROM"},
+		{"select v from (select c.v from p left join c on c.p = p.k join p as q on q.k = p.k) as x order by v limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select v from (select c.v, q.a from p join c on c.p = p.k and q.a = 1 join p as q on q.k = p.k) as x where a = 1", "ON that names q, a table after its join"},
+		{"select sum(a) from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
+		{"select distinct a from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
+		{"select a from (select distinct a from p order by a desc)", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
+		{"select a from (select distinct a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
+		{"select k from (select k from p order by a, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
+		{"select n from (select count(*) as n from p join c on c.p = p.k group by p.k) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select a from (select a from (select a from p) as y) as x order by a limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select a as k from (select a from p) as x order by a limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select v as k from (select c.v from p join c on c.p = p.k) order by v limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select k from (select a as k from p) as x order by k limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select n from (select n from (select count(*) as n, a as v from p group by a, k) as y) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select n from (select count(*) as n from p join c on c.p = p.k group by a) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select a as \"order\" from (select a from (select k as \"order\", a from p) as y) order by a limit 1", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select count(*) from (select distinct a from p order by a)", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
+		{"select *, k as k from (select k, a from p) as x order by a limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select distinct k, a as k from (select k, a from p) order by a limit 2", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie"},
+		{"select n from (select n, a from (select count(*) as n, a from p group by a, s) as y) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select n from (select a, count(*) as n from p group by a, s) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select a as k from (select k, a from p) as x order by a limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"select a as k from (select k, a from p) order by a limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
+		{"with x as (select k from p order by k) select a from p", "part of a CTE that nothing reads"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.refused, func(t *testing.T) {
 			d := distinctDuo(t, 0)
 			got := d.i.query(tc.refused)
 			is.Equal(t, "not supported", got.err)
 			message, _, _ := strings.Cut(got.message, " (at offset")
 			is.Equal(t, "s4ql: not supported: "+tc.message, message)
-			want := d.o.run(t, tc.refused)
-			is.Equal(t, "", want.err, want.message)
-			follow := d.run(tc.follow)
-			follow.ok()
-			rows := follow.got.rows
-			if strings.LastIndex(tc.follow, "order by") <= strings.LastIndex(tc.follow, ")") {
-				slices.Sort(rows)
-				slices.Sort(want.rows)
-			}
-			is.EqualSlice(t, want.rows, rows)
+			is.Equal(t, "", d.o.run(t, tc.refused).err)
 		})
 	}
-
-	t.Run("should say to read a tree level by level", func(t *testing.T) {
-		d := newDuo(t, 0, "create table n (k int primary key, parent int) strict, without rowid", "create index np on n (parent)",
-			"insert into n values (1, null)", "insert into n values (2, 1)", "insert into n values (3, 1)", "insert into n values (4, 3)", "insert into n values (5, 4)", "insert into n values (6, null)")
-		const refused = "with recursive x as (select k from n where k = 1 union all select n.k from n join x on n.parent = x.k) select k from x"
-		got := d.i.query(refused)
-		is.True(t, strings.Contains(got.message, "read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next"), got.message)
-		level := d.i.query("select k from n where k = 1").rows
-		var tree []string
-		for len(level) > 0 {
-			tree = append(tree, level...)
-			// Two arguments at a time, so that one text serves every level.
-			var next []string
-			for keys := range slices.Chunk(level, 2) {
-				got := d.i.query(fmt.Sprintf("select k from n where parent in (%s, %s)", keys[0], keys[len(keys)-1]))
-				is.Equal(t, "", got.err)
-				next = append(next, got.rows...)
-			}
-			level = next
-		}
-		want := d.o.run(t, refused).rows
-		slices.Sort(tree)
-		slices.Sort(want)
-		is.EqualSlice(t, want, tree)
-	})
-
-	t.Run("should say to run a subquery with a body as a statement of its own", func(t *testing.T) {
-		d := distinctDuo(t, 0)
-		for _, tc := range []struct{ refused, alone string }{
-			{"with x as (select k from p where a = 1) select k from c where p = (select max(k) from x)", "with x as (select k from p where a = 1) select max(k) from x"},
-			{"select k from c where p = (select max(k) from (select k from p where a = 1))", "select max(k) from (select k from p where a = 1)"},
-		} {
-			got := d.i.query(tc.refused)
-			is.True(t, strings.Contains(got.message, "in a statement of its own"), got.message)
-			value := d.i.query(tc.alone).rows
-			is.EqualSlice(t, []string{"6"}, value)
-			follow := d.run("select k from c where p = ?", 6)
-			follow.ok()
-			is.EqualSlice(t, d.o.run(t, tc.refused).rows, follow.got.rows)
-		}
-	})
 
 	t.Run("should say to call randomblob in the select", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		got := d.i.query("select length(r) from (select hex(randomblob(4)) as r from p) as x")
 		is.Equal(t, "not supported", got.err)
 		got = d.i.query("select r from (select k, hex(randomblob(4)) as r from p) as x")
-		is.True(t, strings.Contains(got.message, "randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows"), got.message)
+		is.True(t, strings.Contains(got.message, "randomblob in a CTE or a subquery in FROM"), got.message)
 		got = d.i.query("select hex(randomblob(4)) as r from (select k from p) as x")
 		is.Equal(t, "", got.err)
 		is.Equal(t, 7, len(got.rows))
@@ -1069,7 +979,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		}
 		return ""
 	}
-	if failure := judgeAdvice(c, got, count); failure != "" {
+	if failure := judgeForm(c, got, count); failure != "" {
 		return fail("%v", failure)
 	}
 	if c.Draws {
@@ -1125,7 +1035,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	}
 	countNeeds("a select over a body", got, event, count)
 	if got.err != "not supported" && c.Follows != "" && count != nil {
-		count("advice followed: " + c.Follows)
+		count("follows a refusal: " + c.Follows)
 	}
 	if c.Carries && count != nil {
 		failure := got.err
@@ -1492,37 +1402,35 @@ func TestEngine_groupOfBody(t *testing.T) {
 		}
 	}
 
-	// SQLite sorts an arm of a compound, reads the terms from two rows, or takes two calls or two terms for other ones. The second of each pair has what the message says to write.
-	for _, test := range [][2]string{
-		{"select z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z * 1.0", "select z * 1.0 + 0.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z * 1.0 + 0.0"},
-		{"select z, z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z", "select z + 0.0, (z + 0.0) * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z + 0.0"},
-		{"select z * b, count(*) over (), max(a) from (select a, b, r * 0.0 as z from t) group by z * b, z", "select z * b + 0.0, count(*) over (), max(a) from (select a, b, r * 0.0 as z from t) group by z * b + 0.0, z"},
-		{"select z * r, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r, z", "select z * r + 0.0, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r + 0.0, z + 0.0"},
-		{"select r * 0.0 as z, max(a) from t group by r * 0.0 union select 5.0, 1", "select r * 0.0 + 0.0 as z, max(a) from t group by r * 0.0 + 0.0 union select 5.0, 1"},
-		{"select z, max(a) from (select a, r * 0.0 as z from t) group by z union select 5.0, 1", "select z + 0.0, max(a) from (select a, r * 0.0 as z from t) group by z + 0.0 union select 5.0, 1"},
-		{"select 5.0, 1 union select z * 1.0, max(a) from (select a, r * 0.0 as z from t) group by z * 1.0", "select 5.0, 1 union select z * 1.0 + 0.0, max(a) from (select a, r * 0.0 as z from t) group by z * 1.0 + 0.0"},
-		{"select z from (select r * 0.0 as z, max(a) as m from t group by r * 0.0 union all select 5.0, 1 order by z, m limit 5)", "select z from (select r * 0.0 + 0.0 as z, max(a) as m from t group by r * 0.0 + 0.0 union all select 5.0, 1 order by z, m limit 5)"},
-		{"select z * r, max(k), count(*) over () from (select k, r, r * 0.0 as z from t) group by z, z * r", "select z * r + 0.0, max(k), count(*) over () from (select k, r, r * 0.0 as z from t) group by z, z * r + 0.0"},
-		{"select z, max(k) from (select k, r * 0.0 as z, k - k as x, k - k as y from t) group by z, x, y order by z, x", "select z + 0.0, max(k) from (select k, r * 0.0 as z, k - k as x, k - k as y from t) group by z + 0.0, x, y order by z + 0.0, x"},
-		{"select r * 0.0 as z, max(a) from t group by z union select 5.0, 1", "select r * 0.0 + 0.0 as z, max(a) from t group by z union select 5.0, 1"},
-		{"select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 as z, k as m from t group by r * 0.0, k)) group by z", "select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 + 0.0 as z, k as m from t group by r * 0.0 + 0.0, k)) group by z"},
-		{"select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) as z, k from t group by k)) group by z", "select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) + 0.0 as z, k from t group by k)) group by z"},
-		{"select q.z, max(q.k), count(*) over () from (select k, r * 0.0 as z from t) as q join t on t.k = q.k group by q.z", "select q.z, max(q.k), count(*) over () from (select k, r * 0.0 + 0.0 as z from t) as q join t on t.k = q.k group by q.z"},
-		{"select z, z2, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z, z2", "select z + 0.0, z2 + 0.0, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z + 0.0, z2 + 0.0"},
-		{"select coalesce(r, 0.0), max(k) from t group by coalesce(r, 0.0) union select 5.0, 1", "select coalesce(r, 0.0) + 0.0, max(k) from t group by coalesce(r, 0.0) + 0.0 union select 5.0, 1"},
-		{"select z, max(b), min(a) from (select r as z, k as a, (select t2.a from t as t2 where t2.k = t.k) as b from t) group by z union select 5.0, 1, 1", "select z + 0.0, max(b), min(a) from (select r as z, k as a, (select t2.a from t as t2 where t2.k = t.k) as b from t) group by z + 0.0 union select 5.0, 1, 1"},
-		{"select max(r, 0.0) as x, max(k) from t group by x union select 5.0, 1", "select max(r, 0.0) + 0.0 as x, max(k) from t group by x union select 5.0, 1"},
-		{"select case when a > 1 then r else 0.0 end as x, max(k) from t group by x union select 5.0, 1", "select case when a > 1 then r else 0.0 end + 0.0 as x, max(k) from t group by x union select 5.0, 1"},
+	// SQLite sorts an arm of a compound, reads the terms from two rows, or takes two calls or two terms for other ones.
+	for _, src := range []string{
+		"select z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z * 1.0",
+		"select z, z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z",
+		"select z * b, count(*) over (), max(a) from (select a, b, r * 0.0 as z from t) group by z * b, z",
+		"select z * r, count(*) over (), max(x), min(k), max(y) from (select k, r, k * 0.0 as z, k * 1.0 as x, k * 1.00 as y from t) group by z * r, z",
+		"select r * 0.0 as z, max(a) from t group by r * 0.0 union select 5.0, 1",
+		"select z, max(a) from (select a, r * 0.0 as z from t) group by z union select 5.0, 1",
+		"select 5.0, 1 union select z * 1.0, max(a) from (select a, r * 0.0 as z from t) group by z * 1.0",
+		"select z from (select r * 0.0 as z, max(a) as m from t group by r * 0.0 union all select 5.0, 1 order by z, m limit 5)",
+		"select z * r, max(k), count(*) over () from (select k, r, r * 0.0 as z from t) group by z, z * r",
+		"select z, max(k) from (select k, r * 0.0 as z, k - k as x, k - k as y from t) group by z, x, y order by z, x",
+		"select r * 0.0 as z, max(a) from t group by z union select 5.0, 1",
+		"select z, min(k), max(k), min(k2) from (select z, m as k, m as k2, 1 as one from (select r * 0.0 as z, k as m from t group by r * 0.0, k)) group by z",
+		"select z, min(k), max(k), min(k2) from (select z, k, k as k2, 1 as one from (select max(r * 0.0) as z, k from t group by k)) group by z",
+		"select q.z, max(q.k), count(*) over () from (select k, r * 0.0 as z from t) as q join t on t.k = q.k group by q.z",
+		"select z, z2, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z, z2",
+		"select coalesce(r, 0.0), max(k) from t group by coalesce(r, 0.0) union select 5.0, 1",
+		"select z, max(b), min(a) from (select r as z, k as a, (select t2.a from t as t2 where t2.k = t.k) as b from t) group by z union select 5.0, 1, 1",
+		"select max(r, 0.0) as x, max(k) from t group by x union select 5.0, 1",
+		"select case when a > 1 then r else 0.0 end as x, max(k) from t group by x union select 5.0, 1",
 	} {
-		src, advised := test[0], test[1]
-		t.Run("should give the zeros of SQLite, or an error that says what to write, for "+src, func(t *testing.T) {
+		t.Run("should refuse "+src, func(t *testing.T) {
 			d := newDuo(t, 0, setup...)
 			is.Equal(t, "", d.o.run(t, src).err)
 			got := d.i.queryValues(src, nil)
 			is.Equal(t, "not supported", got.err)
 			is.Equal(t, 0, len(got.rows))
 			is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
-			is.Equal(t, d.o.run(t, advised).String(), d.i.queryValues(advised, nil).String())
 		})
 	}
 
@@ -1823,7 +1731,7 @@ func sums(e stmt.Expression) bool {
 // each with SQLite, as [judgeBody] says: the other instance reads every row of the table.
 func (p *pair) checkBodyModel(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
-	prefix, what := p.adviceOf(c), "select over a body"
+	prefix, what := p.refusalKindOf(c), "select over a body"
 	if stmttest.Compounds(s) {
 		what = "compound select"
 	}
@@ -1853,7 +1761,7 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	p.y.compared()
 	p.prev, _ = p.o.changes(t)
 	if a.err == "not supported" && p.correlated {
-		return judgeLateralAdvice(c, a, func(kind string) { p.count("correlated: " + kind) })
+		return judgeLateral(c, a, func(kind string) { p.count("correlated: " + kind) })
 	}
 	if failure := p.unmodelled(c, a); failure != "" {
 		return failure
@@ -1861,7 +1769,7 @@ func (p *pair) checkBody(c stmttest.Call, s *stmt.Select) string {
 	if a.err == "" {
 		p.count("cte: select over a body outside its profile")
 		if p.correlated && c.Follows != "" {
-			p.count("correlated: advice followed: " + c.Follows)
+			p.count("correlated: follows a refusal: " + c.Follows)
 		}
 	}
 	return ""

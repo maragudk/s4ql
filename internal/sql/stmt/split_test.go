@@ -45,8 +45,8 @@ var (
 		{src: "drop table t; begin; drop table u", parts: 1, err: "s4ql: not supported: BEGIN (at offset 14)"},
 		{src: "selec; drop table t", parts: 0, err: `near "selec": syntax error`},
 		{src: "drop table t; insert into", parts: 1, err: "incomplete input"},
-		{src: "drop table t; create index i on t (a)/*; ", parts: 1, err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 37)"},
-		{src: "drop table t; create index i on t (a) /*; ", parts: 1, err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 38)"},
+		{src: "drop table t; create index i on t (a)/*; ", parts: 1, err: "s4ql: not supported: unclosed comment at the end of CREATE INDEX (at offset 37)"},
+		{src: "drop table t; create index i on t (a) /*; ", parts: 1, err: "s4ql: not supported: unclosed comment at the end of CREATE INDEX (at offset 38)"},
 	}
 	splitBadText = map[string]string{
 		"drop table t; drop table u\x00": "s4ql: not supported: NUL byte (at offset 26)",
@@ -194,12 +194,12 @@ func TestSplit(t *testing.T) {
 		is.Equal(t, "CREATE TABLE u (v int primary key) strict, without rowid \n ", parts[0].Statement.(*stmt.CreateTable).SQL)
 	})
 
-	t.Run("should name its refusals of spaces by names of the vocabulary", func(t *testing.T) {
+	t.Run("should name its refusals of spaces by names of stmt.Refusals", func(t *testing.T) {
 		for _, src := range []string{"drop table t;\u00a0drop table u", "drop table t;\u00a0"} {
 			_, err := stmt.Split(src)
 			m := messageForm.FindStringSubmatch(err.Error())
 			is.True(t, m != nil, err.Error())
-			is.True(t, vocabulary(t)[m[1]], m[1])
+			is.True(t, stmt.RefusalOf(m[1]) != nil, m[1])
 		}
 	})
 }
@@ -538,7 +538,7 @@ func checkSplit(t testing.TB, src string, parts []stmt.Part, err error) string {
 	switch {
 	case errors.As(err, &ne) && ne.What == spaceAtEnd:
 		// The offset may be inside a token that the trim cuts, such as a string without its end.
-		if m := messageForm.FindStringSubmatch(err.Error()); !errors.Is(err, stmt.ErrNotSupported) || m == nil || m[1] != ne.What || m[2] != fmt.Sprint(ne.Offset) || !vocabulary(t)[ne.What] {
+		if m := messageForm.FindStringSubmatch(err.Error()); !errors.Is(err, stmt.ErrNotSupported) || m == nil || m[1] != ne.What || m[2] != fmt.Sprint(ne.Offset) || stmt.RefusalOf(ne.What) == nil {
 			t.Fatalf("%q: the error %q does not have the form of not supported", src, err)
 		}
 	case ne != nil:

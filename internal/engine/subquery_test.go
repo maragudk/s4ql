@@ -941,8 +941,8 @@ func TestEngine_subquery(t *testing.T) {
 		} {
 			w.same(false, src)
 		}
-		w.refused("column outside a subquery in its ORDER BY; leave it out, as it orders nothing", "i limit", "select k from t where exists (select * from u order by i limit 1)")
-		w.refused("alias of the select list in a subquery; write the column or the expression that it names in its place", "n)", "select s as n from t where exists (select * from u where x = n)")
+		w.refused("column outside a subquery in its ORDER BY", "i limit", "select k from t where exists (select * from u order by i limit 1)")
+		w.refused("alias of the select list in a subquery", "n)", "select s as n from t where exists (select * from u where x = n)")
 	})
 
 	t.Run("should refuse a value of EXISTS of another type than its column, and its LIMIT, before any value is computed, and give SQLite's errors of lengths", func(t *testing.T) {
@@ -958,8 +958,8 @@ func TestEngine_subquery(t *testing.T) {
 			{"select exists (select * from u limit ?)", []any{"x"}, "s4ql: not supported: argument 1, which is text, for LIMIT, which takes an integer from 0"},
 			{"select exists (select * from u limit -1)", nil, "s4ql: not supported: negative LIMIT (at offset 37)"},
 			// The LIMIT of EXISTS is under an order that cannot tie, as the LIMIT of any subquery.
-			{"select exists (select * from u limit 1)", nil, "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of u, such as its primary key k (at offset 37)"},
-			{"select exists (select * from u order by x limit 1)", nil, "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of u to the ORDER BY, such as its primary key k (at offset 48)"},
+			{"select exists (select * from u limit 1)", nil, "s4ql: not supported: LIMIT without ORDER BY (at offset 37)"},
+			{"select exists (select * from u order by x limit 1)", nil, "s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset 48)"},
 			{"select exists (select x + 1 from u)", nil, "s4ql: not supported: column of type TEXT in arithmetic (at offset 22)"},
 			{"select exists (select ? + 1 from u)", []any{"x"}, "s4ql: not supported: argument 1 in arithmetic, which is text (at offset 22)"},
 			{"select exists (select k = 'x' from u)", nil, "s4ql: not supported: an integer compared with text (at offset 22)"},

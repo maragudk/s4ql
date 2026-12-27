@@ -889,7 +889,7 @@ func TestExistsRule(t *testing.T) {
 
 func TestTwiceRule(t *testing.T) {
 	twice := func(clause string, offset int) string {
-		return fmt.Sprintf("s4ql: not supported: column named twice in %v; leave out the later one (at offset %v)", clause, offset)
+		return fmt.Sprintf("s4ql: not supported: column named twice in %v (at offset %v)", clause, offset)
 	}
 	columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "v", Type: "INT"}}
 	for _, tc := range []struct{ name, src, want string }{
@@ -936,8 +936,8 @@ func TestOrderRule(t *testing.T) {
 		}[table]
 	}
 	const (
-		unordered = "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v (at offset %v)"
-		ties      = "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v (at offset %v)"
+		unordered = "s4ql: not supported: LIMIT without ORDER BY (at offset %v)"
+		ties      = "s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset %v)"
 	)
 	for _, c := range []struct{ src, want string }{
 		{"select * from t", ""},
@@ -945,44 +945,44 @@ func TestOrderRule(t *testing.T) {
 		{"select * from t order by k limit 1", ""},
 		{"select * from T order by a desc, k desc limit ?", ""},
 		{"select x.a from t as x order by x.k limit 1", ""},
-		{"select x.a from t as x order by x.a limit 1", fmt.Sprintf(ties, "t", "x.K", 42)},
-		{"select T.* from T limit 1", fmt.Sprintf(unordered, "t", "t.K", 24)},
-		{"select a from t as x limit 1", fmt.Sprintf(unordered, "t", "K", 27)},
-		{"select * from t limit 1", fmt.Sprintf(unordered, "t", "K", 22)},
-		{"select * from t where k = 1 limit 0", fmt.Sprintf(unordered, "t", "K", 34)},
-		{"select * from t order by a limit 3", fmt.Sprintf(ties, "t", "K", 33)},
+		{"select x.a from t as x order by x.a limit 1", fmt.Sprintf(ties, 42)},
+		{"select T.* from T limit 1", fmt.Sprintf(unordered, 24)},
+		{"select a from t as x limit 1", fmt.Sprintf(unordered, 27)},
+		{"select * from t limit 1", fmt.Sprintf(unordered, 22)},
+		{"select * from t where k = 1 limit 0", fmt.Sprintf(unordered, 34)},
+		{"select * from t order by a limit 3", fmt.Sprintf(ties, 33)},
 		{"select * from nosuch limit 1", ""},
 		{"select * from c order by y, z, x limit 1", ""},
-		{"select * from c order by y, z limit 1", "s4ql: not supported: LIMIT under an ORDER BY that can tie; add x to the ORDER BY, so that it holds the primary key x, y of c (at offset 36)"},
-		{"select * from c limit 1", fmt.Sprintf(unordered, "c", "x, y", 22)},
+		{"select * from c order by y, z limit 1", "s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset 36)"},
+		{"select * from c limit 1", fmt.Sprintf(unordered, 22)},
 		// The subqueries come first, in the order of the text, and then the select.
-		{"select * from t where k = (select v from u order by v limit 1) order by a limit 1", fmt.Sprintf(ties, "t", "K", 80)},
-		{"select * from t where k = (select v from u order by w limit 1) order by a limit 1", fmt.Sprintf(ties, "u", "v", 60)},
-		{"select * from t where k = (select v from u order by v) and a = (select w from u limit 0) order by k limit 1", fmt.Sprintf(unordered, "u", "v", 86)},
-		{"update t set a = 1 where k = (select v from u limit ?)", fmt.Sprintf(unordered, "u", "v", 52)},
-		{"delete from t where k = (select v from u order by w desc limit 1)", fmt.Sprintf(ties, "u", "v", 63)},
+		{"select * from t where k = (select v from u order by v limit 1) order by a limit 1", fmt.Sprintf(ties, 80)},
+		{"select * from t where k = (select v from u order by w limit 1) order by a limit 1", fmt.Sprintf(ties, 60)},
+		{"select * from t where k = (select v from u order by v) and a = (select w from u limit 0) order by k limit 1", fmt.Sprintf(unordered, 86)},
+		{"update t set a = 1 where k = (select v from u limit ?)", fmt.Sprintf(unordered, 52)},
+		{"delete from t where k = (select v from u order by w desc limit 1)", fmt.Sprintf(ties, 63)},
 		{"delete from t where k = (select v from u order by v desc limit 1)", ""},
 		{"insert into t values (1, 2)", ""},
 		// A unique set does as the key where none of its columns takes NULL.
 		{"select * from q order by e desc limit 1", ""},
 		{"select * from q order by s, e limit 1", ""},
 		{"select K as e from q order by e limit 1", ""},
-		{"select s as e from q order by e limit 1", fmt.Sprintf(ties, "q", "K; q.e, which is unique and NOT NULL, does in place of K", 38)},
-		{"select * from q order by n limit 1", fmt.Sprintf(ties, "q", "K; e, which is unique and NOT NULL, does in place of K; n is unique too, but several rows can have NULL there", 33)},
-		{"select * from q order by n, s limit 1", fmt.Sprintf(ties, "q", "K; e, which is unique and NOT NULL, does in place of K; n is unique too, but several rows can have NULL there", 36)},
+		{"select s as e from q order by e limit 1", fmt.Sprintf(ties, 38)},
+		{"select * from q order by n limit 1", fmt.Sprintf(ties, 33)},
+		{"select * from q order by n, s limit 1", fmt.Sprintf(ties, 36)},
 		{"select * from q order by n, k limit 1", ""},
-		{"select * from q limit 1", fmt.Sprintf(unordered, "q", "K; e, which is unique and NOT NULL, does in place of K", 22)},
+		{"select * from q limit 1", fmt.Sprintf(unordered, 22)},
 		{"select * from p order by b, s limit 1", ""},
-		{"select * from p order by s limit 1", fmt.Sprintf(ties, "p", "K; b, which with s is unique and NOT NULL, does in place of K", 33)},
+		{"select * from p order by s limit 1", fmt.Sprintf(ties, 33)},
 		{"delete from t where k = (select k from q order by e limit 1)", ""},
 		// The numbers of a row_number differ within a partition.
 		{"select *, row_number() over (order by a, k) as n from t order by n limit 2", ""},
 		{"select a, row_number() over (partition by a order by k) as n from t order by n, a limit 2", ""},
-		{"select a, row_number() over (partition by a order by k) as n from t order by n limit 2", fmt.Sprintf(ties, "t", "K", 85)},
+		{"select a, row_number() over (partition by a order by k) as n from t order by n limit 2", fmt.Sprintf(ties, 85)},
 		{"select a + 1 as m, row_number() over (partition by a + 1 order by k) as n from t order by m, n limit 2", ""},
-		{"select a, row_number() over (partition by a + 1 order by k) as n from t order by a, n limit 2", fmt.Sprintf(ties, "t", "K", 92)},
+		{"select a, row_number() over (partition by a + 1 order by k) as n from t order by a, n limit 2", fmt.Sprintf(ties, 92)},
 		// A DISTINCT compares its one column, whatever the key.
-		{"delete from t where k = (select distinct w from u limit 1)", "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY w (at offset 56)"},
+		{"delete from t where k = (select distinct w from u limit 1)", "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY (at offset 56)"},
 		{"delete from t where k = (select distinct w from u order by w limit 1)", ""},
 		{"delete from t where exists (select distinct w from u limit 1)", ""},
 		{"select exists (select distinct w from u limit 1), a from t", ""},

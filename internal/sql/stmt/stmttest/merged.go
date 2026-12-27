@@ -199,7 +199,7 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 		for _, a := range s.Set {
 			if a.Value.Subquery > 0 {
 				if sub := s.Subqueries[a.Value.Subquery-1]; reads(sub, s.Table) && len(outsideNames(sub, columnsOf)) > 0 {
-					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery in SET that reads the table of the update, where SQLite sees the rows that the update has changed so far, which no rewrite gives; to compute from the rows as they were before it, select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...) (at offset %v)", a.Value.Span.Start))
+					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery in SET that reads the table of the update (at offset %v)", a.Value.Span.Start))
 				}
 			}
 			deepen(reflect.ValueOf(&a).Elem())
@@ -229,9 +229,8 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 	})
 }
 
-// operandRefusal matches the refusal of a column as an operand: its type, its place, what to write instead, and its
-// offset.
-var operandRefusal = regexp.MustCompile(`^s4ql: not supported: column of type [A-Z]+ ([^;]*)(;.*)? \(at offset ([0-9]+)\)$`)
+// operandRefusal matches the refusal of a column as an operand: its type, its place, and its offset.
+var operandRefusal = regexp.MustCompile(`^s4ql: not supported: column of type [A-Z]+ (.*) \(at offset ([0-9]+)\)$`)
 
 // asOutside gives the refusal as s4ql has it for an operand that is one of the columns outside, by their offsets, of a
 // table around its subquery: that has the value of the row as an argument, so the refusal names the column and the
@@ -242,7 +241,7 @@ func asOutside(refusal string, outside map[int]TableColumn) string {
 		return refusal
 	}
 	var at int
-	if _, err := fmt.Sscan(m[3], &at); err != nil {
+	if _, err := fmt.Sscan(m[2], &at); err != nil {
 		return refusal
 	}
 	c, ok := outside[at]
@@ -250,7 +249,7 @@ func asOutside(refusal string, outside map[int]TableColumn) string {
 		return refusal
 	}
 	kind := map[string]string{"integer": "an integer", "real": "a real", "text": "text", "blob": "a blob"}[ColumnClass(c.Type)]
-	return fmt.Sprintf("s4ql: not supported: %v %v, which is %v%v (at offset %v)", columnNamed(mergedTable, c), m[1], kind, m[2], at)
+	return fmt.Sprintf("s4ql: not supported: %v %v, which is %v (at offset %v)", columnNamed(mergedTable, c), m[1], kind, at)
 }
 
 // onlyColumn gives the name of the column that is the select list of the select q of one table.
@@ -333,7 +332,7 @@ func orderedTwice(q *stmt.Select) []string {
 			continue
 		}
 		if seen[n.Fold()] {
-			return []string{fmt.Sprintf("s4ql: not supported: column named twice in ORDER BY; leave out the later one (at offset %v)", o.Name.Offset)}
+			return []string{fmt.Sprintf("s4ql: not supported: column named twice in ORDER BY (at offset %v)", o.Name.Offset)}
 		}
 		seen[n.Fold()] = true
 	}

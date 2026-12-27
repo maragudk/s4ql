@@ -518,46 +518,43 @@ func (d *jsonDraw) malformed() Call {
 	return calledWith("select "+d.read(d.typ()), d.args, true)
 }
 
-// refused draws a statement that s4ql refuses, whose advice the next call follows.
+// refused draws a statement that s4ql refuses, which the next call follows.
 func (d *jsonDraw) refused() Call {
-	const (
-		number  = "write CAST(x ->> '$.a' AS INTEGER), or AS REAL"
-		compare = "write CAST(x ->> '$.a' AS TEXT) = 'x', AS INTEGER, or AS REAL, or, for an object, an array, a boolean, or null, its text, as in x -> '$.a' = '[]'"
-	)
-	refusals := []struct{ why, src, advice, follows string }{
-		{"->> without a CAST", "select k, d ->> '$.a' from docs where k = 1", "write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field", "select k, cast(d ->> '$.a' as text) from docs where k = 1"},
-		{"->> without a CAST in WHERE", "select k from docs where k = 2 and d ->> '$.n' = 1", "AS INTEGER", "select k from docs where k = 2 and cast(d ->> '$.n' as integer) = 1"},
-		{"->> without a CAST in SET", "update docs set s = d ->> '$.a' where k = 3", "write CAST(x ->> '$.a' AS TEXT)", "update docs set s = cast(d ->> '$.a' as text) where k = 3"},
-		{"a CAST of ->> to BLOB", "select cast(d ->> '$.a' as blob) from docs where k = 1", "write CAST(CAST(x ->> '$.a' AS TEXT) AS BLOB) for a string", "select cast(cast(d ->> '$.a' as text) as blob) from docs where k = 1"},
-		{"a CAST of -> to INTEGER", "select cast(d -> '$.n' as integer) from docs where k = 1", number, "select cast(d ->> '$.n' as integer) from docs where k = 1"},
-		{"a CAST of -> to TEXT", "select cast(d -> '$.l' as text) from docs where k = 1", "leave out the CAST for the text of JSON", "select d -> '$.l' from docs where k = 1"},
-		{"a CAST of ->> tested for NULL", "select k from docs where k = 4 and cast(d ->> '$.a' as text) is null", "write x ->> '$.a' IS NULL", "select k from docs where k = 4 and d ->> '$.a' is null"},
-		{"-> in arithmetic", "select (d -> '$.n') + 1 from docs where k = 1", number, "select cast(d ->> '$.n' as integer) + 1 from docs where k = 1"},
-		{"-> compared by its order", "select k from docs where k = 5 and d -> '$.n' > '1'", "write CAST(x ->> '$.a' AS INTEGER), AS REAL, or AS TEXT", "select k from docs where k = 5 and cast(d ->> '$.n' as integer) > 1"},
-		{"-> compared with a value that is no JSON", "select k from docs where k = 5 and d -> '$.a' = 'x'", compare, "select k from docs where k = 5 and cast(d ->> '$.a' as text) = 'x'"},
-		{"-> compared with a number", "select k from docs where k = 5 and d -> '$.n' = 1", compare, "select k from docs where k = 5 and cast(d ->> '$.n' as integer) = 1"},
-		{"-> after ->", "select d -> '$.o' -> '$.p' from docs", "write one with this path: '$.o.p'", "select d -> '$.o.p' from docs"},
-		{"->> after ->", "select cast(d -> '$.l' ->> '$[#-1]' as integer) from docs where k = 6", "write one with this path: '$.l[#-1]'", "select cast(d ->> '$.l[#-1]' as integer) from docs where k = 6"},
-		{"-> after ->>", "select j ->> '$.in' -> '$.a' from docs", "write CAST(x ->> '$.a' AS TEXT) -> '$.b' where the field is a string that holds a document", "select cast(j ->> '$.in' as text) -> '$.a' from docs"},
-		{"->> as a condition", "select k from docs where d ->> '$.b' and k = 1", "write CAST(x ->> '$.a' AS INTEGER) <> 0", "select k from docs where cast(d ->> '$.b' as integer) <> 0 and k = 1"},
-		{"-> as a condition", "delete from docs where k = 8 and d -> '$.n'", "or x ->> '$.a' IS NOT NULL", "delete from docs where k = 8 and d ->> '$.n' is not null"},
-		{"a path without $", "select d -> 'a b' from docs", `write this path: '$."a b"'`, `select d -> '$."a b"' from docs`},
-		{"a path that is an index", "select '[1,2]' -> 1", "write this path: '$[1]'", "select '[1,2]' -> '$[1]'"},
-		{"a path with a name that needs quotes", "select d -> '$.a b' from docs", `write this path: '$."a b"'`, `select d -> '$."a b"' from docs`},
-		{"a path that is a parameter", "select k, d -> s from docs", "write the path in its text, such as '$.a'", "select k, d -> '$.a' from docs"},
-		{"json_extract", "select json_extract(d, '$.a') from docs where k = 2", "write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL", "select cast(d ->> '$.a' as text) from docs where k = 2"},
-		{"json_extract tested for NULL", "select k from docs where json_extract(d, '$.a') is not null", "or x ->> '$.a' IS NULL", "select k from docs where d ->> '$.a' is not null"},
-		{"json", "select k, json(d) from docs", "write x -> '$'", "select k, d -> '$' from docs"},
-		{"json_type", "select k from docs where json_type(d, '$.b') = 'true'", "write x -> '$.a' = 'null', x -> '$.a' IN ('true', 'false')", "select k from docs where d -> '$.b' in ('true')"},
-		{"json_array_length", "select k from docs where json_array_length(d, '$.l') = 0", "write x -> '$.a' = '[]' for whether the array is empty", "select k from docs where d -> '$.l' = '[]'"},
-		{"json_each", "select k from docs where n in (select value from json_each('[1,2]'))", "write x IN (?, ?) for a list of values that the application has", "select k from docs where n in (1, 2)"},
-		{"json_set", "update docs set d = json_set(d, '$.n', 3) where k = 7", "write it whole as a ?", `update docs set d = '{"n":3}' where k = 7`},
+	const ()
+	refusals := []struct{ why, src, form, follows string }{
+		{"->> without a CAST", "select k, d ->> '$.a' from docs where k = 1", "->> without a CAST directly around it", "select k, cast(d ->> '$.a' as text) from docs where k = 1"},
+		{"->> without a CAST in WHERE", "select k from docs where k = 2 and d ->> '$.n' = 1", "->> without a CAST directly around it", "select k from docs where k = 2 and cast(d ->> '$.n' as integer) = 1"},
+		{"->> without a CAST in SET", "update docs set s = d ->> '$.a' where k = 3", "->> without a CAST directly around it", "update docs set s = cast(d ->> '$.a' as text) where k = 3"},
+		{"a CAST of ->> to BLOB", "select cast(d ->> '$.a' as blob) from docs where k = 1", "CAST of ->> to BLOB", "select cast(cast(d ->> '$.a' as text) as blob) from docs where k = 1"},
+		{"a CAST of -> to INTEGER", "select cast(d -> '$.n' as integer) from docs where k = 1", "CAST of -> to a number", "select cast(d ->> '$.n' as integer) from docs where k = 1"},
+		{"a CAST of -> to TEXT", "select cast(d -> '$.l' as text) from docs where k = 1", "CAST of -> to TEXT", "select d -> '$.l' from docs where k = 1"},
+		{"a CAST of ->> tested for NULL", "select k from docs where k = 4 and cast(d ->> '$.a' as text) is null", "CAST of ->> tested for NULL", "select k from docs where k = 4 and d ->> '$.a' is null"},
+		{"-> in arithmetic", "select (d -> '$.n') + 1 from docs where k = 1", "-> as a number", "select cast(d ->> '$.n' as integer) + 1 from docs where k = 1"},
+		{"-> compared by its order", "select k from docs where k = 5 and d -> '$.n' > '1'", "-> compared by its order", "select k from docs where k = 5 and cast(d ->> '$.n' as integer) > 1"},
+		{"-> compared with a value that is no JSON", "select k from docs where k = 5 and d -> '$.a' = 'x'", "-> compared with another value than a text of JSON in the statement", "select k from docs where k = 5 and cast(d ->> '$.a' as text) = 'x'"},
+		{"-> compared with a number", "select k from docs where k = 5 and d -> '$.n' = 1", "-> compared with another value than a text of JSON in the statement", "select k from docs where k = 5 and cast(d ->> '$.n' as integer) = 1"},
+		{"-> after ->", "select d -> '$.o' -> '$.p' from docs", "-> or ->> after another", "select d -> '$.o.p' from docs"},
+		{"->> after ->", "select cast(d -> '$.l' ->> '$[#-1]' as integer) from docs where k = 6", "-> or ->> after another", "select cast(d ->> '$.l[#-1]' as integer) from docs where k = 6"},
+		{"-> after ->>", "select j ->> '$.in' -> '$.a' from docs", "-> or ->> after another", "select cast(j ->> '$.in' as text) -> '$.a' from docs"},
+		{"->> as a condition", "select k from docs where d ->> '$.b' and k = 1", "->> as a condition", "select k from docs where cast(d ->> '$.b' as integer) <> 0 and k = 1"},
+		{"-> as a condition", "delete from docs where k = 8 and d -> '$.n'", "-> as a condition", "delete from docs where k = 8 and d ->> '$.n' is not null"},
+		{"a path without $", "select d -> 'a b' from docs", "JSON …", `select d -> '$."a b"' from docs`},
+		{"a path that is an index", "select '[1,2]' -> 1", "JSON path that is an integer", "select '[1,2]' -> '$[1]'"},
+		{"a path with a name that needs quotes", "select d -> '$.a b' from docs", "JSON …", `select d -> '$."a b"' from docs`},
+		{"a path that is a parameter", "select k, d -> s from docs", "JSON path that is no string in the statement", "select k, d -> '$.a' from docs"},
+		{"json_extract", "select json_extract(d, '$.a') from docs where k = 2", "json_extract", "select cast(d ->> '$.a' as text) from docs where k = 2"},
+		{"json_extract tested for NULL", "select k from docs where json_extract(d, '$.a') is not null", "json_extract", "select k from docs where d ->> '$.a' is not null"},
+		{"json", "select k, json(d) from docs", "json", "select k, d -> '$' from docs"},
+		{"json_type", "select k from docs where json_type(d, '$.b') = 'true'", "json_type", "select k from docs where d -> '$.b' in ('true')"},
+		{"json_array_length", "select k from docs where json_array_length(d, '$.l') = 0", "json_array_length", "select k from docs where d -> '$.l' = '[]'"},
+		{"json_each", "select k from docs where n in (select value from json_each('[1,2]'))", "json_each or json_tree", "select k from docs where n in (1, 2)"},
+		{"json_set", "update docs set d = json_set(d, '$.n', 3) where k = 7", "json_set, json_insert, json_replace, json_remove, json_patch, or json_array_insert", `update docs set d = '{"n":3}' where k = 7`},
 	}
 	c := refusals[d.r.IntN(len(refusals))]
 	query := strings.HasPrefix(c.src, "select")
 	_, err := stmt.Check(c.src)
 	d.s.queue = append(d.s.queue, Call{Src: c.follows, Query: query, Supported: true, Follows: c.why})
-	return Call{Src: c.src, Query: query, Supported: err == nil, Refusal: c.why, Advice: c.advice}
+	return Call{Src: c.src, Query: query, Supported: err == nil, Refusal: c.why, Form: c.form}
 }
 
 // CountJSON of the statement s, which ran without an error where at is -1, or failed with an error of the

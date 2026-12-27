@@ -87,7 +87,7 @@ func RuleOfAdd(s *stmt.AddColumn, st AddState) AddRule {
 		r.Err = "1: Cannot add a column with non-constant default"
 	case st.Emptied && (c.NotNull && null || !constant):
 		r.Refusal = "s4ql: not supported: the column " + name + ", which only a table without rows takes, on the table " + st.Table +
-			", whose rows the transaction deleted; add the column in a transaction of its own after this one, or give it a constant default other than NULL"
+			", whose rows the transaction deleted"
 	case st.Rows:
 		r.Value = c.Default.Value
 		if r.Value == nil {

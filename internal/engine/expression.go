@@ -373,12 +373,8 @@ func (c class) several() bool {
 	return c == classNumbers || c == classMixed
 }
 
-// unmet is "not supported" for what, which names two sides of the classes a and b that do not meet, with
-// what to write instead where one of them has values of several types.
-func unmet(what string, a, b class) error {
-	if a.several() || b.several() {
-		what += expr.OneType
-	}
+// unmet is "not supported" for what, which names two sides that do not meet.
+func unmet(what string) error {
 	return fmt.Errorf("%w: %v", stmt.ErrNotSupported, what)
 }
 

@@ -8,9 +8,9 @@ The decisions and notes of the builders of the piece of work "text functions", t
   - **The forms and where.** `operand || operand`, `lower ( operand )`, and `hex ( operand )`, where an operand is a string literal (for `hex` a blob literal too), a plain `?`, a column, a concatenation, or a call. They stand exactly where arithmetic stands: as the value of an assignment of SET, and as either side of a comparison of the WHERE of a select, an update, a delete, and a scalar subquery. Nowhere else: the select list and RETURNING (`result column other than a column or *`), VALUES (`function call` and `binary operator`), IS (`function call`), ORDER BY, LIMIT, and DEFAULT keep their refusals.
   - **The typed form, the contract for the engine.** `stmt.Expression` has two new kinds, `ExprConcat` with two operands and `ExprCall` with one, and a new field `Function`, `FuncLower` or `FuncHex`, which is 0 for every other kind. The `Value` of an `ExprValue` is now a `stmt.Text` as an operand of `||` or the argument of a function, or a `stmt.Blob` as the argument of `hex`, and never `stmt.Null`. The `Span` of a call runs from its name to its closing parenthesis. The parameters are numbered in the order of the text, as before. The root of an expression is the only place where a text node can stand under or beside arithmetic: an operand of arithmetic is never text, and an operand of `||` or an argument is never arithmetic, which `checkPlace` in the tests checks on every statement. What a column or a parameter holds is for the engine.
   - **Refused from the text, each at the token named, with what SQLite does:**
-    - `function that s4ql does not have; ...`, at the name: `quote(v)`. The message goes on to say what to do, and named the functions that s4ql had until [2026-12-24](#more-functions-and-cast), when `abs` and `upper` came.
+    - `function that s4ql does not have`, at the name: `quote(v)`.
     - `wrong number of arguments`, at the closing parenthesis of `lower()` or the comma of `lower(v, w)`, and `* as an argument` for `hex(*)`. SQLite gives `wrong number of arguments to function lower()` once it has found the tables, and `no such table` first on an empty database, so the pass cannot give its error.
-    - `DISTINCT in a call; leave out DISTINCT` for `lower(distinct v)` and `ALL in a call; leave out ALL` for `hex(all v)`, which SQLite takes and which change nothing.
+    - `DISTINCT in a call` for `lower(distinct v)` and `ALL in a call` for `hex(all v)`, which SQLite takes and which change nothing.
     - `ORDER BY clause`, `FILTER clause`, and `OVER clause` for `lower(v order by v)`, `lower(v) filter (where 1)`, and `hex(v) over ()`. SQLite gives `ORDER BY may not be used with non-aggregate lower()`, `FILTER may not be used with non-aggregate lower()`, and `hex() may not be used as a window function` once it has found the tables.
     - `name in brackets` and `name in backticks` for `[lower](v)` and `` `hex`(v) ``, which SQLite takes. A name in double quotes is taken, as SQLite takes it.
     - `text in arithmetic` for a concatenation or a call as an operand of `+`, `-`, `*`, `/`, or a negation: `v * lower(w)`, `-hex(w)`, `(w || 'a') * 2`, and `v + 1 || 'a'`. SQLite reads the text as a number.
@@ -211,7 +211,7 @@ Built by the builder of branch `exact-constant-text` on 2026-12-01, in test code
 
 ## `like` and `not like`
 
-`x like p`, `x not like p`, and `x like p escape e`, built on 2026-12-24 as the piece of work after [`or`](or.md). The [roadmap](../roadmap.md#order-of-rows-and-expressions) has the rule: what a `like` computes, when, and in which order. The [engine's README](../../internal/engine/README.md#like) says how it runs, the [evaluator's README](../../internal/expr/README.md#semantics) what a match gives, and the [statement pass](../../internal/sql/stmt/README.md#like) lists the forms, what is refused, and what to write instead. The [research](../research/next-forms-2026-12-23.md) found `like` in 14 of 24 applications. A prefix has a rewrite as a range, and "contains" has none.
+`x like p`, `x not like p`, and `x like p escape e`, built on 2026-12-24 as the piece of work after [`or`](or.md). The [roadmap](../roadmap.md#order-of-rows-and-expressions) has the rule: what a `like` computes, when, and in which order. The [engine's README](../../internal/engine/README.md#like) says how it runs, the [evaluator's README](../../internal/expr/README.md#semantics) what a match gives, and the [statement pass](../../internal/sql/stmt/README.md#like) lists the forms and what is refused. The [research](../research/next-forms-2026-12-23.md) found `like` in 14 of 24 applications. A prefix has a rewrite as a range, and "contains" has none.
 
 ### Decided by the builder
 
@@ -226,11 +226,11 @@ Within the lead's brief of 2026-12-23:
 - **NULL and the escape character.** An escape character that is NULL gives NULL. One that is not one character is an error, also where another operand is NULL.
 - **The matcher does not recurse,** unlike SQLite's. It goes back only to the last `%`, so its work is at most the length of the pattern times the length of the text.
 - **Telemetry.** `statement.likes` counts the `like`s in the conditions, and nothing else is new. With `statement.rows_read` far above `statement.rows`, it finds the statements that read rows only to test a pattern.
-- **Refusals.** `glob`, `regexp`, and `match`, also after `not`, the functions `like` and `glob`, `collate`, a subquery as an operand, `not x like p`, `x like p is null`, `like` as an operand, and `like` in a condition of a `case` or `iif` are refused, each with its rewrite in the message. The [names of the checks](../../internal/sql/stmt/README.md#names-of-the-checks) have the exact messages, and `TestEngine_likeAdvice` follows each.
+- **Refusals.** `glob`, `regexp`, and `match`, also after `not`, the functions `like` and `glob`, `collate`, a subquery as an operand, `not x like p`, `x like p is null`, `like` as an operand, and `like` in a condition of a `case` or `iif` are refused. The [names of the checks](../../internal/sql/stmt/README.md#not-supported) have the exact messages, and `TestEngine_likeRefusals` has each.
 
 ### Generated checks and planted bugs
 
-The profile `like` of the generator writes `like` on two tables of its own, `words` and `marks`: in selects of one table, in groups, in joins, in updates and deletes, and in refused forms, whose advice the next call follows. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` run it, as they run `or`. The [generator's README](../../internal/sql/stmt/stmttest/README.md#like) has the details.
+The profile `like` of the generator writes `like` on two tables of its own, `words` and `marks`: in selects of one table, in groups, in joins, in updates and deletes, and in refused forms, each followed by a statement that runs. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` run it, as they run `or`. The [generator's README](../../internal/sql/stmt/stmttest/README.md#like) has the details.
 
 - **Slot 31.** The slots before it are those of the pieces of work built beside this one.
 - **The oracle** is the model of joins, as for `or`, and SQLite computes each `like` itself in the model's query. SQLite computes the pattern before the operand before `like`, so the model writes a `case` over the `typeof` of each computed operand, which makes SQLite compute them in the order of the text. The errors of `like` are SQLite's own.
@@ -262,7 +262,7 @@ insert into u values (1, 'apple'), (2, 'pear');
 ### Next and open
 
 - **Open.** A lookup by a prefix. SQLite turns `s like 'ab%'` into a range of an index only where the index is `nocase` or `case_sensitive_like` is on, so never for a plain index. s4ql has no index whose order folds the case of ASCII. A lookup would need a literal or an argument as the pattern, with no wildcard and no escape in its prefix, and a `text` column. It would then read one range for each of the 2^n spellings of a prefix of n letters, or the one range that holds them all, and it needs a rule for the order of the rows. Today a caller who wants the prefix in exactly its case writes the range, `s >= 'ab' and s < 'ac'`, which an index serves.
-- **Open.** `like` in a condition of a `case` or `iif`, as in `sum(case when s like 'a%' then 1 else 0 end)`. It is refused, with a statement for each value as its rewrite. The evaluator computes it already. It needs the order of the names, and cases in the generated checks.
+- **Open.** `like` in a condition of a `case` or `iif`, as in `sum(case when s like 'a%' then 1 else 0 end)`. It is refused. The evaluator computes it already. It needs the order of the names, and cases in the generated checks.
 - **Open.** A match cannot be cancelled within one row. The limits of the pattern and of a text bound its work.
 - **Open.** The profile draws no wrong escape character in a subquery. Hand-written tests and the search hold those statements. `judgeValues`, which judges the statements that no model holds, takes the error of a constant `like` in a subquery of an `or` without showing that a row reaches it. It also refuses a few correct answers where such a statement fails for two causes at once.
 
@@ -272,45 +272,43 @@ Built on 2026-12-24 on branch `text-functions2`, in the commit format, the state
 
 ### Decisions
 
-- **A function takes the types of its arguments and refuses any other, and the refusal names the CAST that gives SQLite's answer.** SQLite converts silently: `length(12.5)` is 4, since it counts the text `12.5`. s4ql says `write CAST(... AS TEXT)`, and `length(cast(12.5 as text))` is 4 in both. For an integer the advice is `AS INTEGER`, and for a number `AS REAL`. It gives what SQLite gives for the refused form, but where the CAST itself is one of the [known differences](#known-differences-from-sqlite), as `upper(cast(x'ff' as text))`, and where `cast('9007199254740993' as real)` loses digits that SQLite's `abs` of the text loses too. `cast` is the one explicit conversion, and gives SQLite's own.
+- **A function takes the types of its arguments and refuses any other.** SQLite converts silently: `length(12.5)` is 4, since it counts the text `12.5`. s4ql refuses it, and `length(cast(12.5 as text))` is 4 in both. For an argument that is an integer, the cast is `as integer`, and for a number `as real`. The cast gives what SQLite gives for the refused form, but where it is itself one of the [known differences](#known-differences-from-sqlite), as `upper(cast(x'ff' as text))`, and where `cast('9007199254740993' as real)` loses digits that SQLite's `abs` of the text loses too. `cast` is the one explicit conversion, and gives SQLite's own.
 - **What each takes.** `length`, `octet_length`, `substr`, and `instr` take text or a blob, `abs` and `round` an integer or a real, and `typeof` and `cast` anything. The start and the length of `substr`, the digits of `round`, and the arguments of `char` are integers. Every other argument is text. `instr` takes two texts or two blobs.
 - **The type of a result is known before the statement runs.** `substr` and `abs` give the type of their first argument, `round` a real, `cast` its type, and the others an integer or text. So `set`, a comparison, and a default refuse a wrong type on every row, by the rule of exact types.
 - **Every argument is computed,** from the left, also after one that is NULL, as SQLite does.
 - **`min` and `max` of several arguments take values of one type,** and give NULL where any of them is NULL. SQLite orders values of different types by type, which the roadmap rejects.
-- **`cast` takes `int`, `integer`, `real`, `text`, and `blob`,** the types of a strict table. SQLite reads any other name by its affinity, so `cast(x as varchar(10))` cuts nothing and `cast(x as decimal(10, 2))` rounds nothing. The refusal names the type to write.
+- **`cast` takes `int`, `integer`, `real`, `text`, and `blob`,** the types of a strict table. SQLite reads any other name by its affinity, so `cast(x as varchar(10))` cuts nothing and `cast(x as decimal(10, 2))` rounds nothing. Each is refused.
 - **`quote` is left out.** Its length limit follows the internals of SQLite's `printf`, and needs a design of its own.
 - **In a default,** each function is a value of its own in the commit format ([storage-formats.md](storage-formats.md)), and the conversion of a real to text is frozen there.
 - **In `on` of a join,** a key from an expression of the outer row, such as `cast(a.s as integer)`, stays refused ([joins.md](joins.md)).
 - **Telemetry: nothing new.** `statement.access` says that `length(s) = 3` read every row. The overflow of `abs` has the outcome `sqlite_error`, and an invalid text or an infinite cast `evaluation_error`.
 - **No new exported error.** An invalid text matches `s4ql.ErrEvaluation` alone, and an infinite cast `s4ql.ErrNotFinite` too.
 
-### The refusals and what they say to write
+### The refusals
 
-`TestEngine_functionAdvice` runs the SQL that a refusal says to write, and compares the answer with SQLite's to the refused form.
+`TestEngine_functionRefusals` has each. The rewrites that are known are in the [notes for the agent skill](agent-skill.md#types).
 
 | Statement | Refusal |
 | --- | --- |
-| `select length(12.5)` | `number as an argument; write CAST(... AS TEXT)` |
-| `select upper(b) from t`, with `b blob` | `column of type BLOB in a call of upper; write CAST(... AS TEXT)` |
-| `select length(?)`, with 12 | `argument 1 in a call of length, which is an integer; write CAST(... AS TEXT)` |
-| `select substr('hello', 2.9)` | `real as an argument; write CAST(... AS INTEGER)` |
-| `select round(2.345, k / 2.0) from t` | `real in a call of round; write CAST(... AS INTEGER)` |
-| `select abs('-5')` | `text as an argument; write CAST(... AS REAL)` |
-| `select instr(s, b) from t` | `text and a blob in a call of instr; write CAST(... AS TEXT) for the blob` |
-| `select length(max(n, m)) from t`, with two integers | `column of type INTEGER in a call of length; write CAST(... AS TEXT) around the outermost min, max, or nullif in the argument`, since a CAST of one value changes what it compares as |
-| `select length(null)` | `NULL as an argument; write CAST(NULL AS TEXT)`, and `INTEGER` or `REAL` where the argument is one |
-| `update t set i = abs(null)` | `NULL as an argument; write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer` |
-| `select instr(b, null) from t`, and `substr(null, 1)` | `NULL as an argument; write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob` |
-| `select upper(substr(b, 2)) from t`, with `b blob` | `blob in a call of upper; write CAST(... AS TEXT)`, at the `substr`, since the part of the text is another one |
-| `select char(null)` | `NULL as an argument; SQLite reads it as the character NUL, which no text of s4ql has` |
-| `select char()` | `char without an argument; write ''` |
-| `select max(r, 0) from t`, with `r real` | `a real compared with an integer in a call of max; write every argument with one type, such as 0.0 instead of 0 beside a real`. Where the 0 is the greatest, SQLite gives an integer, and the rewrite a real. |
-| `select cast(s as bigint) from t` | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER` |
-| `select cast('1.5' as decimal(10, 2))`, and `numeric` | `type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER for digits alone that fit 64 bits, or REAL`. SQLite gives an integer or a real, whichever the text is, and the CAST always the one that it names. A real loses the digits of a number from 2^53 on. |
-| `select quote(?)` | `function that s4ql does not have; compute the value in the application and pass it as a ?`; with a column, `select the column and compute the value in the application` |
-| `create table t (k int primary key, v text default (quote('a')))` | `function that s4ql does not have; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT` |
-
-That last advice runs where the values of the `min`, `max`, or `nullif` have one type. With two types, the call is refused again for that: `length(cast(max(65, 66.5) as text))` says to write every argument with one type, and `length(cast(nullif(5, 'a') as text))` says `an integer compared with text` and names no rewrite.
+| `select length(12.5)` | `number as an argument` |
+| `select upper(b) from t`, with `b blob` | `column of type BLOB in a call of upper` |
+| `select length(?)`, with 12 | `argument 1 in a call of length, which is an integer` |
+| `select substr('hello', 2.9)` | `real as an argument` |
+| `select round(2.345, k / 2.0) from t` | `real in a call of round` |
+| `select abs('-5')` | `text as an argument` |
+| `select instr(s, b) from t` | `text and a blob in a call of instr` |
+| `select length(max(n, m)) from t`, with two integers | `column of type INTEGER in a call of length` |
+| `select length(null)` | `NULL as an argument` |
+| `update t set i = abs(null)` | `NULL as an argument` |
+| `select instr(b, null) from t`, and `substr(null, 1)` | `NULL as an argument` |
+| `select upper(substr(b, 2)) from t`, with `b blob` | `blob in a call of upper` |
+| `select char(null)` | `NULL as an argument` |
+| `select char()` | `char without an argument` |
+| `select max(r, 0) from t`, with `r real` | `a real compared with an integer in a call of max` |
+| `select cast(s as bigint) from t` | `type of CAST other than INTEGER, REAL, TEXT, and BLOB` |
+| `select cast('1.5' as decimal(10, 2))`, and `numeric` | `type of CAST other than INTEGER, REAL, TEXT, and BLOB` |
+| `select quote(?)` | `function that s4ql does not have` |
+| `create table t (k int primary key, v text default (quote('a')))` | `function that s4ql does not have` |
 
 ### Known differences from SQLite
 
@@ -339,13 +337,13 @@ Each is an error of the evaluation, where SQLite gives a value that s4ql does no
 
 After the merge with #394 on 2026-12-24, 5,450 generated statements and 134 by hand ran against SQLite 3.54.1, with the functions and `cast` in merged and streamed bodies, around them, and on both sides of `in (select ...)`. No row differed but by [the whole number of a `real` column that `returning` chooses](names.md#a-whole-real-in-returning), which s4ql has refused since 2026-12-25 for `min` and `max` too, and none met an internal error.
 
-- **A column of a body that has values of several types,** as in `length(n)` around `coalesce(i, 1.5) as n`, is refused with the CAST where that gives SQLite's answer, and else with the advice to give every value one type: for `length`, `octet_length`, `substr`, and `instr`, which take a blob as it is, and for `abs` and `round`, whose type follows the value, unless every value is a number.
-- **`in` of a subquery of another type names no CAST.** SQLite converts the text to a number there, or not, by the columns of both sides, and no CAST does the same. `s in (select h from u)` finds the text `1.0` for the integer 1, and `s in (select cast(h as text) from u)` does not. The refusal says to convert in the application ([in-list.md](in-list.md)).
+- **A column of a body that has values of several types,** as in `length(n)` around `coalesce(i, 1.5) as n`, is refused.
+- **`in` of a subquery of another type has no CAST that gives SQLite's answer.** SQLite converts the text to a number there, or not, by the columns of both sides, and no CAST does the same. `s in (select h from u)` finds the text `1.0` for the integer 1, and `s in (select cast(h as text) from u)` does not. The values have to be converted in the application ([in-list.md](in-list.md)).
 - **A long text without a column in the subquery of `in`** fails when the statement starts by the rule of a `where`, also in a CAST and in `like`. `TestEngine_castAtStart` pins it.
 
-### Followed advice that ends in an error
+### A CAST that ends in an error
 
-A search before the merge followed 394 pieces of CAST advice of generated statements, and 7 ended in an error of s4ql. None needs another advice.
+A search before the merge followed 394 refusals of generated statements with a CAST, and 7 ended in an error of s4ql.
 
 - **Three are a part of a blob that cuts a character:** `trim(substr(x'c3a9', a, a))`, `trim(substr(?, h), ...)` with a blob, and `instr(substr(x'c3a9', k), h)`. The CAST around the `substr` is SQLite's own conversion. Its text is not valid UTF-8, which is the first of the [known differences](#known-differences-from-sqlite), so no rewrite gives SQLite's answer.
 - **Two are the same error of a CAST that the statement had already,** `cast(substr(?, abs(a)) as text)` and `cast(substr(x'c3a9', a) as text)`, beside the refused argument.
@@ -354,6 +352,5 @@ A search before the merge followed 394 pieces of CAST advice of generated statem
 
 ### Open
 
-- **The older places name no CAST in their refusals:** `||`, `lower`, `hex`, `strftime`, arithmetic, and `randomblob`. Naming it changes what other profiles of the generated tests count.
 - **`quote`.**
 - **Mutation testing,** which runs in CI on demand.

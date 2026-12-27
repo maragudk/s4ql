@@ -48,7 +48,7 @@ func TestCountFunctions(t *testing.T) {
 }
 
 func TestSequence_textFns(t *testing.T) {
-	t.Run("should draw only statements that the pass takes, and refusals whose advice the next statement follows", func(t *testing.T) {
+	t.Run("should draw only statements that the pass takes, and refusals that the next statement follows", func(t *testing.T) {
 		refusals := map[string]bool{}
 		for k := range uint64(40) {
 			q, err := stmttest.NewSequence(stmttest.TextFns.Seed(k))
@@ -67,7 +67,7 @@ func TestSequence_textFns(t *testing.T) {
 					refusals[c.Refusal] = true
 				}
 				if c.Refusal != "" && err != nil {
-					is.True(t, strings.Contains(err.Error(), c.Advice), fmt.Sprint(c.Src, ": ", err))
+					is.True(t, stmttest.RefusedForm(err.Error()) == c.Form, fmt.Sprint(c.Src, ": ", err))
 				}
 			}
 		}

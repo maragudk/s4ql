@@ -13,7 +13,7 @@ type joinSequence struct {
 	setup []string
 	// indexes are the names of the indexes of the setup.
 	indexes []string
-	// queue holds the calls that follow the advice of a refusal.
+	// queue holds the calls that follow a refusal.
 	queue []Call
 	// chained makes every join one of three tables or more, with the table notes.
 	chained bool
@@ -90,7 +90,7 @@ func newJoinSequence(r Rand) *joinSequence {
 	return s
 }
 
-// next call: one that follows advice, a join, a write, or the setup.
+// next call: one that follows a refusal, a join, a write, or the setup.
 func (s *joinSequence) next(r Rand) Call {
 	if len(s.queue) > 0 {
 		c := s.queue[0]
@@ -214,8 +214,7 @@ func (d *joinDraw) call() Call {
 	return c
 }
 
-// statement draws a join that s4ql supports, or one that it refuses, whose advice the next calls
-// follow.
+// statement draws a join that s4ql supports, or one that it refuses, which the next calls follow.
 func (d *joinDraw) statement() Call {
 	d.compose()
 	if d.r.IntN(7) == 0 {
@@ -397,27 +396,36 @@ func (d *joinDraw) output() {
 	}
 }
 
-// adviceIndex is the one advice whose join needs a call before it, which can fail. [Call.Lookup] says so of any other.
-const adviceIndex = "create an index"
+// withoutLookup is the form that a join of the operator op is refused as where no key and no index finds its rows.
+func withoutLookup(op string) string {
+	if strings.HasPrefix(op, "left") {
+		return "left join without a lookup on …"
+	}
+	return "join without a lookup on …"
+}
 
-// adviceDropped is the one refusal of a statement that needs an index that a call before it drops, which a
+// followsIndex is the one refusal that a join follows which needs a call before it, which can fail. [Call.Lookup] says
+// so of any other.
+const followsIndex = "create an index"
+
+// followsDropped is the one refusal of a statement that needs an index that a call before it drops, which a
 // roll back can bring back.
-const adviceDropped = "name the primary key once a unique index is dropped"
+const followsDropped = "name the primary key once a unique index is dropped"
 
-// JudgeAdvice checks that s4ql refuses the statement of the call c with its advice, if its Refusal is not
-// "", and that it does not refuse a statement that follows an advice. refused is the message of the refusal, or ""
+// JudgeRefusal checks that s4ql refuses the statement of the call c with the name of its Form, if its Refusal is not
+// "", and that it does not refuse a statement that follows a refusal. refused is the message of the refusal, or ""
 // for another outcome. It counts the refusal with count, unless count is nil, and gives what differs, or
 // "".
-func (c Call) JudgeAdvice(refused string, count func(kind string)) string {
+func (c Call) JudgeRefusal(refused string, count func(kind string)) string {
 	switch {
 	case c.Unserved(refused):
 		return ""
-	case c.Follows != "" && c.Follows != adviceIndex && refused != "":
-		return fmt.Sprintf("the engine refuses the statement that follows its advice %q with %q", c.Follows, refused)
-	case c.Refusal == "", c.Refusal == adviceDropped && refused == "":
+	case c.Follows != "" && c.Follows != followsIndex && refused != "":
+		return fmt.Sprintf("the engine refuses the statement that follows the refusal %q with %q", c.Follows, refused)
+	case c.Refusal == "", c.Refusal == followsDropped && refused == "":
 		return ""
-	case refused == "" || !advised(refused, c.Advice):
-		return fmt.Sprintf("the engine refuses the statement with %q, and the advice is %q", refused, c.Advice)
+	case refused == "" || c.Form != "" && RefusedForm(refused) != c.Form:
+		return fmt.Sprintf("the engine refuses the statement with %q, and the form is %q", refused, c.Form)
 	case count != nil:
 		count("refused: " + c.Refusal)
 	}
@@ -425,25 +433,17 @@ func (c Call) JudgeAdvice(refused string, count func(kind string)) string {
 }
 
 // Unserved reports whether refused is the message of a refusal of the join of the call c for want of its index
-// [Call.Lookup]. [JoinModel] says whether the index is missing.
+// [Call.Lookup], and not the refusal that the call is drawn for. [JoinModel] says whether the index is missing.
 func (c Call) Unserved(refused string) bool {
-	return c.Lookup != "" && strings.Contains(refused, " join without a lookup on ") && strings.Contains(refused, "; create an index on "+c.Lookup)
+	return c.Lookup != "" && RefusedForm(refused) != c.Form && strings.Contains(refused, " join without a lookup on "+strings.SplitN(c.Lookup, "(", 2)[0]+" ")
 }
 
-// advised reports whether the message refused holds the advice and is right as a whole: it is one of the messages of
-// [refusalForms] or [adviceText].
-func advised(refused, advice string) bool {
-	whole := strings.TrimPrefix(refused, "s4ql: not supported: ")
-	return strings.Contains(refused, advice) && (wholeRefusal(whole) || advisedPattern().MatchString(whole))
-}
-
-// refused turns the join into one that s4ql refuses with advice, and puts the calls that follow the
-// advice in the queue.
+// refused turns the join into one that s4ql refuses, and puts the calls that follow it in the queue.
 func (d *joinDraw) refused() Call {
 	a, b := d.a, d.b
-	refuse := func(why, advice string) Call {
+	refuse := func(why, form string) Call {
 		c := d.call()
-		c.Refusal, c.Advice = why, advice
+		c.Refusal, c.Form = why, form
 		return c
 	}
 	then := func(why string, d *joinDraw) {
@@ -456,12 +456,12 @@ func (d *joinDraw) refused() Call {
 	other := *d
 	switch d.r.IntN(8) {
 	case 0:
-		const why = adviceIndex
+		const why = followsIndex
 		d.on = on(d.equal(b.column("h"), a.column("k")))
 		d.s.queue = append(d.s.queue, Call{Src: "create index if not exists " + b.table + "_h on " + b.table + " (h)", Supported: true})
 		then(why, d)
 		d.s.queue = append(d.s.queue, Call{Src: "drop index if exists " + b.table + "_h", Supported: true})
-		return refuse(why, "; create an index on "+b.table+"(h)")
+		return refuse(why, withoutLookup(d.op))
 	case 1:
 		const why = "write the tables in the other order"
 		if d.left() {
@@ -471,14 +471,14 @@ func (d *joinDraw) refused() Call {
 		other = *d
 		other.a, other.b = b, a
 		then(why, &other)
-		return refuse(why, " or "+why)
+		return refuse(why, "join without a lookup on …")
 	case 2:
 		const why = "swap the tables and write LEFT JOIN"
 		d.op, d.on = "right join", on(d.equal(a.column("k"), b.column("k")))
 		other = *d
 		other.a, other.b, other.op = b, a, "left join"
 		then(why, &other)
-		c := refuse(why, "RIGHT join; "+why)
+		c := refuse(why, "RIGHT join")
 		c.Supported = false
 		return c
 	case 3:
@@ -494,19 +494,19 @@ func (d *joinDraw) refused() Call {
 		inner := *d
 		inner.op = "join"
 		then("write JOIN for the same rows", &inner)
-		return refuse("move the equality into ON, or write JOIN", "; WHERE does not find rows of the right table; move the equality on "+b.column("k")+" into ON, where it decides which rows match, or write JOIN for the same rows")
+		return refuse("move the equality into ON, or write JOIN", "left join without a lookup on …")
 	case 5:
 		const why = "pin the first column of a key"
 		d.on = on(b.column("k") + d.pick(" > ", " <= ") + a.column("k"))
 		other.on = append(on(b.column("k")+" = "+a.column("g")), d.on...)
 		then(why, &other)
-		return refuse(why, "; "+why+" or index by equality")
+		return refuse(why, withoutLookup(d.op))
 	case 6:
 		const why = "compare the key with a column alone"
 		d.on = on(d.equal(b.column("k"), a.column("k")+" + 1"))
 		other.on = on(b.column("k") + " = " + a.column("h"))
 		then(why, &other)
-		return refuse(why, "cannot supply the key; compare "+b.column("k")+" with a column of the ")
+		return refuse(why, withoutLookup(d.op))
 	}
 	const why = "order by both keys"
 	d.on = on(d.equal(b.column("k"), a.column("h")))
@@ -515,5 +515,5 @@ func (d *joinDraw) refused() Call {
 	other = *d
 	other.tail = " order by " + a.column("k") + ", " + b.column("k") + " limit 3"
 	then(why, &other)
-	return refuse(why, "; include "+a.column("k")+", "+b.column("k"))
+	return refuse(why, "LIMIT on a join without ORDER BY on all primary keys")
 }

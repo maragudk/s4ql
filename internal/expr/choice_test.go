@@ -114,7 +114,7 @@ func TestBound_Eval_choice(t *testing.T) {
 }
 
 func TestCheck_choice(t *testing.T) {
-	const oneType = "; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real"
+	const oneType = ""
 	for _, test := range []struct {
 		name string
 		src  string
@@ -125,7 +125,7 @@ func TestCheck_choice(t *testing.T) {
 		{name: "nullif of two types", src: "nullif(a, c)", what: "an integer compared with a real", at: "nullif"},
 		{name: "a value of another type than the operand of its CASE", src: "case a when 1 then 1 when 1.0 then 2 end", what: "an integer compared with a real", at: "1.0"},
 		{name: "a comparison of several types in a condition", src: "iif(s = 1, 1, 2)", what: "text compared with an integer", at: "s = 1"},
-		{name: "a comparison of a choice of numbers", src: "iif(coalesce(a, 0.5) = 1, 1, 2)", what: "integers and reals compared with an integer" + oneType, at: "coalesce"},
+		{name: "a comparison of a choice of numbers", src: "iif(coalesce(a, 0.5) = 1, 1, 2)", what: "integers and reals compared with an integer", at: "coalesce"},
 		{name: "a comparison of a choice of several types with NULL", src: "iif(coalesce(a, s) = null, 1, 2)", what: "values of several types compared with NULL" + oneType, at: "coalesce"},
 		{name: "a comparison of a choice of an argument", src: "nullif(coalesce(a, ?), 1)", args: []*s4qlpb.Value{text("a")}, what: "values of several types compared with an integer" + oneType, at: "nullif"},
 		{name: "a column in arithmetic of a choice", src: "coalesce(a, s) + 1", what: "column of type TEXT in arithmetic", at: "s)"},

@@ -2,7 +2,6 @@ package drivercheck_test
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -15,20 +14,6 @@ import (
 // excusedKey is a statement on the schema that s4ql refuses for a foreign key, where SQLite accepts it and
 // fails later: it is checked against [stmttest.KeyRefusal] by [pair.keyRefused], and not run in SQLite.
 const excusedKey = "a statement refused for a foreign key, checked against s4ql's rule"
-
-// advisedKeys matches the text of s4ql's error for a broken foreign key.
-var advisedKeys = func() *regexp.Regexp {
-	const (
-		// A rename gives a name of any characters.
-		name    = `[\pL\w "]+`
-		names   = name + `(, ` + name + `)*`
-		key     = name + ` \(` + names + `\) REFERENCES ` + name + ` \(` + names + `\)`
-		child   = `a row with the values must be in the table that is referenced when the statement ends: ` + key + `(, ` + key + `)*`
-		parent  = `before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: ` + key + `(, ` + key + `)*`
-		message = `FOREIGN KEY constraint failed; `
-	)
-	return regexp.MustCompile(`^` + message + `(` + child + `|` + parent + `|` + child + `; and ` + parent + `)$`)
-}()
 
 // keyed is SQLite's database on o as [stmttest.ForeignSchema] reads it.
 type keyed struct {
@@ -103,7 +88,7 @@ func (p *pair) keyRefused(src string, c call, s stmt.Statement, runs [][]any, go
 		return p.moveRefused(src, c, s, runs, got, o)
 	}
 	for _, r := range got.runs() {
-		if !r.notSupported() || !stmttest.SameRefusal(r.err, message) {
+		if !r.notSupported() || r.err != message {
 			return fmt.Sprintf("%q: s4ql gives %v, and refuses it with %q by its rule", src, got, message), true
 		}
 	}
@@ -126,7 +111,7 @@ func (p *pair) moveRefused(src string, c call, s stmt.Statement, runs [][]any, g
 	}
 	table, columns := p.columnsIn(o, u.Table.Value)
 	refused := func(r outcome) bool {
-		return r.notSupported() && stmttest.SameRefusal(r.err, stmttest.MovesFound(table))
+		return r.notSupported() && r.err == stmttest.MovesFound(table)
 	}
 	if !slices.ContainsFunc(got.runs(), refused) {
 		return "", false

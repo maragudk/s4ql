@@ -226,28 +226,28 @@ func (d *orderedDraw) typed() Call {
 		d.pick("", " order by k", " order by k desc", " order by h, k", " order by k desc limit 2"), true)
 }
 
-// refused is a select that s4ql refuses with the rewrite, and puts that in the queue.
+// refused is a select that s4ql refuses, and puts the one that follows it in the queue.
 func (d *orderedDraw) refused() Call {
-	refuse := func(why, src, advice, follow string) Call {
+	refuse := func(why, src, form, follow string) Call {
 		d.s.queue = append(d.s.queue, Call{Src: follow, Query: true, Supported: true, Follows: why, Lookup: notesLookup})
-		return Call{Src: src, Query: true, Refusal: why, Advice: advice, Lookup: notesLookup}
+		return Call{Src: src, Query: true, Refusal: why, Form: form, Lookup: notesLookup}
 	}
 	switch d.r.IntN(5) {
 	case 0:
 		return refuse("write the tables in the other order", "select i.k, n.r from items as i join notes as n on n.n = i.k order by i.k, n.k",
-			"join without a lookup on notes; create an index on notes(n) or write the tables in the other order", "select i.k, n.r from notes as n join items as i on n.n = i.k order by i.k, n.k")
+			"join without a lookup on …", "select i.k, n.r from notes as n join items as i on n.n = i.k order by i.k, n.k")
 	case 1:
 		return refuse("pin the first column of a key", "select i.k, n.r from items as i join notes as n on n.k > i.k order by i.k, n.k",
-			"join without a lookup on notes; pin the first column of a key or index by equality with a column of the outer table or a constant", "select i.k, n.r from items as i join notes as n on n.k > i.k and n.item = i.k order by i.k, n.k")
+			"join without a lookup on …", "select i.k, n.r from items as i join notes as n on n.k > i.k and n.item = i.k order by i.k, n.k")
 	case 2:
 		return refuse("order by both primary keys", "select i.k, n.r from items as i join notes as n on n.item = i.k order by i.k limit 3",
-			"LIMIT on a join without ORDER BY on both primary keys; include i.k, n.k", "select i.k, n.r from items as i join notes as n on n.item = i.k order by i.k, n.k limit 3")
+			"LIMIT on a join without ORDER BY on all primary keys", "select i.k, n.r from items as i join notes as n on n.item = i.k order by i.k, n.k limit 3")
 	case 3:
 		return refuse("order by the primary key", "select k, r from items where exists (select 1 from notes where notes.item = items.k) order by h limit 3",
-			"LIMIT under an ORDER BY that can tie; add the columns of a unique key of items to the ORDER BY, such as its primary key k", "select k, r from items where exists (select 1 from notes where notes.item = items.k) order by h, k limit 3")
+			"LIMIT under an ORDER BY that can tie", "select k, r from items where exists (select 1 from notes where notes.item = items.k) order by h, k limit 3")
 	}
 	return refuse("order by an order", "select i.k, n.r from notes as n join items as i on i.k = n.item limit 2",
-		"LIMIT on a join without ORDER BY on both primary keys; include n.k, i.k", "select i.k, n.r from notes as n join items as i on i.k = n.item order by n.k, i.k limit 2")
+		"LIMIT on a join without ORDER BY on all primary keys", "select i.k, n.r from notes as n join items as i on i.k = n.item order by n.k, i.k limit 2")
 }
 
 // OrderedForm names the form of the statement s of [Ordered] by what decides its rows, for the kinds that count it, or

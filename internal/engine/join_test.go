@@ -157,50 +157,37 @@ func TestJoinRefusals(t *testing.T) {
 		is.Equal(t, "not supported", got.err, q+got.message)
 	}
 	is.True(t, len(d.o.runAsWritten(t, "select * from a join b on b.k=a.v").rows) > 0)
-	is.True(t, strings.Contains(d.i.query("select * from a join b on b.g=a.g order by a.k limit 1").message, "a.k, b.k"))
 }
 
-// TestJoinAdvice follows the advice of each refusal, by an index or by another statement, and requires
-// SQLite's answer then.
-func TestJoinAdvice(t *testing.T) {
-	const (
-		refused = "join without a lookup on b"
-		index   = "; create an index on b(x)"
-		reverse = " or write the tables in the other order"
-		pin     = "; pin the first column of a key or index by equality with a column of the outer table or a constant"
-		plain   = "; an expression of the outer row cannot supply the key; compare b.k with a column of the outer table alone or a constant"
-	)
-	for _, tc := range []struct {
-		name, join, advice string
-		// follow are the joins that the advice leads to without an index.
-		follow []string
-	}{
-		{"should suggest both ways where the outer column is the primary key", "a join b on b.x=a.k", index + reverse, []string{"b join a on b.x=a.k"}},
-		{"should suggest both ways where the outer column leads an index", "a join b on a.v=b.w", "; create an index on b(w)" + reverse, []string{"b join a on a.v=b.w"}},
-		{"should suggest both ways where a later condition has the outer key", "a join b on b.x=5 and b.y=a.k", index + reverse, []string{"b join a on b.x=5 and b.y=a.k"}},
-		{"should suggest an index alone where the outer column has none", "a join b on b.x=a.g", index, nil},
-		{"should suggest an index alone where the outer column is second in an index", "a join b on b.x=a.h", index, nil},
-		{"should suggest an index alone for a constant", "a join b on b.x=5", index, nil},
-		{"should suggest an index alone for a test for NULL", "a join b on b.x is null", index, nil},
-		{"should suggest an index alone where a range alone has the outer key", "a join b on b.x=5 and b.y>a.k", index, nil},
-		{"should suggest an index alone where the outer key has a constant", "a join b on b.x=a.g and a.k=1", index, nil},
-		{"should suggest a pin for a range", "a join b on b.k>a.k", pin, []string{"a join b on b.k>a.k and b.k=a.g", "a join b on b.k>a.k and b.k=3"}},
-		{"should suggest a pin for a range by an expression", "a join b on b.k>a.k+1", pin, []string{"a join b on b.k>a.k+1 and b.k=a.g"}},
-		{"should suggest a pin for an outer column that an expression equals", "a join b on a.k=b.k+1", pin, []string{"a join b on a.k=b.k+1 and b.k=a.g"}},
-		{"should suggest a pin for conditions of the outer table", "a join b on a.k=1", pin, []string{"a join b on a.k=1 and b.k=a.g"}},
-		{"should suggest a pin for a test for NULL that never holds", "a join b on b.k is null", pin, []string{"a join b on b.k is null and b.k=a.k"}},
-		{"should suggest a pin for two columns of the inner table", "a join b on b.k=b.g", pin, []string{"a join b on b.k=b.g and b.k=a.k"}},
-		{"should suggest a pin for an expression of the inner row", "a join b on b.k=b.g+a.k", pin, []string{"a join b on b.k=b.g+a.k and b.k=a.k"}},
-		{"should suggest a pin for an expression that a column without a key equals", "a join b on b.x=a.k+1", pin, []string{"a join b on b.x=a.k+1 and b.k=a.k"}},
-		{"should suggest a pin for an expression on both sides", "a join b on b.k+1=a.k+1", pin, []string{"a join b on b.k+1=a.k+1 and b.k=a.k"}},
-		{"should suggest a pin for an expression of no row that is not constant", "a join b on b.z=hex(randomblob(2))", pin, []string{"a join b on b.z=hex(randomblob(2)) and b.k=a.k"}},
-		{"should suggest a column alone for an expression of the outer row", "a join b on b.k=a.k+1", plain, []string{"a join b on b.k=a.k", "a join b on b.k=2"}},
-		{"should suggest a column alone for an expression where an index leads with the column", "a join b on b.g=a.k+1", strings.Replace(plain, "compare b.k", "compare b.g", 1), []string{"a join b on b.g=a.k", "a join b on b.g=2"}},
-		{"should suggest a column alone for an expression on the left", "a join b on 1+a.k=b.k", plain, []string{"a join b on a.k=b.k"}},
-		{"should name the column of an expression by the alias of its table", "a join b as z on z.k=a.k+1", strings.Replace(plain, "compare b.k", "compare z.k", 1), []string{"a join b as z on z.k=a.k"}},
-		{"should suggest an index before a column alone", "a join b on b.k=a.k+1 and b.x=a.g", index, nil},
+// TestJoinWithoutLookup has joins whose ON finds no rows of the second table by a key or an index.
+func TestJoinWithoutLookup(t *testing.T) {
+	for _, join := range []string{
+		"a join b on b.x=a.k",
+		"a join b on a.v=b.w",
+		"a join b on b.x=5 and b.y=a.k",
+		"a join b on b.x=a.g",
+		"a join b on b.x=a.h",
+		"a join b on b.x=5",
+		"a join b on b.x is null",
+		"a join b on b.x=5 and b.y>a.k",
+		"a join b on b.x=a.g and a.k=1",
+		"a join b on b.k>a.k",
+		"a join b on b.k>a.k+1",
+		"a join b on a.k=b.k+1",
+		"a join b on a.k=1",
+		"a join b on b.k is null",
+		"a join b on b.k=b.g",
+		"a join b on b.k=b.g+a.k",
+		"a join b on b.x=a.k+1",
+		"a join b on b.k+1=a.k+1",
+		"a join b on b.z=hex(randomblob(2))",
+		"a join b on b.k=a.k+1",
+		"a join b on b.g=a.k+1",
+		"a join b on 1+a.k=b.k",
+		"a join b as z on z.k=a.k+1",
+		"a join b on b.k=a.k+1 and b.x=a.g",
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(join, func(t *testing.T) {
 			d := newDuo(t, 0,
 				"create table a(k int primary key,g int,h int,v text) strict, without rowid",
 				"create table b(k int primary key,g int,x int,w text,y int,z text) strict, without rowid",
@@ -213,23 +200,9 @@ func TestJoinAdvice(t *testing.T) {
 				}
 				return "select a.k,b.k from " + join + " order by a.k,b.k"
 			}
-			got := d.i.query(query(tc.join))
-			is.Equal(t, "not supported", got.err, got.message)
-			_, message, _ := strings.Cut(got.message, refused)
-			message, _, _ = strings.Cut(message, " (at offset")
-			is.Equal(t, tc.advice, message)
-			follow := func(join string) {
-				is.Equal(t, "", d.o.runAsWritten(t, query(join)).err, join)
-				checkJoin(t, d, query(join), query(join))
-			}
-			for _, join := range tc.follow {
-				follow(join)
-			}
-			if _, on, ok := strings.Cut(tc.advice, "create an index on "); ok {
-				on, _, _ = strings.Cut(on, " or ")
-				d.run("create index bi on " + on).ok()
-				follow(tc.join)
-			}
+			message, _, _ := strings.Cut(d.i.query(query(join)).message, " (at offset")
+			is.Equal(t, "s4ql: not supported: join without a lookup on b", message)
+			is.Equal(t, "", d.o.runAsWritten(t, query(join)).err)
 		})
 	}
 }
@@ -251,59 +224,6 @@ func TestJoinAliasRefusal(t *testing.T) {
 			got := d.i.query("select a.k as n from a " + op + " b " + tc.rest)
 			is.Equal(t, "s4ql: not supported: "+tc.want, got.message, op+" "+tc.rest)
 		}
-	}
-}
-
-// TestJoinAdviceQuotes follows advice whose names need quotes, as it stands in the message.
-func TestJoinAdviceQuotes(t *testing.T) {
-	d := newDuo(t, 0,
-		`create table a(k int primary key,"g" int) strict, without rowid`,
-		`create table "b-c"("order" int primary key,"parent-id" int,"say ""x""" int,"Key" int,næste int,"1st" int,"[x]" int,"`+"`x`"+`" int,"""x""" int,"True" int,"order by" int) strict, without rowid`,
-		"insert into a values(1,1)", "insert into a values(2,3)",
-		`insert into "b-c" values(1,1,1,1,1,1,1,1,1,1,1)`, `insert into "b-c" values(2,1,1,1,1,1,1,1,1,1,1)`)
-	advice := func(q string) string {
-		got := d.i.query(q)
-		is.Equal(t, "not supported", got.err, q)
-		_, message, _ := strings.Cut(got.message, "; ")
-		message, _, _ = strings.Cut(message, " (at offset")
-		return message
-	}
-	for i, tc := range []struct{ column, index string }{
-		{`"parent-id"`, `"b-c"("parent-id")`},
-		{`"say ""x"""`, `"b-c"("say ""x""")`},
-		{`"Key"`, `"b-c"("Key")`},
-		{"næste", `"b-c"(næste)`},
-		{`"1st"`, `"b-c"("1st")`},
-		{`"[x]"`, `"b-c"("[x]")`},
-		{"\"`x`\"", "\"b-c\"(\"`x`\")"},
-		{`"""x"""`, `"b-c"("""x""")`},
-		{`"True"`, `"b-c"("True")`},
-		{`"order by"`, `"b-c"("order by")`},
-	} {
-		for _, op := range []string{"join", "left join"} {
-			q := fmt.Sprintf(`select a.k,b."order" from a %v "b-c" b on b.%v=a.g order by a.k,b."order"`, op, tc.column)
-			message := advice(q)
-			is.Equal(t, "create an index on "+tc.index, message)
-			_, on, _ := strings.Cut(message, " on ")
-			index := fmt.Sprint("i", i)
-			d.run("create index " + index + " on " + on).ok()
-			checkJoin(t, d, q, q)
-			is.Equal(t, "", d.i.query(q).err, q)
-			d.run("drop index " + index).ok()
-		}
-	}
-
-	const compare = `an expression of the outer row cannot supply the key; compare "b-c"."order" with a column of the outer table alone or a constant`
-	is.Equal(t, compare, advice(`select a.k from a join "b-c" on "b-c"."order"=a.k+1`))
-	const move = `WHERE does not find rows of the right table; move the equality on "b c"."order" into ON, where it decides which rows match, or write JOIN for the same rows`
-	is.Equal(t, move, advice(`select a.k from a left join "b-c" as "b c" on 1=1 where "b c"."order"=a.k`))
-	for _, q := range []string{
-		`select a.k from a join "b-c" on "b-c"."order"=a.k order by a.k`,
-		`select a.k from a left join "b-c" as "b c" on 1=1 and "b c"."order"=a.k order by a.k`,
-		`select a.k from a join "b-c" as "b c" on 1=1 where "b c"."order"=a.k order by a.k`,
-	} {
-		is.Equal(t, "", d.i.query(q).err, q)
-		checkJoin(t, d, q, q)
 	}
 }
 
@@ -418,7 +338,7 @@ func TestJoinResolvedNames(t *testing.T) {
 		"select lower(a.v) as x from a join b on b.k=a.k order by x, a.v, v",
 		"select 1 as x, k + 1 as y from a order by x, a.k, y, k",
 	} {
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: column named twice in ORDER BY; leave out the later one (at offset %v)", len(q)-1), d.i.query(q).message, q)
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: column named twice in ORDER BY (at offset %v)", len(q)-1), d.i.query(q).message, q)
 	}
 	got := d.i.query("select a.k from a join b on b.k=a.k where a.v=(select k from b)")
 	is.Equal(t, "not supported", got.err)
@@ -1220,41 +1140,31 @@ func TestLeftJoinLookup(t *testing.T) {
 	is.True(t, !ok)
 }
 
-// TestLeftJoinAdvice follows the advice of each refusal, as [TestJoinAdvice] does.
-func TestLeftJoinAdvice(t *testing.T) {
-	const (
-		index = "; create an index on b(x)"
-		pin   = "; pin the first column of a key or index by equality in ON with a column of the left table or a constant"
-		plain = "; an expression of the left row cannot supply the key; compare b.k with a column of the left table alone or a constant"
-		where = "; WHERE does not find rows of the right table; move the equality on b.k into ON, where it decides which rows match, or write JOIN for the same rows"
-	)
+// TestLeftJoinWithoutLookup has left joins whose ON finds no rows of the second table by a key or an index.
+func TestLeftJoinWithoutLookup(t *testing.T) {
 	for _, tc := range []struct {
-		name, on, where, advice string
-		// follow are the rests of the statement after "a" that the advice leads to without an index.
-		follow []string
-		// same is the one among follow that gives the rows of the refused statement.
-		same string
+		on, where string
 	}{
-		{"should suggest an index and not the other order of the tables", "b.x=a.k", "", index, nil, ""},
-		{"should suggest an index for a constant", "b.x=5", "", index, nil, ""},
-		{"should suggest an index for a test for NULL", "b.x is null", "", index, nil, ""},
-		{"should suggest a pin for a range", "b.k>a.k", "", pin, []string{"left join b on b.k>a.k and b.k=a.g"}, ""},
-		{"should suggest a pin for a condition on the left table", "a.k=1", "", pin, []string{"left join b on a.k=1 and b.k=a.k"}, ""},
-		{"should suggest a pin where WHERE has an equality without a key", "b.y>0", " where b.x=a.g", pin, []string{"left join b on b.y>0 and b.k=a.k where b.x=a.g"}, ""},
-		{"should suggest a pin where WHERE has a test for NULL", "b.y>0", " where b.g is null", pin, []string{"left join b on b.y>0 and b.k=a.k where b.g is null"}, ""},
-		{"should suggest a pin where WHERE has an expression", "b.y>0", " where b.k=a.k+1", pin, []string{"left join b on b.y>0 and b.k=a.k where b.k=a.k+1"}, ""},
-		{"should suggest a column alone for an expression", "b.k=a.k+1", "", plain, []string{"left join b on b.k=a.k", "left join b on b.k=2"}, ""},
-		{"should suggest ON or JOIN for a key in WHERE", "b.y>0", " where b.k=a.k", where, []string{"left join b on b.y>0 and b.k=a.k", "join b on b.y>0 where b.k=a.k"}, "join b on b.y>0 where b.k=a.k"},
-		{"should suggest ON or JOIN for a constant in WHERE", "b.y>0", " where 2=b.k", where, []string{"left join b on b.y>0 and 2=b.k", "join b on b.y>0 where 2=b.k"}, "join b on b.y>0 where 2=b.k"},
-		{"should suggest ON or JOIN for an index in WHERE", "b.y>0", " where b.x>0 and a.g=b.g", strings.Replace(where, "b.k", "b.g", 1), []string{"left join b on b.y>0 and a.g=b.g where b.x>0", "join b on b.y>0 where b.x>0 and a.g=b.g"}, "join b on b.y>0 where b.x>0 and a.g=b.g"},
-		{"should suggest a pin beside a false constant", "1=0", "", pin, []string{"left join b on 1=0 and b.k=a.k"}, ""},
-		{"should suggest a pin beside a constant of WHERE", "b.y>0", " where 1=1", pin, []string{"left join b on b.y>0 and b.k=a.k where 1=1"}, ""},
-		{"should suggest an index beside a false constant", "1=0 and b.x=a.k", "", index, nil, ""},
-		{"should suggest ON or JOIN beside a false constant in ON", "1=0", " where b.k=a.k", where, []string{"left join b on 1=0 and b.k=a.k", "join b on 1=0 where b.k=a.k"}, "join b on 1=0 where b.k=a.k"},
-		{"should suggest ON or JOIN beside a false constant in WHERE", "1=1", " where 1=0 and b.k=a.k", where, []string{"left join b on 1=1 and b.k=a.k where 1=0", "join b on 1=1 where 1=0 and b.k=a.k"}, "join b on 1=1 where 1=0 and b.k=a.k"},
-		{"should suggest ON or JOIN before an index", "b.x=a.g", " where b.k=a.k", where, []string{"left join b on b.x=a.g and b.k=a.k", "join b on b.x=a.g where b.k=a.k"}, "join b on b.x=a.g where b.k=a.k"},
+		{"b.x=a.k", ""},
+		{"b.x=5", ""},
+		{"b.x is null", ""},
+		{"b.k>a.k", ""},
+		{"a.k=1", ""},
+		{"b.y>0", " where b.x=a.g"},
+		{"b.y>0", " where b.g is null"},
+		{"b.y>0", " where b.k=a.k+1"},
+		{"b.k=a.k+1", ""},
+		{"b.y>0", " where b.k=a.k"},
+		{"b.y>0", " where 2=b.k"},
+		{"b.y>0", " where b.x>0 and a.g=b.g"},
+		{"1=0", ""},
+		{"b.y>0", " where 1=1"},
+		{"1=0 and b.x=a.k", ""},
+		{"1=0", " where b.k=a.k"},
+		{"1=1", " where 1=0 and b.k=a.k"},
+		{"b.x=a.g", " where b.k=a.k"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.on+tc.where, func(t *testing.T) {
 			d := newDuo(t, 0,
 				"create table a(k int primary key,g int) strict, without rowid",
 				"create table b(k int primary key,g int,x int,y int) strict, without rowid", "create index bg on b(g)",
@@ -1262,23 +1172,9 @@ func TestLeftJoinAdvice(t *testing.T) {
 				"insert into b values(1,1,2,2)", "insert into b values(2,2,5,1)", "insert into b values(3,1,null,1)", "insert into b values(4,null,5,1)", "insert into b values(6,1,1,null)")
 			query := func(join string) string { return "select a.k,b.k from a " + join + " order by a.k,b.k" }
 			refused := query("left join b on " + tc.on + tc.where)
-			got := d.i.query(refused)
-			is.Equal(t, "not supported", got.err, got.message)
-			_, message, _ := strings.Cut(got.message, "left join without a lookup on b")
-			message, _, _ = strings.Cut(message, " (at offset")
-			is.Equal(t, tc.advice, message)
-			for _, join := range tc.follow {
-				is.Equal(t, "", d.i.query(query(join)).err, join)
-				checkJoin(t, d, query(join), query(join))
-				if join == tc.same {
-					checkJoin(t, d, query(join), refused)
-				}
-			}
-			if tc.advice == index {
-				d.run("create index bi on b(x)").ok()
-				is.Equal(t, "", d.i.query(refused).err)
-				checkJoin(t, d, refused, refused)
-			}
+			message, _, _ := strings.Cut(d.i.query(refused).message, " (at offset")
+			is.Equal(t, "s4ql: not supported: left join without a lookup on b", message)
+			is.Equal(t, "", d.o.runAsWritten(t, refused).err)
 		})
 	}
 }
@@ -1295,7 +1191,6 @@ func TestLeftJoinRefusals(t *testing.T) {
 		got := d.i.query(q)
 		is.Equal(t, "not supported", got.err, q+got.message)
 	}
-	is.True(t, strings.Contains(d.i.query("select a.k from a left join b on b.k=a.k order by a.k limit 1").message, "a.k, b.k"))
 }
 
 func TestLeftJoinEmpty(t *testing.T) {
@@ -1531,7 +1426,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		case got.err == "":
 			return fail("the engine runs it, and the rules refuse it with %v", rule)
 		case got.message == rule:
-			if failure := judgeAdvice(c, got, count); failure != "" {
+			if failure := judgeForm(c, got, count); failure != "" {
 				return fail("%v", failure)
 			}
 			return ""
@@ -1580,22 +1475,22 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		}
 	}
 	if got.err == "not supported" {
-		if failure := judgeAdvice(c, got, count); failure != "" {
+		if failure := judgeForm(c, got, count); failure != "" {
 			return fail("%v", failure)
 		}
 	} else if countNeeds(map[bool]string{true: "a join", false: "a select"}[joins(s)], got, event, count); c.Follows != "" && count != nil {
-		count("advice followed: " + c.Follows)
+		count("follows a refusal: " + c.Follows)
 	}
 	return ""
 }
 
-// judgeAdvice of the refusal got of the join of the call c, as [stmttest.Call.JudgeAdvice] says.
-func judgeAdvice(c stmttest.Call, got answer, count func(string)) string {
+// judgeForm of the refusal got of the join of the call c, as [stmttest.Call.JudgeRefusal] says.
+func judgeForm(c stmttest.Call, got answer, count func(string)) string {
 	refused := ""
 	if got.err == "not supported" {
 		refused = got.message
 	}
-	return c.JudgeAdvice(refused, count)
+	return c.JudgeRefusal(refused, count)
 }
 
 // checkJoinModel runs the call c of the join s on both instances of the pair and compares each with
@@ -1614,9 +1509,9 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 	} else if p.renames {
 		prefix, what = "renames: ", "select"
 	} else if p.foreigns {
-		prefix, what = p.advice, "select"
+		prefix, what = p.prefix, "select"
 	} else if p.uniqueOrders {
-		prefix, what = p.advice, "select"
+		prefix, what = p.prefix, "select"
 	} else if p.lookups {
 		prefix, what = "inlookup: ", "select"
 	} else if p.keys {
@@ -2088,80 +1983,73 @@ func TestJoinChainSums(t *testing.T) {
 }
 
 func TestJoinChainRefusals(t *testing.T) {
-	const later = ", a table after its join; "
-	const pin = "pin the first column of a key or index by equality with a column of an earlier table or a constant"
 	for _, tc := range []struct {
-		name, joins, message string
-		// follow is the rest of the statement that the advice leads to, or "" for the same after index.
-		follow, index string
-		// other is set where the advice asks another question.
-		other bool
+		joins, message string
 	}{
-		{"should move an inner ON on a later table into WHERE", "join b on b.g=a.g and b.k=c.k join c on c.g=a.g", "ON that names c" + later + "move the condition into WHERE for the same rows", "join b on b.g=a.g join c on c.g=a.g where b.k=c.k", "", false},
-		{"should move one before a left join too", "join b on b.g=a.g and c.k is null left join c on c.k=b.h", "ON that names c" + later + "move the condition into WHERE for the same rows", "join b on b.g=a.g left join c on c.k=b.h where c.k is null", "", false},
-		{"should name the alias of the later table", `join b on b.g=a.g and "or".k=1 join c "or" on "or".k=a.g`, `ON that names "or"` + later + "move the condition into WHERE for the same rows", `join b on b.g=a.g join c "or" on "or".k=a.g where "or".k=1`, "", false},
-		{"should join the later table of an inner ON first where nothing else is in it", "join b on b.k=c.k join c on c.k=a.k", "ON that names c" + later + "join c before b", "join c on c.k=a.k join b on b.k=c.k", "", false},
-		{"should join a later left table first", "join b on b.k=c.k and b.x>0 left join c on c.g=a.g", "ON that names c" + later + "join c before b", "left join c on c.g=a.g join b on b.k=c.k and b.x>0", "", false},
-		{"should join a later table first past another", "join b on b.k=d.k join c on c.g=b.h join a d on d.k=a.k", "ON that names d" + later + "join d before b", "join a d on d.k=a.k join b on b.k=d.k join c on c.g=b.h", "", false},
-		{"should put the conditions of the later table where its order has them", "join b on c.k=a.k and c.x>1 join c on c.g=b.g", "ON that names c" + later + "join c before b; of the conditions in their two ONs, write each that names b in the ON of b, each other that names c in the ON of c, and the rest in WHERE", "join c on c.k=a.k and c.x>1 join b on c.g=b.g", "", false},
-		{"should ask for a lookup where neither table can be first", "join b on b.k=c.k join c on c.g=b.g", "ON that names c" + later + "find the rows of b by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g join c on c.g=b.g where b.k=c.k", "", true},
-		{"should ask for a lookup where a left join needs the table before it", "join b on c.k=a.k left join c on c.g=b.h", "ON that names c" + later + "find the rows of b by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g left join c on c.g=b.h where c.k=a.k", "", true},
-		{"should not count an equality of the later left join for the table", "join b on b.x>c.x left join c on c.g=a.g and b.g=1", "ON that names c" + later + "find the rows of b by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=1 left join c on c.g=a.g and b.g=1 where b.x>c.x", "", true},
-		{"should take the sides of an equality in either order", "join b on a.g=b.g and b.k=c.k join c on c.g=a.g", "ON that names c" + later + "move the condition into WHERE for the same rows", "join b on a.g=b.g join c on c.g=a.g where b.k=c.k", "", false},
-		{"should not count an expression for the table", "join b on b.k=a.k+1 and b.g=c.g join c on c.g=a.g", "ON that names c" + later + "join c before b", "join c on c.g=a.g join b on b.k=a.k+1 and b.g=c.g", "", false},
-		{"should count a constant for the table", "join b on b.g=1 and b.k<>c.k join c on c.g=a.g", "ON that names c" + later + "move the condition into WHERE for the same rows", "join b on b.g=1 join c on c.g=a.g where b.k<>c.k", "", false},
-		{"should count a test for NULL for the table", "join b on b.g is null and b.k<>c.k join c on c.g=a.g", "ON that names c" + later + "move the condition into WHERE for the same rows", "join b on b.g is null join c on c.g=a.g where b.k<>c.k", "", false},
-		{"should keep an equality of WHERE that is all that finds the rows", "join b on b.x<c.x join c on c.g=b.g where b.g=a.g", "ON that names c" + later + "move the condition into WHERE, and repeat the equality that finds the rows of b in its ON, for the same rows", "join b on b.g=a.g join c on c.g=b.g where b.g=a.g and b.x<c.x", "", false},
-		{"should keep one of a later ON", "join b on b.k=c.k join c on c.x>0 and b.k=a.k and c.g=1", "ON that names c" + later + "move the condition into WHERE, and repeat the equality that finds the rows of b in its ON, for the same rows", "join b on b.k=a.k join c on c.x>0 and b.k=a.k and c.g=1 where b.k=c.k", "", false},
-		{"should keep one that is all that a later ON has", "join b on b.k=c.k join c on b.k=a.k", "ON that names c" + later + "move the condition into WHERE, and repeat the equality that finds the rows of b in its ON, for the same rows", "join b on b.k=a.k join c on b.k=a.k where b.k=c.k", "", false},
-		{"should keep one that is all that the ON of a third join has", "join b on b.k=c.k join c on c.k=a.k join a d on b.g=a.g where d.k=a.k", "ON that names c" + later + "move the condition into WHERE, and repeat the equality that finds the rows of b in its ON, for the same rows", "join b on b.g=a.g join c on c.k=a.k join a d on b.g=a.g where d.k=a.k and b.k=c.k", "", false},
-		{"should keep an equality of WHERE before a left join", "join b on b.x>c.x left join c on c.k=a.k and c.g=b.g where b.g=a.g", "ON that names c" + later + "move the condition into WHERE, and repeat the equality that finds the rows of b in its ON, for the same rows", "join b on b.g=a.g left join c on c.k=a.k and c.g=b.g where b.g=a.g and b.x>c.x", "", false},
-		{"should not take the equality of another left join for the later table", "join b on b.k=c.k join c on c.g=b.g left join a d on d.k=a.k and c.k=a.k", "ON that names c" + later + "find the rows of b by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g join c on c.g=b.g left join a d on d.k=a.k and c.k=a.k where b.k=c.k", "", true},
-		{"should not join a later table first that finds no rows there", "join b on b.k=c.k join c on c.x>0 where c.g=b.g", "ON that names c" + later + "find the rows of b by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g join c on c.x>0 where c.g=b.g and b.k=c.k", "", true},
-		{"should not leave a table in the middle without its ON", "join b on d.k=a.k join c on c.k=b.k join a d on d.x=c.x", "ON that names d" + later + "find the rows of b by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g join c on c.k=b.k join a d on d.k=a.k and d.x=c.x", "", true},
-		{"should move a condition of a left join into the ON of the later table that needs it", "left join b on b.g=a.g and b.x<c.x left join c on c.g=b.g", "ON of a left join that names c" + later + "move the condition into the ON of c, where it decides which rows of c match", "left join b on b.g=a.g left join c on c.g=b.g and b.x<c.x", "", true},
-		{"should count an equality in WHERE for the table", "join b on b.x>1 and b.x>c.x join c on c.g=a.g where b.g=a.g", "ON that names c" + later + "move the condition into WHERE for the same rows", "join b on b.x>1 join c on c.g=a.g where b.g=a.g and b.x>c.x", "", false},
-		{"should join the later table of a left ON first", "left join b on b.g=a.g and b.k=c.k join c on c.k=a.k", "ON of a left join that names c" + later + "join c before b", "join c on c.k=a.k left join b on b.g=a.g and b.k=c.k", "", true},
-		{"should repeat an equality of WHERE where it is all that the later table has", "join b on b.k=c.k join c on c.g=b.g where c.k=a.k", "ON that names c" + later + "join c before b; repeat the equality that finds the rows of c in its ON; of the conditions in their two ONs, write each that names b in the ON of b, each other that names c in the ON of c, and the rest in WHERE", "join c on c.k=a.k join b on b.k=c.k and c.g=b.g where c.k=a.k", "", false},
-		{"should suggest an index that the later table lacks when it is first", "join b on b.k=c.k join c on c.x=a.k", "ON that names c" + later + "create an index on c(x), and join c before b", "join c on c.x=a.k join b on b.k=c.k", "c(x)", false},
-		{"should suggest an index that the table lacks after the later one", "join b on b.x=c.k join c on c.k=a.k", "ON that names c" + later + "create an index on b(x), and join c before b", "join c on c.k=a.k join b on b.x=c.k", "b(x)", false},
-		{"should suggest an index for both", "join b on b.x=c.k join c on c.x=a.k", "ON that names c" + later + "create an index on c(x) and one on b(x), and join c before b", "join c on c.x=a.k join b on b.x=c.k", "c(x) b(x)", false},
-		{"should suggest an index for the table in its place", "join b on b.x=a.k and b.k>c.k join c on c.g=1", "ON that names c" + later + "create an index on b(x), and move the condition into WHERE for the same rows", "join b on b.x=a.k join c on c.g=1 where b.k>c.k", "b(x)", false},
-		{"should suggest an index that the later table lacks in its place", "join b on b.g=a.g and b.k>c.k join c on c.x=a.g", "ON that names c" + later + "create an index on c(x), and move the condition into WHERE for the same rows", "join b on b.g=a.g join c on c.x=a.g where b.k>c.k", "c(x)", false},
-		{"should suggest an index for both in their places", "join b on b.x=a.k and b.k>c.k join c on c.x=b.k", "ON that names c" + later + "create an index on b(x) and one on c(x), and move the condition into WHERE for the same rows", "join b on b.x=a.k join c on c.x=b.k where b.k>c.k", "b(x) c(x)", false},
-		{"should suggest one index for two tables of the same name", "join b on b.x=c.k join b c on c.x=a.k", "ON that names c" + later + "create an index on b(x), and join c before b", "join b c on c.x=a.k join b on b.x=c.k", "b(x)", false},
-		{"should count the condition that moves into a left ON for the later table", "left join b on b.g=a.g and b.k=c.k left join c on c.x>b.x", "ON of a left join that names c" + later + "move the condition into the ON of c, where it decides which rows of c match", "left join b on b.g=a.g left join c on c.x>b.x and b.k=c.k", "", true},
-		{"should ask for an equality of a later table without one", "join b on b.g=a.g and b.k>c.k join c on c.x>0", "ON that names c" + later + "move the condition into WHERE, and find the rows of c by an equality in its ON of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g join c on c.x>0 and c.k=1 where b.k>c.k", "", true},
-		{"should leave an equality that a left join does not use to the next refusal", "join b on b.g=a.g and b.k>c.k left join c on c.x>0 where c.k=a.k", "ON that names c" + later + "move the condition into WHERE for the same rows", "join b on b.g=a.g join c on c.x>0 where c.k=a.k and b.k>c.k", "", false},
-		{"should ask for an equality in the ON of a left join", "left join b on b.k=c.k join c on c.g=b.g", "ON of a left join that names c" + later + "find the rows of b by an equality in its ON of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "left join b on b.g=a.g join c on c.g=b.g and b.k=c.k", "", true},
-		{"should ask for an equality of a later table that only another left join pins", "join b on b.g=a.g and b.k>c.k join c on c.x>0 left join a d on d.k=a.k and c.k=a.k", "ON that names c" + later + "move the condition into WHERE, and find the rows of c by an equality in its ON of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g join c on c.x>0 and c.k=1 left join a d on d.k=a.k and c.k=a.k where b.k>c.k", "", true},
-		{"should ask for an equality of a later left table that WHERE pins without an index", "join b on b.g=a.g and b.k>c.k left join c on c.x>0 where c.x=a.k", "ON that names c" + later + "move the condition into WHERE, and find the rows of c by an equality in its ON of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g left join c on c.x>0 and c.k=1 where c.x=a.k and b.k>c.k", "", true},
-		{"should ask for an equality of a later left table that WHERE finds NULL", "join b on b.g=a.g and b.k>c.k left join c on c.x>0 where c.g is null", "ON that names c" + later + "move the condition into WHERE, and find the rows of c by an equality in its ON of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g left join c on c.x>0 and c.k=1 where c.g is null and b.k>c.k", "", true},
-		{"should ask for an equality of a later left table that only another left join pins", "join b on b.g=a.g and b.k>c.k left join c on c.x>0 left join a d on d.k=a.k and c.k=a.k", "ON that names c" + later + "move the condition into WHERE, and find the rows of c by an equality in its ON of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g left join c on c.x>0 and c.k=1 left join a d on d.k=a.k and c.k=a.k where b.k>c.k", "", true},
-		{"should leave an equality in a later inner ON to the next refusal", "join b on b.g=a.g and b.k>c.k left join c on c.x>0 join a d on d.k=a.k and c.k=a.k", "ON that names c" + later + "move the condition into WHERE for the same rows", "join b on b.g=a.g join c on c.x>0 join a d on d.k=a.k and c.k=a.k where b.k>c.k", "", false},
-		{"should ask for an equality and for one to be repeated", "join b on b.k>c.k join c on c.x>0 where b.g=a.g", "ON that names c" + later + "move the condition into WHERE, and repeat the equality that finds the rows of b in its ON, and find the rows of c by an equality in its ON of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g join c on c.x>0 and c.k=1 where b.g=a.g and b.k>c.k", "", true},
-		{"should ask for an equality where a condition moves into the ON of a later table", "left join b on b.k>c.k and b.x=a.k join c on c.x>0", "ON of a left join that names c" + later + "create an index on b(x), and move the condition into the ON of c, where it decides which rows of c match, and find the rows of c by an equality in its ON of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "left join b on b.x=a.k join c on c.x>0 and b.k>c.k and c.k=1", "b(x)", true},
-		{"should prefer a rewrite that needs no index", "left join b on b.g=a.g and b.k=c.k join c on c.x=a.k and c.g=1", "ON of a left join that names c" + later + "join c before b", "join c on c.x=a.k and c.g=1 left join b on b.g=a.g and b.k=c.k", "", true},
-		{"should keep the ON of a left join whole where an index allows it", "left join b on b.g=a.g and b.k=c.k join c on c.x=a.k", "ON of a left join that names c" + later + "create an index on c(x), and join c before b", "join c on c.x=a.k left join b on b.g=a.g and b.k=c.k", "c(x)", true},
-		{"should not join the later table first for a range of the other", "join b on b.k>c.k join c on c.k=a.k", "ON that names c" + later + "find the rows of b by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", "join b on b.g=a.g join c on c.k=a.k where b.k>c.k", "", true},
-		{"should not leave a later join without an ON", "left join b on b.x>0 join c on b.k=a.k where c.k=a.k", "left join without a lookup on b; the ON of a later join does not find rows of the right table; write JOIN for the same rows", "join b on b.x>0 join c on b.k=a.k where c.k=a.k", "", false},
-		{"should suggest an index for the last table", "join b on b.g=a.g join c on c.x=b.x", "join without a lookup on c; create an index on c(x)", "", "c(x)", false},
-		{"should suggest an index alone where an earlier table has the key", "join b on b.g=a.g join c on c.x=a.k", "join without a lookup on c; create an index on c(x)", "", "c(x)", false},
-		{"should suggest an index for the last table of a left join", "left join b on b.g=a.g left join c on c.x=a.k", "left join without a lookup on c; create an index on c(x)", "", "c(x)", false},
-		{"should suggest the other order of the first two tables", "join b on b.x=a.k join c on c.g=a.g", "join without a lookup on b; create an index on b(x) or write the first two tables in the other order", "", "b(x)", false},
-		{"should name the first table without a lookup", "join b on b.x>a.k join c on c.x>a.k", "join without a lookup on b; pin the first column of a key or index by equality with a column of the outer table or a constant", "join b on b.x>a.k and b.g=a.g join c on c.x>a.k and c.k=1", "", true},
-		{"should suggest a pin with an earlier table", "join b on b.g=a.g join c on c.k>b.k", "join without a lookup on c; " + pin, "join b on b.g=a.g join c on c.k>b.k and c.g=a.g", "", true},
-		{"should suggest a pin in ON with an earlier table", "join b on b.g=a.g left join c on c.k>b.k", "left join without a lookup on c; " + strings.Replace(pin, "equality", "equality in ON", 1), "join b on b.g=a.g left join c on c.k>b.k and c.g=b.g", "", true},
-		{"should suggest a column alone for an expression of two tables", "join b on b.g=a.g join c on c.k=a.k+b.k", "join without a lookup on c; an expression of an earlier row cannot supply the key; compare c.k with a column of an earlier table alone or a constant", "join b on b.g=a.g join c on c.k=a.k", "", true},
-		{"should not find a left table by WHERE", "left join b on b.x>0 join c on c.k=a.k where b.k=a.k", "left join without a lookup on b; WHERE does not find rows of the right table; move the equality on b.k into ON, where it decides which rows match, or write JOIN for the same rows", "join b on b.x>0 join c on c.k=a.k where b.k=a.k", "", false},
-		{"should not find a left table by a later ON", "left join b on b.x>0 join c on c.k=a.k and b.k=a.k", "left join without a lookup on b; the ON of a later join does not find rows of the right table; move the equality on b.k into its own ON, where it decides which rows match, or write JOIN for the same rows", "join b on b.x>0 join c on c.k=a.k and b.k=a.k", "", false},
-		{"should ask for every key under LIMIT", "join b on b.g=a.g left join c on c.k=b.h order by a.k,b.k limit 3", "LIMIT on a join without ORDER BY on all primary keys; include a.k, b.k, c.k", "join b on b.g=a.g left join c on c.k=b.h order by a.k,b.k,c.k limit 3", "", false},
-		{"should ask for every key under LIMIT without ORDER BY", "join b on b.k=a.k join c on c.k=b.k limit 3", "LIMIT on a join without ORDER BY on all primary keys; include a.k, b.k, c.k", "join b on b.k=a.k join c on c.k=b.k order by a.k,b.k,c.k limit 3", "", true},
+		{"join b on b.g=a.g and b.k=c.k join c on c.g=a.g", "ON that names c, a table after its join"},
+		{"join b on b.g=a.g and c.k is null left join c on c.k=b.h", "ON that names c, a table after its join"},
+		{`join b on b.g=a.g and "or".k=1 join c "or" on "or".k=a.g`, `ON that names "or", a table after its join`},
+		{"join b on b.k=c.k join c on c.k=a.k", "ON that names c, a table after its join"},
+		{"join b on b.k=c.k and b.x>0 left join c on c.g=a.g", "ON that names c, a table after its join"},
+		{"join b on b.k=d.k join c on c.g=b.h join a d on d.k=a.k", "ON that names d, a table after its join"},
+		{"join b on c.k=a.k and c.x>1 join c on c.g=b.g", "ON that names c, a table after its join"},
+		{"join b on b.k=c.k join c on c.g=b.g", "ON that names c, a table after its join"},
+		{"join b on c.k=a.k left join c on c.g=b.h", "ON that names c, a table after its join"},
+		{"join b on b.x>c.x left join c on c.g=a.g and b.g=1", "ON that names c, a table after its join"},
+		{"join b on a.g=b.g and b.k=c.k join c on c.g=a.g", "ON that names c, a table after its join"},
+		{"join b on b.k=a.k+1 and b.g=c.g join c on c.g=a.g", "ON that names c, a table after its join"},
+		{"join b on b.g=1 and b.k<>c.k join c on c.g=a.g", "ON that names c, a table after its join"},
+		{"join b on b.g is null and b.k<>c.k join c on c.g=a.g", "ON that names c, a table after its join"},
+		{"join b on b.x<c.x join c on c.g=b.g where b.g=a.g", "ON that names c, a table after its join"},
+		{"join b on b.k=c.k join c on c.x>0 and b.k=a.k and c.g=1", "ON that names c, a table after its join"},
+		{"join b on b.k=c.k join c on b.k=a.k", "ON that names c, a table after its join"},
+		{"join b on b.k=c.k join c on c.k=a.k join a d on b.g=a.g where d.k=a.k", "ON that names c, a table after its join"},
+		{"join b on b.x>c.x left join c on c.k=a.k and c.g=b.g where b.g=a.g", "ON that names c, a table after its join"},
+		{"join b on b.k=c.k join c on c.g=b.g left join a d on d.k=a.k and c.k=a.k", "ON that names c, a table after its join"},
+		{"join b on b.k=c.k join c on c.x>0 where c.g=b.g", "ON that names c, a table after its join"},
+		{"join b on d.k=a.k join c on c.k=b.k join a d on d.x=c.x", "ON that names d, a table after its join"},
+		{"left join b on b.g=a.g and b.x<c.x left join c on c.g=b.g", "ON of a left join that names c, a table after its join"},
+		{"join b on b.x>1 and b.x>c.x join c on c.g=a.g where b.g=a.g", "ON that names c, a table after its join"},
+		{"left join b on b.g=a.g and b.k=c.k join c on c.k=a.k", "ON of a left join that names c, a table after its join"},
+		{"join b on b.k=c.k join c on c.g=b.g where c.k=a.k", "ON that names c, a table after its join"},
+		{"join b on b.k=c.k join c on c.x=a.k", "ON that names c, a table after its join"},
+		{"join b on b.x=c.k join c on c.k=a.k", "ON that names c, a table after its join"},
+		{"join b on b.x=c.k join c on c.x=a.k", "ON that names c, a table after its join"},
+		{"join b on b.x=a.k and b.k>c.k join c on c.g=1", "ON that names c, a table after its join"},
+		{"join b on b.g=a.g and b.k>c.k join c on c.x=a.g", "ON that names c, a table after its join"},
+		{"join b on b.x=a.k and b.k>c.k join c on c.x=b.k", "ON that names c, a table after its join"},
+		{"join b on b.x=c.k join b c on c.x=a.k", "ON that names c, a table after its join"},
+		{"left join b on b.g=a.g and b.k=c.k left join c on c.x>b.x", "ON of a left join that names c, a table after its join"},
+		{"join b on b.g=a.g and b.k>c.k join c on c.x>0", "ON that names c, a table after its join"},
+		{"join b on b.g=a.g and b.k>c.k left join c on c.x>0 where c.k=a.k", "ON that names c, a table after its join"},
+		{"left join b on b.k=c.k join c on c.g=b.g", "ON of a left join that names c, a table after its join"},
+		{"join b on b.g=a.g and b.k>c.k join c on c.x>0 left join a d on d.k=a.k and c.k=a.k", "ON that names c, a table after its join"},
+		{"join b on b.g=a.g and b.k>c.k left join c on c.x>0 where c.x=a.k", "ON that names c, a table after its join"},
+		{"join b on b.g=a.g and b.k>c.k left join c on c.x>0 where c.g is null", "ON that names c, a table after its join"},
+		{"join b on b.g=a.g and b.k>c.k left join c on c.x>0 left join a d on d.k=a.k and c.k=a.k", "ON that names c, a table after its join"},
+		{"join b on b.g=a.g and b.k>c.k left join c on c.x>0 join a d on d.k=a.k and c.k=a.k", "ON that names c, a table after its join"},
+		{"join b on b.k>c.k join c on c.x>0 where b.g=a.g", "ON that names c, a table after its join"},
+		{"left join b on b.k>c.k and b.x=a.k join c on c.x>0", "ON of a left join that names c, a table after its join"},
+		{"left join b on b.g=a.g and b.k=c.k join c on c.x=a.k and c.g=1", "ON of a left join that names c, a table after its join"},
+		{"left join b on b.g=a.g and b.k=c.k join c on c.x=a.k", "ON of a left join that names c, a table after its join"},
+		{"join b on b.k>c.k join c on c.k=a.k", "ON that names c, a table after its join"},
+		{"left join b on b.x>0 join c on b.k=a.k where c.k=a.k", "left join without a lookup on b"},
+		{"join b on b.g=a.g join c on c.x=b.x", "join without a lookup on c"},
+		{"join b on b.g=a.g join c on c.x=a.k", "join without a lookup on c"},
+		{"left join b on b.g=a.g left join c on c.x=a.k", "left join without a lookup on c"},
+		{"join b on b.x=a.k join c on c.g=a.g", "join without a lookup on b"},
+		{"join b on b.x>a.k join c on c.x>a.k", "join without a lookup on b"},
+		{"join b on b.g=a.g join c on c.k>b.k", "join without a lookup on c"},
+		{"join b on b.g=a.g left join c on c.k>b.k", "left join without a lookup on c"},
+		{"join b on b.g=a.g join c on c.k=a.k+b.k", "join without a lookup on c"},
+		{"left join b on b.x>0 join c on c.k=a.k where b.k=a.k", "left join without a lookup on b"},
+		{"left join b on b.x>0 join c on c.k=a.k and b.k=a.k", "left join without a lookup on b"},
+		{"join b on b.g=a.g left join c on c.k=b.h order by a.k,b.k limit 3", "LIMIT on a join without ORDER BY on all primary keys"},
+		{"join b on b.k=a.k join c on c.k=b.k limit 3", "LIMIT on a join without ORDER BY on all primary keys"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.joins, func(t *testing.T) {
 			d := chained(t)
 			query := func(joins string) string {
-				// The advice on an order keeps the statement's own.
 				list, tail := "select a.k,b.k from a ", ""
 				if !strings.Contains(joins, "limit") {
 					tail = " order by a.k,b.k"
@@ -2172,92 +2060,13 @@ func TestJoinChainRefusals(t *testing.T) {
 			is.Equal(t, "not supported", got.err, got.message)
 			message, _, _ := strings.Cut(strings.TrimPrefix(got.message, "s4ql: not supported: "), " (at offset")
 			is.Equal(t, tc.message, message)
-			for n, index := range strings.Fields(tc.index) {
-				d.run(fmt.Sprintf("create index followed%v on %v", n, index)).ok()
-			}
-			if tc.follow == "" {
-				tc.follow = tc.joins
-			}
-			followed := query(tc.follow)
-			is.Equal(t, "", d.i.query(followed).err, followed)
-			checkJoin(t, d, followed, followed)
-			if !tc.other {
-				is.EqualSlice(t, d.o.runAsWritten(t, query(tc.joins)).rows, d.i.query(followed).rows, "the rows of the refused statement")
+			// SQLite refuses a later table too, in the ON of a left join and beside one.
+			if err := d.o.runAsWritten(t, query(tc.joins)).err; err != "" {
+				is.Equal(t, "1/1: ON clause references tables to its right", err)
+				is.True(t, strings.HasSuffix(message, ", a table after its join"), message)
 			}
 		})
 	}
-
-	t.Run("should name the columns where a * would follow the new order of the tables", func(t *testing.T) {
-		d := chained(t)
-		const joins, by = " from a join b on b.k=c.k join c on c.k=a.k", " order by only"
-		for list, advice := range map[string]string{
-			"*": "join c before b, and write a.*, b.*, c.* in place of * (at", "a.*,b.*,c.*": "join c before b (at", "a.k,only": "join c before b (at",
-		} {
-			got := d.i.query("select " + list + joins + by)
-			is.True(t, strings.Contains(got.message, "; "+advice), got.message)
-		}
-		got := d.i.query("select a.*,b.*,c.* from a join c on c.k=a.k join b on b.k=c.k" + by)
-		is.Equal(t, "", got.err, got.message)
-		is.EqualSlice(t, d.o.runAsWritten(t, "select *"+joins+by).rows, got.rows)
-	})
-
-	t.Run("should not write a star for a name that two tables have", func(t *testing.T) {
-		d := chained(t)
-		d.run("create table e(ek int primary key) strict, without rowid").ok()
-		d.run("insert into e values(1)").ok()
-		got := d.i.query("select * from e x join b on b.k=X.k join c X on X.k=x.ek")
-		is.True(t, strings.Contains(got.message, "; join X before b, and write the columns in the order that they have now in place of * (at"), got.message)
-		const joins = " from e x join c X on X.k=x.ek join b on b.k=X.k"
-		followed := d.i.query("select x.ek,b.*,X.k,X.g,X.x,X.v,X.only" + joins)
-		is.Equal(t, "", followed.err, followed.message)
-		is.EqualSlice(t, d.o.runAsWritten(t, "select * from e x join b on b.k=X.k join c X on X.k=x.ek").rows, followed.rows)
-	})
-
-	t.Run("should write the key of one table for a LIMIT as the statement can", func(t *testing.T) {
-		d := chained(t)
-		d.run(`create table "p q"("a-b" int primary key,x int) strict, without rowid`).ok()
-		for list, key := range map[string]string{`"a-b"`: `"a-b"`, `"p q".x`: `"p q"."a-b"`} {
-			src := "select " + list + ` from "p q"`
-			got := d.i.query(src + " limit 1")
-			is.True(t, strings.Contains(got.message, "such as its primary key "+key+" (at"), got.message)
-			is.Equal(t, "", d.i.query(src+" order by "+key+" limit 1").err)
-		}
-	})
-
-	t.Run("should write the keys for a LIMIT as the statement can", func(t *testing.T) {
-		d := chained(t)
-		const src = "select x.k from a x join a \"or\" on \"or\".k=x.k join a z on z.k=x.k"
-		_, keys, ok := strings.Cut(d.i.query(src+" limit 1").message, "; include ")
-		is.True(t, ok)
-		keys, _, _ = strings.Cut(keys, " (at")
-		is.Equal(t, "x.k, \"or\".k, z.k", keys)
-		checkJoin(t, d, src+" order by "+keys+" limit 1", src+" order by "+keys+" limit 1")
-	})
-
-	t.Run("should follow the other order of the first two tables", func(t *testing.T) {
-		d := chained(t)
-		const list, tail = "select a.k,b.k,c.k from ", " join c on c.g=a.g order by a.k,b.k,c.k"
-		checkJoin(t, d, list+"b join a on b.x=a.k"+tail, list+"a join b on b.x=a.k"+tail)
-	})
-
-	// In the ON of the left join, the condition on b would decide what matches there.
-	t.Run("should keep a condition on an earlier table out of a left join when two others change places", func(t *testing.T) {
-		d := chained(t)
-		const list, order = "select a.k,b.k,c.k,d.k from a left join b on b.k=a.k ", " order by a.k,b.k,c.k,d.k"
-		refused := d.i.query(list + "join c on d.k=a.k and b.x=5 join a d on c.k=d.k" + order)
-		is.True(t, strings.Contains(refused.message, "join d before c; of the conditions in their two ONs, write each that names c in the ON of c, each other that names d in the ON of d, and the rest in WHERE"), refused.message)
-		checkJoin(t, d, list+"join a d on d.k=a.k join c on c.k=d.k where b.x=5"+order, list+"join c on d.k=a.k and b.x=5 join a d on c.k=d.k"+order)
-	})
-
-	t.Run("should not take random bytes for a value that finds the rows", func(t *testing.T) {
-		d := chained(t)
-		d.run("create index bv on b(v)").ok()
-		const list, on, order = "select a.k,b.k,c.k from a ", "join b on b.k=c.k and b.v=hex(randomblob(2))", " order by a.k,b.k,c.k"
-		refused := d.i.query(list + on + " join c on c.k=a.k" + order)
-		is.True(t, strings.Contains(refused.message, "names c, a table after its join; join c before b (at"), refused.message)
-		got := d.i.query(list + "join c on c.k=a.k " + on + order)
-		is.Equal(t, "", got.err, got.message)
-	})
 
 	t.Run("should refuse what SQLite refuses for an ON to its right", func(t *testing.T) {
 		d := chained(t)
@@ -2272,163 +2081,37 @@ func TestJoinChainRefusals(t *testing.T) {
 	})
 }
 
-// TestJoinChainAdvice follows the advice of the refusals of the statement pass for forms that have a chain
-// instead.
-func TestJoinChainAdvice(t *testing.T) {
+// TestJoinChainFormRefusals has the refusals of the statement pass for joins that are no chain.
+func TestJoinChainFormRefusals(t *testing.T) {
 	d := chained(t)
-	const total = " order by a.k,b.k,c.k"
-	for _, tc := range []struct{ refused, start, follow string }{
-		{"select a.k,b.k,c.k from a join (b join c on c.g=b.h) on b.g=a.g" + total, "join in parentheses; write the tables one after another without them, and the ON that follows them after their first table (at", "select a.k,b.k,c.k from a join b on b.g=a.g join c on c.g=b.h" + total},
-		{"select a.k,b.k,c.k from a join (b left join c on c.g=b.h) on b.g=a.g" + total, "join in parentheses; write the tables one after another without them, and the ON that follows them after their first table (at", "select a.k,b.k,c.k from a join b on b.g=a.g left join c on c.g=b.h" + total},
-		{"select a.k,b.k,c.k from (a left join b on b.g=a.g) left join c on c.g=b.h" + total, "join in parentheses; write the tables one after another without them (at", "select a.k,b.k,c.k from a left join b on b.g=a.g left join c on c.g=b.h" + total},
-		{"select a.k,b.k,c.k from ((a join b on b.g=a.g) join c on c.g=b.h)" + total, "join in parentheses; write the tables one after another without them (at", "select a.k,b.k,c.k from a join b on b.g=a.g join c on c.g=b.h" + total},
-		{"select a.k,b.k,c.k from a join (b right join c on c.k=b.k) on c.g=a.g" + total, "RIGHT join; ", "select a.k,b.k,c.k from a join c on c.g=a.g left join b on c.k=b.k" + total},
-	} {
-		_, err := stmt.Check(tc.refused)
-		is.True(t, err != nil && strings.HasPrefix(err.Error(), "s4ql: not supported: "+tc.start), fmt.Sprint(tc.refused, err))
-		got, want := d.i.query(tc.follow), d.o.runAsWritten(t, tc.refused)
-		is.Equal(t, "", got.err+want.err, tc.follow)
-		is.EqualSlice(t, want.rows, got.rows, tc.follow)
+	ninth := "select t9.v from a t1"
+	for i := 2; i <= 9; i++ {
+		ninth += fmt.Sprintf(" join a t%v on t%[1]v.k=t%v.k", i, i-1)
 	}
-
-	t.Run("should follow two refusals where the ON after the parentheses names their second table", func(t *testing.T) {
-		const list, refused = "select a.k,b.k,c.k from a ", "join (b join c on c.x=b.k) on c.g=a.g"
-		first, second := d.i.query(list+refused+total), d.i.query(list+"join b on c.g=a.g join c on c.x=b.k"+total)
-		is.True(t, strings.Contains(first.message, "and the ON that follows them after their first table"), first.message)
-		is.True(t, strings.Contains(second.message, "ON that names c, a table after its join; join c before b; of the conditions in their two ONs, write each that names b in the ON of b, each other that names c in the ON of c"), second.message)
-		got := d.i.query(list + "join c on c.g=a.g join b on c.x=b.k" + total)
-		is.Equal(t, "", got.err, got.message)
-		is.EqualSlice(t, d.o.runAsWritten(t, list+refused+total).rows, got.rows)
-	})
-
-	t.Run("should read a subquery with a join first, and write its value", func(t *testing.T) {
-		for _, tc := range []struct{ before, sub, after string }{
-			{"select k from a where g=(", "select b.g from b join c on c.k=b.h where c.k=2", ") order by k"},
-			{"select k from a where g=(", "select max(b.h) from b join c on c.k=b.h", ") order by k"},
-			{"select k from a where exists (", "select b.k from b join c on c.k=b.h where c.k=2", ") order by k"},
-			{"select k from a where g=(", "select b.g from b join c on c.k=b.h where c.k=99", ") order by k"},
-			{"select k from a where exists (", "select b.k from b join c on c.k=b.h where c.k=1", ") order by k"},
-			{"select k from a where exists (", "select b.k from b join c on c.k=b.h where c.k=99", ") order by k"},
-			{"delete from a where g=(", "select b.g from b join c on c.k=b.h where c.k=2", ")"},
-			{"update a set x=7 where exists (", "select b.k from b join c on c.k=b.h where c.k=2", ")"},
-		} {
-			refused := tc.before + tc.sub + tc.after
-			_, err := stmt.Check(refused)
-			is.True(t, err != nil && strings.Contains(err.Error(), "; run the subquery first as a SELECT of its own in the same transaction, and write a parameter for the value of its only row, NULL without a row, or ? = 1 for EXISTS"), fmt.Sprint(refused, err))
-			d := chained(t)
-			first := d.i.query(tc.sub)
-			is.Equal(t, "", first.err, tc.sub)
-			before, exists := strings.CutSuffix(tc.before, "exists (")
-			follow, args := before+"? = 1"+strings.TrimPrefix(tc.after, ")"), []any{int64(min(len(first.rows), 1))}
-			if !exists {
-				follow, args = strings.TrimSuffix(tc.before, "(")+"?"+strings.TrimPrefix(tc.after, ")"), []any{nil}
-				if len(first.rows) > 0 {
-					args = []any{number(t, first.rows[0])}
-				}
-			}
-			got, want := d.i.queryValues(follow, values(args)), d.o.runAsWritten(t, refused)
-			is.Equal(t, "", got.err+want.err, follow, got.message)
-			is.EqualSlice(t, want.rows, got.rows, follow)
-			d.run("select * from a order by k").ok()
-		}
-	})
-
-	t.Run("should read the keys for a subquery that names a table outside it", func(t *testing.T) {
-		d := chained(t)
-		const joined = "select a.k from a join b on b.g=a.g join c on c.g=b.h order by a.k"
-		for _, tc := range []struct{ refused, keys, follow string }{
-			{"select a.k, exists (select b.k from b join c on c.g=b.h where b.g=a.g) from a order by a.k", joined, "select k, k in (?) from a order by k"},
-			{"select a.k from a where 2<(select count(*) from b join c on c.g=b.h where b.g=a.g) order by a.k",
-				"select a.k from a join b on b.g=a.g join c on c.g=b.h group by a.k having count(*)>2 order by a.k", "select k from a where k in (?) order by k"},
-			{"select a.k from a where 0=(select count(*) from b join c on c.g=b.h where b.g=a.g) order by a.k",
-				"select a.k from a left join b on b.g=a.g left join c on c.g=b.h group by a.k having count(c.k)=0 order by a.k", "select k from a where k in (?) order by k"},
-			{"update a set x=8 where 0<(select count(*) from b join c on c.g=b.h where b.g=a.g)", joined, "update a set x=8 where k in (?)"},
-			{"delete from a where 0<(select count(*) from b join c on c.g=b.h where b.g=a.g)", joined, "delete from a where k in (?)"},
-		} {
-			_, err := stmt.Check(tc.refused)
-			is.True(t, err != nil && strings.Contains(err.Error(), " that names a table outside it; read the rows of the statement around it first, in the same transaction, without any LIMIT, DISTINCT, GROUP BY, or aggregate, run the subquery for each of them with the columns of the row as arguments, and decide and compute with its value in the application"), fmt.Sprint(tc.refused, err))
-			first := d.i.query(tc.keys)
-			is.Equal(t, "", first.err, tc.keys)
-			is.True(t, len(first.rows) > 0, tc.keys)
-			var args []int64
-			for _, row := range first.rows {
-				args = append(args, number(t, row))
-			}
-			follow := strings.Replace(tc.follow, "?", strings.TrimSuffix(strings.Repeat("?,", len(args)), ","), 1)
-			got, want := d.i.query(follow, args...), d.o.runAsWritten(t, tc.refused)
-			is.Equal(t, "", got.err+want.err, follow, got.message)
-			is.EqualSlice(t, want.rows, got.rows, tc.follow)
-			d.run("select * from a order by k").ok()
-		}
-	})
-
-	t.Run("should read the tables around a right join after another by two statements", func(t *testing.T) {
-		const refused = "select a.k,b.k,c.k from a join b on b.g=a.g right join c on c.g=b.h order by c.k,a.k,b.k"
-		_, err := stmt.Check(refused)
-		is.True(t, err != nil && strings.Contains(err.Error(), "RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT of the same transaction, by the keys that this one gives"))
-		var rows []string
-		for _, row := range d.i.query("select k,g from c order by k").rows {
-			k, g, _ := strings.Cut(row, ",")
-			n := len(rows)
-			if g != "null" {
-				second := d.i.query("select a.k,b.k from a join b on b.g=a.g where b.h=" + g + " order by a.k,b.k")
-				is.Equal(t, "", second.err)
-				for _, pair := range second.rows {
-					rows = append(rows, pair+","+k)
-				}
-			}
-			if len(rows) == n {
-				rows = append(rows, "null,null,"+k)
-			}
-		}
-		is.EqualSlice(t, d.o.runAsWritten(t, refused).rows, rows)
-	})
-
-	t.Run("should read a ninth table by a second statement", func(t *testing.T) {
-		from, eighth := " from a t1", ""
-		for i := 2; i <= 9; i++ {
-			eighth = from
-			from += fmt.Sprintf(" join a t%v on t%[1]v.k=t%v.k", i, i-1)
-		}
-		_, err := stmt.Check("select t9.v" + from)
-		is.True(t, err != nil && strings.Contains(err.Error(), "join the first 8, and read the others in a second SELECT of the same transaction, by the keys that this one gives"))
-		var rows []string
-		for _, k := range d.i.query("select t8.k" + eighth + " order by t8.k").rows {
-			rows = append(rows, d.i.query("select v from a where k="+k).rows...)
-		}
-		is.EqualSlice(t, d.o.runAsWritten(t, "select t9.v"+from+" order by t9.k").rows, rows)
-	})
-
-	// The keys that the first statement gives find the rest, and the application puts the two together.
-	t.Run("should read the tables of a left join in parentheses by a second statement", func(t *testing.T) {
-		both := d.o.runAsWritten(t, "select a.k,b.k,c.k from a left join (b join c on c.g=b.h) on b.g=a.g where a.k<4"+total)
-		first := d.i.query("select k,g from a where k<4 order by k")
-		second := d.i.query("select b.g,b.k,c.k from b join c on c.g=b.h where b.g in (1,2,3) order by b.k,c.k")
-		is.Equal(t, "", first.err+second.err, second.message)
-		var rows []string
-		for _, row := range first.rows {
-			k, g, _ := strings.Cut(row, ",")
-			n := len(rows)
-			for _, pair := range second.rows {
-				if by, keys, _ := strings.Cut(pair, ","); by == g {
-					rows = append(rows, k+","+keys)
-				}
-			}
-			if len(rows) == n {
-				rows = append(rows, k+",null,null")
-			}
-		}
-		is.EqualSlice(t, both.rows, rows)
-	})
-}
-
-// number of a row of one integer.
-func number(t *testing.T, row string) int64 {
-	t.Helper()
-	var n int64
-	_, err := fmt.Sscan(row, &n)
-	is.NotError(t, err)
-	return n
+	for _, tc := range []struct{ src, what string }{
+		{"select a.k,b.k,c.k from a join (b join c on c.g=b.h) on b.g=a.g", "join in parentheses"},
+		{"select a.k,b.k,c.k from a join (b left join c on c.g=b.h) on b.g=a.g", "join in parentheses"},
+		{"select a.k,b.k,c.k from a left join (b join c on c.g=b.h) on b.g=a.g", "LEFT JOIN of a join in parentheses"},
+		{"select a.k,b.k,c.k from (a left join b on b.g=a.g) left join c on c.g=b.h", "join in parentheses"},
+		{"select a.k,b.k,c.k from ((a join b on b.g=a.g) join c on c.g=b.h)", "join in parentheses"},
+		{"select a.k,b.k,c.k from a join (b join c on c.x=b.k) on c.g=a.g", "join in parentheses"},
+		{"select a.k,b.k,c.k from a join (b right join c on c.k=b.k) on c.g=a.g", "RIGHT join"},
+		{"select a.k,b.k,c.k from a join b on b.g=a.g right join c on c.g=b.h", "RIGHT join after another join"},
+		{ninth, "join of more than 8 tables"},
+		{"select k from a where g=(select b.g from b join c on c.k=b.h where c.k=2)", "join in a subquery"},
+		{"select k from a where g=(select max(b.h) from b join c on c.k=b.h)", "join in a subquery"},
+		{"select k from a where exists (select b.k from b join c on c.k=b.h where c.k=2)", "join in a subquery"},
+		{"delete from a where g=(select b.g from b join c on c.k=b.h where c.k=2)", "join in DELETE"},
+		{"update a set x=7 where exists (select b.k from b join c on c.k=b.h where c.k=2)", "join in UPDATE"},
+		{"select a.k, exists (select b.k from b join c on c.g=b.h where b.g=a.g) from a", "join in a subquery that names a table outside it"},
+		{"select a.k from a where 2<(select count(*) from b join c on c.g=b.h where b.g=a.g)", "join in a subquery that names a table outside it"},
+		{"update a set x=8 where 0<(select count(*) from b join c on c.g=b.h where b.g=a.g)", "join in UPDATE by a subquery that names a table outside it"},
+		{"delete from a where 0<(select count(*) from b join c on c.g=b.h where b.g=a.g)", "join in DELETE by a subquery that names a table outside it"},
+	} {
+		message, _, _ := strings.Cut(d.i.execOrQuery(tc.src, nil).message, " (at offset")
+		is.Equal(t, "s4ql: not supported: "+tc.what, message, tc.src)
+		is.Equal(t, "", d.o.runAsWritten(t, tc.src).err, tc.src)
+	}
 }
 
 func TestJoinChainEvent(t *testing.T) {

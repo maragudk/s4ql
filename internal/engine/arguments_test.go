@@ -127,7 +127,7 @@ func (e *plainError) As(target any) bool {
 			return false
 		}
 		plain := *se
-		plain.Message, plain.Advice = e.typed.Text(se.Message), e.typed.Message(se.Advice)
+		plain.Message = e.typed.Text(se.Message)
 		if se.Offset >= 0 {
 			plain.Offset = e.typed.Offset(se.Offset)
 		}
@@ -242,7 +242,7 @@ func (p *pair) checkParams(c stmttest.Call) string {
 // which the database of o does not have: a rollback can take it back, and a run can lose it to a crash.
 func (o *oracle) lacksLookup(t testing.TB, message string) bool {
 	t.Helper()
-	return strings.Contains(message, "join without a lookup on q; create an index on q(p)") && len(o.run(t, "select 1 from sqlite_schema where name = 'q_p'").rows) == 0
+	return strings.Contains(message, "join without a lookup on q") && len(o.run(t, "select 1 from sqlite_schema where name = 'q_p'").rows) == 0
 }
 
 // refusedArgument is what the refusal of an argument says of it.
@@ -475,21 +475,6 @@ func TestConn_ExecNamed(t *testing.T) {
 		d.same()
 	})
 
-	t.Run("should write the advice of a refusal in the kind of the statement's parameters, and give what SQLite gives", func(t *testing.T) {
-		// The correlated subquery reads the table that the update changes.
-		const src = "update t set n = (select max(n) + :a from t as x where x.k <= t.k) where k < :b"
-		d := newDuo(t, 0, setUp...)
-		a := d.i.execValues(src, values([]any{int64(1), int64(3)}))
-		is.Equal(t, "not supported", a.err)
-		_, advice, found := strings.Cut(a.message, "; a statement has parameters of one kind, so where this one keeps its own, write for a ? of this advice ")
-		is.True(t, found, a.message)
-		is.True(t, strings.HasPrefix(advice, "a name that it does not have, such as :value"), advice)
-		// SQLite's rows of the select are the values for the update.
-		d.run("select k, (select max(n) + :a from t as x where x.k <= t.k) from t where k < :b order by k", int64(1), int64(3)).ok()
-		d.run("update t set n = case k when :value then :value2 when :value3 then :value4 end where k in (:value, :value3)", int64(1), int64(11), int64(2), int64(21)).ok()
-		d.same()
-	})
-
 	t.Run("should resolve arguments by name and refuse those that are not one for each parameter, also in Query and Check", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec(setUp[0]).err)
@@ -511,11 +496,11 @@ func TestConn_ExecNamed(t *testing.T) {
 			names []string
 			want  string
 		}{
-			{"select k from t where k = :a", []string{"b"}, `s4ql: wrong arguments: the argument named "b", and no parameter of that name; the names, whose case counts, are :a`},
+			{"select k from t where k = :a", []string{"b"}, `s4ql: wrong arguments: the argument named "b", and no parameter of that name`},
 			{"select k from t where k = :a or k = :c", []string{"a"}, `s4ql: wrong arguments: no argument named "c" for the parameter :c`},
-			{"select k from t where k = :a or k = :_c", []string{"a"}, `s4ql: wrong arguments: no argument named "_c" for the parameter :_c; database/sql takes a name that begins with a letter, so rename the parameter, or pass every argument by position`},
+			{"select k from t where k = :a or k = :_c", []string{"a"}, `s4ql: wrong arguments: no argument named "_c" for the parameter :_c`},
 			{"select k from t where k = :a", []string{""}, `s4ql: wrong arguments: argument 1 has an empty name`},
-			{"select k from t where k in (:a, :b, :c, :d, :e, :f, :g, :h, :i, :j, :k, :l)", []string{"x"}, `s4ql: wrong arguments: the argument named "x", and no parameter of that name; the names, whose case counts, are :a, :b, :c, :d, :e, :f, :g, :h, :i, :j, and 2 more`},
+			{"select k from t where k in (:a, :b, :c, :d, :e, :f, :g, :h, :i, :j, :k, :l)", []string{"x"}, `s4ql: wrong arguments: the argument named "x", and no parameter of that name`},
 		} {
 			args := make([]*s4qlpb.Value, len(tc.names))
 			for i := range args {

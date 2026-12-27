@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -56,7 +55,7 @@ func selectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			}
 			for _, n := range expressionNames(key) {
 				if ColumnOf(columns, n) < 0 && outerAliases[n.Fold()] {
-					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in an expression of GROUP BY; write the expression that it names in its place (at offset %v)", n.Offset))
+					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in an expression of GROUP BY (at offset %v)", n.Offset))
 				}
 			}
 			refusals = append(refusals, severalIn("GROUP BY", key, columns, args)...)
@@ -219,7 +218,7 @@ func compareRefusals(e stmt.Expression, columns []TableColumn, args []any) []str
 	}
 	mixed := left == "integers and reals" || left == "values of several types" || right == "integers and reals" || right == "values of several types"
 	if mixed {
-		return []string{fmt.Sprintf("s4ql: not supported: %v compared with %v%v (at offset %v)", left, right, expr.OneType, e.Span.Start)}
+		return []string{fmt.Sprintf("s4ql: not supported: %v compared with %v (at offset %v)", left, right, e.Span.Start)}
 	}
 	number := func(s string) bool { return s == "an integer" || s == "a real" || s == "arithmetic of NULL" }
 	if left == right || left == "NULL" || right == "NULL" || left == "arithmetic of NULL" && number(right) || right == "arithmetic of NULL" && number(left) {
@@ -352,7 +351,7 @@ func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class
 	}
 	argClass := classes[argSort]
 	if argClass == severalKinds || argClass == "integer or real" && e.Aggregate != stmt.AggSum && e.Aggregate != stmt.AggAvg {
-		return "", "", []string{fmt.Sprintf("s4ql: not supported: values of several types in %v%v (at offset %v)", e.Aggregate, expr.OneType, e.Span.Start)}
+		return "", "", []string{fmt.Sprintf("s4ql: not supported: values of several types in %v (at offset %v)", e.Aggregate, e.Span.Start)}
 	}
 	if e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg {
 		if argClass == "text" || argClass == "blob" {

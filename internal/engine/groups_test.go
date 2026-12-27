@@ -843,6 +843,7 @@ func diagnoseFirstTerm(arrival, ranked, ranks []string, n int, match func(string
 // TestEngine_groupZeros compares the sign of the zero that a group by a REAL column shows with SQLite's: that
 // of the row of the last min or max, and without one that of the first row of the group.
 func TestEngine_groupZeros(t *testing.T) {
+	const zeros = "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"
 	for _, indexes := range [][]string{nil, {"create index tr on t (r)"}, {"create index trw on t (r, w desc)"}} {
 		d := newDuo(t, 0, append([]string{"create table t (k int primary key, r real, w int) strict, without rowid", "create table u (k int primary key, w int) strict, without rowid",
 			"insert into t values (1, 0.0, null), (2, -0.0, 2), (3, 0.0, 5), (4, -0.0, 5), (5, -1.5, 1), (6, null, 3), (7, null, 1)", "insert into u values (1, 3), (2, 2), (3, 7), (4, 7), (5, 1)"}, indexes...)...)
@@ -893,7 +894,6 @@ func TestEngine_groupZeros(t *testing.T) {
 	// It takes two names for one value for one call, and two copies of a subquery for two.
 	d = newDuo(t, 0, "create table t (k int primary key, r real, s text, w int) strict, without rowid",
 		"insert into t values (1, 0.0, 'a', 5), (2, -0.0, 'a', 4), (3, 0.0, 'a', 9)")
-	rewrite := strings.NewReplacer("select r,", "select r + 0.0,", "by r", "by r + 0.0", "and r >", "and r + 0.0 >")
 	for _, test := range []struct {
 		body, query string
 		refused     bool
@@ -945,35 +945,30 @@ func TestEngine_groupZeros(t *testing.T) {
 		src := "with x as (" + test.body + ") " + test.query
 		got := d.i.query(src)
 		if test.refused {
-			is.True(t, strings.Contains(got.message, "not supported: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the expression that computes it, as in x * y + 0.0, everywhere the statement has it, and keep its name with AS"), src, got.message)
-			src = "with x as (" + test.body + ") " + rewrite.Replace(test.query)
-			got = d.i.query(src)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+zeros+" (at offset "), src, got.message)
+			continue
 		}
 		is.Equal(t, "", got.err, src, got.message)
 		is.EqualSlice(t, slices.Sorted(slices.Values(d.o.run(t, src).rows)), slices.Sorted(slices.Values(got.rows)), src)
 	}
-	for _, test := range [][2]string{
-		{"select a, b, min(w) from x group by 1, 2", "select a + 0.0, b + 0.0, min(w) from x group by 1, 2"},
-		{"select r, a, min(w), count(*) over () from x group by r, a", "select r, a + 0.0, min(w), count(*) over () from x group by r, a + 0.0"},
-		{"select a, min(w), count(*) over () from x group by a", "select a + 0.0, min(w), count(*) over () from x group by a + 0.0"},
-		{"select a, min(w) from x group by a, s, z order by a, s", "select a + 0.0, min(w) from x group by a + 0.0, s, z order by a + 0.0, s"},
-		{"select a, p, min(w) from x group by 1, 2 order by 1, 2", "select a + 0.0, p, min(w) from x group by 1, 2 order by 1, 2"},
-		{"select q, min(w) from x group by q order by q", "select q + 0.0, min(w) from x group by q + 0.0 order by q + 0.0"},
+	for _, src := range []string{
+		"select a, b, min(w) from x group by 1, 2",
+		"select r, a, min(w), count(*) over () from x group by r, a",
+		"select a, min(w), count(*) over () from x group by a",
+		"select a, min(w) from x group by a, s, z order by a, s",
+		"select a, p, min(w) from x group by 1, 2 order by 1, 2",
+		"select q, min(w) from x group by q order by q",
 	} {
 		for _, c := range []string{"", ", 1 as c"} {
-			body := "with x as (select r, r * 1.0 as a, r * 1.0 as b, w, s, s as z, (select t2.r from t as t2 where t2.k = t.k) as q, (select t2.s from t as t2 where t2.k = t.k) as p" + c + " from t) "
-			got := d.i.query(body + test[0])
-			is.True(t, strings.Contains(got.message, "not supported: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the expression that computes it, as in x * y + 0.0, everywhere the statement has it, and keep its name with AS"), test[0], got.message)
-			got = d.i.query(body + test[1])
-			is.Equal(t, "", got.err, test[1], got.message)
-			is.EqualSlice(t, d.o.run(t, body+test[1]).rows, got.rows, test[1])
+			got := d.i.query("with x as (select r, r * 1.0 as a, r * 1.0 as b, w, s, s as z, (select t2.r from t as t2 where t2.k = t.k) as q, (select t2.s from t as t2 where t2.k = t.k) as p" + c + " from t) " + src)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+zeros+" (at offset "), src, got.message)
 		}
 	}
 	const windowed = "with x as (select r, w from t) select r, min(w), count(*) over () from x group by r"
 	got = d.i.query(windowed)
 	is.Equal(t, "", got.err, got.message)
 	is.EqualSlice(t, d.o.run(t, windowed).rows, got.rows)
-	// The refusal names the key that has to change.
+	// The refusal is at the key that is computed.
 	for _, keys := range []string{"r, a", "r * 1.0, a", "a * 1.0, a"} {
 		src := "with x as (select r, r * 1.0 as a, w, 1 as c from t) select " + keys + ", min(w), count(*) over () from x group by " + keys
 		got := d.i.query(src)
@@ -985,16 +980,16 @@ func TestEngine_groupZeros(t *testing.T) {
 		wide = "select r, k, a || a as a from (" + wide + ")"
 	}
 	got = d.i.query("select r, min(a), max(k), min(a || 'b') from (" + wide + ") where k < 0 group by r")
-	is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
+	is.True(t, strings.Contains(got.message, zeros), got.message)
 	got = d.i.query("select r, min(a), max(k), min(k + 1) from (select r, k, s || '" + strings.Repeat(`\`, 33_000) + "' as a from t) where k < 0 group by r")
-	is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
+	is.True(t, strings.Contains(got.message, zeros), got.message)
 	// The values are longer than any statement when they are written out.
 	long := "select r, k, k as a from t"
 	for range 60 {
 		long = "select r, k, a + a as a from (" + long + ")"
 	}
 	got = d.i.query("select a, min(k) from (" + strings.Replace(long, "k as a", "r as a", 1) + ") where k < 0 group by a")
-	is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
+	is.True(t, strings.Contains(got.message, zeros), got.message)
 	got = d.i.query("select r, min(a), max(k) from (" + long + ") where k < 0 group by r")
 	is.Equal(t, "", got.err, got.message)
 	got = d.i.query("select r, min(a), max(k), min(a + 0) from (" + long + ") where k < 0 group by r")

@@ -755,7 +755,7 @@ func TestOpen_cache_foreign(t *testing.T) {
 		is.NotError(t, err)
 		is.True(t, string(before) == string(after), "the instance changed the main file of the cache", what)
 	}
-	const advice = "something other than s4ql has changed the cache, so open the database with a new cache"
+	const changed = "something other than s4ql has changed the cache"
 
 	t.Run("should refuse at the open a cache that holds a view, a trigger, a table of a reserved name, or an index on one, or another table s4ql_cache, and leave it as it is", func(t *testing.T) {
 		for _, test := range []struct {
@@ -784,7 +784,7 @@ drop table saved`, why: `its table "s4ql_cache" is not declared as s4ql declares
 			_, err := core.Open(t.Context(), w.host, w.client(), path, "db", core.Options{})
 			is.Error(t, core.ErrCacheVersion, err, test.statement)
 			is.True(t, strings.Contains(err.Error(), test.why), err.Error())
-			is.True(t, strings.Contains(err.Error(), advice), err.Error())
+			is.True(t, strings.Contains(err.Error(), changed), err.Error())
 			unchanged(t, path, before, test.statement)
 		}
 	})
@@ -921,7 +921,7 @@ drop table saved`, why: `its table "s4ql_cache" is not declared as s4ql declares
 					why = `it records 0 of the 1 foreign keys of its table "t9"`
 				}
 				is.True(t, strings.Contains(err.Error(), why), err.Error())
-				is.True(t, strings.Contains(err.Error(), advice), err.Error())
+				is.True(t, strings.Contains(err.Error(), changed), err.Error())
 				is.True(t, isDone(d), test.statement)
 				_ = d.Close(t.Context())
 				unchanged(t, path, before, test.statement)
@@ -990,7 +990,7 @@ insert into sqlite_schema values ('table', 't9', 't9', 0, 'CREATE VIRTUAL TABLE 
 			_, err = r.Indexes(t.Context(), "t1")
 			is.Error(t, core.ErrCacheVersion, err, statement)
 			is.True(t, strings.Contains(err.Error(), why), err.Error())
-			is.True(t, strings.Contains(err.Error(), advice), err.Error())
+			is.True(t, strings.Contains(err.Error(), changed), err.Error())
 			_ = r.Close(t.Context())
 			is.True(t, isDone(d), statement)
 			_ = d.Close(t.Context())

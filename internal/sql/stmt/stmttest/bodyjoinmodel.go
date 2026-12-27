@@ -271,7 +271,7 @@ func (b *BodyJoinModel) expanded(s *stmt.Select) (*stmt.Select, error) {
 func (b *BodyJoinModel) repeats(s *stmt.Select) {
 	for i, g := range s.GroupBy {
 		if slices.ContainsFunc(s.GroupBy[:i], g.Equal) {
-			b.twice = "column named twice in GROUP BY; "
+			b.twice = "column named twice in GROUP BY"
 			return
 		}
 	}
@@ -290,7 +290,7 @@ func (b *BodyJoinModel) repeats(s *stmt.Select) {
 		if slices.ContainsFunc(s.OrderBy[:i], func(p stmt.OrderColumn) bool {
 			return o.Result > 0 && o.Result == p.Result || of(o).Kind == stmt.ExprColumn && of(p).Kind == stmt.ExprColumn && of(o).Column.Value == of(p).Column.Value
 		}) {
-			b.twice = "column named twice in ORDER BY; "
+			b.twice = "column named twice in ORDER BY"
 			return
 		}
 	}
@@ -691,7 +691,7 @@ func (b *BodyJoinModel) refused(m *JoinModel) []string {
 	if !m.Keyed && !m.aggregated() && slices.ContainsFunc(b.items, func(it *joinedItem) bool {
 		return it.merged != nil && it.hidden || it.rows != nil && it.rows.answer.hidden
 	}) {
-		all = append(all, "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ")
+		all = append(all, "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY")
 	} else if r := m.Refusal(); r != "" && !strings.Contains(r, refusedLookup) {
 		all = append(all, r)
 	}
@@ -728,8 +728,8 @@ func (b *BodyJoinModel) Judge(got JoinOutcome, count func(kind string)) (string,
 			return fmt.Sprintf("the engine refuses the join of a body after the rows %v", got.Rows), nil
 		}
 		kind, _, _ := strings.Cut(refusals[at], " on ")
-		kind, _, _ = strings.Cut(kind, "; ")
-		count("refused by the rules: " + strings.TrimSuffix(kind, " that names "))
+		kind, _, _ = strings.Cut(kind, " that names ")
+		count("refused by the rules: " + kind)
 		return "", nil
 	}
 	drawn := make([]bool, len(b.items))

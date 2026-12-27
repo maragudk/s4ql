@@ -373,83 +373,56 @@ func TestGroupByName(t *testing.T) {
 }
 
 func TestNameRefusals(t *testing.T) {
-	t.Run("should refuse a term with what to write instead, which runs and gives SQLite's answer to the statement", func(t *testing.T) {
-		const (
-			disguised = "position in %v BY other than a decimal number; write the number alone"
-			twice     = "column named twice in %v BY; leave out the later one"
-			nested    = "alias in an expression of %v BY; write the expression that it names in its place"
-		)
+	t.Run("should refuse a term", func(t *testing.T) {
 		d := named(t)
 		for _, test := range []struct {
 			src, what, at string
-			// follows is the statement that the message asks for, and answers the one of SQLite that has its
-			// answer, or "" for src.
-			follows, answers string
 		}{
-			{"select k, g from a order by (2), 1", fmt.Sprintf(disguised, "ORDER"), "(2)", "select k, g from a order by 2, 1", ""},
-			{"select g, count(*) from a group by g, a.g order by g", fmt.Sprintf(twice, "GROUP"), "a.g order", "select g, count(*) from a group by g order by g", ""},
-			{"select g, count(*) from a group by g + 1, g, a.g + 1 order by g", fmt.Sprintf(twice, "GROUP"), "a.g + 1", "select g, count(*) from a group by g + 1, g order by g", ""},
-			{"select g as h, count(*) from a group by g order by a.g desc, h", fmt.Sprintf(twice, "ORDER"), "h", "select g as h, count(*) from a group by g order by a.g desc", ""},
-			{"select a.g as h, count(*) from a group by h order by a.g, h", fmt.Sprintf(twice, "ORDER"), "h", "select a.g as h, count(*) from a group by h order by a.g", ""},
-			{"select k, g from a order by +2, k", fmt.Sprintf(disguised, "ORDER"), "+2", "select k, g from a order by 2, k", ""},
-			{"select k, g from a order by 0_2, k", fmt.Sprintf(disguised, "ORDER"), "0_2", "select k, g from a order by 2, k", ""},
-			{"select g, count(*) from a group by 0_1 order by g", fmt.Sprintf(disguised, "GROUP"), "0_1", "select g, count(*) from a group by 1 order by g", ""},
-			{"select exists (select k from b) as e, g + 1 as h, count(*) from a group by h order by h, e", "value in ORDER BY; leave out the term, which orders nothing", "e",
-				"select exists (select k from b) as e, g + 1 as h, count(*) from a group by h order by h", ""},
-			{"select k, g from a order by 0x2, k", fmt.Sprintf(disguised, "ORDER"), "0x2", "select k, g from a order by 2, k", ""},
-			{"select g, count(*) from a group by (1) order by g", fmt.Sprintf(disguised, "GROUP"), "(1)", "select g, count(*) from a group by 1 order by g", ""},
-			{"select g, count(*) from a where k = 1 group by 1 + 0", "value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application", "1 + 0",
-				"select g, 1 from a where k = 1", ""},
-			{"select g, min(v) from a where k = 1 group by 1 + 0", "value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application", "1 + 0",
-				"select g, v from a where k = 1", ""},
-			{"select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n, n order by n", "column named twice in GROUP BY; leave out the later one", "n order", "select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n order by n", ""},
-			{"select count(*) from a where k = 1 group by 1 + 0 having g > 1", "value in GROUP BY; read the rows of the group in a statement of their own, and compute it in the application", "1 + 0", "select g, 1 from a where k = 1", "select max(g), count(*) from a where k = 1 group by g having g > 1"},
-			{"select 1, count(*) from a group by 1 order by 1 limit 2", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "1 order",
-				"select 1, count(*) from a having count(*) > 0", ""},
-			{"select k from a where k = (select count(*) from b group by 1 + 0 order by count(*) limit 1)", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "1 + 0",
-				"select k from a where k = (select count(*) from b having count(*) > 0)", ""},
-			{"select count(*) as n from a group by g order by 1, n", fmt.Sprintf(twice, "ORDER"), "n", "select count(*) as n from a group by g order by 1", ""},
-			{"select k from a where k = (select * from one order by m, 1 limit 1)", fmt.Sprintf(twice, "ORDER"), "1 limit", "select k from a where k = (select * from one order by m limit 1)", ""},
-			{"select k as n, g from a order by n * -1", "expression in ORDER BY; add it, with the expression in place of each alias that is no column, to the select list with an alias that is no column, and order by the alias", "n * -1",
-				"select k as n, g, k * -1 as o from a order by o", "select k as n, g, k * -1 as o from a order by k * -1"},
-			{"select k, g from a order by 1 + 0, k", "value in ORDER BY; leave out the term, which orders nothing", "1 + 0", "select k, g from a order by k", ""},
-			{"select k from a order by 'k', k", "value in ORDER BY; leave out the term, which orders nothing", "'k'", "select k from a order by k", ""},
-			{"select g, count(*) from a group by g, 1 + 0 order by g", "value in GROUP BY; leave out the term, which groups nothing", "1 + 0", "select g, count(*) from a group by g order by g", ""},
-			{"select 1 as n, g, count(*) from a group by n, g order by g", "value in GROUP BY; leave out the term, which groups nothing", "n, g order", "select 1 as n, g, count(*) from a group by g order by g", ""},
-			{"select 5 as n, sum(k) from a where k > 9 group by n", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "n", "select 5 as n, sum(k) from a where k > 9 having count(*) > 0", ""},
-			{"select 5 as n, sum(k) from a group by 1", "value in GROUP BY; leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "1", "select 5 as n, sum(k) from a having count(*) > 0", ""},
-			{"select 5 as n from a group by n", "value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "n",
-				"select 5 as n, count(*) from a having count(*) > 0", "select 5 as n, count(*) from a group by n"},
-			{"select k from a where g = (select 2 as n from b group by n) order by k", "value in GROUP BY; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "n)",
-				"select k from a where g = 2 order by k", ""},
-			{"select a.k, k from a order by a.k, k", fmt.Sprintf(twice, "ORDER"), "k", "select a.k, k from a order by a.k", ""},
-			{"select *, g as n from a order by 2, n, k", fmt.Sprintf(twice, "ORDER"), "n, k", "select *, g as n from a order by 2, k", ""},
-			{"select k, g from a order by g, 2, k", fmt.Sprintf(twice, "ORDER"), "2, k", "select k, g from a order by g, k", ""},
-			{"select g as n, count(*) from a group by g, n order by g", fmt.Sprintf(twice, "GROUP"), "n order", "select g as n, count(*) from a group by g order by g", ""},
-			{"select a.g, count(*) from a join b on b.k = a.k group by g, 1 order by g", fmt.Sprintf(twice, "GROUP"), "1 order", "select a.g, count(*) from a join b on b.k = a.k group by g order by g", ""},
-			{"select g + 1 as n, count(*) from a group by g + 1, n * 2 order by n", fmt.Sprintf(nested, "GROUP"), "n * 2",
-				"select g + 1 as n, count(*) from a group by g + 1, (g + 1) * 2 order by n", ""},
-			{"select g + 1 as n, count(*) from a group by g + 1 order by max(n), n", fmt.Sprintf(nested, "ORDER"), "n), n",
-				"select g + 1 as n, count(*) from a group by g + 1 order by max(g + 1), n", ""},
-			{"select k from a order by k * -1", "expression in ORDER BY; add it to the select list with an alias that is no column, and order by the alias", "k * -1",
-				"select k, k * -1 as n from a order by n", "select k, k * -1 as n from a order by k * -1"},
-			{"select k from a order by (k) desc", "parentheses in ORDER BY; leave them out", "(k)", "select k from a order by k desc", ""},
-			{"select g as n, count(*) from a group by (n) order by g", "parentheses in GROUP BY; leave them out", "(n)", "select g as n, count(*) from a group by n order by g", ""},
-			{"select g, count(*) from a group by g order by ((g))", "parentheses in ORDER BY; leave them out", "((g))", "select g, count(*) from a group by g order by g", ""},
-			{"select k from a where exists (select h from b order by h + 1) order by k", "expression in ORDER BY; leave out the term, which decides nothing in EXISTS", "h + 1",
-				"select k from a where exists (select h from b) order by k", ""},
-			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY; leave out the term, or, if the subquery names a column of the statement, select it with an alias, and order by the alias", "(select", "select k from a order by k", ""},
+			{"select k, g from a order by (2), 1", "position in ORDER BY other than a decimal number", "(2)"},
+			{"select g, count(*) from a group by g, a.g order by g", "column named twice in GROUP BY", "a.g order"},
+			{"select g, count(*) from a group by g + 1, g, a.g + 1 order by g", "column named twice in GROUP BY", "a.g + 1"},
+			{"select g as h, count(*) from a group by g order by a.g desc, h", "column named twice in ORDER BY", "h"},
+			{"select a.g as h, count(*) from a group by h order by a.g, h", "column named twice in ORDER BY", "h"},
+			{"select k, g from a order by +2, k", "position in ORDER BY other than a decimal number", "+2"},
+			{"select k, g from a order by 0_2, k", "position in ORDER BY other than a decimal number", "0_2"},
+			{"select g, count(*) from a group by 0_1 order by g", "position in GROUP BY other than a decimal number", "0_1"},
+			{"select exists (select k from b) as e, g + 1 as h, count(*) from a group by h order by h, e", "value in ORDER BY", "e"},
+			{"select k, g from a order by 0x2, k", "position in ORDER BY other than a decimal number", "0x2"},
+			{"select g, count(*) from a group by (1) order by g", "position in GROUP BY other than a decimal number", "(1)"},
+			{"select g, count(*) from a where k = 1 group by 1 + 0", "value in GROUP BY", "1 + 0"},
+			{"select g, min(v) from a where k = 1 group by 1 + 0", "value in GROUP BY", "1 + 0"},
+			{"select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n, n order by n", "column named twice in GROUP BY", "n order"},
+			{"select count(*) from a where k = 1 group by 1 + 0 having g > 1", "value in GROUP BY", "1 + 0"},
+			{"select 1, count(*) from a group by 1 order by 1 limit 2", "value in GROUP BY", "1 order"},
+			{"select k from a where k = (select count(*) from b group by 1 + 0 order by count(*) limit 1)", "value in GROUP BY", "1 + 0"},
+			{"select count(*) as n from a group by g order by 1, n", "column named twice in ORDER BY", "n"},
+			{"select k from a where k = (select * from one order by m, 1 limit 1)", "column named twice in ORDER BY", "1 limit"},
+			{"select k as n, g from a order by n * -1", "expression in ORDER BY", "n * -1"},
+			{"select k, g from a order by 1 + 0, k", "value in ORDER BY", "1 + 0"},
+			{"select k from a order by 'k', k", "value in ORDER BY", "'k'"},
+			{"select g, count(*) from a group by g, 1 + 0 order by g", "value in GROUP BY", "1 + 0"},
+			{"select 1 as n, g, count(*) from a group by n, g order by g", "value in GROUP BY", "n, g order"},
+			{"select 5 as n, sum(k) from a where k > 9 group by n", "value in GROUP BY", "n"},
+			{"select 5 as n, sum(k) from a group by 1", "value in GROUP BY", "1"},
+			{"select 5 as n from a group by n", "value in GROUP BY", "n"},
+			{"select k from a where g = (select 2 as n from b group by n) order by k", "value in GROUP BY", "n)"},
+			{"select a.k, k from a order by a.k, k", "column named twice in ORDER BY", "k"},
+			{"select *, g as n from a order by 2, n, k", "column named twice in ORDER BY", "n, k"},
+			{"select k, g from a order by g, 2, k", "column named twice in ORDER BY", "2, k"},
+			{"select g as n, count(*) from a group by g, n order by g", "column named twice in GROUP BY", "n order"},
+			{"select a.g, count(*) from a join b on b.k = a.k group by g, 1 order by g", "column named twice in GROUP BY", "1 order"},
+			{"select g + 1 as n, count(*) from a group by g + 1, n * 2 order by n", "alias in an expression of GROUP BY", "n * 2"},
+			{"select g + 1 as n, count(*) from a group by g + 1 order by max(n), n", "alias in an expression of ORDER BY", "n), n"},
+			{"select k from a order by k * -1", "expression in ORDER BY", "k * -1"},
+			{"select k from a order by (k) desc", "parentheses in ORDER BY", "(k)"},
+			{"select g as n, count(*) from a group by (n) order by g", "parentheses in GROUP BY", "(n)"},
+			{"select g, count(*) from a group by g order by ((g))", "parentheses in ORDER BY", "((g))"},
+			{"select k from a where exists (select h from b order by h + 1) order by k", "expression in ORDER BY", "h + 1"},
+			{"select k from a order by (select max(h) from b), k", "subquery in ORDER BY", "(select"},
 		} {
 			got := d.i.query(test.src)
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", test.what, strings.LastIndex(test.src, test.at)), got.message, test.src)
-			checkNamed(t, d, false, test.follows)
-			answers := test.answers
-			if answers == "" {
-				answers = test.src
-			}
-			want := d.o.runAsWritten(t, answers)
-			is.Equal(t, "", want.err, answers)
-			is.EqualSlice(t, want.rows, d.i.query(test.follows).rows, test.src)
+			is.Equal(t, "", d.o.runAsWritten(t, test.src).err, test.src)
 		}
 	})
 }
@@ -579,13 +552,13 @@ func TestGroupByName_misused(t *testing.T) {
 }
 
 func TestGroupByName_twiceWithLiteral(t *testing.T) {
-	t.Run("should say to write a literal of a repeated term in one way, since GROUP BY tells two ways apart", func(t *testing.T) {
-		const advice = "column named twice in GROUP BY; leave out the later one, and write its literals everywhere as the first one does"
+	t.Run("should refuse a repeated term whose literal is written in two ways, which GROUP BY tells apart", func(t *testing.T) {
+		const twice = "column named twice in GROUP BY"
 		d := named(t)
 		for _, step := range []huntStep{
-			{refused: advice, src: "select a.r * 1.0, r * 1.00 from a group by r * 1.0, a.r * 1.00", rewrite: "select a.r * 1.0, r * 1.0 from a group by r * 1.0"},
-			{refused: advice, src: "select r * 1.0, r * 1.00 from a join b on b.k = a.k group by r * 1.0, r * 1.00", rewrite: "select r * 1.0, r * 1.0 from a join b on b.k = a.k group by r * 1.0"},
-			{refused: advice, src: "select k + 0, a.k + -0 from a group by k + 0, a.k + -0", rewrite: "select k + 0, a.k + 0 from a group by k + 0"},
+			{refused: twice, src: "select a.r * 1.0, r * 1.00 from a group by r * 1.0, a.r * 1.00"},
+			{refused: twice, src: "select r * 1.0, r * 1.00 from a join b on b.k = a.k group by r * 1.0, r * 1.00"},
+			{refused: twice, src: "select k + 0, a.k + -0 from a group by k + 0, a.k + -0"},
 		} {
 			is.Equal(t, "", d.hunt(step, false), step.src)
 		}
@@ -595,7 +568,7 @@ func TestGroupByName_twiceWithLiteral(t *testing.T) {
 func TestGroupByName_twiceInJoin(t *testing.T) {
 	t.Run("should refuse the first term of a join for what it is, and not the second for naming it again", func(t *testing.T) {
 		const src = "select randomblob(4) as n, count(*) from a join b on b.k = a.k group by n, n"
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: randomblob in GROUP BY; group the rows in the application (at offset %v)", strings.Index(src, "n, n")), named(t).i.query(src).message)
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: randomblob in GROUP BY (at offset %v)", strings.Index(src, "n, n")), named(t).i.query(src).message)
 	})
 }
 
@@ -841,14 +814,14 @@ func TestNames_ambiguousInside(t *testing.T) {
 			"select k from v where v.k in (select max(max(v.b)) from t) and no1 = 1",
 			"select 1 as z from v where v.k in (select max(z) from t having max(k) > 1)",
 		} {
-			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: aggregate of columns outside a subquery alone, "), src)
+			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: aggregate of columns outside a subquery alone (at offset "), src)
 		}
 		for _, src := range []string{
 			"select count(*) as z from v where k in (select max(z) from t)",
 			"select count(*) as z from v having count(*) in (select z from u)",
 			"select count(*) over () as z from v where k in (select z from t)",
 		} {
-			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: alias of an aggregate or a window function of the select list in a subquery; select it in a statement of its own, and compute the rest in the application"), src)
+			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: alias of an aggregate or a window function of the select list in a subquery"), src)
 		}
 		d.run("select count(*) from v").ok()
 		d.run("select count(*) over () from v").ok()
@@ -925,8 +898,8 @@ func TestNames_refusedSubquery(t *testing.T) {
 		)
 		checkWriteFails(t, d, "delete from v where k in (select t.k from t join u on u.k = t.k where 2 > a order by v.k limit 1)")
 		for src, what := range map[string]string{
-			"select k from v where v.k in (select t.k from t join u on u.k = t.k order by v.k, t.k limit 1)": "column outside a subquery in its ORDER BY; leave it out, as it orders nothing",
-			"select k from v where v.k in (select count(*) from t join u on u.k = t.k group by v.b)":         "column outside a subquery in its GROUP BY; ",
+			"select k from v where v.k in (select t.k from t join u on u.k = t.k order by v.k, t.k limit 1)": "column outside a subquery in its ORDER BY",
+			"select k from v where v.k in (select count(*) from t join u on u.k = t.k group by v.b)":         "column outside a subquery in its GROUP BY",
 		} {
 			is.True(t, strings.Contains(d.i.query(src).message, "s4ql: not supported: "+what), src)
 		}
@@ -967,63 +940,50 @@ func TestNames_termsOfTwoTables(t *testing.T) {
 	t.Run("should refuse a table in the subquery with the name of one outside it where only the latter has the column, and run it with another alias", func(t *testing.T) {
 		d := nestedNames(t)
 		const src = "select k from v as x where b in (select distinct 2 * x.b - b from t as x join u as y on y.k = x.k order by 2 * x.b - b limit 1)"
-		is.Equal(t, "s4ql: not supported: column of a table outside a subquery that has the name of a table in it, beside a column in the subquery of the same name; give the table in the subquery another alias (at offset 53)", d.run(src).got.message)
+		is.Equal(t, "s4ql: not supported: column of a table outside a subquery that has the name of a table in it, beside a column in the subquery of the same name (at offset 53)", d.run(src).got.message)
 		d.run(strings.NewReplacer("t as x", "t as z", "= x.k", "= z.k").Replace(src)).ok()
 		d.run(strings.Replace(src, "order by 2 * x.b", "order by 2 * b", 1))
 		// Without DISTINCT, an ORDER BY, and an aggregate, no term is compared with another.
 		d.run("select k from v as x where b in (select x.b + b - b from t as x join u as y on y.k = x.k)").ok()
 	})
 
-	t.Run("should say what to order by where two terms differ, without a LIMIT and with one", func(t *testing.T) {
+	t.Run("should refuse an ORDER BY that differs from the GROUP BY, without a LIMIT and with one", func(t *testing.T) {
 		d := nestedNames(t)
-		for src, tc := range map[string]struct{ message, rewrite string }{
-			"select (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1) from t":              {"; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms", "select (select max(k) from u group by 2 * t.k - k order by min(2 * k - k), 2 * t.k - k limit 1) from t"},
-			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1)": {"; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms", "select k from t where k in (select max(k) from u group by 2 * t.k - k order by min(2 * k - k), 2 * t.k - k limit 1)"},
-			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k)":         {"GROUP BY column; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "select k from t where k in (select max(k) from u group by 2 * t.k - k)"},
-			"select k from v where k in (select max(k) from u group by v.k = k order by k = k limit 1)":         {"as in t.c; if not, read the rows in a statement of its own without GROUP BY, and choose the group in the application", ""},
-			"select k from t where k in (select max(k) from u group by k order by t.a)":                         {"GROUP BY column; leave out ORDER BY, which decides nothing in a subquery without LIMIT", "select k from t where k in (select max(k) from u group by k)"},
-			"select k from t where k in (select count(*) from u group by k order by t.k limit 1)":               {"; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have", "select k from t where k in (select count(*) from u group by k order by k limit 1)"},
-			"select k from t where k in (select max(k) from u group by k order by t.k, max(k) desc limit 1)":    {"; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have", "select k from t where k in (select max(k) from u group by k order by max(k) desc, k limit 1)"},
-			"select k from t where k in (select max(k) from u group by k order by t.a, max(k) desc limit 1)":    {"; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have", "select k from t where k in (select max(k) from u group by k order by max(k) desc, k limit 1)"},
-		} {
-			is.True(t, strings.Contains(d.run(src).got.message, tc.message), src)
-			if tc.rewrite == "" {
-				continue
-			}
-			d.run(tc.rewrite).ok()
-			// The rewrite gives the rows that SQLite gives for the refused statement.
-			original := d.o.run(t, src)
-			is.Equal(t, "", original.err, src)
-			is.EqualSlice(t, original.rows, d.o.run(t, tc.rewrite).rows, src)
-		}
-		d.run("select k, k = k from u").ok()
-		// A term that is new for each group has no such advice.
 		for _, src := range []string{
+			"select (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1) from t",
+			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k limit 1)",
+			"select k from t where k in (select max(k) from u group by 2 * t.k - k order by 2 * k - k)",
+			"select k from v where k in (select max(k) from u group by v.k = k order by k = k limit 1)",
+			"select k from t where k in (select max(k) from u group by k order by t.a)",
+			"select k from t where k in (select count(*) from u group by k order by t.k limit 1)",
+			"select k from t where k in (select max(k) from u group by k order by t.k, max(k) desc limit 1)",
+			"select k from t where k in (select max(k) from u group by k order by t.a, max(k) desc limit 1)",
 			"select k from t group by k order by hex(randomblob(4)) limit 1",
 			"select k from t where k in (select max(k) from u group by k order by coalesce(cast(t.a as text), hex(randomblob(4))) limit 1)",
 		} {
 			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: ORDER BY other than a GROUP BY column (at offset "), src)
+			is.Equal(t, "", d.o.run(t, src).err, src)
 		}
 	})
 
 	t.Run("should refuse a min or max that differs from another in the table of a column alone, as one of them decides the row of the group", func(t *testing.T) {
 		d := newDuo(t, 0, "create table o(k int primary key, b int) strict, without rowid", "create table t(k int primary key, v int) strict, without rowid", "insert into o values (1, 10)", "insert into t values (1, -1), (2, 1)")
 		const src = "select (select (v * 0.0) * 2 from t group by v * 0.0 having max(o.b + k) > 0 and min(k) > 0 and max(b + k) > 0) from o"
-		is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: min or max of a column written with its table and of one without, in a subquery with GROUP BY; write each column with its table before it, as in t.c"))
+		is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: min or max of a column written with its table and of one without, in a subquery with GROUP BY"))
 		d.run(strings.Replace(src, "max(b + k)", "max(o.b + k)", 1)).ok()
 		// The names of the GROUP BY decide the refusal on the columns of the tables.
 		d = nestedNames(t)
 		const aliased = "select k from v where k in (select k + 1 as a from t group by a, k + 1 having max(v.b + k) > 0 and max(b + k) > 0)"
-		is.True(t, strings.HasPrefix(d.run(aliased).got.message, "s4ql: not supported: min or max of a column written with its table and of one without, "))
+		is.True(t, strings.HasPrefix(d.run(aliased).got.message, "s4ql: not supported: min or max of a column written with its table and of one without, in a subquery with GROUP BY (at offset "))
 		d.run(strings.Replace(aliased, "max(b + k)", "max(v.b + k)", 1)).ok()
 	})
 
-	t.Run("should say to write the table in both terms where one column outside the subquery is written in two ways", func(t *testing.T) {
+	t.Run("should refuse two terms that write one column outside the subquery in two ways, and take them where both have the table", func(t *testing.T) {
 		d := nestedNames(t)
 		for src, message := range map[string]string{
-			"select k from v where b in (select count(*) from t group by v.b + k order by b + k limit 1)":         "ORDER BY other than a GROUP BY column; if the two terms name the same columns, write each in both with its table before it, as in t.c; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms",
-			"select k from v where k in (select distinct 2 * v.b - k from t order by 2 * b - k limit 1)":          "ORDER BY outside the list of SELECT DISTINCT; if the two terms name the same columns, write each in both with its table before it, as in t.c",
-			"select k from v where k in (select distinct 2 * b - t.k from t order by 2 * v.b - t.k desc limit 1)": "ORDER BY outside the list of SELECT DISTINCT; if the two terms name the same columns, write each in both with its table before it, as in t.c",
+			"select k from v where b in (select count(*) from t group by v.b + k order by b + k limit 1)":         "ORDER BY other than a GROUP BY column",
+			"select k from v where k in (select distinct 2 * v.b - k from t order by 2 * b - k limit 1)":          "ORDER BY outside the list of SELECT DISTINCT",
+			"select k from v where k in (select distinct 2 * b - t.k from t order by 2 * v.b - t.k desc limit 1)": "ORDER BY outside the list of SELECT DISTINCT",
 		} {
 			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: "+message), src)
 			d.run(strings.NewReplacer("+ k ", "+ t.k ", "- k ", "- t.k ", " b + ", " v.b + ", "* b ", "* v.b ").Replace(src)).ok()

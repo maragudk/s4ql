@@ -72,14 +72,13 @@ func chain(n int) string {
 }
 
 func TestJoinRefusals(t *testing.T) {
-	const oneRow = "join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1"
-	const alone = "; run the subquery first as a SELECT of its own in the same transaction, and write a parameter for the value of its only row, NULL without a row, or ? = 1 for EXISTS"
-	const nestedJoin = "join in parentheses; write the tables one after another without them, and the ON that follows them after their first table"
-	const nestedFirst = "join in parentheses; write the tables one after another without them"
-	const nestedLeft = "LEFT JOIN of a join in parentheses; read the tables in parentheses in a second SELECT of the same transaction, by the keys that this one gives"
-	const outside = " that names a table outside it; read the rows of the statement around it first, in the same transaction, without any LIMIT, DISTINCT, GROUP BY, or aggregate, run the subquery for each of them with the columns of the row as arguments, and decide and compute with its value in the application"
-	const exists = " that names a table outside it; write 1 IN (SELECT 1 FROM ...) in place of EXISTS, and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS, with the rest of the subquery, each alias of its list that is no column of its tables written out, each column with its table before it, and without any ORDER BY and LIMIT above zero"
-	const rightAfter = "RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT of the same transaction, by the keys that this one gives"
+	const oneRow = "join without ON"
+
+	const nestedJoin = "join in parentheses"
+	const nestedFirst = "join in parentheses"
+	const nestedLeft = "LEFT JOIN of a join in parentheses"
+
+	const rightAfter = "RIGHT join after another join"
 	for _, tc := range []struct{ sql, what string }{
 		{"select * from (a left join (b join c on b.k=c.k) on a.k=b.k)", nestedLeft},
 		{"select * from (a join b on a.k=b.k) left join (c join d on c.k=d.k) on c.k=b.k", nestedLeft},
@@ -87,8 +86,8 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from a where k=(select k from (b))", nestedFirst},
 		// The left join in the subquery is none of the FROM around it.
 		{"select * from (a) join b on b.k=a.k and exists (select * from c left join (d join e on e.k=d.k) on d.k=c.k)", nestedFirst},
-		{"select * from a join (b right join c on c.k=b.k) on b.k=a.k", "RIGHT join; swap the tables and write LEFT JOIN"},
-		{"select * from (a) right join b on b.k=a.k", "RIGHT join; swap the tables and write LEFT JOIN"},
+		{"select * from a join (b right join c on c.k=b.k) on b.k=a.k", "RIGHT join"},
+		{"select * from (a) right join b on b.k=a.k", "RIGHT join"},
 		{"select * from (a join b on b.k=a.k) right join c on c.k=b.k", rightAfter},
 		{"select * from a join (b join c on c.k=b.k right join d on d.k=c.k) on b.k=a.k", rightAfter},
 		{"select * from a left join (b join c on c.k=b.k right join d on d.k=c.k) on d.k=a.k", nestedLeft},
@@ -96,25 +95,25 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from a join (b full join c on c.k=b.k) on b.k=a.k", "FULL join"},
 		{"select * from a join (b left outer right join c on c.k=b.k) on b.k=a.k", "FULL join"},
 		// The table of the innermost subquery is not one of the join.
-		{"select * from a where exists (select b.k from b join c on c.k=b.k where b.k=a.k and b.k=(select k from a))", "join in a subquery" + exists},
-		{"select * from a where exists (select b.k from b join c on c.k=b.k where b.k=(select b.k from a as x where x.k=c.k))", "join in a subquery" + alone},
+		{"select * from a where exists (select b.k from b join c on c.k=b.k where b.k=a.k and b.k=(select k from a))", "join in a subquery that names a table outside it"},
+		{"select * from a where exists (select b.k from b join c on c.k=b.k where b.k=(select b.k from a as x where x.k=c.k))", "join in a subquery"},
 		{"select * from a where k=(select b.k, c.k from b join c on c.k=b.k)", "subquery of more than one column"},
 		{"select * from a where k=(select k, g from b join c on c.k=b.k)", "subquery of more than one column"},
 		{"create table t (k int primary key, v int default ((select k from b join c on c.k=b.k))) strict, without rowid", "join in DEFAULT"},
-		{"select * from a where k=(select b.k from b join c on b.k=c.k)", "join in a subquery" + alone},
-		{"select * from a where k=(select B.k from b join c as \"X y\" on b.k=\"x Y\".k)", "join in a subquery" + alone},
-		{"select * from a where exists (select b.k from b join c on b.k=c.k where b.g=a.g)", "join in a subquery" + exists},
-		{"select * from a where exists (select * from (b join c on b.k=c.k and c.g=a.g))", "join in a subquery" + exists},
-		{"select * from a where exists (select json_group_array(b.k) from b join c on c.k=b.k where b.g=a.g)", "join in a subquery" + outside},
-		{"select * from a where exists (select (select max(b.k) from d) from b join c on c.k=b.k where b.g=a.g)", "join in a subquery" + outside},
-		{"select * from a where exists (select 1 from b left join c on c.k=a.k)", "join in a subquery" + exists},
-		{"select * from a where exists (select 1 from b join c on c.k=b.k where b.g=a.g and b.k in (select k from d left join e on e.k=d.k))", "join in a subquery" + exists},
-		{"select * from a where k=(select a.k from a as x join c on x.k=c.k)", "join in a subquery" + outside},
-		{"delete from a where exists (select * from b join c on b.k=c.k where b.k=a.k)", "join in DELETE by a subquery" + exists},
-		{"update a set v=1 where k=(select b.k from b join c on b.k=c.k where b.g=a.g)", "join in UPDATE by a subquery" + outside},
-		{"select * from a right join b on a.k=b.k", "RIGHT join; swap the tables and write LEFT JOIN"},
-		{"select * from a right outer join b on a.k=b.k", "RIGHT join; swap the tables and write LEFT JOIN"},
-		{"select * from a outer right join b on a.k=b.k", "RIGHT join; swap the tables and write LEFT JOIN"},
+		{"select * from a where k=(select b.k from b join c on b.k=c.k)", "join in a subquery"},
+		{"select * from a where k=(select B.k from b join c as \"X y\" on b.k=\"x Y\".k)", "join in a subquery"},
+		{"select * from a where exists (select b.k from b join c on b.k=c.k where b.g=a.g)", "join in a subquery that names a table outside it"},
+		{"select * from a where exists (select * from (b join c on b.k=c.k and c.g=a.g))", "join in a subquery that names a table outside it"},
+		{"select * from a where exists (select json_group_array(b.k) from b join c on c.k=b.k where b.g=a.g)", "join in a subquery that names a table outside it"},
+		{"select * from a where exists (select (select max(b.k) from d) from b join c on c.k=b.k where b.g=a.g)", "join in a subquery that names a table outside it"},
+		{"select * from a where exists (select 1 from b left join c on c.k=a.k)", "join in a subquery that names a table outside it"},
+		{"select * from a where exists (select 1 from b join c on c.k=b.k where b.g=a.g and b.k in (select k from d left join e on e.k=d.k))", "join in a subquery that names a table outside it"},
+		{"select * from a where k=(select a.k from a as x join c on x.k=c.k)", "join in a subquery that names a table outside it"},
+		{"delete from a where exists (select * from b join c on b.k=c.k where b.k=a.k)", "join in DELETE by a subquery that names a table outside it"},
+		{"update a set v=1 where k=(select b.k from b join c on b.k=c.k where b.g=a.g)", "join in UPDATE by a subquery that names a table outside it"},
+		{"select * from a right join b on a.k=b.k", "RIGHT join"},
+		{"select * from a right outer join b on a.k=b.k", "RIGHT join"},
+		{"select * from a outer right join b on a.k=b.k", "RIGHT join"},
 		{"select * from a full join b on a.k=b.k", "FULL join"},
 		{"select * from a full outer join b on a.k=b.k", "FULL join"},
 		{"select * from a left right join b on a.k=b.k", "FULL join"},
@@ -123,8 +122,8 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from a left natural join b", "NATURAL join"},
 		{"select * from a left join b using(k)", "USING clause"},
 		{"select * from a left join b", "join without ON"},
-		{chain(9), "join of more than 8 tables; join the first 8, and read the others in a second SELECT of the same transaction, by the keys that this one gives"},
-		{"select * from a join b on a.k=b.k right join c on b.k=c.k", "RIGHT join after another join; read its table in a SELECT of its own, and the others in a second SELECT of the same transaction, by the keys that this one gives"},
+		{chain(9), "join of more than 8 tables"},
+		{"select * from a join b on a.k=b.k right join c on b.k=c.k", "RIGHT join after another join"},
 		{"select * from a join b on a.k=b.k full join c on b.k=c.k", "FULL join"},
 		{"select * from a join b on a.k=b.k natural join c", "NATURAL join"},
 		{"select * from a join b on a.k=b.k join c using(k)", "USING clause"},
@@ -142,8 +141,8 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from a join (b join c on c.k=b.k) using (k)", "USING clause"},
 		{"select * from a left join (b join c on b.k=c.k) on a.k=b.k", nestedLeft},
 		{"select * from a outer left join ((b join c on b.k=c.k)) on a.k=b.k", nestedLeft},
-		{"select * from a where k=(select k from (b join c on b.k=c.k))", "join in a subquery" + alone},
-		{"select * from a where k=(select k from b left join c on b.k=c.k)", "join in a subquery" + alone},
+		{"select * from a where k=(select k from (b join c on b.k=c.k))", "join in a subquery"},
+		{"select * from a where k=(select k from b left join c on b.k=c.k)", "join in a subquery"},
 		{"select * from a natural join b", "NATURAL join"},
 		{"select * from a outer join b on a.k=b.k", "join operator"},
 		{"select * from a left inner join b on a.k=b.k", "combination of join operators"},
@@ -159,17 +158,17 @@ func TestJoinRefusals(t *testing.T) {
 		{"select * from a join (select max(k) as m from b) as c", oneRow},
 		{"select * from a cross join (select max(k) as m from b)", oneRow},
 		{"with c as (select max(k) as m from b) select * from a join c", oneRow},
-		{"select * from (select max(k) as m from b) as c join a", oneRow + ", and write the columns in the order that they have now, each under its name, such as x.k AS k, in place of *"},
+		{"select * from (select max(k) as m from b) as c join a", "join without ON"},
 		{"select * from a, (select max(k) as m from b) as c", "comma join"},
-		{"select * from a right join (select * from b) as c on c.k=a.k", "RIGHT join; swap the tables and write LEFT JOIN"},
+		{"select * from a right join (select * from b) as c on c.k=a.k", "RIGHT join"},
 		{"select * from a join (select * from b) as c using (k)", "USING clause"},
 		{"select * from a natural join (select * from b) as c", "NATURAL join"},
-		{"select * from a join (select * from b order by k) as c on c.k=a.k", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"},
-		{"select * from a where k in (select a.k from a join (select * from b) as c on c.k=a.k)", "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"},
-		{"select * from a where k=(select k from b join c on b.k=c.k)", "join in a subquery" + alone},
+		{"select * from a join (select * from b order by k) as c on c.k=a.k", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
+		{"select * from a where k in (select a.k from a join (select * from b) as c on c.k=a.k)", "subquery in FROM of a subquery"},
+		{"select * from a where k=(select k from b join c on b.k=c.k)", "join in a subquery"},
 		{"update a set v=1 from b join c on b.k=c.k", "join in UPDATE"},
-		{"delete from a where exists (select * from b join c on b.k=c.k)", "join in DELETE" + alone},
-		{"update a set v=1 where k=(select k from b join c on b.k=c.k)", "join in UPDATE" + alone},
+		{"delete from a where exists (select * from b join c on b.k=c.k)", "join in DELETE"},
+		{"update a set v=1 where k=(select k from b join c on b.k=c.k)", "join in UPDATE"},
 	} {
 		_, err := stmt.Check(tc.sql)
 		var refused *stmt.NotSupportedError

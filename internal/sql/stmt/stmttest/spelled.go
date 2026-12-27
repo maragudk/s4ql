@@ -127,7 +127,7 @@ func spelledGroups(r Rand, keys []spelledKey, aggregates []string, spell func(na
 func spelledCall(src string, repeat repetition) Call {
 	c := Call{Src: src, Query: true, Supported: repeat != repeatsText, Names: true}
 	if repeat != repeatsNone {
-		c.Refusal, c.Advice = "a term of GROUP BY twice", "column named twice in GROUP BY; leave out the later one"
+		c.Refusal, c.Form = "a term of GROUP BY twice", "column named twice in GROUP BY"
 	}
 	return c
 }
@@ -207,7 +207,7 @@ func spelledJoin(r Rand, sides []joinSide, join func(list, tail string, keyed bo
 		// The column of the other table is another one, also where the two have one name.
 		const why = "group by the column of each table"
 		c := join(other.column("g")+", count(*)", " group by "+sides[posts].column("g"), true)
-		c.Supported, c.Refusal, c.Advice = false, "a column of the other table", "column outside GROUP BY"
+		c.Supported, c.Refusal, c.Form = false, "a column of the other table", "column outside GROUP BY"
 		then := join(other.column("g")+", count(*)", " group by "+sides[posts].column("g")+", "+other.column("g"), true)
 		then.Follows = why
 		*queue = append(*queue, then)

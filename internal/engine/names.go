@@ -492,7 +492,7 @@ func orderedTwice(t *s4qlpb.CreateTable, o *Order, list *resultList) error {
 			continue
 		}
 		if seen[target] {
-			return &stmt.NotSupportedError{What: "column named twice in ORDER BY; leave out the later one", Offset: c.Column.Offset}
+			return &stmt.NotSupportedError{What: "column named twice in ORDER BY", Offset: c.Column.Offset}
 		}
 		seen[target] = true
 	}

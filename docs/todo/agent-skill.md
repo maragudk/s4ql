@@ -6,10 +6,1706 @@
 
 The background is his remark of the same day that s4ql does not need to run every query, only the ones used most, and that AIs will write most queries for applications, so rewriting is easy for them if they are pointed in the right direction.
 
-It would draw on the refusals of the statement pass and the engine with their advice ([refusals.md](refusals.md), [roadmap.md](../roadmap.md)), which are the interface an agent sees when the skill missed something.
+On 2026-12-26 he had the advice taken out of s4ql's messages: "Drop all advice from the code, keep the documents on what's supported. And remember, we'll also create an agent skill, where some of this fits naturally." A message names the form that is refused, and [dialect.md](../dialect.md) lists each form with an example. The notes below are what the messages said until then, kept for the skill.
 
 **Open**, to decide when it is built:
 
 - Where the skill lives, and how it is distributed.
-- How it stays true to the code, for example generated from, or tested against, the list of refusals, so that every rewrite it names runs.
+- How much of the notes it takes, and whether a test runs the rewrites that it names.
 - Whether refusal messages get a stable, machine-readable form.
+
+## About the notes
+
+No test runs these notes, and they are not kept up to date. They come from the messages and their documentation at commit 31aab508, where a test followed each rewrite, in `internal/engine/*_test.go` and `internal/sql/stmt/*_test.go`; the statements of those tests, before and after the rewrite, are still there in the history. `internal/sql/stmt/refusals.go` has the names that the forms have today, and these notes go by them.
+
+Under each form stands when it is refused, then what gives the same rows after **Instead**, and then examples, over the tables of [dialect.md](../dialect.md), as refused → written instead. "The message" is the one that s4ql gave then, and "the same" is as the line before says. A form without a known rewrite, whose name says all, has no note.
+
+## Traps
+
+Where the obvious rewrite gives other rows:
+
+- `x NOT IN (SELECT y ...)` gives no row at all where one `y` is `NULL`. `NOT EXISTS` gives them.
+- `a IS NOT 1` is `a <> 1 OR a IS NULL`. `a <> 1` alone leaves out the rows with `NULL`.
+- `INSERT OR REPLACE` deletes every other row that has one of the unique values, with what references it on `DELETE CASCADE`, and gives a column without a value its default. `ON CONFLICT (k) DO UPDATE` changes the row and keeps the rest of it.
+- `INSERT OR IGNORE` also skips a row with `NULL` in a `NOT NULL` column. `ON CONFLICT DO NOTHING` gives the error.
+- `EXISTS` of an aggregate without `GROUP BY` is always true, since it always gives one row, also over no rows.
+- `count(*)` with a condition in `WHERE` gives 0 where `sum(CASE ...)` gives `NULL`, and leaves out a group in which no row meets the condition.
+- `LIKE` takes the two cases of an ASCII letter as one. `GLOB`, a range such as `v >= 'ab' AND v < 'ac'`, and `=` do not.
+- A `LIMIT` needs an order in which no two rows tie. End the `ORDER BY` with the primary key. A `UNIQUE` column that takes `NULL` does not decide, since several rows can have `NULL` there.
+- `SELECT DISTINCT` with one more column in its list, added to order by it, can give more rows. `GROUP BY` with `min()` or `max()` of that column keeps them.
+- `GROUP BY` of a real puts `0.0` and `-0.0` in one group, and SQLite shows either of them. `z + 0.0` in both places makes them one value.
+- A subquery that finds no row is `NULL`. One that was run before the statement and found no row must be passed as `NULL`, and an `IN` of it as an empty list, which is false, and true for `NOT IN`.
+- `x -> '$.a'` is JSON text: it has the quotes of a string, compares `'10'` below `'9'`, and is false as a condition for `true`. `CAST(x ->> '$.a' AS INTEGER)`, or the type of the field, is the value.
+- A body that calls `randomblob`, or reads it by two names, gives a new value for each time it is read, or one for all, as SQLite happens to run it. Call it in the `SELECT` that reads the body.
+- A rewrite into several statements gives the rows of one state only inside one transaction.
+
+## Statements
+
+- `second statement`
+  - A statement follows the first one.
+  - **Instead:** Run each statement in a call of its own; a call of Exec without arguments takes several statements.
+  - `select 1; select 2` → `select 1` and `select 2`
+- `statement`
+  - The recognizer expected a token after the end of the statement. No statement of SQLite's grammar gives this.
+  - **Instead:** Write a CREATE TABLE, CREATE INDEX, ALTER TABLE ADD COLUMN, DROP, SELECT, INSERT, UPDATE, or DELETE.
+- `PRAGMA …`
+  - `PRAGMA table_list`: The PRAGMA without an argument, or a FROM names `pragma_table_list`, which this message and the others of a PRAGMA then name in place of the PRAGMA. **Instead:** Write SELECT name FROM sqlite\_master WHERE type = 'table', which leaves out the tables of SQLite itself.
+  - `PRAGMA table_list`: The same with an argument, which stands in place of the `?` where the text has it, here and in the next messages. **Instead:** Write SELECT name FROM sqlite\_master WHERE type = 'table' AND lower(name) = lower(?), which leaves out the tables of SQLite itself.
+  - `PRAGMA table_info`: The same for `table_info` and `table_xinfo`. **Instead:** The columns of a table t are those of the result of SELECT \* FROM t WHERE 1 = 0, which gives no row, and its key, NOT NULL, and defaults cannot be read; for whether the table exists, write SELECT count(\*) FROM sqlite\_master WHERE type = 'table' AND lower(name) = lower(?).
+  - `PRAGMA index_list`: The same for `index_list`. **Instead:** Write SELECT name FROM sqlite\_master WHERE type = 'index' AND lower(tbl\_name) = lower(?), which leaves out the index of a primary key; whether an index is unique cannot be read.
+  - `PRAGMA index_list`: `pragma_index_list` comes after another table in a FROM, and its argument is a column with its table before it, which the message names in place of `m.name`. The name `i` is the alias of the function where it has one, and a LEFT JOIN is one there too. Where the function has an ON, the message adds `, with AND and the condition that it has now in brackets, where only the name of the index can be read` after `in its place`. **Instead:** Join sqlite\_master i ON i.type = 'index' AND lower(i.tbl\_name) = lower(m.name) in its place, which leaves out the index of a primary key; whether an index is unique cannot be read; write the name of the table before each column of the statement.
+  - `PRAGMA index_info`: The same for `index_info` and `index_xinfo`, with the name of the index. **Instead:** The columns of an index cannot be read; for whether the index exists, write SELECT count(\*) FROM sqlite\_master WHERE type = 'index' AND lower(name) = lower(?), which leaves out the index of a primary key.
+  - `PRAGMA foreign_key_list`: The same for `foreign_key_list`. **Instead:** The foreign keys of a table cannot be read.
+  - `PRAGMA table_list`: The PRAGMA is of the schema `temp`. **Instead:** No table is temporary, and every table and index is in sqlite\_master, so read that alone.
+  - `PRAGMA table_info`: The PRAGMA is of the schema `temp`. **Instead:** No table is temporary, and every table and index is in sqlite\_master, so read that alone.
+  - `PRAGMA index_list`: The PRAGMA is of the schema `temp`. **Instead:** No table is temporary, and every table and index is in sqlite\_master, so read that alone.
+  - `PRAGMA index_info`: The PRAGMA is of the schema `temp`. **Instead:** No table is temporary, and every table and index is in sqlite\_master, so read that alone.
+  - `PRAGMA foreign_key_list`: The PRAGMA is of the schema `temp`. **Instead:** No table is temporary, and every table and index is in sqlite\_master, so read that alone.
+- `EXPLAIN QUERY PLAN`
+  - The statement starts with EXPLAIN QUERY PLAN. The offset is that of the EXPLAIN.
+  - **Instead:** Leave it out; the event of a statement in the log says which index it read.
+- `EXPLAIN`
+  - **Instead:** Leave it out; the event of a statement in the log says which index it read.
+- `BEGIN`
+  - **Instead:** Use a transaction of the driver: BeginTx, Commit, and Rollback of database/sql.
+- `COMMIT`
+  - **Instead:** Use a transaction of the driver: BeginTx, Commit, and Rollback of database/sql.
+- `ROLLBACK`
+  - **Instead:** Use a transaction of the driver: BeginTx, Commit, and Rollback of database/sql.
+- `SAVEPOINT`
+  - **Instead:** Do the part that can fail in a transaction of its own, or check it with a SELECT before the write.
+- `RELEASE`
+  - **Instead:** Leave it out; s4ql has no savepoints.
+- `PRAGMA`
+  - **Instead:** Leave it out; s4ql has no settings in SQL, and the options of Open are its settings.
+- `PRAGMA value`
+  - **Instead:** Leave it out; s4ql has no settings in SQL, and the options of Open are its settings.
+- `VACUUM`
+  - **Instead:** Leave it out; there is no file to make smaller.
+- `ATTACH`
+  - **Instead:** Open the other database with a DB of its own, and join its rows in the application.
+- `DETACH`
+  - **Instead:** Leave it out; s4ql attaches no database.
+- `REINDEX`
+  - **Instead:** Leave it out, or drop the index and create it again.
+- `ANALYZE`
+  - **Instead:** Leave it out; s4ql plans without statistics.
+- `a text that holds no statement`
+  - **Instead:** Leave the call out.
+- `a statement that reads on a connection whose rows of an earlier query are open`
+  - **Instead:** Close the rows first, or read them all before the next statement.
+- `the isolation level …`
+  - **Instead:** Leave the level out of the options of BeginTx; every transaction is serializable.
+- `a commit while the rows of a query of the transaction are read, so the transaction is rolled back and not committed`
+  - **Instead:** Close the rows before Commit.
+
+## Tables and indexes
+
+- `new name of a column that is a keyword`
+  - The new name of a column of ALTER TABLE RENAME is CAST, RAISE, CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP without quotes. SQLite refuses it where the statement of an index or of the table names the column in a key without quotes. **Instead:** Write it in double quotes.
+- `reserved table name`
+  - A table name starts with `sqlite_` or `s4ql_`.
+  - **Instead:** Take a name for a table that begins neither with sqlite\_ nor with s4ql\_; the tables of SQLite's schema cannot be read, so use CREATE TABLE IF NOT EXISTS, and keep what is created in a table of your own.
+- `bare name IF after IF NOT EXISTS`
+  - CREATE TABLE IF NOT EXISTS or CREATE INDEX IF NOT EXISTS names the table or the index `if`, bare, in any case of its letters. SQLite keeps the text from the name on, `CREATE TABLE if (...`, which it cannot parse again: it gives `malformed database schema (if) - near "(": syntax error`, or near `"on"` for an index, and creates nothing. The offset is that of the name.
+  - **Instead:** Write the name in double quotes.
+  - `create table if not exists if (id int primary key) strict, without rowid` → `create table if not exists "if" (id int primary key) strict, without rowid`
+- `UNIQUE on an added column`
+  - The column of ALTER TABLE ADD COLUMN is UNIQUE. SQLite gives `Cannot add a UNIQUE column`. Without a default the rows of the table hold NULL there, which are never equal, so the index can be made on any table. The offset is that of UNIQUE. **Instead:** Add the column without it, without NOT NULL, and without a default, and then write CREATE UNIQUE INDEX on it.
+- `ALTER TABLE ALTER COLUMN SET NOT NULL`
+  - ALTER TABLE with ALTER COLUMN and SET NOT NULL. The offset of this name and of the next three is that of ALTER. **Instead:** In one transaction, create a second table like it but without its foreign keys, copy the rows there with INSERT INTO ... SELECT, drop the table, create it with NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way.
+- `ALTER TABLE ALTER COLUMN DROP NOT NULL`
+  - ALTER TABLE with ALTER COLUMN and DROP NOT NULL. **Instead:** In one transaction, create a second table like it but without its foreign keys, copy the rows there with INSERT INTO ... SELECT, drop the table, create it without NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again, and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way.
+- `ALTER TABLE ADD CHECK`
+  - ALTER TABLE with ADD CHECK, or ADD CONSTRAINT and a name before CHECK. **Instead:** Check the values in the application, those of the rows that the table has and those of each later write.
+- `ALTER TABLE DROP CONSTRAINT`
+  - ALTER TABLE with DROP CONSTRAINT. **Instead:** Since no table has a constraint with a name.
+- `reserved index name`
+  - An index name starts with `s4ql_`, or in CREATE INDEX with `sqlite_`, for which SQLite gives `object name reserved for internal use`.
+  - **Instead:** Take a name that begins neither with sqlite\_ nor with s4ql\_.
+  - `create index sqlite_i on posts (views)` → `create index posts_views on posts (views)`
+- `table constraint`
+  - CREATE TABLE has a table constraint other than PRIMARY KEY, UNIQUE, and FOREIGN KEY.
+  - **Instead:** Leave a CHECK out, and check the values in the application before the write; leave a name without a constraint out.
+  - `create table notes (id int primary key, n int, check (n > 0)) strict, without rowid` → `create table notes (id int primary key, n int) strict, without rowid`
+- `UNIQUE on the columns of the PRIMARY KEY`
+  - A UNIQUE has the columns of the primary key, in the same order. SQLite makes no index for it. The offset is that of the UNIQUE. **Instead:** Leave it out, since the key is unique.
+  - `create table notes (id int primary key, unique (id)) strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
+- `PRIMARY KEY on the columns of a UNIQUE`
+  - A PRIMARY KEY has the columns of a UNIQUE before it, in the same order. The offset is that of the PRIMARY. **Instead:** Leave the UNIQUE out, since the key is unique.
+  - `create table notes (a int, unique (a), primary key (a)) strict, without rowid` → `create table notes (a int, primary key (a)) strict, without rowid`
+- `second UNIQUE on the same columns`
+  - A UNIQUE has the columns of an earlier one, in the same order. SQLite makes no index for it. The offset is that of the later UNIQUE. **Instead:** Leave it out, since it changes nothing.
+- `CONSTRAINT name of a UNIQUE`
+  - A UNIQUE has a name. The offset is that of CONSTRAINT for a column, and that of the comma before it for a table constraint. **Instead:** Leave it out, since a name changes nothing.
+- `ASC in a …`
+  - `ASC in a UNIQUE`: A column of a table constraint UNIQUE says ASC. **Instead:** Leave it out, since it changes nothing.
+  - `ASC in a PRIMARY KEY`: A column of a table constraint PRIMARY KEY says ASC. **Instead:** Leave it out, since it changes nothing.
+- `DESC in a …`
+  - `DESC in a UNIQUE`: A column of a table constraint UNIQUE says DESC. **Instead:** Leave it out, since the same values are unique, and write CREATE UNIQUE INDEX for an index in that order.
+  - `DESC in a PRIMARY KEY`: A column of a table constraint PRIMARY KEY says DESC. SQLite takes it, and stores the rows in that order. **Instead:** Leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions.
+- `column named twice in a UNIQUE`
+  - A table constraint UNIQUE names a column twice, as Name.Fold compares names. SQLite makes an index of the column twice. **Instead:** Name it once.
+  - `create table notes (id int primary key, a int, unique (a, a)) strict, without rowid` → `create table notes (id int primary key, a int, unique (a)) strict, without rowid`
+- `expression in a …`
+  - `expression in a UNIQUE`: A table constraint UNIQUE has a literal other than a string, or an expression. SQLite gives `expressions prohibited in PRIMARY KEY and UNIQUE constraints`.
+  - `expression in a PRIMARY KEY`: A table constraint PRIMARY KEY has a literal other than a string, or an expression. SQLite gives `expressions prohibited in PRIMARY KEY and UNIQUE constraints`.
+- `TRUE or FALSE in a …`
+  - `TRUE or FALSE in a UNIQUE`: A table constraint UNIQUE names a column `true` or `false`, which are values elsewhere. **Instead:** Write a column of that name in double quotes.
+  - `TRUE or FALSE in a PRIMARY KEY`: A table constraint PRIMARY KEY names a column `true` or `false`, which are values elsewhere. SQLite takes it for the column. **Instead:** Write a column of that name in double quotes.
+- `parentheses around a column of a UNIQUE`
+  - A column of a table constraint UNIQUE is in parentheses. **Instead:** Write the name without them.
+- `single-quoted name in a …`
+  - `single-quoted name in a UNIQUE`: A column of a table constraint UNIQUE is a string in single quotes, which SQLite reads as a name. **Instead:** Write it bare or in double quotes.
+  - `single-quoted name in a PRIMARY KEY`: A column of a table constraint PRIMARY KEY is a string in single quotes, which SQLite reads as a name. **Instead:** Write it bare or in double quotes.
+- `COLLATE … in a …`
+  - `COLLATE BINARY in a UNIQUE`: A column of a table constraint UNIQUE has the collation BINARY, that of every column. **Instead:** Leave it out, since it changes nothing.
+  - `COLLATE NOCASE in a UNIQUE`: A column of a table constraint UNIQUE has the collation NOCASE. **Instead:** Leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it.
+  - `COLLATE BINARY in a PRIMARY KEY`: A column of a table constraint PRIMARY KEY has the collation BINARY, that of every column. **Instead:** Leave it out, since it changes nothing.
+  - `COLLATE NOCASE in a PRIMARY KEY`: A column of a table constraint PRIMARY KEY has the collation NOCASE. **Instead:** Leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it.
+- `COLLATE in a …`
+  - `COLLATE in a UNIQUE`: A column of a table constraint UNIQUE has another collation, such as RTRIM.
+  - `COLLATE in a PRIMARY KEY`: A column of a table constraint PRIMARY KEY has another collation, such as RTRIM.
+- `ON CONFLICT … in a …`
+  - `ON CONFLICT ABORT in a UNIQUE`: A UNIQUE says ABORT, what an insert does without it. **Instead:** Leave it out, since it changes nothing.
+  - `ON CONFLICT IGNORE in a UNIQUE`: A UNIQUE says that an insert leaves a row out whose values another row has. **Instead:** Leave it out, and write ON CONFLICT DO NOTHING in the INSERT, with the columns of the UNIQUE as its target.
+  - `ON CONFLICT REPLACE in a UNIQUE`: A UNIQUE says that an insert deletes the row that has its values. **Instead:** Leave it out, and before the INSERT, for one row at a time and in the same transaction, delete the row with another key that has the values, unless it has other unique values of the new row too.
+  - `ON CONFLICT FAIL in a UNIQUE`: A UNIQUE says that an insert keeps the rows before one whose values another row has. **Instead:** Leave it out, and if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit if it is of the UNIQUE, which keeps the rows before it, and roll back for any other error.
+  - `ON CONFLICT ROLLBACK in a UNIQUE`: A UNIQUE says that an insert of values that another row has rolls its transaction back. **Instead:** Leave it out, and roll the transaction back when an INSERT or UPDATE fails for the constraint.
+  - `ON CONFLICT ABORT in a PRIMARY KEY`: A table constraint PRIMARY KEY says ABORT, what an insert does without it. **Instead:** Leave it out, since it changes nothing.
+  - `ON CONFLICT IGNORE in a PRIMARY KEY`: A table constraint PRIMARY KEY says that an insert leaves a row out whose key exists. **Instead:** Leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT.
+  - `ON CONFLICT REPLACE in a PRIMARY KEY`: A table constraint PRIMARY KEY says that an insert puts its row in the place of one whose key exists. SQLite does so for an update too, which has no rewrite, as with IGNORE. **Instead:** Leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL.
+  - `ON CONFLICT FAIL in a PRIMARY KEY`: A table constraint PRIMARY KEY says that an insert keeps the rows before one whose key exists. **Instead:** Leave it out, and if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit if it is of the key, which keeps the rows before it, and roll back for any other error.
+  - `ON CONFLICT ROLLBACK in a PRIMARY KEY`: A table constraint PRIMARY KEY says that an insert of a key that exists rolls its transaction back. **Instead:** Leave it out, and roll the transaction back when an INSERT or UPDATE fails for the key.
+- `CONSTRAINT name of a FOREIGN KEY`
+  - A REFERENCES or a FOREIGN KEY has a name. The offset is as for a UNIQUE. **Instead:** Leave it out, since a name changes nothing.
+  - `create table notes (id int primary key, u text constraint fk references users (id)) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- `REFERENCES without the columns of the parent`
+  - A REFERENCES names the parent alone, which in SQLite is its primary key. The offset is that of the token after the name. **Instead:** Name them, as in REFERENCES p (id).
+  - `create table notes (id int primary key, u text references users) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- `column named twice in a FOREIGN KEY`
+  - The columns of a FOREIGN KEY, or those of its parent, name a column twice, as Name.Fold compares names. **Instead:** Give the second a column of its own with the same value.
+- `ON DELETE RESTRICT`
+  - The action of a foreign key. The offset of it and of the next five is that of ON. **Instead:** Write ON DELETE NO ACTION, which also refuses to delete a row that others reference, but looks for them at the end of the statement, so that a DELETE may take a row together with all that reference it.
+  - `create table notes (id int primary key, u text references users (id) on delete restrict) strict, without rowid` → `create table notes (id int primary key, u text references users (id) on delete no action) strict, without rowid`
+- `ON DELETE SET DEFAULT`
+  - The action of a foreign key. **Instead:** Leave it out, and before a DELETE that does not read the referencing columns, in the same transaction, set the columns of the rows that reference the row to their defaults with an UPDATE.
+  - `create table notes (id int primary key, u text references users (id) on delete set default) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- `ON UPDATE …`
+  - `ON UPDATE RESTRICT`: The action of a foreign key. **Instead:** Leave it out, which also refuses to change a value that others reference, but looks for them at the end of the statement, so that an UPDATE may change a value together with all that reference it, or give the value to another row.
+  - `ON UPDATE SET NULL`: The action of a foreign key. **Instead:** Leave it out, and before an UPDATE that gives the value a new one, and neither sets nor reads the referencing columns itself, in the same transaction, set the columns of the rows that reference the value to NULL.
+  - `ON UPDATE SET DEFAULT`: The action of a foreign key. **Instead:** Leave it out, and for an UPDATE that gives the value a new one, and neither sets nor reads the referencing columns itself, in one transaction read the keys of the rows that reference the value, set their columns to NULL, UPDATE the value, and set the columns to their defaults, where a row that references itself may have a new key by then; where they are NOT NULL, set them to their defaults before the UPDATE, which fails for a default that only the UPDATE gives to the parent.
+- `ON INSERT of a FOREIGN KEY`
+  - SQLite parses it and forgets it. **Instead:** Leave it out, since it changes nothing.
+  - `create table notes (id int primary key, u text references users (id) on insert cascade) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- `second ON … of a FOREIGN KEY`
+  - `second ON DELETE of a FOREIGN KEY`: A foreign key has two. The offset is that of the second ON. **Instead:** Write the last one alone, since it is the one that counts.
+  - `second ON UPDATE of a FOREIGN KEY`: A foreign key has two. The offset is that of the second ON. **Instead:** Write the last one alone, since it is the one that counts.
+  - `create table notes (id int primary key, u text references users (id) on delete set null on delete cascade) strict, without rowid` → `create table notes (id int primary key, u text references users (id) on delete cascade) strict, without rowid`
+- `MATCH`
+  - A foreign key says MATCH and a name, which SQLite parses and forgets. **Instead:** Leave it out, since it changes nothing.
+  - `create table notes (id int primary key, u text references users (id) match full) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- `DEFERRABLE INITIALLY DEFERRED`
+  - A foreign key that SQLite would judge at the commit. **Instead:** Leave it out, and in a transaction insert a row before those that reference it and delete it after them, and where two rows reference each other, insert both in one INSERT, or if they are of two tables, insert the first with NULL in its key, which must then take NULL, and set the key once the second is there.
+  - `create table notes (id int primary key, u text references users (id) deferrable initially deferred) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- `DEFERRABLE without INITIALLY DEFERRED`
+  - DEFERRABLE alone or with INITIALLY IMMEDIATE, which SQLite judges at the end of the statement, as without it. **Instead:** Leave it out, since it changes nothing.
+  - `create table notes (id int primary key, u text references users (id) deferrable) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- `NOT DEFERRABLE`
+  - NOT DEFERRABLE, with INITIALLY and a word or without. **Instead:** Leave it out, since it changes nothing.
+  - `create table notes (id int primary key, u text references users (id) not deferrable) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- `ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY`
+  - SQLite takes the declaration, and gives `NOT NULL constraint failed` for each DELETE of a row that another references. The offset of this name and of the next is that of the REFERENCES or the FOREIGN. **Instead:** Leave it out, since a row that others reference then stays too, unless the same DELETE takes all of them.
+  - `create table notes (id int primary key, u text not null references users (id) on delete set null) strict, without rowid` → `create table notes (id int primary key, u text not null references users (id)) strict, without rowid`
+- `ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column`
+  - Whether a row that both would change stays depends in SQLite on the order of its actions, the key declared last first, which its documentation does not promise. **Instead:** Leave ON DELETE SET NULL out, and if no DELETE reaches a row by both, before a DELETE that does not read its columns, in the same transaction, set them to NULL in the rows that reference a deleted row by that FOREIGN KEY, with an UPDATE.
+- `partial UNIQUE INDEX`
+  - CREATE UNIQUE INDEX has a WHERE. The offset is that of the WHERE. **Instead:** Add a column that has the value where the WHERE holds and NULL elsewhere, and make the unique index on it, since NULLs are never equal.
+- `UNIQUE INDEX on an expression`
+  - A column of a CREATE UNIQUE INDEX is an expression, such as `lower(email)`. The offset is that of its first token. **Instead:** Store the value of the expression in a column of its own, and make the unique index on that.
+- `COLLATE in a UNIQUE INDEX`
+  - A column of a CREATE UNIQUE INDEX has a COLLATE. The offset is that of the column. **Instead:** Leave it out, and for one that ignores case store lower(?) in a column of its own, and make the unique index on that.
+- `CONSTRAINT name of a PRIMARY KEY`
+  - A table constraint PRIMARY KEY has a name. The offset is that of the comma before CONSTRAINT. **Instead:** Leave it out, since a name changes nothing.
+  - `create table notes (id int, constraint pk primary key (id)) strict, without rowid` → `create table notes (id int, primary key (id)) strict, without rowid`
+- `column named twice in a PRIMARY KEY`
+  - A table constraint PRIMARY KEY names a column twice, as Name.Fold compares names. SQLite leaves the second out. **Instead:** Name it once.
+- `parentheses around a column of a PRIMARY KEY`
+  - A column of a table constraint PRIMARY KEY is in parentheses. **Instead:** Write the name without them.
+- `column without a type`
+  - The column has no type.
+  - **Instead:** Give it one of INT, INTEGER, REAL, TEXT, and BLOB.
+  - `create table notes (id primary key) strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
+- `column type other than INT, INTEGER, REAL, TEXT, or BLOB`
+  - The column's type is not one of the bare words `int`, `integer`, `real`, `text`, and `blob`.
+  - **Instead:** Write INT for a boolean and an integer of any size, TEXT for VARCHAR, a date, and a time, REAL for a FLOAT, and one of these for ANY.
+  - `create table notes (id int primary key, title varchar(255), done boolean) strict, without rowid` → `create table notes (id int primary key, title text, done int) strict, without rowid`
+- `NULL constraint`
+  - A column says NULL, without NOT before it. SQLite reads it as no constraint.
+  - **Instead:** Leave it out; a column without NOT NULL takes NULL.
+  - `create table notes (id int primary key, s text null) strict, without rowid` → `create table notes (id int primary key, s text) strict, without rowid`
+- `second PRIMARY KEY`
+  - A column says PRIMARY KEY after an earlier one did, or says it twice, or a table constraint says it after a column or another one did. SQLite gives `table "t" has more than one primary key`. **Instead:** Write one after the columns, with every column of the key, as in PRIMARY KEY (a, b).
+- `second DEFAULT`
+  - A column says DEFAULT after an earlier DEFAULT of the column. SQLite keeps the last one. The offset is that of the later DEFAULT.
+  - **Instead:** Write the last one alone.
+  - `create table notes (id int primary key, b int default 1 default 2) strict, without rowid` → `create table notes (id int primary key, b int default 2) strict, without rowid`
+- `DEFAULT of another type than its column`
+  - The literal of a DEFAULT is not of the type of its column, and not NULL: an integer for a column that is not INT or INTEGER, a real for one that is not REAL, a string for one that is not TEXT, or a blob for one that is not BLOB. SQLite takes the declaration, and converts the value or refuses it when an insert stores it; by the exact types of an insert, s4ql could never store it. The offset is that of the literal, its sign included, or, for a DEFAULT in parentheses, that of the opening parenthesis, also where the parentheses hold a literal alone. For a DEFAULT in parentheses, it is also an expression whose type, as its text shows it, is not that of its column: integers for a column that is not INT or INTEGER, arithmetic with a real for one that is not REAL, and `||`, `lower`, or `hex` for one that is not TEXT, as in `v real default (1 + 1)`.
+  - **Instead:** Give a value of the column's type: 3.0 for 3 for a REAL, a number without quotes for an INT, a text in quotes for a TEXT, an argument of that type, or a CAST to it for an expression.
+  - `create table notes (id int primary key, price real not null default 0) strict, without rowid` → `create table notes (id int primary key, price real not null default 0.0) strict, without rowid`
+- `DEFAULT of more than 10,000 literals, operators, and calls`
+  - The expression of a DEFAULT has more than 10,000 nodes, so that the work of computing a default is bounded. SQLite takes it. The offset is that of the opening parenthesis.
+  - **Instead:** Give the value in each INSERT.
+- `function that a DEFAULT does not take`
+  - The expression of a DEFAULT calls a function that expressions have elsewhere and that is not among the functions of a DEFAULT, which are `lower`, `hex`, `strftime`, and `randomblob`. No function is refused so today. A function joins them by a decision of its own, since what it gives in a stored default must never change. The offset is that of the name of the function.
+  - **Instead:** Give the value in each INSERT.
+- `comparison in a DEFAULT`
+  - The expression of a DEFAULT has a comparison, as in `default (1 = 1)`. SQLite takes it, and stores its 1 or 0. IS is `IS` there, and NOT is `NOT operator`. The offset is that of the comparison.
+  - **Instead:** Write the value that the comparison gives, 1 or 0.
+  - `create table notes (id int primary key, b int default (1 = 1)) strict, without rowid` → `create table notes (id int primary key, b int default 1) strict, without rowid`
+- `AND in a DEFAULT`
+  - The expression of a DEFAULT has AND, as in `default (1 and 1)`. The offset is that of its left operand.
+  - **Instead:** Write the value that the condition gives, 1 or 0.
+  - `create table notes (id int primary key, b int default (1 and 1)) strict, without rowid` → `create table notes (id int primary key, b int default 1) strict, without rowid`
+- `OR in a DEFAULT`
+  - The expression of a DEFAULT has OR, as in `default (1 or 1)`. The offset is that of its left operand. **Instead:** Write the value that it gives, 0, 1, or NULL.
+- `table without PRIMARY KEY`
+  - No column and no table constraint says PRIMARY KEY. SQLite gives `PRIMARY KEY missing on table t` after it has parsed the statement.
+  - **Instead:** Give it a PRIMARY KEY, such as id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))).
+  - `create table notes (body text) strict` → `create table notes (id text primary key default (lower(hex(randomblob(16)))), body text) strict, without rowid`
+- `table option`
+  - An option is not STRICT or WITHOUT ROWID, or comes again, or is a third.
+  - **Instead:** Write STRICT, WITHOUT ROWID, each once.
+  - `create table notes (id int primary key) strict, strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
+- `table without STRICT and WITHOUT ROWID`
+  - CREATE TABLE has no options.
+  - **Instead:** Add STRICT, WITHOUT ROWID after the parentheses, with a PRIMARY KEY and a type of STRICT for each column.
+  - `create table notes (id text primary key, body text)` → `create table notes (id text primary key, body text) strict, without rowid`
+- `table without STRICT`
+  - CREATE TABLE has WITHOUT ROWID only.
+  - **Instead:** Add STRICT, as in STRICT, WITHOUT ROWID after the parentheses.
+  - `create table notes (id text primary key, body text) without rowid` → `create table notes (id text primary key, body text) strict, without rowid`
+- `table without WITHOUT ROWID`
+  - CREATE TABLE has STRICT only.
+  - **Instead:** Add WITHOUT ROWID, as in STRICT, WITHOUT ROWID after the parentheses.
+  - `create table notes (id text primary key, body text) strict` → `create table notes (id text primary key, body text) strict, without rowid`
+- `join in DEFAULT`
+  - A subquery in the DEFAULT of a column reads a second table. SQLite refuses every subquery there.
+  - **Instead:** Read the value first, and give it in the INSERT, in one transaction.
+- `LIKE in a DEFAULT`
+  - The expression of a DEFAULT has one. **Instead:** Write the value that it gives, 0, 1, or NULL.
+- `DROP …`
+  - `DROP VIEW`: The statement is DROP VIEW.
+  - `DROP TRIGGER`: The statement is DROP TRIGGER.
+  - **Instead:** Leave it out; s4ql has no triggers and views.
+- `index on an expression`
+  - A column of CREATE INDEX is an expression, such as `a + 1`, `lower(a)`, `-a`, a number, NULL, or a parameter. A string in single quotes is `single-quoted name`. The offset is that of the expression.
+  - **Instead:** Make the value a column that each write sets, and index that.
+- `partial index`
+  - CREATE INDEX has a WHERE. The offset is that of the WHERE.
+  - **Instead:** Leave WHERE out; an index of every row serves the same queries.
+  - `create index i on posts (views) where views > 0` → `create index i on posts (views)`
+- `-> or ->> in a DEFAULT`
+  - The parentheses of a DEFAULT have one. **Instead:** Leave the DEFAULT out, read the document in the application, and pass the value as a ? in each INSERT.
+- `function of JSON in a DEFAULT`
+  - The parentheses of a DEFAULT call one of the functions above. **Instead:** Leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT.
+- `aggregate in a DEFAULT`
+  - The expression of a DEFAULT calls an aggregate, as in `default (count(*))`, where SQLite gives `misuse of aggregate function COUNT()`. The offset is that of the name.
+  - **Instead:** Read the value first, and give it in the INSERT, in one transaction.
+- `subquery in a DEFAULT`
+  - A subquery is in a CASE or in an argument of such a function in a DEFAULT, as in `default (coalesce((select 1), 1))`. SQLite gives `default value of column [v] is not constant`. The offset is as above.
+  - **Instead:** Read the value first, and give it in the INSERT, in one transaction.
+- `comparison of values of several types in a DEFAULT`
+  - A DEFAULT compares values that its text shows to be of several types: in a comparison, IN, `nullif`, or a CASE with an operand. SQLite compares them. Elsewhere the engine refuses it when it checks the statement. The offset is that of the comparison, the call, or the CASE. **Instead:** Write them with one type, such as 0.0 instead of 0 beside a real.
+- `DEFAULT of values of several types`
+  - A DEFAULT may give values that its text shows to be of several types, as `default (coalesce(1.0, 0))`. SQLite stores the one that it gives, or refuses the row. The offset is that of the opening parenthesis. **Instead:** Write every one with the type of the column, such as 0.0 instead of 0 for a REAL column.
+- `TEMP`
+  - **Instead:** Leave it out, and drop the table when it is no longer needed, or keep the rows in the application.
+  - `create temp table notes (id int primary key) strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
+- `empty table option`
+  - **Instead:** Write STRICT, WITHOUT ROWID, with one comma between them.
+  - `create table notes (id int primary key) , strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
+- `CREATE TABLE AS`
+  - **Instead:** Create the table with its columns, read the rows, and insert them, in one transaction.
+  - `create table notes as select id from users` → `create table notes (id text primary key) strict, without rowid` and `select id from users`
+- `ASC or DESC`
+  - **Instead:** Leave it out of a PRIMARY KEY; an index can have it.
+  - `create table notes (id int primary key desc) strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
+- `AUTOINCREMENT`
+  - **Instead:** Leave it out, as nothing numbers the rows of a table without rowids; give the key in each INSERT, or make it id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))) and read it with RETURNING.
+  - `create table notes (id integer primary key autoincrement, body text) strict` → `create table notes (id text primary key default (lower(hex(randomblob(16)))), body text) strict, without rowid`
+- `name after DEFAULT`
+  - `DefaultConstraint.Name`, for a name after DEFAULT, bare or in quotes, which SQLite reads as a string
+  - **Instead:** Write a text in single quotes.
+  - `create table notes (id int primary key, s text default active) strict, without rowid` → `create table notes (id int primary key, s text default 'active') strict, without rowid`
+- `column name`
+  - **Instead:** Write the bare name of a column.
+- `ON CONFLICT clause`
+  - **Instead:** Leave it out of the table, and write ON CONFLICT in the INSERT.
+  - `create table notes (id int primary key on conflict replace) strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
+- `CREATE TABLE`
+  - **Instead:** Write CREATE TABLE name (columns) STRICT, WITHOUT ROWID.
+- `CONSTRAINT name`
+  - **Instead:** Leave the name out.
+  - `create table notes (id int constraint pk primary key) strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
+- `DEFAULT`
+  - **Instead:** Write DEFAULT and a literal, or an expression in parentheses.
+- `NULL or NOT NULL constraint`
+  - **Instead:** Write NOT NULL once, or leave it out.
+  - `create table notes (id int primary key, b int not null not null) strict, without rowid` → `create table notes (id int primary key, b int not null) strict, without rowid`
+- `PRIMARY KEY`
+  - **Instead:** Write PRIMARY KEY after the type of its column, or PRIMARY KEY (columns) after the columns.
+- `UNIQUE`
+  - **Instead:** Write UNIQUE after the type of its column, or UNIQUE (columns) after the columns.
+- `CHECK`
+  - **Instead:** Leave it out, and check the value in the application before the write.
+  - `create table notes (id int primary key, n int check (n > 0)) strict, without rowid` → `create table notes (id int primary key, n int) strict, without rowid`
+- `REFERENCES`
+  - **Instead:** Write REFERENCES p (id), and after it nothing, ON DELETE CASCADE, ON DELETE SET NULL, or ON DELETE NO ACTION.
+- `foreign key action`
+  - **Instead:** Write nothing, ON DELETE CASCADE, ON DELETE SET NULL, or ON DELETE NO ACTION after the REFERENCES.
+- `DEFERRABLE`
+  - **Instead:** Leave it out.
+- `generated column`
+  - **Instead:** Make it a column that each write sets, or compute it in each SELECT.
+  - `create table notes (id int primary key, b int as (id + 1)) strict, without rowid` → `create table notes (id int primary key) strict, without rowid`
+- `DROP`
+  - **Instead:** Write DROP TABLE name or DROP INDEX name.
+- `CREATE VIEW`
+  - **Instead:** Write its SELECT in each statement, as a common table expression in WITH.
+- `CREATE INDEX`
+  - **Instead:** Write CREATE INDEX name ON table (columns).
+- `CREATE TRIGGER`
+  - **Instead:** Do in each transaction that writes the table what the trigger would do.
+- `CREATE VIRTUAL TABLE`
+  - **Instead:** No table does what it does; search with LIKE, or outside the database.
+- `module argument`
+  - **Instead:** No table does what it does; search with LIKE, or outside the database.
+- `ALTER TABLE`
+  - **Instead:** Write ALTER TABLE table ADD COLUMN column type; for any other change, create a table as it is to be, read the rows of the old one, insert them, and drop it, in one transaction.
+- `RENAME TO`
+  - **Instead:** Create a table as it is to be, read the rows of the old one, insert them, and drop it, in one transaction.
+- `ADD COLUMN`
+  - **Instead:** Write ALTER TABLE table ADD COLUMN column type.
+- `RENAME COLUMN`
+  - **Instead:** Create a table as it is to be, read the rows of the old one, insert them, and drop it, in one transaction.
+- `ALTER COLUMN`
+  - **Instead:** Create a table as it is to be, read the rows of the old one, insert them, and drop it, in one transaction.
+- `ADD CHECK`
+  - **Instead:** Leave it out, and check the value in the application before the write.
+- `FOREIGN KEY to the column …, which the table … does not have`
+  - `create table notes (id int primary key, u text references users (key)) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- `FOREIGN KEY from the column … of the type … to … of the type …`
+  - `create table notes (id int primary key, u int references users (id)) strict, without rowid` → `create table notes (id int primary key, u text references users (id)) strict, without rowid`
+- `FOREIGN KEY to columns of the table … that are not unique together`
+  - `create table notes (id int primary key, n int references posts (views)) strict, without rowid` → `create table notes (id int primary key, p int references posts (id)) strict, without rowid`
+
+## INSERT, UPDATE, and DELETE
+
+- `REPLACE`
+  - The statement is REPLACE INTO. The offset is that of the REPLACE. **Instead:** Write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL.
+  - `replace into tags (id, post_id, tag) values (1, 9, 'x')` → `insert into tags (id, post_id, tag) values (1, 9, 'x') on conflict (id) do update set post_id = excluded.post_id, tag = excluded.tag`
+- `INSERT OR REPLACE`
+  - The statement is INSERT OR REPLACE. `excluded.c` is the default of a column that the list leaves out, so the rewrite gives the row that REPLACE gives, but for a NULL that the statement gives to a NOT NULL column with a default, which REPLACE replaces by the default. The offset, as for every OR, is that of the OR. **Instead:** Write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL.
+  - `insert or replace into tags (id, post_id, tag) values (1, 9, 'x')` → `insert into tags (id, post_id, tag) values (1, 9, 'x') on conflict (id) do update set post_id = excluded.post_id, tag = excluded.tag`
+- `REPLACE with ON CONFLICT`
+  - The statement is REPLACE and has ON CONFLICT, which SQLite takes before REPLACE. **Instead:** Write INSERT if no row has unique values that another row has in other columns than those of ON CONFLICT, nor NULL in a NOT NULL column, since REPLACE then deletes the other row, or gives the column its default.
+  - The same, with an ON CONFLICT without columns, which decides for every unique value. **Instead:** Write INSERT if no row has NULL in a NOT NULL column, since REPLACE then gives the column its default.
+- `INSERT OR REPLACE with ON CONFLICT`
+  - INSERT has both. SQLite takes ON CONFLICT first. **Instead:** Leave OR REPLACE out if no row has unique values that another row has in other columns than those of ON CONFLICT, nor NULL in a NOT NULL column, since OR REPLACE then deletes the other row, or gives the column its default.
+  - The same, with an ON CONFLICT without columns. **Instead:** Leave OR REPLACE out if no row has NULL in a NOT NULL column, since OR REPLACE then gives the column its default.
+- `INSERT OR IGNORE with ON CONFLICT`
+  - INSERT has both, and ON CONFLICT is DO NOTHING. **Instead:** Write ON CONFLICT DO NOTHING without columns and without OR IGNORE, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column.
+  - INSERT has both, and ON CONFLICT is DO UPDATE, or there are two. **Instead:** Leave OR IGNORE out if no row has unique values that another row has in other columns than those of ON CONFLICT, nor NULL in a NOT NULL column, since OR IGNORE then skips the row.
+- `INSERT OR IGNORE`
+  - The statement is INSERT OR IGNORE. **Instead:** Write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column.
+  - `insert or ignore into tags (id, post_id, tag) values (1, 9, 'x')` → `insert into tags (id, post_id, tag) values (1, 9, 'x') on conflict do nothing`, where a row that breaks NOT NULL is an error instead of being left out
+- `INSERT OR ABORT`
+  - The statement is INSERT OR ABORT. **Instead:** Leave OR ABORT out, which is what INSERT does.
+  - `insert or abort into tags (id, post_id, tag) values (9, 9, 'x')` → `insert into tags (id, post_id, tag) values (9, 9, 'x')`
+- `INSERT OR FAIL`
+  - The statement is INSERT OR FAIL. **Instead:** If no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit for a NOT NULL or a UNIQUE constraint, which keeps the rows before it, and roll back for any other error, such as that of a FOREIGN KEY, for which INSERT OR FAIL keeps no row either.
+- `INSERT OR FAIL with ON CONFLICT DO UPDATE`
+  - INSERT has both. **Instead:** Leave OR FAIL out, which gives the same rows but where a row breaks a NOT NULL or a UNIQUE constraint that ON CONFLICT does not decide for, since OR FAIL then keeps the rows before it.
+- `INSERT OR ROLLBACK`
+  - The statement is INSERT OR ROLLBACK. **Instead:** Leave OR ROLLBACK out and roll the transaction back when INSERT fails.
+- `DEFAULT VALUES`
+  - INSERT has DEFAULT VALUES. **Instead:** Name one column and give its default in VALUES, and leave the others out.
+- `column named twice`
+  - A column repeats in an INSERT list, the SET of UPDATE or DO UPDATE, a CREATE INDEX, or the target of ON CONFLICT. SQLite takes the first value of INSERT for it, the last of SET, makes an index of the column twice, and matches no index with the target. The offset is that of the later name. A name in brackets or backticks is `name in brackets` or `name in backticks` there, whatever the names before it: SQLite reads `[v]` as `v`, and `"[v]"` as `[v]`.
+  - **Instead:** Name each column once; SQLite takes the first value in an INSERT and the last one in SET.
+  - `update tags set tag = 'x', tag = 'y' where id = 1` → `update tags set tag = 'y' where id = 1`
+- `SET beyond SQLite's limit`
+  - The SET of UPDATE has more than 2,000 assignments, `SQLITE_MAX_COLUMN`. SQLite gives `too many columns in set list`. The offset is that of the 2,001st assignment.
+  - **Instead:** Make it smaller, or run it as several statements in one transaction.
+- `* of a table in RETURNING`
+  - RETURNING has a qualified star, such as `t.*`. **Instead:** Write \*.
+- `alias without AS in RETURNING`
+  - (After `alias without AS`) The same in RETURNING, as in `returning v n`. **Instead:** Write AS before it.
+  - `update posts set views = 1 where id = 1 returning id n` → `update posts set views = 1 where id = 1 returning id as n`
+- `OR in DO UPDATE`
+  - The WHERE of DO UPDATE has OR. The offset is that of the first OR, after the conditions before it. **Instead:** For each row, write an INSERT of its own with DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition and with the values for excluded, all in one transaction.
+- `aggregate in VALUES`
+  - A value of VALUES calls an aggregate, such as `count(*)`, or `max` or `min` with one argument, at its name. **Instead:** Select it from its table in a statement of its own, in the same transaction, and pass the value as a ?.
+- `DO UPDATE without a conflict target`
+  - ON CONFLICT has no columns in parentheses before DO UPDATE. SQLite takes it, for every constraint of uniqueness of the table. The offset is that of the DO. **Instead:** Name the columns of one key or constraint of uniqueness, as in ON CONFLICT (email) DO UPDATE.
+  - `insert into tags values (1, 1, 'x') on conflict do update set tag = 'x'` → `insert into tags values (1, 1, 'x') on conflict (id) do update set tag = 'x'`
+- `conflict target other than a column`
+  - A term of the target of ON CONFLICT is a literal, a parameter, or an expression, such as `1`, `'k'`, `?`, or `k + 0`, which SQLite matches to no index. A column in parentheses, with the name of its table, or with COLLATE has the name `parentheses`, `column with the name of a table`, or `COLLATE`, and the bare word TRUE or FALSE `TRUE or FALSE`. The offset is that of the term.
+  - **Instead:** Name the columns of the primary key or of a unique key alone, in parentheses.
+- `WHERE of a conflict target`
+  - The target of ON CONFLICT has a WHERE, which SQLite matches to a partial index, or to an index that is not partial. The offset is that of the WHERE.
+  - **Instead:** Leave it out; s4ql has no partial index that it could choose.
+  - `insert into tags values (1, 1, 'x') on conflict (id) where id > 0 do nothing` → `insert into tags values (1, 1, 'x') on conflict (id) do nothing`
+- `second ON CONFLICT clause`
+  - An insert has a second ON CONFLICT clause. SQLite takes the first clause whose target the row meets. The offset is that of the second ON. **Instead:** Write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every other unique set of the table, and otherwise, for one row at a time and in one transaction, look for the row with the values of each clause, in their order, where one without a target stands for the key and every other unique set, the last declared first, but a key of one INTEGER column before the others of its table, and at the first that there is, run its change as an UPDATE, or nothing for DO NOTHING, and if there is none, the INSERT without a clause.
+  - `insert into tags values (1, 1, 'x') on conflict (id) do nothing on conflict (id) do nothing` → `insert into tags values (1, 1, 'x') on conflict (id) do nothing`
+- `assignment to a column of the conflict target`
+  - The SET of DO UPDATE assigns to a column of the target of its ON CONFLICT, as Name.Fold compares names. SQLite changes the key of the row that the table holds, and gives `UNIQUE constraint failed` when the new key is that of another row. The offset is that of the column.
+  - **Instead:** Leave it out where it is excluded.c of the column c itself, which it has already; delete the row and insert another one, in one transaction, to change a key.
+  - `insert into tags values (1, 5, 'x') on conflict (id) do update set id = excluded.id, tag = excluded.tag` → `insert into tags values (1, 5, 'x') on conflict (id) do update set tag = excluded.tag`
+- `UPDATE OR`
+  - **Instead:** Leave out OR ABORT, which an UPDATE does anyway; no rewrite as one statement is known to give these rows; read the rows with a SELECT and update each by its primary key, in one transaction: for OR IGNORE, leave out the ones that would break a key or a NOT NULL; for OR REPLACE, write none of the rows where one gives NULL to a column that takes none and has no default other than NULL, and otherwise delete the rows in their way first, and write the default for such a NULL; for OR FAIL, stop at the first that fails; and for OR ROLLBACK, roll back then.
+  - `update or ignore tags set post_id = 5 where id = 1` → `select id from tags where id = 1` and `update tags set post_id = 5 where id = 1`
+- `SET of a list of columns`
+  - **Instead:** Write a = 1, b = 2 for (a, b) = (1, 2).
+  - `update posts set (views, title) = (1, 'x') where id = 1` → `update posts set views = 1, title = 'x' where id = 1`
+- `alias`
+  - `TargetTable.As`, `FromItem.As`, `FromItem.Alias`, `ResultColumn.As` and `ResultColumn.Alias` (in scalar subqueries)
+  - **Instead:** Leave the alias out, and name the columns alone.
+  - `delete from posts as p where p.id = 1` → `delete from posts where id = 1`
+- `row of VALUES`
+  - **Instead:** Write the values of each row in parentheses, with commas between the rows.
+- `FROM clause`
+  - **Instead:** No rewrite as one statement is known to give these rows; read the keys and the values with a SELECT that joins the tables, and update each row by its primary key, in one transaction, or test the key with IN of a subquery.
+  - `update posts set views = 0 from users where users.id = posts.user_id and users.active = 1` → `update posts set views = 0 where user_id in (select id from users where active = 1)`
+- `WITH clause`
+  - **Instead:** Run its SELECT as a statement of its own and give what it reads as arguments.
+  - `with x as (select id from users where active = 0) delete from posts where user_id in (select id from x)` → `delete from posts where user_id in (select id from users where active = 0)`
+- `column list`
+  - **Instead:** Write the names of the columns in parentheses, with commas between them.
+- `RETURNING clause`
+  - **Instead:** Write RETURNING with columns, \*, and expressions of the table.
+- `INSERT`
+  - **Instead:** Write INSERT INTO table (columns) VALUES (...).
+- `UPDATE`
+  - **Instead:** Write UPDATE table SET c = v WHERE ....
+- `assignment`
+  - **Instead:** Write column = value for each column.
+- `DELETE`
+  - **Instead:** Write DELETE FROM table WHERE ....
+
+## The select list
+
+- `* of sqlite_master`
+  - A `*` of a select list would give the columns of `sqlite_master`. In a join the message has the columns of each table in the order of the FROM, as in `t.*, m.type, m.name, m.tbl_name`, and for a subquery or a function without a name it says `, and the columns of the subquery or the function without an alias,` at the end. Beside an ORDER BY or a GROUP BY, and in a compound, it adds `, and count each position in ORDER BY and GROUP BY anew`. **Instead:** Write type, name, tbl\_name in its place, since its columns sql and rootpage are not kept.
+- `column … of sqlite_master`
+  - `column sql of sqlite_master`: A SELECT that reads `sqlite_master` names its column `sql`. This name and the next two add `; if it is a column of another table, write the name of that table before it` to a column without a table, and `; if it is a column of a table in the subquery, give that table another alias` to one whose table has the alias of `sqlite_master` around it. **Instead:** The text of a statement is not kept, and type, name, and tbl\_name are what can be read.
+  - `column rootpage of sqlite_master`: The same for `rootpage`. **Instead:** Pages are not numbered, and type, name, and tbl\_name are what can be read.
+  - `column rowid of sqlite_master`: The same for `rowid`, `oid`, or `_rowid_`, which the message names. **Instead:** Its rows have no number, and name is their key.
+- `sqlite_schema before a column beside sqlite_master`
+  - A column has `sqlite_schema` before it where a FROM has `sqlite_master` without an alias, for whose name SQLite takes that too. It may be the alias of another table. **Instead:** Give each table an alias of its own, and write that before the column.
+- `alias without AS`
+  - A result column of the select list has an alias without AS before it, as in `select v n from t`.
+  - **Instead:** Write AS before the alias.
+  - `select name n from users` → `select name as n from users`
+- `DISTINCT with a window function`
+  - The select list has a `count(*) over ()`, or a `row_number()` whose window has a PARTITION BY. The offset, as in the two rows below, is that of the DISTINCT. SQLite counts and numbers the rows before DISTINCT drops any. With GROUP BY and a `count(*) over ()`, the name is one of `DISTINCT with GROUP BY`. **Instead:** Put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and write DISTINCT and those clauses in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT.
+- `DISTINCT with row_number and GROUP BY`
+  - `row_number()` as a result column of a select with DISTINCT and GROUP BY. **Instead:** Put the groups in a subquery in FROM, number them in a SELECT around it, which is in a subquery in FROM too, and write DISTINCT, ORDER BY, and LIMIT in a SELECT around that, whose ORDER BY has its whole list if it has a LIMIT.
+- `DISTINCT with a window function beside an aggregate`
+  - The select list has both, and the select no GROUP BY. **Instead:** Leave out both, since there is one row, or, where a UNION or a SELECT around it needs the column, write the value of the window function for that row, such as 1 for count(\*) over (), and apply a LIMIT in the application.
+- `DISTINCT with row_number`
+  - The window has no PARTITION BY. **Instead:** Leave out DISTINCT, since no two rows have the same number.
+- `DISTINCT with an aggregate`
+  - A select with DISTINCT and without GROUP BY has an aggregate in its select list, so it gives one row. The offset of this name and of the next eight is that of DISTINCT. **Instead:** Leave out DISTINCT.
+- `DISTINCT with randomblob`
+  - A select with DISTINCT calls `randomblob` in its select list. The list of EXISTS takes it, since it is not computed. **Instead:** Leave out DISTINCT, and drop the duplicates in the application.
+  - The same with a LIMIT. **Instead:** Leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application.
+  - The same in a subquery used as a value. **Instead:** Read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - The same in a subquery of IN. **Instead:** Read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+- `DISTINCT with GROUP BY`
+  - A select with DISTINCT and GROUP BY repeats every grouping term in its select list, so no two of its rows are equal. **Instead:** Leave out DISTINCT.
+  - A select with DISTINCT, GROUP BY, and neither an aggregate, a window function, nor HAVING leaves a grouping term out of its select list. **Instead:** Leave out GROUP BY.
+- `DISTINCT with GROUP BY that the select list does not repeat`
+  - (After `DISTINCT with GROUP BY`) The same with an aggregate or HAVING. No single statement that the pass supports gives those rows. **Instead:** Leave out DISTINCT, and drop the duplicates in the application.
+  - The same with a LIMIT, which counts the rows that are left. **Instead:** Leave out DISTINCT and LIMIT, and drop the duplicates and limit the rows in the application.
+  - The same in a subquery used as a value, where a second row is an error. **Instead:** Read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - The same in a subquery of IN with LIMIT. **Instead:** Read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - The subquery of IN has DISTINCT, and a GROUP BY of more than its select list. **Instead:** Leave out DISTINCT, which decides nothing in a subquery of IN without LIMIT.
+- `DISTINCT or ALL`
+  - **Instead:** Leave it out.
+- `SELECT`
+  - **Instead:** Write SELECT with a list of columns or \*.
+- `result column`
+  - **Instead:** Write a column, an expression, or \*.
+- `column`
+  - **Instead:** Write the bare name of a column.
+- `alias in WHERE`
+  - **Instead:** Write the value of the alias in its place.
+  - `select id, lower(name) as n from users where n = 'ann'` → `select id, lower(name) as n from users where lower(name) = 'ann'`
+- `alias in ON`
+  - **Instead:** Write the value of the alias in its place.
+- `alias in HAVING`
+  - **Instead:** Write the value of the alias in its place.
+  - `select age + 1 as a, count(*) from users group by age having max(a) > 10` → `select age + 1 as a, count(*) from users group by age having max(age + 1) > 10`
+- `alias in GROUP BY`
+  - **Instead:** Write the value of the alias in its place.
+- `alias in ORDER BY`
+  - **Instead:** Write the value of the alias as a column of the list with another alias, and order by that.
+- `alias in an expression of …`
+  - `select age + 1 as a, count(*) from users group by age order by max(a), age` → `select age + 1 as a, count(*) from users group by age order by max(age + 1), age`
+
+## FROM and joins
+
+- `name of a virtual table of SQLite`
+  - A table name is that of an eponymous virtual table.
+  - **Instead:** Take another name for a table; the schema cannot be read with SQL.
+- `sqlite_schema`
+  - A FROM names `sqlite_schema`. Where a common table expression called `sqlite_master` hides the table, this message and the next two add `, and give the common table expression of that name another`. **Instead:** Write sqlite\_master, which is the same table.
+- `schema name before …`
+  - `schema name before sqlite_master`: A FROM names `main.sqlite_master`, or the table of another database. **Instead:** Write sqlite\_master alone.
+  - `schema name before sqlite_schema`: The same for `sqlite_schema`. **Instead:** Write sqlite\_master alone.
+  - `schema name before sqlite_master`: A FROM names `temp.sqlite_master`. **Instead:** No table is temporary, and every table and index is in sqlite\_master, so read that alone.
+  - `schema name before sqlite_schema`: The same for `sqlite_schema`. **Instead:** No table is temporary, and every table and index is in sqlite\_master, so read that alone.
+- `sqlite_temp_master`
+- `sqlite_temp_schema`
+  - `sqlite_temp_master`: A FROM names it. **Instead:** No table is temporary, and every table and index is in sqlite\_master, so read that alone.
+  - `sqlite_temp_schema`: A FROM names it. **Instead:** No table is temporary, and every table and index is in sqlite\_master, so read that alone.
+- `sqlite_sequence`
+  - A FROM names it. **Instead:** No table has AUTOINCREMENT, so there is no such table, and sqlite\_master lists the tables that there are.
+- `comma join`
+  - A comma separates tables, as in `from t, u`.
+  - **Instead:** Write JOIN with the condition that ties the tables in ON, which compares a column of the later table by = with one of an earlier table.
+  - `select p.id, u.name from posts as p, users as u where u.id = p.user_id` → `select p.id, u.name from posts as p join users as u on u.id = p.user_id`
+- `RIGHT join`
+  - A RIGHT JOIN, including RIGHT OUTER JOIN. `b left join a` gives the rows of `a right join b`, with the columns of `*` in the other order. **Instead:** Swap the tables and write LEFT JOIN.
+  - `select u.id, p.title from posts as p right join users as u on p.user_id = u.id` → `select u.id, p.title from users as u left join posts as p on p.user_id = u.id`
+- `FULL join`
+  - A FULL JOIN, including FULL OUTER JOIN and LEFT RIGHT JOIN, which SQLite reads as FULL JOIN.
+  - **Instead:** No rewrite as one statement is known to give these rows; run a LEFT JOIN, and then one with the tables the other way round WHERE the primary key of the first table IS NULL, in one transaction, and take the rows of both.
+  - `select u.id as u, p.id as p from posts as p full join users as u on p.user_id = u.id` → `select u.id as u, p.id as p from posts as p left join users as u on p.user_id = u.id` and `select u.id as u, p.id as p from users as u left join posts as p on p.user_id = u.id where p.id is null`
+- `NATURAL join`
+  - A NATURAL JOIN would compare every column name the tables share.
+  - **Instead:** Write JOIN with ON a.c = b.c for each column c that both tables have, name a table before those columns, and write the columns in place of \*.
+  - `select id, title, tag from posts natural join tags` → `select posts.id, title, tag from posts join tags on posts.id = tags.id`
+- `join without ON`
+  - JOIN, INNER JOIN, CROSS JOIN, or LEFT JOIN omits ON.
+  - As `join without ON`, for another join where a table is a CTE or a subquery in FROM. **Instead:** Where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1.
+  - The same where the CTE or the subquery is not the last table, and the list has a `*`, whose columns follow the tables. **Instead:** Where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1, and write the columns in the order that they have now, each under its name, such as x.k AS k, in place of \*.
+  - As `join without ON`, for a `left join` whose right table is a CTE or a subquery in FROM. **Instead:** Where a CTE or a subquery in FROM on the right of a LEFT JOIN gives at most one row, such as an aggregate without GROUP BY, write ON 1 = 1.
+  - `select p.id, u.name from posts as p cross join users as u where u.id = p.user_id` → `select p.id, u.name from posts as p cross join users as u on u.id = p.user_id`
+- `RIGHT join after another join`
+  - A RIGHT JOIN follows another join. Swapped, it would be a LEFT JOIN of a join in parentheses. **Instead:** Read its table in a SELECT of its own, and the others in a second SELECT of the same transaction, by the keys that this one gives.
+- `join of more than 8 tables`
+  - A ninth table follows. SQLite takes 64. **Instead:** Join the first 8, and read the others in a second SELECT of the same transaction, by the keys that this one gives.
+- `join in parentheses`
+  - FROM has other parentheses, as in `from (a join b on b.k = a.k) join c on c.k = b.k`, or around one table. **Instead:** Write the tables one after another without them.
+  - FROM has several tables in parentheses with an ON after them, as in `from a join (b join c on c.k = b.k) on b.k = a.k`, which is `from a join b on b.k = a.k join c on c.k = b.k`. **Instead:** Write the tables one after another without them, and the ON that follows them after their first table.
+  - `select p.id from (posts as p join users as u on u.id = p.user_id)` → `select p.id from posts as p join users as u on u.id = p.user_id`
+- `LEFT JOIN of a join in parentheses`
+  - The right side of a LEFT JOIN is several tables in parentheses. It gives NULL for all of them where they do not match together, which the same joins without the parentheses do not, unless all of them are left joins that no row of NULLs matches. The message comes wherever in the parentheses of FROM the LEFT JOIN is. A FULL JOIN, or a RIGHT JOIN outside those parentheses, comes first, with the message that it has without parentheses. **Instead:** Read the tables in parentheses in a second SELECT of the same transaction, by the keys that this one gives.
+- `combination of join operators`
+  - INNER or CROSS stands beside another modifier before JOIN, as in LEFT INNER JOIN.
+  - **Instead:** Write JOIN, INNER JOIN, CROSS JOIN, or LEFT JOIN.
+- `join operator`
+  - A modifier such as OUTER alone precedes JOIN.
+  - **Instead:** Write JOIN, INNER JOIN, CROSS JOIN, or LEFT JOIN.
+- `json_each or json_tree`
+  - FROM reads one of them with arguments. **Instead:** SQL has nothing else; write x IN (?, ?) for a list of values that the application has, or select the document and walk it in the application.
+- `schema name`
+  - **Instead:** Leave it out; every table is in one schema.
+  - `select id from main.users` → `select id from users`
+- `join`
+  - **Instead:** Read the rows of the join in a SELECT of its own, and pass their keys to the statement.
+- `table`
+  - **Instead:** Name a table.
+- `table-valued function`
+  - **Instead:** No rewrite as one statement is known to give these rows; compute the values in the application, and pass each as a parameter of its own, as in IN (?, ?).
+- `subquery in FROM`
+  - **Instead:** Run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
+- `ON clause`
+  - **Instead:** Write its condition in WHERE.
+  - `select id from users on id = 'u1'` → `select id from users where id = 'u1'`
+- `USING clause`
+  - **Instead:** Write ON a.c = b.c for USING (c), name the first table before c where it stands alone, and write the columns in place of \*.
+  - `select posts.id, tag from posts join tags using (id)` → `select posts.id, tag from posts join tags on posts.id = tags.id`
+- `INDEXED BY`
+  - **Instead:** Leave it out; s4ql chooses the index.
+  - `select id from posts indexed by posts_user where user_id = 'u1'` → `select id from posts where user_id = 'u1'`
+- `NOT INDEXED`
+  - **Instead:** Leave it out; s4ql chooses the index.
+  - `select id from posts not indexed where user_id = 'u1'` → `select id from posts where user_id = 'u1'`
+
+## Conditions
+
+- `NOT operator`
+  - NOT stands before a condition that has no supported form without it, such as BETWEEN.
+  - NOT stands before a comparison, a test for NULL, or IN, as a condition or a result column. The opposite is NULL where NOT is. **Instead:** Write the opposite operator: = and \<>, \< and >=, > and \<=, IS NULL and IS NOT NULL, IN and NOT IN are opposites.
+  - NOT stands before a LIKE, as in `not v like 'a'`, wherever it stands. **Instead:** Write NOT LIKE for LIKE, and LIKE for NOT LIKE.
+  - NOT stands before conditions joined by AND or OR, as in `not (a = 1 or b = 2)`, which is `a <> 1 and b <> 2`. **Instead:** Write the opposite of each condition, with OR for AND and AND for OR.
+  - (After `EXISTS in an expression`) The same of an EXISTS whose subquery is a compound, has a LIMIT that is no number above 0 or an OFFSET, or has an aggregate and HAVING without GROUP BY. **Instead:** Read the rows of the subquery in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 0, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN.
+  - The same where the subquery has an aggregate. **Instead:** Read the rows of the subquery in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 0, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - The same of an EXISTS of an aggregate without GROUP BY and HAVING. **Instead:** Write 1 = 0 in its place, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - The same of an EXISTS whose subquery has a GROUP BY, as in `not exists (select g from t group by g having count(*) > 1)`. **Instead:** Write (SELECT count(\*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL.
+  - The same where the subquery has an aggregate. **Instead:** Write (SELECT count(\*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NULL, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - NOT stands before the NOT of a condition. **Instead:** Leave out both NOTs.
+  - NOT stands before a value, as in `where not v`. **Instead:** Compare the value with 0, as in v = 0.
+  - NOT stands before the NOT of a value, as in `where not not v`. **Instead:** Compare the value with 0, as in v \<> 0.
+  - A result column is NOT of conditions joined by AND or OR. **Instead:** Select each condition as a result column of its own.
+  - A term of GROUP BY is NOT of conditions joined by AND or OR. **Instead:** Group by each condition as a key of its own, and combine the groups.
+  - The argument of SUM in a select list is a NOT, as in `sum(not v = 1)`. **Instead:** In a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row.
+  - The argument of another aggregate is a NOT, as in `count(not v = 1)`, which counts the rows where it is not NULL. **Instead:** Select each condition as a result column of its own, and group and aggregate the rows outside the statement.
+  - A term of ORDER BY beside aggregates is a NOT. **Instead:** Select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT.
+  - HAVING negates a condition that is a key of GROUP BY, as in `group by v is null having not v is null`. The opposite is a key only where GROUP BY has it too. **Instead:** Write the opposite operator: = and \<>, \< and >=, > and \<=, IS NULL and IS NOT NULL, IN and NOT IN are opposites; add the opposite of a key to GROUP BY.
+  - HAVING negates conditions joined by AND or OR of which one is a key of GROUP BY. **Instead:** Write the opposite of each condition, with OR for AND and AND for OR; add the opposite of a key to GROUP BY.
+  - An operand of a condition is NOT of a value that is neither a column nor a constant, as in `having (not count(*)) = 0`. **Instead:** Compare the value with 0 in a condition of its own.
+  - An operand of a condition is NOT of a condition, as in `having (not (v = 1 or v = 2)) = 1`. **Instead:** Write it as a condition of its own, or its opposite where the comparison needs it false.
+  - A result column is NOT EXISTS. **Instead:** Select EXISTS (...), which is 0 where NOT EXISTS is 1.
+  - A value or an operand is NOT of a column or a parameter, as in `set v = not v`. **Instead:** Write 1 - v for a value v of 0 or 1.
+  - A value, an operand, or a DEFAULT is NOT of a constant, as in `values (not 1)`. **Instead:** Write the value that it gives, 0, 1, or NULL.
+  - The value of an assignment is NOT of a condition, or an operand in it is NOT of a condition or of a value that is no constant, as in `set v = not (w + 1)`. **Instead:** Select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction.
+  - The value of an assignment of DO UPDATE is NOT of a condition. **Instead:** Compute it from a SELECT of the row of that key, in the same transaction, and write the value, 0, 1, or NULL.
+  - A result column of RETURNING is NOT of conditions joined by AND or OR. **Instead:** Return each condition as a result column of its own.
+  - `select id from posts where not (views = 10 or rating is null)` → `select id from posts where (views <> 10 and rating is not null)`
+- `NOT EXISTS in DO UPDATE`
+  - The WHERE of DO UPDATE has NOT EXISTS, whose subquery can name the columns of both rows in SQLite. The offset is that of the NOT. **Instead:** Write one INSERT for each row, and before each, in the same transaction, run the subquery as a statement of its own, with the values of its row for the columns of excluded and those of the row that it meets, read by its key, for the columns of the table, as arguments, and write ? = 0, with 1 for the parameter if it gives a row, and 0 if not.
+- `EXISTS in DO UPDATE`
+  - (After `NOT EXISTS in DO UPDATE`) The same for EXISTS, at its EXISTS. **Instead:** Write one INSERT for each row, and before each, in the same transaction, run the subquery as a statement of its own, with the values of its row for the columns of excluded and those of the row that it meets, read by its key, for the columns of the table, as arguments, and write ? = 1, with 1 for the parameter if it gives a row, and 0 if not.
+  - EXISTS is the value of an assignment of DO UPDATE. **Instead:** Write one INSERT for each row, and before each, in the same transaction, run the subquery as a statement of its own, with the values of its row for the columns of excluded and those of the row that it meets, read by its key, for the columns of the table, as arguments, and write a ? for its value, 1 if it gives a row, and 0 if not.
+- `EXISTS in SET`
+  - EXISTS is the value of an assignment of an update. **Instead:** Select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction.
+  - `update users set active = exists (select id from posts where views > 5) where id = 'u1'` → `select exists (select id from posts where views > 5) as v` and `update users set active = 1 where id = 'u1'`
+- `EXISTS in an expression`
+  - EXISTS or NOT EXISTS is in a CASE or a function of an UPDATE or a DELETE. **Instead:** Select the primary keys first, with EXISTS (...) as a result column, in the same transaction, compute in the application, and write the rows by their keys.
+- `TRUE or FALSE`
+  - The value of INSERT or of an assignment of UPDATE, an operand of arithmetic, the literal of a DEFAULT, a result column of SELECT or of RETURNING, a column of CREATE INDEX or of the target of ON CONFLICT, a condition of WHERE, its column, or its value, a column of ORDER BY, or the count of LIMIT is the bare word TRUE or FALSE, which SQLite reads as 1 or 0. As the column of an assignment it is a name. WHERE TRUE of a select of an INSERT is [supported](../../internal/sql/stmt/README.md#insert-with-select).
+  - **Instead:** Write 1 for TRUE and 0 for FALSE, and 1 = 1 or 1 = 0 where it is the whole condition.
+  - `select id from users where active = true` → `select id from users where active = 1`, if no table of it has a column named true or false
+- `comparison as an operand`
+  - A result column of RETURNING has a comparison, a test for NULL, or IS as an operand, as in `returning lower(v = 1)`. **Instead:** Return each condition as a result column of its own, and combine the values in the application.
+  - A comparison, a test for NULL, or IS of the select list is an operand of another operator, of a call, or of another comparison, as in `select lower(v = 1) from t`, `select v = 1 = 1 from t`, or `select v = 1 is null from t`. In parentheses it is `value of a condition in parentheses`, as in `select (v = 1) + 1 from t`. The offset is that of the operand.
+  - `select sum(active = 1) as n from users` → `select sum(case when active = 1 then 1 when active <> 1 then 0 end) as n from users`
+- `IN as an operand`
+  - (After `comparison as an operand`) The same with IN of a list, as in `returning v in (1) + 1`. **Instead:** Return each condition as a result column of its own, and combine the values in the application.
+  - IN or NOT IN, of a list, a subquery, or a table, is an operand of an operator, of a call, of a comparison, or of IS, in the select list, in WHERE, or in SET, as in `select k in (1) + 1 from t`, `where k in (1) = 1`, `where k in (1) is null`, `where (k in (1, 2)) + 1 = 3`, or `set v = (k in (1)) + 1`. In parentheses in the select list it is `value of a condition in parentheses`, as for a comparison. The offset is that of the IN's operand.
+  - `select id from users where (id in ('u1', 'u2')) = 1` → `select id from users where case when id in ('u1', 'u2') then 1 when id not in ('u1', 'u2') then 0 end = 1`
+- `AND as a value`
+  - A result column of RETURNING has AND, as in `returning v = 1 and w = 2`. **Instead:** Return each condition as a result column of its own, and combine the values in the application.
+  - A result column of the select list has AND, as in `select v = 1 and w = 2 from t`. The offset is that of the result column, or of the operand that has the AND.
+  - `select id, active = 1 and age > 30 as v from users` → `select id, case when active = 1 and age > 30 then 1 when active <> 1 then 0 when age <= 30 then 0 end as v from users`
+- `OR as a value`
+  - A result column of RETURNING has OR. **Instead:** Return each condition as a result column of its own.
+  - A result column of the select list has OR, as in `select v = 1 or w = 2 from t`. The offset is that of the result column, or of the operand that has the OR. **Instead:** Select each condition as a result column of its own.
+  - A term of GROUP BY has OR, as in `group by v = 1 or w = 2`. **Instead:** Group by each condition as a key of its own, and combine the groups.
+  - The argument of SUM in a select list has OR, as in `sum(v = 1 or w = 2)`. **Instead:** In a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row.
+  - The argument of another aggregate has OR, as in `count(v = 1 or w = 2)`, which counts the rows where it is not NULL. **Instead:** Select each condition as a result column of its own, and group and aggregate the rows outside the statement.
+  - A term of ORDER BY beside aggregates has OR. **Instead:** Select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT.
+  - An operand of a condition of HAVING has OR. **Instead:** Write it as a condition of its own, or its opposite where the comparison needs it false.
+  - `select id, active = 1 or age > 30 as v from users` → `select id, case when active = 1 then 1 when age > 30 then 1 when active <> 1 and age <= 30 then 0 end as v from users`
+- `EXISTS as an operand`
+  - EXISTS in the select list is an operand of an operator, of a call, or of a comparison, as in `select exists (select k from u) + 1`. The offset is that of the EXISTS.
+  - **Instead:** Leave the comparison out, as in EXISTS (...) for EXISTS (...) = 1, or run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
+  - `select id, exists (select id from posts) + 1 as n from users` → `select exists (select id from posts) as v` and `select id, 2 as n from users`
+- `WHERE without FROM`
+  - A select without FROM has a WHERE, as in `select 1 where ? > 0`. SQLite takes it. The offset is that of the WHERE.
+  - **Instead:** Write FROM (SELECT 1 AS x) AS one before it, which has one row.
+  - `select 1 as v where 1 = 1` → `select 1 as v from (select 1 as x) as one where 1 = 1`
+- `empty IN list`
+  - IN or NOT IN has an empty list, `in ()`. SQLite replaces `x IN ()` by 0 and `x NOT IN ()` by 1 while it parses, and drops x unless it calls a function, so that a name in it that no table has is no error. The offset is that of the closing parenthesis. **Instead:** Write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1.
+  - `select id from users where id in ()` → `select id from users where 1 = 0`
+- `row value before IN`
+  - A row value is before IN of a subquery, as in `(k, v) in (select k, v from u)`. The offset is that of the row value. Before IN of a list it is `row value`. **Instead:** Run the subquery as a statement of its own first, and compare its columns with those of each row, as in (a = ? AND b = ?) OR (a = ? AND b = ?).
+  - The same before NOT IN. **Instead:** Run the subquery as a statement of its own first, and compare its columns with those of each row, as in (a \<> ? OR b \<> ?) AND (a \<> ? OR b \<> ?).
+- `LIKE as an operand`
+  - LIKE or NOT LIKE is an operand in WHERE or HAVING, as in `(v like 'a') = 1`. The offset is that of its first operand, as in the rows below. **Instead:** Write it as a condition of its own, or its opposite where the comparison needs it false.
+  - (After `LIKE tested for NULL`) It is an operand in the select list, as in `select (v like 'a') + 1 from t`. **Instead:** Select each condition as a result column of its own.
+  - It is the argument of `sum`. **Instead:** In a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row.
+  - It is the argument of another aggregate, or an operand in one. **Instead:** Select each condition as a result column of its own, and group and aggregate the rows outside the statement.
+  - It is an operand in GROUP BY. **Instead:** Group by each condition as a key of its own, and combine the groups.
+  - It is an operand in a term of ORDER BY beside aggregates. **Instead:** Select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT.
+- `LIKE tested for NULL`
+  - IS NULL or IS NOT NULL in WHERE or ON tests LIKE or NOT LIKE, as in `v like p is null`. **Instead:** Test each operand, the escape character too, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL.
+- `LIKE in SET`
+  - The value of an assignment is or has LIKE or NOT LIKE. **Instead:** Select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction.
+  - The value of an assignment of DO UPDATE is or has one. **Instead:** Compute it from a SELECT of the row of that key, in the same transaction, and write the value, 0, 1, or NULL.
+- `LIKE in VALUES`
+  - A value of VALUES is or has one. **Instead:** Select it in a statement of its own first, and pass its value as a ?.
+- `COLLATE beside LIKE`
+  - An operand has a COLLATE, as in `v like 'a' collate nocase`. The offset is that of the operand. **Instead:** Leave it out, since LIKE compares the same with every collation.
+- `function like`
+  - An expression calls `like`, whose first argument is the pattern. The offset is that of the name. **Instead:** Write the operator, as in v LIKE p for like(p, v).
+  - `select id from users where like('a%', name)` → `select id from users where name like 'a%'`
+- `GLOB`
+  - A condition or a value is a GLOB, or an expression calls `glob`. **Instead:** Write LIKE with % for \*, and \_ for ? and for a class such as \[a-z], which takes the two cases of an ASCII letter as one, and test the rest in the application, or, for a prefix, write its range, as in v >= 'ab' AND v \< 'ac'.
+  - `select id from users where name glob 'A*'` → `select id from users where name >= 'A' and name < 'B'`
+- `NOT GLOB`
+  - (After `GLOB`) It is NOT GLOB. NOT LIKE would leave out the rows that differ in the case of a letter. **Instead:** Read the rows without the condition, and test it in the application, or, for a prefix, write the texts outside its range, as in v \< 'ab' OR v >= 'ac'.
+- `REGEXP`
+  - (After `NOT GLOB`) It is a REGEXP, for which SQLite gives `no such function: REGEXP`. **Instead:** For which SQLite has no function; write LIKE with % and \_, which takes the two cases of an ASCII letter as one, and test the rest in the application.
+- `NOT REGEXP`
+  - (After `REGEXP`) It is NOT REGEXP. **Instead:** For which SQLite has no function; read the rows without the condition, and test it in the application.
+- `MATCH operator`
+  - (After `NOT REGEXP`) It is a MATCH, for which SQLite gives `unable to use function MATCH in the requested context`. **Instead:** Which SQLite has for full-text search only; write LIKE '%word%', which takes the two cases of an ASCII letter as one, and test the rest in the application.
+- `NOT MATCH operator`
+  - (After `MATCH operator`) It is NOT MATCH. **Instead:** Which SQLite has for full-text search only; read the rows without the condition, and test it in the application.
+- `value before IS`
+  - IS has a literal on the left, or a value after a sign, as in `null is null`, `-? is not null`, or `5 is v`. A `?` or a subquery there is supported before NULL and NOT NULL.
+  - **Instead:** Write 1 = 0 for a literal that IS NULL and 1 = 1 for one that IS NOT NULL, or the other way round for NULL itself.
+  - `select id from users where null is null` → `select id from users where 1 = 1`
+- `OR as an operand`
+  - An operand in WHERE has OR, as in `(v = 1 or w = 2) = 1`. The offset is that of the operand. **Instead:** Write it as a condition of its own, or its opposite where the comparison needs it false.
+- `OR in SET`
+  - The value of an assignment is or has an OR, as in `set v = w = 1 or x = 2`. The keys come first, because an UPDATE for one value can change what the condition of the next reads. **Instead:** Select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction.
+  - The value of an assignment of DO UPDATE is an OR. NOT of a condition has the same advice. **Instead:** Compute it from a SELECT of the row of that key, in the same transaction, and write the value, 0, 1, or NULL.
+  - `update users set active = (age = 30 or age is null)` → `update users set active = case when age = 30 then 1 when age is null then 1 when age <> 30 and age is not null then 0 end`
+- `IS DISTINCT FROM`
+  - A condition of WHERE or a result column of the select list is IS DISTINCT FROM or IS NOT DISTINCT FROM. The offset is that of DISTINCT.
+  - **Instead:** Write = and OR ... IS NULL, as in a = ? OR a IS NULL AND ? IS NULL for a IS NOT DISTINCT FROM ?, and a \<> 1 OR a IS NULL for a IS DISTINCT FROM 1.
+  - `select id from users where age is not distinct from 30` → `select id from users where age = 30`
+- `IS with a value other than NULL`
+  - A condition of WHERE or a result column of the select list is IS or IS NOT with a literal other than NULL, a parameter, a name, a value after a sign, or a subquery, as in `v is 1`, `v is true`, or `v is (select k from u)`. The offset is that of the value.
+  - **Instead:** Write = and OR ... IS NULL, as in a = ? OR a IS NULL AND ? IS NULL for a IS ?, and a \<> 1 OR a IS NULL for a IS NOT 1.
+  - `select id from users where age is not 30` → `select id from users where age <> 30 or age is null`
+- `value of a condition in parentheses`
+  - A condition in parentheses is an operand of an operator, an element of an IN list, or the argument of an aggregate, as in `(v = 1) + 1` and `sum((v = 1))`, or has AND or OR and is a whole result column, as in `select (v = 1 or w = 2)`. Without the parentheses, `v = 1 + 1` is another value. CASE takes the condition, or says how to write it. **Instead:** Write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place.
+  - The condition is the argument of a function that takes a text, or beside `||` or LIKE, as in `lower((v = 1))` and `(v = 1) || 'x'`. **Instead:** Write CASE WHEN it is true THEN '1' WHEN its opposite is true THEN '0' END in their place.
+  - The condition is the length of `randomblob`. **Instead:** Write a length of 1 or more in their place.
+  - The condition has a LIKE or a subquery, which CASE does not take, or a `randomblob`, which the two conditions of the CASE would draw twice, as in `lower((s like 'a'))` and `(randomblob(1) < x'80') + 1`. **Instead:** Select each condition as a result column of its own.
+  - The same in RETURNING. **Instead:** Return each condition as a result column of its own.
+  - The same in HAVING. **Instead:** Write it as a condition of its own, or its opposite where the comparison needs it false.
+  - The same in GROUP BY. **Instead:** Group by each condition as a key of its own, and combine the groups.
+  - The argument of `sum` is a LIKE in parentheses, as in `sum((s like 'a'))`. **Instead:** In a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row.
+  - The argument of another aggregate is such a condition. **Instead:** Select each condition as a result column of its own, and group and aggregate the rows outside the statement.
+  - A term of ORDER BY beside aggregates has one. **Instead:** Select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT.
+- `OR in VALUES`
+  - A value of VALUES has OR, at its first token. **Instead:** Compute the value in the application and pass it as a ?.
+- `EXISTS in a sort key`
+  - An EXISTS subquery in GROUP BY or in the ORDER BY of an aggregate query.
+  - **Instead:** Depends on the statement; here, give it an alias as a result column of a subquery in FROM, and name the alias in its place.
+  - `select count(*) as n from users group by exists (select id from posts where user_id = users.id)` → `select count(*) as n from (select exists (select id from posts where user_id = users.id) as e from users) as x group by e`
+- `EXISTS in HAVING`
+  - HAVING has EXISTS. **Instead:** Write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT \* FROM (SELECT ... GROUP BY ...) AS x WHERE EXISTS (...).
+- `NOT EXISTS in HAVING`
+  - HAVING has NOT EXISTS. **Instead:** Write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT \* FROM (SELECT ... GROUP BY ...) AS x WHERE NOT EXISTS (...).
+- `condition as a value of CASE or a function`
+  - A comparison, a test for NULL, IN, or another condition stands after THEN or ELSE, as an argument whose value a function may give or compare, as in `coalesce(v = 1, 0)`, or as the operand of CASE or after WHEN beside one, as in `case v when v = 1 then 1 end`, where SQLite compares `v` with 1, 0, or NULL. The offset is that of the condition. **Instead:** Write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END.
+  - Such a condition has a LIKE or a subquery, which CASE does not take, or a `randomblob`, which the two conditions of the CASE would draw twice, as in `coalesce(randomblob(1) < x'80', 2)`. **Instead:** Select each condition as a result column of its own.
+  - The same in RETURNING. **Instead:** Return each condition as a result column of its own.
+  - The same in WHERE, ON, and HAVING. **Instead:** Write it as a condition of its own, or its opposite where the comparison needs it false, or compute it outside the statement where NULL counts as true.
+  - The same in GROUP BY. **Instead:** Group by each condition as a key of its own, and combine the groups.
+  - The same in the argument of `sum`. **Instead:** In a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row.
+  - The same in the argument of another aggregate. **Instead:** Select each condition as a result column of its own, and group and aggregate the rows outside the statement.
+  - The same in ORDER BY. **Instead:** Select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT.
+  - The same in SET of an UPDATE. **Instead:** Select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction.
+  - The same in DO UPDATE. **Instead:** Compute it from a SELECT of the row of that key, in the same transaction, and write the value, 0, 1, or NULL.
+  - The same in VALUES. **Instead:** Compute the value in the application and pass it as a ?.
+  - The same in a DEFAULT.
+- `OR in a condition of CASE or iif`
+  - The condition of a CASE without an operand, or of `iif` or `if`, has OR. The offset is that of the OR, after the names of what stands before it. In VALUES, an OR in parentheses gets this too, at the offset of the parenthesis, since the condition without them may be another. **Instead:** Write a WHEN for each side, with the same THEN.
+- `LIKE in a condition of CASE or iif`
+  - Such a condition is LIKE or NOT LIKE, but in SET, VALUES, and a DEFAULT, which have names of their own. The offset is that of the operand before LIKE. **Instead:** Write a statement for each value, with the LIKE in its WHERE.
+- `NOT in a condition of CASE or iif`
+  - Such a condition begins with NOT, and not with NOT EXISTS. The offset is that of the NOT. **Instead:** Write the opposite condition, such as \<> for =.
+- `BETWEEN in a condition of CASE or iif`
+  - Such a condition is BETWEEN. The offset is that of its first token. **Instead:** Write >= and \<= with AND.
+  - `select case when views between 5 and 20 then 'x' else 'y' end as v from posts` → `select case when views >= 5 and views <= 20 then 'x' else 'y' end as v from posts`
+- `NOT BETWEEN in a condition of CASE or iif`
+  - Such a condition is NOT BETWEEN. The offset is that of its first token. **Instead:** Write a WHEN with \< and a WHEN with >, with the same THEN.
+- `literal before IS in a condition of CASE or iif`
+  - Such a condition tests a literal, with a sign or without one, with IS, as in `case when 1 is null then 1 end`. The offset is that of the literal. **Instead:** Write 1 = 1 if it is true, or 1 = 0 if it is false.
+- `TRUE or FALSE as a condition of CASE or iif`
+  - Such a condition is the bare word TRUE or FALSE. SQLite reads it as 1 or 0 where the table has no column of that name, and else as the column. The offset is that of the word. **Instead:** Write 1 = 1 or 1 = 0, or "true" \<> 0 for a column of that name.
+  - `select iif(true, 'x', 'y') as v from users` → `select iif(1 = 1, 'x', 'y') as v from users`, if no table of it has a column named true or false
+- `condition of CASE or iif without a comparison`
+  - Such a condition is a value, as in `case when v then 1 end`, which SQLite takes for true where it is a number other than 0. The offset is that of the value. **Instead:** Write \<> 0 after an integer, or \<> 0.0 after a real.
+  - `select iif(active, 'x', 'y') as v from users` → `select iif(active <> 0, 'x', 'y') as v from users`
+- `literal`
+  - **Instead:** Write 1 = 1 for a condition that is always true, and 1 = 0 for one that never is.
+  - `select id from users where 1` → `select id from users where 1 <> 0`
+- `parameter`
+  - **Instead:** Compare it with 0, as in ? \<> 0.
+  - `select id from users where ?` → `select id from users where ? <> 0`, where an argument that stands alone as a condition is an integer, a real, or NULL
+- `column reference`
+  - **Instead:** Compare the column with 0, as in active \<> 0.
+  - `select id from users where active` → `select id from users where active <> 0`
+- `row value`
+  - **Instead:** Compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a \<> 1 OR b \<> 2) AND (a \<> 3 OR b \<> 4)) for NOT IN.
+  - `select id from posts where (views, id) > (3, 2)` → `select id from posts where views > 3 or views = 3 and id > 2`
+- `EXISTS`
+  - **Instead:** Run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
+- `unary operator`
+  - **Instead:** Compare its value, as in -v \<> 0.
+  - `select id from posts where -views` → `select id from posts where -views <> 0`
+- `IS`
+  - **Instead:** Write CASE WHEN a IS NULL THEN 1 ELSE 0 END in its place.
+  - `update users set active = email is null where id = 'u1'` → `update users set active = case when email is null then 1 else 0 end where id = 'u1'`
+- `NULL test`
+  - **Instead:** Write IS NULL for ISNULL, and IS NOT NULL for NOTNULL and NOT NULL.
+  - `select id from users where email notnull` → `select id from users where email is not null`
+- `LIKE`
+  - `Like` with LIKE; with GLOB, REGEXP, and MATCH it has the names above
+  - **Instead:** Write CASE WHEN a LIKE b THEN 1 WHEN a NOT LIKE b THEN 0 END in its place.
+- `BETWEEN`
+  - **Instead:** Write v >= low AND v \<= high, and v \< low OR v > high for NOT BETWEEN.
+  - `select id from posts where views between 5 and 20` → `select id from posts where views >= 5 and views <= 20`
+- `IN`
+  - **Instead:** Write CASE WHEN a IN (...) THEN 1 WHEN a NOT IN (...) THEN 0 END in its place.
+  - `update users set active = name in ('Ann', 'bob')` → `update users set active = case when name in ('Ann', 'bob') then 1 when name not in ('Ann', 'bob') then 0 end`
+- `COLLATE`
+  - **Instead:** Write lower(v) for v COLLATE NOCASE and rtrim(v) for v COLLATE RTRIM, on both sides of a comparison, leave COLLATE BINARY out, and in a table leave COLLATE out and write lower(c) in the queries.
+  - `select id from users where name = 'ann' collate nocase` → `select id from users where lower(name) = lower('ann')`
+- `CAST`
+  - **Instead:** Compare its value, as in CAST(v AS INTEGER) \<> 0, or typeof(CAST(v AS INTEGER)) = 'null' for a test for NULL.
+- `function call`
+  - **Instead:** Compare its value, as in f(v) \<> 0, or typeof(f(v)) = 'null' for f(v) IS NULL.
+  - `select id from users where lower(name) is null` → `select id from users where typeof(lower(name)) = 'null'`
+- `CASE`
+  - **Instead:** Compare its value, as in CASE ... END \<> 0, or typeof(CASE ... END) = 'null' for a test for NULL.
+- `WHEN`
+  - **Instead:** Write WHEN with a condition and THEN with a value.
+- `WHERE clause`
+  - **Instead:** Test the rows in the application.
+
+## Subqueries
+
+- `subquery in FROM of a subquery`
+  - The FROM of a scalar subquery or of EXISTS has a subquery. **Instead:** Run the outer subquery in a statement of its own, and give its value as an argument, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - The same in a subquery of IN. **Instead:** Run the outer subquery in a statement of its own, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+- `subquery in DO UPDATE`
+  - A scalar subquery is the value of an assignment of DO UPDATE, or a side of a condition of its WHERE. **Instead:** Write one INSERT for each row, and before each, in the same transaction, run the subquery as a statement of its own, with the values of its row for the columns of excluded and those of the row that it meets, read by its key, for the columns of the table, as arguments, and write a ? for its value, NULL if it gives no row.
+- `subquery in an expression in DO UPDATE`
+  - One is in an expression there. **Instead:** Write one INSERT for each row, and before each, in the same transaction, run the subquery as a statement of its own, with the values of its row for the columns of excluded and those of the row that it meets, read by its key, for the columns of the table, as arguments, and write a ? for its value, NULL if it gives no row.
+- `result column other than a column or *`
+  - A scalar subquery in a DEFAULT has a result such as `1` or `v + 1`. SQLite gives `default value of column [v] is not constant`.
+  - A scalar subquery without FROM, WHERE, and LIMIT has a value that is no column, as in `v = (select 1)`. **Instead:** Write the value in place of the subquery.
+  - A scalar subquery with FROM has a value that reads no column, as in `v = (select unixepoch() + 0.5 from u)`, and no LIMIT but of a literal of 1 or more. `max()` of it is NULL too where the subquery has no row. **Instead:** Write max() of the value, which is the same for every row, without DISTINCT, ORDER BY, and LIMIT.
+  - A scalar subquery without FROM has a value that is no column, and a WHERE or a LIMIT, as in `v = (select 1 limit 0)`. **Instead:** Pass its value as a ?, or NULL where its WHERE or LIMIT leaves no row.
+  - A column of the subquery has the name of a table outside it, as in `(select v + 1 from u where u.k = t.k)`. **Instead:** Read the rows of the outer table, and then the value for each of them, in statements of one transaction.
+  - A scalar subquery has any other result, such as `v + 1`, `randomblob(1)`, `v = 1`, or `t.*`, or one that can have no row though its value is the same for every row, as in `(select 1 from u limit 0)`. It takes a column, `*`, or one grouped or aggregate result column. **Instead:** Read the value in a statement of its own, and bind it.
+  - `select id from posts where views = (select age - 26 from users where id = 'u1')` → `select age - 26 as v from users where id = 'u1'` and `select id from posts where views = 4`
+- `* and another result column`
+  - A scalar subquery has `*` and another result column.
+  - **Instead:** Select the one column that is compared; SQLite gives an error too.
+- `* of a table`
+  - A qualified star, such as `t.*`, in the subquery of EXISTS, of a table that the subquery does not read, beside an aggregate of columns outside its subquery alone, that s4ql does not have, that has a subquery in it, or that is in ORDER BY alone, beside an alias that WHERE names, or HAVING with GROUP BY, or with HAVING alone. Also one in a select without FROM.
+  - A qualified star, such as `t.*`, in the subquery of EXISTS. **Instead:** Write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list.
+  - The same where the subquery has an aggregate, with GROUP BY and no HAVING. **Instead:** Write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - The same beside an aggregate, without GROUP BY. **Instead:** Write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - The same with GROUP BY and HAVING. **Instead:** Write (SELECT count(\*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it.
+  - The same where the subquery has an aggregate. **Instead:** Write (SELECT count(\*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - The same in a compound, with a LIMIT that is no number above 0 or an OFFSET, or beside an aggregate with HAVING and no GROUP BY. **Instead:** Read the rows of the subquery in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN.
+  - The same where the subquery has an aggregate. **Instead:** Read the rows of the subquery in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - `select id from users where exists (select posts.* from posts where views > 5)` → `select id from users where exists (select * from posts where views > 5)`
+- `join in a subquery`
+  - A subquery of a SELECT reads a second table, and names no table of the statement around it, so it gives the same alone. A column of that statement without its table is not told apart, because the pass knows no tables. **Instead:** Run the subquery first as a SELECT of its own in the same transaction, and write a parameter for the value of its only row, NULL without a row, or ? = 1 for EXISTS.
+- `join in … that names a table outside it`
+  - `join in a subquery that names a table outside it`: (After `join in a subquery`) The same in the subquery of EXISTS, as in `exists (select b.k from b join c on c.k = b.k where b.g = a.g)`, whose rewrite is `1 in (select 1 from b join c on c.k = b.k where b.g = a.g)`. **Instead:** Write 1 IN (SELECT 1 FROM ...) in place of EXISTS, and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS, with the rest of the subquery, each alias of its list that is no column of its tables written out, each column with its table before it, and without any ORDER BY and LIMIT above zero.
+  - `join in a subquery that names a table outside it`: The same with a qualified column of the statement around it in another subquery than that of EXISTS as a condition, as in `(select b.k from b join c on c.k = b.k where b.g = a.g)`, or in one with a function in its list, groups, or an OFFSET. **Instead:** Read the rows of the statement around it first, in the same transaction, without any LIMIT, DISTINCT, GROUP BY, or aggregate, run the subquery for each of them with the columns of the row as arguments, and decide and compute with its value in the application.
+- `join in UPDATE`
+  - A join appears in FROM of an UPDATE.
+  - A subquery of an UPDATE reads a second table. **Instead:** Run the subquery first as a SELECT of its own in the same transaction, and write a parameter for the value of its only row, NULL without a row, or ? = 1 for EXISTS.
+- `join in … by a subquery that names a table outside it`
+  - `join in UPDATE by a subquery that names a table outside it`: (After `join in UPDATE`) The same in the subquery of EXISTS of an UPDATE. **Instead:** Write 1 IN (SELECT 1 FROM ...) in place of EXISTS, and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS, with the rest of the subquery, each alias of its list that is no column of its tables written out, each column with its table before it, and without any ORDER BY and LIMIT above zero.
+  - `join in UPDATE by a subquery that names a table outside it`: The same with a qualified column of the updated table, in the subqueries for which a SELECT gets this advice. **Instead:** Read the rows of the statement around it first, in the same transaction, without any LIMIT, DISTINCT, GROUP BY, or aggregate, run the subquery for each of them with the columns of the row as arguments, and decide and compute with its value in the application.
+  - `join in DELETE by a subquery that names a table outside it`: (After `join in DELETE`) The same in the subquery of EXISTS of a DELETE. **Instead:** Write 1 IN (SELECT 1 FROM ...) in place of EXISTS, and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS, with the rest of the subquery, each alias of its list that is no column of its tables written out, each column with its table before it, and without any ORDER BY and LIMIT above zero.
+  - `join in DELETE by a subquery that names a table outside it`: The same with a qualified column of the table of the DELETE, in the subqueries for which a SELECT gets this advice. **Instead:** Read the rows of the statement around it first, in the same transaction, without any LIMIT, DISTINCT, GROUP BY, or aggregate, run the subquery for each of them with the columns of the row as arguments, and decide and compute with its value in the application.
+- `join in DELETE`
+  - A subquery of a DELETE reads a second table. A join directly after the target table is a syntax error. **Instead:** Run the subquery first as a SELECT of its own in the same transaction, and write a parameter for the value of its only row, NULL without a row, or ? = 1 for EXISTS.
+- `subquery in RETURNING`
+  - RETURNING has a scalar subquery, EXISTS, or IN of a subquery or a table, alone or as an operand. The two agree where the statement changes one row, or where the subquery does not read the table that the statement changes. **Instead:** Return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row.
+- `alias in a subquery`
+  - A result column of the select list of the subquery of EXISTS has an alias, as in `exists (select k as n from u)`. The offset is that of the AS.
+  - **Instead:** Leave the alias out, and where the subquery reads it, write its expression in its place.
+  - `select id from users where exists (select id as n from posts)` → `select id from users where exists (select id from posts)`
+- `SELECT without FROM`
+  - The select of a subquery has no FROM, as in `(select k)`. The offset is that of the closing parenthesis.
+  - **Instead:** Leave the condition out if it is EXISTS, which such a subquery always meets, or write the value in place of the subquery.
+  - `select id from users where exists (select 1)` → `select id from users`
+- `subquery in an IN list`
+  - An element of the list of IN or NOT IN is a subquery, also after a sign, as in `k in ((select x from u), 1)`. SQLite reads a list of one subquery as IN of that subquery, whose rows it all takes. The offset is that of the element. **Instead:** In a condition, write a = (SELECT ...) OR a IN (...), or, for NOT IN, a \<> (SELECT ...) AND a NOT IN (...).
+  - `select id from users where id in ((select user_id from posts where id = 1), 'u2')` → `select id from users where id = (select user_id from posts where id = 1) or id in ('u2')`
+- `IN of a subquery in a subquery`
+  - IN of a subquery is in the subquery of a comparison, of EXISTS, or of another IN. The offset is that of the operand before IN, as for the rows below. **Instead:** Run the inner SELECT as a statement of its own first, and write its values in the list, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments.
+  - The same where a subquery of the statement has an aggregate of columns without a table, of which the pass cannot tell whose they are. **Instead:** Run the inner SELECT as a statement of its own first, and write its values in the list, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments; before that, write each column in an aggregate with its table, since an aggregate of columns outside its subquery alone has no such rewrite.
+- `IN of a subquery in DO UPDATE`
+  - The WHERE of DO UPDATE has IN of a subquery, which can name the columns of both rows in SQLite. **Instead:** Write one INSERT for each row, and before each, in the same transaction, run the subquery as a statement of its own, with the values of its row for the columns of excluded and those of the row that it meets, read by its key, for the columns of the table, as arguments, and write its values in the list.
+- `IN of a subquery as a value`
+  - IN of a subquery is the whole value of a result column. **Instead:** Run the subquery as a statement of its own first, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+- `IN of a subquery in SET`
+  - IN of a subquery is the value of an assignment, also in parentheses. **Instead:** Select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction.
+- `IN of a subquery in VALUES`
+  - IN of a subquery is a value of VALUES, also in parentheses. **Instead:** Compute the value in the application and pass it as a ?.
+- `IN of VALUES`
+  - VALUES stands in place of the select of IN. **Instead:** Write the values in the list, as in x IN (1, 2).
+- `IN of a SELECT without FROM`
+  - The subquery of IN reads no table, as in `k in (select 1)`. **Instead:** Write the value in the list, as in x IN (1).
+- `IN of a SELECT without FROM and with WHERE, GROUP BY, HAVING, or LIMIT`
+  - (After `IN of a SELECT without FROM`) The same with one of those clauses, as in `k in (select 1 where ?)`, which can give no value. **Instead:** Decide in the application whether it gives its value, and write the value, if it does, in the list, as in x IN (1).
+- `IN of a table`
+  - A table's name is after IN, as in `k in u`, which SQLite reads as IN of all of its columns. **Instead:** Write IN (SELECT ... FROM ...) with the column of the table.
+  - The same where IN of a subquery is refused too: as the value of a result column, in DO UPDATE, or in a subquery. **Instead:** Run a SELECT of its column as a statement of its own first, and write the values in the list.
+- `IN of a table-valued function`
+  - A call is after IN, as in `k in json_each(?)`. **Instead:** Write its values in the list, as in x IN (?, ?).
+- `subquery beside LIKE`
+  - An operand of LIKE or NOT LIKE, or the escape character, is a subquery. The offset is that of its parenthesis. **Instead:** Run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, and compare with its alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT \* FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE.
+- `subquery in the ON of a LEFT JOIN in a form that does not run there`
+  - The ON of a LEFT JOIN has a subquery beside LIKE, as an operand, in a CASE or a function, or in another subquery, or a correlated one with a join. **Instead:** No rewrite as one statement is known, so select the rows of each table in a statement of its own, in the same transaction, run the subquery for each pair of them with their values as arguments, and join them in the application.
+- `column with the name of a table`
+  - A column has the name of the table of the UPDATE without FROM, the DELETE, the ON CONFLICT clause, or the subquery that it stands in, as in `set v = t.v + 1`, `do update set v = t.v + excluded.v`, and `(select max(u.v) from u)`. SQLite looks a column without a table up there first, so it is the same one. **Instead:** Write the name of the column alone.
+  - The same, of a column whose name alone is a value without quotes: `current_date`, `current_time`, `current_timestamp`, `true`, or `false`. **Instead:** Write the name of the column alone, in double quotes.
+  - A column in a subquery has the name of a table, and one of them the name of a table around the subquery, as in `exists (select 1 from u where u.k = t.k)`. **Instead:** Read the rows of the outer table, and then the subquery for each of them, in statements of one transaction.
+  - A column has a schema and table name, as in `main.t.v`, or, outside a top-level SELECT with FROM, the name of another table than the message above says, as in `set v = u.v`. In DO UPDATE, `excluded.v` is a column of the row of the insert, and not this, but for an upsert into a table named `excluded`, where SQLite reads it as the column of the table, and with a schema, as in `main.excluded.v`. SQLite gives `the "." operator prohibited in index expressions` for it in CREATE INDEX.
+  - `select main.posts.id from posts` → `select posts.id from posts`
+- `subquery in ORDER BY`
+  - A non-aggregate query orders by a scalar subquery or EXISTS. One that names no column of the statement has the same value for every row, and orders nothing. **Instead:** Leave out the term, or, if the subquery names a column of the statement, select it with an alias, and order by the alias.
+- `subquery in ORDER BY of a SELECT DISTINCT`
+  - (After `subquery in ORDER BY`) The same with DISTINCT. **Instead:** Leave out the term, or, if the subquery names a column of the statement, select without LIMIT, run it for each row with the values of the row as arguments, and sort and limit the rows in the application.
+- `subquery in a subquery`
+  - A subquery has a subquery or EXISTS inside it: as the value of a condition of its WHERE (on either side of its column), as an EXISTS condition of its WHERE, as a term of its ORDER BY, or as EXISTS in the select list of the subquery of EXISTS. The same comes for one in the subquery of IN or in a body in FROM. The offset is that of the parenthesis of the inner subquery or of its EXISTS. **Instead:** Where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments.
+  - The same where a subquery of the statement has an aggregate of columns without a table, of which the pass cannot tell whose they are. **Instead:** Where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments; before that, write each column in an aggregate with its table, since an aggregate of columns outside its subquery alone has no such rewrite.
+  - `select id from users where id = (select user_id from posts where id = (select post_id from tags where id = 3))` → `select post_id from tags where id = 3` and `select id from users where id = (select user_id from posts where id = 3)`
+- `aggregate of columns outside a subquery alone`
+  - (After `subquery in a subquery`) The same where one has an aggregate whose columns all name a table outside it. **Instead:** Which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application.
+  - `select (select max(users.id) from posts) as v from users` → `select max(id) as v from users` and `select exists (select id from posts) as posted`
+- `subquery of more than one column`
+  - The select of a scalar subquery has a second result column. SQLite gives `row value misused` when it prepares the statement, once it has found the tables. The offset is that of the second column. A `*` before another column is `* and another result column`, at the `*`.
+  - **Instead:** Select the one column that is compared; SQLite gives an error too.
+- `subquery after a sign`
+  - The value of a comparison is a subquery after a `-`. The offset is that of the parenthesis of the subquery. A `+` before a subquery is `+ sign`, at the `+`.
+  - **Instead:** Run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
+- `date or time in the select list of a subquery`
+  - The result column of a scalar subquery is a time that is the same for every row, as in `(select current_timestamp)`: a keyword, a call without another argument than `'now'`, or `strftime` with a literal or a parameter as its format. **Instead:** Write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM.
+  - The same with any other call without a column. **Instead:** Compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM.
+  - The same with any other call with a column, as in `(select date(created) from t where k = 1)`, since `max()` of it need not be the value of the first row. **Instead:** Select the column in a statement of its own, compute the value in the application, and pass it as a ? in place of the subquery.
+- `aggregate in a subquery`
+  - An aggregate is in the WHERE of EXISTS or of an ungrouped scalar subquery of a column or `*`. The offset is that of the aggregate function name.
+  - An aggregate is in the select list of EXISTS, without GROUP BY. **Instead:** Write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - The same with GROUP BY and no HAVING. **Instead:** Write SELECT 1 with the same FROM and WHERE and no other clause, since EXISTS does not compute its list, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - The same with GROUP BY and HAVING. **Instead:** Write (SELECT count(\*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - The same in a compound, with a LIMIT that is no number above 0 or an OFFSET, or with HAVING and no GROUP BY. **Instead:** Read the rows of the subquery in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - `select id from users where exists (select count(*) from posts)` → `select id from users`
+- `subquery in HAVING`
+  - HAVING compares a value with a scalar subquery. The offset is that of the comparison. **Instead:** Write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT \* FROM (SELECT ... GROUP BY ...) AS x WHERE x.v = (SELECT ...).
+- `subquery in an expression`
+  - A SELECT computes with a scalar subquery, EXISTS, or NOT EXISTS: it is an operand in the select list, the WHERE, or GROUP BY, or in a CASE or a function there, as in `v + (select k from u)` and `coalesce(v, (select k from u))`. The offset is that of its first token. **Instead:** Select it alone, with an alias, in a subquery in FROM, and compute with the alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x.
+  - The same in an UPDATE or a DELETE, in SET or in WHERE. **Instead:** Compute the value in the list of the subquery, as in (SELECT coalesce(max(c), 0) + 1 FROM ...), where max(c) is the c of its only row, or, if it has GROUP BY, HAVING, or LIMIT, select the primary keys and its value first, in the same transaction, compute in the application, and write the rows by their keys.
+- `subquery in an expression in HAVING`
+  - (After `subquery in an expression`) The same in HAVING. **Instead:** Select the groups first, without this condition, any window function, and any LIMIT, run the subquery for each of them in the same transaction, with the values that it names as arguments, and test the condition in the application.
+- `IN of a subquery or a table in CASE or a function`
+  - IN of a select or a table is there. The offset is that of the side that IN tests. **Instead:** Run a SELECT of the values as a statement of its own first, and write them in the list, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application.
+  - The same where IN is a value there and not a condition. The offset is that of the side that IN tests. **Instead:** Run a SELECT of the values as a statement of its own first, and write them in the list, with the test as CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application.
+  - IN of a select or a table is a condition there in VALUES. **Instead:** Run a SELECT of the values as a statement of its own, in the same transaction, and write them in the list.
+  - The same where IN is a value there and not a condition. **Instead:** Run a SELECT of the values as a statement of its own, in the same transaction, and write them in the list, with the test as CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END.
+- `subquery in CASE or a function`
+  - (After `IN of a subquery or a table in CASE or a function`) The same in VALUES, as in `insert into t values (coalesce((select 1), 2))`. **Instead:** Run it on its own, in the same transaction, and pass its value as a ?.
+- `subquery`
+  - **Instead:** Run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
+- `GROUP BY clause`
+  - **Instead:** In place of a \*, select the columns of GROUP BY and aggregates, the values that a group has; leave GROUP BY out of an EXISTS without HAVING; for another subquery, run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
+  - `select id from users where exists (select user_id from posts group by user_id)` → `select id from users where exists (select user_id from posts)`
+- `correlated subquery in the select list of a SELECT DISTINCT`
+  - `select distinct name, (select count(*) from posts where user_id = users.id) as n from users` → `select distinct * from (select name, (select count(*) from posts where user_id = users.id) as n from users) as x`
+- `second subquery of * of more than one column`
+  - **Instead:** Select the one column that is compared; SQLite gives an error too.
+
+## Aggregates and GROUP BY
+
+- `column named twice in GROUP BY`
+  - Two terms of GROUP BY are one expression, also by the alias or the position of a result column. The offset is that of the later term. **Instead:** Leave out the later one.
+  - `select user_id, count(*) from posts group by user_id, user_id` → `select user_id, count(*) from posts group by user_id`
+- `aggregate other than count, min, max, sum, or avg`
+  - An expression or select list calls `total`, `group_concat`, or `string_agg` (except in DEFAULT, VALUES, and RETURNING). The offset is that of the name of the function.
+  - **Instead:** No rewrite as one statement is known to give these rows; read the rows, ordered by the columns of GROUP BY, and compute group\_concat, total, or another aggregate in the application.
+  - `select user_id, group_concat(title) from posts group by user_id` → `select user_id, title from posts order by user_id, id` and `select user_id, count(*) as n from posts group by user_id`
+- `count without *`
+  - A call of `count` has no argument and no `*`, as in `count()`. SQLite reads `count()` as `count(*)`. The offset is that of the closing parenthesis.
+  - A call of `count` over a window without PARTITION BY has no argument and no `*`, as in `count() over ()`. The offset is that of the closing parenthesis. **Instead:** Write count(\*) over ().
+  - `select count() as n from users` → `select count(*) as n from users`
+- `duplicate aggregate with randomblob`
+  - Two identical aggregates in one query across its select list, HAVING, and ORDER BY have an argument that calls `randomblob`, as in `select min(randomblob(8)), min(randomblob(8)) from t`. The offset is that of the second aggregate.
+  - **Instead:** Write the aggregate once, and read its value twice in the application.
+- `second aggregate in WHERE`
+  - The WHERE of an aggregate SELECT holds a second outermost aggregate, whatever its name, as in `select min(a) from t where min(a) = 1 and min(a) = 2`. The offset is that of the second aggregate.
+- `second aggregate in WHERE and ON`
+  - (After `second aggregate in WHERE`) The same in a join, whose ON and WHERE are one expression for SQLite.
+- `aggregate without FROM`
+  - A select without FROM has an aggregate in its select list, as in `select count(*)` or `select min(1)`. The offset is the end of the statement or its semicolon.
+  - **Instead:** Write its value, which is that of one row: 1 for count(\*), and v for max(v).
+  - `select count(*) as n` → `select 1 as n`
+- `* beside an aggregate`
+  - `*` and an aggregate are in the same select list, as in `select count(*), * from t` or `select *, min(a) from t`. The offset is that of the later of the two.
+  - **Instead:** No rewrite as one statement is known to give these rows; SQLite gives an arbitrary row of the table; read the rows and the aggregate in two statements of one transaction.
+  - `select *, count(*) from users` → `select * from users` and `select count(*) from users`
+- `* with GROUP BY`
+  - A grouped select lists `t.*`, or `*` and another result column, as in `select *, g from t group by g`. The offset is that of the first `*`.
+  - **Instead:** Name each column of the table in the list and in GROUP BY.
+  - `select *, count(*) from tags group by id` → `select id, post_id, tag, count(*) from tags group by id, post_id, tag`
+- `column beside an aggregate`
+  - A bare column outside every aggregate and an aggregate are in the same select list, as in `select count(*), v from t`, `select v, count(*) from t`, or `select min(a) + b from t`. The offset is that of the later of the two.
+  - The same in a subquery, as in `(select coalesce(max(u.a), n) from u)`, where `n` may be a column of the statement around it. With its table, such a column has one value for all rows of the subquery, and may stand there. **Instead:** Write a column that is outside the subquery with its table before it, as in t.c.
+  - `select id, max(views) from posts` → `select id, views from posts where views is not null order by views desc, id limit 1`
+- `value in GROUP BY`
+  - A grouping term beside others is the same for every row: a literal other than a position, a parameter, or an expression of them, also by the alias or the position of a result column. **Instead:** Leave out the term, which groups nothing.
+  - The only grouping term is such a value, in a select with an aggregate in its list. There is one group of all rows, and none of no rows. With `limit 0` the statement gives no row, and needs no other form. **Instead:** Leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(\*) > 0 to HAVING.
+  - The same with a column outside every aggregate in the list, which SQLite reads from one of the rows, that of a `min` or a `max` if the select has one, or with a HAVING, which can name such a column. **Instead:** Read the rows of the group in a statement of their own, and compute it in the application.
+  - The same without an aggregate in the list. **Instead:** Add count(\*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(\*) > 0 to HAVING.
+  - The same in a subquery used as a value. **Instead:** Read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - The same in a subquery of IN. **Instead:** Read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+- `column outside GROUP BY`
+  - A column in the select list, HAVING, or a sort expression lies outside every aggregate and every matching grouping expression.
+  - The same for a column without its table in a subquery. **Instead:** Write a column that is outside the subquery with its table before it, as in t.c.
+  - The same for an alias of a subquery in its HAVING, as in `(select max(u.k) as m from u having m > 7)`. **Instead:** Where no column of its tables has the name, write the expression that the alias names in its place.
+  - `select user_id, count(*) as n from posts group by user_id having n > 1` → `select user_id, count(*) as n from posts group by user_id having count(*) > 1`
+- `min or max of a column written with its table and of one without, in a subquery with GROUP BY`
+  - Two calls of `min` or `max` differ in the table of a column outside the subquery alone, as `max(o.b + k)` and `max(b + k)`. The last one that is new decides the row that a group shows, and whether the second is new depends on the columns of the tables. **Instead:** Write each column with its table before it, as in t.c.
+- `HAVING other than a condition`
+  - A text, a blob, NULL, a parameter, or a subquery in HAVING, alone or as a side of an AND or an OR.
+  - The same for a column, a number, arithmetic, a call, a CASE, or a CAST. **Instead:** Write \<> 0 after an integer, or \<> 0.0 after a real.
+  - The same in parentheses. **Instead:** Leave out the parentheses, and write \<> 0 after an integer, or \<> 0.0 after a real.
+  - The same for a name that is an alias of the select list. **Instead:** Write a column of that name with its table before it, which GROUP BY has to have, or, where there is none, the expression that the alias names, and \<> 0 after an integer, or \<> 0.0 after a real, but nothing after a condition.
+  - The same for TRUE or FALSE. **Instead:** Write 1 = 1 for TRUE and 1 = 0 for FALSE, or "true" \<> 0 for a column of that name.
+  - `select user_id from posts group by user_id having count(*)` → `select user_id from posts group by user_id having count(*) <> 0`
+- `DISTINCT in sum or avg`
+  - `sum(distinct x)` and `avg(distinct x)`. The offset of this name and of the two of a call is that of DISTINCT or ALL. **Instead:** Select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application.
+- `DISTINCT in total`
+  - `total(distinct x)`. The offset of this name and of the next is that of the aggregate. **Instead:** Select the values with SELECT DISTINCT, beside any GROUP BY terms, and add those that are not NULL in the application.
+- `DISTINCT in group_concat or string_agg`
+  - `group_concat(distinct x)` and `string_agg(distinct x)`, with any number of arguments. **Instead:** Select the values with SELECT DISTINCT, beside any GROUP BY terms, and join those that are not NULL in the application.
+- `DISTINCT in a call`
+  - DISTINCT in `min`, `max`, or a function that is no aggregate, where it changes nothing. **Instead:** Leave out DISTINCT.
+- `ALL in a call`
+  - ALL in any call, where it changes nothing. **Instead:** Leave out ALL.
+- `literal before IS in HAVING`
+  - A condition of HAVING tests a literal, with a sign or without one, with IS, as in `having 1 is null`. SQLite's parser drops the conditions that AND joins with one that is false, and looks no name in them up. The offset is that of the literal. **Instead:** Write 1 = 1 if it is true, or, if it is false, 1 = 0 in place of it and of each condition that AND joins with it.
+- `FILTER clause`
+  - **Instead:** Write count(CASE WHEN c THEN 1 END) for count(\*) FILTER (WHERE c), and sum(CASE WHEN c THEN v END) for sum(v) FILTER (WHERE c).
+  - `select count(*) filter (where active = 1) as n from users` → `select count(case when active = 1 then 1 end) as n from users`
+- `HAVING clause`
+  - **Instead:** Write HAVING after GROUP BY, or test an aggregate of the whole table in the application.
+- `ORDER BY clause`
+  - **Instead:** Leave it out of a call; the order changes no count, min, or max, and no sum of integers that does not overflow on its way, and a sum or avg of reals is rounded in the order of the rows, so read the rows in the order that you want and add them in the application where that matters.
+  - `select max(views order by id) as n from posts` → `select max(views) as n from posts`
+
+## ORDER BY and LIMIT
+
+- `ORDER BY without LIMIT in a CTE or a subquery in FROM`
+  - A compound SELECT in a body has an ORDER BY and no LIMIT. **Instead:** Move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY.
+  - A body has an ORDER BY and no LIMIT. SQLite keeps the order for the rows of the SELECT around it only in some statements. **Instead:** Move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY.
+  - The same for a body with DISTINCT, where another column in the list would give more rows. **Instead:** Move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list.
+- `expression in ORDER BY`
+  - The ORDER BY of a compound SELECT has a term that is no name and no position. SQLite takes one that is a result column of a SELECT of it, also a value such as `'a'`. **Instead:** Write the position that it has in the first SELECT with it in its list, as in ORDER BY 2, or, where no SELECT has it, read the compound in a subquery in FROM, and give it an alias in the list of the SELECT around that to order by.
+  - A non-aggregate query orders by an expression of columns, such as `-a` or `a + 1`. **Instead:** Add it to the select list with an alias that is no column, and order by the alias.
+  - The same where the expression names an alias, such as `n + 1` in `select a as n from t order by n + 1`. A result column cannot read the alias of another. **Instead:** Add it, with the expression in place of each alias that is no column, to the select list with an alias that is no column, and order by the alias.
+  - The same in the subquery of EXISTS. **Instead:** Leave out the term, which decides nothing in EXISTS.
+  - The same in a subquery used as a value, without a LIMIT. More than one row is an error there. **Instead:** Leave out the term, which decides nothing in a subquery without LIMIT.
+  - The same with a LIMIT. **Instead:** Read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - The same in a subquery of IN with LIMIT. **Instead:** Read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - A select with DISTINCT orders by an expression in parentheses. **Instead:** Write it without parentheses.
+  - `select id from users order by lower(name), id` → `select id from (select id, lower(name) as key1 from users) as sorted order by key1, id`
+- `column named twice in ORDER BY`
+  - Two terms of ORDER BY order by one thing. The alias and the position of a column alone order by that column, and those of a value by its result column, so `select v as n from t order by n, v` names `v` twice, and so do `order by 1, n` and `order by n, n` for any alias `n`. SQLite orders by the first. The offset is that of the later term. **Instead:** Leave out the later one.
+  - `select id from users order by name, id, name` → `select id from users order by name, id`
+- `ORDER BY without FROM`
+  - A select without FROM has an ORDER BY, as in `select 1 as n order by n`. SQLite takes it. The offset is that of the ORDER.
+  - **Instead:** Leave it out; there is one row.
+  - `select 1 as n order by n` → `select 1 as n`
+- `LIMIT without FROM`
+  - A select without FROM has a LIMIT, as in `select 1 limit 1`. SQLite takes it. The offset is that of the LIMIT.
+  - **Instead:** Leave it out; there is one row, and none under LIMIT 0 or an OFFSET of 1 or more, for which no statement is needed.
+  - `select 1 as n limit 1` → `select 1 as n`
+- `ORDER BY an aggregate in a subquery of IN without LIMIT`
+  - The offset is that of the ORDER. **Instead:** Leave out ORDER BY, which decides nothing there.
+- `value in ORDER BY`
+  - A term of ORDER BY is the same for every row: a literal other than a position, a parameter, or an expression of them, such as `'a'`, `?`, `null`, or `1 + 0`. In a grouped query, so is the alias or the position of such a result column. The offset is that of the term. **Instead:** Leave out the term, which orders nothing.
+- `position in ORDER BY other than a decimal number`
+  - A term of ORDER BY is an integer that SQLite reads as a position, in hex, after a `+`, in parentheses, or with a `_` between its digits, such as `0x2`, `+2`, `(2)`, or `0_2`. **Instead:** Write the number alone.
+- `position in GROUP BY other than a decimal number`
+  - (After `position in ORDER BY other than a decimal number`) The same in GROUP BY. **Instead:** Write the number alone.
+- `parentheses in ORDER BY`
+  - A query orders by a column or an alias in parentheses, as in `order by (v)`. **Instead:** Leave them out.
+  - `select id from users order by (name), id` → `select id from users order by name, id`
+- `parentheses in GROUP BY`
+  - A query groups by a column or an alias in parentheses, as in `group by (v)`. **Instead:** Leave them out.
+- `LIMIT other than an integer`
+  - The count of LIMIT is a real, a string, a blob, or NULL, such as `1.0`, `'5'`, `null`, or `current_date`. SQLite converts a real or a text that holds an integer to it when the select runs, and gives `datatype mismatch` for any other value.
+  - **Instead:** Write an integer, without quotes.
+  - `select id from users order by id limit '2'` → `select id from users order by id limit 2`
+- `negative LIMIT`
+  - The count of LIMIT has a `-` before it, whatever follows it, as in `-1`, which SQLite reads as no limit, `-0`, and `-?`. The offset is that of the `-`.
+  - **Instead:** Leave LIMIT out, which gives every row.
+  - `select id from users order by id limit -1` → `select id from users order by id`
+- `LIMIT of an expression`
+  - The count of LIMIT is an expression other than a literal, a parameter, a value after a sign, TRUE or FALSE, or parentheses, such as `1 + 1`, `~1`, or a name.
+  - **Instead:** Compute the number in the application, and write it or pass it as a ?.
+  - `select id from users order by id limit 1 + 1` → `select id from users order by id limit 2`
+- `OFFSET`
+  - LIMIT has OFFSET, or a second number after a comma, `limit 10, 5`, whose first number is the offset. The offset of the error is that of the OFFSET or of the comma.
+  - **Instead:** Read the page after the last row that the application has, as in WHERE id > ? ORDER BY id LIMIT 10 with its key, or number the rows with row\_number() in a subquery in FROM.
+  - `select id from users order by id limit 2 offset 1` → `select id from (select id, row_number() over (order by id) as place from users) as page where place > 1 order by id limit 2`
+- `ORDER BY with an aggregate`
+  - An aggregate select without GROUP BY orders by a name other than an aggregate alias. The offset is that of ORDER.
+  - **Instead:** Leave it out; an aggregate without GROUP BY gives one row, and none under LIMIT 0 or an OFFSET of 1 or more, for which no statement is needed.
+  - `select count(*) as n from users order by id` → `select count(*) as n from users`
+- `LIMIT with an aggregate`
+  - An aggregate select without GROUP BY has a LIMIT clause. The offset is that of LIMIT.
+  - **Instead:** Leave it out; an aggregate without GROUP BY gives one row, and none under LIMIT 0 or an OFFSET of 1 or more, for which no statement is needed.
+  - `select count(*) as n from users limit 1` → `select count(*) as n from users`
+- `ORDER BY other than a GROUP BY column`
+  - A grouped query orders by a term without an aggregate that fails to match a grouping expression. An alias and a position count as the expression that they stand for.
+  - The same for an expression whose columns are all grouping columns, without DISTINCT. **Instead:** Add the expression to the end of GROUP BY too, which leaves the groups as they are.
+  - The same in a subquery where a grouping expression differs from the term in the table of a column outside the subquery alone, as in `group by v.b + k order by b + k`. The two are one term for SQLite only where no table of the subquery has the column, which the pass cannot know. **Instead:** If the two terms name the same columns, write each in both with its table before it, as in t.c; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms.
+  - The same without a LIMIT, also where every column of the term is outside the subquery by its table. **Instead:** Leave out ORDER BY, which decides nothing in a subquery without LIMIT.
+  - The same with a LIMIT where every column of the term is outside the subquery by its table. **Instead:** Leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have.
+  - The same with a LIMIT for a comparison, which `min` and `max` do not take. **Instead:** If the two terms name the same columns, write each in both with its table before it, as in t.c; if not, read the rows in a statement of its own without GROUP BY, and choose the group in the application.
+  - `select user_id, count(*) as n from posts group by user_id order by n + 1, user_id` → `select user_id, count(*) as n from posts group by user_id order by n, user_id`
+- `ORDER BY an aggregate in a scalar subquery without grouped LIMIT`
+  - A scalar subquery orders by an aggregate or its alias and lacks GROUP BY or LIMIT.
+  - `select id from users where id = (select user_id from posts group by user_id order by count(*) desc)` → `select id from users where id = (select user_id from posts group by user_id order by count(*) desc, user_id limit 1)`
+- `ORDER BY outside the list of SELECT DISTINCT`
+  - The ORDER BY of a select with DISTINCT has an expression that no result column repeats. The engine refuses a column outside the list with a message of its own, since a `*` may hold it. The offset of this name and of the next ten is that of the term. **Instead:** Add the term to the list, before any \*, with an alias to order by, and drop the duplicates in the application.
+  - The same with a LIMIT. **Instead:** Add the term to the list, before any \*, with an alias to order by, leave out LIMIT, and drop the duplicates and limit the rows in the application.
+  - The term has the name of an alias, as in `select distinct a as x from t order by x + 1`. A result column cannot read an alias. **Instead:** Add the term, with the expression in place of each alias that is no column, to the list, before any \*, with an alias to order by, and drop the duplicates in the application.
+  - The same with a LIMIT. **Instead:** Add the term, with the expression in place of each alias that is no column, to the list, before any \*, with an alias to order by, leave out LIMIT, and drop the duplicates and limit the rows in the application.
+  - The same where the list has values without a column alone. **Instead:** Leave out ORDER BY, which decides nothing for one row.
+  - The same in a scalar subquery without a LIMIT, which must find one value. **Instead:** Leave out ORDER BY, which decides nothing in a subquery without LIMIT.
+  - The same in a scalar subquery with a LIMIT. **Instead:** Write GROUP BY in place of DISTINCT and ORDER BY min() of the term and then the column of the list.
+  - The same where the scalar subquery has a `*`, which GROUP BY does not take, where the ORDER BY has another term, or where the term is a comparison, a test for NULL, or an IN, which `min` does not take, or has no column. **Instead:** Read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - The same in a subquery of IN with LIMIT. **Instead:** Read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+- `ORDER BY an aggregate with DISTINCT`
+  - The ORDER BY of a select with DISTINCT has an aggregate. **Instead:** Write GROUP BY in place of DISTINCT.
+- `ORDER BY an expression after * in the list of SELECT DISTINCT`
+  - The ORDER BY of a select with DISTINCT repeats an expression that stands after a `*` in the select list. An alias or the position of it orders by it. Moving it before the `*` moves the positions of the others. **Instead:** Write the expression before the \*.
+- `NULLS FIRST or NULLS LAST`
+  - `OrderingTerm.Nulls`, in a column of CREATE INDEX or of ORDER BY
+  - **Instead:** Leave out ASC NULLS FIRST and DESC NULLS LAST, which SQLite's order has already, and order by whether the value is NULL first for the other two.
+  - `select id from users order by age asc nulls last, id` → `select id from (select id, age as key1, age is null as key2 from users) as sorted order by key2 asc, key1 asc, id`
+- `ordering term`
+  - **Instead:** Order by a column of the select list.
+- `LIMIT clause`
+  - **Instead:** Leave it out, or read the keys of the rows with a SELECT with LIMIT first, and write them with IN, in one transaction.
+- `LIMIT without ORDER BY on every GROUP BY column`
+  - **Instead:** Add the columns of GROUP BY to the ORDER BY, so that no two groups tie.
+  - `select user_id, count(*) as n from posts group by user_id order by n desc limit 1` → `select user_id, count(*) as n from posts group by user_id order by n desc, user_id limit 1`
+- `LIMIT without ORDER BY`
+  - `select id from users limit 2` → `select id from users order by id limit 2`
+- `LIMIT under an ORDER BY that can tie`
+  - `select id from posts order by views desc limit 2` → `select id from posts order by views desc, id limit 2`
+- `LIMIT on a join without ORDER BY on all primary keys`
+  - `select p.id, u.name from posts as p join users as u on u.id = p.user_id order by p.id limit 2` → `select p.id, u.name from posts as p join users as u on u.id = p.user_id order by p.id, u.id limit 2`
+
+## WITH and compound selects
+
+- `WITH RECURSIVE`
+  - A WITH says RECURSIVE. SQLite takes it, also where no CTE reads itself, and then the word changes nothing. **Instead:** Leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next.
+  - `with recursive x as (select id from users) select id from x` → `with x as (select id from users) select id from x`
+- `CTE that reads itself`
+  - The body of a CTE is a compound SELECT that reads the CTE. SQLite takes it, also without RECURSIVE. **Instead:** Read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next.
+- `part of a CTE that nothing reads`
+  - Anything that a CTE does not take, in a CTE that no FROM of the statement names. The offset is that of the part. **Instead:** Leave out the CTE.
+  - `with x as (select id from posts order by id) select id from users where id = 'u1'` → `select id from users where id = 'u1'`
+- `INTERSECT`
+  - A compound SELECT has INTERSECT. The first form gives the same rows, also with NULL; IN gives none for NULL. **Instead:** Write SELECT a FROM (SELECT a, 1 AS select\_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING count(\*) = 2, with the name of each result column in place of a, or, for one column of one type without NULL, SELECT DISTINCT a FROM ... WHERE a IN (SELECT a FROM ...); where several SELECTs stand before the INTERSECT, the first of the two is all of them, in a subquery in FROM.
+  - `select id from users intersect select user_id from posts` → `select distinct id from users where id in (select user_id from posts)`
+- `EXCEPT`
+  - (After `INTERSECT`) The same for EXCEPT. NOT IN gives no row at all where the subquery has a NULL. **Instead:** Write SELECT a FROM (SELECT a, 1 AS select\_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING max(select\_no) = 1, with the name of each result column in place of a, or, for one column of one type without NULL, SELECT DISTINCT a FROM ... WHERE a NOT IN (SELECT a FROM ...); where several SELECTs stand before the EXCEPT, the first of the two is all of them, in a subquery in FROM.
+  - `select id from users except select user_id from posts` → `select distinct id from users where id not in (select user_id from posts)`
+- `ORDER BY or LIMIT before the last SELECT of a compound`
+  - An operator follows the ORDER BY or the LIMIT of a SELECT, in a statement that does not have SQLite's error for it, as in the row above. **Instead:** Leave out an ORDER BY without LIMIT, and write a SELECT with LIMIT in a subquery in FROM, as in SELECT \* FROM (SELECT ... ORDER BY k LIMIT 1) UNION ALL SELECT ...
+- `VALUES in a compound SELECT`
+  - VALUES stands in place of a SELECT of a compound after its first, or an operator follows the VALUES of an INSERT. **Instead:** Write SELECT with the values of one row, without FROM, once for each row, with the same operator before each.
+- `compound SELECT in EXISTS`
+  - The subquery of an EXISTS in a condition has UNION or UNION ALL, no LIMIT, and in each SELECT a table alone in FROM, without an alias, GROUP BY, an aggregate, a subquery, or a column with its table, as an EXISTS takes one. **Instead:** Write one EXISTS for each SELECT, joined by OR in parentheses, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - The same in a select list, which takes no OR. **Instead:** Write one EXISTS for each SELECT, each a result column of its own, and join them by OR in the application, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - The subquery of an EXISTS is any other compound. **Instead:** Run it in a statement of its own first, and decide in the application by whether it gives a row, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+- `compound SELECT as a value`
+  - A scalar subquery is a compound. **Instead:** Run it in a statement of its own first, and give its value as an argument, NULL without a row, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+- `VALUES in a CTE or a subquery in FROM`
+  - A body is a VALUES. **Instead:** Write SELECT with the values of one row, without FROM.
+- `MATERIALIZED`
+  - A CTE says MATERIALIZED or NOT MATERIALIZED. The offset is that of the first word. **Instead:** Leave out the hint, which changes no row.
+  - `with x as materialized (select id from users) select id from x` → `with x as (select id from users) select id from x`
+- `CTE in a subquery`
+  - The FROM of a scalar subquery or of EXISTS names a CTE. **Instead:** Run the subquery in a statement of its own, with its CTE before it, and give its value as an argument, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - The same in the FROM of a subquery of IN. **Instead:** Run the subquery in a statement of its own, with its CTE before it, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+- `name of a column in the ORDER BY of a compound that reads sqlite_master`
+  - The ORDER BY of a compound names a column `sql`, `rootpage`, `rowid`, `oid`, or `_rowid_`, or one with `sqlite_schema` before it, and a SELECT of the compound reads `sqlite_master`. SQLite looks for the name in each SELECT. **Instead:** Write the position that it has in the list, as in ORDER BY 2.
+- `VALUES as a statement`
+  - The statement is VALUES. In a subquery it is `VALUES`. **Instead:** Write SELECT with the values of one row, without FROM, once for each row, with UNION ALL between them.
+  - `values (1), (2)` → `select 1 as column1 union all select 2`
+- `compound SELECT in a subquery of IN`
+  - The subquery of IN is a UNION or a UNION ALL without ORDER BY and LIMIT. The two forms are equal, also with NULL. **Instead:** Write one IN for each SELECT, joined by OR.
+  - The same after NOT IN. **Instead:** Write one NOT IN for each SELECT, joined by AND.
+  - The subquery of IN or NOT IN is any other compound. **Instead:** Run each SELECT as a statement of its own first, combine their rows in the application, and write the values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+- `compound SELECT`
+  - **Instead:** Run the subquery in a statement of its own first, in the same transaction, and pass its value as a ?.
+- `VALUES`
+  - **Instead:** Write a SELECT for each row, joined by UNION ALL.
+- `common table expression`
+  - **Instead:** Write WITH name AS (SELECT ...) before the SELECT that reads it.
+
+## Window functions
+
+- `window function other than row_number and count(*) over ()`
+  - The call is one of `rank`, `dense_rank`, `percent_rank`, `cume_dist`, `ntile`, `lag`, `lead`, `first_value`, `last_value`, and `nth_value`, or an aggregate over a window with ORDER BY or a frame, or an aggregate other than count, min, max, sum, and avg over any window. The offset is that of the name of the function, as in the rows below that say nothing else. **Instead:** Select the rows with the terms of the window in ORDER BY, and compute the value in the application.
+  - The same in a select with a LIMIT, since the window sees the rows that it leaves out. **Instead:** Leave out LIMIT, select the rows with the terms of the window in ORDER BY, and compute the value and limit the rows in the application.
+- `aggregate over a window`
+  - An aggregate stands over a window without ORDER BY and without a frame, and is not `count(*) over ()`, as `count(*) over (partition by a)` and `sum(a) over ()`. **Instead:** Select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY.
+- `aggregate over a window with GROUP BY`
+  - (After `aggregate over a window`) The same beside a GROUP BY, whose groups the window sees, or a `count(*)` over the groups with a PARTITION BY or a FILTER, as in `sum(count(*)) over ()`. **Instead:** Compute the value in the application, from the groups that come back.
+  - The same with a LIMIT. **Instead:** Leave out LIMIT, and compute the value and limit the groups in the application.
+- `FILTER beside OVER`
+  - A call over a window has a FILTER. SQLite refuses it for row_number. An aggregate whose window has an ORDER BY or a frame too gets the name of a function other than the two. **Instead:** Write the condition in the WHERE of a statement of its own.
+- `FILTER beside a PARTITION BY`
+  - An aggregate over a window has both. **Instead:** Write the condition in the WHERE of a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY, and take a partition that it does not give as one without values.
+- `named window`
+  - OVER names a window, as in `over w` and `over (w order by a)`. **Instead:** Write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER.
+  - `select id, row_number() over w as n from posts window w as (order by id)` → `select id, row_number() over (order by id) as n from posts`
+- `WINDOW clause`
+  - The select has a WINDOW clause, and no OVER before it names a window. The offset is that of WINDOW. **Instead:** Leave it out, and write the window in the parentheses of OVER.
+  - `select id from posts window w as (order by id)` → `select id from posts`
+- `OVER after a function that is no window function`
+  - The call is one of a function that SQLite takes no OVER after, as in `lower(a) over ()`, for which it gives `lower() may not be used as a window function`. **Instead:** Leave out OVER.
+- `row_number without OVER`
+  - The call has no OVER. SQLite gives `misuse of window function row_number()`. **Instead:** Write row\_number() over (order by ...), with the columns of the primary key as the last terms.
+- `row_number without ORDER BY in its window`
+  - SQLite numbers the rows as its plan visits them then. **Instead:** Add an ORDER BY with the columns of the primary key.
+- `window frame of row_number`
+  - The window has a frame, as ROWS or RANGE, which SQLite does not read for row_number. **Instead:** Leave it out, since it decides nothing.
+- `* in row_number`
+  - The parentheses hold a `*`, which SQLite takes. **Instead:** Write row\_number().
+- `constant in a window`
+  - A term of PARTITION BY or ORDER BY has no column. SQLite reads an integer there as a constant, and not as the position of a result column. The offset is that of the term. **Instead:** Leave it out, since it orders and separates no rows.
+- `constant as the ORDER BY of a window`
+  - The only term of the ORDER BY has no column. The offset is that of the term. **Instead:** Write the columns of the primary key in its place.
+- `NULLS FIRST or NULLS LAST in a window`
+  - A term of the window's ORDER BY says where its NULLs go. The offset is that of NULLS. **Instead:** Put a term before this one, IS NULL of it for NULLS LAST and IS NOT NULL for NULLS FIRST.
+  - The same for a comparison or an IN. **Instead:** Put a term before this one, CASE WHEN the condition THEN 0 WHEN its opposite THEN 0 ELSE 1 END for NULLS LAST, and with ELSE -1 for NULLS FIRST.
+  - The same for a LIKE. **Instead:** Put a term before this one, (the text \|\| the pattern) IS NULL for NULLS LAST and IS NOT NULL for NULLS FIRST, with the escape character, if there is one, after another \|\|, and CAST(... AS TEXT) around what is no text.
+  - The same for a test for NULL. **Instead:** Leave it out, since IS NULL and IS NOT NULL never give NULL.
+  - A term says where its NULLs go, and they go there without it. **Instead:** Leave it out, since NULL sorts first in ascending order and last in descending order without it.
+- `window function in an expression`
+  - The call is an operand or an argument in the select list. **Instead:** Put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and compute the expression, with those clauses, in a SELECT around it, whose ORDER BY ends with that key if it has a LIMIT.
+  - The same in a select with DISTINCT. **Instead:** Put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and compute the expression, with those clauses, in a SELECT around it, whose ORDER BY has its whole list if it has a LIMIT.
+- `window function outside the select list`
+  - A `count(*) over ()` stands in HAVING, where it counts the groups. SQLite gives `misuse of window function count()`. **Instead:** Put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and write what reads it, with those clauses, in a SELECT around it, whose ORDER BY ends with that key if it has a LIMIT.
+  - The call stands in WHERE, ON, or GROUP BY, in the argument of an aggregate, or in a window, where it sees the rows and not the groups. SQLite gives `misuse of window function row_number()`. **Instead:** Select it, with an alias, beside the primary key and what the rest of the SELECT reads, in a subquery in FROM, and write the SELECT, with the alias in its place, around it.
+  - The call stands in SET, in VALUES, in the WHERE of an update or a delete, and in a subquery of EXISTS, of IN, or as a value, where no subquery can stand in FROM. **Instead:** Select it as a column in a statement of its own, and write what it gives as arguments.
+- `row_number with GROUP BY`
+  - An expression, HAVING, or a larger term of ORDER BY reads a `row_number()` of the groups. **Instead:** Put the SELECT, without what reads the window function, ORDER BY, and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and number its rows, by an ORDER BY of the window that ends with those terms, in a SELECT around it, which is in a subquery in FROM too, and write what reads the number, with those clauses, in a SELECT around that, whose ORDER BY has an alias for each expression, and ends with those terms if it has a LIMIT.
+  - **Instead:** Put the SELECT, without the window function, ORDER BY, and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and number its rows, by an ORDER BY of the window that ends with those terms, with those clauses, in a SELECT around it, whose ORDER BY ends with those terms too if it has a LIMIT.
+- `window function beside an aggregate without GROUP BY`
+  - An expression or HAVING reads one there. **Instead:** Write 1 in place of it, since there is one row, and apply a LIMIT in the application.
+  - The select list has both. Also the name of every other window function there, if no argument and no FILTER has a column. **Instead:** Leave it out, since there is one row, or, where a UNION or a SELECT around it needs the column, write its value for that row, such as 1 for count(\*) over (), and apply a LIMIT in the application.
+- `window function in RETURNING`
+  - The call stands in a RETURNING, also as an operand. SQLite gives `misuse of window function`. **Instead:** Leave it out, and count or number the rows that come back in the application.
+- `window function in ORDER BY`
+  - A `row_number()` is a term of ORDER BY. **Instead:** Select it with an alias, and order by the alias.
+- `window function in the ORDER BY of SELECT DISTINCT`
+  - A term of ORDER BY with a window function in a select with DISTINCT, as in `select distinct a from t order by 0 - row_number() over (order by k)`. SQLite computes the windows, keeps of each set of duplicates the first row in the order of the first window, and sorts what is left. **Instead:** Put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with an alias for each value of the list and each value that the ORDER BY reads, and row\_number() OVER (PARTITION BY the list ORDER BY t) AS first, where t is the terms of the first window that has some, those of its PARTITION BY before the others, and then the primary key, and in a SELECT around it write WHERE first = 1, and the ORDER BY with an alias for each expression, then t, and any LIMIT; with GROUP BY, read all this from the groups in a subquery in FROM, where its terms stand for the primary key.
+  - The same with a window function in the list too. **Instead:** Put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM, with an alias for each value of the list and each value that the ORDER BY reads, and row\_number() OVER (PARTITION BY the list ORDER BY t) AS first, where t is the terms of the first window that has some, those of its PARTITION BY before the others, and then the primary key, and in a SELECT around it write WHERE first = 1, and the ORDER BY with an alias for each expression, then t, and any LIMIT; with GROUP BY, read all this from the groups in a subquery in FROM, where its terms stand for the primary key; compute a window function of the list in a subquery inside it, whose window is then the first.
+- `count(*) over () in ORDER BY`
+  - The call, its alias, or its position is a term of ORDER BY. After a `*` the engine refuses the alias and the position, since only the table tells which result column they are. **Instead:** Leave it out, since every row has the same count, and with a LIMIT order by columns that tell the rows apart, such as a primary key.
+- `expression with a window function in ORDER BY`
+  - A larger term of ORDER BY has a window function. **Instead:** Put the SELECT, without ORDER BY and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and in a SELECT around it select the expression with an alias, order by the alias and then by that key, and write any LIMIT.
+- `expression with the alias of a window function in ORDER BY`
+  - A larger term has the alias of one, in a select with GROUP BY outside every aggregate and grouping term. Inside a term SQLite takes a column of the name first. In an aggregate, with GROUP BY, the engine gives SQLite's `misuse of aliased window function` if no table has the column. **Instead:** Put the SELECT, without ORDER BY and LIMIT, in a subquery in FROM, with the primary key or the terms of GROUP BY, each value that the rest reads, and an alias for each column that is no name, and in a SELECT around it select the expression with an alias, order by the alias and then by that key, and write any LIMIT, or give the function another alias if the name is that of a column.
+- `window function in GROUP BY`
+  - A term is the position of a window function. SQLite gives `misuse of window function count()`. The engine gives SQLite's error for an alias. **Instead:** Leave out the term, since a window function sees the groups.
+- `window function and a column beside an aggregate without GROUP BY`
+  - (After `window function beside an aggregate without GROUP BY`) The same with a column outside every aggregate in the select list, or with a `*`. SQLite takes the column from the row of a `min` or a `max`. **Instead:** Leave out the window function, since there is one row, select the aggregate, and for min or max the columns of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL in the list under an alias that is no column, ORDER BY the alias, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and apply a LIMIT in the application.
+- `window function over an aggregate without GROUP BY`
+  - An argument or a term of another window function has an aggregate, as in `sum(max(a)) over ()`, and the select no GROUP BY. Also for one with a column in an argument or a FILTER beside an aggregate, as in `select max(a), sum(b) over ()`, which reads the row of the maximum. **Instead:** Select the aggregate, and for min or max a column of its row with LIMIT 1 and ORDER BY x DESC for max(x), or, with x IS NULL in the list under an alias that is no column, ORDER BY the alias, x for min(x), then the primary key, which picks one of the rows that tie, and where no row stands for NULL, each in a statement of its own, in the same transaction, and compute the value and apply a LIMIT in the application.
+- `aggregate in a window`
+  - A term of the window has an aggregate, and the select no GROUP BY. **Instead:** Write 1 in place of the window function, and select the aggregate as a column of its own, since there is one row, and apply a LIMIT in the application.
+- `window function in a subquery`
+  - A result column of the subquery is a window function. **Instead:** Read the value in a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - An expression or ORDER BY of the subquery reads one. **Instead:** Read the value in a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, where a SELECT around a subquery in FROM reads the window function, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+- `window function in a subquery of IN`
+  - A result column of the subquery is a window function. **Instead:** First run the subquery as a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+  - An expression or ORDER BY of the subquery reads one. **Instead:** First run the subquery as a statement of its own, with the primary key or the terms of GROUP BY at the end of its ORDER BY if it has a LIMIT, where a SELECT around a subquery in FROM reads the window function, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments.
+- `window function in the list of EXISTS`
+  - (After `window function in a subquery of IN`) The same with GROUP BY. **Instead:** Write (SELECT count(\*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN.
+  - The same where the subquery has an aggregate. **Instead:** Write (SELECT count(\*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it, or, where the subquery has a column of the statement around it, read its rows for each row of that first, and write the primary keys of the rows for which it gives one in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - The same beside an aggregate or over one, without GROUP BY and HAVING. **Instead:** Write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - The same whose subquery is a compound, has a LIMIT that is no number above 0 or an OFFSET, or has an aggregate and HAVING without GROUP BY. **Instead:** Read the rows of the subquery in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN.
+  - The same where the subquery has an aggregate. **Instead:** Read the rows of the subquery in a statement of its own first, in the same transaction, and decide in the application whether it gives one; write ? = 1, with 1 for the parameter if it does, and 0 if not, or, where the subquery has a column of the statement around it, decide it for each row of that, and write the primary keys of the rows that meet the condition in the list of an IN, unless the argument of an aggregate has only columns of the statement around the subquery.
+  - The function has GROUP BY beside it, and WHERE, GROUP BY, or HAVING names an alias of the list, or GROUP BY has a position, or it has GROUP BY or an aggregate beside it, and there is an aggregate of columns outside its subquery alone, one that s4ql does not have, or one that has a subquery in it.
+- `OVER clause`
+  - **Instead:** S4ql has row\_number() OVER (... ORDER BY ...) and count(\*) OVER () in the select list; compute any other window function in the application.
+- `window definition`
+  - **Instead:** Write the window in the parentheses after OVER.
+- `window`
+  - **Instead:** Write the window in the parentheses after OVER.
+- `window frame`
+  - **Instead:** Leave it out.
+- `frame bound`
+  - **Instead:** Leave the frame out.
+- `row_number under an ORDER BY that can tie`
+  - `select id, row_number() over (order by views) as n from posts` → `select id, row_number() over (order by views, id) as n from posts`
+
+## Expressions and functions
+
+- `randomblob in a compound SELECT`
+  - A SELECT of a compound calls `randomblob`. **Instead:** Call it in a SELECT that reads the rows, as in SELECT a, randomblob(16) FROM (SELECT a FROM ... UNION ALL SELECT a FROM ...), with UNION ALL also for UNION, if every SELECT calls it for the same result column, and otherwise run each SELECT in a statement of its own and put the rows together in the application.
+- `randomblob in a CTE or a subquery in FROM`
+  - A body calls `randomblob`. SQLite computes a column of a body again for each time that the SELECT around it names it, or once, by how it runs the body. **Instead:** Call it in the SELECT that reads the rows.
+- `+ sign`
+  - The value has a `+` sign, but before NULL, or the count of LIMIT has one, whatever follows it. In arithmetic an operand has one, as in `v + +1` or `+v`.
+  - **Instead:** Leave it out; the value is the same.
+  - `select id from posts where +views = 10` → `select id from posts where views = 10`
+- `~ operator`
+  - The value has a `~`, also after its `-`. In arithmetic an operand has one, as in `~v` or `~1 < v`.
+  - **Instead:** Write -v - 1 for ~v.
+  - `select ~views as v from posts` → `select -views - 1 as v from posts`
+- `second sign`
+  - The value has a `+` or `-` after its `-`, as in `- -5 = v` and `- -v`. The offset is that of the second sign.
+  - **Instead:** Leave both out, or keep the minus of - and +.
+  - `select id from posts where views = - -10` → `select id from posts where views = 10`
+- `string after a sign`
+  - The value is a string after its `-`.
+  - `select id from posts where views = -'10'` → `select id from posts where views = -10`
+- `NULL after a sign`
+  - The value is NULL after a `-` or a `+`, which SQLite reads as NULL.
+- `parameter after a sign`
+  - The value of an INSERT is a parameter after its `-`. In an assignment of SET, in a comparison of WHERE, and in the select list, `-?` is an arithmetic expression.
+- `division by zero`
+  - The right operand of `/` is the literal 0 or 0.0, with or without a sign, or a real literal that SQLite reads as 0.0, such as `1e-400`. SQLite gives NULL. The offset is that of the literal.
+  - **Instead:** Write NULL, which SQLite gives.
+  - `select 1 / 0 as v` → `select null as v`
+- `parentheses`
+  - A literal, a parameter, a column, a call, a CASE, a subquery, or a condition that is a whole value is in parentheses, as in `(v) = 1`, `select (v = 1)`, `(?)`, and `limit (1)`. **Instead:** Leave them out, which gives the same value.
+  - Parentheses are inside parentheses, as in `((v + 1)) * 2`. **Instead:** Keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value.
+  - A value with a sign is in parentheses after a `-`, as in `2 - (-3)`, which is `2 + 3`, and `-(-5)`, which is `5`. The sign in `-((-2 + v))` is that of the 2 alone, so its message is that of parentheses inside parentheses. **Instead:** Write + for the two signs between two values, and no sign elsewhere.
+  - The smallest integer is in parentheses after a sign `-`, as in `select -(-9223372036854775808)`, which is a real in SQLite. **Instead:** Write 9223372036854775808.0 in place of the two signs and the value.
+  - The smallest integer is in parentheses after a `-` that subtracts it. SQLite reads 9223372036854775808 without its sign as a real. **Instead:** Pass -9223372036854775808 as a ?.
+  - The same in a DEFAULT. **Instead:** Write the value that it gives.
+  - An expression or a condition in parentheses is before IS NULL or IS NOT NULL in WHERE or in the ON of an inner join, as in `(v + 1) is null`. **Instead:** Select the value in them as a result column, without LIMIT, and test it for NULL outside the statement.
+  - The parentheses after a `-` hold a comment with a `-` before the value, or 9223372036854775808, which is the smallest integer with its sign. **Instead:** Write the sign and then the value, without a comment between them.
+  - `select id from users where (id) = 'u1'` → `select id from users where id = 'u1'`
+- `function that s4ql does not have`
+  - An expression calls a function that s4ql has none of, but `random` and `timediff`, such as `sign(1)` or `quote(?)`, and the call has no column. The offset is that of the name of the function. **Instead:** Compute the value in the application and pass it as a ?.
+  - The same where the call has a column, as in `sign(v)`. **Instead:** Select the column and compute the value in the application.
+  - The same in RETURNING. **Instead:** Return the column and compute the value in the application.
+  - The same in the parentheses of a DEFAULT. **Instead:** Leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT.
+- `->> without a CAST directly around it`
+  - A `->>` stands anywhere but directly in a CAST or before IS NULL or IS NOT NULL. **Instead:** Write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field.
+  - `select doc ->> '$.kind' as kind from events` → `select cast(doc ->> '$.kind' as text) as kind from events`
+- `CAST of ->> to BLOB`
+  - A CAST of a `->>` has the type BLOB. **Instead:** Write CAST(CAST(x ->> '$.a' AS TEXT) AS BLOB) for a string.
+  - `select cast(doc ->> '$.kind' as blob) as v from events` → `select cast(cast(doc ->> '$.kind' as text) as blob) as v from events`
+- `type of CAST around ->> other than TEXT, INTEGER, and REAL`
+  - It has another type, such as ANY. **Instead:** Write TEXT for a string, INTEGER for a number without a fraction or a boolean, or REAL for any number.
+  - `select cast(doc ->> '$.n' as numeric) as n from events` → `select cast(doc ->> '$.n' as integer) as n from events`
+- `CAST of -> to TEXT`
+  - A `->` stands directly in a CAST to TEXT. **Instead:** Write CAST(x ->> '$.a' AS TEXT) for a string, or leave out the CAST for the text of JSON.
+  - `select cast(doc -> '$.tags' as text) as tags from events` → `select doc -> '$.tags' as tags from events`
+- `CAST of -> to a number`
+  - (After `CAST of -> to TEXT`) The same to INTEGER or REAL. **Instead:** Write CAST(x ->> '$.a' AS INTEGER), or AS REAL.
+  - `select cast(doc -> '$.n' as integer) as n from events` → `select cast(doc ->> '$.n' as integer) as n from events`
+- `CAST of ->> tested for NULL`
+  - A condition of WHERE or ON tests a CAST of a `->>` for NULL. **Instead:** Write x ->> '$.a' IS NULL, or IS NOT NULL.
+  - `select id from events where cast(doc ->> '$.kind' as text) is null` → `select id from events where doc ->> '$.kind' is null`
+- `-> as a number`
+  - A `->` is an operand of arithmetic, or an argument that is a number. **Instead:** Which gives the text of JSON; write CAST(x ->> '$.a' AS INTEGER), or AS REAL.
+  - `select doc -> '$.n' + 1 as n from events` → `select cast(doc ->> '$.n' as integer) + 1 as n from events`
+- `-> compared by its order`
+  - A `->` is an operand of `<`, `<=`, `>`, or `>=`. The offset is that of the first token of the comparison. **Instead:** Which is that of the text of JSON, where '10' is below '9'; write CAST(x ->> '$.a' AS INTEGER), AS REAL, or AS TEXT.
+  - `select id from events where doc -> '$.kind' > '"login"' and id < 3` → `select id from events where cast(doc ->> '$.kind' as text) > 'login' and id < 3`
+- `-> compared with another value than a text of JSON in the statement`
+  - A `->` is compared by `=`, `<>`, IN, NOT IN, a CASE with an operand, or `nullif` with anything but string literals that `->` can give. **Instead:** Write CAST(x ->> '$.a' AS TEXT) = 'x', AS INTEGER, or AS REAL, or, for an object, an array, a boolean, or null, its text, as in x -> '$.a' = '\[]' or x -> '$.a' = 'true'.
+- `-> or ->> after another`
+  - The document of a `->` or `->>` is what another gives, and the paths of both make one, which follows after a colon. **Instead:** Which reads JSON within the same document; write one with this path.
+  - The same where one of the paths is none that s4ql takes, or where they are long. **Instead:** Which reads JSON within the same document; write one with one path, such as '$.a.b'.
+  - One of the operators before the last is a `->>`, as in `d ->> '$.a' -> '$.b'`. SQLite takes the quotes off a string there, and reads what it holds as a document. **Instead:** Which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) -> '$.b' where the field is a string that holds a document, and one path, as in x -> '$.a.b', where it is an object or an array.
+  - The same where the last operator is a `->>`, as in `d ->> '$.a' ->> '$.b' is null`. **Instead:** Which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) ->> '$.b' where the field is a string that holds a document, and one path, as in x ->> '$.a.b', where it is an object or an array.
+  - `select doc -> '$.user' -> '$.name' as name from events` → `select doc -> '$.user.name' as name from events`
+  - `select doc ->> '$.raw' -> '$.x' as x from events` → `select cast(doc ->> '$.raw' as text) -> '$.x' as x from events`
+- `->> as a condition`
+  - A `->>` alone is a condition of WHERE, ON, HAVING, a CASE, or `iif`, or a side of an AND or an OR there. The offset is that of its document. **Instead:** Write CAST(x ->> '$.a' AS INTEGER) \<> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) \<> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value.
+  - `select id from events where doc ->> '$.ok'` → `select id from events where cast(doc ->> '$.ok' as integer) <> 0`
+- `-> as a condition`
+  - (After `->> as a condition`) The same for a `->`. **Instead:** Whose text SQLite reads as a number, 0 also for 'true'; write CAST(x ->> '$.a' AS INTEGER) \<> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) \<> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value.
+  - `select id from events where doc -> '$.n'` → `select id from events where cast(doc ->> '$.n' as integer) <> 0`
+- `concatenation before -> or ->>`
+  - `a || b -> '$.x'`, which SQLite reads as `(a || b) -> '$.x'`. **Instead:** Which reads the whole of it as the document; write parentheses around the operator and its document, or around the concatenation if it gives the document.
+- `JSON path that is an integer`
+  - The path is an integer literal, and the full path follows after a colon, as in the two rows below. **Instead:** Write this path.
+  - `select doc -> 0 as v from events` → `select doc -> '$[0]' as v from events`
+- `JSON …`
+  - `JSON path without $`: The path is a name or an index alone. **Instead:** Write this path.
+  - `JSON path with a name that needs quotes`: A name without quotes has another character than ASCII letters, digits, `_`, and `$`, or starts with a digit. **Instead:** Write this path.
+  - `JSON path with an index with zeros before it`: `$[01]`. **Instead:** Write this path.
+  - `JSON path of more than 100 steps`: SQLite has a limit of its own, 1,000.
+  - `JSON path without $`: The path has no `$`, and no full path gives the same. **Instead:** Write a path such as '$.a', '$."a b"', '$.a\[0]', or '$.a\[#-1]' for the last element.
+  - `JSON path with a name that needs quotes`: The same as above where the name has a `"` or a `\`. **Instead:** Write a path such as '$.a', '$."a b"', '$.a\[0]', or '$.a\[#-1]' for the last element.
+  - `JSON path with an index with zeros before it`: The same as above where another step has no other form. **Instead:** Write a path such as '$.a', '$."a b"', '$.a\[0]', or '$.a\[#-1]' for the last element.
+  - `JSON path with a name that does not end`: `$."a`. **Instead:** Write a path such as '$.a', '$."a b"', '$.a\[0]', or '$.a\[#-1]' for the last element.
+  - `JSON path with a name in quotes that is no JSON string or has the character NUL`: `$."\q"`, `$."\ud83d"`, and `$."\u0000"`. **Instead:** Write a path such as '$.a', '$."a b"', '$.a\[0]', or '$.a\[#-1]' for the last element.
+  - `JSON path with a dot without a name`: `$.` and `$..a`. **Instead:** Write a path such as '$.a', '$."a b"', '$.a\[0]', or '$.a\[#-1]' for the last element.
+  - `JSON path with an index that does not end`: `$[1`. **Instead:** Write a path such as '$.a', '$."a b"', '$.a\[0]', or '$.a\[#-1]' for the last element.
+  - `JSON path with [#], the place after the last element`: `$[#]`, which only the functions that change a document use. **Instead:** Write a path such as '$.a', '$."a b"', '$.a\[0]', or '$.a\[#-1]' for the last element.
+  - `JSON path with [#-0], the place after the last element`: `$[#-0]`. **Instead:** Write a path such as '$.a', '$."a b"', '$.a\[0]', or '$.a\[#-1]' for the last element.
+  - `JSON path with an index other than [n] or [#-n]`: `$[-1]`, `$[ 1]`, and `$[*]`. **Instead:** Write a path such as '$.a', '$."a b"', '$.a\[0]', or '$.a\[#-1]' for the last element.
+  - `JSON path with an index beyond 32 bits`: `$[4294967296]`, an index beyond every array, for which SQLite gives NULL. **Instead:** Write a path such as '$.a', '$."a b"', '$.a\[0]', or '$.a\[#-1]' for the last element.
+  - `JSON path with a step other than .name, ."name", [n], or [#-n]`: `$a`. **Instead:** Write a path such as '$.a', '$."a b"', '$.a\[0]', or '$.a\[#-1]' for the last element.
+  - `select doc -> 'kind' as kind from events` → `select doc -> '$.kind' as kind from events`
+- `JSON path that is no string in the statement`
+  - The path is a parameter, a column, an expression, or a literal that is neither a string nor an integer. **Instead:** Write the path in its text, such as '$.a', and where the application chooses the name, a statement for each name.
+- `json_extract`
+  - A call of `json_extract` or `jsonb_extract`, also alone as a condition or before IS NULL, as the rows below. **Instead:** Write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field, nullif(x -> '$.a', 'null') for the text of an object or an array, or x ->> '$.a' IS NULL.
+  - It has more than one path. **Instead:** Write an expression for each of them, such as CAST(x ->> '$.a' AS TEXT).
+  - `select json_extract(doc, '$.kind') as kind from events` → `select cast(doc ->> '$.kind' as text) as kind from events`
+- `json`
+  - A call of `json`. **Instead:** Write x -> '$', which gives the document without the space between its tokens, or build a document in the application and pass it as a ?.
+  - `select json(doc) as doc from events` → `select doc -> '$' as doc from events`
+- `jsonb`
+  - A call of `jsonb`. The functions whose names start with `jsonb_` have the rows of those with `json_`. **Instead:** SQLite's own binary form of JSON; store the document as text, and read it with x -> '$.a'.
+- `json_type`
+  - A call of `json_type`. **Instead:** Write x -> '$.a' = 'null', x -> '$.a' IN ('true', 'false'), or substr(x -> '$.a', 1, 1) = '\[' for an array, '{' for an object, and '"' for a string.
+  - `select id from events where json_type(doc, '$.kind') = 'null'` → `select id from events where doc -> '$.kind' = 'null'`
+- `json_array_length`
+  - A call of `json_array_length`. **Instead:** Write x -> '$.a' = '\[]' for whether the array is empty, and count its elements in the application.
+  - `select id from events where json_array_length(doc, '$.tags') = 0 and id = 2` → `select id from events where doc -> '$.tags' = '[]' and id = 2`
+- `json_valid or json_error_position`
+  - A call of either. **Instead:** SQL has nothing else; check the document in the application before it is written.
+- `json_array, json_object, json_quote, or json_pretty`
+  - A call of one of them. **Instead:** SQL has nothing else; select the values, and build the JSON in the application.
+- `json_set, json_insert, json_replace, json_remove, json_patch, or json_array_insert`
+  - A call of one of them. **Instead:** SQL has nothing else; select the document, change it in the application, and write it whole as a ?, in one transaction.
+- `json_group_array or json_group_object`
+  - A call of either. **Instead:** SQL has nothing else; select the rows, and build the JSON in the application.
+- `char without an argument`
+  - `char()`, which SQLite gives as the empty text. The offset is that of the closing parenthesis. **Instead:** Write ''.
+- `type of CAST other than INTEGER, REAL, TEXT, and BLOB`
+  - The type of a CAST is one that SQLite reads by what its name has in it, as `BIGINT`, `DOUBLE`, `VARCHAR(10)`, and `LONGBLOB`, or a name in quotes. The offset is that of the type. **Instead:** Write INTEGER.
+  - As the row above. **Instead:** Write REAL.
+  - As the row above. **Instead:** Write TEXT.
+  - As the row above. **Instead:** Write BLOB.
+  - The same for a type of SQLite's NUMERIC affinity, as `NUMERIC`, `DECIMAL(10, 2)`, `BOOLEAN`, or none, whose value is an integer or a real, whichever the text is. `CAST('1e2' AS INTEGER)` is 1, and AS REAL is 100.0. **Instead:** Write INTEGER for digits alone that fit 64 bits, or REAL.
+  - `select cast(views as varchar) as v from posts` → `select cast(views as text) as v from posts`
+- `random other than randomblob`
+  - An expression calls `random`, with any arguments. The offset is that of the name of the function.
+  - **Instead:** Draw the number in the application, and pass it as a ?.
+- `length of randomblob below 1`
+  - The length of `randomblob` is an integer literal below 1, with or without a sign, as in `randomblob(0)` or `randomblob(-1)`. SQLite gives one byte. The offset is that of the first token of the length.
+  - **Instead:** Write a length from 1.
+- `… as the length of randomblob`
+  - `real as the length of randomblob`: The length of `randomblob` is a real literal, with or without a sign, as in `randomblob(2.5)`, or, in a DEFAULT, arithmetic with a real, as in `randomblob(1 + 0.5)`. SQLite takes its integer part. The offset is that of the first token of the length.
+  - `text as the length of randomblob`: The length of `randomblob` is a string literal, a concatenation, or a call of `lower`, `hex`, or `strftime`, as in `randomblob('16')`. SQLite reads the text as a number. The offset is that of the first token of the length.
+  - `blob as the length of randomblob`: The length of `randomblob` is a blob literal or a call of `randomblob`, as in `randomblob(x'10')`. SQLite reads the blob as a number. The offset is that of the first token of the length.
+  - `NULL as the length of randomblob`: The length of `randomblob` is NULL. SQLite gives one byte. The offset is that of the `NULL`.
+  - **Instead:** Write the length as an integer, such as 16.
+  - `select hex(randomblob('16')) = ''` → `select hex(randomblob(16)) = ''`
+- `timediff`
+  - An expression calls `timediff`. The offset is that of the name of the function. **Instead:** Compute the difference in the application.
+  - The same in the parentheses of a DEFAULT. **Instead:** Leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT.
+- `strftime without a format`
+  - A call of `strftime` has no argument, which SQLite takes and gives NULL for. The offset is that of the closing parenthesis.
+  - **Instead:** Write a format and 'now', as in strftime('%Y-%m-%d', 'now').
+- `time value other than 'now'`
+  - The time value of `strftime`, `date`, `time`, `datetime`, `unixepoch`, or `julianday` is not the string literal `'now'` in some case of its letters, and the call has no column: a date, a number, a parameter, `'subsec'`, `' now'`, or `('now')`. The offset is that of the argument. **Instead:** Compute the value in the application and pass it as a ?.
+  - The same in the parentheses of a DEFAULT, which holds no parameter. **Instead:** Leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT.
+  - The call has a column, outside VALUES, where SQLite finds none, so that no one parameter can hold the value of every row, and its time value is not the name of the row below. **Instead:** Select the column and compute the value in the application.
+  - The same in RETURNING. **Instead:** Return the column and compute the value in the application.
+  - The time value is the name `now` without a table, bare or in double quotes, outside a DEFAULT, VALUES, RETURNING, and the select list of a subquery. SQLite reads it as a column, and it may be meant as the string. **Instead:** Write 'now' in single quotes, or select the column of that name and compute the value in the application.
+  - The same in RETURNING. **Instead:** Write 'now' in single quotes, or return the column of that name and compute the value in the application.
+  - The same in VALUES, where SQLite finds no column. **Instead:** Write 'now' in single quotes.
+- `modifier of a date and time function`
+  - A call of a function of date and time has an argument after its time value, a modifier, such as `'utc'`, `'localtime'`, or `'+1 day'`, and none of the rows below holds. The offset is that of the first modifier. **Instead:** Compute the value in the application and pass it as a ?.
+  - The same where the call has a column. **Instead:** Select the column and compute the value in the application.
+  - The same where the call has a column, in RETURNING. **Instead:** Return the column and compute the value in the application.
+  - The same in the parentheses of a DEFAULT. **Instead:** Leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT.
+  - The one modifier of `date` or `julianday` is `'subsec'` or `'subsecond'`. A date has no seconds, and `julianday` has its milliseconds without it. **Instead:** Leave it out, which gives the same value.
+  - The one modifier of `time` is `'subsec'` or `'subsecond'`. **Instead:** Write strftime('%H:%M:%f').
+  - The one modifier of `datetime` is `'subsec'` or `'subsecond'`. **Instead:** Write date() \|\| ' ' \|\| strftime('%H:%M:%f').
+  - The one modifier of `unixepoch` is a literal other than those two. **Instead:** Add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or compute the value in the application and pass it as a ?.
+  - The same in the parentheses of a DEFAULT. **Instead:** Add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT.
+- `wrong number of arguments`
+  - A call of `lower`, `hex`, `randomblob`, `sum`, or `avg` has no argument or more than one, `sum` or `avg` takes `*`, `count` has more than one argument, `coalesce`, `iif`, or `if` has fewer than two or more than 1,000, or `ifnull` or `nullif` has another number than two. SQLite gives `wrong number of arguments to function lower()` once it has found the tables. The offset is that of the token after the opening parenthesis for a missing argument or `*`, or of the comma after the first argument. For the functions that choose, it is that of the first argument, or of the closing parenthesis without one.
+  - **Instead:** Give the function the arguments that it takes; SQLite gives an error too.
+- `* as an argument`
+  - A call of `lower`, `hex`, or `randomblob` has `*` in its parentheses, as in `hex(*)`. SQLite gives `wrong number of arguments to function hex()` once it has found the tables. The offset is that of the `*`.
+  - **Instead:** Name a column; only count takes \*.
+- `randomblob in a window`
+  - A term of PARTITION BY or ORDER BY calls randomblob. The offset is that of the term. **Instead:** Select the value as a column, and number the rows in the application.
+  - The same with a LIMIT. **Instead:** Leave out LIMIT, select the value as a column, and number and limit the rows in the application.
+- `randomblob in GROUP BY`
+  - A grouping term calls `randomblob`, also by the alias or the position of a result column. **Instead:** Group the rows in the application.
+- `binary operator`
+  - **Instead:** Write CASE WHEN a = b THEN 1 WHEN a \<> b THEN 0 END for a comparison as a value, and a - a / b \* b for a % b of integers, and compute &, \|, \<\<, and >> in the application.
+  - `select id from posts where id % 2 = 0` → `select id from posts where id - id / 2 * 2 = 0`
+- `RAISE`
+  - **Instead:** Leave it out; only a trigger takes it.
+
+## Names, literals, and parameters
+
+- `NUL byte`
+  - The text has a NUL byte.
+  - **Instead:** Leave it out of the statement, and pass such bytes as a blob.
+- `invalid UTF-8`
+  - The text has a byte that is not valid UTF-8.
+  - **Instead:** Write the statement in UTF-8, and pass other bytes as a blob.
+- `space after a statement that SQLite reads as part of a token`
+  - Of `Split`: a space at the start of a tail that Go's `strings.TrimSpace` removes, and SQLite reads as part of a token.
+- `space at the end of the text that SQLite reads as part of a token`
+  - Of `Split`: a space at the end of a text with a tail after its first statement that `strings.TrimSpace` removes, in a token other than a comment that stays a comment without it.
+- `name in brackets`
+  - A name is in `[brackets]`.
+  - **Instead:** Write the name bare, or in double quotes.
+  - `select [id] from users` → `select id from users`
+- `name in backticks`
+  - A name is in backticks.
+  - **Instead:** Write the name bare, or in double quotes.
+  - `` select `id` from users `` → `select id from users`
+- `single-quoted name`
+  - A name is a string in single quotes.
+  - **Instead:** Write the name bare, or in double quotes.
+  - `select id as 'key' from users` → `select id as "key" from users`
+- `empty name`
+  - A name is `""`.
+  - **Instead:** Give it a name.
+- `unclosed comment at the end of CREATE INDEX`
+  - CREATE INDEX without a semicolon token ends in the three-byte comment `/*;`. SQLite drops one final `;` byte from the kept text, turning `/*;` into an unclosed `/*` that it cannot parse again: it gives `malformed database schema (i) - near "/": syntax error` (code 11) and creates nothing. The offset is the start of that comment. **Instead:** At the end of CREATE INDEX.
+- `comment at the end of ALTER TABLE ADD COLUMN`
+  - The text of the added column ends in a comment that is not closed there: `--` with nothing but spaces after its line, before the semicolon or the end of the text, or a `/*` without its `*/`. SQLite writes the text into the statement that it keeps for the table, without the spaces at its end, so the comment swallows the rest of that statement: it gives `error in table t after add column: incomplete input` when it runs the statement, and adds nothing. The offset is that of the comment. **Instead:** Put it after a semicolon.
+- `hex literal`
+  - The value or the count of LIMIT is a hex literal.
+  - **Instead:** Write it in decimal digits.
+  - `select id from posts where views = 0x0A` → `select id from posts where views = 10`
+- `number with a digit separator`
+  - The value or the count of LIMIT has a digit separator.
+  - **Instead:** Write it without the \_.
+  - `select id from posts where views < 1_000` → `select id from posts where views < 1000`
+- `integer outside 64 bits`
+  - The value or the count of LIMIT does not fit a signed 64-bit integer, also as an operand of arithmetic after a binary `-`, as in `v - 9223372036854775808`.
+  - **Instead:** Write a real, such as 9223372036854775808.0, for a REAL, or an integer of 64 bits.
+- `infinite real number`
+  - The value is a real number that SQLite reads as an infinity, such as `1e999`.
+  - **Instead:** Write IS NOT NULL for a comparison that every number meets.
+  - `select id from posts where rating < 1e999` → `select id from posts where rating is not null`
+- `parameters of two kinds, … and …`
+  - `parameters of two kinds, ? and :a`: A parameter is of another kind than the first one of the statement. The name has the text of both. **Instead:** Write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name.
+- `parameter with a number outside 1 to 32766`
+  - A parameter is `?0`, or has a number above SQLite's limit. SQLite gives `variable number must be between ?1 and ?32766`. **Instead:** Number the parameters from ?1.
+- `parameter with a number that starts with 0`
+  - A parameter is `?01`, which SQLite takes for `?1`, but not as a term of GROUP BY. The name has the number without the zeros. **Instead:** Write ?1.
+- `parameter that starts with #`
+  - A parameter is `#name`. **Instead:** Write : in its place, before a name that no other parameter has.
+- `parameter with another name than ASCII letters, digits, and _`
+  - A parameter is `$a::b`, `$a(b)`, or `:a$b`, in the style of Tcl, or has a letter outside ASCII. The name has the first character of the parameter. **Instead:** Write one such as :name, which no other parameter has.
+- `parameter …, which is number … for SQLite`
+  - `parameter $2, which is number 1 for SQLite`: A name is a number, as in PostgreSQL, and not the one that SQLite gives the parameter. The name has the text and the number of the parameter. **Instead:** Since it numbers names in the order of the text; write ?1 for the first argument, ?2 for the second, and so on, in place of every parameter.
+- `number`
+  - **Instead:** Write it in decimal digits.
+
+## Types
+
+- `… in arithmetic`
+  - `string in arithmetic`: An operand of `+`, `-`, `*`, or `/` is a string, as in `a + '1'`. SQLite reads the string as a number, `'abc'` as 0. A string after a `-` is `string after a sign`.
+  - `blob in arithmetic`: An operand of `+`, `-`, `*`, or `/` is a blob, as in `a * x'01'`, or a call of `randomblob`, also after a `-`, as in `-randomblob(4)`. SQLite reads the blob as a number. A blob after a `-` is `blob after a sign`.
+  - `NULL in arithmetic`: An operand of `+`, `-`, `*`, or `/` is NULL, as in `a + null`, which SQLite gives as NULL. NULL after a sign is `NULL after a sign`.
+  - `text in arithmetic`: An operand of `+`, `-`, `*`, `/`, or of a `-` before it, is a concatenation, a call of a function that gives text, such as `lower`, or CURRENT_DATE, CURRENT_TIME, or CURRENT_TIMESTAMP, as in `v + lower(w)`, `-hex(v)`, or `v + 1 || 'a'`, which is `v + (1 || 'a')`. SQLite reads the text as a number. The place decides first: `lower(1) + 2` is this, and not `number as an argument`. The offset is that of the first token of the operand, inside its parentheses.
+  - **Instead:** Write a number without quotes, CAST(v AS INTEGER) or CAST(v AS REAL) for a text or a blob, or NULL in place of an operation with NULL, which gives NULL.
+  - `select id from posts where views + '1' = 11` → `select id from posts where views + 1 = 11`
+- `… as an argument`
+  - `text as an argument`: An argument that is an integer, as the start of `substr`, the digits of `round`, or a code point of `char`, is a literal of another type, a concatenation, or a call that gives another type, as in `substr(v, '2')`. SQLite converts it as the CAST does. The offset is that of the first token of the argument. **Instead:** Write CAST(... AS INTEGER).
+  - `real as an argument`: As the row above. **Instead:** Write CAST(... AS INTEGER).
+  - `blob as an argument`: As the row above. **Instead:** Write CAST(... AS INTEGER).
+  - `text as an argument`: The same for a number, the argument of `abs` and the first of `round`, as in `abs('-5')`. **Instead:** Write CAST(... AS REAL).
+  - `blob as an argument`: As the row above. **Instead:** Write CAST(... AS REAL).
+  - `number as an argument`: The same for text, as in `length(5)`. `length`, `octet_length`, `substr`, and `instr` take a blob too. **Instead:** Write CAST(... AS TEXT).
+  - `blob as an argument`: A blob is the argument of a function that takes text alone, as in `upper(x'61')`. So is a `substr` of a blob, and the CAST goes around the `substr`. **Instead:** Write CAST(... AS TEXT).
+  - `number as an argument`: The value is in a `min`, a `max`, or a `nullif` in the argument, as in `length(max(9, 10))`. SQLite compares the values as they are, 9 before 10, and converts the one that the call gives. As texts, 9 comes after 10. **Instead:** Write CAST(... AS TEXT) around the outermost min, max, or nullif in the argument.
+  - `blob as an argument`: As the row above. **Instead:** Write CAST(... AS TEXT) around the outermost min, max, or nullif in the argument.
+  - `text as an argument`: As the row above. **Instead:** Write CAST(... AS INTEGER) around the outermost min, max, or nullif in the argument.
+  - `real as an argument`: As the row above. **Instead:** Write CAST(... AS INTEGER) around the outermost min, max, or nullif in the argument.
+  - `blob as an argument`: As the row above. **Instead:** Write CAST(... AS INTEGER) around the outermost min, max, or nullif in the argument.
+  - `text as an argument`: As the row above. **Instead:** Write CAST(... AS REAL) around the outermost min, max, or nullif in the argument.
+  - `blob as an argument`: As the row above. **Instead:** Write CAST(... AS REAL) around the outermost min, max, or nullif in the argument.
+  - `NULL as an argument`: An argument that is a text, or a text or a blob, is the literal NULL. The CAST gives the NULL a type, so the call runs and gives what SQLite gives for the NULL. `typeof` and `cast` take NULL. **Instead:** Write CAST(NULL AS TEXT).
+  - `NULL as an argument`: The same for an integer, as in `substr(s, null)`. **Instead:** Write CAST(NULL AS INTEGER).
+  - `NULL as an argument`: The same for the first argument of `round`. **Instead:** Write CAST(NULL AS REAL).
+  - `NULL as an argument`: The same for `abs`, whose result has the type of its argument, as in `i = abs(null)`. **Instead:** Write CAST(NULL AS REAL), or CAST(NULL AS INTEGER) beside an integer.
+  - `NULL as an argument`: The same for `instr`, whose arguments are two texts or two blobs, and for the first argument of `substr`, whose result has its type. **Instead:** Write CAST(NULL AS TEXT), or CAST(NULL AS BLOB) beside a blob.
+  - `NULL as an argument`: An argument of `char` is NULL. **Instead:** SQLite reads it as the character NUL, which no text of s4ql has.
+  - `number as an argument`: The argument of `lower` or `hex` is a number literal, with or without a sign, an operator of arithmetic, or a negation, as in `lower(1)`, `hex(-1)`, or `hex(v + 1)`. SQLite writes the number as text. The offset is that of the first token of the argument, after a sign that is part of it.
+  - `NULL as an argument`: The argument of `lower` or `hex` is NULL. SQLite gives NULL for `lower(null)` and the empty text for `hex(null)`. The offset is that of the `NULL`.
+  - `blob as an argument`: The argument of `lower` is a blob or a call of `randomblob`, as in `lower(x'41')`. SQLite reads the blob as text. `hex` takes a blob. The offset is that of the blob.
+  - `select lower(5) as v` → `select lower('5') as v`
+- `text and a blob in a call of instr`
+  - In the parentheses of a DEFAULT, a call of `instr` has a text and a blob, which SQLite compares as texts. The offset is that of the name. **Instead:** Write CAST(... AS TEXT) for the blob.
+- `… in a concatenation`
+  - `number in a concatenation`: An operand of `||` is a number literal, with or without a sign, an operator of arithmetic, or a negation, as in `v || 1`, `1.5 || v`, `v || -1`, `v || (w + 1)`, or `v || -w`. SQLite writes the number as text. The offset is that of the first token of the operand, inside its parentheses: `v || (w + 1)` is at the `w`.
+  - `NULL in a concatenation`: An operand of `||` is NULL, as in `v || null`, which SQLite gives as NULL. The offset is that of the `NULL`.
+  - `blob in a concatenation`: An operand of `||` is a blob or a call of `randomblob`, as in `x'01' || v`. SQLite reads the blob as text. The offset is that of the blob.
+  - **Instead:** Write the text in quotes, or CAST(v AS TEXT), or NULL in place of a concatenation with NULL, which gives NULL.
+  - `select title || views as v from posts` → `select title || cast(views as text) as v from posts`
+- `argument …, for LIMIT, which takes an integer from 0`
+  - **Instead:** Pass an integer from 0, or leave LIMIT out for every row.
+- `argument …, which is text that …`
+  - **Instead:** Pass it as a \[]byte, for a BLOB.
+- `argument …, which is a real that is not a number`
+  - **Instead:** Pass nil, for NULL.
+- `argument …, which is an infinite real`
+  - **Instead:** Pass a finite number.
+- `argument …, which has no value`
+  - **Instead:** Pass nil, for NULL.
+- `argument …, which is …, for …`
+  - **Instead:** Give a value of the column's type: 3.0 for 3 for a REAL, a number without quotes for an INT, a text in quotes for a TEXT, an argument of that type, or a CAST to it for an expression.
+- `argument … of type …`
+  - **Instead:** Pass an integer, a float64, a string, a \[]byte, or nil.
+- `… compared with …`
+  - **Instead:** Give both sides one type: 3.0 for 3 beside a REAL, a number without quotes beside a number, a text in quotes beside a TEXT, an argument of the column's type, or CAST(c AS REAL) or CAST(c AS TEXT) for a column of another type.
+  - `select id from posts where rating > 3` → `select id from posts where rating > 3.0`
+- `… in a call of …`
+  - **Instead:** Give each argument the type that the function takes: CAST(v AS TEXT) for a number or a blob in a function of texts, and CAST(v AS INTEGER) or CAST(v AS REAL) for a text in one of numbers.
+  - `select lower(views) as v from posts` → `select lower(cast(views as text)) as v from posts`
+- `… for the column … of type …`
+  - `update posts set rating = 5 where id = 1` → `update posts set rating = 5.0 where id = 1`
+- `… in sum`
+  - **Instead:** Give the aggregate numbers, as in sum(CAST(v AS INTEGER)).
+- `… in avg`
+  - **Instead:** Give the aggregate numbers, as in avg(CAST(v AS REAL)).
+  - `select avg(title) from posts` → `select avg(cast(title as real)) from posts`
+- `an alias …`
+  - **Instead:** Write a CAST(v AS ...) to the type that the place takes.
+
+## Limits
+
+- `text longer than SQLite's limit`
+  - The text is longer than 1,000,000,000 bytes. The offset is that of the first byte past the limit.
+  - **Instead:** Make it smaller, or run it as several statements in one transaction.
+- `statement beyond a limit of the parser`
+  - The statement is nested deeper than the parser reads, or is longer. The offset is that of the statement's first token.
+  - **Instead:** Make it smaller, or run it as several statements in one transaction.
+- `compound SELECT of more than 500 SELECTs`
+  - A compound of more SELECTs than SQLite takes, in a statement that does not have SQLite's error for it: one with EXPLAIN or a parameter other than `?`, or for which SQLite can give another error first (`failsBefore`). **Instead:** Write parts of it in subqueries in FROM with the same operator between all, as in SELECT \* FROM (SELECT ... UNION SELECT ...) UNION SELECT \* FROM (SELECT ... UNION SELECT ...).
+- `more than 1000 SELECTs, each CTE counted once for every SELECT that reads it`
+  - A statement whose CTEs and compounds would run more SELECTs than that. The offset is that of the statement.
+- `more than 100 CTEs and subqueries in FROM, each read by the next`
+  - A chain of more than 100 bodies. SQLite refuses about 1,000. The offset is that of the statement.
+- `more than 250 columns in a …`
+  - `more than 250 columns in a UNIQUE`: A table constraint UNIQUE names more columns than s4ql takes, as of a PRIMARY KEY. The offset is that of the 251st.
+  - `more than 250 columns in a FOREIGN KEY`: A FOREIGN KEY names more columns than s4ql takes, as of a PRIMARY KEY.
+  - `more than 250 columns in a PRIMARY KEY`: A table constraint PRIMARY KEY names more columns than s4ql takes, for which SQLite's limit on the depth of an expression decides. The offset is that of the 251st.
+- `parameter beyond SQLite's limit`
+  - The value or the count of LIMIT is one more than 32,766 parameters of the statement, also in a subquery. SQLite gives `too many SQL variables`.
+  - **Instead:** Make it smaller, or run it as several statements in one transaction.
+- `WHERE deeper than SQLite's limit`
+  - The conditions of WHERE and ON, joined by AND and OR, and by AND when both clauses occur, make an expression deeper than 1,000, `SQLITE_MAX_EXPR_DEPTH`, or the WHERE and the select of a subquery in it are together higher than 1,000. SQLite gives `Expression tree is too large (maximum depth 1000)`, for the first while it parses, and for the second when it resolves the names, once it has found the tables. The offset is that of the AND or OR that makes it too deep, or of the token after a condition with a subquery that makes the AND or OR before it too deep, or of the closing parenthesis of a subquery whose select makes it too deep, or of the token after a comparison with a subquery or an expression that makes it too deep, or of the opening parenthesis of the first subquery whose select is too high together with the WHERE.
+  - **Instead:** Write IN for a long OR of one column, or run it as several statements in one transaction.
+- `index beyond SQLite's limit`
+  - CREATE INDEX has more than 2,000 columns, `SQLITE_MAX_COLUMN`. SQLite gives `too many columns in index` once it has found the table. The offset is that of the 2,001st column.
+  - **Instead:** Leave out the last columns.
+- `expression deeper than SQLite's limit`
+  - The value of an assignment of SET, a result column of the select list, or the expression of a DEFAULT in parentheses is an expression deeper than 1,000, `SQLITE_MAX_EXPR_DEPTH`. SQLite gives `Expression tree is too large (maximum depth 1000)` while it parses. The offset is that of the operator that makes it too deep, or of the token after an operand that makes it too deep. In WHERE, such an expression is `WHERE deeper than SQLite's limit`. It is also the name for an EXISTS of the select list whose height and that of its select are together higher than 1,000, which SQLite refuses when it resolves the names; the offset is that of EXISTS.
+  - **Instead:** Compute a part of it in the application, or write it with fewer levels.
+- `parentheses deeper than 100`
+  - An expression has a 101st parenthesis open inside 100 others, the parenthesis of a call included. SQLite has no such limit, but its parser refuses an expression nested deeper than its stack holds, with `Recursion limit`, from 831 levels of `(1 + (1 + ...))`. The offset is that of the 101st parenthesis.
+  - **Instead:** Leave out the ones that change nothing.
+- `more than 1000 aggregates`
+  - A statement holds more than 1,000 aggregates, counted as they stand in the text. The offset is that of the 1,001st aggregate.
+- `the …, whose statement in the cache is longer than the length limit`
+  - **Instead:** Make the statement that creates it smaller.

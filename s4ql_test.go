@@ -606,7 +606,7 @@ func TestOpen_cacheDir(t *testing.T) {
 				other := o
 				c.change(&other)
 				_, err := s4ql.OpenStore(t.Context(), w.host, w.client(), other, coreOptions())
-				want := fmt.Sprintf(`s4ql: open the cache: the cache belongs to another database: it records the database "s3://bucket/db at https://t3.storage.dev", and this instance opens the database %q; open each database with a cache of its own, or delete the cache, with its files -wal and -shm, if the database has moved`, c.opens)
+				want := fmt.Sprintf(`s4ql: open the cache: the cache belongs to another database: it records the database "s3://bucket/db at https://t3.storage.dev", and this instance opens the database %q`, c.opens)
 				is.Equal(t, want, failed(t, err).Error(), c.name)
 				is.True(t, !errors.Is(err, s4ql.ErrStopped), c.name)
 			}

@@ -347,29 +347,12 @@ func aliasedGroupRefusal(q *stmt.Select, name stmt.Name) []string {
 	if k < 0 || q.Results[k].Column.Raw != "" {
 		return nil
 	}
-	what := "value in GROUP BY; "
-	const one = "leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING"
-	var single func(e stmt.Expression) bool // Whether a column of e is in no aggregate.
-	single = func(e stmt.Expression) bool {
-		return e.Kind == stmt.ExprColumn || e.Kind != stmt.ExprAggregate && slices.ContainsFunc(e.Operands, single)
-	}
+	what := "value in GROUP BY"
 	switch e := q.Results[k].Value.Expression; {
-	case e.HasAggregate():
+	case e.HasAggregate(), e.HasColumn() && !e.Random():
 		return nil
 	case e.Random():
-		what = "randomblob in GROUP BY; group the rows in the application"
-	case e.HasColumn():
-		return nil
-	case len(q.GroupBy) > 1:
-		what += "leave out the term, which groups nothing"
-	case q.Having != nil, slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool {
-		return r.Star || r.Column.Raw != "" || single(r.Value.Expression)
-	}):
-		what += "read the rows of the group in a statement of their own, and compute it in the application"
-	case slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.HasAggregate() }):
-		what += one
-	default:
-		what += "add count(*) to the select list, " + one
+		what = "randomblob in GROUP BY"
 	}
 	return []string{fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, name.Offset)}
 }

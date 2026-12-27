@@ -96,9 +96,6 @@ type JoinModel struct {
 	Keyed bool
 	// Needs are the names of the unique indexes that tell the rows apart under a LIMIT, joined by commas.
 	Needs string
-	// lacks is what the refusal of a LIMIT on a join names: the key of each table that its order lacks, and what
-	// [besideKey] says of its unique sets.
-	lacks string
 	// twice refuses a term of ORDER BY or GROUP BY that an earlier one of the clause is too, or is "".
 	twice string
 	// Outer is the access to the first table.
@@ -245,9 +242,6 @@ type joinLoop struct {
 	guard []*joinCondition
 	// probes are the columns of the tables before it that supply the lookup's values.
 	probes []joinColumn
-	// advice is the start of what the refusal of the join without a lookup says to do, or "" if none of its
-	// conditions could use an index.
-	advice string
 }
 
 // joinColumn is the column at the position of the table at side in FROM.
@@ -694,8 +688,6 @@ func (m *JoinModel) lookupOf(inner int) error {
 	loop := &m.loops[inner-1]
 	var probes []probe
 	var terms []stmt.Condition
-	// behind is the advice on the first equality behind a left join that would find rows of its table in its ON.
-	behind := ""
 	columns, indexes := m.tables[inner].Columns, m.tables[inner].Indexes
 	// equal are the columns of the rows of a body that find them, all together.
 	var equal []IndexKeyColumn
@@ -730,31 +722,10 @@ func (m *JoinModel) lookupOf(inner int) error {
 		}
 		column := columns[p.position]
 		if moved {
-			leads := KeyOf(columns)[0] == p.position || slices.ContainsFunc(indexes, func(ix TableIndex) bool { return ix.Columns[0].Position == p.position })
-			if p.op == stmt.OpEqual && leads && behind == "" {
-				move := "move the equality on " + m.names[inner] + "." + column.Name + " into "
-				behind = "WHERE does not find rows of the right table; " + move + "ON, "
-				others := 0
-				for _, o := range m.all {
-					if o.join == c.join {
-						others++
-					}
-				}
-				switch {
-				case c.join > 0 && others > 1:
-					behind = "the ON of a later join does not find rows of the right table; " + move + "its own ON, "
-				case c.join > 0:
-					// The later join would be left without an ON.
-					behind = "the ON of a later join does not find rows of the right table; write JOIN "
-				}
-			}
 			continue
 		}
 		if p.op == stmt.OpIsNull && !takesNull(column) || p.op != stmt.OpEqual && m.tables[inner].Body != nil {
 			continue
-		}
-		if loop.advice == "" && (p.op == stmt.OpEqual || p.op == stmt.OpIsNull) {
-			loop.advice = "create an index on " + loop.Table.Value + "(" + column.Name + ")"
 		}
 		term := stmt.Condition{Column: stmt.Name{Raw: Quote(column.Name), Value: column.Name}, Operator: p.op}
 		if p.op != stmt.OpIsNull && p.op != stmt.OpIsNotNull {
@@ -769,9 +740,6 @@ func (m *JoinModel) lookupOf(inner int) error {
 		indexes = []TableIndex{{Name: "rows", Columns: equal}}
 		m.tables = slices.Clone(m.tables)
 		m.tables[inner].Indexes = indexes
-	}
-	if behind != "" {
-		loop.advice = behind
 	}
 	var ok bool
 	if loop.access, ok = ChosenAccess(columns, indexes, &stmt.Select{Where: terms}, nil); !ok {
@@ -834,8 +802,6 @@ func (m *JoinModel) order() error {
 		}
 	}
 	m.Keyed = true
-	var keys []string
-	beside := ""
 	for side, t := range m.tables {
 		if m.limit < 0 {
 			break
@@ -845,27 +811,13 @@ func (m *JoinModel) order() error {
 			m.Keyed = m.Keyed && !t.Body.Hidden
 			for _, position := range t.Body.Key {
 				m.Keyed = m.Keyed && has(position)
-				keys = append(keys, nameInAdvice(m.names[side])+"."+nameInAdvice(t.Columns[position].Name))
 			}
 			continue
 		}
 		index, ok := t.tellsApart(has)
 		m.Keyed = m.Keyed && ok
 		m.Needs = addNeed(m.Needs, index)
-		text := func(position int) string {
-			return nameInAdvice(m.names[side]) + "." + nameInAdvice(t.Columns[position].Name)
-		}
-		if !ok {
-			beside += besideKey(t.Columns, t.uniqueSets(), has, text)
-		} else if slices.ContainsFunc(KeyOf(t.Columns), func(position int) bool { return !has(position) }) {
-			// A unique set does for the table.
-			continue
-		}
-		for _, position := range KeyOf(t.Columns) {
-			keys = append(keys, text(position))
-		}
 	}
-	m.lacks = strings.Join(keys, ", ") + beside + " (at offset "
 	return nil
 }
 
@@ -875,7 +827,7 @@ func (m *JoinModel) repeats() error {
 	for i, e := range m.q.GroupBy {
 		term := located(m.q, e, ColumnsOf(m.tables)...)
 		if slices.ContainsFunc(terms, term.Equal) {
-			m.twice = fmt.Sprintf("column named twice in GROUP BY; leave out the later one%v (at offset %v)", oneSpelling(term), m.q.GroupOffsets[i])
+			m.twice = fmt.Sprintf("column named twice in GROUP BY (at offset %v)", m.q.GroupOffsets[i])
 			return nil
 		}
 		terms = append(terms, term)
@@ -890,7 +842,7 @@ func (m *JoinModel) repeats() error {
 				if o.Expression.Present() {
 					at = o.Expression.Span.Start
 				}
-				m.twice = fmt.Sprintf("column named twice in ORDER BY; leave out the later one (at offset %v)", at)
+				m.twice = fmt.Sprintf("column named twice in ORDER BY (at offset %v)", at)
 				return nil
 			}
 			groups[o.Group] = true
@@ -910,7 +862,7 @@ func (m *JoinModel) repeats() error {
 			of = [2]int{-1, o.Result}
 		}
 		if seen[of] {
-			m.twice = fmt.Sprintf("column named twice in ORDER BY; leave out the later one (at offset %v)", o.Name.Offset)
+			m.twice = fmt.Sprintf("column named twice in ORDER BY (at offset %v)", o.Name.Offset)
 			return nil
 		}
 		seen[of] = true
@@ -1999,22 +1951,21 @@ func (m *JoinModel) Outcome(drawn []bool) (JoinOutcome, error) {
 	return JoinOutcome{Rows: rows}, nil
 }
 
-// The starts of the messages of [JoinModel.Refusal].
+// The messages of [JoinModel.Refusal], or how they start.
 const (
-	refusedUnordered  = "LIMIT without ORDER BY; "
-	refusedTie        = "LIMIT under an ORDER BY that can tie; "
+	refusedUnordered  = "LIMIT without ORDER BY"
+	refusedTie        = "LIMIT under an ORDER BY that can tie"
 	refusedGroupLimit = "LIMIT without ORDER BY on every GROUP BY column"
-	refusedLimit      = "LIMIT on a join without ORDER BY on both primary keys; include "
-	refusedLimits     = "LIMIT on a join without ORDER BY on all primary keys; include "
+	refusedLimit      = "LIMIT on a join without ORDER BY on all primary keys"
 	refusedLookup     = "join without a lookup on "
 	refusedLater      = "ON that names "
 	refusedLeftLater  = "ON of a left join that names "
 )
 
-// Refusal is the start of the message with which s4ql refuses the statement, or "".
+// Refusal is the message with which s4ql refuses the statement, without the offset unless it is that of a term, or "".
 func (m *JoinModel) Refusal() string {
 	if c := m.later(); c != nil {
-		return map[bool]string{true: refusedLeftLater, false: refusedLater}[c.match]
+		return map[bool]string{true: refusedLeftLater, false: refusedLater}[c.match] + m.names[c.last] + ", a table after its join"
 	}
 	switch {
 	case m.twice != "":
@@ -2027,13 +1978,13 @@ func (m *JoinModel) Refusal() string {
 	case !m.Keyed && m.aggregated():
 		return refusedGroupLimit
 	case !m.Keyed && m.one:
-		return tieOf(m.q, m.tables[0]) + " (at offset "
+		return tieOf(m.q, m.tables[0])
 	case !m.Keyed:
-		return map[bool]string{true: refusedLimits, false: refusedLimit}[len(m.tables) > 2] + m.lacks
+		return refusedLimit
 	}
 	for i, l := range m.loops {
 		if len(l.access.Pins) == 0 && !m.tables[i+1].Body.one() {
-			return map[bool]string{true: "left "}[l.Left] + refusedLookup + l.Table.Value + "; " + l.advice
+			return map[bool]string{true: "left "}[l.Left] + refusedLookup + l.Table.Value
 		}
 	}
 	return ""
@@ -2070,7 +2021,7 @@ func (m *JoinModel) refusedAt() int {
 // [JoinModel.Refusal] can give for a join, and not that of another rule or of a subquery.
 func JoinRefusal(message string) bool {
 	refusal, ok := strings.CutPrefix(message, "s4ql: not supported: ")
-	return ok && slices.ContainsFunc([]string{"column named twice in ORDER BY; ", "column named twice in GROUP BY; ", refusedGroupLimit, refusedLimit, refusedLimits, "left " + refusedLookup, refusedLookup, refusedLeftLater, refusedLater}, func(prefix string) bool { return strings.HasPrefix(refusal, prefix) })
+	return ok && slices.ContainsFunc([]string{"column named twice in ORDER BY", "column named twice in GROUP BY", refusedGroupLimit, refusedLimit, "left " + refusedLookup, refusedLookup, refusedLeftLater, refusedLater}, func(prefix string) bool { return strings.HasPrefix(refusal, prefix) })
 }
 
 // Judge compares the outcome got of the engine with that of SQLite in the directions that the event of
@@ -2088,13 +2039,8 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		case count != nil:
 			kind, _, _ := strings.Cut(want, " on ")
 			kind, _, _ = strings.Cut(kind, " (at ")
-			for _, tie := range []string{refusedUnordered, refusedTie} {
-				if strings.HasPrefix(kind, tie) {
-					// What the advice names is not a kind.
-					kind = tie
-				}
-			}
-			count("refused by the rules: " + strings.TrimSuffix(strings.TrimSuffix(kind, " that names "), "; "))
+			kind, _, _ = strings.Cut(kind, " that names ")
+			count("refused by the rules: " + kind)
 		}
 		return "", nil
 	}

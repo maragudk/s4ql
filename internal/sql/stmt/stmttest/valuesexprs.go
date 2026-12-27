@@ -15,7 +15,7 @@ import (
 type valuesSequence struct {
 	clock *timeSequence
 	setup []string
-	// queue holds the setup, and then the calls that follow the advice of a refusal.
+	// queue holds the setup, and then the calls that follow a refusal.
 	queue []Call
 }
 
@@ -370,16 +370,15 @@ func (d valuesDraw) faulty() string {
 	return "insert into v (k, n) values (" + d.key() + ", " + d.integer() + ") returning zz"
 }
 
-// refused gives a form in VALUES that s4ql refuses with advice, and puts the calls that follow it in the
-// queue.
+// refused gives a form in VALUES that s4ql refuses, and puts the calls that follow it in the queue.
 func (s *valuesSequence) refused(d valuesDraw) Call {
-	refuse := func(src, why, advice string, then ...Call) Call {
+	refuse := func(src, why, form string, then ...Call) Call {
 		for _, c := range then {
 			c.Follows, c.Supported = why, true
 			s.queue = append(s.queue, c)
 		}
 		c := d.call(src)
-		c.Supported, c.Refusal, c.Advice = false, why, advice
+		c.Supported, c.Refusal, c.Form = false, why, form
 		return c
 	}
 	k := fmt.Sprint(20 + d.r.IntN(9))
@@ -387,27 +386,26 @@ func (s *valuesSequence) refused(d valuesDraw) Call {
 		return "insert into v (k, n) values (" + k + ", " + value + ") on conflict (k) do nothing"
 	}
 	pass := func(v any) Call { return Call{Src: insert("?"), Args: []any{v}} }
-	const compute = "; compute the value in the application and pass it as a ?"
 	switch d.r.IntN(9) {
 	case 0:
-		return refuse(insert("sign(-3)"), "compute a function in the application", compute, pass(int64(-1)))
+		return refuse(insert("sign(-3)"), "compute a function in the application", "function that s4ql does not have", pass(int64(-1)))
 	case 1:
-		return refuse(insert("(4)"), "leave the parentheses out", "parentheses; leave them out, which gives the same value", Call{Src: insert("4")})
+		return refuse(insert("(4)"), "leave the parentheses out", "parentheses", Call{Src: insert("4")})
 	case 2:
-		return refuse(insert("+4"), "leave the sign out", "+ sign; leave it out, which gives the same value", Call{Src: insert("4")})
+		return refuse(insert("+4"), "leave the sign out", "+ sign", Call{Src: insert("4")})
 	case 3:
-		return refuse(insert("(select max(k) from v)"), "run the subquery of a value on its own", "subquery; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?",
+		return refuse(insert("(select max(k) from v)"), "run the subquery of a value on its own", "subquery",
 			Call{Src: "select max(k) from v", Query: true})
 	case 4:
-		return refuse(insert("true"), "write 1 for true", "write 1 or 0", Call{Src: insert("1")})
+		return refuse(insert("true"), "write 1 for true", "TRUE or FALSE", Call{Src: insert("1")})
 	case 5:
-		return refuse(insert("1 or 0"), "compute an or in the application", "OR in VALUES"+compute, pass(int64(1)))
+		return refuse(insert("1 or 0"), "compute an or in the application", "OR in VALUES", pass(int64(1)))
 	case 6:
-		return refuse(insert("9 % 4"), "compute an operator in the application", compute, pass(int64(1)))
+		return refuse(insert("9 % 4"), "compute an operator in the application", "binary operator", pass(int64(1)))
 	case 7:
-		return refuse(insert("0x10"), "write a hex literal as a decimal", compute, pass(int64(16)))
+		return refuse(insert("0x10"), "write a hex literal as a decimal", "hex literal", pass(int64(16)))
 	}
-	return refuse("insert into v default values", "name a column in place of DEFAULT VALUES", "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out",
+	return refuse("insert into v default values", "name a column in place of DEFAULT VALUES", "DEFAULT VALUES",
 		Call{Src: "insert into w (n) values (" + d.pick("4 - 1", "3") + ") on conflict (s) do nothing"})
 }
 

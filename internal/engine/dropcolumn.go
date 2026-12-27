@@ -144,23 +144,13 @@ func heldColumn(t *s4qlpb.CreateTable, position int, held holders, name stmt.Nam
 	case held.child != "":
 		by = fmt.Sprintf("a FOREIGN KEY of %v references", held.child)
 	case held.indexes != nil:
-		return &stepError{err: &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("ALTER TABLE DROP COLUMN of the column %v, which an index holds; first write %v", column, dropIndexes(held.indexes))}}
+		return &stepError{err: &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("ALTER TABLE DROP COLUMN of the column %v, which an index holds", column)}}
 	default:
 		return nil
 	}
-	err := &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("ALTER TABLE DROP COLUMN of the column %v, which %v; in one transaction, read all rows, drop the table, create it without the column and the constraints that hold or reference it, insert the rows without its value, and create its other indexes again"+
-		", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way, and without the FOREIGN KEY if it references the column, and if one references the table itself, insert all rows in one INSERT", column, by)}
+	err := &stmt.NotSupportedError{Offset: name.Offset, What: fmt.Sprintf("ALTER TABLE DROP COLUMN of the column %v, which %v", column, by)}
 	if held.constraint == "UNIQUE" {
 		return err
 	}
 	return &stepError{err: err}
-}
-
-// dropIndexes gives the statements that drop the indexes with the names, for an advice.
-func dropIndexes(names []string) string {
-	drops := make([]string, len(names))
-	for i, name := range names {
-		drops[i] = "DROP INDEX " + identifier(name)
-	}
-	return strings.Join(drops, " and ")
 }

@@ -146,7 +146,7 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 	}
 	bound := boundArgs(args)
 	// SQLite refuses the ON of a left join that names a later table once the names are right, and s4ql refuses
-	// it with advice, which the model of joins judges.
+	// it, which the model of joins judges.
 	if want, refusals := p.listedPrepare(src, s, bound, o); want != "" && (!joined(s) || want != "1/1: ON clause references tables to its right") {
 		sel, isSelect := s.(*stmt.Select)
 		agg := isSelect && sel.HasAggregate()
@@ -1594,7 +1594,7 @@ func TestPair_selectList(t *testing.T) {
 						if filter == correlated {
 							want = "1/1: misuse of aggregate: " + fn + "()"
 						} else if at := strings.Index(src, fn+"(x) from u"); at >= 0 {
-							want = fmt.Sprintf("s4ql: not supported: aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application (at offset %d)", at+len(fn)+1)
+							want = fmt.Sprintf("s4ql: not supported: aggregate of columns outside a subquery alone (at offset %d)", at+len(fn)+1)
 						}
 						c := callExec
 						if strings.HasPrefix(head, "select") {

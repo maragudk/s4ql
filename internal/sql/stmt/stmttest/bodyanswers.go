@@ -378,7 +378,7 @@ func newDrawsDraw(r Rand) Call {
 	if s, err := stmt.Check(c.Src); err == nil {
 		if sel, ok := s.(*stmt.Select); ok && SharesDraw(sel) >= 0 {
 			c.Supported, c.Refusal = false, "two aggregates of randomblob that SQLite computes once"
-			c.Advice = "duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names"
+			c.Form = "duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names"
 		}
 	}
 	return c

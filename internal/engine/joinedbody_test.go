@@ -326,7 +326,7 @@ func TestEngine_joinedBodyErrors(t *testing.T) {
 			"select g.k, x.* from g join (select k, n from l) as x on 1 = 1 join l as x on 1 = 1",
 		} {
 			is.True(t, d.o.prepare(t, src) == nil, src)
-			fails(d, src, "not supported: * over a table and a CTE or a subquery in FROM that are both named x; give each an alias of its own", "*")
+			fails(d, src, "not supported: * over a table and a CTE or a subquery in FROM that are both named x", "*")
 		}
 		d.draws(false, "select * from g as x join (select k, n from l) as y on y.k = x.k")
 	})
@@ -491,142 +491,85 @@ func TestEngine_joinedBodyTransaction(t *testing.T) {
 }
 
 func TestEngine_joinedBodyRefusals(t *testing.T) {
-	const (
-		held   = "; a CTE or a subquery in FROM of more than one row needs an equality of one of its columns with a column of the outer table or a constant, and where none holds for every pair, a result column one of the value 1, and x.one = 1 in the ON"
-		ties   = "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY; add "
-		limit  = "LIMIT on a join without ORDER BY on both primary keys; include "
-		byName = ", with every column under its name, such as x.k AS k, in place of a * that would show it"
-	)
-	one1 := strings.ReplaceAll(strings.ReplaceAll(held, "column one of", "column one1 of"), "x.one", "x.one1")
-	starred := strings.ReplaceAll(strings.ReplaceAll(held, "equality of", "equality in ON of"), "outer", "left") + byName
-	whole := func(rows []string) []string { return rows }
-	first := func(rows []string) []string {
-		var cut []string
-		for _, r := range rows {
-			cut = append(cut, r[:strings.LastIndexByte(r, ',')])
-		}
-		return cut
-	}
 	for _, tc := range []struct {
 		src, what, at string
 		// after is how many bytes after the last at the offset is.
 		after int
-		// rewrite follows the message, and its rows, after apply, are those of SQLite for src. It is "" where the message
-		// names no way to the same rows.
-		rewrite string
-		apply   func([]string) []string
 	}{
-		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from g join x on x.c > g.k", what: "join without a lookup on x" + held, at: "x on",
-			rewrite: "with x as (select g, count(*) as c, 1 as one from l group by g) select g.k, x.c from g join x on x.one = 1 and x.c > g.k", apply: whole},
+		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from g join x on x.c > g.k", what: "join without a lookup on x", at: "x on"},
 		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from g left join x on x.c > g.k",
-			what: "left join without a lookup on x; a CTE or a subquery in FROM of more than one row needs an equality in ON of one of its columns with a column of the left table or a constant, and where none holds for every pair, a result column one of the value 1, and x.one = 1 in the ON", at: "x on",
-			rewrite: "with x as (select g, count(*) as c, 1 as one from l group by g) select g.k, x.c from g left join x on x.one = 1 and x.c > g.k", apply: whole},
-		{src: "select g.k, c from g join (select g, count(*) as c from l group by g) on c > k", what: "join without a lookup on x" + held + ", with x as the alias of the subquery", at: "select g, count",
-			rewrite: "select g.k, c from g join (select g, count(*) as c, 1 as one from l group by g) as x on x.one = 1 and c > k", apply: whole},
-		{src: "with x as (select g, max(k) as m from l group by g) select l.s, g.k from x join l on l.k = x.m join g on g.s = l.s", what: "join without a lookup on g; create an index on g(s)", at: "g on"},
-		{src: "with x as (select g, n from l) select g.k, x.n from g join x on x.g = g.k order by x.n, g.k limit 2", what: ties + "k to the list of x, under a name of its own, and order by it too", at: "limit", after: 6,
-			rewrite: "with x as (select g, n, k as k2 from l) select g.k, x.n, x.k2 from g join x on x.g = g.k order by x.n, g.k, x.k2 limit 2", apply: first},
-		{src: "with x as (select g, count(*) as c from l group by g) select x.c, g.k from g join x on x.g = g.k order by g.k limit 1", what: limit + "g.k, x.g", at: "limit", after: 6,
-			rewrite: "with x as (select g, count(*) as c from l group by g) select x.c, g.k from g join x on x.g = g.k order by g.k, x.g limit 1", apply: whole},
+			what: "left join without a lookup on x", at: "x on"},
+		{src: "select g.k, c from g join (select g, count(*) as c from l group by g) on c > k", what: "join without a lookup on a subquery", at: "select g, count"},
+		{src: "with x as (select g, max(k) as m from l group by g) select l.s, g.k from x join l on l.k = x.m join g on g.s = l.s", what: "join without a lookup on g", at: "g on"},
+		{src: "with x as (select g, n from l) select g.k, x.n from g join x on x.g = g.k order by x.n, g.k limit 2", what: "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY", at: "limit", after: 6},
+		{src: "with x as (select g, count(*) as c from l group by g) select x.c, g.k from g join x on x.g = g.k order by g.k limit 1", what: "LIMIT on a join without ORDER BY on all primary keys", at: "limit", after: 6},
 		{src: "with x as (select g, n from l) select g.k, x.n, row_number() over (order by x.n) from g join x on x.g = g.k",
-			what: "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; add k to the list of x, under a name of its own, and order its window by it and g.k too", at: "row_number",
-			rewrite: "with x as (select g, n, k as k2 from l) select g.k, x.n, row_number() over (order by x.n, x.k2, g.k) from g join x on x.g = g.k", apply: whole},
+			what: "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", at: "row_number"},
 		// A row without a match has a NULL that nothing else in the list decides.
-		{src: "select distinct x.m from g left join (select max(k) as m from l) as x on x.m > g.k + 2 limit 2", what: "LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY x.m", at: "limit", after: 6,
-			rewrite: "select distinct x.m from g left join (select max(k) as m from l) as x on x.m > g.k + 2 order by x.m limit 2", apply: whole},
+		{src: "select distinct x.m from g left join (select max(k) as m from l) as x on x.m > g.k + 2 limit 2", what: "LIMIT on SELECT DISTINCT without ORDER BY", at: "limit", after: 6},
 		// A group of NULL and a row without a match have the same key.
-		{src: "select distinct x.g, x.c from g left join (select g, count(*) as c from l group by g) as x on x.c = g.k order by x.g limit 1", what: "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add x.c to the ORDER BY", at: "limit", after: 6,
-			rewrite: "select distinct x.g, x.c from g left join (select g, count(*) as c from l group by g) as x on x.c = g.k order by x.g, x.c limit 1", apply: whole},
+		{src: "select distinct x.g, x.c from g left join (select g, count(*) as c from l group by g) as x on x.c = g.k order by x.g limit 1", what: "LIMIT on SELECT DISTINCT under an ORDER BY that can tie", at: "limit", after: 6},
 		// The equal rows of a UNION ALL have numbers that differ.
 		{src: "with u as (select 1 as a union all select 1), x as (select a, row_number() over (order by a) as rn from u) select g.k, x.rn from g join x on x.a = g.k order by g.k, x.a limit 1",
-			what: limit + "g.k, x.a, x.rn", at: "limit", after: 6,
-			rewrite: "with u as (select 1 as a union all select 1), x as (select a, row_number() over (order by a) as rn from u) select g.k, x.rn from g join x on x.a = g.k order by g.k, x.a, x.rn limit 1", apply: whole},
+			what: "LIMIT on a join without ORDER BY on all primary keys", at: "limit", after: 6},
 		{src: "with u as (select 1 as a union all select 1), x as (select row_number() over (order by a) as rn from u) select g.k, x.rn from g join x on x.rn = g.k order by g.k limit 1",
-			what: ties + "a to the list of x, under a name of its own, and order by it and x.rn too", at: "limit", after: 6,
-			rewrite: "with u as (select 1 as a union all select 1), x as (select a as b, row_number() over (order by a) as rn from u) select g.k, x.rn from g join x on x.rn = g.k order by x.b, g.k, x.rn limit 1", apply: whole},
-		// A star would show the column that the advice adds, by which a row with a match differs from one without.
-		{src: "select distinct x.* from g left join (select distinct s from l) as x on x.s is null and g.k = 1", what: "left join without a lookup on x" + starred, at: "select distinct s",
-			rewrite: "select distinct x.s from g left join (select distinct s, 1 as one from l) as x on x.one = 1 and x.s is null and g.k = 1", apply: whole},
+			what: "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY", at: "limit", after: 6},
+		{src: "select distinct x.* from g left join (select distinct s from l) as x on x.s is null and g.k = 1", what: "left join without a lookup on x", at: "select distinct s"},
 		// ORDER BY takes the first result column of a name, as those of a star are, and then a column of a table.
-		{src: "select x.*, 0 - x.n as n from g join (select k, n from l order by k limit 2) as x on x.n > g.k order by n, g.k, x.k limit 1", what: "join without a lookup on x" + held + byName, at: "select k, n",
-			rewrite: "select x.k as k, x.n as n, 0 - x.n as n from g join (select k, n, 1 as one from l order by k limit 2) as x on x.one = 1 and x.n > g.k order by n, g.k, x.k limit 1", apply: whole},
+		{src: "select x.*, 0 - x.n as n from g join (select k, n from l order by k limit 2) as x on x.n > g.k order by n, g.k, x.k limit 1", what: "join without a lookup on x", at: "select k, n"},
 		// A column one of another table would not be one of a kind.
-		{src: "select one, x.n from (select distinct k as one from g) as g join (select distinct n from l) as x on x.n > one", what: "join without a lookup on x" + one1, at: "select dist",
-			rewrite: "select one, x.n from (select distinct k as one from g) as g join (select distinct n, 1 as one1 from l) as x on x.one1 = 1 and x.n > one", apply: whole},
+		{src: "select one, x.n from (select distinct k as one from g) as g join (select distinct n from l) as x on x.n > one", what: "join without a lookup on x", at: "select dist"},
 		// A column one of the body is none of the value 1.
-		{src: "select g.k, x.one from g join (select distinct n as one from l) as x on x.one > g.k", what: "join without a lookup on x" + one1, at: "select dist",
-			rewrite: "select g.k, x.one from g join (select distinct n as one, 1 as one1 from l) as x on x.one1 = 1 and x.one > g.k", apply: whole},
+		{src: "select g.k, x.one from g join (select distinct n as one from l) as x on x.one > g.k", what: "join without a lookup on x", at: "select dist"},
 		// The alias of a CTE is the name of its columns.
-		{src: "with y as (select g, count(*) as c from l group by g) select g.k, x.c from g join y as x on x.c > g.k", what: "join without a lookup on y" + held, at: "y as x",
-			rewrite: "with y as (select g, count(*) as c, 1 as one from l group by g) select g.k, x.c from g join y as x on x.one = 1 and x.c > g.k", apply: whole},
-		{src: "with x(a, c) as (select g, count(*) from l group by g) select g.k, x.c from g join x on x.c > g.k", what: "join without a lookup on x" + held, at: "x on",
-			rewrite: "with x(a, c, one) as (select g, count(*), 1 from l group by g) select g.k, x.c from g join x on x.one = 1 and x.c > g.k", apply: whole},
-		{src: "select g.k, x.k from g join (select k from l union all select n from l) as x on x.k > g.k", what: "join without a lookup on x" + held, at: "select k",
-			rewrite: "select g.k, x.k from g join (select k, 1 as one from l union all select n, 1 from l) as x on x.one = 1 and x.k > g.k", apply: whole},
+		{src: "with y as (select g, count(*) as c from l group by g) select g.k, x.c from g join y as x on x.c > g.k", what: "join without a lookup on y", at: "y as x"},
+		{src: "with x(a, c) as (select g, count(*) from l group by g) select g.k, x.c from g join x on x.c > g.k", what: "join without a lookup on x", at: "x on"},
+		{src: "select g.k, x.k from g join (select k from l union all select n from l) as x on x.k > g.k", what: "join without a lookup on x", at: "select k"},
 		{src: "select distinct a, x.n from (select k, a from g) join (select g, count(*) as n from l group by g) as x on x.g = k limit 3",
-			what: "LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY x1.a, x.n, with x1 as the alias of the subquery", at: "limit", after: 6,
-			rewrite: "select distinct a, x.n from (select k, a from g) as x1 join (select g, count(*) as n from l group by g) as x on x.g = k order by x1.a, x.n limit 3", apply: whole},
-		{src: "with x as (select max(k) as m from l) select g.k, x.m from x join g", what: "join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1", at: "join g", after: 6,
-			rewrite: "with x as (select max(k) as m from l) select g.k, x.m from g join x on 1 = 1", apply: whole},
-		{src: "select * from (select max(k) as m from l) as x join g order by 1 desc, 2 limit 1", what: "join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1, and write the columns in the order that they have now, each under its name, such as x.k AS k, in place of *", at: "join g", after: 7,
-			rewrite: "select x.m as m, g.k as k, g.a as a, g.s as s from g join (select max(k) as m from l) as x on 1 = 1 order by 1 desc, 2 limit 1", apply: whole},
+			what: "LIMIT on SELECT DISTINCT without ORDER BY", at: "limit", after: 6},
+		{src: "with x as (select max(k) as m from l) select g.k, x.m from x join g", what: "join without ON", at: "join g", after: 6},
+		{src: "select * from (select max(k) as m from l) as x join g order by 1 desc, 2 limit 1", what: "join without ON", at: "join g", after: 7},
 		// An expression of the row before finds no rows, and its column alone would give others.
-		{src: "select g.k, x.g from g join (select distinct g from l) as x on x.g = g.k + 1", what: "join without a lookup on x" + held, at: "select distinct g",
-			rewrite: "select g.k, x.g from g join (select distinct g, 1 as one from l) as x on x.one = 1 and x.g = g.k + 1", apply: whole},
+		{src: "select g.k, x.g from g join (select distinct g from l) as x on x.g = g.k + 1", what: "join without a lookup on x", at: "select distinct g"},
 		// Another order of the tables of a left join would be another question.
 		{src: "with x as (select max(k) as m from l) select x.m, g.k from x left join g", what: "join without ON", at: "join g", after: 6},
-		{src: "with x as (select max(k) as m from l) select x.m, g.k from g left join x", what: "join without ON; where a CTE or a subquery in FROM on the right of a LEFT JOIN gives at most one row, such as an aggregate without GROUP BY, write ON 1 = 1", at: "join x", after: 6,
-			rewrite: "with x as (select max(k) as m from l) select x.m, g.k from g left join x on 1 = 1", apply: whole},
+		{src: "with x as (select max(k) as m from l) select x.m, g.k from g left join x", what: "join without ON", at: "join x", after: 6},
 		// The side of the OR that is IS NULL finds no row of a body.
-		{src: "with x as (select distinct n as a from l) select g.k, x.a from g join x on x.a is null or x.a = g.k", what: "join without a lookup on x" + held, at: "x on",
-			rewrite: "with x as (select distinct n as a, 1 as one from l) select g.k, x.a from g join x on x.one = 1 and (x.a is null or x.a = g.k)", apply: whole},
-		// The alias of the advice changes nothing in how the statement runs.
-		{src: "select g.k, b from g join (select k, n as b from l) on b = g.k", what: "join without a lookup on l; create an index on l(n) or write the tables in the other order", at: "l)",
-			rewrite: "select g.k, b from (select k, n as b from l) join g on b = g.k", apply: whole},
-		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from x right join g on g.k = x.g", what: "RIGHT join; swap the tables and write LEFT JOIN", at: "right",
-			rewrite: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from g left join x on g.k = x.g", apply: whole},
+		{src: "with x as (select distinct n as a from l) select g.k, x.a from g join x on x.a is null or x.a = g.k", what: "join without a lookup on x", at: "x on"},
+		{src: "select g.k, b from g join (select k, n as b from l) on b = g.k", what: "join without a lookup on l", at: "l)"},
+		{src: "with x as (select g, count(*) as c from l group by g) select g.k, x.c from x right join g on g.k = x.g", what: "RIGHT join", at: "right"},
 		// A correlated subquery finds no row of the body, and the place of its row is a later table.
 		{src: "select g.k, x.c from g join (select g, count(*) as c from l group by g) as x on x.g = (select max(o.k) from g as o where o.k = y.k) join g as y on y.k = g.k",
-			what: "ON that names y, a table after its join; find the rows of x by an equality of one of its columns with a column of an earlier table or a constant, which can give other rows, and where none holds for every pair, by a result column one of the value 1, and x.one = 1 in the ON", at: "select g, count",
-			rewrite: "select g.k, x.c from g join (select g, count(*) as c from l group by g) as x on x.g = g.k join g as y on y.k = g.k where x.g = (select max(o.k) from g as o where o.k = y.k)", apply: whole},
+			what: "ON that names y, a table after its join", at: "select g, count"},
 		{src: "select g.k, x.s from g join (select distinct s from l) as x on x.s is null and y.k > 0 join g as y on y.k = g.k",
-			what: "ON that names y, a table after its join; find the rows of x by an equality of one of its columns with a column of an earlier table or a constant, which can give other rows, and where none holds for every pair, by a result column one of the value 1, and x.one = 1 in the ON", at: "select distinct s",
-			rewrite: "select g.k, x.s from g join (select distinct s, 1 as one from l) as x on x.one = 1 and x.s is null join g as y on y.k = g.k where y.k > 0", apply: whole},
+			what: "ON that names y, a table after its join", at: "select distinct s"},
 		{src: "select g.k as one, x.s from g join (select distinct s from l) as x on x.s is null and y.k > 0 join g as y on y.k = g.k",
-			what: "ON that names y, a table after its join; find the rows of x by an equality of one of its columns with a column of an earlier table or a constant, which can give other rows, and where none holds for every pair, by a result column one1 of the value 1, and x.one1 = 1 in the ON", at: "select distinct s",
-			rewrite: "select g.k as one, x.s from g join (select distinct s, 1 as one1 from l) as x on x.one1 = 1 and x.s is null join g as y on y.k = g.k where y.k > 0", apply: whole},
+			what: "ON that names y, a table after its join", at: "select distinct s"},
 		// A body that is merged has the keys and the indexes of its table.
 		{src: "select g.k, x.k from g join (select k, g from l) as x on x.g is null and y.k > 0 join g as y on y.k = g.k",
-			what: "ON that names y, a table after its join; move the condition into WHERE for the same rows", at: "select k, g",
-			rewrite: "select g.k, x.k from g join (select k, g from l) as x on x.g is null join g as y on y.k = g.k where y.k > 0", apply: whole},
+			what: "ON that names y, a table after its join", at: "select k, g"},
 		{src: "select g.k, x.k from g join (select k, n from l) as x on x.n > y.k join g as y on y.k = g.k",
-			what: "ON that names y, a table after its join; find the rows of x by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", at: "select k, n"},
+			what: "ON that names y, a table after its join", at: "select k, n"},
 		{src: "select g.k, x.k from g join (select k, g from l) as x on x.k is null and y.k > 0 join g as y on y.k = g.k",
-			what: "ON that names y, a table after its join; find the rows of x by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", at: "select k, g"},
+			what: "ON that names y, a table after its join", at: "select k, g"},
 		{src: "select g.k from g join (select k, n, n + 0 as c from l) as x on x.n > 0 and y.k > 0 join g as y on y.k = g.k where x.c = 5",
-			what: "ON that names y, a table after its join; find the rows of x by an equality of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", at: "select k, n"},
+			what: "ON that names y, a table after its join", at: "select k, n"},
 		{src: "select g.k, x.k from g join l as t on t.k = g.k and x.n > 0 left join (select k, n from l) as x on x.k > g.k where x.n = 5",
-			what: "ON that names x, a table after its join; move the condition into WHERE, and find the rows of x by an equality in its ON of the first column of a key or index with a column of an earlier table or a constant, which can give other rows", at: "l as t"},
+			what: "ON that names x, a table after its join", at: "l as t"},
 		{src: "select g.k, x.k from g join (select a as k, b as n from (select n as b, k as a from l) as q) as x on x.n = g.k and y.k > 0 join g as y on y.k = g.k",
-			what: "ON that names y, a table after its join; create an index on l(n), and move the condition into WHERE for the same rows", at: "select a as k"},
+			what: "ON that names y, a table after its join", at: "select a as k"},
 		// A merged body has the names of its table then, and no star.
-		{src: "select distinct x.* from (select k from g) as y left join (select distinct s from l) as x on x.s is null and y.k = 1", what: "left join without a lookup on x" + starred, at: "select distinct s",
-			rewrite: "select distinct x.s from (select k from g) as y left join (select distinct s, 1 as one from l) as x on x.one = 1 and x.s is null and y.k = 1", apply: whole},
-		{src: "select one, x.n from (select k as one from g) as y join (select distinct n from l) as x on x.n > one", what: "join without a lookup on x" + one1, at: "select dist",
-			rewrite: "select one, x.n from (select k as one from g) as y join (select distinct n, 1 as one1 from l) as x on x.one1 = 1 and x.n > one", apply: whole},
+		{src: "select distinct x.* from (select k from g) as y left join (select distinct s from l) as x on x.s is null and y.k = 1", what: "left join without a lookup on x", at: "select distinct s"},
+		{src: "select one, x.n from (select k as one from g) as y join (select distinct n from l) as x on x.n > one", what: "join without a lookup on x", at: "select dist"},
 		// GROUP BY takes a column before an alias of the select list.
-		{src: "select x.n > 6 as one, count(*) from g join (select distinct n from l) as x on x.n > g.k group by one", what: "join without a lookup on x" + one1, at: "select dist",
-			rewrite: "select x.n > 6 as one, count(*) from g join (select distinct n, 1 as one1 from l) as x on x.one1 = 1 and x.n > g.k group by one", apply: whole},
+		{src: "select x.n > 6 as one, count(*) from g join (select distinct n from l) as x on x.n > g.k group by one", what: "join without a lookup on x", at: "select dist"},
 		// ORDER BY takes an alias before a column of a table.
-		{src: "select x.k from g join (select k from w order by one, k limit 2) as x on x.k > g.k", what: "join without a lookup on x" + one1, at: "select k from w",
-			rewrite: "select x.k from g join (select k, 1 as one1 from w order by one, k limit 2) as x on x.one1 = 1 and x.k > g.k", apply: whole},
+		{src: "select x.k from g join (select k from w order by one, k limit 2) as x on x.k > g.k", what: "join without a lookup on x", at: "select k from w"},
 		// The other name of a common table expression shows the column too.
-		{src: "with x as (select distinct k from g) select a.* from x as a join x as b on b.k > a.k", what: "join without a lookup on x" + strings.ReplaceAll(held, "x.one", "b.one") + byName, at: "x as b",
-			rewrite: "with x as (select distinct k, 1 as one from g) select a.k from x as a join x as b on b.one = 1 and b.k > a.k", apply: whole},
+		{src: "with x as (select distinct k from g) select a.* from x as a join x as b on b.k > a.k", what: "join without a lookup on x", at: "x as b"},
 		// A star is several columns before the number.
 		{src: "with u as (select 1 as a, 2 as b union all select 1, 2), x as (select *, row_number() over (order by a, b) as rn from u) select distinct g.k, x.a, x.b, x.rn from g join x on x.a = g.k order by g.k, x.a, x.b limit 1",
-			what: "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add x.rn to the ORDER BY", at: "limit", after: 6,
-			rewrite: "with u as (select 1 as a, 2 as b union all select 1, 2), x as (select *, row_number() over (order by a, b) as rn from u) select distinct g.k, x.a, x.b, x.rn from g join x on x.a = g.k order by g.k, x.a, x.b, x.rn limit 1", apply: whole},
+			what: "LIMIT on SELECT DISTINCT under an ORDER BY that can tie", at: "limit", after: 6},
 	} {
 		t.Run(tc.src, func(t *testing.T) {
 			d := joinedLines(t)
@@ -634,24 +577,16 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			d.run("insert into w values (1, 30), (2, 20), (3, 10)").ok()
 			got, at := d.i.query(tc.src), strings.LastIndex(tc.src, tc.at)+tc.after
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", tc.what, at), got.message)
-			if tc.rewrite == "" {
-				return
-			}
-			follow := d.run(tc.rewrite)
-			follow.ok()
-			rows, want := tc.apply(follow.got.rows), d.o.run(t, tc.src).rows
-			slices.Sort(rows)
-			slices.Sort(want)
-			is.EqualSlice(t, want, rows)
+			is.Equal(t, "", d.o.run(t, tc.src).err)
 		})
 	}
 
 	t.Run("should refuse an order that leaves out the number of equal rows of a body that joins a UNION ALL", func(t *testing.T) {
 		const j = " from (select x.k, y.g, row_number() over (order by x.k, y.g) as n from l as x join (select g from l union all select g from l) as y on y.g = x.g) as j "
 		for src, what := range map[string]string{
-			"select k, n, row_number() over (order by k, g) as m" + j:                         "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ",
-			"select n" + j + "order by k, g limit 1":                                          "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ",
-			"select distinct k, g, n" + j + "order by k, g limit 1":                           "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; ",
+			"select k, n, row_number() over (order by k, g) as m" + j:                         "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window",
+			"select n" + j + "order by k, g limit 1":                                          "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
+			"select distinct k, g, n" + j + "order by k, g limit 1":                           "LIMIT on SELECT DISTINCT under an ORDER BY that can tie",
 			"select z.k, j.n" + j + "join g as z on z.k = j.g order by z.k, j.k, j.g limit 1": "LIMIT on a join ",
 		} {
 			d := joinedLines(t)
@@ -694,7 +629,7 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		}
 	})
 
-	t.Run("should follow the advice to find the rows of a merged body by a key, which gives other rows", func(t *testing.T) {
+	t.Run("should find the rows of a merged body by a key", func(t *testing.T) {
 		d := joinedLines(t)
 		d.draws(false, "select g.k, x.k from g join (select k, n from l) as x on x.k = g.k join g as y on y.k = g.k where x.n > y.k")
 	})
@@ -714,15 +649,15 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		} {
 			d.draws(true, src)
 		}
-		for src, names := range map[string]string{
-			"with u as (select x as a, y as b, k from v) select u.a, v.k from u join v on v.x = u.a order by u.a, v.k limit 4":    "include u.k, v.k",
-			"select x.b, v.k from v join (select b, count(*) as n from u group by b) as x on x.b = v.x order by v.x, v.y limit 4": "include x.b",
-			"with x as (select distinct b from u) select x.b, v.k from x join v on v.x = x.b order by v.x, v.y limit 4":           "include x.b",
-			"select x.a, v.k from v join (select a, b + 1 as c from u) as x on v.z = x.a order by v.x, v.y limit 4":               "include x.a",
+		for _, src := range []string{
+			"with u as (select x as a, y as b, k from v) select u.a, v.k from u join v on v.x = u.a order by u.a, v.k limit 4",
+			"select x.b, v.k from v join (select b, count(*) as n from u group by b) as x on x.b = v.x order by v.x, v.y limit 4",
+			"with x as (select distinct b from u) select x.b, v.k from x join v on v.x = x.b order by v.x, v.y limit 4",
+			"select x.a, v.k from v join (select a, b + 1 as c from u) as x on v.z = x.a order by v.x, v.y limit 4",
 		} {
 			got := d.i.query(src)
 			is.Equal(t, "not supported", got.err, src)
-			is.True(t, strings.Contains(got.message, names), got.message)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: LIMIT on a join without ORDER BY on all primary keys (at"), got.message)
 		}
 	})
 
@@ -813,8 +748,10 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			"select coalesce(d.g, d.bad) as c, min(y.a + d.k), max(d.k), min(y.b + d.k), count(*) over () from (select k, g, abs(v) as bad from t) as d left join (select z.k, abs(abs(1)) as a, z.b from (select k, abs(abs(1)) as b from t) as z left join t as q on q.k = z.k) as y on y.k = d.k group by c",
 			"select coalesce(d.g, d.bad) as c, max(x.a + d.k), min(d.k), max(y.b + d.k), count(*) over () from (select k, g, abs(v) as bad from t) as d join (select k, abs(abs(1)) as a from t) as x on x.k = d.k left join (select k, abs(abs(1)) as b from t) as y on y.k = d.k where y.k > 0 group by c",
 			"select coalesce(d.g, d.bad) as c, min(x.a + d.k), max(d.k), min(x.b + d.k), count(*) over () from (select k, g, abs(v) as bad from t) as d left join (select z.k, z.b as a, z.b from (select k, k as b from t) as z join t as q on q.k = z.k) as x on x.k = d.k group by c",
+			"select coalesce(d.g, d.bad) as c, max(x.a + d.k), min(x.a + d.k), max(x.a + d.k), count(*) over () from (select k, g, abs(v) as bad from t) as d left join (select z.k, (select count(*) from t) as a from t as z join t as q on q.k = z.k) as x on x.k = d.k group by c",
 		} {
-			is.True(t, d.run(src).got.err != "", "SQLite computes the value of the first row of the group: "+src)
+			is.Equal(t, "1/1: integer overflow", d.o.run(t, src).err, src)
+			is.True(t, strings.HasPrefix(d.i.query(src).message, "s4ql: not supported: min or max of two values that differ only in the join that they come from, with an expression in GROUP BY and a window function (at offset "), src)
 		}
 	})
 
@@ -837,7 +774,7 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		is.Equal(t, "", run("select g.k from g join o on o.k = g.k order by g.k, o.k limit 1")["statement.order.unique"])
 	})
 
-	t.Run("should follow the advice to create an index for a table after a body", func(t *testing.T) {
+	t.Run("should find the rows of a table after a body by an index", func(t *testing.T) {
 		d := joinedLines(t)
 		d.run("create index g_s on g (s)").ok()
 		d.draws(false, "with x as (select g, max(k) as m from l group by g) select l.s, g.k from x join l on l.k = x.m join g on g.s = l.s")
@@ -873,7 +810,7 @@ func judgeBodyJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		count("SQLite's error of a join of a body")
 		return ""
 	}
-	if failure := judgeAdvice(c, got, count); failure != "" {
+	if failure := judgeForm(c, got, count); failure != "" {
 		return fail("%v", failure)
 	}
 	args := oracleArgs(c.Args)
@@ -917,7 +854,7 @@ func judgeBodyJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
 	}
 	if got.err != "not supported" && c.Follows != "" {
-		count("advice followed: " + c.Follows)
+		count("follows a refusal: " + c.Follows)
 	}
 	return ""
 }
@@ -926,7 +863,7 @@ func judgeBodyJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 // [judgeBodyJoin] says: the other instance reads every row of the first table.
 func (p *pair) checkBodyJoin(c stmttest.Call, s *stmt.Select) string {
 	p.t.Helper()
-	return p.checkModel(c, p.adviceOf(c), "join of a body", func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
+	return p.checkModel(c, p.refusalKindOf(c), "join of a body", func(got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 		if !p.bodyJoins {
 			// The kinds of the model are those of its own profile.
 			count = nil

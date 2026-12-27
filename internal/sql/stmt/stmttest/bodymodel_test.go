@@ -130,7 +130,7 @@ func TestBodyModel_Result(t *testing.T) {
 }
 
 func TestBodyModel_Refusal(t *testing.T) {
-	const ties = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; "
+	const ties = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"
 	for _, test := range []struct{ name, src, want string }{
 		{"should take a LIMIT ordered by the key", "select h from (select distinct k, h from a) as x order by k limit 1", ""},
 		{"should take a LIMIT ordered by the terms of the groups", "select n from (select g, h, count(*) as n from a group by g, h) as x order by h, g limit 1", ""},
@@ -138,7 +138,7 @@ func TestBodyModel_Refusal(t *testing.T) {
 		{"should refuse a LIMIT that misses a term", "select n from (select g, h, count(*) as n from a group by g, h) as x order by h limit 1", ties},
 		{"should take a LIMIT ordered by a number of the select itself", "select k, row_number() over (order by g, k) as n from (select k, g from a order by k limit 3) as x order by n limit 1", ""},
 		{"should refuse a LIMIT ordered by the number of a body", "select k from (select k, row_number() over (partition by g order by k) as rn from a) as x order by rn limit 1", ties},
-		{"should refuse a window whose order misses a term", "select n, row_number() over (order by n) from (select g, count(*) as n from a group by g) as x", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; "},
+		{"should refuse a window whose order misses a term", "select n, row_number() over (order by n) from (select g, count(*) as n from a group by g) as x", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"},
 		{"should take a window whose partition is the key", "select n, row_number() over (partition by g order by n) from (select g, count(*) as n from a group by g) as x", ""},
 		{"should refuse a LIMIT over a body that does not show its key", "select h from (select h from a) as x order by h limit 1", ties},
 	} {
@@ -183,7 +183,7 @@ func TestBodyModel_Judge(t *testing.T) {
 	}
 
 	t.Run("should take the refusal of the groups of a body that SQLite merges beside a max, and of no other", func(t *testing.T) {
-		refused := stmttest.JoinOutcome{Refused: stmttest.MixedZeros + ", of which SQLite shows one"}
+		refused := stmttest.JoinOutcome{Refused: stmttest.MixedZeros}
 		for src, want := range map[string]string{
 			"select z, max(k) from (select k, (h - 1) * 0.0 as z, 1 as one from a where k < 3) as x group by z":     "",
 			"select z, max(k) from (select k, (h - 1) * 0.0 as z from a order by k limit 9) as x group by z":        "the engine refuses the select with ",

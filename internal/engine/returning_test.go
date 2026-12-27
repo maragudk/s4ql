@@ -629,25 +629,19 @@ func TestEngine_returningExpressions(t *testing.T) {
 		is.Equal(t, reads, i.clock.count())
 	})
 
-	t.Run("should refuse a subquery, * of a table, and a type that an operator does not take, with a message whose advice gives SQLite's rows for the refused statement", func(t *testing.T) {
-		const after = "return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row"
+	t.Run("should refuse a subquery, * of a table, and a type that an operator does not take", func(t *testing.T) {
+
 		for _, c := range []struct {
 			src, message string
-			// The statements that the message says to run instead, whose values together, each row's
-			// joined to the next statement's, are those of the refused statement in SQLite.
-			follow []string
-			// args of the last of them: values of the row that the first gives.
-			args []any
 		}{
-			{"insert into t (k, i) values (9, 4) returning k, (select max(i) from t)", "subquery in RETURNING; " + after, []string{"insert into t (k, i) values (9, 4) returning k", "select max(i) from t"}, nil},
-			{"update t set i = 70 where k = 1 returning k, (select max(i) from t)", "subquery in RETURNING; " + after, []string{"update t set i = 70 where k = 1 returning k", "select max(i) from t"}, nil},
-			{"delete from t where k = 2 returning k, exists (select k from t where k = 2) as more", "subquery in RETURNING; " + after, []string{"delete from t where k = 2 returning k", "select exists (select k from t where k = 2) as more"}, nil},
-			{"delete from t where k = 2 returning k, (select max(u.i) from t as u where u.k < t.k)", "subquery in RETURNING; " + after, []string{"delete from t where k = 2 returning k", "select max(u.i) from t as u where u.k < ?"}, []any{int64(2)}},
-			// Before the statement, both subqueries would find the row that it deletes.
-			{"delete from t where k = 2 returning k, case when k in (select k from t) then 1 else 0 end as more", "subquery in RETURNING; " + after, []string{"delete from t where k = 2 returning k", "select case when count(*) > 0 then 1 else 0 end as more from t where k = ?"}, []any{int64(2)}},
-			{"delete from t where k = 2 returning k, coalesce(exists (select k from t where k = 2), 5) as more", "subquery in RETURNING; " + after, []string{"delete from t where k = 2 returning k", "select exists (select k from t where k = 2) as more"}, nil},
-			{"delete from t where k = 2 returning t.*", "* of a table in RETURNING; write *", []string{"delete from t where k = 2 returning *"}, nil},
-			{"delete from t where k = 2 returning k + 1, t.*", "* of a table in RETURNING; write *", []string{"delete from t where k = 2 returning k + 1, *"}, nil},
+			{"insert into t (k, i) values (9, 4) returning k, (select max(i) from t)", "subquery in RETURNING"},
+			{"update t set i = 70 where k = 1 returning k, (select max(i) from t)", "subquery in RETURNING"},
+			{"delete from t where k = 2 returning k, exists (select k from t where k = 2) as more", "subquery in RETURNING"},
+			{"delete from t where k = 2 returning k, (select max(u.i) from t as u where u.k < t.k)", "subquery in RETURNING"},
+			{"delete from t where k = 2 returning k, case when k in (select k from t) then 1 else 0 end as more", "subquery in RETURNING"},
+			{"delete from t where k = 2 returning k, coalesce(exists (select k from t where k = 2), 5) as more", "subquery in RETURNING"},
+			{"delete from t where k = 2 returning t.*", "* of a table in RETURNING"},
+			{"delete from t where k = 2 returning k + 1, t.*", "* of a table in RETURNING"},
 		} {
 			p := setUp(t, newInstance(t, engine.Options{}))
 			is.Equal(t, "", p.step(stmttest.Call{Src: "insert into t (k, i) values (1, 10), (2, 20)", Supported: true}))
@@ -656,23 +650,8 @@ func TestEngine_returningExpressions(t *testing.T) {
 			is.Equal(t, "not supported", got.err, c.src)
 			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.message+" (at offset "), got.message)
 			is.Equal(t, state, p.i.state())
-			is.NotError(t, p.i.c.Begin(t.Context()))
-			var row []string
-			for n, src := range c.follow {
-				var args []any
-				if n == len(c.follow)-1 {
-					args = c.args
-				}
-				a := p.i.queryValues(src, values(args))
-				is.Equal(t, "", a.err, a.message)
-				is.Equal(t, 1, len(a.rows), src)
-				row = append(row, a.rows...)
-			}
-			is.NotError(t, p.i.c.Commit(t.Context()))
-			// SQLite takes no * of a table in RETURNING, and gives the rows of the others.
-			want := p.o.run(t, strings.ReplaceAll(c.src, "t.*", "*"))
-			is.Equal(t, fmt.Sprintf("%q", want.rows), fmt.Sprintf("%q", []string{strings.Join(row, ",")}), c.src)
-			is.Equal(t, p.o.state(t), p.i.state())
+			// SQLite takes no * of a table in RETURNING.
+			is.Equal(t, "", p.o.run(t, strings.ReplaceAll(c.src, "t.*", "*")).err, c.src)
 		}
 	})
 
@@ -1324,7 +1303,7 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 		if !slices.Contains(refusals, got.message) {
 			return fail("the engine refuses it with %q, and the rules have %q", got.message, refusals)
 		}
-		if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {
+		if failure := judgeForm(c, got, func(kind string) { p.count(c.RefusalKind(p.refusalKindOf(c), kind)) }); failure != "" {
 			return fail("%v", failure)
 		}
 		p.count("returning: refused for its types")
@@ -1366,7 +1345,7 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 	}
 	p.y.compared()
 	if p.returnings && c.Follows != "" && w.want.err == "" {
-		p.count("returning: advice followed: " + c.Follows)
+		p.count("returning: follows a refusal: " + c.Follows)
 	}
 	if w.plan != nil {
 		w.plan.Kinds(w.want.err, w.want.rows, func(kind string) { p.count("returning: " + kind) })
@@ -1485,7 +1464,7 @@ func TestCheck_returning(t *testing.T) {
 		}
 		err := engine.Check("delete from t returning (select v from t)", 0)
 		is.Error(t, stmt.ErrNotSupported, err)
-		is.Equal(t, "s4ql: not supported: subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row (at offset 24)", err.Error())
+		is.Equal(t, "s4ql: not supported: subquery in RETURNING (at offset 24)", err.Error())
 	})
 }
 

@@ -94,33 +94,3 @@ func (r *recognizer) alwaysTrue(w *ast.Where) bool {
 	r.take(ref.Column)
 	return true
 }
-
-// conflictAdvice says what to write in place of the statement of src from the offset at, whose syntax error is
-// at the offset end, if it is an insert of the rows of a select whose ON CONFLICT SQLite reads as the ON of a join,
-// and is "" for any other. The ON of a join takes CONFLICT as a column and CONFLICT (a) as a call, so the error is at
-// the DO after either.
-func conflictAdvice(src string, at, end int) string {
-	if end < 0 {
-		return ""
-	}
-	// words are the tokens before the error, but for those in parentheses.
-	var words []token.Kind
-	depth := 0
-	for i := at; i < end; {
-		kind, n := token.Next(src[i:])
-		switch {
-		case kind == token.LP:
-			depth++
-		case kind == token.RP:
-			depth--
-		case depth == 0 && kind != token.Space && kind != token.Comment && kind != token.Semi:
-			words = append(words, kind)
-		}
-		i += n
-	}
-	n := len(words)
-	if kind, _ := token.Next(src[end:]); kind != token.Do || n < 2 || words[n-1] != token.Conflict || words[n-2] != token.On || !slices.Contains(words, token.Insert) || !slices.Contains(words, token.Select) {
-		return ""
-	}
-	return "write WHERE TRUE before the ON CONFLICT of an INSERT with SELECT, since an ON after the FROM is read as that of a join"
-}

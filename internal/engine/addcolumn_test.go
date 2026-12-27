@@ -132,28 +132,20 @@ func TestEngine_addColumn(t *testing.T) {
 		}
 	})
 
-	t.Run("should refuse a default of CAST on a table with rows, take the literal that the refusal says to write, and take it on a table without rows", func(t *testing.T) {
-		for _, c := range []struct{ typ, value, literal string }{
-			{"int", "cast('12' as int)", "12"},
-			{"int", "-cast('3' as integer)", "-3"},
-			{"text", "cast(cast(1.9 as int) as text)", "'1'"},
-			{"text", "cast(x'41' as text)", "'A'"},
-			{"int", "cast(null as int)", "null"},
-			{"blob not null", "cast('ab' as blob)", "x'6162'"},
+	t.Run("should refuse a default of CAST on a table with rows, and take it on a table without rows", func(t *testing.T) {
+		for _, c := range []struct{ typ, value string }{
+			{"int", "cast('12' as int)"},
+			{"int", "-cast('3' as integer)"},
+			{"text", "cast(cast(1.9 as int) as text)"},
+			{"text", "cast(x'41' as text)"},
+			{"int", "cast(null as int)"},
+			{"blob not null", "cast('ab' as blob)"},
 		} {
 			d := newDuo(t, 0, addSetup...)
 			src := "alter table t add c " + c.typ + " default (" + c.value + ")"
 			got := d.i.exec(src)
 			is.Equal(t, "not supported", got.err, src)
-			is.Equal(t, "s4ql: not supported: the column c, whose default is a CAST, on the table t, which has rows; write the value that the default gives as a literal", got.message)
-			// SQLite computes the same value from the literal.
-			is.Equal(t, "", d.o.run(t, "savepoint cast").err)
-			is.Equal(t, "", d.o.run(t, src).err)
-			want := d.o.run(t, "select c from t order by k").String()
-			is.Equal(t, "", d.o.run(t, "rollback to cast").err)
-			is.Equal(t, "", d.o.run(t, "release cast").err)
-			d.run("alter table t add c " + c.typ + " default " + c.literal).ok()
-			is.Equal(t, want, d.i.query("select c from t order by k").String())
+			is.Equal(t, "s4ql: not supported: the column c, whose default is a CAST, on the table t, which has rows", got.message)
 			d.run("alter table e add c " + c.typ + " default (" + c.value + ")").ok()
 			d.run("insert into e (k) values (1)").ok()
 			d.same()
@@ -260,7 +252,7 @@ func TestEngine_addColumn(t *testing.T) {
 		}
 	})
 
-	t.Run("should refuse a column that needs a table without rows on one whose rows the transaction deleted, and take what the refusal says to write", func(t *testing.T) {
+	t.Run("should refuse a column that needs a table without rows on one whose rows the transaction deleted, and take it with a constant default or in a transaction of its own", func(t *testing.T) {
 		for _, c := range []struct{ add, constant string }{
 			{"c int not null", "c int not null default 0"},
 			{"c int not null default null", "c int not null default 0"},
@@ -276,7 +268,7 @@ func TestEngine_addColumn(t *testing.T) {
 				t.Helper()
 				_, err := p.i.c.Exec(t.Context(), "alter table T add "+c.add)
 				is.Error(t, stmt.ErrNotSupported, err)
-				is.Equal(t, "s4ql: not supported: the column c, which only a table without rows takes, on the table t, whose rows the transaction deleted; add the column in a transaction of its own after this one, or give it a constant default other than NULL", err.Error())
+				is.Equal(t, "s4ql: not supported: the column c, which only a table without rows takes, on the table t, whose rows the transaction deleted", err.Error())
 			}
 			begin()
 			refused()
@@ -437,24 +429,17 @@ func TestEngine_addColumn(t *testing.T) {
 	})
 }
 
-// TestEngine_alterRewrites follows what the refusal of each other form of ALTER TABLE says to write,
-// and compares the table with what SQLite's own form gives.
-func TestEngine_alterRewrites(t *testing.T) {
-	const rebuild = "; in one transaction, create a second table like it but without its foreign keys, copy the rows there with INSERT INTO ... SELECT, drop the table, create it "
-	const children = ", and if a FOREIGN KEY of another table references this one, drop that table first and make it again last, in the same way"
+// TestEngine_alterRefusals has the refusal of each other form of ALTER TABLE.
+func TestEngine_alterRefusals(t *testing.T) {
 	for _, c := range []struct {
 		name, src, message string
-		// texts are what s4ql runs in one transaction in place of src.
-		texts []string
 	}{
 		{"set not null", "alter table t alter column b set not null",
-			"ALTER TABLE ALTER COLUMN SET NOT NULL" + rebuild + "with NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again" + children,
-			[]string{"create table t2 (k int primary key, a int not null default 5, b text) strict, without rowid", "insert into t2 select * from t", "drop table t", "create table t (k int primary key, a int not null default 5, b text not null) strict, without rowid", "insert into t select * from t2", "drop table t2", "create index i on t (a desc, b)"}},
+			"ALTER TABLE ALTER COLUMN SET NOT NULL"},
 		{"drop not null", "alter table t alter a drop not null",
-			"ALTER TABLE ALTER COLUMN DROP NOT NULL" + rebuild + "without NOT NULL on the column, copy the rows back, drop the second table, and create its indexes again" + children,
-			[]string{"create table t2 (k int primary key, a int not null default 5, b text) strict, without rowid", "insert into t2 select * from t", "drop table t", "create table t (k int primary key, a int default 5, b text) strict, without rowid", "insert into t select * from t2", "drop table t2", "create index i on t (a desc, b)"}},
+			"ALTER TABLE ALTER COLUMN DROP NOT NULL"},
 	} {
-		t.Run("should "+c.name+" by the statements that the refusal says", func(t *testing.T) {
+		t.Run("should refuse to "+c.name, func(t *testing.T) {
 			p := newIndexPair(t, 0, "create table t (k int primary key, a int not null default 5, b text) strict, without rowid", "create index i on t (a desc, b)",
 				"insert into t values (1, 10, 'x'), (2, 20, 'it''s'), (3, 10, '')")
 			_, err := p.i.c.Exec(t.Context(), c.src)
@@ -462,28 +447,18 @@ func TestEngine_alterRewrites(t *testing.T) {
 			is.True(t, ok)
 			is.Equal(t, c.message, ns.What)
 			is.Equal(t, 0, ns.Offset)
-
+			p.same("the refusal")
 			is.Equal(t, "", p.o.run(t, c.src).err, c.src)
-			is.NotError(t, p.i.c.Begin(t.Context()))
-			for _, text := range c.texts {
-				is.Equal(t, "", p.i.exec(text).err, text)
-			}
-			is.NotError(t, p.i.c.Commit(t.Context()))
-
-			p.same("the rewrite of " + c.src)
-			p.run("insert into t (k) values (4)")
-			p.i.restart(true, engine.Options{})
-			p.same("a replay of the log into an empty cache")
 		})
 	}
 
-	t.Run("should keep a value of a column once by the statements that the refusal of UNIQUE says, and add no check or constraint", func(t *testing.T) {
+	t.Run("should refuse to add a UNIQUE column, and to add or drop a check or a constraint", func(t *testing.T) {
 		p := newIndexPair(t, 0, addSetup...)
 		for src, message := range map[string]string{
-			"alter table t add c int unique":                    "UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and then write CREATE UNIQUE INDEX on it",
-			"alter table t add c int not null unique default 1": "UNIQUE on an added column; add the column without it, without NOT NULL, and without a default, and then write CREATE UNIQUE INDEX on it",
-			"alter table t add constraint x check (a > 0)":      "ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write",
-			"alter table t drop constraint x":                   "ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name",
+			"alter table t add c int unique":                    "UNIQUE on an added column",
+			"alter table t add c int not null unique default 1": "UNIQUE on an added column",
+			"alter table t add constraint x check (a > 0)":      "ALTER TABLE ADD CHECK",
+			"alter table t drop constraint x":                   "ALTER TABLE DROP CONSTRAINT",
 		} {
 			_, err := p.i.c.Exec(t.Context(), src)
 			ns, ok := errors.AsType[*stmt.NotSupportedError](err)
@@ -491,25 +466,6 @@ func TestEngine_alterRewrites(t *testing.T) {
 			is.Equal(t, message, ns.What)
 		}
 		is.Equal(t, "1/1: Cannot add a UNIQUE column", p.o.run(t, "alter table t add c int unique").err)
-
-		// The rows that the table has hold NULL there, which are never equal, and what is written later is held apart.
-		is.Equal(t, "", p.run("alter table t add c int").err)
-		is.Equal(t, "", p.run("create unique index u on t (c)").err)
-		var refused int
-		for _, w := range [][2]int64{{1, 7}, {2, 8}, {3, 7}, {1, 7}, {4, 9}, {5, 8}} {
-			src := "update t set c = ? where k = ?"
-			if w[0] > 3 {
-				src = "insert into t (c, k, a) values (?, ?, 1)"
-			}
-			if err := p.run(src, w[1], w[0]).err; err != "" {
-				is.Equal(t, "19/2067: UNIQUE constraint failed: t.c", err)
-				refused++
-			}
-		}
-		is.Equal(t, 2, refused)
-		p.same("the writes")
-		p.i.restart(true, engine.Options{})
-		p.same("a replay of the log into an empty cache")
 	})
 }
 
@@ -635,7 +591,7 @@ func addReached(c stmttest.Call, err string, count func(kind string)) {
 		return
 	}
 	if c.Follows != "" && err == "" {
-		count("advice followed: " + c.Follows)
+		count("follows a refusal: " + c.Follows)
 	}
 	kind := strings.ToLower(strings.TrimPrefix(fmt.Sprintf("%T", s), "*stmt."))
 	if kind == "addcolumn" || kind == "createtable" || kind == "droptable" || kind == "dropindex" || !stmttest.NamesAdded(c.Src) {
@@ -748,7 +704,7 @@ func (p *pair) checkAddColumn(c stmttest.Call, s *stmt.AddColumn) string {
 	if failure != "" {
 		return failure
 	}
-	if failure := judgeAdvice(c, got, func(string) {}); failure != "" && !strings.Contains(got.message, "whose rows the transaction deleted") {
+	if failure := judgeForm(c, got, func(string) {}); failure != "" && !strings.Contains(got.message, "whose rows the transaction deleted") {
 		return fmt.Sprintf("%q: %v", c.Src, failure)
 	}
 	if kind, failure := checkArguments(c, got); kind != "" {

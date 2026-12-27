@@ -552,34 +552,34 @@ func (d *textFnsDraw) edge() Call {
 	return call(d.pick("select abs(-9223372036854775807 - 1)", "select k, abs(m - 9223372036854775807 - 2) from texts order by k", "select k from texts where abs(m - 9223372036854775807 - 3) > 0 order by k desc"))
 }
 
-// refused draws a statement that s4ql refuses, whose advice the next call follows.
+// refused draws a statement that s4ql refuses, which the next call follows.
 func (d *textFnsDraw) refused() Call {
-	refusals := []struct{ why, src, advice, follows string }{
-		{"a number for a text", "select k, length(12.5) from texts", "write CAST(... AS TEXT)", "select k, length(cast(12.5 as text)) from texts"},
-		{"a column of numbers for a text", "select k, length(r) from texts", "write CAST(... AS TEXT)", "select k, length(cast(r as text)) from texts"},
-		{"a column of numbers for a text in WHERE", "select k from texts where instr(n, '7') > 0", "write CAST(... AS TEXT)", "select k from texts where instr(cast(n as text), '7') > 0"},
-		{"a blob for a text", "select k, upper(b) from texts", "write CAST(... AS TEXT)", "select k, upper(cast(b as text)) from texts"},
-		{"a text and a blob in instr", "select k, instr(s, b) from texts", "write CAST(... AS TEXT) for the blob", "select k, instr(s, cast(b as text)) from texts"},
-		{"a number for a text in SET", "update texts set n = octet_length(m) where k = 2", "write CAST(... AS TEXT)", "update texts set n = octet_length(cast(m as text)) where k = 2"},
-		{"a text for an integer", "select k, substr(s, '2') from texts", "write CAST(... AS INTEGER)", "select k, substr(s, cast('2' as integer)) from texts"},
-		{"a column of reals for an integer", "select k, substr(s, r) from texts", "write CAST(... AS INTEGER)", "select k, substr(s, cast(r as integer)) from texts"},
-		{"arithmetic of reals for an integer", "select k, round(2.345, m / 2.0) from texts", "write CAST(... AS INTEGER)", "select k, round(2.345, cast(m / 2.0 as integer)) from texts"},
-		{"a text for a number", "select k, abs(s) from texts", "write CAST(... AS REAL)", "select k, abs(cast(s as real)) from texts"},
-		{"NULL for a text", "select k, length(null) from texts", "write CAST(NULL AS TEXT)", "select k, length(cast(null as text)) from texts"},
-		{"a date for an integer", "select k, substr(s, julianday()) from texts", "write CAST(... AS INTEGER)", "select k, substr(s, cast(julianday() as integer)) from texts"},
-		{"a part of a blob for a text", "select k, upper(substr(b, 2)) from texts", "write CAST(... AS TEXT)", "select k, upper(cast(substr(b, 2) as text)) from texts"},
-		{"NULL as the replacement", "select k, replace(s, 'a', null) from texts", "write CAST(NULL AS TEXT)", "select k, replace(s, 'a', cast(null as text)) from texts"},
-		{"char without an argument", "select k, char() from texts", "write ''", "select k, '' from texts"},
-		{"another type of CAST for integers", "select k, cast(s as bigint) from texts", "write INTEGER", "select k, cast(s as integer) from texts"},
-		{"another type of CAST for text", "select k, cast(n as varchar(10)) from texts", "write TEXT", "select k, cast(n as text) from texts"},
-		{"CAST to numeric", "select k, cast(t as numeric) from texts", "write INTEGER for digits alone that fit 64 bits, or REAL", "select k, cast(t as real) from texts"},
-		{"several types in max", "select k, max(r, 0) from texts", "write every argument with one type, such as 0.0 instead of 0 beside a real", "select k, max(r, 0.0) from texts"},
+	refusals := []struct{ why, src, form, follows string }{
+		{"a number for a text", "select k, length(12.5) from texts", "… as an argument", "select k, length(cast(12.5 as text)) from texts"},
+		{"a column of numbers for a text", "select k, length(r) from texts", "… in a call of …", "select k, length(cast(r as text)) from texts"},
+		{"a column of numbers for a text in WHERE", "select k from texts where instr(n, '7') > 0", "… in a call of …", "select k from texts where instr(cast(n as text), '7') > 0"},
+		{"a blob for a text", "select k, upper(b) from texts", "… in a call of …", "select k, upper(cast(b as text)) from texts"},
+		{"a text and a blob in instr", "select k, instr(s, b) from texts", "text and a blob in a call of instr", "select k, instr(s, cast(b as text)) from texts"},
+		{"a number for a text in SET", "update texts set n = octet_length(m) where k = 2", "… in a call of …", "update texts set n = octet_length(cast(m as text)) where k = 2"},
+		{"a text for an integer", "select k, substr(s, '2') from texts", "… as an argument", "select k, substr(s, cast('2' as integer)) from texts"},
+		{"a column of reals for an integer", "select k, substr(s, r) from texts", "… in a call of …", "select k, substr(s, cast(r as integer)) from texts"},
+		{"arithmetic of reals for an integer", "select k, round(2.345, m / 2.0) from texts", "… in a call of …", "select k, round(2.345, cast(m / 2.0 as integer)) from texts"},
+		{"a text for a number", "select k, abs(s) from texts", "… in a call of …", "select k, abs(cast(s as real)) from texts"},
+		{"NULL for a text", "select k, length(null) from texts", "… as an argument", "select k, length(cast(null as text)) from texts"},
+		{"a date for an integer", "select k, substr(s, julianday()) from texts", "… as an argument", "select k, substr(s, cast(julianday() as integer)) from texts"},
+		{"a part of a blob for a text", "select k, upper(substr(b, 2)) from texts", "… in a call of …", "select k, upper(cast(substr(b, 2) as text)) from texts"},
+		{"NULL as the replacement", "select k, replace(s, 'a', null) from texts", "… as an argument", "select k, replace(s, 'a', cast(null as text)) from texts"},
+		{"char without an argument", "select k, char() from texts", "char without an argument", "select k, '' from texts"},
+		{"another type of CAST for integers", "select k, cast(s as bigint) from texts", "type of CAST other than INTEGER, REAL, TEXT, and BLOB", "select k, cast(s as integer) from texts"},
+		{"another type of CAST for text", "select k, cast(n as varchar(10)) from texts", "type of CAST other than INTEGER, REAL, TEXT, and BLOB", "select k, cast(n as text) from texts"},
+		{"CAST to numeric", "select k, cast(t as numeric) from texts", "type of CAST other than INTEGER, REAL, TEXT, and BLOB", "select k, cast(t as real) from texts"},
+		{"several types in max", "select k, max(r, 0) from texts", "… compared with …", "select k, max(r, 0.0) from texts"},
 	}
 	c := refusals[d.r.IntN(len(refusals))]
 	query := strings.HasPrefix(c.src, "select")
 	_, err := stmt.Check(c.src)
 	d.s.queue = append(d.s.queue, Call{Src: c.follows, Query: query, Supported: true, Follows: c.why})
-	return Call{Src: c.src, Query: query, Supported: err == nil, Refusal: c.why, Advice: c.advice}
+	return Call{Src: c.src, Query: query, Supported: err == nil, Refusal: c.why, Form: c.form}
 }
 
 // CountFunctions of the statement s, which ran without an error where at is -1, or failed with an error of

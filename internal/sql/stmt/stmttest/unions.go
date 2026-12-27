@@ -14,7 +14,7 @@ type unionSequence struct {
 	setup []string
 	// indexes are the names of the indexes of the setup.
 	indexes []string
-	// queue holds the setup, and the calls that follow the advice of a refusal.
+	// queue holds the setup, and the calls that follow a refusal.
 	queue []Call
 }
 
@@ -623,63 +623,62 @@ func (s *unionSequence) mixed(r Rand) Call {
 	return Call{Src: pick(src, "select * from ("+src+")", "with x as ("+src+") select v, k from x where k > 1", "select count(v), count(*) from ("+src+") as x where k < 7"), Query: true, Supported: true}
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts the one that the advice leads to in
-// the queue.
+// refused draws a statement that s4ql refuses, and puts one that it runs in the queue.
 func (s *unionSequence) refused(r Rand) Call {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
 	where := pick("", "", " where h > 1", " where g = 1", " where s is not null")
 	op := pick("union all", "union")
-	refuse := func(why, src, advice, follow string) Call {
+	refuse := func(why, src, form, follow string) Call {
 		s.queue = append(s.queue, Call{Src: follow, Query: true, Supported: true, Follows: why})
-		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
+		return Call{Src: src, Query: true, Refusal: why, Form: form}
 	}
 	// Whether a statement is refused for its types or its LIMIT depends on its tables, so its text alone is
 	// supported.
-	late := func(why, src, advice, follow string) Call {
-		c := refuse(why, src, advice, follow)
+	late := func(why, src, form, follow string) Call {
+		c := refuse(why, src, form, follow)
 		c.Supported = true
 		return c
 	}
 	a := pick("g", "s", "h")
 	switch r.IntN(12) {
 	case 0:
-		return refuse("group for INTERSECT", fmt.Sprintf("select %v from notes%v intersect select %[1]v from tags", a, where), "GROUP BY a HAVING count(*) = 2",
+		return refuse("group for INTERSECT", fmt.Sprintf("select %v from notes%v intersect select %[1]v from tags", a, where), "INTERSECT",
 			fmt.Sprintf("select %v from (select %[1]v, 1 as select_no from notes%v union select %[1]v, 2 from tags) group by %[1]v having count(*) = 2", a, where))
 	case 1:
-		return refuse("group for EXCEPT", fmt.Sprintf("select %v from notes%v except select %[1]v from tags", a, where), "GROUP BY a HAVING max(select_no) = 1",
+		return refuse("group for EXCEPT", fmt.Sprintf("select %v from notes%v except select %[1]v from tags", a, where), "EXCEPT",
 			fmt.Sprintf("select %v from (select %[1]v, 1 as select_no from notes%v union select %[1]v, 2 from tags) group by %[1]v having max(select_no) = 1", a, where))
 	case 2:
-		return refuse("write IN for INTERSECT", "select h from notes"+where+" intersect select h from tags", "SELECT DISTINCT a FROM ... WHERE a IN (SELECT a FROM ...)",
+		return refuse("write IN for INTERSECT", "select h from notes"+where+" intersect select h from tags", "INTERSECT",
 			"select distinct h from notes"+strings.Replace(where+" and h in (select h from tags)", " and", map[bool]string{true: " where", false: " and"}[where == ""], 1))
 	case 3:
-		return refuse("write NOT IN for EXCEPT", "select h from notes"+where+" except select h from tags", "WHERE a NOT IN (SELECT a FROM ...)",
+		return refuse("write NOT IN for EXCEPT", "select h from notes"+where+" except select h from tags", "EXCEPT",
 			"select distinct h from notes"+strings.Replace(where+" and h not in (select h from tags)", " and", map[bool]string{true: " where", false: " and"}[where == ""], 1))
 	case 4:
-		return late("order the compound for a LIMIT", fmt.Sprintf("select k, %v from notes%v %v select k, %[1]v from tags limit 3", a, where, op), "add ORDER BY 1, 2",
+		return late("order the compound for a LIMIT", fmt.Sprintf("select k, %v from notes%v %v select k, %[1]v from tags limit 3", a, where, op), "LIMIT on a compound SELECT without ORDER BY",
 			fmt.Sprintf("select k, %v from notes%v %v select k, %[1]v from tags order by 1, 2 limit 3", a, where, op))
 	case 5:
-		return late("order by every column for a LIMIT", fmt.Sprintf("select k, %v from notes%v %v select k, %[1]v from tags order by 2 desc limit 3", a, where, op), "order by 1 too",
+		return late("order by every column for a LIMIT", fmt.Sprintf("select k, %v from notes%v %v select k, %[1]v from tags order by 2 desc limit 3", a, where, op), "LIMIT on a compound SELECT whose rows can tie in the ORDER BY",
 			fmt.Sprintf("select k, %v from notes%v %v select k, %[1]v from tags order by 2 desc, 1 limit 3", a, where, op))
 	case 6:
-		return late("write one type for UNION", "select g from notes"+where+" union select h * 1.0 from tags", "values of several types in result column 1 of a compound SELECT with UNION",
+		return late("write one type for UNION", "select g from notes"+where+" union select h * 1.0 from tags", "values of several types in …",
 			"select cast(g as real) as g from notes"+where+" union select h * 1.0 from tags")
 	case 7:
-		return late("write one type for ORDER BY", "select k, g from notes"+where+" union all select k, h * 1.0 from tags order by 2, 1", "values of several types in result column 2 of a compound SELECT with ORDER BY",
+		return late("write one type for ORDER BY", "select k, g from notes"+where+" union all select k, h * 1.0 from tags order by 2, 1", "values of several types in …",
 			"select k, cast(g as real) as g from notes"+where+" union all select k, h * 1.0 from tags order by 2, 1")
 	case 8:
 		if r.IntN(2) == 0 {
 			const mixed, reals = "select case when h > 1 then g else 1.5 end as g from notes", "select case when h > 1 then cast(g as real) else 1.5 end as g from notes"
-			return late("write one type in an arm of a body", "select count(*) from ("+mixed+where+" union all select h * 1.0 from tags) as x where g > 1", "write CAST(a AS REAL) AS a for the integers",
+			return late("write one type in an arm of a body", "select count(*) from ("+mixed+where+" union all select h * 1.0 from tags) as x where g > 1", "integers and reals in …",
 				"select count(*) from ("+reals+where+" union all select h * 1.0 from tags) as x where g > 1.0")
 		}
-		return late("write one type in a body", "select count(*) from (select g from notes"+where+" union all select h * 1.0 from tags) as x where g > 1", "write CAST(a AS REAL) AS a for the integers",
+		return late("write one type in a body", "select count(*) from (select g from notes"+where+" union all select h * 1.0 from tags) as x where g > 1", "integers and reals in …",
 			"select count(*) from (select cast(g as real) as g from notes"+where+" union all select h * 1.0 from tags) as x where g > 1.0")
 	case 9:
-		return refuse("move the order out of the compound", fmt.Sprintf("select * from (select k, %v from notes%v %v select k, %[1]v from tags order by 2, 1)", a, where, op), "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows",
+		return refuse("move the order out of the compound", fmt.Sprintf("select * from (select k, %v from notes%v %v select k, %[1]v from tags order by 2, 1)", a, where, op), "ORDER BY without LIMIT in a CTE or a subquery in FROM",
 			fmt.Sprintf("select * from (select k, %v from notes%v %v select k, %[1]v from tags) order by %[1]v, k", a, where, op))
 	case 10:
-		return refuse("write an EXISTS for each select", "select k from tags where exists (select * from notes"+where+" "+op+" select * from tags where h = 77)", "write one EXISTS for each SELECT, joined by OR",
+		return refuse("write an EXISTS for each select", "select k from tags where exists (select * from notes"+where+" "+op+" select * from tags where h = 77)", "compound SELECT in EXISTS",
 			"select k from tags where (exists (select * from notes"+where+") or exists (select * from tags where h = 77))")
 	}
-	return refuse("write a select for the row of VALUES", "select k, h from notes"+where+" "+op+" values (1, 1)", "write SELECT with the values of one row", "select k, h from notes"+where+" "+op+" select 1, 1")
+	return refuse("write a select for the row of VALUES", "select k, h from notes"+where+" "+op+" values (1, 1)", "VALUES in a compound SELECT", "select k, h from notes"+where+" "+op+" select 1, 1")
 }

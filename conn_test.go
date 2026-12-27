@@ -56,12 +56,12 @@ func affected(t *testing.T, res sql.Result, err error) int64 {
 	return n
 }
 
-// noLastInsertID checks that res refuses its last insert ID, and names what to write instead.
+// noLastInsertID checks that res refuses its last insert ID.
 func noLastInsertID(t *testing.T, res sql.Result) {
 	t.Helper()
 	id, err := res.LastInsertId()
 	is.Equal(t, int64(0), id)
-	is.Equal(t, "LastInsertId, since no table has a rowid; the statement has run; to get a key, write insert ... returning <key> and read it with QueryRow", notSupported(t, err))
+	is.Equal(t, "LastInsertId", notSupported(t, err))
 }
 
 func TestResult_LastInsertId(t *testing.T) {
@@ -291,11 +291,11 @@ func TestExec(t *testing.T) {
 
 		// The text of a parameter of a form that s4ql does not read, which SQLite's parser accepts.
 		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (?01)", 1)
-		is.Equal(t, "parameter with a number that starts with 0; write ?1 (at offset 28)", notSupported(t, err))
+		is.Equal(t, "parameter with a number that starts with 0 (at offset 28)", notSupported(t, err))
 		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (#v)", sql.Named("v", 1))
-		is.Equal(t, "parameter that starts with #; write : in its place, before a name that no other parameter has (at offset 28)", notSupported(t, err))
+		is.Equal(t, "parameter that starts with # (at offset 28)", notSupported(t, err))
 		_, err = db.ExecContext(t.Context(), "insert into t1 (v1) values (-(-1))")
-		is.Equal(t, "parentheses; compute the value in the application and pass it as a ? (at offset 29)", notSupported(t, err))
+		is.Equal(t, "parentheses (at offset 29)", notSupported(t, err))
 
 		// Transactions as SQL text, also in a transaction, which stays open.
 		texts := []string{"begin", "begin immediate", "commit", "end", "rollback", "savepoint s1", "release s1"}
@@ -370,7 +370,7 @@ func TestExec(t *testing.T) {
 		_, err := db.PrepareContext(t.Context(), "insert into t1 (v1) values (? ?)")
 		is.Equal(t, `near "?": syntax error`, failed(t, err).Error())
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (?1), (?)")
-		is.Equal(t, "parameters of two kinds, ?1 and ?; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name (at offset 34)", notSupported(t, err))
+		is.Equal(t, "parameters of two kinds, ?1 and ? (at offset 34)", notSupported(t, err))
 
 		// Nothing was committed after the create table of t1, which still holds no row.
 		is.EqualSlice(t, []int64{}, values(t, db, select1))
@@ -573,7 +573,7 @@ func TestPrepare(t *testing.T) {
 			is.NotError(t, p.Close())
 		}
 		_, err = db.PrepareContext(t.Context(), "select * from t1 order by 1 + 1")
-		is.Equal(t, "value in ORDER BY; leave out the term, which orders nothing (at offset 26)", notSupported(t, err))
+		is.Equal(t, "value in ORDER BY (at offset 26)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "select * from t1 limit -1")
 		is.Equal(t, "negative LIMIT (at offset 23)", notSupported(t, err))
 		// A statement with RETURNING is prepared, and one with a column of RETURNING that the pass does
@@ -582,7 +582,7 @@ func TestPrepare(t *testing.T) {
 		is.NotError(t, err)
 		is.NotError(t, p.Close())
 		_, err = db.PrepareContext(t.Context(), "delete from t1 returning t1.*")
-		is.Equal(t, "* of a table in RETURNING; write * (at offset 25)", notSupported(t, err))
+		is.Equal(t, "* of a table in RETURNING (at offset 25)", notSupported(t, err))
 		// A statement with an arithmetic expression is prepared, and one with a token of an expression
 		// that the pass does not support is refused for that token.
 		for _, src := range []string{"update t1 set v1 = v1 + 1", "select * from t1 where v1 * 2 = ?"} {
@@ -600,7 +600,7 @@ func TestPrepare(t *testing.T) {
 		_, err = db.PrepareContext(t.Context(), "delete from t1 where v1 = (select v1, v1 from t1)")
 		is.Equal(t, "subquery of more than one column (at offset 38)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values ($v::w)")
-		is.Equal(t, "parameter with another name than ASCII letters, digits, and _; write one such as $name, which no other parameter has (at offset 28)", notSupported(t, err))
+		is.Equal(t, "parameter with another name than ASCII letters, digits, and _ (at offset 28)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "create table t2 (v2 int(10) primary key) strict, without rowid")
 		is.Equal(t, "column type other than INT, INTEGER, REAL, TEXT, or BLOB (at offset 23)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (1e999)")
@@ -608,13 +608,13 @@ func TestPrepare(t *testing.T) {
 		_, err = db.PrepareContext(t.Context(), "create table t2 (v1 int primary key, v2 text null) strict, without rowid")
 		is.Equal(t, "NULL constraint (at offset 45)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1) values (-null)")
-		is.Equal(t, "NULL after a sign; compute the value in the application and pass it as a ? (at offset 29)", notSupported(t, err))
+		is.Equal(t, "NULL after a sign (at offset 29)", notSupported(t, err))
 		_, err = db.PrepareContext(t.Context(), "insert into t1 (v1, V1) values (1, 2)")
 		is.Equal(t, "column named twice (at offset 20)", notSupported(t, err))
 		// An index that s4ql does not support is refused from the text alone, and one that it supports,
 		// and its drop, prepare without the instance.
 		_, err = db.PrepareContext(t.Context(), "create unique index i on t1 (v1) where v1 > 0")
-		is.True(t, strings.HasPrefix(notSupported(t, err), "partial UNIQUE INDEX; "), err.Error())
+		is.True(t, strings.HasPrefix(notSupported(t, err), "partial UNIQUE INDEX"), err.Error())
 		for _, src := range []string{"create index i on t1 (v1)", "create unique index i on t1 (v1)", "drop index i"} {
 			p, err := db.PrepareContext(t.Context(), src)
 			is.NotError(t, err, src)
@@ -1839,7 +1839,7 @@ func TestUpdateDelete(t *testing.T) {
 		_, err := db.ExecContext(t.Context(), "update u set s = ? where k = ?", "x")
 		is.Equal(t, "s4ql: wrong number of arguments: 1 for a statement with 2 parameters", fmt.Sprint(err))
 		_, err = db.PrepareContext(t.Context(), "update u set s = 'x' returning s x")
-		is.Equal(t, "alias without AS in RETURNING; write AS before it (at offset 33)", notSupported(t, err))
+		is.Equal(t, "alias without AS in RETURNING (at offset 33)", notSupported(t, err))
 		is.Equal(t, "k INT, s TEXT, r REAL: 1 a 1.5; 2 <nil> 2.5; 3 c 3.5", rowsText(t, db, "select * from u"))
 	})
 
@@ -2114,7 +2114,7 @@ func TestAddColumn(t *testing.T) {
 			sqliteError(t, 1, 1, want, err)
 		}
 		for src, want := range map[string]string{
-			"alter table x add n int unique": "UNIQUE on an added column; ",
+			"alter table x add n int unique": "UNIQUE on an added column",
 		} {
 			_, err := db.PrepareContext(t.Context(), src)
 			is.True(t, strings.HasPrefix(notSupported(t, err), want), fmt.Sprint(src, ": ", err))
@@ -2200,7 +2200,7 @@ func TestDropColumn(t *testing.T) {
 			sqliteError(t, 1, 1, want, err)
 		}
 		_, err := db.ExecContext(t.Context(), "alter table x drop n")
-		is.Equal(t, "ALTER TABLE DROP COLUMN of the column n, which an index holds; first write DROP INDEX i", strings.TrimSuffix(notSupported(t, err), " (at offset 19)"))
+		is.Equal(t, "ALTER TABLE DROP COLUMN of the column n, which an index holds", strings.TrimSuffix(notSupported(t, err), " (at offset 19)"))
 		is.Equal(t, "k INT, s TEXT, n INT: 1 a 1", rowsText(t, db, "select * from x"))
 	})
 }
@@ -2421,13 +2421,13 @@ func TestDefaults(t *testing.T) {
 		for src, want := range map[string]string{
 			"create table d (k int primary key, v real default 1) strict, without rowid":                              "DEFAULT of another type than its column (at offset 50)",
 			"create table d (k int primary key, v real default (1 + 1)) strict, without rowid":                        "DEFAULT of another type than its column (at offset 50)",
-			"create table d (k int primary key, v int default (quote(1))) strict, without rowid":                      "function that s4ql does not have; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 50)",
-			"create table d (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 73)",
+			"create table d (k int primary key, v int default (quote(1))) strict, without rowid":                      "function that s4ql does not have (at offset 50)",
+			"create table d (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function (at offset 73)",
 			"create table d (k int primary key, v int default (random())) strict, without rowid":                      "random other than randomblob (at offset 50)",
 			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":                         "comparison in a DEFAULT (at offset 50)",
 			"create table d (k int primary key, v int default current_time) strict, without rowid":                    "DEFAULT of another type than its column (at offset 49)",
-			"create table d (k int primary key, v text default (date('now', '+1 day'))) strict, without rowid":        "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 63)",
-			"insert into d default values": "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out (at offset 14)",
+			"create table d (k int primary key, v text default (date('now', '+1 day'))) strict, without rowid":        "modifier of a date and time function (at offset 63)",
+			"insert into d default values": "DEFAULT VALUES (at offset 14)",
 		} {
 			_, err := db.PrepareContext(t.Context(), src)
 			is.Equal(t, want, notSupported(t, err), src)
@@ -3225,8 +3225,8 @@ func TestOrderBy(t *testing.T) {
 		db := w.serve(t, "a")
 		exec(t, db, orderTable...)
 		const (
-			unordered = "LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of o, such as its primary key k (at offset %v)"
-			ties      = "LIMIT under an ORDER BY that can tie; add the columns of a unique key of o to the ORDER BY, such as its primary key k (at offset %v)"
+			unordered = "LIMIT without ORDER BY (at offset %v)"
+			ties      = "LIMIT under an ORDER BY that can tie (at offset %v)"
 		)
 		for _, c := range []struct {
 			src  string
@@ -3968,22 +3968,22 @@ func TestConn_parameters(t *testing.T) {
 			{plain, []any{1}, "wrong number of arguments: 1 for a statement with 2 parameters"},
 			{numbered, []any{1}, "wrong number of arguments: 1 for a statement with 2 parameters, none for ?2"},
 			{numbered, []any{1, 2, 3}, "wrong number of arguments: 3 for a statement with 2 parameters"},
-			{"delete from p where k = ?1 or n = ?4", []any{1, 2}, "wrong number of arguments: 2 for a statement with 4 parameters, none for ?4; SQLite counts every number up to the largest, also 2, which no parameter has"},
+			{"delete from p where k = ?1 or n = ?4", []any{1, 2}, "wrong number of arguments: 2 for a statement with 4 parameters, none for ?4"},
 			{name, []any{1}, "wrong number of arguments: 1 for a statement with 2 parameters, none for :b"},
 			{name, nil, "wrong number of arguments: 0 for a statement with 2 parameters, none for :a"},
 			{name, []any{1, 2, 3}, "wrong number of arguments: 3 for a statement with 2 parameters"},
 			{name, []any{a}, `wrong arguments: no argument named "b" for the parameter :b`},
 			{name, []any{b}, `wrong arguments: no argument named "a" for the parameter :a`},
-			{name, []any{a, b, c}, `wrong arguments: the argument named "c", and no parameter of that name; the names, whose case counts, are :a, :b`},
-			{name, []any{a, sql.Named("B", 2)}, `wrong arguments: the argument named "B", and no parameter of that name; the names, whose case counts, are :a, :b`},
+			{name, []any{a, b, c}, `wrong arguments: the argument named "c", and no parameter of that name`},
+			{name, []any{a, sql.Named("B", 2)}, `wrong arguments: the argument named "B", and no parameter of that name`},
 			{name, []any{a, b, a}, `wrong arguments: two arguments named "a"`},
-			{name, []any{a, 2}, `wrong arguments: argument 2 has no name, and argument 1 is named "a"; pass every argument by name, or every one by position`},
-			{name, []any{1, b}, `wrong arguments: argument 1 has no name, and argument 2 is named "b"; pass every argument by name, or every one by position`},
-			{plain, []any{a, b}, `wrong arguments: the argument named "a" for parameters without names; pass the arguments by position, or write :name for each ? of the statement`},
-			{numbered, []any{a, b}, `wrong arguments: the argument named "a" for parameters without names; pass the arguments by position, or write :name for each ? of the statement`},
+			{name, []any{a, 2}, `wrong arguments: argument 2 has no name, and argument 1 is named "a"`},
+			{name, []any{1, b}, `wrong arguments: argument 1 has no name, and argument 2 is named "b"`},
+			{plain, []any{a, b}, `wrong arguments: the argument named "a" for parameters without names`},
+			{numbered, []any{a, b}, `wrong arguments: the argument named "a" for parameters without names`},
 			{"delete from p", []any{a}, `wrong arguments: the argument named "a", and no parameter`},
 			// An argument that no column holds is judged after the names.
-			{name, []any{a, sql.Named("c", true)}, `wrong arguments: the argument named "c", and no parameter of that name; the names, whose case counts, are :a, :b`},
+			{name, []any{a, sql.Named("c", true)}, `wrong arguments: the argument named "c", and no parameter of that name`},
 		} {
 			for way, err := range ways(t, db, tc.src, tc.args...) {
 				is.Equal(t, "s4ql: "+tc.want, failed(t, err).Error(), way, tc.src)
@@ -4035,13 +4035,13 @@ func TestConn_parameters(t *testing.T) {
 			want string
 			rows int
 		}{
-			{text, []any{sql.Named("a", 3), sql.Named("b", 7), sql.Named("c", 1)}, `s4ql: wrong arguments: the argument named "c", and no parameter of that name; the names, whose case counts, are :a, :b`, 4},
+			{text, []any{sql.Named("a", 3), sql.Named("b", 7), sql.Named("c", 1)}, `s4ql: wrong arguments: the argument named "c", and no parameter of that name`, 4},
 			{text, []any{sql.Named("a", 3), sql.Named("b", 7), sql.Named("a", 1)}, `s4ql: wrong arguments: two arguments named "a"`, 4},
-			{text, []any{sql.Named("a", 3), 7}, `s4ql: wrong arguments: argument 2 has no name, and argument 1 is named "a"; pass every argument by name, or every one by position`, 4},
+			{text, []any{sql.Named("a", 3), 7}, `s4ql: wrong arguments: argument 2 has no name, and argument 1 is named "a"`, 4},
 			{text, []any{3, 7, 8}, "s4ql: wrong number of arguments: 3 for a text whose 2 statements have 2 parameters", 4},
 			{text, []any{sql.Named("a", 3)}, `s4ql: wrong arguments: no argument named "b" for the parameter :b`, 3},
 			{text, []any{7}, "s4ql: wrong number of arguments: 1 for a text whose statements up to the one at offset 28 have 2 parameters, none for :b", 2},
-			{"delete from p where k = :a; delete from p where k = ?", []any{sql.Named("a", 8)}, `s4ql: wrong arguments: the argument named "a" for parameters without names; pass the arguments by position, or write :name for each ? of the statement`, 1},
+			{"delete from p where k = :a; delete from p where k = ?", []any{sql.Named("a", 8)}, `s4ql: wrong arguments: the argument named "a" for parameters without names`, 1},
 			{"delete from p where k = 9; delete from p where k = 1", []any{sql.Named("a", 8)}, `s4ql: wrong arguments: the argument named "a", and no parameter`, 1},
 			{"delete from p where k = :a; vacuum", []any{sql.Named("a", 9), sql.Named("other", 1)}, "s4ql: not supported: VACUUM (at offset 28)", 0},
 		} {
@@ -5788,8 +5788,8 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 m from items", "alias without AS (at offset 13)"},
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
 			{"select total(n) from items", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
-			{"select distinct n from items order by k", "ORDER BY k outside the list of SELECT DISTINCT; add k to the list, and drop the duplicates in the application, or write GROUP BY in place of DISTINCT and ORDER BY min(k) (at offset 38)"},
-			{"delete from items returning (select k from items)", "subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row (at offset 28)"},
+			{"select distinct n from items order by k", "ORDER BY outside the list of SELECT DISTINCT (at offset 38)"},
+			{"delete from items returning (select k from items)", "subquery in RETURNING (at offset 28)"},
 		} {
 			_, err := db.QueryContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)
@@ -5902,7 +5902,7 @@ func TestSelectList(t *testing.T) {
 			{"select 1 limit ?", "LIMIT without FROM (at offset 9)"},
 			{"select count(*)", "aggregate without FROM (at offset 15)"},
 			{"select 1 n", "alias without AS (at offset 9)"},
-			{"select (1 = 1)", "parentheses; leave them out, which gives the same value (at offset 7)"},
+			{"select (1 = 1)", "parentheses (at offset 7)"},
 			{"select exists (select 1)", "SELECT without FROM (at offset 23)"},
 			{"select * from items where k = (select k)", "SELECT without FROM (at offset 39)"},
 		} {
@@ -6018,9 +6018,9 @@ func TestSelectList(t *testing.T) {
 			args []any
 			want string
 		}{
-			{"select not exists (select * from items)", nil, "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1 (at offset 7)"},
+			{"select not exists (select * from items)", nil, "NOT operator (at offset 7)"},
 			{"select n = 1 and s = 'a' from items", nil, "AND as a value (at offset 7)"},
-			{"select k in (select k from items) from items", nil, "IN of a subquery as a value; run the subquery as a statement of its own first, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments (at offset 7)"},
+			{"select k in (select k from items) from items", nil, "IN of a subquery as a value (at offset 7)"},
 			{"select n = 'a' from items", nil, "an integer compared with text (at offset 7)"},
 			{"select ? = n from items", []any{"a"}, "text compared with an integer (at offset 7)"},
 			{"select exists (select * from items where n = s)", nil, "the column items.s of type TEXT compared with the column items.n of type INT"},
@@ -6172,10 +6172,10 @@ func TestStrftime(t *testing.T) {
 		is.Equal(t, "updated TEXT: ", rowsText(t, db, "select updated from goqite"))
 
 		for src, want := range map[string]string{
-			"select strftime('%Y', 'now', 'localtime')":      "modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 29)",
-			"select strftime('%Y', '2026-12-03 12:00:00')":   "time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)",
-			"select strftime('%Y', 'now ')":                  "time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)",
-			"select timediff('now', 'now')":                  "timediff; compute the difference in the application (at offset 7)",
+			"select strftime('%Y', 'now', 'localtime')":      "modifier of a date and time function (at offset 29)",
+			"select strftime('%Y', '2026-12-03 12:00:00')":   "time value other than 'now' (at offset 22)",
+			"select strftime('%Y', 'now ')":                  "time value other than 'now' (at offset 22)",
+			"select timediff('now', 'now')":                  "timediff (at offset 7)",
 			"update goqite set received = current_timestamp": "an expression of type text for the column goqite.received of type INT",
 			"select strftime(received) from goqite":          "column of type INT in a call of strftime (at offset 16)",
 		} {
@@ -6428,9 +6428,9 @@ func TestIn(t *testing.T) {
 		is.Equal(t, "s4ql: integer overflow in + (at offset 37)", err.Error())
 
 		for _, c := range []struct{ src, want string }{
-			{"select id from users where id in ()", "empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1 (at offset 34)"},
-			{"select id from users where id in users", "IN of a table; write IN (SELECT ... FROM ...) with the column of the table (at offset 27)"},
-			{"select id from users where (id, name) in ((1, 'ada'))", "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 27)"},
+			{"select id from users where id in ()", "empty IN list (at offset 34)"},
+			{"select id from users where id in users", "IN of a table (at offset 27)"},
+			{"select id from users where (id, name) in ((1, 'ada'))", "row value (at offset 27)"},
 			{"select id from users where id in (1) = 1", "IN as an operand (at offset 27)"},
 			{"select id from users where id in (1, 'ada')", "a string literal compared with the column users.id of type INT"},
 		} {
@@ -6636,19 +6636,19 @@ func TestCountStar(t *testing.T) {
 			{"select count(*), * from users", "* beside an aggregate (at offset 17)"},
 			{"select count() from users", "count without * (at offset 13)"},
 			{"select count(id, grp) from users", "wrong number of arguments (at offset 15)"},
-			{"select sum(distinct id) from users", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application (at offset 11)"},
+			{"select sum(distinct id) from users", "DISTINCT in sum or avg (at offset 11)"},
 			{"select count(*) filter (where id > 0) from users", "FILTER clause (at offset 16)"},
-			{"select count(*) over (partition by grp) from users", "aggregate over a window; select it in a statement of its own, in the same transaction, with the terms of PARTITION BY in GROUP BY (at offset 7)"},
+			{"select count(*) over (partition by grp) from users", "aggregate over a window (at offset 7)"},
 			{"select total(id) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select group_concat(name) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select string_agg(name, ',') from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select min(randomblob(4)), min(randomblob(4)) from users", "duplicate aggregate with randomblob (at offset 27)"},
-			{"select id from users where exists (select count(*) from empty)", "aggregate in a subquery; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument of an aggregate has only columns of the statement around the subquery (at offset 42)"},
+			{"select id from users where exists (select count(*) from empty)", "aggregate in a subquery (at offset 42)"},
 			{"select count(*)", "aggregate without FROM (at offset 15)"},
 			{"select count(*) from users order by id", "ORDER BY with an aggregate (at offset 27)"},
 			{"select count(*) from users limit 1", "LIMIT with an aggregate (at offset 27)"},
 			{"select count(*) as n from users where n > 0", "alias in WHERE (at offset 38)"},
-			{"insert into empty values (1, count(*))", "aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ? (at offset 29)"},
+			{"insert into empty values (1, count(*))", "aggregate in VALUES (at offset 29)"},
 			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "aggregate in a DEFAULT (at offset 50)"},
 		} {
 			_, err := db.ExecContext(t.Context(), c.src)
@@ -7562,7 +7562,7 @@ func TestForeignKeys(t *testing.T) {
 		exec(t, db, "alter table staff add column firm int references firms (k)")
 		_, err = db.ExecContext(t.Context(), "insert into staff values (8, 3)")
 		sqliteError(t, 19, 787, "FOREIGN KEY constraint failed", err)
-		is.Equal(t, "FOREIGN KEY constraint failed; a row with the values must be in the table that is referenced when the statement ends: staff (firm) REFERENCES firms (k)", err.Error())
+		is.Equal(t, "FOREIGN KEY constraint failed", err.Error())
 		exec(t, db, "insert into staff values (8, 2)")
 		_, err = remove.ExecContext(t.Context(), 2)
 		sqliteError(t, 19, 787, "FOREIGN KEY constraint failed", err)

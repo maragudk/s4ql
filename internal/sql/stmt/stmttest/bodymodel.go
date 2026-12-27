@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,8 +28,6 @@ type BodyModel struct {
 	merged   []bool
 	segments []*bodySegment
 	refusal  string
-	// lacks is the rest of the refusal of an order that can tie, as [bodyLacks] compares it, or "" where the model does not say.
-	lacks string
 	// needs are the names of the unique indexes that tell the rows of a body apart in the select around it, as
 	// [JoinModel.Needs], and unasked is whether an order of the statement can need others, which the model does not say.
 	needs   string
@@ -307,10 +304,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			case !hidden && apart:
 				b.needs = addNeeds(b.needs, needs)
 			default:
-				b.refusal, b.refusedAt = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ", s.Limit.Span.Start
-				if !hidden {
-					b.lacks = "order by " + key.lacks(ordered, func(at int) string { return from[at].name })
-				}
+				b.refusal, b.refusedAt = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", s.Limit.Span.Start
 			}
 		}
 		if s.Limited() && s.Distinct {
@@ -321,9 +315,9 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			case b.refusal == "" && !s.HasAggregate() && s.GroupBy == nil && !HasWindow(s):
 				needs, ok = distinctApart(s, from, key)
 				if b.segments[len(b.segments)-1].apart = ok; !ok {
-					b.refusal, b.refusedAt = "LIMIT on SELECT DISTINCT without ORDER BY; ", s.Limit.Span.Start
+					b.refusal, b.refusedAt = "LIMIT on SELECT DISTINCT without ORDER BY", s.Limit.Span.Start
 					if s.OrderBy != nil {
-						b.refusal = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; "
+						b.refusal = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie"
 					}
 				}
 			}
@@ -333,11 +327,10 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			g := b.segments[0]
 			b.needs = addNeeds(b.needs, orderNeeds(s, g.tables))
 			if !g.joined() && s.HasTable() && s.Limited() && !s.Distinct && s.GroupBy == nil && !s.HasAggregate() && !HasWindow(s) && !TotalJoinOrder(s, g.tables) {
-				b.refusal, b.refusedAt = "LIMIT under an ORDER BY that can tie; ", s.Limit.Span.Start
+				b.refusal, b.refusedAt = "LIMIT under an ORDER BY that can tie", s.Limit.Span.Start
 				if s.OrderBy == nil {
-					b.refusal = "LIMIT without ORDER BY; "
+					b.refusal = "LIMIT without ORDER BY"
 				}
-				b.lacks = strings.TrimPrefix(tieOf(s, g.tables[0]), b.refusal)
 			}
 		}
 		if i == 0 && given == nil {
@@ -404,10 +397,7 @@ func (b *BodyModel) windowTies(s *stmt.Select, i int, from []bodyColumn, key bod
 		}
 		needs, ok := key.apart(has)
 		if b.needs = addNeeds(b.needs, needs); hidden || !ok {
-			b.refusal, b.refusedAt = "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", e.Span.Start
-			if !hidden {
-				b.lacks = "order its window by " + key.lacks(has, func(at int) string { return from[at].name })
-			}
+			b.refusal, b.refusedAt = "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", e.Span.Start
 			return
 		}
 	}
@@ -583,45 +573,6 @@ func distinctApart(s *stmt.Select, from []bodyColumn, key bodyKeys) (needs strin
 // held reports whether has is true of every column of the set.
 func (s bodySet) held(has func(at int) bool) bool {
 	return !slices.ContainsFunc(s.Columns, func(at int) bool { return !has(at) })
-}
-
-// lacks is what the refusal of an order that has the columns of which has is true names: what it lacks of the first set of
-// each table, and as [besideKey] says, the first other one that does in place of that, and one that takes NULL. text
-// gives the name of a column.
-func (k bodyKeys) lacks(has func(at int) bool, text func(at int) string) string {
-	var all []string
-	beside := ""
-	for _, sets := range k.tables {
-		if slices.ContainsFunc(sets, func(s bodySet) bool { return !s.null && s.held(has) }) {
-			continue
-		}
-		first := slices.IndexFunc(sets, func(s bodySet) bool { return !s.null })
-		lacked := func(s bodySet) (names []string) {
-			for _, at := range s.Columns {
-				if !has(at) {
-					names = append(names, text(at))
-				}
-			}
-			return names
-		}
-		missing := lacked(sets[first])
-		all = append(all, missing...)
-		does, not := "", ""
-		for i, s := range sets {
-			var names []string
-			for _, at := range s.Columns {
-				names = append(names, text(at))
-			}
-			switch lacks := lacked(s); {
-			case s.null && s.held(has) && not == "":
-				not = "; " + strings.Join(names, ", ") + map[bool]string{true: " do", false: " does"}[len(names) > 1] + " not count, since NULL is allowed there"
-			case i > first && !s.null && does == "" && slices.ContainsFunc(missing, func(name string) bool { return !slices.Contains(lacks, name) }):
-				does = "; " + strings.Join(lacks, ", ") + map[bool]string{true: " do", false: " does"}[len(lacks) > 1] + " in place of " + strings.Join(missing, ", ")
-			}
-		}
-		beside += does + not
-	}
-	return strings.Join(all, ", ") + " too" + beside
 }
 
 // bodyKey of the rows of the select s, where position gives the place of a column in its FROM, whose rows come apart by key, unless hidden: what
@@ -1091,7 +1042,7 @@ func resultOf(e stmt.Expression) stmt.ResultColumn {
 
 // Refusal is the start of the message with which s4ql refuses the statement, but for the quotes and the tables of the names in
 // it, or "".
-func (b *BodyModel) Refusal() string { return b.refusal + b.lacks }
+func (b *BodyModel) Refusal() string { return b.refusal }
 
 // model of the conditions and the constants of the segment, without its DISTINCT, order, and limit.
 func (b *BodyModel) model(g *bodySegment) (*JoinModel, error) {
@@ -2030,20 +1981,6 @@ func (b *BodyModel) Result(event map[string]string) (JoinOutcome, bool, error) {
 	return want, last.none && last.err != "", nil
 }
 
-// bodyLacks reports whether the refusal got is want, but for its offset, the case and the quotes of the names, the table
-// before a name that an ORDER BY needs beside an alias of its select, and the alias that the refusal asks for where it
-// names that.
-func bodyLacks(got, want string) bool {
-	qualified := regexp.MustCompile(`("[^"]*"|\w+)\.`)
-	got, _, _ = strings.Cut(got, " (at offset ")
-	before, after, named := strings.Cut(got, ", with x as the alias of the subquery")
-	got = before + after
-	plain := func(s string) string {
-		return asciiFold(strings.ReplaceAll(qualified.ReplaceAllString(s, ""), `"`, ""))
-	}
-	return plain(got) == plain(want) && (!named || regexp.MustCompile(`\bx\.`).MatchString(got))
-}
-
 // MixedZeros starts the refusal of a GROUP BY of which s4ql does not know which zero SQLite shows.
 const MixedZeros = "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"
 
@@ -2118,8 +2055,8 @@ func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 	}
 	if b.refusal != "" || got.Refused != "" {
 		switch {
-		case b.refusal == "" || !refusedWith(got.Refused, b.refusal) || b.lacks != "" && !bodyLacks(got.Refused, b.refusal+b.lacks) || b.refusedAt >= 0 && !strings.HasSuffix(got.Refused, fmt.Sprintf(" (at offset %v)", b.refusedAt)):
-			return fmt.Sprintf("the engine refuses the select with %q, and the rules with %q at offset %v", got.Refused, b.refusal+b.lacks, b.refusedAt), nil
+		case b.refusal == "" || !refusedWith(got.Refused, b.refusal) || b.refusedAt >= 0 && !strings.HasSuffix(got.Refused, fmt.Sprintf(" (at offset %v)", b.refusedAt)):
+			return fmt.Sprintf("the engine refuses the select with %q, and the rules with %q at offset %v", got.Refused, b.refusal, b.refusedAt), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the select after the rows %v", got.Rows), nil
 		}

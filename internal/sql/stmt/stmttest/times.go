@@ -19,7 +19,7 @@ import (
 type timeSequence struct {
 	at    time.Time
 	setup []string
-	// queue holds the calls that follow the advice of a refusal.
+	// queue holds the calls that follow a refusal.
 	queue []Call
 }
 
@@ -224,8 +224,8 @@ func newTimeSequence(r Rand) *timeSequence {
 	return s
 }
 
-// next call: one that follows advice, a write, a select, a refused form, or a part of the setup again,
-// since a transaction can roll it back, each at the next time.
+// next call: one that follows a refusal, a write, a select, a refused form, or a part of the setup again, since a
+// transaction can roll it back, each at the next time.
 func (s *timeSequence) next(r Rand) Call {
 	s.advance(r)
 	var c Call
@@ -319,45 +319,44 @@ func (s *timeSequence) draw(d *timeDraw) Call {
 	return d.call("select " + d.pick("k", "*", "k, at", "k, sec, jd") + " from events" + d.where(""))
 }
 
-// refused gives a form that s4ql refuses with advice, and puts the calls that follow the advice in the
-// queue, or an update that returns a time.
+// refused gives a form that s4ql refuses, and puts the calls that follow it in the queue, or an update that returns a
+// time.
 func (s *timeSequence) refused(d *timeDraw) Call {
-	refuse := func(src, why, advice string, then ...string) Call {
+	refuse := func(src, why, form string, then ...string) Call {
 		for _, src := range then {
 			c := (&timeDraw{}).call(src)
 			c.Follows = why
 			s.queue = append(s.queue, c)
 		}
 		c := d.call(src)
-		c.Supported, c.Refusal, c.Advice = false, why, advice
+		c.Supported, c.Refusal, c.Form = false, why, form
 		return c
 	}
 	k := fmt.Sprint(1 + d.r.IntN(12))
-	app := "compute the value in the application and pass it as a ?"
 	switch d.r.IntN(10) {
 	case 0:
 		class := d.pick("day", "jd")
 		f := map[string]string{"day": "date", "jd": "julianday"}[class]
-		return refuse("select "+f+"('now', "+d.pick("'subsec'", "'subsecond'")+")", "leave the modifier out", "modifier of a date and time function; leave it out, which gives the same value", "select "+f+"('now')")
+		return refuse("select "+f+"('now', "+d.pick("'subsec'", "'subsecond'")+")", "leave the modifier out", "modifier of a date and time function", "select "+f+"('now')")
 	case 1:
-		return refuse("select time('now', 'subsec')", "write strftime for time", "modifier of a date and time function; write strftime('%H:%M:%f')", "select strftime('%H:%M:%f')")
+		return refuse("select time('now', 'subsec')", "write strftime for time", "modifier of a date and time function", "select strftime('%H:%M:%f')")
 	case 2:
-		return refuse("select datetime('now', 'subsecond')", "write strftime for datetime", "modifier of a date and time function; write date() || ' ' || strftime('%H:%M:%f')", "select date() || ' ' || strftime('%H:%M:%f')")
+		return refuse("select datetime('now', 'subsecond')", "write strftime for datetime", "modifier of a date and time function", "select date() || ' ' || strftime('%H:%M:%f')")
 	case 3:
-		return refuse("select k from events where sec > unixepoch('now', '-1 day')", "subtract seconds", "modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or "+app, "select k from events where sec > unixepoch() - 86400")
+		return refuse("select k from events where sec > unixepoch('now', '-1 day')", "subtract seconds", "modifier of a date and time function", "select k from events where sec > unixepoch() - 86400")
 	case 4:
-		return refuse("select k from events where day < date('now', '+1 month')", "pass the value of a modifier", "modifier of a date and time function; "+app)
+		return refuse("select k from events where day < date('now', '+1 month')", "pass the value of a modifier", "modifier of a date and time function")
 	case 5:
-		return refuse("select date("+d.pick("'2024-02-29'", "0", "'today'")+")", "pass the value of another time", "time value other than 'now'; "+app)
+		return refuse("select date("+d.pick("'2024-02-29'", "0", "'today'")+")", "pass the value of another time", "time value other than 'now'")
 	case 6:
-		return refuse("select unixepoch(at) from events", "select the column", "time value other than 'now'; select the column and compute the value in the application", "select at from events")
+		return refuse("select unixepoch(at) from events", "select the column", "time value other than 'now'", "select at from events")
 	case 7:
 		// A form is drawn and not used, so that what the sequence draws after it stays.
 		d.form(d.pick("at", "day", "hms"))
-		return refuse("insert into events default values", "leave the column out of an insert", "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out",
+		return refuse("insert into events default values", "leave the column out of an insert", "DEFAULT VALUES",
 			"insert into events (k) values ("+k+")")
 	case 8:
-		return refuse("select k from events where at <= (select "+d.form("at")+")", "write the time in place of a subquery", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
+		return refuse("select k from events where at <= (select "+d.form("at")+")", "write the time in place of a subquery", "date or time in the select list of a subquery",
 			"select k from events where at <= "+d.form("at"))
 	}
 	// An update that runs, which has the place of a refused form, so that no sequence of a seed changes.

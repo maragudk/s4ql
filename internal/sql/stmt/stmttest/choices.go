@@ -228,14 +228,6 @@ func several(class string) bool {
 	return class == "integer or real" || class == severalKinds
 }
 
-// oneType gives what the refusal of a class of several types says to write.
-func oneType(classes ...string) string {
-	if slices.ContainsFunc(classes, several) {
-		return expr.OneType
-	}
-	return ""
-}
-
 // severalIn is the refusal of the expression e of several types in what orders or groups by it, or none.
 func severalIn(what string, e stmt.Expression, columns []TableColumn, args []any) []string {
 	if !typedBySets(e) {
@@ -244,7 +236,7 @@ func severalIn(what string, e stmt.Expression, columns []TableColumn, args []any
 	if class, _ := choiceClass(e, "", columns, args); !several(class) {
 		return nil
 	}
-	return []string{fmt.Sprintf("s4ql: not supported: values of several types in %v%v (at offset %v)", what, expr.OneType, e.Span.Start)}
+	return []string{fmt.Sprintf("s4ql: not supported: values of several types in %v (at offset %v)", what, e.Span.Start)}
 }
 
 // choices holds the columns and the arguments of a statement for the types of its expressions.
@@ -344,11 +336,7 @@ func (k *choices) unmet(a, b stmt.Expression, offset int) []string {
 		}
 		return s
 	}
-	advice := ""
-	if !one(left) || !one(right) {
-		advice = expr.OneType
-	}
-	return []string{fmt.Sprintf("s4ql: not supported: %v compared with %v%v (at offset %v)", named(l), named(r), advice, offset)}
+	return []string{fmt.Sprintf("s4ql: not supported: %v compared with %v (at offset %v)", named(l), named(r), offset)}
 }
 
 // refusals of e, which stands in the place: "" where a value of every type may stand, or that of an
@@ -358,25 +346,13 @@ func (k *choices) refusals(e stmt.Expression, place string) []string {
 	return k.refusalsAt(e, placeOf(place))
 }
 
-// choicePlace is a place of an expression: its name in a message, the types that it takes, and the advice
-// of a refusal of another.
+// choicePlace is a place of an expression: its name in a message, and the types that it takes.
 type choicePlace struct {
-	name   string
-	takes  typeSet
-	advice string
+	name  string
+	takes typeSet
 }
 
-// compared gives p for the values that a nullif, min, or max at p compares: a CAST of one alone would
-// change what it compares as, so it goes around the call.
-func (p choicePlace) compared() choicePlace {
-	const around = " around the outermost min, max, or nullif in the argument"
-	if p.advice != "" && !strings.HasSuffix(p.advice, around) {
-		p.advice += around
-	}
-	return p
-}
-
-// placeOf the name of a place without an advice.
+// placeOf the name of a place.
 func placeOf(name string) choicePlace {
 	return choicePlace{name: name, takes: map[string]typeSet{
 		"in arithmetic":               typeNumber,
@@ -393,7 +369,7 @@ func placeOf(name string) choicePlace {
 func (k *choices) refusalsAt(e stmt.Expression, p choicePlace) []string {
 	place, takes := p.name, p.takes
 	refuse := func(format string, args ...any) []string {
-		return []string{"s4ql: not supported: " + fmt.Sprintf(format, args...) + fmt.Sprintf("%v (at offset %v)", p.advice, e.Span.Start)}
+		return []string{"s4ql: not supported: " + fmt.Sprintf(format, args...) + fmt.Sprintf(" (at offset %v)", e.Span.Start)}
 	}
 	switch e.Kind {
 	case stmt.ExprValue:
@@ -429,7 +405,7 @@ func (k *choices) refusalsAt(e stmt.Expression, p choicePlace) []string {
 		refusals = k.computedRefusals(e, p, of)
 	case e.Function == stmt.FuncMin || e.Function == stmt.FuncMax:
 		for i := range of {
-			of[i] = p.compared()
+			of[i] = p
 		}
 		refusals = k.extremeRefusals(e)
 	case e.Chooses():
@@ -437,7 +413,7 @@ func (k *choices) refusalsAt(e stmt.Expression, p choicePlace) []string {
 			of[i] = p
 		}
 		if e.Function == stmt.FuncNullif {
-			of[0] = p.compared()
+			of[0] = p
 			refusals = k.unmet(e.Operands[0], e.Operands[1], e.Span.Start)
 		}
 		if e.Kind == stmt.ExprMatch {

@@ -43,7 +43,7 @@ None in the rows, in their promised order, or in the changes of a write. As with
 
 ### What is refused
 
-Nothing new. An IN that serves no access still runs as a filter. The refusals of IN are in [in-list.md](in-list.md); `(a, b) in (...)` names `a = 1 and b = 2 or ...` as what to write, which reads the whole table. One statement for each value of `a`, `a = ? and b in (...)`, reads by the key.
+Nothing new. An IN that serves no access still runs as a filter. The refusals of IN are in [in-list.md](in-list.md); `(a, b) in (...)` is refused, and `a = 1 and b = 2 or ...` in its place reads the whole table. One statement for each value of `a`, `a = ? and b in (...)`, reads by the key.
 
 ### Open
 

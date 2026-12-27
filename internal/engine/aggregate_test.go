@@ -423,8 +423,8 @@ func TestEngine_countStar(t *testing.T) {
 			{"select *, count(*) from t", "* beside an aggregate"},
 			{"select count() from t", "count without *"},
 			{"select count(a, k) from t", "wrong number of arguments"},
-			{"select min(distinct a) from t", "DISTINCT in a call; leave out DISTINCT"},
-			{"select max(all a) from t", "ALL in a call; leave out ALL"},
+			{"select min(distinct a) from t", "DISTINCT in a call"},
+			{"select max(all a) from t", "ALL in a call"},
 			{"select min(a order by k) from t", "ORDER BY clause"},
 			{"select count(*) filter (where a > 0) from t", "FILTER clause"},
 			{"select min(a) filter (where a > 0) from t", "FILTER clause"},
@@ -441,7 +441,7 @@ func TestEngine_countStar(t *testing.T) {
 			{"select min(a) from t order by k", "ORDER BY with an aggregate"},
 			{"select count(*) from t limit 1", "LIMIT with an aggregate"},
 			{"select max(a) from t limit 1", "LIMIT with an aggregate"},
-			{"insert into e values (1, count(*))", "aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ?"},
+			{"insert into e values (1, count(*))", "aggregate in VALUES"},
 			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "aggregate in a DEFAULT"},
 			{"create table w (k int primary key, v int default (min(1))) strict, without rowid", "aggregate in a DEFAULT"},
 			{"select count(*) as n from e where n > 0", "alias in WHERE"},
@@ -1865,7 +1865,7 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 		d := newDuo(t, 0, setup...)
 		// SQLite takes the aggregate for one of the statement around the subquery, and an aggregate in the WHERE
 		// of the subquery with it.
-		const aggregate = "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application"
+		const aggregate = "aggregate of columns outside a subquery alone"
 		for _, tc := range []struct {
 			src, what, at string
 		}{
@@ -2602,10 +2602,10 @@ func TestEngine_groupByRefusals(t *testing.T) {
 	for _, tc := range []struct{ src, what, at string }{
 		{"select g as c from t where c=1 group by g having min(c) is null", "alias in WHERE", "c=1"},
 		{"select g as c from t group by g having min(c) is null", "alias in HAVING", "c)"},
-		{"select 1 as n from t group by n", "value in GROUP BY; add count(*) to the select list, leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING", "n"},
-		{"select k from t where k=(select 1 as n from u group by n) and g=0", "value in GROUP BY; read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "n)"},
-		{"delete from t where k=(select count(k)+sum(j) from u group by j) returning bad", "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application", "k)+"},
-		{"select k from t where k=(select count(*) from u group by g order by g)", "column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", "g order"},
+		{"select 1 as n from t group by n", "value in GROUP BY", "n"},
+		{"select k from t where k=(select 1 as n from u group by n) and g=0", "value in GROUP BY", "n)"},
+		{"delete from t where k=(select count(k)+sum(j) from u group by j) returning bad", "aggregate of columns outside a subquery alone", "k)+"},
+		{"select k from t where k=(select count(*) from u group by g order by g)", "column outside a subquery in its GROUP BY", "g order"},
 	} {
 		got := d.i.query(tc.src)
 		is.Equal(t, "not supported", got.err, tc.src)

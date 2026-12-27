@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -443,8 +442,8 @@ func TestEngine_in(t *testing.T) {
 	t.Run("should refuse the forms of IN that are not supported, with their own messages", func(t *testing.T) {
 		d := newDuo(t, 0, inSetUp...)
 		for _, c := range []struct{ src, want string }{
-			{"select k from t where k in ()", "s4ql: not supported: empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1 (at offset 28)"},
-			{"select k from t where (k, a) in ((1, 2))", "s4ql: not supported: row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN (at offset 22)"},
+			{"select k from t where k in ()", "s4ql: not supported: empty IN list (at offset 28)"},
+			{"select k from t where (k, a) in ((1, 2))", "s4ql: not supported: row value (at offset 22)"},
 			{"select k from t where k in (1) = 1", "s4ql: not supported: IN as an operand (at offset 22)"},
 			{"select k from t where k in (1) is null", "s4ql: not supported: IN as an operand (at offset 22)"},
 			{"update t set a = k in (1)", "s4ql: not supported: IN (at offset 17)"},
@@ -751,8 +750,9 @@ func (p *pair) againstScan(s stmt.Statement, c stmttest.Call, looked, scanned an
 	for _, where := range inConditions(s) {
 		seen := false
 		for _, cond := range *where {
-			seen = seen || cond.Expression.Present()
-			computed = computed || seen && (isIn(cond) || !cond.Expression.Present() && (cond.Operator == stmt.OpEqual || cond.Operator == stmt.OpIsNull))
+			perRow := slices.ContainsFunc(append([]stmt.Term{{Expression: cond.Expression}, cond.Value}, cond.List...), func(v stmt.Term) bool { return v.Expression.HasColumn() })
+			computed = computed || seen && !perRow && slices.Contains([]stmt.Operator{stmt.OpIn, stmt.OpEqual, stmt.OpIsNull}, cond.Operator)
+			seen = seen || perRow
 		}
 	}
 	if computed && scanned.err == evaluationError {
@@ -772,12 +772,18 @@ func TestPair_againstScan(t *testing.T) {
 		{"should take an error of the scan alone before an IS NULL", "select k from t where a in (0, 1) and 6 / a > 1 and a is null", true},
 		{"should take an error of the scan alone before an =", "select k from t where a in (0, 1) and 6 / a > 1 and a = 1", true},
 		{"should find an error of the scan alone in a computed =", "select k from t where a in (0, 1) and 6 / a = 1", false},
-		{"should find an error of the scan alone in a computed IS NULL", "select k from t where a in (0, 1) and 6 / a is null", false},
+		{"should find an error of the scan alone in a computed IS NULL", "select k from t where a in (0, 1) and a -> '$.x' is null", false},
+		{"should find an error of the scan alone in a computed IN", "select k from t where a in (0, 1) and 6 / a in (1, 2)", false},
+		{"should find an error of the scan alone before a NOT IN", "select k from t where a in (0, 1) and 6 / a > 1 and a not in (1, 2)", false},
+		{"should take an error of the scan alone in a computed value before an =", "select k from t where k in (1, 2) and k = 6 / a and k = 1", true},
+		{"should find an error of the scan alone in the computed value of an =", "select k from t where a in (0, 1) and 6 / a > 1 and a = 6 / k", false},
 		{"should find an error of the scan alone behind every lookup", "select k from t where a in (0, 1) and a is null and 6 / a > 1", false},
 		{"should find an error of the scan alone before a range", "select k from t where a in (0, 1) and 6 / a > 1 and a > 1", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got := p.againstScan(stmtOf(test.src), stmttest.Call{Src: test.src, Query: true}, answer{}, answer{err: evaluationError})
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			got := p.againstScan(s, stmttest.Call{Src: test.src, Query: true}, answer{}, answer{err: evaluationError})
 			is.Equal(t, test.taken, got == "", got)
 		})
 	}
@@ -1246,251 +1252,76 @@ func TestEngine_inSubqueryErrors(t *testing.T) {
 	})
 }
 
-// TestEngine_inSubqueryRefusals pins what is refused of IN of a subquery, follows the advice of each
-// refusal, and requires SQLite's rows of the refused statement of the rewrite.
+// TestEngine_inSubqueryRefusals pins what is refused of IN of a subquery.
 func TestEngine_inSubqueryRefusals(t *testing.T) {
-	// list gives the text of the list of the rows of the subqueries, each a statement of its own.
-	list := func(t *testing.T, d *duo, queries ...string) string {
-		t.Helper()
-		var values []string
-		for _, src := range queries {
-			got := d.i.query(src)
-			is.Equal(t, "", got.err, src)
-			for _, v := range got.rows {
-				if text, ok := strings.CutPrefix(v, `"`); ok {
-					v = "'" + strings.TrimSuffix(text, `"`) + "'"
-				}
-				values = append(values, v)
-			}
-		}
-		is.True(t, len(values) > 0)
-		return "(" + strings.Join(values, ", ") + ")"
-	}
-	const first = "run the subquery as a statement of its own first, and "
-	const inner = "run the inner SELECT as a statement of its own first, and "
-	const outside = ", or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments"
-	const named = "; before that, write each column in an aggregate with its table, since an aggregate of columns outside its subquery alone has no such rewrite"
 	for _, c := range []struct {
 		refused, want string
-		rewrite       func(t *testing.T, d *duo) []string
 	}{
-		{"select k from t where (k, a) in (select k, a from u)", "row value before IN; " + first + "compare its columns with those of each row, as in (a = ? AND b = ?) OR (a = ? AND b = ?)",
-			func(t *testing.T, d *duo) []string {
-				var or []string
-				for _, row := range d.i.query("select k, a from u").rows {
-					v := strings.Split(row, ",")
-					or = append(or, "(k = "+v[0]+" and a = "+v[1]+")")
-				}
-				return []string{"select k from t where " + strings.Join(or, " or ")}
-			}},
-		{"select k from t where (k, n) not in (select k, t from u where t is not null)", "row value before IN; " + first + "compare its columns with those of each row, as in (a <> ? OR b <> ?) AND (a <> ? OR b <> ?)",
-			func(t *testing.T, d *duo) []string {
-				var and []string
-				for _, row := range d.i.query("select k, t from u where t is not null").rows {
-					v := strings.Split(row, ",")
-					and = append(and, "(k <> "+v[0]+" or n <> "+v[1]+")")
-				}
-				return []string{"select k from t where " + strings.Join(and, " and ")}
-			}},
-		{"select k from t where k in (select k from u where a in (select a from t))", "IN of a subquery in a subquery; " + inner + "write its values in the list" + outside,
-			func(t *testing.T, d *duo) []string {
-				return []string{"select k from t where k in (select k from u where a in " + list(t, d, "select a from t") + ")"}
-			}},
-		{"select k from t where k = (select max(k) from u where k in (select k from t))", "IN of a subquery in a subquery; " + inner + "write its values in the list" + outside + named,
-			func(t *testing.T, d *duo) []string {
-				return []string{"select k from t where k = (select max(k) from u where k in " + list(t, d, "select k from t") + ")"}
-			}},
-		{"select k from t where k in (select k from u where a = (select min(a) from t))", "subquery in a subquery, where s4ql runs one level; " + inner + "write what it gives as arguments" + outside + named,
-			func(t *testing.T, d *duo) []string {
-				return []string{"select k from t where k in (select k from u where a = " + strings.Trim(list(t, d, "select min(a) from t"), "()") + ")"}
-			}},
-		{"insert into t (k, n) values (1, 9) on conflict (k) do update set n = 9 where k in (select k from u)", "IN of a subquery in DO UPDATE; write one INSERT for each row, and before each, in the same transaction, run the subquery as a statement of its own, with the values of its row for the columns of excluded and those of the row that it meets, read by its key, for the columns of the table, as arguments, and write its values in the list",
-			func(t *testing.T, d *duo) []string {
-				return []string{"insert into t (k, n) values (1, 9) on conflict (k) do update set n = 9 where k in " + list(t, d, "select k from u")}
-			}},
-		{"select k, case when a in (select a from u) then 1 else 0 end from t", "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application",
-			func(t *testing.T, d *duo) []string {
-				return []string{"select k, case when a in (" + strings.Join(d.i.query("select a from u").rows, ", ") + ") then 1 else 0 end from t"}
-			}},
-		{"select k, coalesce(a in (select a from u where a is not null), 7) from t", "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, with the test as CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application",
-			func(t *testing.T, d *duo) []string {
-				values := list(t, d, "select a from u where a is not null")
-				return []string{"select k, coalesce(case when a in " + values + " then 1 when a not in " + values + " then 0 end, 7) from t"}
-			}},
-		{"select k, case when a in (select a from u where u.k = t.k) then 1 else 0 end from t", "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application",
-			func(t *testing.T, d *duo) []string {
-				yes := list(t, d, "select k from t where a in (select a from u where u.k = t.k)")
-				return []string{"select k, 1 from t where k in " + yes, "select k, 0 from t where k not in " + yes}
-			}},
-		{"select k from t where iif(a not in (select a from u where a is not null), 1, 0) = 1", "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own first, and write them in the list, or, if it names a column of this statement, run it for each row with the values of the row as arguments, and compute the CASE or the function in the application",
-			func(t *testing.T, d *duo) []string {
-				return []string{"select k from t where iif(a not in (" + strings.Join(d.i.query("select a from u where a is not null").rows, ", ") + "), 1, 0) = 1"}
-			}},
-		{"select k, a in (select a from u where a is not null) from t", "IN of a subquery as a value; " + first + "write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
-			func(t *testing.T, d *duo) []string {
-				return []string{"select k, a in " + list(t, d, "select a from u where a is not null") + " from t"}
-			}},
-		{"update t set n = k in (select k from u)", "IN of a subquery in SET; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction",
-			func(t *testing.T, d *duo) []string {
-				yes, no := list(t, d, "select k from t where k in (select k from u)"), list(t, d, "select k from t where k not in (select k from u)")
-				return []string{"update t set n = 1 where k in " + yes, "update t set n = 0 where k in " + no}
-			}},
-		{"select k from t where a in (select a from u union select k from u)", "compound SELECT in a subquery of IN; write one IN for each SELECT, joined by OR",
-			func(*testing.T, *duo) []string {
-				return []string{"select k from t where a in (select a from u) or a in (select k from u)"}
-			}},
-		{"select k from t where k not in (select a from u where a is not null union all select k from u)", "compound SELECT in a subquery of NOT IN; write one NOT IN for each SELECT, joined by AND",
-			func(*testing.T, *duo) []string {
-				return []string{"select k from t where k not in (select a from u where a is not null) and k not in (select k from u)"}
-			}},
-		{"select k from t where k in (select k from u except select a from u where a is not null)", "compound SELECT in a subquery of IN; run each SELECT as a statement of its own first, combine their rows in the application, and write the values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
-			func(t *testing.T, d *duo) []string {
-				all, but := d.i.query("select k from u").rows, d.i.query("select a from u where a is not null").rows
-				all = slices.DeleteFunc(all, func(v string) bool { return slices.Contains(but, v) })
-				return []string{"select k from t where k in (" + strings.Join(all, ", ") + ")"}
-			}},
-		{"select k from t where k in (values (1), (2))", "IN of VALUES; write the values in the list, as in x IN (1, 2)",
-			func(*testing.T, *duo) []string { return []string{"select k from t where k in (1, 2)"} }},
-		{"select k from t where k in (select 1)", "IN of a SELECT without FROM; write the value in the list, as in x IN (1)",
-			func(*testing.T, *duo) []string { return []string{"select k from t where k in (1)"} }},
-		{"select k from t where k in (select 1 where 1 = 1)", "IN of a SELECT without FROM and with WHERE, GROUP BY, HAVING, or LIMIT; decide in the application whether it gives its value, and write the value, if it does, in the list, as in x IN (1)",
-			func(*testing.T, *duo) []string { return []string{"select k from t where k in (1)"} }},
-		{"select k not in () from t", "empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1",
-			func(*testing.T, *duo) []string { return []string{"select 1 from t"} }},
-		{"select k from t where k not in () and n = 1", "empty IN list; write 0 for IN and 1 for NOT IN, or as a condition 1 = 0 and 1 = 1",
-			func(*testing.T, *duo) []string { return []string{"select k from t where 1 = 1 and n = 1"} }},
-		{"select k in one from t", "IN of a table; run a SELECT of its column as a statement of its own first, and write the values in the list",
-			func(t *testing.T, d *duo) []string {
-				return []string{"select k in " + list(t, d, "select v from one") + " from t"}
-			}},
-		{"select k from t where k in one", "IN of a table; write IN (SELECT ... FROM ...) with the column of the table",
-			func(*testing.T, *duo) []string { return []string{"select k from t where k in (select v from one)"} }},
-		{"select k from t where a in (select a from u group by a order by count(*))", "ORDER BY an aggregate in a subquery of IN without LIMIT; leave out ORDER BY, which decides nothing there",
-			func(*testing.T, *duo) []string {
-				return []string{"select k from t where a in (select a from u group by a)"}
-			}},
-		{"select k from t where a in (select distinct a from u group by a, k having count(*) > 0)", "DISTINCT with GROUP BY that the select list does not repeat; leave out DISTINCT, which decides nothing in a subquery of IN without LIMIT",
-			func(*testing.T, *duo) []string {
-				return []string{"select k from t where a in (select a from u group by a, k having count(*) > 0)"}
-			}},
-		{"select k from t where a in (select distinct a from u order by k limit 1)", "ORDER BY k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
-			func(t *testing.T, d *duo) []string {
-				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, k from u order by k").rows[0], ",")[0] + ")"}
-			}},
-		{"select k from t where a in (select distinct a from u where a is not null order by t desc, a limit 1)", "ORDER BY t outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
-			func(t *testing.T, d *duo) []string {
-				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, t, k from u where a is not null order by t desc, a, k").rows[0], ",")[0] + ")"}
-			}},
-		{"select k from t where a in (select distinct a from u order by k + 1 limit 1)", "ORDER BY outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
-			func(t *testing.T, d *duo) []string {
-				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, k + 1 as x from u order by x, k").rows[0], ",")[0] + ")"}
-			}},
-		{"select k from t where a in (select distinct a from u order by k, s limit 1)", "ORDER BY k outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
-			func(t *testing.T, d *duo) []string {
-				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, k, s from u order by k").rows[0], ",")[0] + ")"}
-			}},
-		{"select k from t where a in (select distinct a from u order by k + 1, s limit 1)", "ORDER BY outside the list of SELECT DISTINCT; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments",
-			func(t *testing.T, d *duo) []string {
-				return []string{"select k from t where a in (" + strings.Split(d.i.query("select a, k, s from u order by k").rows[0], ",")[0] + ")"}
-			}},
+		{"select k from t where (k, a) in (select k, a from u)", "row value before IN"},
+		{"select k from t where (k, n) not in (select k, t from u where t is not null)", "row value before IN"},
+		{"select k from t where k in (select k from u where a in (select a from t))", "IN of a subquery in a subquery"},
+		{"select k from t where k = (select max(k) from u where k in (select k from t))", "IN of a subquery in a subquery"},
+		{"select k from t where k in (select k from u where a = (select min(a) from t))", "subquery in a subquery"},
+		{"insert into t (k, n) values (1, 9) on conflict (k) do update set n = 9 where k in (select k from u)", "IN of a subquery in DO UPDATE"},
+		{"select k, case when a in (select a from u) then 1 else 0 end from t", "IN of a subquery or a table in CASE or a function"},
+		{"select k, coalesce(a in (select a from u where a is not null), 7) from t", "IN of a subquery or a table in CASE or a function"},
+		{"select k, case when a in (select a from u where u.k = t.k) then 1 else 0 end from t", "IN of a subquery or a table in CASE or a function"},
+		{"select k from t where iif(a not in (select a from u where a is not null), 1, 0) = 1", "IN of a subquery or a table in CASE or a function"},
+		{"select k, a in (select a from u where a is not null) from t", "IN of a subquery as a value"},
+		{"update t set n = k in (select k from u)", "IN of a subquery in SET"},
+		{"select k from t where a in (select a from u union select k from u)", "compound SELECT in a subquery of IN"},
+		{"select k from t where k not in (select a from u where a is not null union all select k from u)", "compound SELECT in a subquery of IN"},
+		{"select k from t where k in (select k from u except select a from u where a is not null)", "compound SELECT in a subquery of IN"},
+		{"select k from t where k in (values (1), (2))", "IN of VALUES"},
+		{"select k from t where k in (select 1)", "IN of a SELECT without FROM"},
+		{"select k from t where k in (select 1 where 1 = 1)", "IN of a SELECT without FROM and with WHERE, GROUP BY, HAVING, or LIMIT"},
+		{"select k not in () from t", "empty IN list"},
+		{"select k from t where k not in () and n = 1", "empty IN list"},
+		{"select k in one from t", "IN of a table"},
+		{"select k from t where k in one", "IN of a table"},
+		{"select k from t where a in (select a from u group by a order by count(*))", "ORDER BY an aggregate in a subquery of IN without LIMIT"},
+		{"select k from t where a in (select distinct a from u group by a, k having count(*) > 0)", "DISTINCT with GROUP BY that the select list does not repeat"},
+		{"select k from t where a in (select distinct a from u order by k limit 1)", "ORDER BY outside the list of SELECT DISTINCT"},
+		{"select k from t where a in (select distinct a from u where a is not null order by t desc, a limit 1)", "ORDER BY outside the list of SELECT DISTINCT"},
+		{"select k from t where a in (select distinct a from u order by k + 1 limit 1)", "ORDER BY outside the list of SELECT DISTINCT"},
+		{"select k from t where a in (select distinct a from u order by k, s limit 1)", "ORDER BY outside the list of SELECT DISTINCT"},
+		{"select k from t where a in (select distinct a from u order by k + 1, s limit 1)", "ORDER BY outside the list of SELECT DISTINCT"},
 	} {
 		t.Run(c.refused, func(t *testing.T) {
 			d := newDuo(t, 0, append(slices.Clone(inSubquerySetUp), "create table one (v int primary key) strict, without rowid", "insert into one values (2)", "insert into one values (6)",
 				"create table i (v integer primary key) strict, without rowid", "insert into i values (1)")...)
-			query := strings.HasPrefix(c.refused, "select")
-			run := func(src string) answer {
-				if query {
-					return d.i.query(src)
-				}
-				return d.i.exec(src)
-			}
-			got := run(c.refused)
+			got := d.i.execOrQuery(c.refused, nil)
 			is.Equal(t, "not supported", got.err)
 			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+" (at offset "), got.message)
-			rewrite := c.rewrite(t, d)
-			want := d.o.run(t, c.refused)
-			is.Equal(t, "", want.err)
-			is.True(t, !query || len(want.rows) > 0, "rows of SQLite")
-			var rows []string
-			for _, src := range rewrite {
-				got = run(src)
-				is.Equal(t, "", got.err, src)
-				rows = append(rows, got.rows...)
-			}
-			if query {
-				is.EqualSlice(t, slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(rows)), rewrite[0])
-			}
-			is.Equal(t, d.o.state(t), d.i.state())
+			is.Equal(t, "", d.o.run(t, c.refused).err)
 		})
 	}
 
-	const convert = "; run the subquery as a statement of its own first, convert its values without rounding to the type of the other side in the application, for the number of a column, but not of an expression, in text to each spelling that the text has, and write them in the list"
-	t.Run("should give what SQLite gives for a value of another type, once the application has converted it", func(t *testing.T) {
-		d := newDuo(t, 0, "create table t (k int primary key, a int, s text, r real) strict, without rowid", "create table u (k int primary key, a int, s text, r real) strict, without rowid",
-			"insert into t values (1, 10, '10', 1.0), (2, 5, '5', 2.5), (3, null, null, null), (4, 7, '7', 7.0), (6, null, '010', null)", "insert into u values (1, 10, '5', 2.0), (2, 1, 'x', 2.5), (3, 2, '10', 1.0)")
-		// A text that is no number, and a real that is no integer, equal no integer.
-		number := func(v string) string {
-			f, err := strconv.ParseFloat(strings.Trim(strings.TrimPrefix(v, "real "), `"`), 64)
-			if err != nil || f != math.Trunc(f) {
-				return ""
-			}
-			return fmt.Sprint(int64(f))
-		}
-		for _, c := range []struct {
-			left, column string
-			convert      func(v string) string
-		}{
-			{"a", "s", number}, {"k", "r", number},
-			{"s", "a", func(v string) string { return "'" + v + "', '0" + v + "'" }},
-			{"s", "a + 0", func(v string) string { return "'" + v + "'" }},
-			{"r", "k", func(v string) string { return v + ".0" }},
-		} {
-			for _, op := range []string{" in ", " not in "} {
-				refused := "select k from t where " + c.left + op + "(select " + c.column + " from u)"
-				got := d.i.query(refused)
-				is.Equal(t, "not supported", got.err)
-				is.True(t, strings.HasSuffix(got.message, convert), got.message)
-				var values []string
-				for _, v := range d.i.query("select " + c.column + " from u").rows {
-					if v = c.convert(v); v != "" {
-						values = append(values, v)
-					}
-				}
-				want := d.o.run(t, refused)
-				is.True(t, len(want.rows) > 0, refused)
-				got = d.i.query("select k from t where " + c.left + op + "(" + strings.Join(values, ", ") + ")")
-				is.Equal(t, "", got.err, got.message)
-				is.EqualSlice(t, slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(got.rows)), refused)
-			}
-		}
-	})
-
-	t.Run("should refuse values of several types on either side, and say to give them one", func(t *testing.T) {
+	t.Run("should refuse values of several types on either side", func(t *testing.T) {
 		d := newDuo(t, 0, inSubquerySetUp...)
-		const one = "; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real"
-		for _, test := range []struct{ src, message, instead string }{
-			{"select k from t where case when n > 1 then r else 2 end in (select r from u)", "subquery 1, of the column u.r of type REAL, compared with an expression of type integer or real", "select k from t where case when n > 1 then r else 2.0 end in (select r from u)"},
-			{"select k from t where r in (select case when a > 5 then r else 0 end from u)", "subquery 1, of an expression of type integer or real, compared with the column t.r of type REAL", "select k from t where r in (select case when a > 5 then r else 0.0 end from u)"},
-			{"select r from t group by r having case when r > 1.0 then r else 0 end in (select r from u)", "integers and reals compared with a real", "select r from t group by r having case when r > 1.0 then r else 0.0 end in (select r from u)"},
-			{"select r from t group by r having r in (select case when a > 5 then r else 0 end from u)", "a real compared with integers and reals", "select r from t group by r having r in (select case when a > 5 then r else 0.0 end from u)"},
+		for _, test := range []struct{ src, message string }{
+			{"select k from t where case when n > 1 then r else 2 end in (select r from u)", "subquery 1, of the column u.r of type REAL, compared with an expression of type integer or real"},
+			{"select k from t where r in (select case when a > 5 then r else 0 end from u)", "subquery 1, of an expression of type integer or real, compared with the column t.r of type REAL"},
+			{"select r from t group by r having case when r > 1.0 then r else 0 end in (select r from u)", "integers and reals compared with a real"},
+			{"select r from t group by r having r in (select case when a > 5 then r else 0 end from u)", "a real compared with integers and reals"},
 		} {
 			got := d.i.query(test.src)
 			is.Equal(t, "not supported", got.err, test.src)
 			message, _, _ := strings.Cut(got.message, " (at offset ")
-			is.Equal(t, "s4ql: not supported: "+test.message+one, message, test.src)
-			is.Equal(t, d.o.run(t, test.src).String(), d.i.query(test.instead).String(), test.instead)
+			is.Equal(t, "s4ql: not supported: "+test.message, message, test.src)
+			is.Equal(t, "", d.o.run(t, test.src).err, test.src)
 		}
 	})
 
 	t.Run("should refuse a value of another type than the side on the left, which SQLite converts", func(t *testing.T) {
 		d := newDuo(t, 0, inSubquerySetUp...)
 		for _, c := range []struct{ src, want string }{
-			{"select k from t where a in (select s from u)", "subquery 1, of the column u.s of type TEXT, compared with the column t.a of type INT" + convert},
-			{"select k from t where s in (select a from u)", "subquery 1, of the column u.a of type INT, compared with the column t.s of type TEXT" + convert},
-			{"select k from t where k in (select r from u)", "subquery 1, of the column u.r of type REAL, compared with the column t.k of type INT" + convert},
-			{"select k from t where k + 1 in (select count(*) * 1.5 from u)", "subquery 1, of an expression of type real, compared with an expression of type integer" + convert},
-			{"select k from t where ? in (select s from u)", "subquery 1, of the column u.s of type TEXT, compared with argument 1, which is an integer" + convert},
-			{"select n from t group by n having n in (select s from u)", "an integer compared with text" + convert + " (at offset 34)"},
+			{"select k from t where a in (select s from u)", "subquery 1, of the column u.s of type TEXT, compared with the column t.a of type INT"},
+			{"select k from t where s in (select a from u)", "subquery 1, of the column u.a of type INT, compared with the column t.s of type TEXT"},
+			{"select k from t where k in (select r from u)", "subquery 1, of the column u.r of type REAL, compared with the column t.k of type INT"},
+			{"select k from t where k + 1 in (select count(*) * 1.5 from u)", "subquery 1, of an expression of type real, compared with an expression of type integer"},
+			{"select k from t where ? in (select s from u)", "subquery 1, of the column u.s of type TEXT, compared with argument 1, which is an integer"},
+			{"select n from t group by n having n in (select s from u)", "an integer compared with text (at offset 34)"},
 		} {
 			var got answer
 			if strings.Contains(c.src, "?") {

@@ -34,13 +34,13 @@ select strftime('%s', 'now') as now;
 
 ### What is refused
 
-Each refusal below has a message of its own and comes before any value is computed. Since 2026-12-23 the messages for a time value, a modifier, `timediff`, and a place also say what to write instead. The refusals of the pass come before the clock is read; a refusal of an argument comes before its own expression reads the clock, but may come after an earlier expression of the statement, such as the first assignment of a `set`, has read it.
+Each refusal below has a message of its own and comes before any value is computed. The refusals of the pass come before the clock is read; a refusal of an argument comes before its own expression reads the clock, but may come after an earlier expression of the statement, such as the first assignment of a `set`, has read it.
 
 - `strftime without a format` for `strftime()`, at the closing parenthesis. SQLite gives NULL.
 - `time value other than 'now'` for any other second argument, at the argument: a date text, a number, a parameter, a column, `' now'`, and `('now')`.
 - `modifier of a date and time function` for a third argument or more, at the first of them: `'utc'`, `'localtime'`, `'+1 day'`, and `'subsec'`.
 - `timediff`, at the name.
-- `function that s4ql does not have; ...` for every other function, with what to do instead ([text-functions.md](text-functions.md#the-refusals-and-what-they-say-to-write)). It was `function other than lower or hex` before this step, and `randomblob` joined the name with [randomness](randomness.md).
+- `function that s4ql does not have` for every other function ([text-functions.md](text-functions.md#the-refusals)). It was `function other than lower or hex` before this step, and `randomblob` joined the name with [randomness](randomness.md).
 - **Inside a call,** the format is refused first, then the time value, then the first modifier: `strftime(1, 'x')` is `number as an argument`, and `strftime('%Y', 'now()', 'utc')` is `time value other than 'now'`.
 - **A format of another type** is refused as for `lower`. The pass gives `number as an argument`, `NULL as an argument`, and `blob as an argument` for a literal. The evaluator gives `argument 1 in a call of strftime, which is an integer`, and the same for a real and a blob, and `column of type INT in a call of strftime`, and the same for INTEGER, REAL, and BLOB. SQLite writes such a format as text.
 - **The other places:** `date or time in VALUES`, `date or time in the select list of a subquery`, and `index on an expression`. A `default` refused it as `function that a DEFAULT does not take` until 2026-12-04, and `returning` as `date or time in RETURNING` until [2026-12-23](writing.md#expressions-in-returning-2026-12-23).

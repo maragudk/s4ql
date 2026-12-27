@@ -10,7 +10,7 @@ import (
 // nestedOutcome judges the outcome got of the call c of the text src, the statement s of [stmttest.Nested], with the
 // arguments of each run, on o, by what SQLite gives there: its error, the rows of a select, in their order if it has
 // an ORDER BY, which leaves none open in the profile, or the rows and the count of a write. One that the profile
-// draws for its refusal is judged by [pair.judgeAdvice]. It gives what is wrong, or "".
+// draws for its refusal is judged by [pair.judgeRefusal]. It gives what is wrong, or "".
 func (p *pair) nestedOutcome(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -63,7 +63,7 @@ func (p *pair) nestedOutcome(src string, c call, s stmt.Statement, runs [][]any,
 		}
 		p.y.reached("nested: " + p.join.NestedKind("", some))
 		if p.join.Follows != "" {
-			p.y.reached("nested: advice followed: " + p.join.Follows)
+			p.y.reached("nested: follows a refusal: " + p.join.Follows)
 		}
 	}
 	return ""

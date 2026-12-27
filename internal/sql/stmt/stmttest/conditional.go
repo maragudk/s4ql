@@ -496,42 +496,41 @@ func (d *conditionalDraw) join() Call {
 	return d.call("select x.k, y.k, "+d.choice(typ, 3)+src, true)
 }
 
-// refused draws a statement that s4ql refuses, whose advice the next call follows.
+// refused draws a statement that s4ql refuses, which the next call follows.
 func (d *conditionalDraw) refused() Call {
-	const oneType = "write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real"
-	// Statements that s4ql refuses with an advice, each with one that follows it.
+	// Statements that s4ql refuses, each with one that follows it.
 	refusals := []struct {
-		why, src, advice, follows string
+		why, src, form, follows string
 		// supported is the [Call.Supported] of src: set where [stmt.Check] takes it, and the types of its
 		// columns are why it is refused.
 		supported bool
 	}{
-		{"a condition as a value", "select k, coalesce(g = 1, 0) from goods", "write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END",
+		{"a condition as a value", "select k, coalesce(g = 1, 0) from goods", "condition as a value of CASE or a function",
 			"select k, coalesce(case when g = 1 then 1 when g <> 1 then 0 end, 0) from goods", false},
-		{"OR in CASE", "select k, case when g = 1 or h = 2 then 'y' else 'n' end from goods", "write a WHEN for each side, with the same THEN",
+		{"OR in CASE", "select k, case when g = 1 or h = 2 then 'y' else 'n' end from goods", "OR in a condition of CASE or iif",
 			"select k, case when g = 1 then 'y' when h = 2 then 'y' else 'n' end from goods", false},
-		{"NOT in CASE", "select k, iif(not h = 2, 1, 0) from goods", "write the opposite condition, such as <> for =", "select k, iif(h <> 2, 1, 0) from goods", false},
-		{"BETWEEN in CASE", "select k, iif(h between 1 and 2, 1, 0) from goods", "write >= and <= with AND", "select k, iif(h >= 1 and h <= 2, 1, 0) from goods", false},
-		{"NOT BETWEEN in CASE", "select k, iif(h not between 1 and 2, 1, 0) from goods", "write a WHEN with < and a WHEN with >, with the same THEN",
+		{"NOT in CASE", "select k, iif(not h = 2, 1, 0) from goods", "NOT in a condition of CASE or iif", "select k, iif(h <> 2, 1, 0) from goods", false},
+		{"BETWEEN in CASE", "select k, iif(h between 1 and 2, 1, 0) from goods", "BETWEEN in a condition of CASE or iif", "select k, iif(h >= 1 and h <= 2, 1, 0) from goods", false},
+		{"NOT BETWEEN in CASE", "select k, iif(h not between 1 and 2, 1, 0) from goods", "NOT BETWEEN in a condition of CASE or iif",
 			"select k, case when h < 1 then 1 when h > 2 then 1 else 0 end from goods", false},
-		{"a literal before IS in CASE", "select k, iif(1 is not null and g = 1, 1, 0) from goods", "write 1 = 1 if it is true, or 1 = 0 if it is false",
+		{"a literal before IS in CASE", "select k, iif(1 is not null and g = 1, 1, 0) from goods", "literal before IS in a condition of CASE or iif",
 			"select k, iif(1 = 1 and g = 1, 1, 0) from goods", false},
-		{"a condition without a comparison", "select k, iif(g, 1, 0) from goods", "write <> 0 after an integer", "select k, iif(g <> 0, 1, 0) from goods", false},
-		{"a condition beside the operand of CASE", "select k, case g when g > 1 then 1 else 0 end from goods", "write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END",
+		{"a condition without a comparison", "select k, iif(g, 1, 0) from goods", "condition of CASE or iif without a comparison", "select k, iif(g <> 0, 1, 0) from goods", false},
+		{"a condition beside the operand of CASE", "select k, case g when g > 1 then 1 else 0 end from goods", "condition as a value of CASE or a function",
 			"select k, case g when case when g > 1 then 1 when g <= 1 then 0 end then 1 else 0 end from goods", false},
-		// The statement after it has the value of the subquery, which is 0. The profile [CorrelatedSubqueries] follows the
-		// advice to the letter.
-		{"a subquery in a function", "select k, coalesce(g, (select count(*) from goods where k = 0)) from goods", "select it alone, with an alias, in a subquery in FROM, and compute with the alias",
+		// The statement after it has the value of the subquery, which is 0. The profile [CorrelatedSubqueries] computes the subquery
+		// for each row.
+		{"a subquery in a function", "select k, coalesce(g, (select count(*) from goods where k = 0)) from goods", "subquery in an expression",
 			"select k, coalesce(g, 0) from goods", false},
-		{"several types in ORDER BY", "select k, coalesce(r, 0) as n from goods order by n, k", oneType, "select k, coalesce(r, 0.0) as n from goods order by n, k", true},
-		{"several types in GROUP BY", "select count(*) from goods group by coalesce(r, 0)", oneType, "select count(*) from goods group by coalesce(r, 0.0)", true},
-		{"several types in WHERE", "select k from goods where coalesce(r, 0) > 0.0", oneType, "select k from goods where coalesce(r, 0.0) > 0.0", true},
-		{"several types beside NULL", "select k from goods where coalesce(r, 0) = null", oneType, "select k from goods where coalesce(r, 0.0) = null", true},
-		{"several types in max", "select max(coalesce(r, 0)) from goods", oneType, "select max(coalesce(r, 0.0)) from goods", true},
-		{"several types in SET", "update goods set r = coalesce(r, 0) where k = 2", oneType, "update goods set r = coalesce(r, 0.0) where k = 2", true},
+		{"several types in ORDER BY", "select k, coalesce(r, 0) as n from goods order by n, k", "values of several types in …", "select k, coalesce(r, 0.0) as n from goods order by n, k", true},
+		{"several types in GROUP BY", "select count(*) from goods group by coalesce(r, 0)", "values of several types in …", "select count(*) from goods group by coalesce(r, 0.0)", true},
+		{"several types in WHERE", "select k from goods where coalesce(r, 0) > 0.0", "… compared with …", "select k from goods where coalesce(r, 0.0) > 0.0", true},
+		{"several types beside NULL", "select k from goods where coalesce(r, 0) = null", "… compared with …", "select k from goods where coalesce(r, 0.0) = null", true},
+		{"several types in max", "select max(coalesce(r, 0)) from goods", "values of several types in …", "select max(coalesce(r, 0.0)) from goods", true},
+		{"several types in SET", "update goods set r = coalesce(r, 0) where k = 2", "… for the column … of type …", "update goods set r = coalesce(r, 0.0) where k = 2", true},
 	}
 	c := refusals[d.r.IntN(len(refusals))]
 	query := strings.HasPrefix(c.src, "select")
 	d.s.queue = append(d.s.queue, Call{Src: c.follows, Query: query, Supported: true, Follows: c.why})
-	return Call{Src: c.src, Query: query, Supported: c.supported, Refusal: c.why, Advice: c.advice}
+	return Call{Src: c.src, Query: query, Supported: c.supported, Refusal: c.why, Form: c.form}
 }

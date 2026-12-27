@@ -57,8 +57,8 @@ func (p *pair) modelled(s stmt.Statement) bool {
 	return modelled(s) || ok && (p.countDistinct && stmttest.CountsDistinct(sel) || p.windows && stmttest.HasWindow(sel) || (p.keys || p.schemas || p.forward) && sel.HasTable())
 }
 
-// judgeAdvice of the outcome got of the generated join, SELECT DISTINCT, or select over a body that runs, as [stmttest.Call.JudgeAdvice] says.
-func (p *pair) judgeAdvice(got outcome) string {
+// judgeRefusal of the outcome got of the generated join, SELECT DISTINCT, or select over a body that runs, as [stmttest.Call.JudgeRefusal] says.
+func (p *pair) judgeRefusal(got outcome) string {
 	refused := ""
 	if got.notSupported() {
 		refused = got.err
@@ -73,7 +73,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 	switch {
 	case p.drops:
 		if refused != "" {
-			// A rollback can bring back the index that the advice dropped, and [pair.dropRefusal] judges the refusal.
+			// A rollback can bring back the index that a statement after a refusal dropped, and [pair.dropRefusal] judges the refusal.
 			return ""
 		}
 		reached = func(kind string) { p.y.reached("alterdrop: " + kind) }
@@ -90,18 +90,18 @@ func (p *pair) judgeAdvice(got outcome) string {
 		reached = func(kind string) { p.y.reached("insert errors: " + kind) }
 	case p.distinct:
 		reached = func(kind string) { p.y.reached(prefixOf(true, false, false) + kind) }
-	case p.keys, p.answers, stmttest.FormsOf(p.advice) != nil:
-		reached = func(kind string) { p.y.reached(p.advice + kind) }
+	case p.keys, p.answers, stmttest.FormsOf(p.refusalPrefix) != nil:
+		reached = func(kind string) { p.y.reached(p.refusalPrefix + kind) }
 	case p.returnings:
 		reached = p.returningReached
 	case p.correlated, p.schemas, p.nested:
 	case p.filters == "":
-		reached = func(kind string) { p.y.reached(p.join.AdviceKind(prefixOf(false, p.body, p.union), kind)) }
+		reached = func(kind string) { p.y.reached(p.join.RefusalKind(prefixOf(false, p.body, p.union), kind)) }
 	}
-	if p.advice == joinedPrefix {
+	if p.refusalPrefix == joinedPrefix {
 		reached = func(kind string) { p.y.reached(joinedPrefix + kind) }
 	}
-	return p.join.JudgeAdvice(refused, reached)
+	return p.join.JudgeRefusal(refused, reached)
 }
 
 // joinReached counts what the text src reached, of a select over a body, of a DISTINCT, or of an OR or a LIKE where
@@ -109,7 +109,7 @@ func (p *pair) judgeAdvice(got outcome) string {
 // unique sets has its prefix.
 func (p *pair) joinReached(src string) func(string) {
 	if p.uniqueOrders {
-		return func(kind string) { p.y.reached(stmttest.UniqueOrder.AdviceKind() + kind) }
+		return func(kind string) { p.y.reached(stmttest.UniqueOrder.RefusalKind() + kind) }
 	}
 	switch {
 	case p.correlated:
@@ -125,7 +125,7 @@ func (p *pair) joinReached(src string) func(string) {
 	}
 	s, _ := stmt.Check(src)
 	sel, _ := s.(*stmt.Select)
-	if sel != nil && stmttest.JoinsBodies(sel) || s == nil && p.advice == joinedPrefix {
+	if sel != nil && stmttest.JoinsBodies(sel) || s == nil && p.refusalPrefix == joinedPrefix {
 		return func(kind string) { p.y.reached(joinedPrefix + kind) }
 	}
 	body := sel != nil && sel.Body != nil || s == nil && p.body
@@ -135,7 +135,7 @@ func (p *pair) joinReached(src string) func(string) {
 		case p.windows:
 			what = "windows: "
 		case p.answers:
-			what = p.advice
+			what = p.refusalPrefix
 		}
 		return func(kind string) { p.y.reached(what + kind) }
 	}
@@ -156,7 +156,7 @@ func (p *pair) joinReached(src string) func(string) {
 		case p.windows:
 			what = "windows: "
 		case p.keys:
-			what = p.advice
+			what = p.refusalPrefix
 		}
 	}
 	return func(kind string) { p.y.reached(what + kind) }
@@ -177,7 +177,7 @@ func (p *pair) reachTime(src string, got outcome) {
 		p.timeReached("default computed by an insert")
 	}
 	if p.join.Src == src && p.join.Follows != "" {
-		p.timeReached("advice followed: " + p.join.Follows)
+		p.timeReached("follows a refusal: " + p.join.Follows)
 	}
 }
 
@@ -482,7 +482,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			return fmt.Sprintf("the rules refuse it with %q", rule)
 		default:
 			if p.join.Src == src {
-				if why := p.join.JudgeAdvice(r.err, p.joinReached(src)); why != "" {
+				if why := p.join.JudgeRefusal(r.err, p.joinReached(src)); why != "" {
 					return why
 				}
 			}
@@ -517,7 +517,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		}
 		if p.union && p.join.Src == src && p.join.Refusal != "" && r.notSupported() {
 			// The model has no types, for which s4ql can refuse the arms.
-			if why := p.join.JudgeAdvice(r.err, p.joinReached(src)); why != "" {
+			if why := p.join.JudgeRefusal(r.err, p.joinReached(src)); why != "" {
 				return why
 			}
 			p.y.excused(excusedListedRefusal)
@@ -641,7 +641,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	}
 	if p.lookups && p.y != nil {
 		for _, kind := range stmttest.LookupKinds(s, args, r.event, r.failed != "") {
-			p.y.reached(p.advice + kind)
+			p.y.reached(p.refusalPrefix + kind)
 		}
 	}
 	reached := p.joinReached(src)
@@ -673,7 +673,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		p.y.excused(excusedListedRefusal)
 		return ""
 	case r.failed == "" && p.join.Follows != "":
-		reached("advice followed: " + p.join.Follows)
+		reached("follows a refusal: " + p.join.Follows)
 	}
 	if p.join.Carries && p.join.Src == src {
 		failure := r.err
@@ -826,7 +826,7 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 	before, at := stages(c)
 	what := map[bool]string{true: "schema: ", false: "correlated: "}[p.schemas]
 	if r.notSupported() && r.failed == before && (p.correlated && p.join.Refusal != "" || !p.correlated && (stmttest.IsCorrelatedRefusal(r.err) || strings.Contains(r.err, " compared with "))) {
-		// In its profile, [pair.judgeAdvice] compares the refusal with the one that it draws.
+		// In its profile, [pair.judgeRefusal] compares the refusal with the one that it draws.
 		p.y.excused(excusedListedRefusal)
 		return ""
 	}
@@ -876,7 +876,7 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 		return failure
 	}
 	if p.join.Follows != "" && p.join.Src == src && r.failed == "" {
-		p.joinReached(src)("advice followed: " + p.join.Follows)
+		p.joinReached(src)("follows a refusal: " + p.join.Follows)
 	}
 	return ""
 }

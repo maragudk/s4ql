@@ -12,26 +12,20 @@
 - **The rows count against `Options.SpoolLimit`,** together with what the `select` itself holds. Above it the statement fails with `ErrSpoolLimit` and writes nothing. Copy a larger table in several statements, each with a range of the key.
 - **The rows are inserted in the order in which the `select` gives them,** drawn where it has no `order by`. Write one where two of the rows can meet on a key or on other unique columns.
 - **Types are checked before anything runs,** from the type of each result column, as for `values`. SQLite would convert some values and refuse others row by row.
-- **`where true` is supported in one place,** as the whole `where` of a `select` of an `insert`, an arm of its compound included. SQLite reads the `on` of an `on conflict` that comes right after a `from` as that of a join, and its documentation gives `where true` as the way out. Without it, s4ql gives SQLite's syntax error and adds what to write.
+- **`where true` is supported in one place,** as the whole `where` of a `select` of an `insert`, an arm of its compound included. SQLite reads the `on` of an `on conflict` that comes right after a `from` as that of a join, and its documentation gives `where true` as the way out. Without it, s4ql gives SQLite's syntax error.
 - **The commit object holds the rows,** as for every other write, so a replay does not run the `select`. No format changed.
 - **Foreign keys are judged when the statement ends,** as for every other write, so its rows can reference each other in any order, and rows of the table that it reads.
-- **The advice of the refused `alter table` forms copies the rows with this form,** through a second table without foreign keys, since a second table that references the first would stand in the way of its `drop`.
 - **The event of the `insert` has the attributes of its `select` too.** The direction of the `select` is `statement.insert.direction`, since `statement.direction` is that of `returning`.
 - **The profile `insertselect` has slot 47 of `stmttest.Slots`,** and its shard is 42 of 43.
 - **The profile `inserts` has another text for its refusal of `insert ... select`,** `values` before a `union all`, since the old one now runs. This text alone moved the digest and the counts of `inserts`.
 
-### Refusals that name a rewrite
+### Refusals
 
-What a `select` is refused for as a statement, it is refused for here, with the same message. `TestEngine_insertSelect` runs each rewrite below. The messages are in the READMEs of the [engine](../../internal/engine/README.md#types) and of the [statement pass](../../internal/sql/stmt/README.md#names-of-the-checks).
+What a `select` is refused for as a statement, it is refused for here, with the same message. So is what an `insert` is refused for: `insert into t values (1) union all select 2` is `VALUES in a compound SELECT`. The refusals of the types are in the README of the [engine](../../internal/engine/README.md#types).
 
-| The form | What the message says to write |
-| --- | --- |
-| A result column of integers for a `text` column | `cast(x as text)` for its expression `x`, in each `select` of a compound. |
-| The same from a subquery or a window function | The `select` as a subquery in `from`, with the `cast` in the list around it. |
-| `insert into t values (1) union all select 2` | A `select` without `from` in place of `values`, once for each row. |
-| `where true` on a table with a column named `true`, or beside a result column with that alias | `where 1 = 1`. |
+`where true` is refused on a table with a column named `true`, and beside a result column with that alias. `where 1 = 1` is a known rewrite.
 
-Where the `cast` stores a value that SQLite refuses for the column or stores as another, the message says so. For `1.5` or `'1x'` in an `int` column SQLite fails, and `cast(x as int)` stores 1. SQLite also fails for a blob in a `text` column, and for a number or a text in a `blob` column. For `'1e3'` in an `int` column SQLite stores 1000, and the `cast` 1.
+A result column of integers for a `text` column is refused, as every other type than the column's. A known rewrite is `cast(x as text)` for its expression `x`, in each `select` of a compound, and for a subquery or a window function in a `select` around it. The `cast` can store a value that SQLite refuses for the column or stores as another. For `1.5` or `'1x'` in an `int` column SQLite fails, and `cast(x as int)` stores 1. SQLite also fails for a blob in a `text` column, and for a number or a text in a `blob` column. For `'1e3'` in an `int` column SQLite stores 1000, and the `cast` 1.
 
 `insert or ignore`, `insert or replace`, and their like stay refused, also with a `select`. So does `with` before an `insert` of `values`.
 

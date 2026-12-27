@@ -430,7 +430,7 @@ func TestEngine_parameters(t *testing.T) {
 		is.Equal(t, "", i.exec(t1).err)
 		text := map[string]string{
 			"insert into t1 (v1) values (? ?)":          `near "?": syntax error`,
-			"insert into t1 (v1) values (?1), (:a)":     "s4ql: not supported: parameters of two kinds, ?1 and :a; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name (at offset 34)",
+			"insert into t1 (v1) values (?1), (:a)":     "s4ql: not supported: parameters of two kinds, ?1 and :a (at offset 34)",
 			"select * from t1 where v1 between ? and ?": "s4ql: not supported: BETWEEN (at offset 23)",
 			" ; ": "s4ql: the text holds no statement",
 		}

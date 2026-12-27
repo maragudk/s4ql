@@ -199,43 +199,39 @@ func TestCheck_parameters(t *testing.T) {
 		is.EqualSlice(t, []int{3, 1, 3}, s.(*stmt.Select).Unread)
 	})
 
-	t.Run("should refuse a mix of kinds, a name or a number that s4ql does not read, and name what to write", func(t *testing.T) {
-		const kinds = "; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name"
-		const outside = "parameter with a number outside 1 to 32766; number the parameters from ?1"
-		const other = "parameter with another name than ASCII letters, digits, and _; write one such as %vname, which no other parameter has"
+	t.Run("should refuse a mix of kinds, a name or a number that s4ql does not read", func(t *testing.T) {
+		const outside = "parameter with a number outside 1 to 32766"
+		const other = "parameter with another name than ASCII letters, digits, and _"
 		position := func(text string, number int) string {
-			return fmt.Sprintf("parameter %v, which is number %v for SQLite, since it numbers names in the order of the text; write ?1 for the first argument, ?2 for the second, and so on, in place of every parameter", text, number)
+			return fmt.Sprintf("parameter %v, which is number %v for SQLite", text, number)
 		}
 		for _, tc := range []struct {
 			parameters []string
 			what       string
-			// follow are the parameters that the advice writes.
-			follow []string
 		}{
-			{[]string{"?", "?1"}, "parameters of two kinds, ? and ?1" + kinds, []string{"?1", "?1"}},
-			{[]string{"?2", "?"}, "parameters of two kinds, ?2 and ?" + kinds, []string{"?2", "?3"}},
-			{[]string{":a", "?"}, "parameters of two kinds, :a and ?" + kinds, []string{":a", ":b"}},
-			{[]string{":a", "?1"}, "parameters of two kinds, :a and ?1" + kinds, []string{":a", ":a"}},
-			{[]string{":a", ":b", "@a"}, "parameters of two kinds, :a and @a" + kinds, []string{":a", ":b", ":c"}},
-			{[]string{"$a", ":a"}, "parameters of two kinds, $a and :a" + kinds, []string{"$a", "$b"}},
-			{[]string{"?0"}, outside, []string{"?1"}},
-			{[]string{"?1", "?32767"}, outside, []string{"?1", "?2"}},
-			{[]string{"?99999999999999999999"}, outside, []string{"?1"}},
-			{[]string{"?1", "?01"}, "parameter with a number that starts with 0; write ?1", []string{"?1", "?1"}},
-			{[]string{"#a"}, "parameter that starts with #; write : in its place, before a name that no other parameter has", []string{":a"}},
-			{[]string{"$a::b"}, fmt.Sprintf(other, "$"), []string{"$name"}},
-			{[]string{"$a(b)"}, fmt.Sprintf(other, "$"), []string{"$name"}},
-			{[]string{":a$b"}, fmt.Sprintf(other, ":"), []string{":name"}},
-			{[]string{"@é"}, fmt.Sprintf(other, "@"), []string{"@name"}},
-			{[]string{"@a", "@é"}, fmt.Sprintf(other, "@"), []string{"@a", "@name"}},
-			// The advice of the first refusal is a kind that the other parameters have.
-			{[]string{"@a", "#b"}, "parameters of two kinds, @a and #b" + kinds, []string{"@a", "@b"}},
-			{[]string{"@a", ":é"}, "parameters of two kinds, @a and :é" + kinds, []string{"@a", "@b"}},
-			{[]string{":a", "?01"}, "parameters of two kinds, :a and ?01" + kinds, []string{":a", ":b"}},
-			{[]string{"$2", "$1"}, position("$2", 1), []string{"?2", "?1"}},
-			{[]string{":1", ":a", ":2"}, position(":2", 3), []string{"?1", "?3", "?2"}},
-			{[]string{"@0"}, position("@0", 1), []string{"?1"}},
-			{[]string{"@01"}, position("@01", 1), []string{"?1"}},
+			{[]string{"?", "?1"}, "parameters of two kinds, ? and ?1"},
+			{[]string{"?2", "?"}, "parameters of two kinds, ?2 and ?"},
+			{[]string{":a", "?"}, "parameters of two kinds, :a and ?"},
+			{[]string{":a", "?1"}, "parameters of two kinds, :a and ?1"},
+			{[]string{":a", ":b", "@a"}, "parameters of two kinds, :a and @a"},
+			{[]string{"$a", ":a"}, "parameters of two kinds, $a and :a"},
+			{[]string{"?0"}, outside},
+			{[]string{"?1", "?32767"}, outside},
+			{[]string{"?99999999999999999999"}, outside},
+			{[]string{"?1", "?01"}, "parameter with a number that starts with 0"},
+			{[]string{"#a"}, "parameter that starts with #"},
+			{[]string{"$a::b"}, other},
+			{[]string{"$a(b)"}, other},
+			{[]string{":a$b"}, other},
+			{[]string{"@é"}, other},
+			{[]string{"@a", "@é"}, other},
+			{[]string{"@a", "#b"}, "parameters of two kinds, @a and #b"},
+			{[]string{"@a", ":é"}, "parameters of two kinds, @a and :é"},
+			{[]string{":a", "?01"}, "parameters of two kinds, :a and ?01"},
+			{[]string{"$2", "$1"}, position("$2", 1)},
+			{[]string{":1", ":a", ":2"}, position(":2", 3)},
+			{[]string{"@0"}, position("@0", 1)},
+			{[]string{"@01"}, position("@01", 1)},
 		} {
 			for _, form := range []string{"select a from t where b in (%v)", "insert into t values (%v)", "update t set a = coalesce(1, %v)", "select a from t where b = (select b from u where a in (%v))"} {
 				src := fmt.Sprintf(form, strings.Join(tc.parameters, ", "))
@@ -248,9 +244,6 @@ func TestCheck_parameters(t *testing.T) {
 					last = "$2"
 				}
 				is.Equal(t, strings.LastIndex(src, last), refused.Offset, src)
-
-				_, err = stmt.Check(fmt.Sprintf(form, strings.Join(tc.follow, ", ")))
-				is.NotError(t, err, src)
 			}
 		}
 	})
@@ -265,43 +258,7 @@ func TestCheck_parameters(t *testing.T) {
 		is.NotError(t, err)
 		is.Equal(t, 32766, s.Parameters())
 		_, err = stmt.Check(src + ", :one)")
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: parameter beyond SQLite's limit; insert the rows in several statements, in one transaction (at offset %v)", len(src)+2), err.Error())
-	})
-
-	t.Run("should not write a number for a ? of its advice where the statement has all", func(t *testing.T) {
-		names := make([]string, 32766)
-		for i := range names {
-			names[i] = fmt.Sprint("?", i+1)
-		}
-		refused := &stmt.NotSupportedError{What: "%; write a ?"}
-		is.Equal(t, refused.Error(), stmt.InKind(refused, names).Error())
-	})
-
-	t.Run("should say how to write a ? of its advice in a statement whose parameters are of another kind", func(t *testing.T) {
-		const note = "; a statement has parameters of one kind, so where this one keeps its own, write for a ? of this advice "
-		for _, tc := range []struct{ src, want string }{
-			{"insert into t values (?, 7 % 4)", ""},
-			{"insert into t values (7 % 4)", ""},
-			{"insert into t values (?4, 7 % 4)", note + "a number that it does not have, such as ?5"},
-			{"insert into t values (?32766, ?1, 7 % 4)", note + "a number that it does not have, such as ?2"},
-			// A parameter after the refusal can be one that s4ql refuses.
-			{"insert into t values (7 % 4, ?32767)", note + "a number that it does not have, such as ?1"},
-			{"insert into t values (7 % 4, ?3, :40000)", note + "a number that it does not have, such as ?4"},
-			{"insert into t values (7 % 4, ?99999999999999999999, ?32766)", note + "a number that it does not have, such as ?1"},
-			{"insert into t values (7 % 4, #a)", note + "a name that it does not have, such as :value"},
-			{"insert into t values (7 % 4, :a)", note + "a name that it does not have, such as :value"},
-			{"insert into t values (7 % 4, @value, @value2)", note + "a name that it does not have, such as @value3"},
-			{"insert into t values ($1, 7 % 4)", note + "?1, ?2, and so on, also in place of every parameter of the statement"},
-			{"select a from t where b glob :a", ""},
-			{"select a from t where b between :a and :b", ""},
-		} {
-			_, err := stmt.Check(tc.src)
-			var refused *stmt.NotSupportedError
-			is.True(t, errors.As(err, &refused), tc.src)
-			_, got, _ := strings.Cut(refused.What, "; a statement has")
-			_, want, _ := strings.Cut(tc.want, "; a statement has")
-			is.Equal(t, want, got, tc.src)
-		}
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: parameter beyond SQLite's limit (at offset %v)", len(src)+2), err.Error())
 	})
 }
 

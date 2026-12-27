@@ -75,7 +75,7 @@ func (a UpdateAction) String() string {
 }
 
 // foreignKeyName is the name of a reject for a name of a constraint of a foreign key.
-const foreignKeyName = "CONSTRAINT name of a FOREIGN KEY; leave it out, since a name changes nothing"
+const foreignKeyName = "CONSTRAINT name of a FOREIGN KEY"
 
 // columnReferences: REFERENCES parent (column) as a constraint of the column with the given name of the table
 // s, which it adds to [CreateTable.ForeignKeys].
@@ -111,13 +111,13 @@ func (r *recognizer) references(f *ast.References, key *ForeignKey) {
 	// The grammar takes one name after REFERENCES, without a schema.
 	key.Parent = r.tableName(ast.QualifiedName{Name: f.Table})
 	if f.Columns == nil {
-		r.reject("REFERENCES without the columns of the parent; name them, as in REFERENCES p (id)")
+		r.reject("REFERENCES without the columns of the parent")
 	}
 	key.ParentColumns = r.foreignKeyColumns(f.Columns)
 	seen := map[string]bool{}
 	for _, a := range f.Args {
 		if r.isNext(a.Match) {
-			r.reject("MATCH; leave it out, since it changes nothing")
+			r.reject("MATCH")
 		}
 		action := ""
 		for i, t := range a.Action {
@@ -131,9 +131,9 @@ func (r *recognizer) references(f *ast.References, key *ForeignKey) {
 			event = asciiLower(a.Event.Text)
 			switch {
 			case event == "insert":
-				r.reject("ON INSERT of a FOREIGN KEY; leave it out, since it changes nothing")
+				r.reject("ON INSERT of a FOREIGN KEY")
 			case seen[event]:
-				r.reject("second ON " + strings.ToUpper(event) + " of a FOREIGN KEY; write the last one alone, since it is the one that counts")
+				r.reject("second ON " + strings.ToUpper(event) + " of a FOREIGN KEY")
 			}
 		}
 		r.accept(a)
@@ -145,17 +145,17 @@ func (r *recognizer) references(f *ast.References, key *ForeignKey) {
 		case "delete set null":
 			key.OnDelete = SetNull
 		case "delete restrict":
-			r.rejectAt("ON DELETE RESTRICT; write ON DELETE NO ACTION, which also refuses to delete a row that others reference, but looks for them at the end of the statement, so that a DELETE may take a row together with all that reference it", start)
+			r.rejectAt("ON DELETE RESTRICT", start)
 		case "delete set default":
-			r.rejectAt("ON DELETE SET DEFAULT; leave it out, and before a DELETE that does not read the referencing columns, in the same transaction, set the columns of the rows that reference the row to their defaults with an UPDATE", start)
+			r.rejectAt("ON DELETE SET DEFAULT", start)
 		case "update cascade":
 			key.OnUpdate = UpdateCascade
 		case "update restrict":
-			r.rejectAt("ON UPDATE RESTRICT; leave it out, which also refuses to change a value that others reference, but looks for them at the end of the statement, so that an UPDATE may change a value together with all that reference it, or give the value to another row", start)
+			r.rejectAt("ON UPDATE RESTRICT", start)
 		case "update set null":
-			r.rejectAt("ON UPDATE SET NULL; leave it out, and before an UPDATE that gives the value a new one, and neither sets nor reads the referencing columns itself, in the same transaction, set the columns of the rows that reference the value to NULL", start)
+			r.rejectAt("ON UPDATE SET NULL", start)
 		case "update set default":
-			r.rejectAt("ON UPDATE SET DEFAULT; leave it out, and for an UPDATE that gives the value a new one, and neither sets nor reads the referencing columns itself, in one transaction read the keys of the rows that reference the value, set their columns to NULL, UPDATE the value, and set the columns to their defaults, where a row that references itself may have a new key by then; where they are NOT NULL, set them to their defaults before the UPDATE, which fails for a default that only the UPDATE gives to the parent", start)
+			r.rejectAt("ON UPDATE SET DEFAULT", start)
 		}
 		for _, t := range a.Action {
 			r.take(t)
@@ -171,12 +171,12 @@ func (r *recognizer) deferrable(d *ast.Deferrable) {
 		r.unexpected()
 	}
 	if !d.Not.Present() && isWord(d.Mode, "deferred") {
-		r.reject("DEFERRABLE INITIALLY DEFERRED; leave it out, and in a transaction insert a row before those that reference it and delete it after them, and where two rows reference each other, insert both in one INSERT, or if they are of two tables, insert the first with NULL in its key, which must then take NULL, and set the key once the second is there")
+		r.reject("DEFERRABLE INITIALLY DEFERRED")
 	}
 	if d.Not.Present() {
-		r.reject("NOT DEFERRABLE; leave it out, since it changes nothing")
+		r.reject("NOT DEFERRABLE")
 	}
-	r.reject("DEFERRABLE without INITIALLY DEFERRED; leave it out, since it changes nothing")
+	r.reject("DEFERRABLE without INITIALLY DEFERRED")
 }
 
 // foreignKeyColumns: one or more names in parentheses, of which no two are of one column, and at most 250, as
@@ -195,7 +195,7 @@ func (r *recognizer) foreignKeyColumns(c *ast.ColumnNames) []Name {
 		}
 		r.accept(n)
 		if r.isNext(n.Name) && quotingName(n.Name) == "" && seen[asciiLower(dequote(n.Name))] {
-			r.reject("column named twice in a FOREIGN KEY; give the second a column of its own with the same value")
+			r.reject("column named twice in a FOREIGN KEY")
 		}
 		name := r.name(n.Name)
 		seen[name.Fold()] = true
@@ -218,7 +218,7 @@ func (r *recognizer) foreignKeyActions(s *CreateTable) {
 		for _, n := range k.Columns {
 			c := s.column(n)
 			if k.OnDelete == SetNull && c >= 0 && (s.Columns[c].NotNull || s.Columns[c].PrimaryKey) {
-				r.rejectAt("ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY; leave it out, since a row that others reference then stays too, unless the same DELETE takes all of them", k.Offset)
+				r.rejectAt("ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY", k.Offset)
 			}
 		}
 		for _, other := range s.ForeignKeys[:i] {
@@ -228,7 +228,7 @@ func (r *recognizer) foreignKeyActions(s *CreateTable) {
 			if slices.ContainsFunc(k.Columns, func(n Name) bool {
 				return slices.ContainsFunc(other.Columns, func(o Name) bool { return o.Fold() == n.Fold() })
 			}) {
-				r.rejectAt("ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column; leave ON DELETE SET NULL out, and if no DELETE reaches a row by both, before a DELETE that does not read its columns, in the same transaction, set them to NULL in the rows that reference a deleted row by that FOREIGN KEY, with an UPDATE", k.Offset)
+				r.rejectAt("ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column", k.Offset)
 			}
 		}
 	}

@@ -56,7 +56,7 @@ func (c *conn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, e
 	defer c.leave(ctx)
 	if err := begin(ctx); err != nil {
 		if errors.Is(err, engine.ErrRowsOpen) {
-			return nil, &failure{is: ErrNotSupported, message: "s4ql: not supported: a transaction that begins on a connection whose rows of an earlier query are open; close the rows first", cause: err}
+			return nil, &failure{is: ErrNotSupported, message: "s4ql: not supported: a transaction that begins on a connection whose rows of an earlier query are open", cause: err}
 		}
 		return nil, c.c.public(ctx, err)
 	}

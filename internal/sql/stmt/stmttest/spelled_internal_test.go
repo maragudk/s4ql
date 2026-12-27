@@ -18,7 +18,7 @@ func TestSpelledGroups(t *testing.T) {
 			s, err := stmt.Check(c.Src)
 			is.Equal(t, c.Supported, err == nil, c.Src)
 			if err != nil {
-				is.True(t, strings.Contains(err.Error(), "column named twice in GROUP BY; leave out the later one"), c.Src)
+				is.True(t, strings.Contains(err.Error(), "column named twice in GROUP BY"), c.Src)
 				seen["twice"]++
 				continue
 			}

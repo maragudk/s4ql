@@ -18,12 +18,8 @@ type huntStep struct {
 	// ordered is set where ORDER BY orders every row, so that the rows are compared in their order.
 	ordered bool
 	// refused is the start of the message with which the engine refuses the statement, after "s4ql:
-	// not supported: ", or "". Its rewrite, if it has one, must then give the rows that SQLite gives
-	// for src.
+	// not supported: ", or "".
 	refused string
-	rewrite string
-	// rewriteArgs are the arguments of rewrite, where they are not args.
-	rewriteArgs []any
 }
 
 // huntCase is a series of statements in which several features meet, run on tables of its own.
@@ -79,25 +75,18 @@ func (d *duo) hunt(s huntStep, inTx bool) string {
 	if strings.HasPrefix(s.src, "select") || strings.HasPrefix(s.src, "with") {
 		runs = 4 // in several directions
 	}
-	src, args := s.src, s.args
-	engineRuns := func(src string) answer {
+	engineRuns := func() answer {
 		if query {
-			return d.i.queryValues(src, values(args))
+			return d.i.queryValues(s.src, values(s.args))
 		}
-		return d.i.execValues(src, values(args))
+		return d.i.execValues(s.src, values(s.args))
 	}
 	if s.refused != "" {
-		got := engineRuns(s.src)
+		got := engineRuns()
 		if got.err != "not supported" || !strings.HasPrefix(got.message, "s4ql: not supported: "+s.refused) {
 			return fmt.Sprintf("the engine gives %v %q", got, got.message)
 		}
-		if s.rewrite == "" {
-			return ""
-		}
-		src = s.rewrite
-		if s.rewriteArgs != nil {
-			args = s.rewriteArgs
-		}
+		return ""
 	}
 	want := d.o.run(d.t, s.src, oracleArgs(s.args)...)
 	if !query {
@@ -105,10 +94,7 @@ func (d *duo) hunt(s huntStep, inTx bool) string {
 	}
 	for seed := range runs {
 		d.i.e.SetSeed(uint64(seed + 1))
-		got := engineRuns(src)
-		if s.rewrite != "" {
-			got.columns = want.columns
-		}
+		got := engineRuns()
 		if got.String() != want.String() {
 			return fmt.Sprintf("the engine gives %v %q, and SQLite %v", got, got.message, want)
 		}
@@ -253,20 +239,14 @@ func TestHunt(t *testing.T) {
 			{src: "update l set s = s || s where k = 2 or n = 1"},
 			{src: "delete from l where k > 0 returning case when k = 1 then 'x' else s end"},
 		}},
-		{name: "the rewrites that refusals name, where NULL decides", steps: hunted(
-			huntStep{src: "select id from u where not (team = 1 and name in ('ann', null) or score is null)", refused: "NOT operator; write the opposite of each condition",
-				rewrite: "select id from u where (team <> 1 or name not in ('ann', null)) and score is not null"},
+		{name: "refusals where NULL decides", steps: hunted(
+			huntStep{src: "select id from u where not (team = 1 and name in ('ann', null) or score is null)", refused: "NOT operator"},
 			huntStep{src: "select u.id, p.id from u left join p on p.owner = u.id and not exists (select * from t where n = 9)"},
-			huntStep{src: "select id, case when team = 1 or name = 'ann' then 'x' else 'y' end from u", refused: "OR in a condition of CASE or iif; write a WHEN for each side",
-				rewrite: "select id, case when team = 1 then 'x' when name = 'ann' then 'x' else 'y' end from u"},
-			huntStep{src: "select id, coalesce(team = 1, 0) from u", refused: "condition as a value of CASE or a function; write CASE WHEN",
-				rewrite: "select id, coalesce(case when team = 1 then 1 when team <> 1 then 0 end, 0) from u"},
-			huntStep{src: "select u.id, p.id from p right join u on p.owner = u.id where p.title is null or p.views > 1", refused: "RIGHT join; swap the tables and write LEFT JOIN",
-				rewrite: "select u.id, p.id from u left join p on p.owner = u.id where p.title is null or p.views > 1"},
-			huntStep{src: "select u.id, p.id, t.id from u join (p left join t on t.post = p.id) on p.owner = u.id", refused: "join in parentheses; write the tables one after another",
-				rewrite: "select u.id, p.id, t.id from u join p on p.owner = u.id left join t on t.post = p.id"},
-			huntStep{src: "select id from p where views = (select distinct views from p order by rate desc limit 1)", refused: "ORDER BY rate outside the list of SELECT DISTINCT; write GROUP BY in place of DISTINCT and ORDER BY min(rate) desc, views",
-				rewrite: "select id from p where views = (select views from p group by views order by min(rate) desc, views limit 1)"},
+			huntStep{src: "select id, case when team = 1 or name = 'ann' then 'x' else 'y' end from u", refused: "OR in a condition of CASE or iif"},
+			huntStep{src: "select id, coalesce(team = 1, 0) from u", refused: "condition as a value of CASE or a function"},
+			huntStep{src: "select u.id, p.id from p right join u on p.owner = u.id where p.title is null or p.views > 1", refused: "RIGHT join"},
+			huntStep{src: "select u.id, p.id, t.id from u join (p left join t on t.post = p.id) on p.owner = u.id", refused: "join in parentheses"},
+			huntStep{src: "select id from p where views = (select distinct views from p order by rate desc limit 1)", refused: "ORDER BY outside the list of SELECT DISTINCT"},
 		)},
 		{name: "tables whose aliases are the names of each other and of columns", steps: []huntStep{
 			{src: "create table t (k int primary key, n int, s text) strict, without rowid"},
@@ -397,10 +377,8 @@ func TestHunt(t *testing.T) {
 			huntStep{src: "select id from u where score = 0.0 and score like '-%' or tag like '%' and id in (3, null)"},
 			huntStep{src: "select id from u where name like no1 escape no2 and no3 = 1"},
 			huntStep{src: "select u.id from u join p on p.owner = u.id and title like no1 where no2 like 'a'"},
-			huntStep{src: "select id from u where not (name like 'a%' or team = 2)", refused: "NOT operator; write the opposite of each condition",
-				rewrite: "select id from u where name not like 'a%' and team <> 2"},
-			huntStep{src: "select id from u where name like tag is null", refused: "LIKE tested for NULL; test each operand",
-				rewrite: "select id from u where name is null or tag is null"},
+			huntStep{src: "select id from u where not (name like 'a%' or team = 2)", refused: "NOT operator"},
+			huntStep{src: "select id from u where name like tag is null", refused: "LIKE tested for NULL"},
 		)},
 		{name: "bodies merged into a select that gives their columns each other's names, with like, or, groups, and hidden terms of the order", steps: hunted(
 			huntStep{src: "select a as b, b as a from (select team as a, id as b, boss from u) as x order by b desc, a", ordered: true},
@@ -497,7 +475,7 @@ func TestHunt(t *testing.T) {
 			{src: "update t set r = null, s = 'b' where b > x''"},
 			{src: "update t set s = 'b', r = 0.0 returning k"},
 		}},
-		{name: "an update that collides in the order of its rows, the two statements that its error says to write, and commits that exchange unique values", steps: []huntStep{
+		{name: "an update that collides in the order of its rows, two statements that give the same rows, and commits that exchange unique values", steps: []huntStep{
 			{src: "create table t (k int primary key, n int unique, s text, m int not null default 0, unique (m, s)) strict, without rowid"},
 			{src: "insert into t values (1, 1, 'a', 0), (2, 2, 'b', 0), (3, 3, 'c', 0), (4, null, 'd', 0)"},
 			{src: "update t set n = n + 1"},
@@ -544,76 +522,48 @@ func TestHunt(t *testing.T) {
 			{src: "select distinct t.n from t order by n", ordered: true},
 			{src: "select t.n, count(*) from t group by n"},
 		}},
-		{name: "groups and having with a rewrite that runs", steps: hunted(
-			huntStep{ordered: true, src: "select team, count(*) from u group by team order by team is null, team", refused: "ORDER BY other than a GROUP BY column; add the expression to the end of GROUP BY too, which leaves the groups as they are",
-				rewrite: "select team, count(*) from u group by team, team is null order by team is null, team"},
-			huntStep{ordered: true, src: "select name, count(*), lower(name) as l from u group by name order by l desc, name limit 3", refused: "ORDER BY other than a GROUP BY column; add the expression to the end",
-				rewrite: "select name, count(*), lower(name) as l from u group by name, lower(name) order by l desc, name limit 3"},
-			huntStep{ordered: true, src: "select score, count(*) from u group by score order by score * -1.0, score", refused: "ORDER BY other than a GROUP BY column; add the expression to the end",
-				rewrite: "select score, count(*) from u group by score, score * -1.0 order by score * -1.0, score"},
-			huntStep{ordered: true, src: "select u.team, p.title, count(*) from u join p on p.owner = u.id group by u.team, p.title order by p.title || 'x' desc, u.team, p.title", refused: "ORDER BY other than a GROUP BY column; add the expression to the end",
-				rewrite: "select u.team, p.title, count(*) from u join p on p.owner = u.id group by u.team, p.title, p.title || 'x' order by p.title || 'x' desc, u.team, p.title"},
-			huntStep{src: "select id from u where name in (select title from p group by title order by upper(title) desc, title limit 2)", refused: "ORDER BY other than a GROUP BY column; add the expression to the end",
-				rewrite: "select id from u where name in (select title from p group by title, upper(title) order by upper(title) desc, title limit 2)"},
-			huntStep{src: "select team, count(*) from u group by team having count(*) - 1", refused: "HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real",
-				rewrite: "select team, count(*) from u group by team having count(*) - 1 <> 0"},
-			huntStep{src: "select owner, count(*) from p group by owner having sum(rate) or count(*) > 1", refused: "HAVING other than a condition; write <> 0 after an integer, or <> 0.0 after a real",
-				rewrite: "select owner, count(*) from p group by owner having sum(rate) <> 0.0 or count(*) > 1"},
-			huntStep{src: "select views, count(*) from p group by views having views", refused: "HAVING other than a condition; write <> 0 after an integer",
-				rewrite: "select views, count(*) from p group by views having views <> 0"},
-			huntStep{src: "select team, count(*) - 1 as c from u group by team having c", refused: "HAVING other than a condition; write a column of that name with its table before it, which GROUP BY has to have, or, where there is none, the expression that the alias names, and <> 0 after an integer",
-				rewrite: "select team, count(*) - 1 as c from u group by team having count(*) - 1 <> 0"},
-			huntStep{src: "select n, count(*) as n from t group by n having n", refused: "HAVING other than a condition; write a column of that name with its table before it, which GROUP BY has to have, or, where there is none, the expression that the alias names, and <> 0 after an integer",
-				rewrite: "select n, count(*) as n from t group by n having t.n <> 0"},
-			huntStep{src: "select team, count(*) from u group by team having (count(*) - 1)", refused: "HAVING other than a condition; leave out the parentheses, and write <> 0 after an integer",
-				rewrite: "select team, count(*) from u group by team having count(*) - 1 <> 0"},
-			huntStep{src: "select team, count(*) from u group by team having true", refused: "HAVING other than a condition; write 1 = 1 for TRUE and 1 = 0 for FALSE",
-				rewrite: "select team, count(*) from u group by team having 1 = 1"},
-			huntStep{src: "select team, count(*) from u group by team having false", refused: "HAVING other than a condition; write 1 = 1 for TRUE and 1 = 0 for FALSE",
-				rewrite: "select team, count(*) from u group by team having 1 = 0"},
+		{name: "groups and having that are refused", steps: hunted(
+			huntStep{ordered: true, src: "select team, count(*) from u group by team order by team is null, team", refused: "ORDER BY other than a GROUP BY column"},
+			huntStep{ordered: true, src: "select name, count(*), lower(name) as l from u group by name order by l desc, name limit 3", refused: "ORDER BY other than a GROUP BY column"},
+			huntStep{ordered: true, src: "select score, count(*) from u group by score order by score * -1.0, score", refused: "ORDER BY other than a GROUP BY column"},
+			huntStep{ordered: true, src: "select u.team, p.title, count(*) from u join p on p.owner = u.id group by u.team, p.title order by p.title || 'x' desc, u.team, p.title", refused: "ORDER BY other than a GROUP BY column"},
+			huntStep{src: "select id from u where name in (select title from p group by title order by upper(title) desc, title limit 2)", refused: "ORDER BY other than a GROUP BY column"},
+			huntStep{src: "select team, count(*) from u group by team having count(*) - 1", refused: "HAVING other than a condition"},
+			huntStep{src: "select owner, count(*) from p group by owner having sum(rate) or count(*) > 1", refused: "HAVING other than a condition"},
+			huntStep{src: "select views, count(*) from p group by views having views", refused: "HAVING other than a condition"},
+			huntStep{src: "select team, count(*) - 1 as c from u group by team having c", refused: "HAVING other than a condition"},
+			huntStep{src: "select n, count(*) as n from t group by n having n", refused: "HAVING other than a condition"},
+			huntStep{src: "select team, count(*) from u group by team having (count(*) - 1)", refused: "HAVING other than a condition"},
+			huntStep{src: "select team, count(*) from u group by team having true", refused: "HAVING other than a condition"},
+			huntStep{src: "select team, count(*) from u group by team having false", refused: "HAVING other than a condition"},
 		)},
-		{name: "exists with an aggregate or the columns of a table, with a rewrite that runs", steps: hunted(
-			huntStep{src: "select id from u where exists (select count(*) from p where p.owner = u.id)", refused: "aggregate in a subquery; write 1 = 1 in place of the EXISTS",
-				rewrite: "select id from u where 1 = 1"},
-			huntStep{src: "select id from u where id > 3 or exists (select max(id) from p where owner = 77 limit 1)", refused: "aggregate in a subquery; write 1 = 1 in place of the EXISTS",
-				rewrite: "select id from u where id > 3 or 1 = 1"},
-			huntStep{src: "select id, exists (select sum(rate) + 1.0 from p where p.owner = u.id) from u", refused: "aggregate in a subquery; write 1 = 1 in place of the EXISTS",
-				rewrite: "select id, 1 = 1 from u"},
-			huntStep{src: "select id from u where exists (select p.*, count(*) from p where p.owner = u.id)", refused: "* of a table; write 1 = 1 in place of the EXISTS",
-				rewrite: "select id from u where 1 = 1"},
-			huntStep{src: "select id from u where exists (select max(views) from p where p.owner = u.id group by title order by title)", refused: "aggregate in a subquery; write SELECT 1 with the same FROM and WHERE and no other clause",
-				rewrite: "select id from u where exists (select 1 from p where p.owner = u.id)"},
-			huntStep{src: "select id from u where exists (select max(views) from p where p.owner = u.id group by title having count(*) > 1)", refused: "aggregate in a subquery; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS",
-				rewrite: "select id from u where (select count(*) from p where p.owner = u.id group by title having count(*) > 1 order by title limit 1) is not null"},
-			huntStep{src: "select id from u where id > 4 or exists (select max(views) from p having max(views) > 6)", refused: "aggregate in a subquery; read the rows of the subquery in a statement of its own first",
-				rewrite: "select id from u where id > 4 or ? = 1", rewriteArgs: []any{1}},
-			huntStep{src: "select id from u where id > 4 or exists (select count(*) from p limit 0)", refused: "aggregate in a subquery; read the rows of the subquery in a statement of its own first",
-				rewrite: "select id from u where id > 4 or ? = 1", rewriteArgs: []any{0}},
-			huntStep{src: "select id from u where exists (select p.* from p where p.owner = u.id order by p.views limit 2)", refused: "* of a table; write SELECT 1 with the same FROM and WHERE and no other clause",
-				rewrite: "select id from u where exists (select 1 from p where p.owner = u.id)"},
-			huntStep{src: "select id, exists (select 1, p.* from p where p.owner = u.id) from u", refused: "* of a table; write SELECT 1 with the same FROM and WHERE and no other clause",
-				rewrite: "select id, exists (select 1 from p where p.owner = u.id) from u"},
-			huntStep{src: "delete from u where not exists (select p.* from p where p.owner = u.id)", refused: "* of a table; write SELECT 1 with the same FROM and WHERE and no other clause",
-				rewrite: "delete from u where not exists (select 1 from p where p.owner = u.id)"},
-			// SQLite counts here in the statement around the subquery, so that it has one row, and a rewrite would give five.
+		{name: "exists with an aggregate or the columns of a table, and what is refused of it", steps: hunted(
+			huntStep{src: "select id from u where exists (select count(*) from p where p.owner = u.id)", refused: "aggregate in a subquery"},
+			huntStep{src: "select id from u where id > 3 or exists (select max(id) from p where owner = 77 limit 1)", refused: "aggregate in a subquery"},
+			huntStep{src: "select id, exists (select sum(rate) + 1.0 from p where p.owner = u.id) from u", refused: "aggregate in a subquery"},
+			huntStep{src: "select id from u where exists (select p.*, count(*) from p where p.owner = u.id)", refused: "* of a table"},
+			huntStep{src: "select id from u where exists (select max(views) from p where p.owner = u.id group by title order by title)", refused: "aggregate in a subquery"},
+			huntStep{src: "select id from u where exists (select max(views) from p where p.owner = u.id group by title having count(*) > 1)", refused: "aggregate in a subquery"},
+			huntStep{src: "select id from u where id > 4 or exists (select max(views) from p having max(views) > 6)", refused: "aggregate in a subquery"},
+			huntStep{src: "select id from u where id > 4 or exists (select count(*) from p limit 0)", refused: "aggregate in a subquery"},
+			huntStep{src: "select id from u where exists (select p.* from p where p.owner = u.id order by p.views limit 2)", refused: "* of a table"},
+			huntStep{src: "select id, exists (select 1, p.* from p where p.owner = u.id) from u", refused: "* of a table"},
+			huntStep{src: "delete from u where not exists (select p.* from p where p.owner = u.id)", refused: "* of a table"},
+			// SQLite counts here in the statement around the subquery, so that it has one row.
 			huntStep{src: "select id, exists (select max(u.id) from p) from u", refused: "aggregate in a subquery (at offset "},
 			huntStep{src: "select id, exists (select count(u.id) from p group by p.title) as v from u", refused: "aggregate in a subquery (at offset "},
 			huntStep{src: "select id, exists (select p.*, max(u.id) from p group by p.title) as v from u", refused: "* of a table (at offset "},
 			huntStep{src: "select id, exists (select max(u.id) from p limit 0) as v from u", refused: "aggregate in a subquery (at offset "},
-			huntStep{src: "select id, exists (select max(views) from p where p.owner = u.id group by title having count(*) > 0) as v from u", refused: "aggregate in a subquery; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM, and write x.v IS NOT NULL in the SELECT around it",
-				rewrite: "select x.id, x.v is not null as v from (select id, (select count(*) from p where p.owner = u.id group by title having count(*) > 0 order by title limit 1) as v from u) as x"},
+			huntStep{src: "select id, exists (select max(views) from p where p.owner = u.id group by title having count(*) > 0) as v from u", refused: "aggregate in a subquery"},
 		)},
 		{name: "a correlated subquery that reads a column outside the groups", steps: hunted(
 			huntStep{src: "select team, (select count(*) from p where p.owner = u.id) from u group by team", refused: "column outside GROUP BY in a correlated subquery (at offset 53)"},
-			huntStep{src: "select team, (select count(*) from p where p.owner = team and p.views > id) from u group by team", refused: "correlated subquery in the select list beside an aggregate or a GROUP BY; write",
-				rewrite: "select x.team, (select count(*) from p where p.owner = x.team and p.views > id) from (select team from u group by team) as x"},
+			huntStep{src: "select team, (select count(*) from p where p.owner = team and p.views > id) from u group by team", refused: "correlated subquery in the select list beside an aggregate or a GROUP BY"},
 			huntStep{src: "select u.team, (select count(*) from p where p.owner = u.team and p.views > boss) from u group by team", refused: "column outside GROUP BY in a correlated subquery (at offset 76)"},
 			huntStep{src: "select max(id), (select count(*) from p where p.owner = u.id) from u", refused: "column beside an aggregate in a correlated subquery (at offset 56)"},
 			huntStep{src: "select team from u group by team having team in (select owner from p where p.views > u.id)", refused: "column outside GROUP BY in a correlated subquery (at offset 85)"},
-			huntStep{src: "select team from u group by team having team in (select owner from p where p.views > u.team)", refused: "correlated subquery in HAVING; write",
-				rewrite: "select * from (select team from u group by team) as x where x.team in (select owner from p where p.views > x.team)"},
-			huntStep{src: "select u.id * 2, (select count(*) from p where p.owner = u.id * 2) from u group by id * 2", refused: "correlated subquery in the select list beside an aggregate or a GROUP BY; write",
-				rewrite: "select x.v, (select count(*) from p where p.owner = x.v) from (select id * 2 as v from u group by id * 2) as x"},
+			huntStep{src: "select team from u group by team having team in (select owner from p where p.views > u.team)", refused: "correlated subquery in HAVING"},
+			huntStep{src: "select u.id * 2, (select count(*) from p where p.owner = u.id * 2) from u group by id * 2", refused: "correlated subquery in the select list beside an aggregate or a GROUP BY"},
 		)},
 		{name: "a column of a body that is only null meets every type in a correlated subquery", steps: hunted(
 			huntStep{src: "select x.id from (select id, null as c from u) as x where not exists (select 1 from t where t.tag = x.c)"},
@@ -627,7 +577,7 @@ func TestHunt(t *testing.T) {
 		)},
 		{name: "exists with a list of 1 would not be the same", steps: hunted(
 			huntStep{src: "select id from u where exists (select p.*, json_group_array(p.id) from p where 1 = 0)", refused: "* of a table (at offset 38)"},
-			huntStep{src: "select id from u where exists (select p.*, total(p.id) from p where 1 = 0)", refused: "* of a table; write 1 = 1 in place of the EXISTS", rewrite: "select id from u where 1 = 1"},
+			huntStep{src: "select id from u where exists (select p.*, total(p.id) from p where 1 = 0)", refused: "* of a table"},
 			huntStep{src: "select id from u where exists (select p.*, views as score from p where score > 100)", refused: "* of a table (at offset 38)"},
 			huntStep{src: "select id from u where exists (select title, views as boss, count(*) from p where boss > 8 group by title)", refused: "alias in a subquery (at offset 51)"},
 			huntStep{src: "select id from u where not exists (select title, views as boss, count(*) from p where boss > 8 group by title)", refused: "alias in a subquery (at offset 55)"},
@@ -638,32 +588,27 @@ func TestHunt(t *testing.T) {
 			huntStep{src: "select id, exists (select count(*) over () from p union all select max(u.id) from p) as v from u", refused: "window function in the list of EXISTS (at offset "},
 			huntStep{src: "select id from u where exists (select max(u.id) from p where p.owner = u.id)", refused: "aggregate in a subquery (at offset "},
 			huntStep{src: "select id from u where exists (select p.*, (select max(p.views) from t) from p where p.owner = u.id)", refused: "* of a table (at offset "},
-			huntStep{src: "select id, (select count(*) from p where not exists (select max(u.id) from t)) as v from u", refused: "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known"},
+			huntStep{src: "select id, (select count(*) from p where not exists (select max(u.id) from t)) as v from u", refused: "aggregate of columns outside a subquery alone"},
 			huntStep{src: "select id from u where not exists (select title from p union all select json_group_array(u.id) from p)", refused: "compound SELECT in EXISTS"},
 			huntStep{src: "select id from u where exists (select p.*, [count](*) from p where 1 = 0)", refused: "* of a table (at offset "},
-			huntStep{src: "select id from u where exists (select title, count(*) from p where p.owner = u.id group by 1)", refused: "aggregate in a subquery; write SELECT 1 with the same FROM and WHERE and no other clause",
-				rewrite: "select id from u where exists (select 1 from p where p.owner = u.id)"},
+			huntStep{src: "select id from u where exists (select title, count(*) from p where p.owner = u.id group by 1)", refused: "aggregate in a subquery"},
 			huntStep{src: "delete from u where not exists (select max(u.id) from p where p.owner = u.id)", refused: "aggregate in a subquery (at offset "},
 			huntStep{src: "select id, exists (select p.*, json_group_array(u.id) from p group by p.title) as v from u", refused: "* of a table (at offset 26)"},
-			huntStep{src: "select id from u where not exists (select title, json_group_array(views) from p group by title)", refused: "json_group_array or json_group_object, for which SQL has nothing else; "},
+			huntStep{src: "select id from u where not exists (select title, json_group_array(views) from p group by title)", refused: "json_group_array or json_group_object"},
 			huntStep{src: "select id, exists (select count(*), json_group_array(u.id) from p) as v from u", refused: "aggregate in a subquery (at offset 26)"},
 			huntStep{src: "select id, exists (select count((select u.id + v.id from t as v limit 1)) from p) as v from u", refused: "aggregate in a subquery (at offset 26)"},
 			huntStep{src: "select id from u where not exists (select title from p group by 1 having count(*) > 1)", refused: "GROUP BY clause (at offset 55)"},
-			huntStep{src: "select id, exists (select count(*) over () from p group by title having count(*) > 1) as v from u", refused: "window function in the list of EXISTS; write (SELECT count(*) FROM ... GROUP BY g HAVING ... ORDER BY g LIMIT 1) IS NOT NULL in place of the EXISTS, or, in the select list, select that subquery alone, with an alias, in a subquery in FROM",
-				rewrite: "select x.id, x.v is not null as v from (select id, (select count(*) from p group by title having count(*) > 1 order by title limit 1) as v from u) as x"},
-			huntStep{src: "select count(*) > 1 as enough from u having enough", refused: "HAVING other than a condition; write a column of that name with its table before it, which GROUP BY has to have, or, where there is none, the expression that the alias names, and <> 0 after an integer, or <> 0.0 after a real, but nothing after a condition",
-				rewrite: "select count(*) > 1 as enough from u having count(*) > 1"},
-			huntStep{src: "select id from u where exists (select max(views) as views from p where p.owner = u.id group by title order by views)", refused: "aggregate in a subquery; write SELECT 1 with the same FROM and WHERE and no other clause",
-				rewrite: "select id from u where exists (select 1 from p where p.owner = u.id)"},
-			huntStep{src: "select id, exists (select count(*) over (), max(name) from p) as v from u", refused: "window function in the list of EXISTS; write 1 = 1 in place of the EXISTS, since an aggregate without GROUP BY always gives a row, unless the argument"},
+			huntStep{src: "select id, exists (select count(*) over () from p group by title having count(*) > 1) as v from u", refused: "window function in the list of EXISTS"},
+			huntStep{src: "select count(*) > 1 as enough from u having enough", refused: "HAVING other than a condition"},
+			huntStep{src: "select id from u where exists (select max(views) as views from p where p.owner = u.id group by title order by views)", refused: "aggregate in a subquery"},
+			huntStep{src: "select id, exists (select count(*) over (), max(name) from p) as v from u", refused: "window function in the list of EXISTS"},
 			huntStep{src: "select id, exists (select count(*) over (), max(u.id) from p) as v from u", refused: "window function in the list of EXISTS (at offset "},
 		)},
 		{name: "an aggregate of another subquery decides no refusal", steps: hunted(
-			huntStep{src: "select id from u where not exists (select title from p group by title) and id = (select max(u.id) from p)", refused: "NOT operator; write (SELECT count(*) FROM"},
+			huntStep{src: "select id from u where not exists (select title from p group by title) and id = (select max(u.id) from p)", refused: "GROUP BY clause"},
 		)},
 		{name: "having an alias that is named false", steps: hunted(
-			huntStep{src: "select count(*) as false from u having false", refused: "HAVING other than a condition; write a column of that name with its table before it, which GROUP BY has to have, or, where there is none, the expression that the alias names, and <> 0",
-				rewrite: "select count(*) as false from u having count(*) <> 0"},
+			huntStep{src: "select count(*) as false from u having false", refused: "HAVING other than a condition"},
 		)},
 		{name: "the numbers of a partition by an expression that ORDER BY has in another spelling", steps: hunted(
 			huntStep{ordered: true, src: "select lower(name) as l, id, row_number() over (partition by lower(u.name) order by id) as r from u order by l, r limit 4"},

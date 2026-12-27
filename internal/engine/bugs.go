@@ -1130,8 +1130,6 @@ type orderedBugs struct {
 	joinWholeReal bool
 	// subqueryBlobEmpty gives a BLOB of one byte as an empty one, in a select with a subquery.
 	subqueryBlobEmpty bool
-	// refusalMore has more advice in the refusal of a join than the one that gives the same rows.
-	refusalMore bool
 }
 
 // swaps reports whether the rows of RETURNING of the plan p come with the first two swapped.
@@ -1164,11 +1162,8 @@ type orderedRows struct {
 	groups, joins, nested bool
 }
 
-// orderedQuery gives what [buildQuery] gives for q, src or err, with the planted bugs of the rows and of the refusals.
+// orderedQuery gives what [buildQuery] gives for q, src or err, with the planted bugs of the rows.
 func (b orderedBugs) orderedQuery(src source, err error, q *Query) (source, error) {
-	if refused, ok := errors.AsType[*stmt.NotSupportedError](err); ok && b.refusalMore && q.Joins > 0 {
-		return nil, &stmt.NotSupportedError{What: refused.What + ", or leave the condition out", Offset: refused.Offset}
-	}
 	if err != nil || b == (orderedBugs{}) {
 		return src, err
 	}
@@ -1387,7 +1382,7 @@ func (f *keyFaults) judge(ctx context.Context, name string, row []*s4qlpb.Value)
 		if broken, err := f.foreignKeysBroken(ctx); err != nil || !broken {
 			return err
 		}
-		return foreignKeyFailed("")
+		return foreignKeyFailed()
 	}
 	t, err := f.table(ctx, name)
 	if err != nil {
@@ -1395,7 +1390,7 @@ func (f *keyFaults) judge(ctx context.Context, name string, row []*s4qlpb.Value)
 	}
 	for _, k := range t.GetForeignKeys() {
 		if slices.ContainsFunc(k.GetColumns(), func(c uint32) bool { return row[c].HasNull() }) {
-			return foreignKeyFailed("")
+			return foreignKeyFailed()
 		}
 	}
 	return nil
@@ -3778,9 +3773,6 @@ func changedOneByOne(ctx context.Context, key []int, f *filter, updatesKey bool,
 			return int64(len(done)), nil
 		}
 		if err := change(next); err != nil {
-			if c, ok := errors.AsType[*updateCollision](err); ok {
-				err = c.failed
-			}
 			return int64(len(done)), err
 		}
 		done = append(done, next)

@@ -49,16 +49,7 @@ type Error struct {
 	// gives it, or -1 where it is not known. It is extra information: SQLite does not give the same
 	// offset on every connection, and s4ql does not promise it.
 	Offset int
-
-	// Advice is s4ql's own, and no part of SQLite's message: what to write instead, where there is a
-	// statement that does what the one that failed was to do. It is empty where there is none.
-	Advice string
 }
 
-// Error gives SQLite's message, and the advice after it if there is some.
-func (e *Error) Error() string {
-	if e.Advice != "" {
-		return e.Message + "; " + e.Advice
-	}
-	return e.Message
-}
+// Error gives SQLite's message.
+func (e *Error) Error() string { return e.Message }

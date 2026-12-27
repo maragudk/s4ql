@@ -174,8 +174,7 @@ func checkType(t *s4qlpb.CreateTable, position int, v *s4qlpb.Value, e Expr, use
 		if err != nil {
 			return err
 		}
-		class := columnClass(c.GetType())
-		return unmet(fmt.Sprintf("%v %v %v", what, use, columnName(t, position)), class, class)
+		return unmet(fmt.Sprintf("%v %v %v", what, use, columnName(t, position)))
 	default:
 		return internalError("a column of type %v", c.GetType())
 	}
@@ -452,7 +451,7 @@ func tooLongForCache(what, name string) error {
 // statement of the cache is longer than the length limit, that of the table, of one of its indexes, or of a
 // table that references it, or with which one that SQLite writes to rename it may be.
 func renameTooLong(what, name string) error {
-	return fmt.Errorf("%w: the name %v of the %v, with which a statement in the cache or one of SQLite's may be longer than the length limit; choose a shorter one", stmt.ErrNotSupported, name, what)
+	return fmt.Errorf("%w: the name %v of the %v, with which a statement in the cache or one of SQLite's may be longer than the length limit", stmt.ErrNotSupported, name, what)
 }
 
 // renameTooBig is the error of a rename of a table to the name to, or of one of its columns, what, for which
@@ -487,7 +486,7 @@ func renameTooBig(what, table, to string, limit int) error {
 // columnOfCast is s4ql's "not supported" for a column whose default is a CAST of a literal, on a table
 // with rows. SQLite computes the CAST for them, and the storage takes a literal there.
 func columnOfCast(table, column string) error {
-	return fmt.Errorf("%w: the column %v, whose default is a CAST, on the table %v, which has rows; write the value that the default gives as a literal",
+	return fmt.Errorf("%w: the column %v, whose default is a CAST, on the table %v, which has rows",
 		stmt.ErrNotSupported, column, table)
 }
 
@@ -495,7 +494,7 @@ func columnOfCast(table, column string) error {
 // table whose rows the transaction deleted. SQLite adds it, and the storage cannot record it: see
 // [core.ErrTableEmptied].
 func columnOfEmptied(table, column string) error {
-	return fmt.Errorf("%w: the column %v, which only a table without rows takes, on the table %v, whose rows the transaction deleted; add the column in a transaction of its own after this one, or give it a constant default other than NULL",
+	return fmt.Errorf("%w: the column %v, which only a table without rows takes, on the table %v, whose rows the transaction deleted",
 		stmt.ErrNotSupported, column, table)
 }
 

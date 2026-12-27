@@ -200,18 +200,18 @@ func TestCheck_function(t *testing.T) {
 		what string
 		at   string
 	}{
-		{name: "a column of an integer as text", src: "length(a)", what: "column of type INT in a call of length; write CAST(... AS TEXT)", at: "a)"},
-		{name: "a column of a blob as text", src: "upper(x)", what: "column of type BLOB in a call of upper; write CAST(... AS TEXT)", at: "x)"},
-		{name: "a column of text as a number", src: "abs(s)", what: "column of type TEXT in a call of abs; write CAST(... AS REAL)", at: "s)"},
-		{name: "a column of a real as an integer", src: "substr(s, c)", what: "column of type REAL in a call of substr; write CAST(... AS INTEGER)", at: "c)"},
-		{name: "arithmetic of a real as an integer", src: "substr(s, a + 0.5)", what: "real in a call of substr; write CAST(... AS INTEGER)", at: "a +"},
-		{name: "a function of a real as an integer", src: "char(abs(c))", what: "real in a call of char; write CAST(... AS INTEGER)", at: "abs"},
-		{name: "an argument of a number as text", src: "trim(s, ?)", args: []*s4qlpb.Value{integer(1)}, what: "argument 1 in a call of trim, which is an integer; write CAST(... AS TEXT)", at: "?"},
-		{name: "an argument of text as an integer", src: "round(c, ?)", args: []*s4qlpb.Value{text("1")}, what: "argument 1 in a call of round, which is text; write CAST(... AS INTEGER)", at: "?"},
-		{name: "a text and a blob of instr", src: "instr(s, x)", what: "text and a blob in a call of instr; write CAST(... AS TEXT) for the blob", at: "instr"},
+		{name: "a column of an integer as text", src: "length(a)", what: "column of type INT in a call of length", at: "a)"},
+		{name: "a column of a blob as text", src: "upper(x)", what: "column of type BLOB in a call of upper", at: "x)"},
+		{name: "a column of text as a number", src: "abs(s)", what: "column of type TEXT in a call of abs", at: "s)"},
+		{name: "a column of a real as an integer", src: "substr(s, c)", what: "column of type REAL in a call of substr", at: "c)"},
+		{name: "arithmetic of a real as an integer", src: "substr(s, a + 0.5)", what: "real in a call of substr", at: "a +"},
+		{name: "a function of a real as an integer", src: "char(abs(c))", what: "real in a call of char", at: "abs"},
+		{name: "an argument of a number as text", src: "trim(s, ?)", args: []*s4qlpb.Value{integer(1)}, what: "argument 1 in a call of trim, which is an integer", at: "?"},
+		{name: "an argument of text as an integer", src: "round(c, ?)", args: []*s4qlpb.Value{text("1")}, what: "argument 1 in a call of round, which is text", at: "?"},
+		{name: "a text and a blob of instr", src: "instr(s, x)", what: "text and a blob in a call of instr", at: "instr"},
 		{name: "a part of a blob as text", src: "substr(x, 1) || 'a'", what: "blob in a concatenation", at: "substr(x"},
-		{name: "values of two types of max", src: "max(a, c)", what: "an integer compared with a real in a call of max; write every argument with one type, such as 0.0 instead of 0 beside a real", at: "max"},
-		{name: "values of several types of min", src: "min(coalesce(a, c), 1)", what: "integers and reals in a call of min; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real", at: "min"},
+		{name: "values of two types of max", src: "max(a, c)", what: "an integer compared with a real in a call of max", at: "max"},
+		{name: "values of several types of min", src: "min(coalesce(a, c), 1)", what: "integers and reals in a call of min", at: "min"},
 	} {
 		t.Run("should refuse "+test.name, func(t *testing.T) {
 			e, full, err := parse(test.src)

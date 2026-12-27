@@ -78,12 +78,11 @@ func TestCheck_insertSelect(t *testing.T) {
 		is.Equal(t, "circular reference: a", s.(*stmt.Insert).Select.WithError().Message)
 	})
 
-	t.Run("should say to write WHERE TRUE where ON CONFLICT is read as the ON of a join", func(t *testing.T) {
-		const advice = "; write WHERE TRUE before the ON CONFLICT of an INSERT with SELECT, since an ON after the FROM is read as that of a join"
+	t.Run("should give SQLite's error where ON CONFLICT is read as the ON of a join", func(t *testing.T) {
 		for _, c := range []struct{ src, err string }{
-			{"insert into t select * from u on conflict do nothing", `near "do": syntax error` + advice},
-			{"insert into t select * from u on conflict (a, b) do nothing", `near "do": syntax error` + advice},
-			{"with c as (select 1) insert into t select * from (select * from c) as d on conflict do nothing", `near "do": syntax error` + advice},
+			{"insert into t select * from u on conflict do nothing", `near "do": syntax error`},
+			{"insert into t select * from u on conflict (a, b) do nothing", `near "do": syntax error`},
+			{"with c as (select 1) insert into t select * from (select * from c) as d on conflict do nothing", `near "do": syntax error`},
 			{"select * from u on conflict do nothing", `near "do": syntax error`},
 			{"insert into t select * from u on a do nothing", `near "do": syntax error`},
 			{"insert into t values (1) on conflict nothing do", `near "nothing": syntax error`},
@@ -100,13 +99,13 @@ func TestCheck_insertSelect(t *testing.T) {
 			{"insert into t (v) select k from (select k from u where true) where true", "TRUE or FALSE (at offset 55)"},
 			{"insert into t (v) select k from u where false", "TRUE or FALSE (at offset 40)"},
 			{"insert into t (v) select k from u where true and k = 1", "TRUE or FALSE (at offset 40)"},
-			{"insert into t (v) values (1), (2) union select 3", "VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each (at offset 34)"},
-			{"insert into t (v) select 1 union values (3)", "VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each (at offset 33)"},
-			{"with c as (select 1) insert into t (v) values (1)", "WITH clause; run its SELECT as a statement of its own and give what it reads as arguments (at offset 0)"},
+			{"insert into t (v) values (1), (2) union select 3", "VALUES in a compound SELECT (at offset 34)"},
+			{"insert into t (v) select 1 union values (3)", "VALUES in a compound SELECT (at offset 33)"},
+			{"with c as (select 1) insert into t (v) values (1)", "WITH clause (at offset 0)"},
 			{"insert into t (v) select count(*) on conflict do nothing", "aggregate without FROM (at offset 34)"},
-			{"insert or ignore into t (v) select k from u", "INSERT OR IGNORE; write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column (at offset 7)"},
-			{"insert into t (v) select k from u where k = :a and v = ?", "parameters of two kinds, :a and ?; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name (at offset 55)"},
-			{"with a as (select :b, ?), a as (select 2) insert into t (v) select * from a", "parameters of two kinds, :b and ?; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name (at offset 22)"},
+			{"insert or ignore into t (v) select k from u", "INSERT OR IGNORE (at offset 7)"},
+			{"insert into t (v) select k from u where k = :a and v = ?", "parameters of two kinds, :a and ? (at offset 55)"},
+			{"with a as (select :b, ?), a as (select 2) insert into t (v) select * from a", "parameters of two kinds, :b and ? (at offset 22)"},
 		} {
 			_, err := stmt.Check(c.src)
 			is.True(t, err != nil, c.src)

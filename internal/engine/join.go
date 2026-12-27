@@ -49,10 +49,6 @@ func (b build) scope(ctx context.Context, n *Scan, s *scan) error {
 		s.join = &nestedLoop{before: s.join, number: s.join.count() + 1, outer: scan{r: b.r, table: outer, streams: first.streams, body: first.body, held: first.held}, inner: *inner, offset: in.Table.Offset, leftJoin: in.Left, bugs: b.how.bugs}
 		if b.level != nil && b.level.items != nil {
 			s.join.one, s.join.alike = b.level.items[b.item].one, b.level.items[b.item].alike
-			s.join.written = b.written
-			if in := b.level.query.Items[b.item]; in != nil && in.Merged {
-				s.join.merged = b.level.in[slices.IndexFunc(b.level.in, func(in *level) bool { return in.item == b.item })]
-			}
 			if in.Table.Raw == "" && s.join.inner.streams {
 				s.join.offset = b.level.query.Items[b.item].Offset
 			}
@@ -215,19 +211,11 @@ type nestedLoop struct {
 	one bool
 	// alike is whether two rows of that body can have the same key, where it has one.
 	alike bool
-	// written are the levels of the statement as the text has them, for the advice on how to write the join.
-	written []*level
-	// merged is the level of the body that is the inner table, where the select becomes one with it once the conditions
-	// are checked, so that the keys and the indexes of its table find the rows; nil for any other.
-	merged *level
 	// match holds the conditions of ON of a left join. left holds those of the outer row alone, which only
 	// the first loop has, and right the others.
 	match filter
 	// unmatched counts the outer rows of a left join that had no match.
 	unmatched int64
-	// star is set on the last loop of a select list with a * without a table, whose columns follow the
-	// order of the tables.
-	star bool
 	// chain holds every loop, which the first one has, and empty is whether a condition between values leaves the join no row,
 	// whatever the rows are.
 	chain []*nestedLoop
@@ -307,7 +295,7 @@ func (j *nestedLoop) lastTable(fc Condition, of map[string]int, c condition) int
 
 // checkOn refuses an ON that names a table after its join. SQLite gives an error for one of a left join,
 // and takes one of an inner join for a condition of WHERE.
-func (j *nestedLoop) checkOn(ctx context.Context, together *s4qlpb.CreateTable, fcs []Condition, cs []condition) error {
+func (j *nestedLoop) checkOn(together *s4qlpb.CreateTable, fcs []Condition, cs []condition) error {
 	of := columnPositions(together)
 	loops := j.loops()
 	for i, c := range cs {
@@ -315,255 +303,27 @@ func (j *nestedLoop) checkOn(ctx context.Context, together *s4qlpb.CreateTable, 
 		if !fcs[i].On || last <= fcs[i].Join {
 			continue
 		}
-		advice, err := j.adviceOn(ctx, together, of, fcs, cs, fcs[i].Join, last)
-		if err != nil {
-			return err
-		}
 		kind, at := "ON", loops[fcs[i].Join-1]
 		if at.leftJoin {
 			kind = "ON of a left join"
 		}
-		return &stmt.NotSupportedError{What: fmt.Sprintf("%s that names %s, a table after its join; %s", kind, loops[last-1].name(together), advice), Offset: at.offset}
+		return &stmt.NotSupportedError{What: fmt.Sprintf("%s that names %s, a table after its join", kind, loops[last-1].name(together)), Offset: at.offset}
 	}
 	return nil
-}
-
-// adviceOn says what to write instead of an ON of the join at that names the table of the later join last.
-// It prefers a rewrite after which the keys and indexes find the rows of both tables, then one that also needs
-// an index, which it names. An ON of a left join decides something else once a condition has left it, so that
-// comes last. Where no equality finds the rows of the later table, the advice to move a condition asks for one too,
-// unless the next refusal names one that its left join does not use.
-//
-// WHERE takes a condition of an inner ON for the same rows, so an inner join can keep its place. Otherwise
-// the later table comes first. The tables between the two lose nothing by that, because each has at least the
-// tables before it that it had.
-func (j *nestedLoop) adviceOn(ctx context.Context, together *s4qlpb.CreateTable, of map[string]int, fcs []Condition, cs []condition, at, last int) (string, error) {
-	loops := j.loops()
-	l, later := loops[at-1], loops[last-1]
-	name, laterName := l.name(together), later.name(together)
-	inTable := func(l *nestedLoop) func(int) bool {
-		return func(position int) bool {
-			return position >= l.width() && position < l.width()+len(l.inner.table.GetColumns())
-		}
-	}
-	before := func(position int) bool { return position < l.width() }
-	beforeOrLater := func(position int) bool { return before(position) || inTable(later)(position) }
-	// finds gives the index that a lookup of the table by an equality with a column of others lacks, or "", and
-	// whether there is such an equality. The conditions in the ON of the join moved count for the table too.
-	finds := func(l *nestedLoop, others func(int) bool, moved int) (index string, ok bool, err error) {
-		for i, c := range cs {
-			fc := fcs[i]
-			if own := fc.On && (fc.Join == l.number || fc.Join == moved); !own && (l.leftJoin || fc.On && loops[fc.Join-1].leftJoin) {
-				continue
-			}
-			position, pins := l.pins(fc, of, c, others)
-			if !pins {
-				continue
-			}
-			s, column := l.source(position)
-			if s == nil {
-				continue
-			}
-			indexes, err := s.indexes(ctx)
-			switch {
-			case err != nil:
-				return "", false, err
-			case s.leads(indexes, column):
-				return "", true, nil
-			case !ok:
-				index, ok = fmt.Sprintf("%v(%v)", identifier(s.table.GetTable()), identifier(displayName(s.table.GetColumns()[column].GetName()))), true
-			}
-		}
-		return index, ok, nil
-	}
-	inPlace, foundInPlace, err := finds(l, before, 0)
-	if err != nil {
-		return "", err
-	}
-	after, foundAfter, err := finds(l, beforeOrLater, 0)
-	if err != nil {
-		return "", err
-	}
-	first, foundFirst, err := finds(later, before, 0)
-	if err != nil {
-		return "", err
-	}
-	moved := 0
-	if l.leftJoin {
-		moved = at
-	}
-	inLast, foundLast, err := finds(later, func(position int) bool { return position < later.width() }, moved)
-	if err != nil {
-		return "", err
-	}
-
-	// stays is that the ON keeps a condition, and needs that the ON of the later table names one that it would
-	// pass. alone is that one of the two ONs has a condition on the later table and not on the other.
-	var stays, needs, alone bool
-	for i, c := range cs {
-		fc := fcs[i]
-		own, others := fc.On && fc.Join == at, fc.On && fc.Join == last
-		stays = stays || own && j.lastTable(fc, of, c) <= at
-		needs = needs || others && uses(fc, of, c, func(position int) bool { return position >= l.width() && position < later.width() })
-		alone = alone || (own || others) && uses(fc, of, c, inTable(later)) && !uses(fc, of, c, inTable(l))
-	}
-
-	// named is that [nestedLoop.withoutLookup] names an equality that the left join of the later table does not use.
-	named := false
-	if !foundLast && later.leftJoin {
-		for i, c := range cs {
-			fc := fcs[i]
-			position, pins := later.pins(fc, of, c, func(position int) bool { return position < later.width() })
-			if !pins || c.op != stmt.OpEqual || fc.On && loops[fc.Join-1].leftJoin {
-				continue
-			}
-			s, column := later.source(position)
-			if s == nil {
-				continue
-			}
-			indexes, err := s.indexes(ctx)
-			if err != nil {
-				return "", err
-			}
-			named = named || s.leads(indexes, column)
-		}
-	}
-
-	type rewrite struct {
-		advice  string
-		indexes []string
-		// rank of the rewrite: 0 for one that runs, 1 for one that needs an index, and 2 for one that comes last.
-		rank int
-	}
-	var rewrites []rewrite
-	add := func(ok bool, rank int, advice string, indexes ...string) {
-		if !ok {
-			return
-		}
-		indexes = slices.DeleteFunc(slices.Compact(indexes), func(ix string) bool { return ix == "" })
-		rewrites = append(rewrites, rewrite{advice, indexes, max(rank, min(len(indexes), 1))})
-	}
-	find := func(l *nestedLoop, in string) string {
-		column, constant := "the first column of a key or index", ""
-		if l.inner.streams && l.merged == nil {
-			// Every column of a body that is not merged finds its rows.
-			column, constant = "one of its columns", ", and where none holds for every pair, by "+j.constant(l.name(together))
-		}
-		return fmt.Sprintf("find the rows of %s by an equality%s of %s with a column of an earlier table or a constant, which can give other rows%s", l.name(together), in, column, constant)
-	}
-	rest := func(found string) string {
-		if foundLast || named {
-			return found
-		}
-		return ", and " + find(later, " in its ON")
-	}
-	// An equality that is repeated stays where it is as well, since it can be all that another ON has.
-	repeat := func(name string) string {
-		return fmt.Sprintf("repeat the equality that finds the rows of %s in its ON", name)
-	}
-	ordered := fmt.Sprintf("join %s before %s%s", laterName, name, j.unstarred(together))
-	add(!l.leftJoin && foundInPlace && stays, 0, "move the condition into WHERE"+rest(" for the same rows"), inPlace, inLast)
-	add(!l.leftJoin && foundInPlace && !stays, 0, "move the condition into WHERE, and "+repeat(name)+rest(", for the same rows"), inPlace, inLast)
-	add(foundFirst && foundAfter && !needs, 0, ordered, first, after)
-	sorted := ordered
-	if !alone {
-		sorted += "; " + repeat(laterName)
-	}
-	sorted += fmt.Sprintf("; of the conditions in their two ONs, write each that names %[2]s in the ON of %[2]s, each other that names %[1]s in the ON of %[1]s, and the rest in WHERE", laterName, name)
-	add(foundFirst && foundAfter && last == at+1 && !l.leftJoin && !later.leftJoin, 0, sorted, first, after)
-	add(l.leftJoin && foundInPlace && stays, 2, fmt.Sprintf("move the condition into the ON of %s, where it decides which rows of %[1]s match", laterName)+rest(""), inPlace, inLast)
-
-	if len(rewrites) == 0 {
-		in := ""
-		if l.leftJoin {
-			in = " in its ON"
-		}
-		return find(l, in), nil
-	}
-	best := slices.MinFunc(rewrites, func(a, b rewrite) int { return a.rank - b.rank })
-	if len(best.indexes) == 0 {
-		return best.advice, nil
-	}
-	return "create an index on " + strings.Join(best.indexes, " and one on ") + ", and " + best.advice, nil
-}
-
-// unstarred says how a statement with a * gives the same columns with its tables in another order.
-func (j *nestedLoop) unstarred(together *s4qlpb.CreateTable) string {
-	if !j.star {
-		return ""
-	}
-	first, _, _ := strings.Cut(together.GetColumns()[0].GetName(), "\x00")
-	names := []string{identifier(first)}
-	for _, l := range j.loops() {
-		names = append(names, l.name(together))
-	}
-	var stars []string
-	for i, name := range names {
-		// A star of a name that two tables have gives the columns of both.
-		if slices.ContainsFunc(names[:i], func(other string) bool { return fold(other) == fold(name) }) {
-			return ", and write the columns in the order that they have now in place of *"
-		}
-		stars = append(stars, name+".*")
-	}
-	return ", and write " + strings.Join(stars, ", ") + " in place of *"
-}
-
-// source gives the scan that finds the rows of the inner table by an equality of its column at the position, and the
-// position of that column there: for a body that is merged, one of the table that the column comes from, or nil for a
-// value that the body computes.
-func (j *nestedLoop) source(position int) (*scan, int) {
-	if j.merged == nil {
-		return &j.inner, position
-	}
-	l := j.merged
-	for {
-		if position = l.list.items[position].position; position < 0 {
-			return nil, 0
-		}
-		if l.in == nil {
-			return &scan{r: j.inner.r, table: l.table}, position
-		}
-		l = l.in[0]
-	}
-}
-
-// pins gives the column of the inner table that the condition compares by an equality with a constant or a
-// column that others accepts. It asks before the types are checked, which [nestedLoop.lookupBy] needs.
-func (j *nestedLoop) pins(fc Condition, of map[string]int, c condition, others func(position int) bool) (int, bool) {
-	if c.op != stmt.OpEqual && c.op != stmt.OpIsNull || c.fixed || c.correlated() || fc.List != nil || fc.Expression.Present() {
-		return 0, false
-	}
-	inner := func(position int) bool {
-		return position >= j.width() && position < j.width()+len(j.inner.table.GetColumns())
-	}
-	value, computed := fc.Value.(*Arithmetic)
-	if computed && value.Expression.Kind == stmt.ExprColumn {
-		// An alias of the select list is no column, and is refused later.
-		pair, ok := of[value.Expression.Column.Fold()]
-		switch {
-		case !ok || c.position < 0:
-			return 0, false
-		case inner(c.position) && others(pair):
-			return c.position - j.width(), true
-		}
-		return pair - j.width(), inner(pair) && others(c.position)
-	}
-	if computed && value.Expression.PerRow() || !inner(c.position) {
-		return 0, false
-	}
-	position := c.position - j.width()
-	if c.op == stmt.OpEqual {
-		return position, true
-	}
-	// A test for NULL finds no row of a body that is held.
-	s, column := j.source(position)
-	return position, s != nil && !s.streams && s.table.GetColumns()[column].GetNullable()
 }
 
 // name of the inner table as the statement can write it.
 func (j *nestedLoop) name(together *s4qlpb.CreateTable) string {
 	table, _, _ := strings.Cut(together.GetColumns()[j.width()].GetName(), "\x00")
-	return identifier(table)
+	return itemInMessage(identifier(table))
+}
+
+// itemInMessage is the name of an item of FROM in a message, which says what the item is for a subquery without an alias.
+func itemInMessage(name string) string {
+	if strings.HasPrefix(name, unnamed) {
+		return "a subquery"
+	}
+	return name
 }
 
 // plan gives each condition its place and each loop its lookup, in the order of the tables, and refuses
@@ -585,7 +345,7 @@ func (j *nestedLoop) plan(ctx context.Context, together *s4qlpb.CreateTable, f *
 		}
 	}
 	for _, l := range loops {
-		if err := l.planLookup(ctx, together, of, f.Conditions, cs, places); err != nil {
+		if err := l.planLookup(ctx, cs, places); err != nil {
 			return nil, err
 		}
 	}
@@ -605,7 +365,7 @@ func (j *nestedLoop) plan(ctx context.Context, together *s4qlpb.CreateTable, f *
 }
 
 // planLookup of the loop by the conditions that have their place in it, for a left join by those of its ON alone.
-func (j *nestedLoop) planLookup(ctx context.Context, together *s4qlpb.CreateTable, of map[string]int, fcs []Condition, cs []condition, places []place) error {
+func (j *nestedLoop) planLookup(ctx context.Context, cs []condition, places []place) error {
 	for i, c := range cs {
 		if places[i] != (place{loop: j.number, match: j.leftJoin}) {
 			continue
@@ -617,7 +377,7 @@ func (j *nestedLoop) planLookup(ctx context.Context, together *s4qlpb.CreateTabl
 	}
 	t := j.inner.table
 	if j.inner.streams {
-		return j.planHeld(ctx, together, fcs, cs, places, of)
+		return j.planHeld()
 	}
 	indexes, err := j.inner.indexes(ctx)
 	if err != nil {
@@ -628,7 +388,7 @@ func (j *nestedLoop) planLookup(ctx context.Context, together *s4qlpb.CreateTabl
 		return err
 	}
 	if a.point == nil && len(a.equal) == 0 {
-		return j.withoutLookup(ctx, together, fcs, cs, places, of, indexes)
+		return j.withoutLookup()
 	}
 	j.inner.access = a
 	j.key = primaryKey(t)
@@ -665,122 +425,13 @@ func (j *nestedLoop) lookupBy(c condition) (by condition, outer int, ok bool) {
 	return by, -1, c.op != stmt.OpIsNull || j.inner.table.GetColumns()[by.position].GetNullable()
 }
 
-// withoutLookup refuses a join that no key of the inner table serves. Its
-// advice names only changes that give the statement a lookup. For a left join
-// the other order of the tables would be another question.
-func (j *nestedLoop) withoutLookup(ctx context.Context, together *s4qlpb.CreateTable, fcs []Condition, cs []condition, places []place, of map[string]int, indexes []*s4qlpb.CreateIndex) error {
-	t := j.inner.table
-	kind, in, outerName := "join", "", "the outer"
+// withoutLookup refuses a join that no key of the inner table serves.
+func (j *nestedLoop) withoutLookup() error {
+	kind := "join"
 	if j.leftJoin {
-		kind, in, outerName = "left join", " in ON", "the left"
+		kind = "left join"
 	}
-	if j.before != nil {
-		outerName = "an earlier"
-	}
-	refuse := func(advice string) error {
-		return &stmt.NotSupportedError{What: fmt.Sprintf("%s without a lookup on %s; %s", kind, t.GetTable(), advice), Offset: j.offset}
-	}
-	width := j.width()
-	name := func(position int) string {
-		table, column, _ := strings.Cut(together.GetColumns()[position].GetName(), "\x00")
-		return identifier(table) + "." + identifier(column)
-	}
-	if j.leftJoin {
-		for i, c := range cs {
-			if places[i] != (place{loop: j.number}) {
-				continue
-			}
-			// An equality is not true of NULL, so the inner join gives the same rows.
-			if by, _, ok := j.lookupBy(c); ok && by.op == stmt.OpEqual && j.inner.leads(indexes, by.position) {
-				clause, into := "WHERE", "ON"
-				if fcs[i].On {
-					clause, into = "the ON of a later join", "its own ON"
-					if !slices.ContainsFunc(slices.Delete(slices.Clone(fcs), i, i+1), func(fc Condition) bool { return fc.On && fc.Join == fcs[i].Join }) {
-						// The later join would be left without an ON.
-						return refuse(clause + " does not find rows of the right table; write JOIN for the same rows")
-					}
-				}
-				return refuse(fmt.Sprintf("%s does not find rows of the right table; move the equality on %s into %s, where it decides which rows match, or write JOIN for the same rows", clause, name(width+by.position), into))
-			}
-		}
-	}
-	var outerIndexes []*s4qlpb.CreateIndex
-	// Two tables can change places. A later one can not, where the tables between them find their rows by the first.
-	swaps := !j.leftJoin && j.before == nil
-	if swaps {
-		var err error
-		if outerIndexes, err = j.outer.indexes(ctx); err != nil {
-			return err
-		}
-	}
-	advice, swap := "", " or write the tables in the other order"
-	if len(together.GetColumns()) > width+len(t.GetColumns()) {
-		swap = " or write the first two tables in the other order"
-	}
-	for i, c := range j.constraints {
-		if c.op != stmt.OpEqual && c.op != stmt.OpIsNull {
-			continue
-		}
-		if advice == "" && !j.inner.streams {
-			advice = fmt.Sprintf("create an index on %s(%s)", identifier(t.GetTable()), identifier(t.GetColumns()[c.position].GetName()))
-		}
-		if swaps && advice != "" && j.outer.leads(outerIndexes, j.probes[i].outer) {
-			return refuse(advice + swap)
-		}
-	}
-	if advice != "" {
-		return refuse(advice)
-	}
-	for i, c := range cs {
-		value, ok := fcs[i].Value.(*Arithmetic)
-		// A column of the outer table gives a negative position, which leads no key.
-		if !ok || c.op != stmt.OpEqual || !j.inner.leads(indexes, c.position-width) || places[i] != (place{loop: j.number, match: j.leftJoin}) {
-			continue
-		}
-		outer := func(position int) bool { return position < width }
-		inner := func(position int) bool { return position >= width }
-		// The advice for a body, below, gives a rewrite with the same rows.
-		if !j.inner.streams && mentions(value.Expression, of, outer) && !mentions(value.Expression, of, inner) {
-			return refuse(fmt.Sprintf("an expression of %[1]s row cannot supply the key; compare %[2]s with a column of %[1]s table alone or a constant", outerName, name(c.position)))
-		}
-	}
-	for i, c := range cs {
-		if c.sides == nil || places[i].match != j.leftJoin || j.leftJoin && places[i].loop != j.number || slices.ContainsFunc(c.sides, func(side []condition) bool { return !j.finds(side, indexes) }) {
-			continue
-		}
-		if j.leftJoin {
-			return refuse("an OR does not find rows of the right table; write one JOIN for each side of the OR, take a pair that two of them give once, and select the left rows that no pair has on their own")
-		}
-		return refuse("an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once")
-	}
-	if j.inner.streams {
-		item, _, _ := strings.Cut(together.GetColumns()[width].GetName(), "\x00")
-		return refuse(fmt.Sprintf("a CTE or a subquery in FROM of more than one row needs an equality%[1]s of one of its columns with a column of %[2]s table or a constant, and where none holds for every pair, %[3]s", in, outerName, j.constant(identifier(item))))
-	}
-	return refuse(fmt.Sprintf("pin the first column of a key or index by equality%s with a column of %s table or a constant", in, outerName))
-}
-
-// constant says how every row of the body that the statement calls item is found, by a column that has the same value in
-// each.
-func (j *nestedLoop) constant(item string) string {
-	// GROUP BY and ORDER BY can take the name for another column than before where the statement has it.
-	one := "one"
-	for i := 1; slices.ContainsFunc(j.written, func(l *level) bool { return l.names(one) }); i++ {
-		one = fmt.Sprint("one", i)
-	}
-	named := ""
-	if slices.ContainsFunc(j.written, (*level).starsBody) {
-		named = ", with every column under its name, such as x.k AS k, in place of a * that would show it"
-	}
-	return fmt.Sprintf("a result column %[1]s of the value 1, and %[2]s.%[1]s = 1 in the ON%[3]s", one, item, named)
-}
-
-// finds reports whether the conditions of a side of an OR would give a join of their own its lookup.
-func (j *nestedLoop) finds(side []condition, indexes []*s4qlpb.CreateIndex) bool {
-	return slices.ContainsFunc(side, func(c condition) bool {
-		by, _, ok := j.lookupBy(c)
-		return ok && (by.op == stmt.OpEqual || by.op == stmt.OpIsNull && !j.inner.streams) && j.inner.leads(indexes, by.position)
-	})
+	return &stmt.NotSupportedError{What: fmt.Sprintf("%s without a lookup on %s", kind, itemInMessage(j.inner.table.GetTable())), Offset: j.offset}
 }
 
 // identifier gives the name of a table or a column as a statement can write it: in quotes where the
@@ -794,15 +445,6 @@ func identifier(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
 
-// leadsKey reports whether the column at the position is the first of the
-// primary key or of an index of the table t, so that an equality alone
-// gives a lookup by it. A negative position leads none.
-func leadsKey(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, position int) bool {
-	return primaryKey(t)[0] == position || slices.ContainsFunc(indexes, func(ix *s4qlpb.CreateIndex) bool {
-		return indexKey(t, ix)[0] == position
-	})
-}
-
 // indexes of the table of the scan. A body has none.
 func (s *scan) indexes(ctx context.Context) ([]*s4qlpb.CreateIndex, error) {
 	if s.streams {
@@ -811,18 +453,9 @@ func (s *scan) indexes(ctx context.Context) ([]*s4qlpb.CreateIndex, error) {
 	return s.r.indexes(ctx, s.table.GetTable())
 }
 
-// leads reports whether an equality of the column at the position alone gives a lookup of the scan: one that
-// [leadsKey] accepts, or any column of a body, whose rows are held.
-func (s *scan) leads(indexes []*s4qlpb.CreateIndex, position int) bool {
-	if s.streams {
-		return position >= 0 && position < len(s.table.GetColumns())
-	}
-	return leadsKey(s.table, indexes, position)
-}
-
 // planHeld is the lookup of a loop whose inner table is a body: by the columns that a condition compares with =. A body of at most one row needs
 // none.
-func (j *nestedLoop) planHeld(ctx context.Context, together *s4qlpb.CreateTable, fcs []Condition, cs []condition, places []place, of map[string]int) error {
+func (j *nestedLoop) planHeld() error {
 	j.inner.by = nil
 	var constraints []condition
 	var probes []probe
@@ -834,7 +467,7 @@ func (j *nestedLoop) planHeld(ctx context.Context, together *s4qlpb.CreateTable,
 	}
 	j.constraints, j.probes = constraints, probes
 	if probes == nil && !j.one {
-		return j.withoutLookup(ctx, together, fcs, cs, places, of, nil)
+		return j.withoutLookup()
 	}
 	return nil
 }
@@ -1374,12 +1007,7 @@ func checkResolvedKeys(t *s4qlpb.CreateTable, a *Aggregate, o *Order) error {
 	for i, e := range a.GroupBy {
 		key := resolvedExpression(e, of)
 		if slices.ContainsFunc(groups, key.Equal) {
-			what := "column named twice in GROUP BY; leave out the later one"
-			if key.HasSpelledLiteral() {
-				// The statement can have it in two ways, such as 1.0 and 1.00, and a result column is a term only in its own.
-				what += ", and write its literals everywhere as the first one does"
-			}
-			return &stmt.NotSupportedError{What: what, Offset: a.GroupOffsets[i]}
+			return &stmt.NotSupportedError{What: "column named twice in GROUP BY", Offset: a.GroupOffsets[i]}
 		}
 		groups = append(groups, key)
 	}
@@ -1394,7 +1022,7 @@ func checkResolvedKeys(t *s4qlpb.CreateTable, a *Aggregate, o *Order) error {
 				if c.Expression.Present() {
 					at = c.Expression.Span.Start
 				}
-				return &stmt.NotSupportedError{What: "column named twice in ORDER BY; leave out the later one", Offset: at}
+				return &stmt.NotSupportedError{What: "column named twice in ORDER BY", Offset: at}
 			}
 			ordered[c.Group] = true
 		}

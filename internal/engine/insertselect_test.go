@@ -177,9 +177,6 @@ func TestEngine_insertSelect(t *testing.T) {
 				got = d.run(c.src).got
 			}
 			is.Equal(t, c.err, got.err, c.src)
-			if c.err == broken {
-				is.True(t, strings.Contains(got.message, "a row with the values must be in the table that is referenced when the statement ends"), got.message)
-			}
 			d.same()
 		}
 	})
@@ -244,29 +241,29 @@ func TestEngine_insertSelect(t *testing.T) {
 		d := selectDuo(t, 0)
 		d.run("create table e (b blob primary key) strict, without rowid").ok()
 		for _, c := range []struct{ src, err, cast string }{
-			{"insert into t (k, x) select k, a from s", "result column 2 of the SELECT, of integers, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 21)",
+			{"insert into t (k, x) select k, a from s", "result column 2 of the SELECT, of integers, for the column t.x of type TEXT (at offset 21)",
 				"insert into t (k, x) select k, cast(a as text) from s"},
-			{"insert into t (k, r) select k, a from s", "result column 2 of the SELECT, of integers, for the column t.r of type REAL; write CAST(x AS REAL) for its expression x (at offset 21)",
+			{"insert into t (k, r) select k, a from s", "result column 2 of the SELECT, of integers, for the column t.r of type REAL (at offset 21)",
 				"insert into t (k, r) select k + 10, cast(a as real) from s"},
-			{"insert into t (k) select r from s", "result column 1 of the SELECT, of reals, for the column t.k of type INT; write CAST(x AS INT) for its expression x, which cuts 1.5 to 1 (at offset 18)",
+			{"insert into t (k) select r from s", "result column 1 of the SELECT, of reals, for the column t.k of type INT (at offset 18)",
 				"insert into t (k) select cast(r as int) + 20 from s where k = 1"},
-			{"insert into t (k) select x from s", "result column 1 of the SELECT, of texts, for the column t.k of type INT; write CAST(x AS INT) for its expression x, which reads '1e3' as 1 and 'x' as 0 (at offset 18)",
+			{"insert into t (k) select x from s", "result column 1 of the SELECT, of texts, for the column t.k of type INT (at offset 18)",
 				"insert into t (k) select cast(x as int) + 25 from s where k = 1"},
-			{"insert into e select a from s", "result column 1 of the SELECT, of integers, for the column e.b of type BLOB; write CAST(x AS BLOB) for its expression x, which stores the bytes of its text (at offset 14)",
+			{"insert into e select a from s", "result column 1 of the SELECT, of integers, for the column e.b of type BLOB (at offset 14)",
 				"insert into e select cast(a as blob) from s where k = 1"},
-			{"insert into t (k, x) select k, b from s", "result column 2 of the SELECT, of blobs, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x, which reads the bytes of a blob as text (at offset 21)",
+			{"insert into t (k, x) select k, b from s", "result column 2 of the SELECT, of blobs, for the column t.x of type TEXT (at offset 21)",
 				"insert into t (k, x) select k + 27, cast(b as text) from s where k = 1"},
-			{"insert into t (k, x) select k, coalesce(x, k) from s", "result column 2 of the SELECT, of several types, for the column t.x of type TEXT; write CAST(x AS TEXT) for its expression x, which reads the bytes of a blob, if there is one, as text (at offset 21)",
+			{"insert into t (k, x) select k, coalesce(x, k) from s", "result column 2 of the SELECT, of several types, for the column t.x of type TEXT (at offset 21)",
 				"insert into t (k, x) select k + 30, cast(coalesce(x, k) as text) from s"},
-			{"insert into g select count(*), 1 from s", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 14)",
+			{"insert into g select count(*), 1 from s", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT (at offset 14)",
 				"insert into g select cast(count(*) as text), 1 from s"},
-			{"insert into g select row_number() over (order by k), 1 from s", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT; name it x and read the SELECT as a subquery in FROM, with CAST(x AS TEXT) in the list around it (at offset 14)",
+			{"insert into g select row_number() over (order by k), 1 from s", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT (at offset 14)",
 				"insert into g select cast(x as text) || 'r', y from (select row_number() over (order by k) as x, 1 as y from s)"},
-			{"insert into g select (select max(k) from s), 1", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT; name it x and read the SELECT as a subquery in FROM, with CAST(x AS TEXT) in the list around it (at offset 14)",
+			{"insert into g select (select max(k) from s), 1", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT (at offset 14)",
 				"insert into g select cast(x as text) || 's', y from (select (select max(k) from s) as x, 1 as y)"},
-			{"insert into g select x, 1 from s union all select k, 1 from s", "result column 1 of the SELECT, of integers and texts, for the column g.x of type TEXT; write CAST(x AS TEXT) for the expression x that each SELECT has there (at offset 14)",
+			{"insert into g select x, 1 from s union all select k, 1 from s", "result column 1 of the SELECT, of integers and texts, for the column g.x of type TEXT (at offset 14)",
 				"insert into g select cast(x as text) || 'v', k from s where k < 3 union all select cast(k as text) || 'u', 1 from s"},
-			{"with y as (select k from s) insert into g select k, 1 from y", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT; write CAST(x AS TEXT) for its expression x (at offset 42)",
+			{"with y as (select k from s) insert into g select k, 1 from y", "result column 1 of the SELECT, of integers, for the column g.x of type TEXT (at offset 42)",
 				"with y as (select k from s) insert into g select cast(k as text) || 'y', 1 from y"},
 		} {
 			got := d.i.execValues(c.src, nil)
@@ -307,7 +304,7 @@ func TestEngine_insertSelect(t *testing.T) {
 		d.run("insert into w values (1, 0), (2, 1)").ok()
 		for _, from := range []string{"w", "s join w on w.k = s.k"} {
 			got := d.i.execValues("insert into t (k) select 1 from "+from+" where true on conflict do nothing", nil)
-			is.Equal(t, "s4ql: not supported: WHERE TRUE on a table with a column named true; write WHERE 1 = 1 (at offset 18)", got.message)
+			is.Equal(t, "s4ql: not supported: WHERE TRUE on a table with a column named true (at offset 18)", got.message)
 			d.run("insert into t (k) select 1 from " + from + " where 1 = 1 on conflict do nothing").ok()
 		}
 		d.same()
@@ -331,7 +328,7 @@ func TestEngine_insertSelect(t *testing.T) {
 				d.run("delete from t").ok()
 			}
 			got := d.i.execValues(fmt.Sprintf(src, n*100, "true"), nil)
-			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: WHERE TRUE beside a result column named true; write WHERE 1 = 1 (at offset "), src+": "+got.message)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: WHERE TRUE beside a result column named true (at offset "), src+": "+got.message)
 			d.run(fmt.Sprintf(src, n*100, "1 = 1")).ok()
 			d.same()
 		}
@@ -676,11 +673,11 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 			p.y.add(c.Src, got)
 			// An error of the names, and that of a write in a read-only transaction, come before a refusal.
 			judged := prepared == nil && !p.readOnly || got.err == "not supported"
-			if failure := judgeAdvice(c, got, func(what string) { p.count(c.AdviceKind(p.adviceOf(c), what)) }); judged && failure != "" {
+			if failure := judgeForm(c, got, func(what string) { p.count(c.RefusalKind(p.refusalKindOf(c), what)) }); judged && failure != "" {
 				return fail("%v", failure)
 			}
 			if c.Follows != "" && got.err == "" {
-				count("advice followed: " + c.Follows)
+				count("follows a refusal: " + c.Follows)
 			}
 		}
 		answers = append(answers, got)
@@ -878,7 +875,7 @@ func (r *run) insertSelect(o *oracle, a *attempt, s *stmt.Insert, src string, ar
 			return fmt.Sprintf("the engine refuses it after the rows %v", got.before)
 		}
 		if of.call.Refusal != "" {
-			return judgeAdvice(of.call, got, count)
+			return judgeForm(of.call, got, count)
 		}
 	}
 	plan, err := selectedPlan(r.t, o, src, s, args, 0, r.forced(of), event)
@@ -904,7 +901,7 @@ func (r *run) insertSelect(o *oracle, a *attempt, s *stmt.Insert, src string, ar
 			return failure
 		}
 		if of.call.Follows != "" && got.err == "" {
-			count("advice followed: " + of.call.Follows)
+			count("follows a refusal: " + of.call.Follows)
 		}
 	} else {
 		var tables []string

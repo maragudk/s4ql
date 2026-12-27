@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -514,184 +513,87 @@ func TestEngine_likeEvent(t *testing.T) {
 	}
 }
 
-// TestEngine_likeAdvice follows the advice of each refusal beside LIKE, and requires SQLite's rows of the
-// refused statement of the rewrite, or, of a condition that SQLite has no function for, those that the
-// condition would leave.
-func TestEngine_likeAdvice(t *testing.T) {
-	const (
-		cases = ", which takes the two cases of an ASCII letter as one, and test the rest in the application"
-		all   = "; read the rows without the condition, and test it in the application"
-		sum   = "; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row"
-		alone = "; write it as a condition of its own, or its opposite where the comparison needs it false"
-	)
-	// text of the second value of a row, and whether it is one.
-	text := func(row string) (string, bool) {
-		_, v, _ := strings.Cut(row, ",")
-		s, err := strconv.Unquote(v)
-		return s, err == nil
-	}
-	having := func(holds func(s string) bool) func(rows []string) []string {
-		return func(rows []string) []string {
-			return slices.DeleteFunc(rows, func(row string) bool {
-				s, ok := text(row)
-				return !ok || !holds(s)
-			})
-		}
-	}
-	starts := having(func(s string) bool { return strings.HasPrefix(s, "a") })
-	startsNot := having(func(s string) bool { return !strings.HasPrefix(s, "a") })
-	each := func(value func(v []string) string) func(rows []string) []string {
-		return func(rows []string) []string {
-			var got []string
-			for _, row := range rows {
-				got = append(got, value(strings.Split(row, ",")))
-			}
-			return got
-		}
-	}
+// TestEngine_likeRefusals has each refusal beside LIKE.
+func TestEngine_likeRefusals(t *testing.T) {
 	for _, c := range []struct {
-		refused, want, rewrite string
-		// outside is the part of the application, or nil.
-		outside func(rows []string) []string
+		refused, want string
 	}{
-		{"select k, s from t where s glob 'a*'", "GLOB; write LIKE with % for *, and _ for ? and for a class such as [a-z]" + cases + ", or, for a prefix, write its range, as in v >= 'ab' AND v < 'ac'", "select k, s from t where s like 'a%'", starts},
-		{"select k, s from t where s glob 'a*'", "GLOB; ", "select k, s from t where s >= 'a' and s < 'b'", nil},
-		{"select k, s from t where glob('a?c', s)", "GLOB; ", "select k, s from t where s like 'a_c'", starts},
-		{"select k, s from t where s glob '[a-b]*'", "GLOB; ", "select k, s from t where s like '_%'", having(func(s string) bool { return s != "" && (s[0] == 'a' || s[0] == 'b') })},
-		{"select k, s from t where s not glob 'a*'", "NOT GLOB" + all + ", or, for a prefix, write the texts outside its range, as in v < 'ab' OR v >= 'ac'", "select k, s from t", startsNot},
-		{"select k, s from t where s not glob 'a*'", "NOT GLOB; ", "select k, s from t where s < 'a' or s >= 'b'", nil},
-		{"select k, s from t where like('a%', s)", "function like; write the operator, as in v LIKE p for like(p, v)", "select k, s from t where s like 'a%'", nil},
-		{"select k, like(p, s, e) from t where k < 3", "function like; ", "select k, s like p escape e from t where k < 3", nil},
-		{"select k, s from t where s like 'A%' collate binary", "COLLATE beside LIKE; leave it out, since LIKE compares the same with every collation", "select k, s from t where s like 'A%'", nil},
-		{"select k, s from t where s collate nocase like 'æ%'", "COLLATE beside LIKE; ", "select k, s from t where s like 'æ%'", nil},
-		{"select k from t where (s like 'a%') = 1", "LIKE as an operand" + alone, "select k from t where s like 'a%'", nil},
-		{"select k from t where (s like 'a%') = 0", "LIKE as an operand" + alone, "select k from t where s not like 'a%'", nil},
-		{"select k from t where s like p is null", "LIKE tested for NULL; test each operand, the escape character too, as in v IS NULL OR p IS NULL, or v IS NOT NULL AND p IS NOT NULL", "select k from t where s is null or p is null", nil},
-		{"select k from t where (s like p escape e) is null", "LIKE tested for NULL; ", "select k from t where s is null or p is null or e is null", nil},
-		{"select k from t where s not like p is not null", "LIKE tested for NULL; ", "select k from t where s is not null and p is not null", nil},
-		{"select k, (s like 'a%') + (p like 'a%') from t", "LIKE as an operand; select each condition as a result column of its own", "select k, s like 'a%', p like 'a%' from t",
-			each(func(v []string) string {
-				if v[1] == "null" || v[2] == "null" {
-					return v[0] + ",null"
-				}
-				return v[0] + "," + map[string]string{"00": "0", "01": "1", "10": "1", "11": "2"}[v[1]+v[2]]
-			})},
-		{"select sum(s like 'a%') from t", "LIKE as an operand" + sum, "select count(*) from t where s like 'a%'", nil},
-		{"select sum(case when s like 'a%' then n end) from t", "LIKE in a condition of CASE or iif; write a statement for each value, with the LIKE in its WHERE", "select sum(n) from t where s like 'a%'", nil},
-		{"select k from t where case when s like 'a%' then 1 else 2 end = 2", "LIKE in a condition of CASE or iif; write a statement for each value, with the LIKE in its WHERE", "select k from t where s not like 'a%' or s is null", nil},
-		{"select count(s like 'a%') from t", "LIKE as an operand; select each condition as a result column of its own, and group and aggregate the rows outside the statement", "select k, s like 'a%' from t",
-			func(rows []string) []string {
-				return []string{fmt.Sprint(len(slices.DeleteFunc(rows, func(row string) bool { return strings.HasSuffix(row, "null") })))}
-			}},
-		{"select count(*) from t where s is not null group by (s like 'a%') + 1", "LIKE as an operand; group by each condition as a key of its own, and combine the groups", "select count(*) from t where s is not null group by s like 'a%'", nil},
-		{"select k from t where not s like 'a%'", "NOT operator; write NOT LIKE for LIKE, and LIKE for NOT LIKE", "select k from t where s not like 'a%'", nil},
-		{"select k from t where not s not like 'a%'", "NOT operator; write NOT LIKE for LIKE, and LIKE for NOT LIKE", "select k from t where s like 'a%'", nil},
+		{"select k, s from t where s glob 'a*'", "GLOB"},
+		{"select k, s from t where s glob 'a*'", "GLOB"},
+		{"select k, s from t where glob('a?c', s)", "GLOB"},
+		{"select k, s from t where s glob '[a-b]*'", "GLOB"},
+		{"select k, s from t where s not glob 'a*'", "NOT GLOB"},
+		{"select k, s from t where s not glob 'a*'", "NOT GLOB"},
+		{"select k, s from t where like('a%', s)", "function like"},
+		{"select k, like(p, s, e) from t where k < 3", "function like"},
+		{"select k, s from t where s like 'A%' collate binary", "COLLATE beside LIKE"},
+		{"select k, s from t where s collate nocase like 'æ%'", "COLLATE beside LIKE"},
+		{"select k from t where (s like 'a%') = 1", "LIKE as an operand"},
+		{"select k from t where (s like 'a%') = 0", "LIKE as an operand"},
+		{"select k from t where s like p is null", "LIKE tested for NULL"},
+		{"select k from t where (s like p escape e) is null", "LIKE tested for NULL"},
+		{"select k from t where s not like p is not null", "LIKE tested for NULL"},
+		{"select k, (s like 'a%') + (p like 'a%') from t", "LIKE as an operand"},
+		{"select sum(s like 'a%') from t", "LIKE as an operand"},
+		{"select sum(case when s like 'a%' then n end) from t", "LIKE in a condition of CASE or iif"},
+		{"select k from t where case when s like 'a%' then 1 else 2 end = 2", "LIKE in a condition of CASE or iif"},
+		{"select count(s like 'a%') from t", "LIKE as an operand"},
+		{"select count(*) from t where s is not null group by (s like 'a%') + 1", "LIKE as an operand"},
+		{"select k from t where not s like 'a%'", "NOT operator"},
+		{"select k from t where not s not like 'a%'", "NOT operator"},
 	} {
 		d := newDuo(t, 0, likeSetUp...)
 		got := d.i.query(c.refused)
 		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want), c.refused+": "+got.message)
-		want := d.o.run(t, c.refused)
-		is.Equal(t, "", want.err, c.refused)
-		rewritten := d.i.query(c.rewrite)
-		is.Equal(t, "", rewritten.err, c.rewrite)
-		rows := rewritten.rows
-		if c.outside != nil {
-			rows = c.outside(rows)
-		}
-		is.EqualSlice(t, slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(rows)), c.refused)
+		is.Equal(t, "", d.o.run(t, c.refused).err, c.refused)
 	}
 
-	t.Run("should advise the rows that a condition without a function in SQLite is for", func(t *testing.T) {
+	t.Run("should refuse a condition that SQLite has no function for", func(t *testing.T) {
 		d := newDuo(t, 0, likeSetUp...)
 		for _, c := range []struct {
-			refused, want, err, rewrite string
-			outside                     func(rows []string) []string
-			rows                        []string
+			refused, want, err string
 		}{
-			{"select k, s from t where s regexp '^a.c$'", "REGEXP, for which SQLite has no function; write LIKE with % and _" + cases, "1/1: no such function: regexp", "select k, s from t where s like 'a_c'", starts, []string{`1,"abc"`, `8,"a_c"`}},
-			{"select k, s from t where s not regexp '^a'", "NOT REGEXP, for which SQLite has no function" + all, "1/1: no such function: regexp", "select k, s from t where k < 4", startsNot, []string{`2,"ABC"`, `3,""`}},
-			{"select k, s from t where s match 'b'", "MATCH, which SQLite has for full-text search only; write LIKE '%word%'" + cases, "1/1: unable to use function MATCH in the requested context", "select k, s from t where s like '%b%' and k < 5", starts, []string{`1,"abc"`}},
-			{"select k, s from t where s not match 'b'", "NOT MATCH, which SQLite has for full-text search only" + all, "1/1: unable to use function MATCH in the requested context", "select k, s from t where k < 3", startsNot, []string{`2,"ABC"`}},
+			{"select k, s from t where s regexp '^a.c$'", "REGEXP", "1/1: no such function: regexp"},
+			{"select k, s from t where s not regexp '^a'", "NOT REGEXP", "1/1: no such function: regexp"},
+			{"select k, s from t where s match 'b'", "MATCH operator", "1/1: unable to use function MATCH in the requested context"},
+			{"select k, s from t where s not match 'b'", "NOT MATCH operator", "1/1: unable to use function MATCH in the requested context"},
 		} {
 			got := d.i.query(c.refused)
 			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+" (at offset "), c.refused+": "+got.message)
 			is.Equal(t, c.err, d.o.run(t, c.refused).err, c.refused)
-			rewritten := d.i.query(c.rewrite)
-			is.Equal(t, "", rewritten.err, c.rewrite)
-			is.EqualSlice(t, c.rows, slices.Sorted(slices.Values(c.outside(rewritten.rows))), c.rewrite)
 		}
 	})
 
-	t.Run("should sort groups by a value that has a LIKE outside the statement", func(t *testing.T) {
+	t.Run("should refuse to sort groups by a value that has a LIKE in it", func(t *testing.T) {
 		d := newDuo(t, 0, likeSetUp...)
 		const refused = "select n, count(*) from t group by n order by (max(s) like 'a%') + 1, n"
 		got := d.i.query(refused)
-		is.True(t, strings.Contains(got.message, "LIKE as an operand; select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT (at offset "), got.message)
-		rewritten := d.i.query("select n, count(*), max(s) like 'a%' from t group by n order by n")
-		is.Equal(t, "", rewritten.err)
-		rows := rewritten.rows
-		slices.SortStableFunc(rows, func(a, b string) int {
-			return strings.Compare(a[strings.LastIndex(a, ","):], b[strings.LastIndex(b, ","):])
-		})
-		for i := range rows {
-			rows[i] = rows[i][:strings.LastIndex(rows[i], ",")]
-		}
-		is.EqualSlice(t, d.o.run(t, refused).rows, rows)
+		is.True(t, strings.Contains(got.message, "LIKE as an operand (at offset "), got.message)
+		is.Equal(t, "", d.o.run(t, refused).err)
 	})
 
-	t.Run("should pass the value of a subquery as an argument", func(t *testing.T) {
+	t.Run("should refuse a subquery beside LIKE", func(t *testing.T) {
 		d := newDuo(t, 0, likeSetUp...)
 		const refused = "select k from t where s like (select p from u where k = 1) order by k"
 		got := d.i.query(refused)
-		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: subquery beside LIKE; run it as a statement of its own first, and give its value as an argument, or, where it names a column of the statement, select it in a subquery in FROM, and compare with its alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT * FROM (SELECT ..., (SELECT ...) AS p FROM ...) AS x WHERE x.s LIKE x.p, which also gives the keys for an UPDATE or a DELETE (at offset "), got.message)
-		is.EqualSlice(t, []string{`"a%"`}, d.i.query("select p from u where k = 1").rows)
-		is.EqualSlice(t, d.o.run(t, refused).rows, d.i.queryValues("select k from t where s like ? order by k", values([]any{"a%"})).rows)
+		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: subquery beside LIKE (at offset "), got.message)
+		is.Equal(t, "", d.o.run(t, refused).err)
 	})
 
 	const upsert = "insert into t (k, n) values (1, 7) on conflict (k) do update set "
 	for _, c := range []struct {
 		refused, want string
-		rewrite       []string
 	}{
-		{"update t set n = s like 'a%' where s is not null", "LIKE in SET; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction", []string{
-			"select k from t where s is not null and s like 'a%'", "select k from t where s is not null and s not like 'a%'",
-			"update t set n = 1 where k in (KEYS)", "update t set n = 0 where k in (KEYS)",
-		}},
-		{upsert + "n = s like 'a%'", "LIKE in SET; compute it from a SELECT of the row of that key, in the same transaction, and write the value, 0, 1, or NULL", []string{
-			"select s like 'a%' from t where k = 1", upsert + "n = KEYS",
-		}},
-		{"insert into t (k, n) values (50, 'abc' like 'A%')", "LIKE in VALUES; select it in a statement of its own first, and pass its value as a ?", []string{
-			"select 'abc' like 'A%'", "insert into t (k, n) values (50, KEYS)",
-		}},
-		{"insert into t (k, n) values (50, case when 'abc' like 'A%' then 3 end)", "LIKE in VALUES; select it in a statement of its own first, and pass its value as a ?", []string{
-			"select 'abc' like 'A%'", "insert into t (k, n) values (50, case when KEYS = 1 then 3 end)",
-		}},
-		{"create table v (k int primary key, v int default ('abc' like 'A%')) strict, without rowid", "LIKE in a DEFAULT; write the value that it gives, 0, 1, or NULL", []string{
-			"create table v (k int primary key, v int default 1) strict, without rowid", "insert into v (k) values (1)",
-		}},
+		{"update t set n = s like 'a%' where s is not null", "LIKE in SET"},
+		{upsert + "n = s like 'a%'", "LIKE in SET"},
+		{"insert into t (k, n) values (50, 'abc' like 'A%')", "LIKE in VALUES"},
+		{"insert into t (k, n) values (50, case when 'abc' like 'A%' then 3 end)", "LIKE in VALUES"},
+		{"create table v (k int primary key, v int default ('abc' like 'A%')) strict, without rowid", "LIKE in a DEFAULT"},
 	} {
 		d := newDuo(t, 0, likeSetUp...)
 		got := d.i.exec(c.refused)
 		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+" (at offset "), c.refused+": "+got.message)
 		is.Equal(t, "", d.o.run(t, c.refused).err, c.refused)
-		var keys []string
-		for _, src := range c.rewrite {
-			if strings.HasPrefix(src, "select") {
-				keys = append(keys, strings.Join(d.i.query(src).rows, ", "))
-				continue
-			}
-			if strings.Contains(src, "KEYS") {
-				src, keys = strings.Replace(src, "KEYS", keys[0], 1), keys[1:]
-			}
-			is.Equal(t, "", d.i.exec(src).err, src)
-		}
-		table := "t"
-		if strings.HasPrefix(c.refused, "create") {
-			table = "v"
-			is.Equal(t, "", d.o.run(t, c.rewrite[1]).err)
-		}
-		q := "select * from " + table + " order by k"
-		is.EqualSlice(t, d.o.run(t, q).rows, d.i.query(q).rows, c.refused)
 	}
 }
 

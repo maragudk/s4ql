@@ -6,7 +6,6 @@ import (
 
 	"maragu.dev/is"
 
-	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -51,17 +50,17 @@ func TestMergedRefusals(t *testing.T) {
 			want: []string{"s4ql: not supported: a string literal compared with the column t.a of type INT", "s4ql: not supported: a string literal compared with the column x.y of type REAL", "s4ql: not supported: an integer literal compared with the column x.s of type TEXT"}},
 		{name: "should name a column of the table around a subquery that a function takes, with the kind of its value", src: "select k from t where exists (select 1 from u where lower(b) = z and lower(c) = z)",
 			want: []string{"s4ql: not supported: the column t.b of type BLOB in a call of lower, which is a blob (at offset 58)", "s4ql: not supported: column of type INT in a call of lower (at offset 75)"}},
-		{name: "should name a column of the table around a subquery in arithmetic, before what to write instead", src: "select k from t where exists (select 1 from u where c = s + 1 and length(a) = c)",
-			want: []string{"s4ql: not supported: the column t.s of type TEXT in arithmetic, which is text (at offset 56)", "s4ql: not supported: the column t.a of type INT in a call of length, which is an integer; write CAST(... AS TEXT) (at offset 73)"}},
+		{name: "should name a column of the table around a subquery in arithmetic", src: "select k from t where exists (select 1 from u where c = s + 1 and length(a) = c)",
+			want: []string{"s4ql: not supported: the column t.s of type TEXT in arithmetic, which is text (at offset 56)", "s4ql: not supported: the column t.a of type INT in a call of length, which is an integer (at offset 73)"}},
 		{name: "should read a name that both have in the subquery first", src: "select k from t where exists (select 1 from u where k = c)"},
 		{name: "should refuse an alias of the list in ON", src: "select t.k as n from t join u on u.k = n",
 			want: []string{"s4ql: not supported: alias in ON (at offset 39)"}},
 		{name: "should refuse a column of ORDER BY that stands there with its table before it", src: "select t.k from t join u on u.k = t.k order by z, u.z",
-			want: []string{"s4ql: not supported: column named twice in ORDER BY; leave out the later one (at offset 50)"}},
+			want: []string{"s4ql: not supported: column named twice in ORDER BY (at offset 50)"}},
 		{name: "should refuse a correlated subquery of SET that reads the table of the update", src: "update t set a = (select max(x.a) from t as x where x.k < t.k)",
-			want: []string{"s4ql: not supported: correlated subquery in SET that reads the table of the update, where SQLite sees the rows that the update has changed so far, which no rewrite gives; to compute from the rows as they were before it, select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...) (at offset 17)"}},
+			want: []string{"s4ql: not supported: correlated subquery in SET that reads the table of the update (at offset 17)"}},
 		{name: "should name a column of the table around a subquery of IN by its type", src: "delete from t where a in (select s from u)",
-			want: []string{"s4ql: not supported: subquery 1, of an expression of type text, compared with the column t.a of type INT" + expr.ConvertSet}},
+			want: []string{"s4ql: not supported: subquery 1, of an expression of type text, compared with the column t.a of type INT"}},
 		{name: "should name a column of the table around a subquery that a comparison reads", src: "delete from t where a = (select s from u)",
 			want: []string{"s4ql: not supported: subquery 1, of the column t.s of type TEXT, compared with the column t.a of type INT"}},
 		{name: "should name the subquery of SET without a comma behind it", src: "update t set a = (select z from u)",

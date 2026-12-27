@@ -2140,9 +2140,9 @@ func TestEngine_arithmetic(t *testing.T) {
 			{"select k from t where k = 1 + ? and x = 1", []any{maxInt}, "1/1: no such column: x"},
 			{"select k from t where k = 1 + ? and s = 1", []any{maxInt}, "s4ql: not supported: an integer literal compared with the column t.s of type TEXT"},
 			// So does the refusal of a LIMIT without a total order, of the select or of a subquery.
-			{"select k from t where k = 1 + ? limit 1", []any{maxInt}, "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset 38)"},
-			{"select k from t where k = 1 + ? and k = (select k from t order by a limit 1)", []any{maxInt}, "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key k (at offset 74)"},
-			{"select k from t where k = (select k from t where k = 1 + ? limit 1)", []any{maxInt}, "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset 65)"},
+			{"select k from t where k = 1 + ? limit 1", []any{maxInt}, "s4ql: not supported: LIMIT without ORDER BY (at offset 38)"},
+			{"select k from t where k = 1 + ? and k = (select k from t order by a limit 1)", []any{maxInt}, "s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset 74)"},
+			{"select k from t where k = (select k from t where k = 1 + ? limit 1)", []any{maxInt}, "s4ql: not supported: LIMIT without ORDER BY (at offset 65)"},
 			// The argument of the LIMIT is read and checked before that refusal, as the argument of the
 			// LIMIT of a subquery is.
 			{"select k from t where k = 1 + ? limit ?", []any{maxInt, int64(-1)}, "s4ql: not supported: argument 2, which is a negative integer, for LIMIT, which takes an integer from 0"},
@@ -2162,7 +2162,7 @@ func TestEngine_arithmetic(t *testing.T) {
 		is.Equal(t, "s4ql: integer overflow in - (at offset 35)", got.message)
 		// The refusal of a LIMIT of a subquery of the WHERE comes before the SET is computed.
 		got = i.execValues("update t set n = ? + 1 where k = (select k from t order by a limit 1)", values([]any{maxInt}))
-		is.Equal(t, "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key k (at offset 67)", got.message)
+		is.Equal(t, "s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset 67)", got.message)
 	})
 
 	t.Run("should give SQLite's errors of the names of arithmetic where SQLite gives them, and the refusals of its types after them", func(t *testing.T) {
@@ -4017,8 +4017,8 @@ func TestEngine_strftime(t *testing.T) {
 		d := newDuo(t, 0, setUp...)
 		reads := d.i.clock.count()
 		for src, want := range map[string]string{
-			"select strftime('%Y', 'now', 'utc')":                "modifier of a date and time function; compute the value in the application and pass it as a ?",
-			"select strftime('%Y', 'now', '+1 day', 'start of')": "modifier of a date and time function; compute the value in the application and pass it as a ?",
+			"select strftime('%Y', 'now', 'utc')":                "modifier of a date and time function",
+			"select strftime('%Y', 'now', '+1 day', 'start of')": "modifier of a date and time function",
 			"select strftime('%Y', '2026-12-03')":                "time value other than 'now'",
 			"select strftime('%Y', ' now')":                      "time value other than 'now'",
 			"select strftime('%Y', ?)":                           "time value other than 'now'",
@@ -4026,9 +4026,9 @@ func TestEngine_strftime(t *testing.T) {
 			"select strftime()":                                  "strftime without a format",
 			"select strftime(1)":                                 "number as an argument",
 			"select strftime(n) from t":                          "column of type INT in a call of strftime",
-			"create table u (k int primary key, c text default (strftime('%s', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT",
+			"create table u (k int primary key, c text default (strftime('%s', 'now', 'utc'))) strict, without rowid": "modifier of a date and time function",
 			"create index t_now on t (strftime('%Y'))":                            "index on an expression",
-			"insert into t (k, updated) values (9, strftime('%s', 'now', 'utc'))": "modifier of a date and time function; compute the value in the application and pass it as a ?",
+			"insert into t (k, updated) values (9, strftime('%s', 'now', 'utc'))": "modifier of a date and time function",
 		} {
 			got := d.run(src)
 			is.Equal(t, "not supported", got.got.err, src)
@@ -4043,7 +4043,7 @@ func TestEngine_strftime(t *testing.T) {
 		// SQLite's only error of the number of arguments of strftime is for more than 1,000, where s4ql
 		// has refused the second already.
 		got := d.run("select strftime('%Y', 'now'" + strings.Repeat(", 'now'", 999) + ")")
-		is.Equal(t, "s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 29)", got.got.message)
+		is.Equal(t, "s4ql: not supported: modifier of a date and time function (at offset 29)", got.got.message)
 		is.Equal(t, "1/1: too many arguments on function strftime", d.o.run(t, "select strftime('%Y', 'now'"+strings.Repeat(", 'now'", 999)+")").err)
 		d.same()
 	})
@@ -4231,64 +4231,43 @@ func TestEngine_currentTime(t *testing.T) {
 		d.same()
 	})
 
-	t.Run("should refuse each other form with the rewrite that gives SQLite's rows for it, before it reads the clock", func(t *testing.T) {
-		app := func(v any) []any { return []any{v} }
-		const (
-			modifier  = "modifier of a date and time function; "
-			timeValue = "time value other than 'now'; "
-			argument  = "compute the value in the application and pass it as a ?"
-		)
-		// The table as the refused statement and its rewrite leave it, for a write.
+	t.Run("should refuse each other form before it reads the clock", func(t *testing.T) {
 		const table = "create table w (k int primary key, at text) strict, without rowid"
 		for _, c := range []struct {
-			// src that s4ql refuses with what, and the statements to write instead, the last of which
-			// gives what SQLite gives for src, or leaves the table w as src does.
+			// src that s4ql refuses with what.
 			src, what string
-			instead   []string
-			args      []any
 		}{
-			{"select date('now', 'subsec')", modifier + "leave it out, which gives the same value", []string{"select date('now')"}, nil},
-			{"select julianday('now', 'subsecond')", modifier + "leave it out, which gives the same value", []string{"select julianday('now')"}, nil},
-			{"select time('now', 'subsec')", modifier + "write strftime('%H:%M:%f')", []string{"select strftime('%H:%M:%f')"}, nil},
-			{"select datetime('now', 'subsec')", modifier + "write date() || ' ' || strftime('%H:%M:%f')", []string{"select date() || ' ' || strftime('%H:%M:%f')"}, nil},
-			{"select unixepoch('now', '-1 day')", modifier + "add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + argument, []string{"select unixepoch() - 86400"}, nil},
-			{"select unixepoch('now', '+90 minutes')", modifier + "add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + argument, []string{"select unixepoch() + 5400"}, nil},
-			{"select unixepoch('now', 'start of month')", modifier + "add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + argument,
-				[]string{"select ?"}, app(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Unix())},
-			{"select unixepoch('now', 'subsec')", modifier + argument, []string{"select ?"}, app(float64(standing.UnixMilli()) / 1000)},
-			{"select date('now', '+1 month', '-1 day')", modifier + argument, []string{"select ?"}, app(standing.AddDate(0, 1, -1).Format(time.DateOnly))},
-			{"select datetime('now', '-7 days')", modifier + argument, []string{"select ?"}, app(standing.AddDate(0, 0, -7).Format(time.DateTime))},
-			{"select strftime('%Y', 'now', 'utc')", modifier + argument, []string{"select ?"}, app(standing.Format("2006"))},
-			{"select k from t where s < date('now', '+1 day')", modifier + argument, []string{"select k from t where s < ?"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
-			{"select date('2024-02-30')", timeValue + argument, []string{"select ?"}, app(time.Date(2024, 2, 30, 0, 0, 0, 0, time.UTC).Format(time.DateOnly))},
-			{"select unixepoch('2026-12-23 01:02:03')", timeValue + argument, []string{"select ?"}, app(time.Date(2026, 12, 23, 1, 2, 3, 0, time.UTC).Unix())},
-			{"select datetime(1796301296, 'unixepoch')", timeValue + argument, []string{"select ?"}, app(time.Unix(1796301296, 0).UTC().Format(time.DateTime))},
-			{"select unixepoch(s) from t where k = 1", timeValue + "select the column and compute the value in the application", []string{"select s from t where k = 1", "select ?"},
-				app(time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC).Unix())},
-			{"select timediff('now', '2026-12-02 12:34:56.789')", "timediff; compute the difference in the application", []string{"select ?"}, app("+0000-00-01 00:00:00.000")},
-			{"insert into w (k, at) values (1, date('now', '+1 day'))", modifier + argument, []string{"insert into w (k, at) values (1, ?)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
-			{"select date('now', '+' || k || ' day') from t where k = 1", modifier + "select the column and compute the value in the application", []string{"select k from t where k = 1", "select ?"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
-			{"select k from t where s < (select current_timestamp)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
-				[]string{"select k from t where s < current_timestamp"}, nil},
-			{"select k from t where s < (select date() from t where k = 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
-				[]string{"select k from t where s < (select max(date()) from t where k = 1)"}, nil},
-			{"select k from t where s < (select date() from t where k > 1 order by k desc limit 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
-				[]string{"select k from t where s < (select max(date()) from t where k > 1)"}, nil},
-			{"select k from t where s < (select strftime('%Y', 'now') from t limit 1)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
-				[]string{"select k from t where s < (select max(strftime('%Y', 'now')) from t)"}, nil},
-			{"select k from t where s < (select date('now', '+1 day') from t where k = 1)", "date or time in the select list of a subquery; compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM",
-				[]string{"select k from t where s < (select max(?) from t where k = 1)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
-			{"select k from t where s < (select date('now', '+1 day') from t where k = 100)", "date or time in the select list of a subquery; compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM",
-				[]string{"select k from t where s < (select max(?) from t where k = 100)"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
-			{"delete from t where k = 1 returning unixepoch('now', '-1 day')", modifier + "add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + argument, []string{"delete from t where k = 1 returning unixepoch() - 86400"}, nil},
-			{"delete from t where k = 1 returning date('now', '+1 day')", modifier + argument, []string{"delete from t where k = 1 returning ?"}, app(standing.AddDate(0, 0, 1).Format(time.DateOnly))},
-			{"select k from t where s < (select date('2026-12-23'))", "date or time in the select list of a subquery; compute the value in the application, and pass it as a ? in place of the subquery, or as max(?) in it where it has a FROM",
-				[]string{"select k from t where s < ?"}, app("2026-12-23")},
-			{"select k from t where s < (select date(s, '+1 day') from t where k = 1)", "date or time in the select list of a subquery; select the column in a statement of its own, compute the value in the application, and pass it as a ? in place of the subquery",
-				[]string{"select s from t where k = 1", "select k from t where s < ?"}, app(time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC).Format(time.DateOnly))},
-			{"delete from t where k = 1 returning date(s)", timeValue + "return the column and compute the value in the application", []string{"delete from t where k = 1 returning s", "select ?"}, app("2026-12-03")},
-			{"select k from t where s < (select date() from t where k = 100)", "date or time in the select list of a subquery; write it in place of the subquery, or max() of it, without ORDER BY and LIMIT 1, where the subquery has a FROM",
-				[]string{"select k from t where s < (select max(date()) from t where k = 100)"}, nil},
+			{"select date('now', 'subsec')", "modifier of a date and time function"},
+			{"select julianday('now', 'subsecond')", "modifier of a date and time function"},
+			{"select time('now', 'subsec')", "modifier of a date and time function"},
+			{"select datetime('now', 'subsec')", "modifier of a date and time function"},
+			{"select unixepoch('now', '-1 day')", "modifier of a date and time function"},
+			{"select unixepoch('now', '+90 minutes')", "modifier of a date and time function"},
+			{"select unixepoch('now', 'start of month')", "modifier of a date and time function"},
+			{"select unixepoch('now', 'subsec')", "modifier of a date and time function"},
+			{"select date('now', '+1 month', '-1 day')", "modifier of a date and time function"},
+			{"select datetime('now', '-7 days')", "modifier of a date and time function"},
+			{"select strftime('%Y', 'now', 'utc')", "modifier of a date and time function"},
+			{"select k from t where s < date('now', '+1 day')", "modifier of a date and time function"},
+			{"select date('2024-02-30')", "time value other than 'now'"},
+			{"select unixepoch('2026-12-23 01:02:03')", "time value other than 'now'"},
+			{"select datetime(1796301296, 'unixepoch')", "time value other than 'now'"},
+			{"select unixepoch(s) from t where k = 1", "time value other than 'now'"},
+			{"select timediff('now', '2026-12-02 12:34:56.789')", "timediff"},
+			{"insert into w (k, at) values (1, date('now', '+1 day'))", "modifier of a date and time function"},
+			{"select date('now', '+' || k || ' day') from t where k = 1", "modifier of a date and time function"},
+			{"select k from t where s < (select current_timestamp)", "date or time in the select list of a subquery"},
+			{"select k from t where s < (select date() from t where k = 1)", "date or time in the select list of a subquery"},
+			{"select k from t where s < (select date() from t where k > 1 order by k desc limit 1)", "date or time in the select list of a subquery"},
+			{"select k from t where s < (select strftime('%Y', 'now') from t limit 1)", "date or time in the select list of a subquery"},
+			{"select k from t where s < (select date('now', '+1 day') from t where k = 1)", "date or time in the select list of a subquery"},
+			{"select k from t where s < (select date('now', '+1 day') from t where k = 100)", "date or time in the select list of a subquery"},
+			{"delete from t where k = 1 returning unixepoch('now', '-1 day')", "modifier of a date and time function"},
+			{"delete from t where k = 1 returning date('now', '+1 day')", "modifier of a date and time function"},
+			{"select k from t where s < (select date('2026-12-23'))", "date or time in the select list of a subquery"},
+			{"select k from t where s < (select date(s, '+1 day') from t where k = 1)", "date or time in the select list of a subquery"},
+			{"delete from t where k = 1 returning date(s)", "time value other than 'now'"},
+			{"select k from t where s < (select date() from t where k = 100)", "date or time in the select list of a subquery"},
 		} {
 			d := newDuo(t, 0, append(setUp, table)...)
 			reads := d.i.clock.count()
@@ -4296,42 +4275,21 @@ func TestEngine_currentTime(t *testing.T) {
 			is.Equal(t, "not supported", got.err, c.src)
 			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.what+" (at offset "), fmt.Sprint(c.src, ": ", got.message))
 			is.Equal(t, reads, d.i.clock.count(), c.src)
-			want := d.o.run(t, c.src)
-			is.Equal(t, "", want.err, c.src)
-			var rewritten answer
-			for n, src := range c.instead {
-				if n == len(c.instead)-1 && c.args != nil {
-					rewritten = d.i.queryValues(src, values(c.args))
-				} else {
-					rewritten = d.i.query(src)
-				}
-				is.Equal(t, "", rewritten.err, fmt.Sprint(src, ": ", rewritten.message))
-			}
-			// The engine draws the direction of its scans, and no statement here has an order.
-			slices.Sort(want.rows)
-			slices.Sort(rewritten.rows)
-			is.Equal(t, fmt.Sprintf("%q", want.rows), fmt.Sprintf("%q", rewritten.rows), c.src)
-			for _, src := range []string{"select * from t order by k", "select * from w order by k"} {
-				is.Equal(t, fmt.Sprintf("%q", d.o.run(t, src).rows), fmt.Sprintf("%q", d.i.query(src).rows), c.src)
-			}
+			is.Equal(t, "", d.o.run(t, c.src).err, c.src)
 		}
 	})
 
-	t.Run("should refuse each other form in a DEFAULT with the rewrite that stores what SQLite stores for it", func(t *testing.T) {
-		const without = "leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT"
+	t.Run("should refuse each other form in a DEFAULT", func(t *testing.T) {
 		for _, c := range []struct {
-			// The type and the default of the column v that s4ql refuses with what, and the column to
-			// write instead, with the argument of v in the insert, or nil.
-			column, what, instead string
-			arg                   any
+			// The type and the default of the column v that s4ql refuses with what.
+			column, what string
 		}{
-			{"text default (date('now', '+1 day'))", "modifier of a date and time function; " + without, "text", standing.AddDate(0, 0, 1).Format(time.DateOnly)},
-			{"text default (date('2026-02-30'))", "time value other than 'now'; " + without, "text", "2026-03-02"},
-			{"int default (unixepoch('now', '-1 day'))", "modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + without, "int default (unixepoch() - 86400)", nil},
-			{"int default (unixepoch('now', 'start of day'))", "modifier of a date and time function; add or subtract seconds, as in unixepoch() - 86400 for '-1 day', or " + without, "int",
-				time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC).Unix()},
-			{"text default (time('now', 'subsec'))", "modifier of a date and time function; write strftime('%H:%M:%f')", "text default (strftime('%H:%M:%f'))", nil},
-			{"text default (timediff('now', '2026-12-02 12:34:56.789'))", "timediff; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT", "text", "+0000-00-01 00:00:00.000"},
+			{"text default (date('now', '+1 day'))", "modifier of a date and time function"},
+			{"text default (date('2026-02-30'))", "time value other than 'now'"},
+			{"int default (unixepoch('now', '-1 day'))", "modifier of a date and time function"},
+			{"int default (unixepoch('now', 'start of day'))", "modifier of a date and time function"},
+			{"text default (time('now', 'subsec'))", "modifier of a date and time function"},
+			{"text default (timediff('now', '2026-12-02 12:34:56.789'))", "timediff"},
 		} {
 			d := newDuo(t, 0)
 			table := func(column string) string {
@@ -4340,15 +4298,6 @@ func TestEngine_currentTime(t *testing.T) {
 			got := d.i.exec(table(c.column))
 			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.what+" (at offset "), fmt.Sprint(c.column, ": ", got.message))
 			is.Equal(t, "", d.o.run(t, table(c.column)).err)
-			is.Equal(t, "", d.o.run(t, "insert into d (k) values (1)").err)
-			is.Equal(t, "", d.i.exec(table(c.instead)).err)
-			if c.arg == nil {
-				is.Equal(t, "", d.i.exec("insert into d (k) values (1)").err)
-			} else {
-				is.Equal(t, "", d.i.execValues("insert into d (k, v) values (1, ?)", values([]any{c.arg})).err)
-			}
-			const rows = "select k, v from d"
-			is.Equal(t, fmt.Sprintf("%q", d.o.run(t, rows).rows), fmt.Sprintf("%q", d.i.query(rows).rows), c.column)
 		}
 	})
 
@@ -4363,7 +4312,7 @@ func TestEngine_currentTime(t *testing.T) {
 			"select k from t where s = unixepoch()":       "an expression of type integer compared with the column t.s of type TEXT",
 			"select unixepoch() = julianday()":            "an integer compared with a real",
 			"select sum(current_date) from t":             "text in sum",
-			"select k from t order by current_timestamp":  "value in ORDER BY; leave out the term, which orders nothing",
+			"select k from t order by current_timestamp":  "value in ORDER BY",
 			"select current_date + 1":                     "text in arithmetic",
 			"create index t_now on t (current_timestamp)": "index on an expression",
 		} {
@@ -4513,7 +4462,7 @@ func TestEngine_randomblob(t *testing.T) {
 			{src: "select random()", want: "random other than randomblob"},
 			{src: "select randomblob(4) + 1", want: "blob in arithmetic"},
 			{src: "update t set h = randomblob(4)", want: "an expression of type blob for the column t.h of type TEXT"},
-			{src: "insert into t (k, b) values (9, randomblob(0))", want: "length of randomblob below 1; compute the value in the application and pass it as a ?"},
+			{src: "insert into t (k, b) values (9, randomblob(0))", want: "length of randomblob below 1"},
 			{src: "update t set b = randomblob(4) returning randomblob(4) + 1", want: "blob in arithmetic"},
 			{src: "create index t_r on t (randomblob(4))", want: "index on an expression"},
 			{src: "create table u (k int primary key, b blob default (randomblob(0))) strict, without rowid", want: "length of randomblob below 1"},
@@ -5073,73 +5022,49 @@ func TestEngine_randomblob(t *testing.T) {
 	})
 }
 
-// TestEngine_rewrites follows what the message of a refusal says to write, to SQLite's answer to the statement
-// that it refuses.
-func TestEngine_rewrites(t *testing.T) {
-	const (
-		alone    = "column with the name of a table; write the name of the column alone"
-		out      = "parentheses; leave them out, which gives the same value"
-		onePair  = "parentheses; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value"
-		signs    = "parentheses; write + for the two signs between two values, and no sign elsewhere"
-		comment  = "parentheses; write the sign and then the value, without a comment between them"
-		operand  = "value of a condition in parentheses; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place"
-		length   = "value of a condition in parentheses; write a length of 1 or more in their place"
-		tested   = "parentheses; select the value in them as a result column, without LIMIT, and test it for NULL outside the statement"
-		chosen   = "condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END"
-		inPlace  = "result column other than a column or *; write the value in place of the subquery"
-		maximum  = "result column other than a column or *; write max() of the value, which is the same for every row, without DISTINCT, ORDER BY, and LIMIT"
-		orNull   = "result column other than a column or *; pass its value as a ?, or NULL where its WHERE or LIMIT leaves no row"
-		itsOwn   = "result column other than a column or *; read the value in a statement of its own, and bind it"
-		upserted = "insert into t values (1, 10, 'x', 0.5), (7, 1, 'y', 1.5) on conflict (k) do update "
-		quoted   = "column with the name of a table; write the name of the column alone, in double quotes"
-		eachRow  = "result column other than a column or *; read the rows of the outer table, and then the value for each of them, in statements of one transaction"
-		bound    = "parentheses; pass -9223372036854775808 as a ?"
-		text     = "value of a condition in parentheses; write CASE WHEN it is true THEN '1' WHEN its opposite is true THEN '0' END in their place"
-		apart    = "value of a condition in parentheses; select each condition as a result column of its own"
-		counted  = "value of a condition in parentheses; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row"
-		eitherOf = "OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN"
-	)
+// TestEngine_expressionRefusals has the refusal of each form of an expression that a statement of the hunt has.
+func TestEngine_expressionRefusals(t *testing.T) {
 	for _, step := range []huntStep{
-		{refused: quoted, src: "update w set s = w.current_date", rewrite: "update w set s = \"current_date\""},
-		{refused: quoted, src: "update w set s = 'x' where w.true = 5", rewrite: "update w set s = 'x' where \"true\" = 5"},
-		{refused: alone, src: "update w set s = w.\"current_date\"", rewrite: "update w set s = \"current_date\""},
+		{refused: "column with the name of a table", src: "update w set s = w.current_date"},
+		{refused: "column with the name of a table", src: "update w set s = 'x' where w.true = 5"},
+		{refused: "column with the name of a table", src: "update w set s = w.\"current_date\""},
 		// A value of a subquery that can have no row, or that one part of it does not decide.
-		{refused: orNull, src: "select k from t where n = (select 5 where 0 = 1)", rewrite: "select k from t where n = ?", rewriteArgs: []any{nil}},
-		{refused: orNull, src: "select k from t where n = (select 5 limit 0)", rewrite: "select k from t where n = ?", rewriteArgs: []any{nil}},
-		{refused: orNull, src: "select k from t where n = (select 5 where 1 = 1 limit 1)", rewrite: "select k from t where n = ?", rewriteArgs: []any{int64(5)}},
+		{refused: "result column other than a column or *", src: "select k from t where n = (select 5 where 0 = 1)"},
+		{refused: "result column other than a column or *", src: "select k from t where n = (select 5 limit 0)"},
+		{refused: "result column other than a column or *", src: "select k from t where n = (select 5 where 1 = 1 limit 1)"},
 		// Without FROM, a column of the subquery is one of the statement around it.
-		{refused: eachRow, src: "select k from t where n = (select 5 where k = 1)"},
-		{refused: eachRow, src: "delete from t where n = (select 5 where k = 1)"},
-		{refused: itsOwn, src: "select k from t where n = (select 5 where exists (select * from u where v = 7))"},
+		{refused: "result column other than a column or *", src: "select k from t where n = (select 5 where k = 1)"},
+		{refused: "result column other than a column or *", src: "delete from t where n = (select 5 where k = 1)"},
+		{refused: "result column other than a column or *", src: "select k from t where n = (select 5 where exists (select * from u where v = 7))"},
 		// A test for another value, and a condition of a join that keeps rows without it.
 		{refused: "parentheses", src: "select k from t where (n + 1) is 6"},
 		{refused: "parentheses", src: "select t.k from t left join u on t.k = u.k and (u.v + 1) is null"},
 		{refused: "LIMIT of an expression", src: "select k from t order by k limit (1.0)"},
-		{refused: out, src: "select k from t order by k limit (2)", rewrite: "select k from t order by k limit 2"},
-		{refused: quoted, src: "update x set k = x.cast", rewrite: "update x set k = \"cast\""},
-		{refused: onePair, src: "select -((-5 & 3)) from t"},
-		{refused: "parentheses; write 9223372036854775808.0 in place of the two signs and the value", src: "select all -(-9223372036854775808) from t", rewrite: "select all 9223372036854775808.0 from t"},
+		{refused: "parentheses", src: "select k from t order by k limit (2)"},
+		{refused: "column with the name of a table", src: "update x set k = x.cast"},
+		{refused: "parentheses", src: "select -((-5 & 3)) from t"},
+		{refused: "parentheses", src: "select all -(-9223372036854775808) from t"},
 		{refused: "COLLATE", src: "select k in ((k collate binary), 5) from t"},
-		{refused: text, src: "select k from t where s in ((k = 1), 'a')", rewrite: "select k from t where s in (case when k = 1 then '1' when k <> 1 then '0' end, 'a')"},
-		// The value of a call is no column of texts, so SQLite compares the condition as a number, which the rewrite then says too.
-		{refused: "value of a condition in parentheses; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place", src: "select k from t where lower(s) in ((k = 1), 'a')"},
+		{refused: "value of a condition in parentheses", src: "select k from t where s in ((k = 1), 'a')"},
+		// The value of a call is no column of texts, so SQLite compares the condition as a number.
+		{refused: "value of a condition in parentheses", src: "select k from t where lower(s) in ((k = 1), 'a')"},
 		// Where a statement has no result column to add.
-		{refused: "condition as a value of CASE or a function; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction", src: "update t set n = coalesce(randomblob(1) < x'80', 2)"},
-		{refused: "condition as a value of CASE or a function; write it as a condition of its own, or its opposite where the comparison needs it false, or compute it outside the statement where NULL counts as true", src: "select k from t where coalesce(randomblob(1) < x'80', 0) = 5"},
-		{refused: maximum, src: "select k from t where n = (select distinct 5 from u)", rewrite: "select k from t where n = (select max(5) from u)"},
+		{refused: "condition as a value of CASE or a function", src: "update t set n = coalesce(randomblob(1) < x'80', 2)"},
+		{refused: "condition as a value of CASE or a function", src: "select k from t where coalesce(randomblob(1) < x'80', 0) = 5"},
+		{refused: "result column other than a column or *", src: "select k from t where n = (select distinct 5 from u)"},
 		// Alone, a name in single quotes is a value.
-		{refused: quoted, src: "update t set s = t.'s'", rewrite: "update t set s = \"s\""},
+		{refused: "column with the name of a table", src: "update t set s = t.'s'"},
 		// A sign before several values.
-		{refused: onePair, src: "select -(((-2) + 1)) from t", rewrite: "select -(-2 + 1) from t"},
-		{refused: "parentheses; write 9223372036854775808.0 in place of the two signs and the value", src: "select -(-9223372036854775808) from t", rewrite: "select 9223372036854775808.0 from t"},
-		{refused: "condition as a value of CASE or a function; select each condition as a result column of its own", src: "select coalesce((randomblob(1) < x'80'), 2) from t"},
-		{refused: "condition as a value of CASE or a function; select each condition as a result column of its own", src: "select case when k = 1 then randomblob(1) < x'80' else 2 end from t"},
-		{refused: itsOwn, src: "select k from t where n = (select 5 from u limit 0)"},
-		{refused: itsOwn, src: "select k from t where n = (select 5 from u limit 1 offset 5)"},
-		{refused: itsOwn, src: "select k from t where n = (select 5 from u limit ?)", args: []any{int64(0)}},
-		{refused: itsOwn, src: "select k from t where n = (select 8 union select 5)"},
-		{refused: maximum, src: "select k from t where n = (select 5 from u limit 2)", rewrite: "select k from t where n = (select max(5) from u)"},
-		{refused: eachRow, src: "select k from t where n < (select v + 1 from u where u.k = t.k)"},
+		{refused: "parentheses", src: "select -(((-2) + 1)) from t"},
+		{refused: "parentheses", src: "select -(-9223372036854775808) from t"},
+		{refused: "condition as a value of CASE or a function", src: "select coalesce((randomblob(1) < x'80'), 2) from t"},
+		{refused: "condition as a value of CASE or a function", src: "select case when k = 1 then randomblob(1) < x'80' else 2 end from t"},
+		{refused: "result column other than a column or *", src: "select k from t where n = (select 5 from u limit 0)"},
+		{refused: "result column other than a column or *", src: "select k from t where n = (select 5 from u limit 1 offset 5)"},
+		{refused: "result column other than a column or *", src: "select k from t where n = (select 5 from u limit ?)", args: []any{int64(0)}},
+		{refused: "result column other than a column or *", src: "select k from t where n = (select 8 union select 5)"},
+		{refused: "result column other than a column or *", src: "select k from t where n = (select 5 from u limit 2)"},
+		{refused: "result column other than a column or *", src: "select k from t where n < (select v + 1 from u where u.k = t.k)"},
 		// A column of the subquery and one of the table around it, both with their tables.
 		{src: "select k from t where exists (select 1 from u where u.k = t.k)"},
 		{src: "select k from t where exists (select 1 from u where k = t.k)"},
@@ -5150,89 +5075,87 @@ func TestEngine_rewrites(t *testing.T) {
 		{refused: "LIMIT of an expression", src: "select k from t order by k limit (1 + 1)"},
 		{refused: "index on an expression", src: "create index tn on t ((n + 1))"},
 		{refused: "conflict target other than a column", src: "insert into t values (1, 10, 'x', 0.5) on conflict ((k + 1)) do nothing"},
-		{refused: out, src: "create index tn on t ((n))", rewrite: "create index tn on t (n)"},
+		{refused: "parentheses", src: "create index tn on t ((n))"},
 		// A condition in a list of IN.
-		{refused: operand, src: "select n in ((k = 1), 5) from t", rewrite: "select n in (case when k = 1 then 1 when k <> 1 then 0 end, 5) from t"},
+		{refused: "value of a condition in parentheses", src: "select n in ((k = 1), 5) from t"},
 		// Signs that are not of the whole value in the parentheses, or whose value has no literal.
-		{refused: onePair, src: "select -((-2 + n)) from t", rewrite: "select -(-2 + n) from t"},
-		{refused: onePair, src: "select -((-n * 2)) from t", rewrite: "select -(-n * 2) from t"},
-		{refused: onePair, src: "select -((-9223372036854775808 + k)) from t", rewrite: "select -(-9223372036854775808 + k) from t"},
-		{refused: signs, src: "select 1 - ((-n)) from t", rewrite: "select 1 + n from t"},
-		{refused: bound, src: "select -k - (-9223372036854775808) from t"},
+		{refused: "parentheses", src: "select -((-2 + n)) from t"},
+		{refused: "parentheses", src: "select -((-n * 2)) from t"},
+		{refused: "parentheses", src: "select -((-9223372036854775808 + k)) from t"},
+		{refused: "parentheses", src: "select 1 - ((-n)) from t"},
+		{refused: "parentheses", src: "select -k - (-9223372036854775808) from t"},
 		// A condition in a WHEN, which is no value.
-		{refused: out, src: "select case when (n = 5 and k = 1) then 1 else 0 end from t", rewrite: "select case when n = 5 and k = 1 then 1 else 0 end from t"},
-		{refused: out, src: "select sum(case when k > 0 and (n = 5 and r > 0.1) then 1 end) from t", rewrite: "select sum(case when k > 0 and n = 5 and r > 0.1 then 1 end) from t"},
-		{refused: out, src: "select iif((n = 5 and k = 1), 'a', 'b') from t", rewrite: "select iif(n = 5 and k = 1, 'a', 'b') from t"},
-		{refused: eitherOf, src: "select iif((n = 5 or k = 2), 'a', 'b') from t", rewrite: "select case when n = 5 then 'a' when k = 2 then 'a' else 'b' end from t"},
+		{refused: "parentheses", src: "select case when (n = 5 and k = 1) then 1 else 0 end from t"},
+		{refused: "parentheses", src: "select sum(case when k > 0 and (n = 5 and r > 0.1) then 1 end) from t"},
+		{refused: "parentheses", src: "select iif((n = 5 and k = 1), 'a', 'b') from t"},
+		{refused: "OR in a condition of CASE or iif", src: "select iif((n = 5 or k = 2), 'a', 'b') from t"},
 		// A condition beside an operator of text, or as a length.
-		{refused: text, src: "select (n = 5) || 'x' from t", rewrite: "select case when n = 5 then '1' when n <> 5 then '0' end || 'x' from t"},
-		{refused: text, src: "select '1' like (n = 5) from t", rewrite: "select '1' like case when n = 5 then '1' when n <> 5 then '0' end from t"},
-		{refused: length, src: "select randomblob((k > 0)) from t"},
+		{refused: "value of a condition in parentheses", src: "select (n = 5) || 'x' from t"},
+		{refused: "value of a condition in parentheses", src: "select '1' like (n = 5) from t"},
+		{refused: "value of a condition in parentheses", src: "select randomblob((k > 0)) from t"},
 		// A condition that CASE does not take, or whose two readings are two draws.
-		{refused: apart, src: "select (s like 'a' and k = 1) from t"},
-		{refused: apart, src: "select lower((s like 'a')) from t"},
-		{refused: apart, src: "select (randomblob(1) < x'80') + 1 from t"},
-		{refused: counted, src: "select sum((s like 'a')) from t", rewrite: "select count(*) from t where s like 'a'"},
+		{refused: "value of a condition in parentheses", src: "select (s like 'a' and k = 1) from t"},
+		{refused: "value of a condition in parentheses", src: "select lower((s like 'a')) from t"},
+		{refused: "value of a condition in parentheses", src: "select (randomblob(1) < x'80') + 1 from t"},
+		{refused: "value of a condition in parentheses", src: "select sum((s like 'a')) from t"},
 		{src: "select s like 'a', exists (select * from u) from t"},
 		// A test for NULL.
-		{refused: out, src: "select k from t where (n) is null", rewrite: "select k from t where n is null"},
-		{refused: tested, src: "select k from t where (n + 1) is not null"},
-		{refused: tested, src: "select k from t where (n = 5) is null"},
-		{refused: tested, src: "select t.k from t join u on (u.k = t.k) is not null"},
+		{refused: "parentheses", src: "select k from t where (n) is null"},
+		{refused: "parentheses", src: "select k from t where (n + 1) is not null"},
+		{refused: "parentheses", src: "select k from t where (n = 5) is null"},
+		{refused: "parentheses", src: "select t.k from t join u on (u.k = t.k) is not null"},
 		{src: "select k, n + 1, n = 5 from t"},
 		// A column with the name of its table, where a bare one is the same.
-		{refused: alone, src: upserted + "set n = t.n + excluded.n", rewrite: upserted + "set n = n + excluded.n"},
-		{refused: alone, src: upserted + "set n = excluded.n where T.n < excluded.n returning k, n", rewrite: upserted + "set n = excluded.n where n < excluded.n returning k, n"},
-		{refused: alone, src: "insert into t values (1, 10, 'x', 0.5) on conflict (t.k) do nothing", rewrite: "insert into t values (1, 10, 'x', 0.5) on conflict (k) do nothing"},
-		{refused: alone, src: "update t set n = t.n + 1, s = lower(\"t\".s) where t.k > 1", rewrite: "update t set n = n + 1, s = lower(s) where k > 1"},
-		{refused: alone, src: "delete from t where t.k = 7", rewrite: "delete from t where k = 7"},
+		{refused: "column with the name of a table", src: "insert into t values (1, 10, 'x', 0.5), (7, 1, 'y', 1.5) on conflict (k) do update set n = t.n + excluded.n"},
+		{refused: "column with the name of a table", src: "insert into t values (1, 10, 'x', 0.5), (7, 1, 'y', 1.5) on conflict (k) do update set n = excluded.n where T.n < excluded.n returning k, n"},
+		{refused: "column with the name of a table", src: "insert into t values (1, 10, 'x', 0.5) on conflict (t.k) do nothing"},
+		{refused: "column with the name of a table", src: "update t set n = t.n + 1, s = lower(\"t\".s) where t.k > 1"},
+		{refused: "column with the name of a table", src: "delete from t where t.k = 7"},
 		{src: "select k from t where n = (select max(u.v) from u)"},
 		{src: "select k from t where n > (select u.v from u where k = 1)"},
 		{src: "select k from t where exists (select 1 from u where u.v = 7)"},
 		// A value of a subquery that is no column.
-		{refused: maximum, src: "select k from t where r < (select unixepoch() + 0.5 from u)", rewrite: "select k from t where r < (select max(unixepoch() + 0.5) from u)"},
-		{refused: maximum, src: "select k from t where r < (select 1 + 0.5 from u where v = 100)", rewrite: "select k from t where r < (select max(1 + 0.5) from u where v = 100)"},
-		{refused: maximum, src: "select k from t where n >= (select ? from u limit 1)", args: []any{int64(2)}, rewrite: "select k from t where n >= (select max(?) from u)"},
-		{refused: inPlace, src: "select k from t where r < (select 1 + 0.5)", rewrite: "select k from t where r < 1 + 0.5"},
-		{refused: inPlace, src: "select k from t where n = (select 5)", rewrite: "select k from t where n = 5"},
-		{refused: itsOwn, src: "select k from t where n < (select v + 1 from u where k = 1)"},
-		{refused: itsOwn, src: "select k from t where n < (select u.* from u)"},
+		{refused: "result column other than a column or *", src: "select k from t where r < (select unixepoch() + 0.5 from u)"},
+		{refused: "result column other than a column or *", src: "select k from t where r < (select 1 + 0.5 from u where v = 100)"},
+		{refused: "result column other than a column or *", src: "select k from t where n >= (select ? from u limit 1)", args: []any{int64(2)}},
+		{refused: "result column other than a column or *", src: "select k from t where r < (select 1 + 0.5)"},
+		{refused: "result column other than a column or *", src: "select k from t where n = (select 5)"},
+		{refused: "result column other than a column or *", src: "select k from t where n < (select v + 1 from u where k = 1)"},
+		{refused: "result column other than a column or *", src: "select k from t where n < (select u.* from u)"},
 		// Parentheses that hold nothing of their own.
-		{refused: out, src: "select -(k), (k), (n) + 1, (1), (?), ('a') || (s) from t", args: []any{int64(3)}, rewrite: "select -k, k, n + 1, 1, ?, 'a' || s from t"},
-		{refused: out, src: "select k from t where (k) = 1", rewrite: "select k from t where k = 1"},
-		{refused: out, src: "select k from t where n = (5)", rewrite: "select k from t where n = 5"},
-		{refused: out, src: "select k from t where n in ((5), 6)", rewrite: "select k from t where n in (5, 6)"},
-		{refused: out, src: "select k from t where s like ('A')", rewrite: "select k from t where s like 'A'"},
-		{refused: out, src: "select lower((s)), coalesce((n), 0), count((n)) from t group by s, n", rewrite: "select lower(s), coalesce(n, 0), count(n) from t group by s, n"},
-		{refused: out, src: "select (n = 5), (n is null), (n in (5)), (exists (select * from u)) from t", rewrite: "select n = 5, n is null, n in (5), exists (select * from u) from t"},
-		{refused: out, src: "select case (n) when 5 then ('a') else (s) end, case when (n = 5) then 1 end from t", rewrite: "select case n when 5 then 'a' else s end, case when n = 5 then 1 end from t"},
-		{refused: out, src: "select max((n)), count(distinct (s)) from t", rewrite: "select max(n), count(distinct s) from t"},
-		{refused: out, src: "select 2 * (-3), n - (3) from t", rewrite: "select 2 * -3, n - 3 from t"},
-		{refused: out, src: "select k from t order by k limit (1)", rewrite: "select k from t order by k limit 1"},
-		{refused: out, src: "update t set n = (n) returning n", rewrite: "update t set n = n returning n"},
-		{refused: out, src: "update t set n = n returning (n), (n = 5)", rewrite: "update t set n = n returning n, n = 5"},
-		{refused: out, src: "insert into t values (1, 10, 'x', 0.5) on conflict ((k)) do nothing", rewrite: "insert into t values (1, 10, 'x', 0.5) on conflict (k) do nothing"},
-		{refused: out, src: "select k from t where n > (select (v) from u where k = 1)", rewrite: "select k from t where n > (select v from u where k = 1)"},
-		{refused: onePair, src: "select ((n + 1)) * 2 from t", rewrite: "select (n + 1) * 2 from t"},
-		{refused: onePair, src: "select ((n)) from t", rewrite: "select n from t"},
-		{refused: signs, src: "select n - (-3), 2 * -(-3) from t", rewrite: "select n + 3, 2 * 3 from t"},
-		{refused: signs, src: "select -(-5) from t", rewrite: "select 5 from t"},
-		{refused: comment, src: "select -(/* - */ 5) from t", rewrite: "select -5 from t"},
-		{refused: comment, src: "select -(9223372036854775808) from t", rewrite: "select -9223372036854775808 from t"},
+		{refused: "parentheses", src: "select -(k), (k), (n) + 1, (1), (?), ('a') || (s) from t", args: []any{int64(3)}},
+		{refused: "parentheses", src: "select k from t where (k) = 1"},
+		{refused: "parentheses", src: "select k from t where n = (5)"},
+		{refused: "parentheses", src: "select k from t where n in ((5), 6)"},
+		{refused: "parentheses", src: "select k from t where s like ('A')"},
+		{refused: "parentheses", src: "select lower((s)), coalesce((n), 0), count((n)) from t group by s, n"},
+		{refused: "parentheses", src: "select (n = 5), (n is null), (n in (5)), (exists (select * from u)) from t"},
+		{refused: "parentheses", src: "select case (n) when 5 then ('a') else (s) end, case when (n = 5) then 1 end from t"},
+		{refused: "parentheses", src: "select max((n)), count(distinct (s)) from t"},
+		{refused: "parentheses", src: "select 2 * (-3), n - (3) from t"},
+		{refused: "parentheses", src: "select k from t order by k limit (1)"},
+		{refused: "parentheses", src: "update t set n = (n) returning n"},
+		{refused: "parentheses", src: "update t set n = n returning (n), (n = 5)"},
+		{refused: "parentheses", src: "insert into t values (1, 10, 'x', 0.5) on conflict ((k)) do nothing"},
+		{refused: "parentheses", src: "select k from t where n > (select (v) from u where k = 1)"},
+		{refused: "parentheses", src: "select ((n + 1)) * 2 from t"},
+		{refused: "parentheses", src: "select ((n)) from t"},
+		{refused: "parentheses", src: "select n - (-3), 2 * -(-3) from t"},
+		{refused: "parentheses", src: "select -(-5) from t"},
+		{refused: "parentheses", src: "select -(/* - */ 5) from t"},
+		{refused: "parentheses", src: "select -(9223372036854775808) from t"},
 		// Parentheses that decide which value it is, and need another way to write it.
-		{refused: operand, src: "select (n = 5) + 1 from t", rewrite: "select case when n = 5 then 1 when n <> 5 then 0 end + 1 from t"},
-		{refused: text, src: "select lower((n in (5))) from t", rewrite: "select lower(case when n in (5) then '1' when n not in (5) then '0' end) from t"},
-		{refused: operand, src: "select sum((n = 5)), count((k in (1))) from t", rewrite: "select sum(case when n = 5 then 1 when n <> 5 then 0 end), count(case when k in (1) then 1 when k not in (1) then 0 end) from t"},
-		{refused: operand, src: "select n from t group by n having (n = 5) = 1", rewrite: "select n from t group by n having case when n = 5 then 1 when n <> 5 then 0 end = 1"},
-		{refused: chosen, src: "select coalesce((n = 5), 2) from t", rewrite: "select coalesce(case when n = 5 then 1 when n <> 5 then 0 end, 2) from t"},
-		{refused: chosen, src: "select case when k = 1 then (n = 5) end from t", rewrite: "select case when k = 1 then case when n = 5 then 1 when n <> 5 then 0 end end from t"},
-		{refused: operand, src: "select (n = 5 or k = 2) from t", rewrite: "select case when n = 5 then 1 when k = 2 then 1 when n <> 5 and k <> 2 then 0 end from t"},
-		{refused: operand, src: "select (n = 5 and k = 2) from t", rewrite: "select case when n = 5 and k = 2 then 1 when n <> 5 then 0 when k <> 2 then 0 end from t"},
-		{refused: operand, src: "select max((n = 5 and k = 2)) from t", rewrite: "select max(case when n = 5 and k = 2 then 1 when n <> 5 then 0 when k <> 2 then 0 end) from t"},
-		// CASE names what to write in place of a subquery.
-		{refused: apart, src: "select (exists (select * from u)) + 1 from t"},
-		{refused: "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x", src: "select case when exists (select * from u) then 1 end + 1 from t",
-			rewrite: "select case when x.v = 1 then 1 end + 1 from (select exists (select * from u) as v from t) as x"},
+		{refused: "value of a condition in parentheses", src: "select (n = 5) + 1 from t"},
+		{refused: "value of a condition in parentheses", src: "select lower((n in (5))) from t"},
+		{refused: "value of a condition in parentheses", src: "select sum((n = 5)), count((k in (1))) from t"},
+		{refused: "value of a condition in parentheses", src: "select n from t group by n having (n = 5) = 1"},
+		{refused: "condition as a value of CASE or a function", src: "select coalesce((n = 5), 2) from t"},
+		{refused: "condition as a value of CASE or a function", src: "select case when k = 1 then (n = 5) end from t"},
+		{refused: "value of a condition in parentheses", src: "select (n = 5 or k = 2) from t"},
+		{refused: "value of a condition in parentheses", src: "select (n = 5 and k = 2) from t"},
+		{refused: "value of a condition in parentheses", src: "select max((n = 5 and k = 2)) from t"},
+		{refused: "value of a condition in parentheses", src: "select (exists (select * from u)) + 1 from t"},
+		{refused: "subquery in an expression", src: "select case when exists (select * from u) then 1 end + 1 from t"},
 	} {
 		d := newDuo(t, 0,
 			"create table t (k int primary key, n int, s text, r real) strict, without rowid",

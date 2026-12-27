@@ -2,10 +2,8 @@ package engine
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"slices"
-	"strings"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
@@ -230,8 +228,8 @@ func (b build) orderWindows(ctx context.Context, s *scan) error {
 			}
 			continue
 		}
-		if s.join != nil && b.level != nil && b.level.unkeyed != nil {
-			return b.level.tieJoin("row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", "order its window by", w.expression.Span.Start, holds)
+		if s.join != nil && b.level != nil && b.level.unkeyed {
+			return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"}
 		}
 		indexes, ok, err := b.tells(ctx, s, holds)
 		if err != nil {
@@ -241,13 +239,7 @@ func (b build) orderWindows(ctx context.Context, s *scan) error {
 			b.how.needs(indexes)
 			continue
 		}
-		keys, err := b.keysOf(ctx, s)
-		if err != nil {
-			return err
-		}
-		_, missing, beside := keys.lacking(holds, func(position int) string { return qualifiedColumn(t, position) }, b.joinsBodies(s))
-		return &stmt.NotSupportedError{Offset: w.expression.Span.Start,
-			What: fmt.Sprintf("row_number under an ORDER BY that can tie; add %v to the ORDER BY of its window", strings.Join(missing, ", ")) + beside}
+		return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number under an ORDER BY that can tie"}
 	}
 	return nil
 }
@@ -279,16 +271,6 @@ func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.K
 			})
 		})
 	})
-}
-
-// qualifiedColumn is the name of the column of t at position as a statement can write it, with the
-// name of its table where t is that of a join or of a select that qualifies its columns.
-func qualifiedColumn(t *s4qlpb.CreateTable, position int) string {
-	words := strings.Split(t.GetColumns()[position].GetName(), "\x00")
-	for i, word := range words {
-		words[i] = identifier(word)
-	}
-	return strings.Join(words, ".")
 }
 
 // windowRows gives the rows of src, those of the scan s that pass the conditions, with the value of
@@ -567,7 +549,7 @@ func (it *resultItem) withoutRandom() *resultItem {
 }
 
 func (l *windowLength) refusal() error {
-	return &stmt.NotSupportedError{What: "window function over a row over the length limit; leave out a long column", Offset: l.list.windows[0].expression.Span.Start}
+	return &stmt.NotSupportedError{What: "window function over a row over the length limit", Offset: l.list.windows[0].expression.Span.Start}
 }
 
 // fixedLength reports whether the length of the value of e is the same with other bytes of its randomblobs.

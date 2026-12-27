@@ -16,7 +16,6 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/engine"
-	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -195,7 +194,7 @@ func TestEngine_foreignKeyWrites(t *testing.T) {
 			}
 			d.run("delete from t where k = 0").is(want)
 			d.same()
-			// The advice: the rows at the end of the chain first.
+			// The rows at the end of the chain first.
 			d.run("delete from t where k >= 500").ok()
 			d.run("delete from t where k = 0").ok()
 			is.True(t, strings.Contains(d.same(), "): \n"))
@@ -219,28 +218,6 @@ func TestEngine_foreignKeyWrites(t *testing.T) {
 			d.run("delete from a").is(want)
 			d.run("drop table a").is("not supported")
 			d.run("drop table b").is("not supported")
-		}
-	})
-
-	t.Run("should name the keys that the statement can break beside SQLite's message", func(t *testing.T) {
-		for _, c := range []struct{ src, advice string }{
-			{"insert into n values (9, 9)", "a row with the values must be in the table that is referenced when the statement ends: n (a) REFERENCES p (id)"},
-			{"insert into s values (9, 'a', 20, 0)", "a row with the values must be in the table that is referenced when the statement ends: s (y, x) REFERENCES p (y, x)"},
-			{"delete from p", "before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: n (a) REFERENCES p (id)"},
-			{"update p set id = 9 where id = 1", "before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: c (a) REFERENCES p (id), n (a) REFERENCES p (id)"},
-			{"update g set k = 9 where v = 1", "a row with the values must be in the table that is referenced when the statement ends: g (k) REFERENCES c (k)"},
-			{"update t set k = 10 where k = 6", "before the values of a row go, " +
-				"delete the rows that reference them, or set their columns to NULL or to those of another row: t (next) REFERENCES t (k), t (up) REFERENCES t (k)"},
-		} {
-			i := newInstance(t, engine.Options{})
-			for _, s := range foreignTables {
-				is.Equal(t, "", i.exec(s).err, s)
-			}
-			_, err := i.c.Exec(t.Context(), c.src)
-			e, ok := errors.AsType[*sqlerr.Error](err)
-			is.True(t, ok, c.src)
-			is.Equal(t, "FOREIGN KEY constraint failed", e.Message)
-			is.Equal(t, c.advice, e.Advice)
 		}
 	})
 }
@@ -432,7 +409,7 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 			if want == "" {
 				continue
 			}
-			// The advice: the chain in two halves.
+			// The chain in two halves.
 			d.begin()
 			d.run("update t set up = null where k = 500").ok()
 			d.run("update t set o = 2 where k = 0").ok()
@@ -448,8 +425,7 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 		before := d.same()
 		_, err := d.i.c.Exec(t.Context(), "update m set o = o + 7 where id < 3")
 		is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(err))
-		is.Equal(t, "s4ql: not supported: UPDATE of several rows of the table m where ON UPDATE CASCADE from one of them changes the primary key of another before the UPDATE comes to it, which SQLite then leaves out without an error; "+
-			"in one transaction, UPDATE the rows one at a time, each by its primary key, which can have changed since the UPDATE before", err.Error())
+		is.Equal(t, "s4ql: not supported: UPDATE of several rows of the table m where ON UPDATE CASCADE from one of them changes the primary key of another before the UPDATE comes to it", err.Error())
 		is.Equal(t, before, d.i.state())
 		// SQLite changes two of the four rows that the WHERE finds, and leaves out the others.
 		is.Equal(t, "", d.o.run(t, "savepoint s").err)
@@ -481,32 +457,18 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 			_, err := d.i.c.Exec(t.Context(), "update p set id = (select max(a) from "+table+" where "+table+".a = p.id)")
 			e, ok := errors.AsType[*stmt.NotSupportedError](err)
 			is.True(t, ok, fmt.Sprint(err))
-			is.True(t, strings.HasPrefix(e.What, "correlated subquery in SET that reads a table whose rows ON UPDATE CASCADE of the update changes, "), e.What)
+			is.Equal(t, "correlated subquery in SET that reads a table whose rows ON UPDATE CASCADE of the update changes", e.What)
 			is.Equal(t, 18, e.Offset)
 		}
 	})
 
-	t.Run("should name the keys that an update can break through a cascade beside SQLite's message", func(t *testing.T) {
+	t.Run("should fail as SQLite where an update breaks a key through a cascade", func(t *testing.T) {
 		d := newDuo(t, 0, "create table p (id int primary key) strict, without rowid", "create table r (id int primary key) strict, without rowid",
 			"create table c (id int primary key references p (id) on update cascade references r (id) references p (id) references p (id), v int, w int references r (id)) strict, without rowid",
 			"create table e (id int primary key references c (id)) strict, without rowid",
 			"insert into p values (1), (2)", "insert into r values (1), (2), (3)", "insert into c values (1, 1, null), (2, 2, null)", "insert into e values (2)")
-		for _, c := range []struct{ src, advice string }{
-			// The key of w is not among them, since the update does not set it.
-			{"update c set id = 1 + id where id = 2", "a row with the values must be in the table that is referenced when the statement ends: c (id) REFERENCES p (id), c (id) REFERENCES r (id); " +
-				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: e (id) REFERENCES c (id)"},
-			// The rows of c get the value over the key that cascades, so the other key of the same columns holds too.
-			{"update p set id = 9 where id = 1", "a row with the values must be in the table that is referenced when the statement ends: c (id) REFERENCES r (id); " +
-				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: e (id) REFERENCES c (id)"},
-			{"update p set id = 3 where id = 2", "a row with the values must be in the table that is referenced when the statement ends: c (id) REFERENCES r (id); " +
-				"and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: e (id) REFERENCES c (id)"},
-			{"delete from p", "before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: c (id) REFERENCES p (id)"},
-		} {
-			d.run(c.src).is(keyFailed)
-			_, err := d.i.c.Exec(t.Context(), c.src)
-			e, ok := errors.AsType[*sqlerr.Error](err)
-			is.True(t, ok, c.src)
-			is.Equal(t, c.advice, e.Advice)
+		for _, src := range []string{"update c set id = 1 + id where id = 2", "update p set id = 9 where id = 1", "update p set id = 3 where id = 2", "delete from p"} {
+			d.run(src).is(keyFailed)
 		}
 		d.run("update p set id = 3 where id = 1").ok()
 		d.same()
@@ -514,50 +476,41 @@ func TestEngine_foreignKeyCascades(t *testing.T) {
 		d = newDuo(t, 0, "create table p (x int, y int, primary key (x, y)) strict, without rowid", "create table r (id int primary key) strict, without rowid",
 			"create table c (k int primary key, a int references r (id), b int, foreign key (a, b) references p (x, y) on update cascade, foreign key (b, a) references p (y, x)) strict, without rowid",
 			"insert into p values (1, 1)", "insert into r values (1)", "insert into c values (1, 1, 1)")
-		advice := func(src string) string {
-			t.Helper()
-			d.run(src).is(keyFailed)
-			_, err := d.i.c.Exec(t.Context(), src)
-			e, ok := errors.AsType[*sqlerr.Error](err)
-			is.True(t, ok, src)
-			return e.Advice
-		}
-		is.Equal(t, "a row with the values must be in the table that is referenced when the statement ends: c (a) REFERENCES r (id)", advice("update p set x = 2"))
+		d.run("update p set x = 2").is(keyFailed)
 		// The cascade of x moves the second row before it comes to it, over the other key, so the row keeps its x.
 		d = newDuo(t, 0, "create table t (k int primary key, p int unique, x int references t (p) on update cascade, v int, z int, unique (x, v), foreign key (k, z) references t (x, v) on update cascade) strict, without rowid",
 			"insert into t values (9, 1, null, null, null), (0, null, 1, 10, null), (1, null, 1, 20, 10)")
-		moved := "a row with the values must be in the table that is referenced when the statement ends: t (x) REFERENCES t (p)"
-		is.Equal(t, moved, advice("update t set p = 2 where k = 9"))
+		d.run("update t set p = 2 where k = 9").is(keyFailed)
 		d.run("create table e (id int primary key, r int references t (p)) strict, without rowid").ok()
-		is.Equal(t, moved+"; and before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: e (r) REFERENCES t (p)", advice("update t set p = 2 where k = 9"))
+		d.run("update t set p = 2 where k = 9").is(keyFailed)
 		// The first child changes the row that it references again, and the second gets the value from before.
 		d = newDuo(t, 0, "create table t (k int primary key, a int, b int, c int, unique (a, b), foreign key (b, c) references t (a, b) on update cascade) strict, without rowid",
 			"insert into t values (1, 1, 1, 1), (2, 3, 1, 1)")
-		is.Equal(t, "a row with the values must be in the table that is referenced when the statement ends: t (b, c) REFERENCES t (a, b)", advice("update t set a = 2 where k = 1"))
+		d.run("update t set a = 2 where k = 1").is(keyFailed)
 		// The key that leads into such a circle can be the broken one, and so can the key that leads out of it.
 		d = newDuo(t, 0, "create table p (id int primary key) strict, without rowid",
 			"create table t (k int primary key, x int references p (id) on update cascade, v int, z int, unique (x, v), foreign key (k, z) references t (x, v) on update cascade) strict, without rowid",
 			"insert into p values (1)", "insert into t values (0, 1, 10, null), (1, 1, 20, 10)")
-		is.Equal(t, "a row with the values must be in the table that is referenced when the statement ends: t (x) REFERENCES p (id)", advice("update p set id = 2"))
+		d.run("update p set id = 2").is(keyFailed)
 		d = newDuo(t, 0, "create table e (k int primary key) strict, without rowid", "create table p (k int primary key, b int unique) strict, without rowid",
 			"create table d (y int primary key references p (b) on update cascade) strict, without rowid", "alter table p add column a int references d (y) on update cascade",
 			"create unique index pa on p (a)", "alter table e add column f int references p (a) on update cascade",
 			"insert into p values (1, 5, null), (2, 1, null)", "insert into d values (5), (1)", "update p set a = 1 where k = 1", "insert into e values (1, 1)")
-		is.True(t, strings.Contains(advice("update p set a = 5, b = 3 where k = 1"), "e (f) REFERENCES p (a)"))
+		d.run("update p set a = 5, b = 3 where k = 1").is(keyFailed)
 		// The names of the columns can make two keys read alike.
 		d = newDuo(t, 0, "create table p (id int primary key) strict, without rowid",
 			`create table t (k int primary key, x int references p (id) on update cascade, v int, "z, q" int, "k, z" int, q int, unique (x, v), foreign key (k, "z, q") references t (x, v) on update cascade, foreign key ("k, z", q) references t (x, v) on update cascade) strict, without rowid`,
 			"insert into p values (1)", "insert into t values (0, 1, 10, null, null, null), (1, 1, 20, 10, null, null)")
-		is.Equal(t, "a row with the values must be in the table that is referenced when the statement ends: t (x) REFERENCES p (id)", advice("update p set id = 2"))
+		d.run("update p set id = 2").is(keyFailed)
 		// The key of a tree cascades into itself and leads nowhere else.
 		d = newDuo(t, 0, "create table t (id int primary key, parent int references t (id) on update cascade) strict, without rowid", "create table c (id int primary key references t (id)) strict, without rowid",
 			"insert into t values (1, null), (2, 1)", "insert into c values (1)")
-		is.Equal(t, "before the values of a row go, delete the rows that reference them, or set their columns to NULL or to those of another row: c (id) REFERENCES t (id)", advice("update t set id = 3 where id = 1"))
+		d.run("update t set id = 3 where id = 1").is(keyFailed)
 		// Two cascades to one table that lead nowhere else break neither of their keys.
 		d = newDuo(t, 0, "create table p (id int primary key) strict, without rowid", "create table r (id int primary key) strict, without rowid",
 			"create table c (a int primary key references p (id) on update cascade references r (id), b int references p (id) on update cascade) strict, without rowid",
 			"insert into p values (1)", "insert into r values (1)", "insert into c values (1, 1)")
-		is.Equal(t, "a row with the values must be in the table that is referenced when the statement ends: c (a) REFERENCES r (id)", advice("update p set id = 2"))
+		d.run("update p set id = 2").is(keyFailed)
 	})
 }
 
@@ -624,21 +577,21 @@ func TestEngine_foreignKeyTables(t *testing.T) {
 
 	// The refusals of a key that SQLite takes, and then fails on or never enforces.
 	for _, c := range []struct{ src, message, at string }{
-		{"create table c (k int primary key, a int references zz (id))" + tail, "FOREIGN KEY to the table zz, which does not exist; create it first, and where the two reference each other, create both without this key and then add its column with ALTER TABLE ADD COLUMN", "zz"},
-		{"alter table p add column a int references zz (id)", "FOREIGN KEY to the table zz, which does not exist; create it first, and where the two reference each other, create both without this key and then add its column with ALTER TABLE ADD COLUMN", "zz"},
-		{"create table c (k int primary key, a int references pw (id))" + tail, "FOREIGN KEY to the table pw, which does not exist; create it first, and where the two reference each other, create both without this key and then add its column with ALTER TABLE ADD COLUMN", "pw"},
-		{"create table c (k int primary key, a int, b int, foreign key (a, b) references zz (id, x))" + tail, "FOREIGN KEY to the table zz, which does not exist; create it first, and where the two reference each other, one of the two keys must have one column that is not in the PRIMARY KEY, since only such a key can be added later, with ALTER TABLE ADD COLUMN", "zz"},
-		{"create table c (k int primary key references zz (id))" + tail, "FOREIGN KEY to the table zz, which does not exist; create it first, and where the two reference each other, one of the two keys must have one column that is not in the PRIMARY KEY, since only such a key can be added later, with ALTER TABLE ADD COLUMN", "zz"},
-		{"create table c (k int primary key, a int references p (zz))" + tail, "FOREIGN KEY to the column zz, which the table p does not have; name columns of its PRIMARY KEY or of a UNIQUE", "zz"},
-		{"create table c (k int primary key, a int references p (w))" + tail, "FOREIGN KEY to columns of the table p that are not unique together; reference its PRIMARY KEY or all columns of a UNIQUE, or first write CREATE UNIQUE INDEX on them", "p (w)"},
-		{"create table c (k int primary key, a int references p (x))" + tail, "FOREIGN KEY to columns of the table p that are not unique together; reference its PRIMARY KEY or all columns of a UNIQUE, or first write CREATE UNIQUE INDEX on them", "p (x)"},
-		{"create table c (k int primary key, a int, foreign key (k, a) references p (id, u))" + tail, "FOREIGN KEY to columns of the table p that are not unique together; reference its PRIMARY KEY or all columns of a UNIQUE, or first write CREATE UNIQUE INDEX on them", "p (id"},
-		{"create table c (k int primary key, a int references c (a))" + tail, "FOREIGN KEY to columns of the table c that are not unique together; reference its PRIMARY KEY or all columns of a UNIQUE, or first write CREATE UNIQUE INDEX on them", "c (a)"},
-		{"create table c (k int primary key, a text references p (id))" + tail, "FOREIGN KEY from the column a of the type TEXT to id of the type INT; give the two the same type", "id)"},
-		{"create table c (k int primary key, a int references p (r))" + tail, "FOREIGN KEY from the column a of the type INT to r of the type REAL; give the two the same type", "r))"},
-		{"create table c (k int primary key, a int references q (z))" + tail, "FOREIGN KEY to the column z, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before a DELETE that does not read the columns of that FOREIGN KEY, in the same transaction, set them to NULL in the rows that reference a deleted row by that FOREIGN KEY, with an UPDATE", "q (z)"},
-		{"create table c (k int primary key, a int unique references p (id) on delete set null, b int references c (a))" + tail, "FOREIGN KEY to the column a, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; leave that action out, and before a DELETE that does not read the columns of that FOREIGN KEY, in the same transaction, set them to NULL in the rows that reference a deleted row by that FOREIGN KEY, with an UPDATE", "c (a)"},
-		{"drop table p", "DROP TABLE of a table that a FOREIGN KEY references; drop q first, and to make this table again and keep the rows, in one transaction read those of both, drop q and then this table, create this table with its indexes and then q, and insert the rows in that order", "p"},
+		{"create table c (k int primary key, a int references zz (id))" + tail, "FOREIGN KEY to the table zz, which does not exist", "zz"},
+		{"alter table p add column a int references zz (id)", "FOREIGN KEY to the table zz, which does not exist", "zz"},
+		{"create table c (k int primary key, a int references pw (id))" + tail, "FOREIGN KEY to the table pw, which does not exist", "pw"},
+		{"create table c (k int primary key, a int, b int, foreign key (a, b) references zz (id, x))" + tail, "FOREIGN KEY to the table zz, which does not exist", "zz"},
+		{"create table c (k int primary key references zz (id))" + tail, "FOREIGN KEY to the table zz, which does not exist", "zz"},
+		{"create table c (k int primary key, a int references p (zz))" + tail, "FOREIGN KEY to the column zz, which the table p does not have", "zz"},
+		{"create table c (k int primary key, a int references p (w))" + tail, "FOREIGN KEY to columns of the table p that are not unique together", "p (w)"},
+		{"create table c (k int primary key, a int references p (x))" + tail, "FOREIGN KEY to columns of the table p that are not unique together", "p (x)"},
+		{"create table c (k int primary key, a int, foreign key (k, a) references p (id, u))" + tail, "FOREIGN KEY to columns of the table p that are not unique together", "p (id"},
+		{"create table c (k int primary key, a int references c (a))" + tail, "FOREIGN KEY to columns of the table c that are not unique together", "c (a)"},
+		{"create table c (k int primary key, a text references p (id))" + tail, "FOREIGN KEY from the column a of the type TEXT to id of the type INT", "id)"},
+		{"create table c (k int primary key, a int references p (r))" + tail, "FOREIGN KEY from the column a of the type INT to r of the type REAL", "r))"},
+		{"create table c (k int primary key, a int references q (z))" + tail, "FOREIGN KEY to the column z, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL", "q (z)"},
+		{"create table c (k int primary key, a int unique references p (id) on delete set null, b int references c (a))" + tail, "FOREIGN KEY to the column a, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL", "c (a)"},
+		{"drop table p", "DROP TABLE of a table that a FOREIGN KEY references", "p"},
 	} {
 		t.Run("should refuse "+c.src, func(t *testing.T) {
 			i := newInstance(t, engine.Options{})
@@ -668,7 +621,7 @@ func TestEngine_foreignKeyTables(t *testing.T) {
 			_, err := d.i.c.Exec(t.Context(), "drop index pu")
 			e, ok := errors.AsType[*stmt.NotSupportedError](err)
 			is.True(t, ok)
-			is.True(t, strings.HasPrefix(e.What, "DROP INDEX of the unique index of the columns that a FOREIGN KEY of b references; "), e.What)
+			is.True(t, strings.HasPrefix(e.What, "DROP INDEX of the unique index of the columns that a FOREIGN KEY of b references"), e.What)
 		}
 	})
 
@@ -678,7 +631,7 @@ func TestEngine_foreignKeyTables(t *testing.T) {
 		_, err := d.i.c.Exec(t.Context(), "drop index pu")
 		e, ok := errors.AsType[*stmt.NotSupportedError](err)
 		is.True(t, ok)
-		is.Equal(t, "DROP INDEX of the unique index of the columns that a FOREIGN KEY of c references; first write another CREATE UNIQUE INDEX on them, or drop c", e.What)
+		is.Equal(t, "DROP INDEX of the unique index of the columns that a FOREIGN KEY of c references", e.What)
 		is.Equal(t, 11, e.Offset)
 		d.run("create unique index pu2 on p (u desc)").ok()
 		d.run("drop index pu").ok()
@@ -718,9 +671,7 @@ func TestEngine_foreignKeyUpdateTables(t *testing.T) {
 	}
 	// crossed is the refusal of two keys that give a column the values of two columns of a table.
 	crossed := func(column, first, second, table string) string {
-		return "ON UPDATE CASCADE of two FOREIGN KEYs that give the column " + column + " the values of " + first + " and " + second + " of the table " + table + ", where an UPDATE of both would leave one or the other by the order of the keys; " +
-			"leave it out of both, and to change a value that rows reference, with an UPDATE that neither sets nor reads the referencing columns itself, in one transaction read the keys of those rows, set their columns to NULL, UPDATE the value, and set the columns to the new one, where a row that references itself may have a new key by then, " +
-			"and if other rows reference those columns, do the same for them first; where they are NOT NULL and no row references another column of the row, insert a copy of the row with the new value, and with other values in any other unique column, set the columns to the new value, delete the old row, and give the new one its other unique values"
+		return "ON UPDATE CASCADE of two FOREIGN KEYs that give the column " + column + " the values of " + first + " and " + second + " of the table " + table
 	}
 
 	for _, c := range []struct{ src, want string }{
@@ -1175,9 +1126,8 @@ func deepChain(n int) string {
 	return "insert into t values " + strings.Join(rows, ", ")
 }
 
-// TestEngine_foreignKeyRewrites follows what the refusal of each other form says to write, and compares the
-// rows with those that SQLite's own form gives.
-func TestEngine_foreignKeyRewrites(t *testing.T) {
+// TestEngine_foreignKeyRefusals has the refusal of each other form.
+func TestEngine_foreignKeyRefusals(t *testing.T) {
 	const tail = ") strict, without rowid"
 	const parent = "create table p (id int primary key, u int unique" + tail
 	const rows = "insert into p values (1, 10), (2, 20), (3, 30)"
@@ -1187,105 +1137,54 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name, refused, what string
-		// setup runs on both before the refused statement, which SQLite runs, with sqlite after it. s4ql runs
-		// rewrite in its place, in one transaction.
-		setup, sqlite, rewrite []string
+		// setup runs on both before the refused statement, which SQLite runs.
+		setup []string
 	}{
-		{"on delete restrict", child("on delete restrict"), "ON DELETE RESTRICT; ", []string{parent, rows},
-			[]string{children, "delete from p where id = 1", "delete from p where id = 3"},
-			[]string{child("on delete no action"), children, "-delete from p where id = 1", "delete from p where id = 3"}},
-		{"on delete set default", child("on delete set default"), "ON DELETE SET DEFAULT; ", []string{parent, rows},
-			[]string{children, "delete from p where id = 1"},
-			[]string{child(""), children, "update c set a = 3 where a = 1", "delete from p where id = 1"}},
-		{"set null of a column that is not null, of a table that references itself", "create table t (k int primary key, up int not null references t (k) on delete set null" + tail, "ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY; ", nil,
-			[]string{"insert into t values (1, 1), (2, 1), (3, 2)", "delete from t where k = 2"},
-			[]string{"create table t (k int primary key, up int not null references t (k)" + tail, "insert into t values (1, 1), (2, 1), (3, 2)", "-delete from t where k = 2"}},
-		{"rebuild a table that references itself", "alter table t alter column up drop not null", "ALTER TABLE ALTER COLUMN DROP NOT NULL; ", []string{"create table t (k int primary key, up int not null references t (k)" + tail, "insert into t values (1, 2), (2, 2)"}, nil,
-			[]string{"create table t2 (k int primary key, up int not null" + tail, "insert into t2 select * from t", "drop table t", "create table t (k int primary key, up int references t (k)" + tail, "insert into t select * from t2", "drop table t2"}},
-		{"replace of a row that others reference", "insert or replace into p values (1, 11)", "INSERT OR REPLACE; ", []string{parent, rows, child("on delete cascade"), children, "create table s (k int primary key, a int references p (id) on delete set null" + tail, "insert into s values (1, 1), (2, 2)"}, nil,
-			[]string{"delete from c where a = 1", "update s set a = null where a = 1", "insert into p values (1, 11) on conflict (id) do update set u = excluded.u"}},
-		{"a key that replaces a row that others reference", "create table p (id int, u int, primary key (id) on conflict replace" + tail, "ON CONFLICT REPLACE in a PRIMARY KEY; ", nil,
-			[]string{rows, child("on delete cascade"), children, "insert into p values (1, 11)"},
-			[]string{"create table p (id int primary key, u int" + tail, rows, child("on delete cascade"), children, "delete from c where a = 1", "insert into p values (1, 11) on conflict (id) do update set u = excluded.u"}},
-		{"on update restrict", child("on update restrict"), "ON UPDATE RESTRICT; ", []string{parent, rows},
-			[]string{children, "update p set id = 9 where id = 1", "update p set id = 9 where id = 3"},
-			[]string{child(""), children, "-update p set id = 9 where id = 1", "update p set id = 9 where id = 3"}},
-		{"two cascades of an update that give one column two values", "create table c (k int primary key, a int, b int, foreign key (a, b) references q (x, y) on update cascade, foreign key (b, a) references q (x, y) on update cascade" + tail, "ON UPDATE CASCADE of two FOREIGN KEYs that give the column b the values of y and x of the table q, ",
-			[]string{"create table q (x int, y int, v int unique, primary key (x, y)" + tail, "insert into q values (1, 1, 1), (4, 3, 2)"},
-			[]string{"insert into c values (1, 1, 1)", "update q set x = 3, y = 4 where x = 1"},
-			[]string{"create table c (k int primary key, a int, b int, foreign key (a, b) references q (x, y), foreign key (b, a) references q (x, y)" + tail, "insert into c values (1, 1, 1)", "-update q set x = 3, y = 4 where x = 1",
-				"update c set a = null, b = null where k = 1", "update q set x = 3, y = 4 where x = 1", "update c set a = 4, b = 3 where k = 1"}},
-		{"two cascades of an update over columns that are not null", "create table c (k int primary key, a int not null references p (id) on update cascade references p (u) on update cascade" + tail, "ON UPDATE CASCADE of two FOREIGN KEYs that give the column a the values of id and u of the table p, ",
-			[]string{parent, "insert into p values (1, 1), (3, 4), (5, 5)"},
-			[]string{"insert into c values (1, 1), (2, 1), (3, 5)", "update p set id = 7, u = 7 where id = 1"},
-			[]string{"create table c (k int primary key, a int not null references p (id) references p (u)" + tail, "insert into c values (1, 1), (2, 1), (3, 5)",
-				"insert into p values (7, 7)", "update c set a = 7 where a = 1", "delete from p where id = 1"}},
-		{"on update set null", child("on update set null"), "ON UPDATE SET NULL; ", []string{parent, rows},
-			[]string{children, "update p set id = 9 where id = 1"},
-			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 9 where id = 1"}},
+		{"on delete restrict", child("on delete restrict"), "ON DELETE RESTRICT", []string{parent, rows}},
+		{"on delete set default", child("on delete set default"), "ON DELETE SET DEFAULT", []string{parent, rows}},
+		{"set null of a column that is not null, of a table that references itself", "create table t (k int primary key, up int not null references t (k) on delete set null" + tail, "ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY", nil},
+		{"rebuild a table that references itself", "alter table t alter column up drop not null", "ALTER TABLE ALTER COLUMN DROP NOT NULL", []string{"create table t (k int primary key, up int not null references t (k)" + tail, "insert into t values (1, 2), (2, 2)"}},
+		{"replace of a row that others reference", "insert or replace into p values (1, 11)", "INSERT OR REPLACE", []string{parent, rows, child("on delete cascade"), children, "create table s (k int primary key, a int references p (id) on delete set null" + tail, "insert into s values (1, 1), (2, 2)"}},
+		{"a key that replaces a row that others reference", "create table p (id int, u int, primary key (id) on conflict replace" + tail, "ON CONFLICT REPLACE in a PRIMARY KEY", nil},
+		{"on update restrict", child("on update restrict"), "ON UPDATE RESTRICT", []string{parent, rows}},
+		{"two cascades of an update that give one column two values", "create table c (k int primary key, a int, b int, foreign key (a, b) references q (x, y) on update cascade, foreign key (b, a) references q (x, y) on update cascade" + tail, "ON UPDATE CASCADE of two FOREIGN KEYs that give the column b the values of y and x of the table q",
+			[]string{"create table q (x int, y int, v int unique, primary key (x, y)" + tail, "insert into q values (1, 1, 1), (4, 3, 2)"}},
+		{"two cascades of an update over columns that are not null", "create table c (k int primary key, a int not null references p (id) on update cascade references p (u) on update cascade" + tail, "ON UPDATE CASCADE of two FOREIGN KEYs that give the column a the values of id and u of the table p",
+			[]string{parent, "insert into p values (1, 1), (3, 4), (5, 5)"}},
+		{"on update set null", child("on update set null"), "ON UPDATE SET NULL", []string{parent, rows}},
 		// Found by the review of 2026-12-25: the condition of the update is read before the columns are set to
 		// NULL, and the columns stay where the update gives the value that the row has.
-		{"on update set null of an update that reads the columns", child("on update set null"), "ON UPDATE SET NULL; leave it out, and before an UPDATE that gives the value a new one, and neither sets nor reads the referencing columns itself, ", []string{parent, rows},
-			[]string{children, "update p set id = 9 where id in (select a from c where k = 1)"},
-			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 9 where id = 1"}},
-		{"on update set null of an update to the same value", child("on update set null"), "ON UPDATE SET NULL; leave it out, and before an UPDATE that gives the value a new one, ", []string{parent, rows},
-			[]string{children, "update p set id = 1, u = 11 where id = 1"},
-			[]string{child(""), children, "update p set id = 1, u = 11 where id = 1"}},
-		{"on delete set default of a delete that reads the columns", "create table t (k int primary key, up int default 5 references t (k) on delete set default" + tail, "ON DELETE SET DEFAULT; leave it out, and before a DELETE that does not read the referencing columns, ", nil,
-			[]string{"insert into t values (1, 1), (2, 1), (3, 2), (5, 5)", "delete from t where up = 1"},
-			[]string{"create table t (k int primary key, up int default 5 references t (k)" + tail, "insert into t values (1, 1), (2, 1), (3, 2), (5, 5)", "update t set up = 5 where up in (1, 2)", "delete from t where k in (1, 2)"}},
-		{"or fail of a row that references a later one", "insert or fail into t values (1, 2), (2, null)", "INSERT OR FAIL; if no row references a later one of the INSERT, ", []string{"create table t (k int primary key, up int references t (k)" + tail}, nil,
-			[]string{"-insert into t values (1, 2)", "insert into t values (1, 2), (2, null)"}},
-		{"on update set default", child("on update set default"), "ON UPDATE SET DEFAULT; ", []string{parent, rows},
-			[]string{children, "update p set id = 9 where id = 1"},
-			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 9 where id = 1", "update c set a = 3 where k in (1, 2)"}},
+		{"on update set null of an update that reads the columns", child("on update set null"), "ON UPDATE SET NULL", []string{parent, rows}},
+		{"on update set null of an update to the same value", child("on update set null"), "ON UPDATE SET NULL", []string{parent, rows}},
+		{"on delete set default of a delete that reads the columns", "create table t (k int primary key, up int default 5 references t (k) on delete set default" + tail, "ON DELETE SET DEFAULT", nil},
+		{"or fail of a row that references a later one", "insert or fail into t values (1, 2), (2, null)", "INSERT OR FAIL", []string{"create table t (k int primary key, up int references t (k)" + tail}},
+		{"on update set default", child("on update set default"), "ON UPDATE SET DEFAULT", []string{parent, rows}},
 		// Found by the review of 2026-12-25: only the update gives the parent the value of the default.
-		{"on update set default whose default the update gives to the parent", child("on update set default"), "ON UPDATE SET DEFAULT; ", []string{parent, "insert into p values (1, 10), (2, 20)"},
-			[]string{children, "update p set id = 3 where id = 1"},
-			[]string{child(""), children, "update c set a = null where a = 1", "update p set id = 3 where id = 1", "update c set a = 3 where k in (1, 2)"}},
-		{"on update set default of a column that is not null", "create table c (k int primary key, a int not null default 3 references p (id) on update set default" + tail, "ON UPDATE SET DEFAULT; ", []string{parent, rows},
-			[]string{"insert into c values (1, 1), (2, 2)", "update p set id = 9 where id = 1"},
-			[]string{"create table c (k int primary key, a int not null default 3 references p (id)" + tail, "insert into c values (1, 1), (2, 2)", "update c set a = 3 where a = 1", "update p set id = 9 where id = 1"}},
-		{"deferrable initially deferred", child("deferrable initially deferred"), "DEFERRABLE INITIALLY DEFERRED; ", []string{parent},
-			[]string{"begin", children, rows, "delete from p where id = 2", "delete from c where a = 2", "commit"},
-			[]string{child(""), rows, children, "delete from c where a = 2", "delete from p where id = 2"}},
-		{"deferrable for two rows that reference each other", "create table t (k int primary key, a int references t (k) deferrable initially deferred" + tail, "DEFERRABLE INITIALLY DEFERRED; ", nil,
-			[]string{"begin", "insert into t values (1, 2)", "insert into t values (2, 1)", "commit"},
-			[]string{"create table t (k int primary key, a int references t (k)" + tail, "insert into t values (1, 2), (2, 1)"}},
-		{"deferrable", child("deferrable"), "DEFERRABLE without INITIALLY DEFERRED; ", []string{parent, rows}, []string{children}, []string{child(""), children}},
-		{"not deferrable", child("not deferrable"), "NOT DEFERRABLE; ", []string{parent, rows}, []string{children}, []string{child(""), children}},
-		{"match", child("match full"), "MATCH; ", []string{parent, rows}, []string{children}, []string{child(""), children}},
-		{"on insert", child("on insert cascade"), "ON INSERT of a FOREIGN KEY; ", []string{parent, rows}, []string{children}, []string{child(""), children}},
-		{"two on delete", child("on delete set null on delete cascade"), "second ON DELETE of a FOREIGN KEY; ", []string{parent, rows},
-			[]string{children, "delete from p where id = 1"}, []string{child("on delete cascade"), children, "delete from p where id = 1"}},
-		{"a parent without its columns", "create table c (k int primary key, a int default 3 references p" + tail, "REFERENCES without the columns of the parent; ", []string{parent, rows}, []string{children}, []string{child(""), children}},
-		{"a name", "create table c (k int primary key, a int default 3 constraint x references p (id)" + tail, "CONSTRAINT name of a FOREIGN KEY; ", []string{parent, rows}, []string{children}, []string{child(""), children}},
-		{"a column named twice", "create table c (k int primary key, a int, foreign key (a, a) references q (x, y)" + tail, "column named twice in a FOREIGN KEY; ",
-			[]string{"create table q (x int, y int, primary key (x, y)" + tail, "insert into q values (1, 1), (1, 2)"}, []string{"alter table c add column b int", "insert into c values (1, 1, 1)", "insert into c values (2, 2, 2)"},
-			[]string{"create table c (k int primary key, a int, b int, foreign key (a, b) references q (x, y)" + tail, "insert into c values (1, 1, 1)", "-insert into c values (2, 2, 2)"}},
-		{"set null of a column that is not null", "create table c (k int primary key, a int not null references p (id) on delete set null" + tail, "ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY; ", []string{parent, rows},
-			[]string{"insert into c values (1, 1), (2, 2)", "delete from p where id = 1", "delete from p where id = 3"},
-			[]string{"create table c (k int primary key, a int not null references p (id)" + tail, "insert into c values (1, 1), (2, 2)", "-delete from p where id = 1", "delete from p where id = 3"}},
-		{"two actions on one column", "create table c (k int primary key, a int references p (id) on delete cascade references q (id) on delete set null" + tail, "ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column; leave ON DELETE SET NULL out, and if no DELETE reaches a row by both, before a DELETE that does not read its columns, in the same transaction, set them to NULL in the rows that reference a deleted row by that FOREIGN KEY, with an UPDATE",
-			[]string{parent, rows, "create table q (id int primary key" + tail, "insert into q values (1), (2), (3)"},
-			[]string{children, "delete from q where id = 1", "delete from p where id = 2"},
-			[]string{"create table c (k int primary key, a int references p (id) on delete cascade references q (id)" + tail, children, "update c set a = null where a = 1", "delete from q where id = 1", "delete from p where id = 2"}},
-		{"a parent that comes later", child(""), "FOREIGN KEY to the table p, which does not exist; ", nil, []string{parent, rows, children}, []string{parent, child(""), rows, children}},
-		{"two tables that reference each other", "create table a (k int primary key, b int references b (k)" + tail, "FOREIGN KEY to the table b, which does not exist; ", nil,
-			[]string{"create table b (k int primary key, a int references a (k)" + tail, "insert into a values (1, null)", "insert into b values (1, 1)", "update a set b = 1"},
-			[]string{"create table a (k int primary key" + tail, "create table b (k int primary key, a int references a (k)" + tail, "alter table a add column b int references b (k)", "insert into a values (1, null)", "insert into b values (1, 1)", "update a set b = 1"}},
-		{"a parent whose columns are not unique", "create table c (k int primary key, a int references q (x)" + tail, "FOREIGN KEY to columns of the table q that are not unique together; ", []string{"create table q (k int primary key, x int" + tail},
-			[]string{"create unique index qx on q (x)", "insert into q values (1, 1)", "insert into c values (1, 1)"},
-			[]string{"create unique index qx on q (x)", "create table c (k int primary key, a int references q (x)" + tail, "insert into q values (1, 1)", "insert into c values (1, 1)"}},
-		{"a key to a column that another sets to null", "create table d (k int primary key, u int references c (u)" + tail, "FOREIGN KEY to the column u, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL; ",
-			[]string{parent, rows, "create table c (k int primary key, u int unique references p (id) on delete set null" + tail}, []string{"insert into c values (1, 1), (2, 2)", "delete from p where id = 1"},
-			[]string{"drop table c", "create table c (k int primary key, u int unique references p (id)" + tail, "create table d (k int primary key, u int references c (u)" + tail, "insert into c values (1, 1), (2, 2)", "update c set u = null where u = 1", "delete from p where id = 1"}},
-		{"drop a parent", "drop table p", "DROP TABLE of a table that a FOREIGN KEY references; ", []string{parent, child("on delete cascade")},
-			[]string{parent, rows, children}, []string{"drop table c", "drop table p", parent, child("on delete cascade"), rows, children}},
-		{"rebuild a parent", "alter table p alter column u set not null", "ALTER TABLE ALTER COLUMN SET NOT NULL; ", []string{parent, child(""), "create unique index ca on c (a, k)", "create table g (k int primary key, c int references c (k)" + tail, rows, children, "insert into g values (1, 4), (2, null)"}, nil,
-			[]string{"create table g2 (k int primary key, c int" + tail, "insert into g2 select * from g", "drop table g", "create table c2 (k int primary key, a int default 3" + tail, "insert into c2 select * from c", "drop table c", "create table p2 (id int primary key, u int unique" + tail, "insert into p2 select * from p", "drop table p", "create table p (id int primary key, u int not null unique" + tail, "insert into p select * from p2", "drop table p2", child(""), "insert into c select * from c2", "drop table c2", "create unique index ca on c (a, k)", "create table g (k int primary key, c int references c (k)" + tail, "insert into g select * from g2", "drop table g2"}},
+		{"on update set default whose default the update gives to the parent", child("on update set default"), "ON UPDATE SET DEFAULT", []string{parent, "insert into p values (1, 10), (2, 20)"}},
+		{"on update set default of a column that is not null", "create table c (k int primary key, a int not null default 3 references p (id) on update set default" + tail, "ON UPDATE SET DEFAULT", []string{parent, rows}},
+		{"deferrable initially deferred", child("deferrable initially deferred"), "DEFERRABLE INITIALLY DEFERRED", []string{parent}},
+		{"deferrable for two rows that reference each other", "create table t (k int primary key, a int references t (k) deferrable initially deferred" + tail, "DEFERRABLE INITIALLY DEFERRED", nil},
+		{"deferrable", child("deferrable"), "DEFERRABLE without INITIALLY DEFERRED", []string{parent, rows}},
+		{"not deferrable", child("not deferrable"), "NOT DEFERRABLE", []string{parent, rows}},
+		{"match", child("match full"), "MATCH", []string{parent, rows}},
+		{"on insert", child("on insert cascade"), "ON INSERT of a FOREIGN KEY", []string{parent, rows}},
+		{"two on delete", child("on delete set null on delete cascade"), "second ON DELETE of a FOREIGN KEY", []string{parent, rows}},
+		{"a parent without its columns", "create table c (k int primary key, a int default 3 references p" + tail, "REFERENCES without the columns of the parent", []string{parent, rows}},
+		{"a name", "create table c (k int primary key, a int default 3 constraint x references p (id)" + tail, "CONSTRAINT name of a FOREIGN KEY", []string{parent, rows}},
+		{"a column named twice", "create table c (k int primary key, a int, foreign key (a, a) references q (x, y)" + tail, "column named twice in a FOREIGN KEY",
+			[]string{"create table q (x int, y int, primary key (x, y)" + tail, "insert into q values (1, 1), (1, 2)"}},
+		{"set null of a column that is not null", "create table c (k int primary key, a int not null references p (id) on delete set null" + tail, "ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY", []string{parent, rows}},
+		{"two actions on one column", "create table c (k int primary key, a int references p (id) on delete cascade references q (id) on delete set null" + tail, "ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column",
+			[]string{parent, rows, "create table q (id int primary key" + tail, "insert into q values (1), (2), (3)"}},
+		{"a parent that comes later", child(""), "FOREIGN KEY to the table p, which does not exist", nil},
+		{"two tables that reference each other", "create table a (k int primary key, b int references b (k)" + tail, "FOREIGN KEY to the table b, which does not exist", nil},
+		{"a parent whose columns are not unique", "create table c (k int primary key, a int references q (x)" + tail, "FOREIGN KEY to columns of the table q that are not unique together", []string{"create table q (k int primary key, x int" + tail}},
+		{"a key to a column that another sets to null", "create table d (k int primary key, u int references c (u)" + tail, "FOREIGN KEY to the column u, which ON DELETE SET NULL of another FOREIGN KEY sets to NULL",
+			[]string{parent, rows, "create table c (k int primary key, u int unique references p (id) on delete set null" + tail}},
+		{"drop a parent", "drop table p", "DROP TABLE of a table that a FOREIGN KEY references", []string{parent, child("on delete cascade")}},
+		{"rebuild a parent", "alter table p alter column u set not null", "ALTER TABLE ALTER COLUMN SET NOT NULL", []string{parent, child(""), "create unique index ca on c (a, k)", "create table g (k int primary key, c int references c (k)" + tail, rows, children, "insert into g values (1, 4), (2, null)"}},
 	} {
-		t.Run("should do by the statements that the refusal says what SQLite does for "+c.name, func(t *testing.T) {
+		t.Run("should refuse "+c.name, func(t *testing.T) {
 			i, o := newInstance(t, engine.Options{}), newOracle(t)
 			for _, src := range c.setup {
 				is.Equal(t, "", i.exec(src).err, src)
@@ -1294,32 +1193,8 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 			_, err := i.c.Exec(t.Context(), c.refused)
 			e, ok := errors.AsType[*stmt.NotSupportedError](err)
 			is.True(t, ok, fmt.Sprint(err))
-			is.True(t, strings.HasPrefix(e.What, c.what), e.What)
-
-			for n, src := range append([]string{c.refused}, c.sqlite...) {
-				err := o.run(t, src).err
-				is.True(t, n > 0 || err == "", err)
-			}
-			is.NotError(t, i.c.Begin(t.Context()))
-			for _, src := range c.rewrite {
-				src, fails := strings.CutPrefix(src, "-")
-				want := ""
-				if fails {
-					want = keyFailed
-				}
-				is.Equal(t, want, i.exec(src).err, src)
-			}
-			is.NotError(t, i.c.Commit(t.Context()))
-			var texts [2][]string
-			for n, state := range []string{o.state(t), i.state()} {
-				for line := range strings.Lines(state) {
-					// An ALTER TABLE keeps the foreign keys, and the other rewrites change them.
-					if strings.HasPrefix(c.refused, "alter") || !strings.Contains(line, " references ") {
-						texts[n] = append(texts[n], line)
-					}
-				}
-			}
-			is.EqualSlice(t, texts[0], texts[1])
+			is.Equal(t, c.what, e.What)
+			is.Equal(t, "", o.run(t, c.refused).err)
 		})
 	}
 }
@@ -1330,7 +1205,7 @@ func TestEngine_foreignKeyRewrites(t *testing.T) {
 func TestEngine_updateRestrict(t *testing.T) {
 	const table = "create table t (k int primary key, v int unique, up int references t (v)%v) strict, without rowid"
 	i := newInstance(t, engine.Options{})
-	is.Equal(t, "s4ql: not supported: ON UPDATE RESTRICT; leave it out, which also refuses to change a value that others reference, but looks for them at the end of the statement, so that an UPDATE may change a value together with all that reference it, or give the value to another row (at offset 73)",
+	is.Equal(t, "s4ql: not supported: ON UPDATE RESTRICT (at offset 73)",
 		i.exec(fmt.Sprintf(table, " on update restrict")).message)
 	for _, c := range []struct{ name, rows, update, want string }{
 		{"a value and the row that references it", "(1, 1, null), (2, 2, 1)", "update t set v = v + 10, up = up + 10", ""},
@@ -1671,8 +1546,8 @@ func (p *pair) keyPrefix() string {
 		return stmttest.DropColumns.KeyKind()
 	case p.foreigns && p.renames:
 		return stmttest.AlterRename.KeyKind()
-	case p.foreigns && p.advice == stmttest.KeyUpdates.KeyKind():
-		return p.advice
+	case p.foreigns && p.prefix == stmttest.KeyUpdates.KeyKind():
+		return p.prefix
 	}
 	return stmttest.ForeignKeys.KeyKind()
 }
@@ -1718,7 +1593,7 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 				k = p.o.keyed(t, s, c.Src, args, p.readOnly)
 			}
 		}
-		if failure := judgeAdvice(c, got, count); failure != "" {
+		if failure := judgeForm(c, got, count); failure != "" {
 			return fail("%v", failure)
 		}
 		if c.Refusal != "" {
@@ -1728,13 +1603,13 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 			continue
 		}
 		if k.rule != "" {
-			if got.err != "not supported" || !stmttest.SameRefusal(got.message, k.refusal) {
+			if got.err != "not supported" || got.message != k.refusal {
 				return fail("the engine gives %v (%q), and s4ql refuses it with %q", got, got.message, k.refusal)
 			}
 			count("refused: " + k.rule)
 			continue
 		}
-		if k.moved != "" && stmttest.SameRefusal(got.message, k.moved) {
+		if k.moved != "" && got.message == k.moved {
 			count("refused where SQLite fails: " + movesFound)
 			p.o.setChanges(t, k.before)
 			continue
@@ -1761,7 +1636,7 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 			count(kind)
 		}
 		if c.Follows != "" && got.err == "" {
-			count("advice followed: " + c.Follows)
+			count("follows a refusal: " + c.Follows)
 		}
 		if i.events != nil && got.err == "" {
 			if event == nil {

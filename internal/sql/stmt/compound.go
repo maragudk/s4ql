@@ -179,7 +179,7 @@ func operatorName(c *ast.Compound) string {
 }
 
 // valuesInCompound is the name of the refusal of VALUES as one of the selects of a compound.
-const valuesInCompound = "VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each"
+const valuesInCompound = "VALUES in a compound SELECT"
 
 // compound sel: selects as [recognizer.selectOf] reads one that is a statement, with UNION or UNION ALL
 // between them, and an ORDER BY and a LIMIT of them all, whose terms are names or positions.
@@ -188,11 +188,11 @@ func (r *recognizer) compound(sel *ast.Select) *Select {
 	// SQLite fails for these two, and [recognizer.failedCompound] and
 	// [recognizer.failedInsert] do not give its error for every statement.
 	if len(sel.Compounds) >= maxArms {
-		r.reject("compound SELECT of more than 500 SELECTs; write parts of it in subqueries in FROM with the same operator between all, as in SELECT * FROM (SELECT ... UNION SELECT ...) UNION SELECT * FROM (SELECT ... UNION SELECT ...)")
+		r.reject("compound SELECT of more than 500 SELECTs")
 	}
 	for i := range sel.Compounds {
 		if core, ok := coreAt(sel, i).(*ast.SimpleSelect); ok && (core.OrderBy != nil || core.Limit != nil) {
-			r.reject("ORDER BY or LIMIT before the last SELECT of a compound; leave out an ORDER BY without LIMIT, and write a SELECT with LIMIT in a subquery in FROM, as in SELECT * FROM (SELECT ... ORDER BY k LIMIT 1) UNION ALL SELECT ...")
+			r.reject("ORDER BY or LIMIT before the last SELECT of a compound")
 		}
 	}
 	around := r.reading
@@ -203,7 +203,7 @@ func (r *recognizer) compound(sel *ast.Select) *Select {
 		if i > 0 {
 			c := sel.Compounds[i-1]
 			if c.Op.Kind != token.Union && r.isNext(c.Op) {
-				r.reject(setRefusal(c))
+				r.reject(operatorName(c))
 			}
 			r.accept(c)
 			arm.Offset = r.take(c.Op).Offset
@@ -258,11 +258,11 @@ func (r *recognizer) compound(sel *ast.Select) *Select {
 	}
 	if core := last.(*ast.SimpleSelect); core.OrderBy != nil {
 		if around.bodyEnd.Present() && !around.inBody && core.Limit == nil && r.isNext(core.OrderBy.Order) {
-			r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY")
+			r.reject("ORDER BY without LIMIT in a CTE or a subquery in FROM")
 		}
 		r.checkSchemaOrder(sel, core.OrderBy)
 		r.qualified = true
-		s.OrderBy, _ = r.orderBy(core.OrderBy, s, false, "write the position that it has in the first SELECT with it in its list, as in ORDER BY 2, or, where no SELECT has it, read the compound in a subquery in FROM, and give it an alias in the list of the SELECT around that to order by")
+		s.OrderBy, _ = r.orderBy(core.OrderBy, s, false)
 	}
 	if core := last.(*ast.SimpleSelect); core.Limit != nil {
 		s.Limit = r.limit(core.Limit)
@@ -272,65 +272,15 @@ func (r *recognizer) compound(sel *ast.Select) *Select {
 	return s
 }
 
-// setRefusal of the compound c, INTERSECT or EXCEPT, with what to write instead. UNION over a number for
-// each select drops the duplicates of each alone, and GROUP BY takes NULL for equal to NULL as the operator
-// does, so the first rewrite gives the same rows. IN does not, and it converts a value for a column of another type.
-// In a compound of more than two selects, the operator takes the rows of every select before it.
-func setRefusal(c *ast.Compound) string {
-	name, having, in := "INTERSECT", "count(*) = 2", "IN"
-	if c.Op.Kind == token.Except {
-		name, having, in = "EXCEPT", "max(select_no) = 1", "NOT IN"
-	}
-	return fmt.Sprintf("%v; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING %v, with the name of each result column in place of a, or, for one column of one type without NULL, SELECT DISTINCT a FROM ... WHERE a %v (SELECT a FROM ...); where several SELECTs stand before the %[1]v, the first of the two is all of them, in a subquery in FROM", name, having, in)
-}
-
-// existsTakes reports whether an EXISTS can have the select core: one that reads one table by its name alone, without
-// GROUP BY, an aggregate, a subquery, an alias, or a column with its table.
-func (r *recognizer) existsTakes(core *ast.SimpleSelect) bool {
-	if core.From == nil || len(core.From.Items) > 1 || core.GroupBy != nil || core.Having != nil || aggregatesIn(core) {
-		return false
-	}
-	table, ok := core.From.Items[0].Source.(*ast.TableSource)
-	if !ok || core.From.Items[0].Alias.Present() || core.From.Items[0].Indexed != nil || table.Name.Schema.Present() {
-		return false
-	}
-	if c, _ := r.scope.find(table.Name); c != nil {
-		return false
-	}
-	alone := true
-	ast.Walk(core, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.Select:
-			alone = false
-		case *ast.ColumnRef:
-			alone = alone && !n.Table.Present()
-		case *ast.ResultColumn:
-			alone = alone && !n.Table.Present() && !n.Alias.Present()
-		}
-		return alone
-	})
-	return alone
-}
-
 // rejectCompound refuses the operator of the compound sel, a scalar subquery, or one of EXISTS.
 func (r *recognizer) rejectCompound(sel *ast.Select, exists bool) {
 	if len(sel.Compounds) == 0 || !r.isNext(sel.Compounds[0].Op) {
 		return
 	}
-	union := exists
-	for i := range len(sel.Compounds) + 1 {
-		core, ok := coreAt(sel, i).(*ast.SimpleSelect)
-		union = union && (i == 0 || sel.Compounds[i-1].Op.Kind == token.Union) && ok && core.Limit == nil && r.existsTakes(core)
+	if exists {
+		r.reject("compound SELECT in EXISTS")
 	}
-	switch {
-	case union && r.inResult:
-		r.reject("compound SELECT in EXISTS; write one EXISTS for each SELECT, each a result column of its own, and join them by OR in the application" + forEachRow)
-	case union:
-		r.reject("compound SELECT in EXISTS; write one EXISTS for each SELECT, joined by OR in parentheses" + forEachRow)
-	case exists:
-		r.reject("compound SELECT in EXISTS; run it in a statement of its own first, and decide in the application by whether it gives a row" + forEachRow)
-	}
-	r.reject("compound SELECT as a value; run it in a statement of its own first, and give its value as an argument, NULL without a row" + forEachRow)
+	r.reject("compound SELECT as a value")
 }
 
 // failedCompound gives the statement sel with the error of [compoundError] and with nothing else of its text but the

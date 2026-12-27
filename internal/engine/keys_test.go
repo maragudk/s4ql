@@ -48,13 +48,10 @@ func (d *duo) draws(ordered bool, src string, args ...any) {
 }
 
 // refused requires that the engine refuses src with the message what, at a token that starts with at,
-// and that advice, what the message says to write, runs and gives what SQLite gives for it.
-func (d *duo) refused(what, at, src string, advice ...string) {
+// and that the tables stay as they are.
+func (d *duo) refused(what, at, src string) {
 	d.t.Helper()
 	is.Equal(d.t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, strings.LastIndex(src, at)), d.run(src).got.message, src)
-	for _, a := range advice {
-		d.run(a).ok()
-	}
 	d.same()
 }
 
@@ -131,58 +128,42 @@ func TestEngine_createTableWithKeyOfSeveralColumns(t *testing.T) {
 		d.draws(true, "select x.c0, y.v from t x join t y on y."+strings.Join(key, " = x.c0 and y.")+" = x.c0 order by x."+strings.Join(key, ", x."))
 	})
 
-	t.Run("should refuse the clauses of a key that it does not take, and run what the message says to write", func(t *testing.T) {
+	t.Run("should refuse the clauses of a key that it does not take", func(t *testing.T) {
 		d := keyTables(t)
-		d.refused("DESC in a PRIMARY KEY; leave it out, since ORDER BY with DESC on every column reads the key backward, and create an index for an order of mixed directions", "desc",
-			"create table d (a int, b int, v int, primary key (a desc, b)) strict, without rowid",
-			"create table d (a int, b int, v int, primary key (a, b)) strict, without rowid", "insert into d values (1, 1, 1), (1, 2, 2), (2, 1, 3)", "create index db on d (b desc, a)")
-		access, ok := engine.PathAccessOf("select v from d order by a desc, b desc", d.table("d"), nil, nil, engine.Path{})
-		is.True(t, ok && access.Delivered && access.Backward, "the key delivers the order that the message names")
-		d.draws(true, "select * from d order by a desc, b desc")
-		d.draws(true, "select a, b from d order by b desc, a")
-		d.refused("ASC in a PRIMARY KEY; leave it out, since it changes nothing", "asc",
-			"create table e (a int, b int, primary key (a asc, b)) strict, without rowid", "create table e (a int, b int, primary key (a, b)) strict, without rowid")
-		d.refused("column named twice in a PRIMARY KEY; name it once", "A",
-			"create table f (a int, b int, primary key (a, b, A)) strict, without rowid", "create table f (a int, b int, primary key (a, b)) strict, without rowid")
-		d.refused("CONSTRAINT name of a PRIMARY KEY; leave it out, since a name changes nothing", ", constraint",
-			"create table g (a int, b int, constraint pk primary key (a, b)) strict, without rowid", "create table g (a int, b int, primary key (a, b)) strict, without rowid")
-		d.refused("ON CONFLICT IGNORE in a PRIMARY KEY; leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT", "on conflict",
-			"create table h (a int, b int, primary key (a, b) on conflict ignore) strict, without rowid", "create table h (a int, b int, primary key (a, b)) strict, without rowid",
-			"insert into h values (1, 1)", "insert into h values (1, 1) on conflict (a, b) do nothing")
-		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL", "on conflict",
-			"create table o (a int, b int, v int, primary key (a, b) on conflict replace) strict, without rowid", "create table o (a int, b int, v int, primary key (a, b)) strict, without rowid",
-			"insert into o values (1, 1, 1)", "insert into o values (1, 1, 2) on conflict (a, b) do update set v = excluded.v")
-		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL", "on conflict",
-			"create table l2 (a int, b int, primary key (a, b) on conflict replace) strict, without rowid", "create table l2 (a int, b int, primary key (a, b)) strict, without rowid",
-			"insert into l2 values (1, 1)", "insert into l2 values (1, 1) on conflict (a, b) do nothing")
-		// The clause of the key says nothing of the other unique columns, which fail as without it.
-		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY; leave it out, and in the INSERT write ON CONFLICT (key) DO UPDATE SET, and set every column of the table other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL", "on conflict",
-			"create table o2 (a int, b int, u int unique, primary key (a, b) on conflict replace) strict, without rowid", "create table o2 (a int, b int, u int unique, primary key (a, b)) strict, without rowid",
-			"insert into o2 values (1, 1, 10), (2, 2, 20)")
-		is.Equal(t, "19/2067: UNIQUE constraint failed: o2.u", d.run("insert into o2 values (1, 1, 20) on conflict (a, b) do update set u = excluded.u").got.err)
-		d.refused("ON CONFLICT ABORT in a PRIMARY KEY; leave it out, since it changes nothing", "on conflict",
-			"create table u (a int, b int, primary key (a, b) on conflict abort) strict, without rowid", "create table u (a int, b int, primary key (a, b)) strict, without rowid")
-		d.refused("ON CONFLICT FAIL in a PRIMARY KEY; leave it out, and if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit if it is of the key, which keeps the rows before it, and roll back for any other error", "on conflict",
-			"create table w (a int, b int, primary key (a, b) on conflict fail) strict, without rowid", "create table w (a int, b int, primary key (a, b)) strict, without rowid", "insert into w values (1, 1)")
-		d.run("insert into w values (1, 1)").is("19/1555: UNIQUE constraint failed: w.a, w.b")
-		d.refused("ON CONFLICT ROLLBACK in a PRIMARY KEY; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the key", "on conflict",
-			"create table x (a int, b int, primary key (a, b) on conflict rollback) strict, without rowid", "create table x (a int, b int, primary key (a, b)) strict, without rowid", "insert into x values (1, 1)")
-		d.run("insert into x values (1, 1)").is("19/1555: UNIQUE constraint failed: x.a, x.b")
-		d.refused("COLLATE NOCASE in a PRIMARY KEY; leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it", "a collate",
-			"create table z (a text, b int, name text, primary key (a collate nocase, b)) strict, without rowid", "create table z (a text, b int, name text, primary key (a, b)) strict, without rowid",
-			"insert into z values (lower('AbC'), 1, 'AbC')", "select name from z where a = lower('ABC') and b = 1", "update z set a = lower('AbD') where a = lower('ABC')",
-			"insert into z values (lower('ABD'), 1, 'ABD') on conflict (a, b) do update set name = excluded.name")
-		d.run("insert into z values (lower('aBd'), 1, null)").is("19/1555: UNIQUE constraint failed: z.a, z.b")
-		d.refused("TRUE or FALSE in a PRIMARY KEY; write a column of that name in double quotes", "true",
-			`create table y ("true" int, b int, primary key (true, b)) strict, without rowid`, `create table y ("true" int, b int, primary key ("true", b)) strict, without rowid`)
-		d.refused("parentheses around a column of a PRIMARY KEY; write the name without them", "(b)",
-			"create table p (a int, b int, primary key (a, (b))) strict, without rowid", "create table p (a int, b int, primary key (a, b)) strict, without rowid")
-		d.refused("single-quoted name in a PRIMARY KEY; write it bare or in double quotes", "'b'",
-			"create table q (a int, b int, primary key (a, 'b')) strict, without rowid", `create table q (a int, b int, primary key (a, "b")) strict, without rowid`)
-		d.refused("COLLATE BINARY in a PRIMARY KEY; leave it out, since it changes nothing", "a collate",
-			"create table r (a text, b int, primary key (a collate binary, b)) strict, without rowid", "create table r (a text, b int, primary key (a, b)) strict, without rowid")
-		d.refused("second PRIMARY KEY; write one after the columns, with every column of the key, as in PRIMARY KEY (a, b)", "primary",
-			"create table i (a int primary key, b int primary key) strict, without rowid", "create table i (a int, b int, primary key (a, b)) strict, without rowid")
+		d.refused("DESC in a PRIMARY KEY", "desc",
+			"create table d (a int, b int, v int, primary key (a desc, b)) strict, without rowid")
+		d.refused("ASC in a PRIMARY KEY", "asc",
+			"create table e (a int, b int, primary key (a asc, b)) strict, without rowid")
+		d.refused("column named twice in a PRIMARY KEY", "A",
+			"create table f (a int, b int, primary key (a, b, A)) strict, without rowid")
+		d.refused("CONSTRAINT name of a PRIMARY KEY", ", constraint",
+			"create table g (a int, b int, constraint pk primary key (a, b)) strict, without rowid")
+		d.refused("ON CONFLICT IGNORE in a PRIMARY KEY", "on conflict",
+			"create table h (a int, b int, primary key (a, b) on conflict ignore) strict, without rowid")
+		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY", "on conflict",
+			"create table o (a int, b int, v int, primary key (a, b) on conflict replace) strict, without rowid")
+		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY", "on conflict",
+			"create table l2 (a int, b int, primary key (a, b) on conflict replace) strict, without rowid")
+		d.refused("ON CONFLICT REPLACE in a PRIMARY KEY", "on conflict",
+			"create table o2 (a int, b int, u int unique, primary key (a, b) on conflict replace) strict, without rowid")
+		d.refused("ON CONFLICT ABORT in a PRIMARY KEY", "on conflict",
+			"create table u (a int, b int, primary key (a, b) on conflict abort) strict, without rowid")
+		d.refused("ON CONFLICT FAIL in a PRIMARY KEY", "on conflict",
+			"create table w (a int, b int, primary key (a, b) on conflict fail) strict, without rowid")
+		d.refused("ON CONFLICT ROLLBACK in a PRIMARY KEY", "on conflict",
+			"create table x (a int, b int, primary key (a, b) on conflict rollback) strict, without rowid")
+		d.refused("COLLATE NOCASE in a PRIMARY KEY", "a collate",
+			"create table z (a text, b int, name text, primary key (a collate nocase, b)) strict, without rowid")
+		d.refused("TRUE or FALSE in a PRIMARY KEY", "true",
+			`create table y ("true" int, b int, primary key (true, b)) strict, without rowid`)
+		d.refused("parentheses around a column of a PRIMARY KEY", "(b)",
+			"create table p (a int, b int, primary key (a, (b))) strict, without rowid")
+		d.refused("single-quoted name in a PRIMARY KEY", "'b'",
+			"create table q (a int, b int, primary key (a, 'b')) strict, without rowid")
+		d.refused("COLLATE BINARY in a PRIMARY KEY", "a collate",
+			"create table r (a text, b int, primary key (a collate binary, b)) strict, without rowid")
+		d.refused("second PRIMARY KEY", "primary",
+			"create table i (a int primary key, b int primary key) strict, without rowid")
 	})
 }
 
@@ -574,35 +555,35 @@ func TestEngine_joinWithKeyOfSeveralColumns(t *testing.T) {
 		d.draws(false, src)
 	}
 
-	t.Run("should refuse a join on another column of the key than the first, and run it with the index that the message names", func(t *testing.T) {
+	t.Run("should refuse a join on another column of the key than the first, and run it with an index on that column", func(t *testing.T) {
 		d := &duo{t: t, i: d.i, o: d.o}
 		const join = "select s.k, m.b from s join m on m.a = s.k order by s.k, m.b, m.a"
-		d.refused("join without a lookup on m; create an index on m(a) or write the tables in the other order", "m on", join,
-			"select s.k, m.b from m join s on m.a = s.k order by s.k, m.b, m.a", "create index ma on m(a)")
-		is.EqualSlice(t, d.o.runAsWritten(t, join).rows, d.i.query("select s.k, m.b from m join s on m.a = s.k order by s.k, m.b, m.a").rows)
+		d.refused("join without a lookup on m", "m on", join)
+		d.run("create index ma on m(a)").ok()
 		d.draws(true, join)
 	})
 
-	t.Run("should refuse a LIMIT under an order without every column of both keys, and run it with the columns that the message names", func(t *testing.T) {
+	t.Run("should refuse a LIMIT under an order without every column of both keys", func(t *testing.T) {
 		d := &duo{t: t, i: d.i, o: d.o}
 		const join = "select s.k, m.a from s join m on m.b = s.m order by "
-		d.refused("LIMIT on a join without ORDER BY on both primary keys; include s.k, m.b, m.a", "2", join+"s.k, m.b limit 2", join+"s.k, m.b, m.a limit 2")
+		d.refused("LIMIT on a join without ORDER BY on all primary keys", "2", join+"s.k, m.b limit 2")
 		d.draws(true, join+"s.k, m.b, m.a limit 2")
 		const three = "select s.k, m.a, l.c from s join m on m.b = s.m join l on l.a = s.k order by "
-		d.refused("LIMIT on a join without ORDER BY on all primary keys; include s.k, m.b, m.a, l.a, l.b, l.c", "2", three+"s.k, m.b, m.a, l.a, l.b limit 2", three+"s.k, m.b, m.a, l.a, l.b, l.c limit 2")
+		d.refused("LIMIT on a join without ORDER BY on all primary keys", "2", three+"s.k, m.b, m.a, l.a, l.b limit 2")
 	})
 
-	t.Run("should move a condition on a later table as the message says, where a leading part of its key finds its rows", func(t *testing.T) {
+	t.Run("should refuse a condition on a table after its join, and run it in WHERE, where a leading part of its key finds its rows", func(t *testing.T) {
 		d := &duo{t: t, i: d.i, o: d.o}
 		const early = "select s.k, m.a, l.b, l.c from s join m on m.b = s.m and l.c >= m.a join l on l.a = s.k order by s.k, m.b, m.a, l.a, l.b, l.c"
 		const moved = "select s.k, m.a, l.b, l.c from s join m on m.b = s.m join l on l.a = s.k where l.c >= m.a order by s.k, m.b, m.a, l.a, l.b, l.c"
-		d.refused("ON that names l, a table after its join; move the condition into WHERE for the same rows", "m on", early, moved)
+		d.refused("ON that names l, a table after its join", "m on", early)
+		d.draws(true, moved)
 		is.EqualSlice(t, d.o.runAsWritten(t, early).rows, d.i.query(moved).rows)
 	})
 }
 
 func TestEngine_conflictOfKeyOfSeveralColumns(t *testing.T) {
-	t.Run("should give by the rewrite of ON CONFLICT in a PRIMARY KEY the rows that SQLite gives by the clause", func(t *testing.T) {
+	t.Run("should give by an ON CONFLICT of the insert the rows that SQLite gives by the same clause in a PRIMARY KEY of several columns", func(t *testing.T) {
 		for _, c := range []struct{ action, columns, second, conflict string }{
 			{"abort", ", v int default 7, w int", "(a, b, w) values (1, 1, 5)", ""},
 			{"fail", ", v int default 7, w int", "(a, b, w) values (1, 1, 5)", ""},
@@ -626,26 +607,21 @@ func TestEngine_conflictOfKeyOfSeveralColumns(t *testing.T) {
 }
 
 func TestEngine_refusedRowValueWithKeyOfSeveralColumns(t *testing.T) {
-	t.Run("should refuse a row value, and give SQLite's rows for it by the conditions that the message names", func(t *testing.T) {
+	t.Run("should refuse a row value", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (a int, b int, v int, primary key (a, b)) strict, without rowid",
 			"insert into t values (0, 3, 0), (1, 1, 1), (1, 2, 2), (1, 3, 3), (2, 1, 4), (2, 2, 5), (3, 0, 6)")
-		const refusal = "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN"
-		for _, c := range []struct{ where, rewrite string }{
-			{"(a, b) = (1, 2)", "a = 1 AND b = 2"},
-			{"(a, b) > (1, 2)", "a >= 1 AND (a > 1 OR b > 2)"},
-			{"(a, b) in ((1, 2), (3, 4))", "((a = 1 AND b = 2) OR (a = 3 AND b = 4))"},
-			{"(a, b) in (values (1, 2), (3, 0))", "((a = 1 AND b = 2) OR (a = 3 AND b = 0))"},
-			{"(a, b) not in ((1, 2), (3, 0))", "((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 0))"},
+		for _, where := range []string{
+			"(a, b) = (1, 2)",
+			"(a, b) > (1, 2)",
+			"(a, b) in ((1, 2), (3, 4))",
+			"(a, b) in (values (1, 2), (3, 0))",
+			"(a, b) not in ((1, 2), (3, 0))",
 			// Beside another condition.
-			{"v < 6 and (a, b) = (1, 2)", "v < 6 and a = 1 AND b = 2"},
-			{"v < 6 and (a, b) > (1, 2)", "v < 6 and a >= 1 AND (a > 1 OR b > 2)"},
-			{"v < 6 and (a, b) in ((1, 2), (3, 0))", "v < 6 and ((a = 1 AND b = 2) OR (a = 3 AND b = 0))"},
+			"v < 6 and (a, b) = (1, 2)",
+			"v < 6 and (a, b) > (1, 2)",
+			"v < 6 and (a, b) in ((1, 2), (3, 0))",
 		} {
-			src := "select * from t where " + c.where + " order by a, b"
-			rewrite := "select * from t where " + c.rewrite + " order by a, b"
-			d.refused(refusal, c.where[strings.Index(c.where, "(a, b)"):], src)
-			d.draws(true, rewrite)
-			is.EqualSlice(t, d.o.runAsWritten(t, src).rows, d.i.query(rewrite).rows, rewrite)
+			d.refused("row value", where[strings.Index(where, "(a, b)"):], "select * from t where "+where+" order by a, b")
 		}
 	})
 }
@@ -675,30 +651,29 @@ func TestEngine_telemetryWithKeyOfSeveralColumns(t *testing.T) {
 }
 
 func TestEngine_limitWithKeyOfSeveralColumns(t *testing.T) {
-	t.Run("should refuse a LIMIT that a column of the key does not order, and run it with the columns that the message names", func(t *testing.T) {
+	t.Run("should refuse a LIMIT that a column of the key does not order", func(t *testing.T) {
 		d := newDuo(t, 0, `create table t ("order" int, a int, v int, primary key (a, "order")) strict, without rowid`, "insert into t values (1, 1, 1), (2, 1, 1), (1, 2, 1)")
-		const without = "LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key a, \"order\""
-		const ties = "LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key a, \"order\""
-		d.refused(without, "2", "select * from t limit 2", `select * from t order by a, "order" limit 2`)
-		const lacks = "LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key a, \"order\" of t"
-		d.refused(ties, "2", "select * from t order by v limit 2", `select * from t order by v, a, "order" limit 2`)
-		d.refused(fmt.Sprintf(lacks, `"order"`), "2", "select * from t order by a limit 2", `select * from t order by a, "order" limit 2`)
-		d.refused(fmt.Sprintf(lacks, "a"), "2", `select * from t order by v, "order" limit 2`, `select * from t order by v, "order", a limit 2`)
+		const without = "LIMIT without ORDER BY"
+		const ties = "LIMIT under an ORDER BY that can tie"
+		d.refused(without, "2", "select * from t limit 2")
+		d.refused(ties, "2", "select * from t order by v limit 2")
+		d.refused(ties, "2", "select * from t order by a limit 2")
+		d.refused(ties, "2", `select * from t order by v, "order" limit 2`)
 		// A condition that pins a column does not take its place in the ORDER BY.
-		d.refused(fmt.Sprintf(lacks, "a"), "2", `select * from t where a = 1 order by "order" limit 2`, `select * from t where a = 1 order by "order", a limit 2`)
+		d.refused(ties, "2", `select * from t where a = 1 order by "order" limit 2`)
 		access, ok := engine.PathAccessOf(`select * from t where a = 1 order by "order", a limit 2`, d.table("t"), nil, nil, engine.Path{})
 		is.True(t, ok && access.Delivered, "the column that the condition pins costs no sort")
 		// The name of the table before a column makes no join.
-		d.refused(strings.Replace(without, `key a, "order"`, `key t.a, t."order"`, 1), "2", "select t.v, v from t limit 2", `select t.v, v from t order by t.a, t."order" limit 2`)
-		d.refused(`LIMIT under an ORDER BY that can tie; add t."order" to the ORDER BY, so that it holds the primary key t.a, t."order" of t`, "2",
-			"select t.v from t order by t.a limit 2", `select t.v from t order by t.a, t."order" limit 2`)
+		d.refused(without, "2", "select t.v, v from t limit 2")
+		d.refused(ties, "2",
+			"select t.v from t order by t.a limit 2")
 		// An alias of the select list hides a column of its name from ORDER BY, unless it is of that column.
-		d.refused(`LIMIT under an ORDER BY that can tie; add t.a to the ORDER BY, so that it holds the primary key t.a, "order" of t`, "2",
-			`select v as A, "order" from t order by "order" limit 2`, `select v as A, "order" from t order by "order", t.a limit 2`)
-		d.refused(strings.Replace(without, "key a", "key z.a", 1), "2", "select -v as a from t as z limit 2", `select -v as a from t as z order by z.a, "order" limit 2`)
-		d.refused(strings.Replace(without, `a, "order"`, `a, t."order"`, 1), "2", `select a as a, 1 as "order" from t limit 2`, `select a as a, 1 as "order" from t order by a, t."order" limit 2`)
+		d.refused(ties, "2",
+			`select v as A, "order" from t order by "order" limit 2`)
+		d.refused(without, "2", "select -v as a from t as z limit 2")
+		d.refused(without, "2", `select a as a, 1 as "order" from t limit 2`)
 		// After a star, ORDER BY takes no bare name that is an alias, also of the column.
-		d.refused(strings.Replace(without, "key a", "key t.a", 1), "2", "select *, a as a from t limit 2", `select *, a as a from t order by t.a, "order" limit 2`)
+		d.refused(without, "2", "select *, a as a from t limit 2")
 	})
 }
 
@@ -771,7 +746,7 @@ func TestEngine_inSubqueryWithKeyOfSeveralColumns(t *testing.T) {
 }
 
 func TestEngine_inSubqueryOverBody(t *testing.T) {
-	t.Run("should refuse a CTE or a subquery in FROM in the subquery of IN, and give SQLite's rows with its values in the list", func(t *testing.T) {
+	t.Run("should refuse a CTE or a subquery in FROM in the subquery of IN", func(t *testing.T) {
 		const (
 			with = "with z as (select a as g, count(*) as n from l group by g) "
 			read = "select g from z where n > 1"
@@ -780,21 +755,19 @@ func TestEngine_inSubqueryOverBody(t *testing.T) {
 		d := keyTables(t)
 		is.EqualSlice(t, []string{"1", "2"}, d.i.query(with+read+" order by 1").rows)
 		is.EqualSlice(t, []string{"1", "2"}, d.i.query(from+" order by 1").rows)
-		for _, c := range []struct{ what, at, src, rewrite string }{
-			{"CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "z where",
-				with + "select b, a from m where a in (" + read + ") order by 1, 2", "select b, a from m where a in (1, 2) order by 1, 2"},
-			{"subquery in FROM of a subquery; run the outer subquery in a statement of its own, and write its values in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "(select a as g",
-				"select b, a from m where a not in (" + from + ") order by 1, 2", "select b, a from m where a not in (1, 2) order by 1, 2"},
+		for _, c := range []struct{ what, at, src string }{
+			{"CTE in a subquery", "z where",
+				with + "select b, a from m where a in (" + read + ") order by 1, 2"},
+			{"subquery in FROM of a subquery", "(select a as g",
+				"select b, a from m where a not in (" + from + ") order by 1, 2"},
 		} {
 			d.refused(c.what, c.at, c.src)
-			d.draws(true, c.rewrite)
-			is.EqualSlice(t, d.o.runAsWritten(t, c.src).rows, d.i.query(c.rewrite).rows, c.src)
 		}
 	})
 
-	t.Run("should refuse a term of GROUP BY and ORDER BY in the subquery of IN with what to write", func(t *testing.T) {
+	t.Run("should refuse a term of GROUP BY and ORDER BY in the subquery of IN", func(t *testing.T) {
 		d := keyTables(t)
-		d.refused("value in GROUP BY; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "z)", "select k from s where k in (select 1 as z from l group by z)", "select k from s where k in (1)")
-		d.refused("expression in ORDER BY; read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", "x + 1", "select k from s where k in (select a from l order by x + 1, a, b, c limit 2)", "select k from s where k in (3, 2)")
+		d.refused("value in GROUP BY", "z)", "select k from s where k in (select 1 as z from l group by z)")
+		d.refused("expression in ORDER BY", "x + 1", "select k from s where k in (select a from l order by x + 1, a, b, c limit 2)")
 	})
 }

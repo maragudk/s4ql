@@ -22,7 +22,7 @@ import (
 // innermost first.
 //
 // The levels are checked alone, each over a table that has the result columns of the level before it,
-// so that every error and every advice has the names that the text has there. SQLite finds every table
+// so that every error has the names that the text has there. SQLite finds every table
 // and expands every * of a statement before it looks up any other name, and takes a body before the
 // select around it each time, and so does [buildBodies]: the tables of every level, then the names of
 // every level, and then the lengths, the types, and the orders of every level.
@@ -495,13 +495,10 @@ type level struct {
 
 // bodyRead is a body as the level around it reads it, or, for an item of a join, a table.
 type bodyRead struct {
-	// from is the table of the rows that the level reads in place of a table, or nil. unkeyed names what
-	// tells its rows apart that it does not show, or is nil, shown are the columns of from that are the
-	// rest of that key, and deep is whether a body inside that of the level does not show it either.
+	// from is the table of the rows that the level reads in place of a table, or nil. unkeyed is
+	// whether it does not show what tells its rows apart.
 	from    *s4qlpb.CreateTable
-	unkeyed []keyName
-	shown   []uint32
-	deep    bool
+	unkeyed bool
 	// keys are what tells the rows of a body apart by the unique sets of its tables, and those of a level by the ones of
 	// its tables or of its body, or nil where the primary key of from alone does, as for the groups of a body.
 	keys rowKeys
@@ -556,7 +553,7 @@ func (b build) check(ctx context.Context, l *level, at stage) error {
 	case nil:
 		return internalError("a level that was built at the stage %v", at)
 	}
-	return l.adviceOfArms(err)
+	return err
 }
 
 // buildBodies builds the query q with a body, as the comment above says, with the reading of the query
@@ -577,7 +574,7 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 func (b build) prepareLevels(ctx context.Context, q *Query) (*level, error) {
 	root := levelsOf(q)
 	if err := b.prepare(ctx, root); err != nil {
-		return nil, root.withAliases(err)
+		return nil, err
 	}
 	return root, nil
 }
@@ -591,8 +588,6 @@ func (b build) prepare(ctx context.Context, root *level) error {
 		return err
 	}
 	levels := root.each()
-	// Advice on how to write the statement needs its names and each *, which [build.planLevels] replaces by the columns of the tables.
-	b.written = levels
 	for _, l := range levels {
 		if err := l.orderCompound(); err != nil {
 			return err
@@ -637,11 +632,12 @@ func (b build) checkLevels(ctx context.Context, root *level) error {
 	if err := b.unreadLengths(); err != nil {
 		return err
 	}
-	b.unread, b.written = nil, root.each()
-	for _, l := range b.written {
+	b.unread = nil
+	levels := root.each()
+	for _, l := range levels {
 		l.combine()
 		if err := b.check(ctx, l, stageChecks); err != nil {
-			return root.withAliases(err)
+			return err
 		}
 		if l.around == nil {
 			continue
@@ -653,9 +649,9 @@ func (b build) checkLevels(ctx context.Context, root *level) error {
 			}
 		}
 	}
-	for _, l := range b.written {
+	for _, l := range levels {
 		if err := l.checkWritten(); err != nil {
-			return root.withAliases(err)
+			return err
 		}
 	}
 	return nil
@@ -686,6 +682,8 @@ func (l *level) checkWritten() error {
 			earlier, same, alike := false, false, false
 			for j := range i {
 				if !written[j].Same(written[i]) {
+					// Two copies of a subquery are two values, and a column of a body kept apart that computes it is one.
+					alike = alike || (outer[j] || outer[i]) && calls[j].Same(c)
 					continue
 				}
 				alike = true
@@ -730,8 +728,7 @@ func (b build) streamLevels(ctx context.Context, root *level) (source, error) {
 // planLevels merges the levels in root into the segments that it gives, and checks what [stagePlanned] says of each, but of the
 // one that is the select itself only for whole, since its source gives the same. No row is read, and no subquery runs.
 func (b build) planLevels(ctx context.Context, root *level, whole bool) (*level, error) {
-	b.written = root.each()
-	for _, l := range b.written {
+	for _, l := range root.each() {
 		l.inside = len(slices.DeleteFunc(l.bodies(), func(how string) bool { return how == "merged" }))
 	}
 	segments := mergeLevels(root, b.how.bugs)
@@ -749,7 +746,7 @@ func (b build) planLevels(ctx context.Context, root *level, whole bool) (*level,
 			break
 		}
 		if err := b.check(ctx, l, stagePlanned); err != nil {
-			return nil, root.withAliases(err)
+			return nil, err
 		}
 	}
 	return segments, nil
@@ -758,12 +755,12 @@ func (b build) planLevels(ctx context.Context, root *level, whole bool) (*level,
 // streamPlanned builds the source of the rows of the segments that [build.planLevels] gave for root, whose bodies run as
 // [level.bodies] said before.
 func (b build) streamPlanned(ctx context.Context, root, segments *level, bodies []string) (source, error) {
-	b.held, b.written = map[*stmt.Body]*heldBody{}, root.each()
+	b.held = map[*stmt.Body]*heldBody{}
 	src, err := b.stream(ctx, segments)
 	if err != nil {
-		return nil, root.withAliases(err)
+		return nil, err
 	}
-	return &named{source: src, as: root.columns, bodies: bodies, joins: slices.ContainsFunc(b.written, func(l *level) bool { return l.items != nil })}, nil
+	return &named{source: src, as: root.columns, bodies: bodies, joins: slices.ContainsFunc(root.each(), func(l *level) bool { return l.items != nil })}, nil
 }
 
 // tables looks up those of the level and of the levels in it, in the order in which SQLite does: that of the text of a
@@ -1274,7 +1271,7 @@ func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, r *resultList
 	}
 	refusal := func(key int) error {
 		return &stmt.NotSupportedError{Offset: agg.GroupOffsets[key],
-			What: "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX, of which SQLite shows one by how it runs the statement; add 0.0 to the expression that computes it, as in x * y + 0.0, everywhere the statement has it, and keep its name with AS"}
+			What: "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"}
 	}
 	of := columnPositions(t)
 	w := newWritten()
@@ -1726,7 +1723,7 @@ func bodyTable(scan *Scan, body *Body, compound bool, names []string) (*s4qlpb.C
 		for n := 1; taken[fold(name)]; n++ {
 			if n > 4 && !compound {
 				// SQLite goes on with a random number.
-				return nil, &stmt.NotSupportedError{What: "more than five columns of one name in a CTE or a subquery in FROM; give each an alias of its own", Offset: body.Offset}
+				return nil, &stmt.NotSupportedError{What: "more than five columns of one name in a CTE or a subquery in FROM", Offset: body.Offset}
 			}
 			name = fmt.Sprintf("%s:%d", withoutNumber(name), n)
 		}
@@ -1819,28 +1816,23 @@ func (l *level) describe() {
 		c.SetType(l.types[i].column())
 	}
 	var key []uint32
-	var hidden []keyName
-	show := func(name keyName, is func(i int) bool) {
+	// hidden is whether the rows lack a part of what tells them apart.
+	hidden := false
+	show := func(is func(i int) bool) {
 		for i := range r.items {
 			if is(i) {
 				key = append(key, uint32(i))
 				return
 			}
 		}
-		hidden = append(hidden, name)
+		hidden = true
 	}
 	switch {
 	case l.query.scan() == nil, a != nil && a.GroupBy == nil:
 		around.one = true
 	case a != nil:
 		for g, e := range a.GroupBy {
-			name := keyName{written: "the expression of its GROUP BY"}
-			if e.Kind == stmt.ExprColumn {
-				if name = keyNameOf(e.Column.Value); e.Column.Qualifier != "" {
-					name.written = identifier(e.Column.Qualifier) + "." + name.written
-				}
-			}
-			show(name, func(i int) bool {
+			show(func(i int) bool {
 				c := r.results[i]
 				if v, ok := c.Value.(*Arithmetic); ok {
 					return v.Expression.Group == g+1
@@ -1862,21 +1854,18 @@ func (l *level) describe() {
 				continue
 			}
 			for _, k := range of.sets[0].columns {
-				show(keyNameOf(l.table.GetColumns()[k].GetName()), func(i int) bool { return r.items[i].position == k })
+				show(func(i int) bool { return r.items[i].position == k })
 			}
 		}
 		if l.keys == nil {
-			primary := l.table.GetPrimaryKey()
-			if l.unkeyed != nil {
-				hidden, around.deep, primary = slices.Clone(l.unkeyed), true, l.shown
-			}
-			for _, k := range primary {
-				show(keyNameOf(l.table.GetColumns()[k].GetName()), func(i int) bool { return r.items[i].position == int(k) })
+			hidden = l.unkeyed
+			for _, k := range l.table.GetPrimaryKey() {
+				show(func(i int) bool { return r.items[i].position == int(k) })
 			}
 		}
 		// The arms of a UNION ALL can give a row twice, and DISTINCT and the groups leave one.
 		around.alike = l.alike && !l.query.Root.(*Project).Distinct
-		if hidden == nil {
+		if !hidden {
 			around.keys = keys
 		}
 		if shown := (tableKeys{sets: []uniqueSet{{columns: l.distinct}}}).shownBy(at, len(r.items), l.around.bugs).sets; l.distinct != nil && shown != nil {
@@ -1887,8 +1876,8 @@ func (l *level) describe() {
 				around.distinct = append(around.distinct, i)
 			}
 		}
-		if hidden != nil && l.query.Root.(*Project).Distinct {
-			key, hidden = nil, nil
+		if hidden && l.query.Root.(*Project).Distinct {
+			key, hidden = nil, false
 			for i := range r.items {
 				key = append(key, uint32(i))
 			}
@@ -1896,7 +1885,7 @@ func (l *level) describe() {
 			// Equal rows get other numbers, of which one is enough.
 			for i, c := range r.results {
 				if v, ok := c.Value.(*Arithmetic); ok && v.Expression.Window.Function == stmt.WindowRowNumber {
-					key, around.alike = append(key, uint32(r.starts[i])), hidden != nil && around.alike
+					key, around.alike = append(key, uint32(r.starts[i])), hidden && around.alike
 					if around.keys != nil {
 						around.keys = append(around.keys, tableKeys{to: len(r.items), sets: []uniqueSet{{columns: []int{r.starts[i]}}}})
 					}
@@ -1905,8 +1894,8 @@ func (l *level) describe() {
 			}
 		}
 	}
-	if hidden != nil {
-		around.shown, key = key, nil
+	if hidden {
+		key = nil
 	}
 	t.SetPrimaryKey(key)
 	around.unkeyed = hidden
@@ -1915,19 +1904,6 @@ func (l *level) describe() {
 	}
 	// Every other select gives no more rows than the one row that it reads.
 	around.one = around.one || l.items == nil && l.one
-}
-
-// keyName is the name of a column that tells the rows of a level apart: as it is, or "" for an
-// expression, and as a message writes it.
-type keyName struct{ column, written string }
-
-// keyNameOf the column name of a table, or of a join, which a message writes with its table before it.
-func keyNameOf(name string) keyName {
-	table, column, scoped := strings.Cut(name, "\x00")
-	if !scoped {
-		return keyName{name, identifier(name)}
-	}
-	return keyName{column, identifier(table) + "." + identifier(column)}
 }
 
 // at gives the position of the column n in the table of the level.
@@ -2020,8 +1996,7 @@ func oneType(t *s4qlpb.CreateTable, list *resultList, d *distinct, o *Order) err
 }
 
 // total refuses the limit l of the level over the rows of a body whose ORDER BY by does not tell
-// them apart. It names the columns to order by as the body shows them, or else what the body has to
-// show.
+// them apart.
 func (l *level) total(how reading, by []core.KeyColumn, limit *Limit) error {
 	if l.compound() {
 		var positions []int
@@ -2036,21 +2011,19 @@ func (l *level) total(how reading, by []core.KeyColumn, limit *Limit) error {
 	if limit == nil || l.bugs.bodyTiesTaken {
 		return nil
 	}
-	return l.tie(how, "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ", "order by", limit.Offset, l.hides, positionsIn(by))
+	return l.tie(how, "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", limit.Offset, positionsIn(by))
 }
 
 // orderWindow refuses a row_number of the level over the rows of a body, at the offset, whose window does not
 // tell them apart. ordered reports whether it has the column k as a term.
 func (l *level) orderWindow(how reading, offset int, ordered func(k int) bool) error {
-	return l.tie(how, "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", "order its window by", offset,
-		// A column comes before an alias in a window.
-		func(string, int) bool { return false }, ordered)
+	return l.tie(how, "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", offset, ordered)
 }
 
 // apart is [rowKeys.apart] for the rows of the body.
 func (r *bodyRead) apart(holds func(position int) bool) (indexes []string, ok bool) {
 	if r.keys == nil {
-		return nil, r.unkeyed == nil && (uniqueSet{columns: primaryKey(r.from)}).held(holds)
+		return nil, !r.unkeyed && (uniqueSet{columns: primaryKey(r.from)}).held(holds)
 	}
 	if r.distinct != nil && (uniqueSet{columns: r.distinct}).held(holds) {
 		return nil, true
@@ -2058,92 +2031,15 @@ func (r *bodyRead) apart(holds func(position int) bool) (indexes []string, ok bo
 	return r.keys.apart(holds)
 }
 
-// tie refuses, as what at the offset, an order that does not tell the rows of a body apart, and names the
-// columns to order by, after the words order. hides is [level.hides] for that order, and ordered reports
+// tie refuses, as what at the offset, an order that does not tell the rows of a body apart, where ordered reports
 // whether it has the column k of the body.
-func (l *level) tie(how reading, what, order string, offset int, hides func(name string, k int) bool, ordered func(k int) bool) error {
-	if indexes, ok := l.apart(ordered); ok {
-		how.needs(indexes)
-		return nil
+func (l *level) tie(how reading, what string, offset int, ordered func(k int) bool) error {
+	indexes, ok := l.apart(ordered)
+	if !ok {
+		return &stmt.NotSupportedError{Offset: offset, What: what}
 	}
-	var rest []string
-	// aliased are the names with the alias x, which the statement does not have yet.
-	var aliased []string
-	nameOf := func(k int) string {
-		name := identifier(l.from.GetColumns()[k].GetName())
-		if hides(l.from.GetColumns()[k].GetName(), k) {
-			// The ORDER BY would take the name for that of the result column.
-			scan := l.query.scan()
-			switch {
-			case scan.Alias.Raw != "":
-				name = identifier(scan.Alias.Value) + "." + name
-			case scan.Table.Raw != "":
-				name = identifier(scan.Table.Value) + "." + name
-			default:
-				name = "x." + name
-				aliased = append(aliased, name)
-			}
-		}
-		return name
-	}
-	beside := ""
-	if l.keys != nil {
-		_, rest, beside = l.keys.lacking(ordered, nameOf, true)
-	} else {
-		for _, k := range slices.Concat(l.shown, l.from.GetPrimaryKey()) {
-			if !ordered(int(k)) {
-				rest = append(rest, nameOf(int(k)))
-			}
-		}
-	}
-	named := ""
-	if slices.ContainsFunc(aliased, func(name string) bool { return slices.Contains(rest, name) || strings.Contains(beside, " "+name) }) {
-		named = ", with x as the alias of the subquery"
-	}
-	switch {
-	case l.unkeyed != nil:
-		var names []string
-		for _, n := range l.unkeyed {
-			names = append(names, n.written)
-		}
-		what := what + "add " + strings.Join(names, ", ") + " to its list"
-		if l.deep {
-			what += " and to that of each body inside it that lacks it"
-		}
-		shown := columnPositions(l.from)
-		if l.deep || slices.ContainsFunc(l.unkeyed, func(n keyName) bool {
-			// A second column of a name gets another one, and so do these two words.
-			name := fold(n.column)
-			_, taken := shown[name]
-			shown[name] = -1
-			return taken || name == "true" || name == "false" || hides(n.column, -1)
-		}) {
-			what += ", under a name of its own"
-		}
-		what += ", and " + order + " it"
-		if rest != nil {
-			what += " and " + strings.Join(rest, ", ")
-		}
-		return &stmt.NotSupportedError{Offset: offset, What: what + " too" + named}
-	case rest != nil:
-		return &stmt.NotSupportedError{Offset: offset, What: what + order + " " + strings.Join(rest, ", ") + " too" + named + beside}
-	}
+	how.needs(indexes)
 	return nil
-}
-
-// hides reports whether a result column of the level with another value has the name of the column k of
-// its body, or of one that the body does not show, for which k is -1, as its alias, which an ORDER BY
-// takes first.
-func (l *level) hides(name string, k int) bool {
-	starred := false
-	for _, r := range l.query.Select.Results {
-		starred = starred || r.Star
-		// Beside a *, the name with its table is right whichever of the two an ORDER BY takes.
-		if r.Alias.Raw != "" && fold(r.Alias.Value) == fold(name) && (starred || r.Column == (stmt.Name{}) || l.at(r.Column) != k) {
-			return true
-		}
-	}
-	return false
 }
 
 // lazy is the source of the rows of a body, which it builds when the first of them is asked for, so

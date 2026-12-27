@@ -13,7 +13,7 @@ type windowSequence struct {
 	setup []string
 	// indexes are the names of the indexes of the setup.
 	indexes []string
-	// queue holds the setup, and the calls that follow the advice of a refusal.
+	// queue holds the setup, and the calls that follow a refusal.
 	queue []Call
 	// pair is whether the primary keys have two columns, m and k of laps and k and m of crews, and not k
 	// alone.
@@ -641,47 +641,45 @@ func (d *windowDraw) call() Call {
 	return c
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts the one that the advice leads to in
-// the queue.
+// refused draws a statement that s4ql refuses, and puts one that it runs in the queue.
 func (s *windowSequence) refused(r Rand) Call {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
 	where := pick("", "", " where h > 0", " where g = 1", " where s is not null")
-	// key is the primary key of laps, which stands for $key in a statement and in its advice.
+	// key is the primary key of laps, which stands for $key in a statement and in the one that follows it.
 	key := "k"
 	if s.pair {
 		key = "m, k"
 	}
-	refuse := func(why, src, advice, follow string) Call {
-		src, advice, follow = strings.ReplaceAll(src, "$key", key), strings.ReplaceAll(advice, "$key", key), strings.ReplaceAll(follow, "$key", key)
+	refuse := func(why, src, form, follow string) Call {
+		src, form, follow = strings.ReplaceAll(src, "$key", key), strings.ReplaceAll(form, "$key", key), strings.ReplaceAll(follow, "$key", key)
 		s.queue = append(s.queue, Call{Src: follow, Query: true, Supported: true, Follows: why})
-		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
+		return Call{Src: src, Query: true, Refusal: why, Form: form}
 	}
 	x, y := pick("g", "h", "s"), pick("g", "h", "s")
-	const alone = "; select the rows with the terms of the window in ORDER BY, and compute the value in the application"
 	switch r.IntN(22) {
 	case 18:
-		return refuse("end the ORDER BY of a window over a body with its key", fmt.Sprintf("select n, row_number() over (order by n) from (select %v, count(*) as n from laps%v group by %[1]v)", x, where), "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by "+x+" too", fmt.Sprintf("select n, row_number() over (order by n, %v) from (select %[1]v, count(*) as n from laps%v group by %[1]v)", x, where))
+		return refuse("end the ORDER BY of a window over a body with its key", fmt.Sprintf("select n, row_number() over (order by n) from (select %v, count(*) as n from laps%v group by %[1]v)", x, where), "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", fmt.Sprintf("select n, row_number() over (order by n, %v) from (select %[1]v, count(*) as n from laps%v group by %[1]v)", x, where))
 	case 19:
-		return refuse("list the key of a body for a window over it", fmt.Sprintf("with x as (select count(*) as n from laps%v group by %v) select n, row_number() over (order by n) from x", where, x), "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; add "+x+" to its list, and order its window by it too", fmt.Sprintf("with x as (select %v, count(*) as n from laps%v group by %[1]v) select n, row_number() over (order by n, %[1]v) from x", x, where))
+		return refuse("list the key of a body for a window over it", fmt.Sprintf("with x as (select count(*) as n from laps%v group by %v) select n, row_number() over (order by n) from x", where, x), "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", fmt.Sprintf("with x as (select %v, count(*) as n from laps%v group by %[1]v) select n, row_number() over (order by n, %[1]v) from x", x, where))
 	case 20:
-		return refuse("filter around a number", fmt.Sprintf("select k from laps where row_number() over (partition by %v order by $key) = 1", x), "window function outside the select list; select it, with an alias, beside the primary key", fmt.Sprintf("select k from (select $key, row_number() over (partition by %v order by $key) as rn from laps) where rn = 1 order by $key", x))
+		return refuse("filter around a number", fmt.Sprintf("select k from laps where row_number() over (partition by %v order by $key) = 1", x), "window function outside the select list", fmt.Sprintf("select k from (select $key, row_number() over (partition by %v order by $key) as rn from laps) where rn = 1 order by $key", x))
 	case 21:
-		return refuse("run a subquery of IN with a number first", fmt.Sprintf("select k from laps where k in (select row_number() over (order by %v, $key) from laps) order by $key", x), "window function in a subquery of IN; first run the subquery as a statement of its own", fmt.Sprintf("select row_number() over (order by %v, $key) from laps", x))
+		return refuse("run a subquery of IN with a number first", fmt.Sprintf("select k from laps where k in (select row_number() over (order by %v, $key) from laps) order by $key", x), "window function in a subquery of IN", fmt.Sprintf("select row_number() over (order by %v, $key) from laps", x))
 	case 0:
 		f := pick("lag(k)", "rank()", "dense_rank()", "ntile(3)", "first_value(k)")
-		return refuse("compute another window function in the application", fmt.Sprintf("select k, %v over (order by %v, $key) from laps%v order by %[2]v, k", f, x, where), "count(*) over ()"+alone, fmt.Sprintf("select k, %v from laps%v order by %[1]v, $key", x, where))
+		return refuse("compute another window function in the application", fmt.Sprintf("select k, %v over (order by %v, $key) from laps%v order by %[2]v, k", f, x, where), "window function other than row_number and count(*) over ()", fmt.Sprintf("select k, %v from laps%v order by %[1]v, $key", x, where))
 	case 1:
-		return refuse("compute a running sum in the application", fmt.Sprintf("select k, sum(h) over (order by %v, $key) from laps%v order by %[1]v, $key", x, where), "count(*) over ()"+alone, fmt.Sprintf("select k, h from laps%v order by %v, $key", where, x))
+		return refuse("compute a running sum in the application", fmt.Sprintf("select k, sum(h) over (order by %v, $key) from laps%v order by %[1]v, $key", x, where), "window function other than row_number and count(*) over ()", fmt.Sprintf("select k, h from laps%v order by %v, $key", where, x))
 	case 2:
-		return refuse("select an aggregate over a partition with GROUP BY", fmt.Sprintf("select k, max(h) over (partition by %v) from laps%v order by $key", x, where), "aggregate over a window; select it in a statement of its own", fmt.Sprintf("select %v, max(h) from laps%v group by %[1]v", x, where))
+		return refuse("select an aggregate over a partition with GROUP BY", fmt.Sprintf("select k, max(h) over (partition by %v) from laps%v order by $key", x, where), "aggregate over a window", fmt.Sprintf("select %v, max(h) from laps%v group by %[1]v", x, where))
 	case 3:
-		return refuse("write the window in OVER", fmt.Sprintf("select k, row_number() over w from laps%v window w as (partition by %v order by $key) order by $key", where, x), "named window; write its PARTITION BY, ORDER BY, and frame in the parentheses of OVER", fmt.Sprintf("select k, row_number() over (partition by %v order by $key) from laps%v order by $key", x, where))
+		return refuse("write the window in OVER", fmt.Sprintf("select k, row_number() over w from laps%v window w as (partition by %v order by $key) order by $key", where, x), "named window", fmt.Sprintf("select k, row_number() over (partition by %v order by $key) from laps%v order by $key", x, where))
 	case 4:
-		return refuse("leave out the frame", fmt.Sprintf("select k, row_number() over (order by %v desc, $key rows 1 preceding) from laps%v order by $key", x, where), "window frame of row_number; leave it out", fmt.Sprintf("select k, row_number() over (order by %v desc, $key) from laps%v order by $key", x, where))
+		return refuse("leave out the frame", fmt.Sprintf("select k, row_number() over (order by %v desc, $key rows 1 preceding) from laps%v order by $key", x, where), "window frame of row_number", fmt.Sprintf("select k, row_number() over (order by %v desc, $key) from laps%v order by $key", x, where))
 	case 5:
-		return refuse("give the window an ORDER BY", "select k, row_number() over () from laps"+where+" order by $key", "row_number without ORDER BY in its window; add an ORDER BY with the columns of the primary key", "select k, row_number() over (order by $key) from laps"+where+" order by $key")
+		return refuse("give the window an ORDER BY", "select k, row_number() over () from laps"+where+" order by $key", "row_number without ORDER BY in its window", "select k, row_number() over (order by $key) from laps"+where+" order by $key")
 	case 6:
-		return refuse("end the ORDER BY of the window with the key", fmt.Sprintf("select k, row_number() over (partition by %v order by %v desc) from laps%v order by $key", x, y, where), "row_number under an ORDER BY that can tie; add $key to the ORDER BY of its window", fmt.Sprintf("select k, row_number() over (partition by %v order by %v desc, $key) from laps%v order by $key", x, y, where))
+		return refuse("end the ORDER BY of the window with the key", fmt.Sprintf("select k, row_number() over (partition by %v order by %v desc) from laps%v order by $key", x, y, where), "row_number under an ORDER BY that can tie", fmt.Sprintf("select k, row_number() over (partition by %v order by %v desc, $key) from laps%v order by $key", x, y, where))
 	case 7:
 		terms, missing := "i."+x, "i.k, o.k"
 		if s.pair {
@@ -690,24 +688,24 @@ func (s *windowSequence) refused(r Rand) Call {
 				terms, missing = "i.m, o.k, i.k", "o.m"
 			}
 		}
-		return refuse("end the ORDER BY of the window with every column of the keys", fmt.Sprintf("select i.k, row_number() over (order by %v) from laps as i join crews as o on o.k = i.g", terms), "row_number under an ORDER BY that can tie; add "+missing+" to the ORDER BY of its window", fmt.Sprintf("select i.k, %v, row_number() over (order by %v, %[1]v) from laps as i join crews as o on o.k = i.g", missing, terms))
+		return refuse("end the ORDER BY of the window with every column of the keys", fmt.Sprintf("select i.k, row_number() over (order by %v) from laps as i join crews as o on o.k = i.g", terms), "row_number under an ORDER BY that can tie", fmt.Sprintf("select i.k, %v, row_number() over (order by %v, %[1]v) from laps as i join crews as o on o.k = i.g", missing, terms))
 	case 8:
-		return refuse("put NULL last with a term", fmt.Sprintf("select k, row_number() over (order by %v nulls last, $key) from laps%v order by $key", x, where), "IS NULL of it for NULLS LAST", fmt.Sprintf("select k, row_number() over (order by %v is null, %[1]v, $key) from laps%v order by $key", x, where))
+		return refuse("put NULL last with a term", fmt.Sprintf("select k, row_number() over (order by %v nulls last, $key) from laps%v order by $key", x, where), "NULLS FIRST or NULLS LAST in a window", fmt.Sprintf("select k, row_number() over (order by %v is null, %[1]v, $key) from laps%v order by $key", x, where))
 	case 9:
-		return refuse("compute with the number around it", fmt.Sprintf("select k, row_number() over (order by %v, $key) - 1 from laps%v order by $key", x, where), "window function in an expression; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM", fmt.Sprintf("select k, rn - 1 from (select $key, row_number() over (order by %v, $key) as rn from laps%v) order by $key", x, where))
+		return refuse("compute with the number around it", fmt.Sprintf("select k, row_number() over (order by %v, $key) - 1 from laps%v order by $key", x, where), "window function in an expression", fmt.Sprintf("select k, rn - 1 from (select $key, row_number() over (order by %v, $key) as rn from laps%v) order by $key", x, where))
 	case 10:
-		return refuse("order by the alias of the number", fmt.Sprintf("select k from laps%v order by row_number() over (order by %v, $key)", where, x), "window function in ORDER BY; select it with an alias, and order by the alias", fmt.Sprintf("select k, row_number() over (order by %v, $key) as n1 from laps%v order by n1", x, where))
+		return refuse("order by the alias of the number", fmt.Sprintf("select k from laps%v order by row_number() over (order by %v, $key)", where, x), "window function in ORDER BY", fmt.Sprintf("select k, row_number() over (order by %v, $key) as n1 from laps%v order by n1", x, where))
 	case 11:
-		return refuse("leave the count out of ORDER BY", "select k, count(*) over () as c from laps"+where+" order by c, $key", "count(*) over () in ORDER BY; leave it out", "select k, count(*) over () as c from laps"+where+" order by $key")
+		return refuse("leave the count out of ORDER BY", "select k, count(*) over () as c from laps"+where+" order by c, $key", "count(*) over () in ORDER BY", "select k, count(*) over () as c from laps"+where+" order by $key")
 	case 12:
 		if r.IntN(2) == 0 {
-			return refuse("number the groups, and compute with the number, around them", fmt.Sprintf("select %v, row_number() over (order by %[1]v) - 1 from laps%v group by %[1]v order by %[1]v limit 2", x, where), "row_number with GROUP BY; put the SELECT, without what reads the window function, ORDER BY, and LIMIT, in a subquery in FROM", fmt.Sprintf("select %v, rn - 1 from (select %[1]v, row_number() over (order by %[1]v) as rn from (select %[1]v from laps%v group by %[1]v)) order by %[1]v limit 2", x, where))
+			return refuse("number the groups, and compute with the number, around them", fmt.Sprintf("select %v, row_number() over (order by %[1]v) - 1 from laps%v group by %[1]v order by %[1]v limit 2", x, where), "row_number with GROUP BY", fmt.Sprintf("select %v, rn - 1 from (select %[1]v, row_number() over (order by %[1]v) as rn from (select %[1]v from laps%v group by %[1]v)) order by %[1]v limit 2", x, where))
 		}
-		return refuse("number the groups around them", fmt.Sprintf("select %v, row_number() over (order by %[1]v) from laps%v group by %[1]v order by %[1]v", x, where), "row_number with GROUP BY; put the SELECT, without the window function, ORDER BY, and LIMIT, in a subquery in FROM", fmt.Sprintf("select %v, row_number() over (order by %[1]v) from (select %[1]v from laps%v group by %[1]v) order by %[1]v", x, where))
+		return refuse("number the groups around them", fmt.Sprintf("select %v, row_number() over (order by %[1]v) from laps%v group by %[1]v order by %[1]v", x, where), "row_number with GROUP BY", fmt.Sprintf("select %v, row_number() over (order by %[1]v) from (select %[1]v from laps%v group by %[1]v) order by %[1]v", x, where))
 	case 13:
-		return refuse("drop the duplicates around a count", fmt.Sprintf("select distinct %v, count(*) over () from laps%v", x, where), "DISTINCT with a window function; put the SELECT, without DISTINCT, ORDER BY, and LIMIT, in a subquery in FROM", fmt.Sprintf("select distinct %v, total from (select %[1]v, count(*) over () as total from laps%v)", x, where))
+		return refuse("drop the duplicates around a count", fmt.Sprintf("select distinct %v, count(*) over () from laps%v", x, where), "DISTINCT with a window function", fmt.Sprintf("select distinct %v, total from (select %[1]v, count(*) over () as total from laps%v)", x, where))
 	case 14:
-		return refuse("end the ORDER BY of a LIMIT with the key", fmt.Sprintf("select k, row_number() over (order by %v, $key) from laps%v order by %[1]v limit 2", x, where), "LIMIT under an ORDER BY that can tie; add the columns of a unique key of laps to the ORDER BY, such as its primary key $key", fmt.Sprintf("select k, row_number() over (order by %v, $key) from laps%v order by %[1]v, $key limit 2", x, where))
+		return refuse("end the ORDER BY of a LIMIT with the key", fmt.Sprintf("select k, row_number() over (order by %v, $key) from laps%v order by %[1]v limit 2", x, where), "LIMIT under an ORDER BY that can tie", fmt.Sprintf("select k, row_number() over (order by %v, $key) from laps%v order by %[1]v, $key limit 2", x, where))
 	case 15, 16:
 		if s.pair {
 			// The ORDER BY has one column of the key.
@@ -716,10 +714,10 @@ func (s *windowSequence) refused(r Rand) Call {
 				have, missing = missing, have
 			}
 			if r.IntN(2) == 0 {
-				return refuse("end the ORDER BY of the window with the rest of the key", fmt.Sprintf("select k, m, row_number() over (partition by %v order by %v) from laps%v", x, have, where), "row_number under an ORDER BY that can tie; add "+missing+" to the ORDER BY of its window", fmt.Sprintf("select k, m, row_number() over (partition by %v order by %v, %v) from laps%v", x, have, missing, where))
+				return refuse("end the ORDER BY of the window with the rest of the key", fmt.Sprintf("select k, m, row_number() over (partition by %v order by %v) from laps%v", x, have, where), "row_number under an ORDER BY that can tie", fmt.Sprintf("select k, m, row_number() over (partition by %v order by %v, %v) from laps%v", x, have, missing, where))
 			}
-			return refuse("end the ORDER BY of a LIMIT with the rest of the key", fmt.Sprintf("select k, count(*) over () from laps%v order by %v limit 3", where, have), "LIMIT under an ORDER BY that can tie; add "+missing+" to the ORDER BY, so that it holds the primary key m, k of laps", fmt.Sprintf("select k, count(*) over () from laps%v order by %v, %v limit 3", where, have, missing))
+			return refuse("end the ORDER BY of a LIMIT with the rest of the key", fmt.Sprintf("select k, count(*) over () from laps%v order by %v limit 3", where, have), "LIMIT under an ORDER BY that can tie", fmt.Sprintf("select k, count(*) over () from laps%v order by %v, %v limit 3", where, have, missing))
 		}
 	}
-	return refuse("leave out DISTINCT before a number", fmt.Sprintf("select distinct %v, row_number() over (order by $key) from laps%v", x, where), "DISTINCT with row_number; leave out DISTINCT", fmt.Sprintf("select %v, row_number() over (order by $key) from laps%v", x, where))
+	return refuse("leave out DISTINCT before a number", fmt.Sprintf("select distinct %v, row_number() over (order by $key) from laps%v", x, where), "DISTINCT with row_number", fmt.Sprintf("select %v, row_number() over (order by $key) from laps%v", x, where))
 }

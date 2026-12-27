@@ -194,18 +194,11 @@ func TestTyped_Message(t *testing.T) {
 			names := y.Parameters[0]
 			second := variables(y.Src)[1]
 			argument := strings.TrimPrefix(second.text, "?")
-			const what = "s for t; write s = ? in another statement"
-			refused := stmt.InKind(&stmt.NotSupportedError{What: "argument " + argument + " for " + what, Offset: second.at}, names)
-			const want = "s4ql: not supported: argument 2 for " + what + " (at offset 36)"
+			refused := &stmt.NotSupportedError{What: "argument " + argument + " for s", Offset: second.at}
+			const want = "s4ql: not supported: argument 2 for s (at offset 36)"
 			is.Equal(t, want, y.Message(refused.Error()))
 
 			// What a refusal says wrong of the parameters does not get lost.
-			unsaid := &stmt.NotSupportedError{What: "argument " + argument + " for " + what, Offset: second.at}
-			is.True(t, y.Message(unsaid.Error()) != want)
-			another := strings.Replace(refused.Error(), "such as ", "such as :x", 1)
-			if another != refused.Error() {
-				is.True(t, y.Message(another) != want)
-			}
 			if argument[0] > '9' || argument[0] < '0' {
 				number := fmt.Sprint("argument ", slices.Index(names, second.text)+1, " for s")
 				is.True(t, y.Message(strings.Replace(refused.Error(), "argument "+argument+" for s", number, 1)) != want)
@@ -243,14 +236,6 @@ func TestTyped_Message(t *testing.T) {
 				is.True(t, err != nil, y.Src)
 				is.Equal(t, want.Error(), y.Message(err.Error()), y.Src)
 
-				// What it adds or writes of the parameters and should not does not get lost.
-				at := strings.LastIndex(err.Error(), " (at offset ")
-				if strings.Contains(src, "glob") {
-					added := err.Error()[:at] + "; a statement has parameters of one kind, so where this one keeps its own, write for a ? of this advice " +
-						strings.Split(stmt.InKind(&stmt.NotSupportedError{What: "x; ?"}, y.Parameters[0]).Error(), "of this advice ")[1]
-					added = strings.TrimSuffix(added, " (at offset 0)") + err.Error()[at:]
-					is.True(t, want.Error() != y.Message(added), added)
-				}
 			}
 		}
 	})

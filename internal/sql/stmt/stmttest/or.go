@@ -14,7 +14,7 @@ type orSequence struct {
 
 func newOrSequence(r Rand) *orSequence { return &orSequence{tables: newJoinSequence(r)} }
 
-// next call: one that follows advice, a statement with an OR, a write, or the setup.
+// next call: one that follows a refusal, a statement with an OR, a write, or the setup.
 func (s *orSequence) next(r Rand) Call {
 	if len(s.tables.queue) > 0 {
 		return s.tables.next(r)
@@ -371,25 +371,25 @@ func (d *orDraw) change() Call {
 	return d.bare(c)
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts one that follows it in the queue, or a NOT
-// EXISTS, which it runs, and puts a count of the same rows there.
+// refused draws a statement that s4ql refuses, and puts one that follows it in the queue, or a NOT EXISTS, which it
+// runs, and puts a count of the same rows there.
 func (d *orDraw) refused() Call {
 	d.table()
-	where := func(why, advice, text, instead string) Call {
+	where := func(why, form, text, instead string) Call {
 		src := "select k, g from " + d.a.table + " where "
 		d.s.queue = append(d.s.queue, Call{Src: src + instead, Query: true, Supported: true, Follows: why})
-		return Call{Src: src + text, Query: true, Refusal: why, Advice: advice}
+		return Call{Src: src + text, Query: true, Refusal: why, Form: form}
 	}
 	switch d.r.IntN(5) {
 	case 0:
-		return where("write the opposite operator", "; write the opposite operator: ", "g = 1 or not h > 2", "g = 1 or h <= 2")
+		return where("write the opposite operator", "NOT operator", "g = 1 or not h > 2", "g = 1 or h <= 2")
 	case 1:
-		return where("write the opposite of each condition", "; write the opposite of each condition, with OR for AND and AND for OR", "not (g = 1 or h > 2)", "g <> 1 and h <= 2")
+		return where("write the opposite of each condition", "NOT operator", "not (g = 1 or h > 2)", "g <> 1 and h <= 2")
 	case 2:
 		// NOT EXISTS runs, beside a count of the same rows.
 		return where("", "", "g = 1 or not exists (select * from authors where k = 77)", "g = 1 or (select count(*) from authors where k = 77) = 0")
 	case 3:
-		return where("write OR as a condition of its own", "; write it as a condition of its own, or its opposite where the comparison needs it false", "(g = 1 or h > 2) = 1", "g = 1 or h > 2")
+		return where("write OR as a condition of its own", "OR as an operand", "(g = 1 or h > 2) = 1", "g = 1 or h > 2")
 	}
 	const why = "write one join for each side of the OR"
 	d.b = joinSide{map[bool]string{true: "authors", false: "posts"}[d.a.table == "posts"], ""}
@@ -399,5 +399,5 @@ func (d *orDraw) refused() Call {
 	d.s.queue = append(d.s.queue,
 		Call{Src: src + key + " = " + h, Query: true, Supported: true, Follows: why},
 		Call{Src: src + key + " = " + d.a.column("k") + " and " + key + " <> " + h, Query: true, Supported: true, Follows: why})
-	return Call{Src: src + "(" + key + " = " + h + " or " + key + " = " + d.a.column("k") + ")", Query: true, Supported: true, Refusal: why, Advice: "; an OR does not find rows; " + why}
+	return Call{Src: src + "(" + key + " = " + h + " or " + key + " = " + d.a.column("k") + ")", Query: true, Supported: true, Refusal: why, Form: withoutLookup("join")}
 }

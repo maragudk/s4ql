@@ -613,7 +613,7 @@ func (r *resultList) refuseAlias(name stmt.Name, clause string) {
 	what := "alias in " + clause
 	if clause == "GROUP BY" || clause == "ORDER BY" {
 		// Alone, an alias is a term there.
-		what = "alias in an expression of " + clause + "; write the expression that it names in its place"
+		what = "alias in an expression of " + clause
 	}
 	r.refuse(&stmt.NotSupportedError{What: what, Offset: name.Offset})
 }
@@ -1116,7 +1116,11 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 			return aggInput{}, expr.Slot{}, severalIn(at.Aggregate.String(), at.Span.Start)
 		}
 		if typ == expr.TypeText || typ == expr.TypeBlob {
-			return aggInput{}, expr.Slot{}, &stmt.NotSupportedError{What: typ.String() + " in " + at.Aggregate.String(), Offset: at.Span.Start}
+			in := " in sum"
+			if at.Aggregate == stmt.AggAvg {
+				in = " in avg"
+			}
+			return aggInput{}, expr.Slot{}, &stmt.NotSupportedError{What: typ.String() + in, Offset: at.Span.Start}
 		}
 		if at.Aggregate == stmt.AggAvg {
 			s = expr.Slot{Position: slot, Type: expr.TypeReal}
@@ -1132,7 +1136,7 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 // severalIn is "not supported" for values of several types in what compares, orders, or groups by them, at the
 // offset.
 func severalIn(what string, offset int) error {
-	return &stmt.NotSupportedError{What: "values of several types in " + what + expr.OneType, Offset: offset}
+	return &stmt.NotSupportedError{What: "values of several types in " + what, Offset: offset}
 }
 
 // exprTypeOfValue maps a bound [*s4qlpb.Value] to its [expr.Type].

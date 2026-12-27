@@ -15,7 +15,7 @@ type distinctSequence struct {
 	// indexes are the names of the indexes of the setup, and leads the columns of those of items.
 	indexes []string
 	leads   [][]string
-	// queue holds the setup, and the calls that follow the advice of a refusal.
+	// queue holds the setup, and the calls that follow a refusal.
 	queue []Call
 }
 
@@ -326,20 +326,19 @@ func (d *distinctDraw) call() Call {
 	return c
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts the one that the advice leads to in
-// the queue.
+// refused draws a statement that s4ql refuses, and puts one that it runs in the queue.
 func (s *distinctSequence) refused(r Rand) Call {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
 	where := pick("", "", " where h > 0", " where g = 1", " where s is not null")
-	refuse := func(why, src, advice, follow string) Call {
+	refuse := func(why, src, form, follow string) Call {
 		if follow != "" {
 			s.queue = append(s.queue, Call{Src: follow, Query: true, Supported: true, Follows: why})
 		}
-		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
+		return Call{Src: src, Query: true, Refusal: why, Form: form}
 	}
 	// The pass takes the statements of those that need the table, and the engine refuses them.
-	engine := func(why, src, advice, follow string) Call {
-		c := refuse(why, src, advice, follow)
+	engine := func(why, src, form, follow string) Call {
+		c := refuse(why, src, form, follow)
 		c.Supported = true
 		return c
 	}
@@ -349,30 +348,30 @@ func (s *distinctSequence) refused(r Rand) Call {
 	}
 	switch r.IntN(9) {
 	case 0:
-		return engine("add the term to the list", fmt.Sprintf("select distinct %v from items%v order by %v", a, where, b), "; add "+b+" to the list",
+		return engine("add the term to the list", fmt.Sprintf("select distinct %v from items%v order by %v", a, where, b), "ORDER BY outside the list of SELECT DISTINCT",
 			fmt.Sprintf("select distinct %v, %v from items%v order by %[2]v", a, b, where))
 	case 1:
-		return engine("group and order by min", fmt.Sprintf("select distinct %v from items%v order by %v", a, where, b), "or write GROUP BY in place of DISTINCT and ORDER BY min("+b+")",
+		return engine("group and order by min", fmt.Sprintf("select distinct %v from items%v order by %v", a, where, b), "ORDER BY outside the list of SELECT DISTINCT",
 			fmt.Sprintf("select %v from items%v group by %[1]v order by min(%[3]v)", a, where, b))
 	case 2:
-		return engine("order by the whole list", fmt.Sprintf("select distinct %v, %v from items%v limit 2", a, b, where), "without ORDER BY; add ORDER BY ",
+		return engine("order by the whole list", fmt.Sprintf("select distinct %v, %v from items%v limit 2", a, b, where), "LIMIT on SELECT DISTINCT without ORDER BY",
 			fmt.Sprintf("select distinct %v, %v from items%v order by %[1]v, %[2]v limit 2", a, b, where))
 	case 3:
 		b = pick("k * 2", "k + 1")
-		return engine("add the rest to the order", fmt.Sprintf("select distinct %v, %v from items%v order by %[1]v limit 3", a, b, where), "under an ORDER BY that can tie; add "+b+" to the ORDER BY",
+		return engine("add the rest to the order", fmt.Sprintf("select distinct %v, %v from items%v order by %[1]v limit 3", a, b, where), "LIMIT on SELECT DISTINCT under an ORDER BY that can tie",
 			fmt.Sprintf("select distinct %v, %v from items%v order by %[1]v, %[2]v limit 3", a, b, where))
 	case 4:
-		return engine("add the key to the order", fmt.Sprintf("select distinct * from items%v order by %v desc limit 3", where, a), "under an ORDER BY that can tie; add k to the ORDER BY",
+		return engine("add the key to the order", fmt.Sprintf("select distinct * from items%v order by %v desc limit 3", where, a), "LIMIT on SELECT DISTINCT under an ORDER BY that can tie",
 			fmt.Sprintf("select distinct * from items%v order by %v desc, k limit 3", where, a))
 	case 5:
-		return refuse("leave out DISTINCT beside GROUP BY", fmt.Sprintf("select distinct %v, count(*) from items%v group by %[1]v", a, where), "DISTINCT with GROUP BY; leave out DISTINCT",
+		return refuse("leave out DISTINCT beside GROUP BY", fmt.Sprintf("select distinct %v, count(*) from items%v group by %[1]v", a, where), "DISTINCT with GROUP BY",
 			fmt.Sprintf("select %v, count(*) from items%v group by %[1]v", a, where))
 	case 6:
-		return refuse("leave out DISTINCT beside an aggregate", "select distinct count(*) from items"+where, "DISTINCT with an aggregate; leave out DISTINCT", "select count(*) from items"+where)
+		return refuse("leave out DISTINCT beside an aggregate", "select distinct count(*) from items"+where, "DISTINCT with an aggregate", "select count(*) from items"+where)
 	case 7:
 		// Both run: the count of the values, whose rules [Profile.CountDistinct] checks, and the values.
 		s.queue = append(s.queue, Call{Src: fmt.Sprintf("select distinct %v from items where %[1]v is not null", a), Query: true, Supported: true})
 		return Call{Src: "select count(distinct " + a + ") from items", Query: true}
 	}
-	return refuse("leave out DISTINCT beside randomblob", "select distinct randomblob(1) from items"+where, "DISTINCT with randomblob; leave out DISTINCT", "")
+	return refuse("leave out DISTINCT beside randomblob", "select distinct randomblob(1) from items"+where, "DISTINCT with randomblob", "")
 }

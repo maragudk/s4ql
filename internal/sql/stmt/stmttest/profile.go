@@ -464,32 +464,29 @@ var (
 	Aggregates = &Profile{Name: "aggregates", Faults: []string{areaAggregates}, Aim: 3, Weights: weights(2, 18, 18, 1, 5, 3, 4, 1), Where: 3, Indexes: 2,
 		Columns: 3, ValueFirst: 3, Parameters: 3, Around: [2]int{8, 32}, Transactions: 2, Keys: 2, Subquery: 6, Arithmetic: 4, TextFunctions: 6, Random: 8,
 		TableNames: 2, Aggregates: 3}
-	// Joins writes inner and left joins of two tables of its own, and of each with itself: lookups by
-	// the primary key and by an index, with a value of the outer row, a constant, or a subquery;
-	// conditions in ON and in WHERE on either table, on both, and between values; every ORDER BY that
-	// the loops deliver and others, with and without LIMIT; aggregates and groups, also with a column
-	// that one clause writes with its table and another without; and the forms that
-	// s4ql refuses with advice, each followed by the statement that the advice leads to.
+	// Joins writes inner and left joins of two tables of its own, and of each with itself: lookups by the primary key
+	// and by an index, with a value of the outer row, a constant, or a subquery; conditions in ON and in WHERE on
+	// either table, on both, and between values; every ORDER BY that the loops deliver and others, with and without
+	// LIMIT; aggregates and groups, also with a column that one clause writes with its table and another without; and
+	// the forms that s4ql refuses, each followed by a statement that it runs.
 	Joins = &Profile{Name: "joins", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Joins: true}
-	// Distinct writes SELECT DISTINCT of two tables of its own, over one of them and over their joins,
-	// whose lists repeat rows, side by side in a key and apart, with NULL and with zeros of both signs;
-	// with every ORDER BY of terms of the list, with and without LIMIT; with a DISTINCT in a scalar
-	// subquery that alone leaves it one row, and in EXISTS; and the forms that s4ql refuses with
-	// advice, each followed by the statement that the advice leads to.
+	// Distinct writes SELECT DISTINCT of two tables of its own, over one of them and over their joins, whose lists
+	// repeat rows, side by side in a key and apart, with NULL and with zeros of both signs; with every ORDER BY of
+	// terms of the list, with and without LIMIT; with a DISTINCT in a scalar subquery that alone leaves it one row,
+	// and in EXISTS; and the forms that s4ql refuses, each followed by a statement that it runs.
 	Distinct = &Profile{Name: "distinct", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Distinct: true}
-	// CountDistinct writes count(distinct x) over a table of its own and over its joins with another,
-	// alone and beside other aggregates and other count(distinct x), in the select list, in HAVING, and
-	// in ORDER BY, over the whole input and over groups, whose values repeat side by side and apart, are
-	// NULL, and are zeros of both signs; in scalar subqueries of selects and of writes; and the forms
-	// with DISTINCT that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	// CountDistinct writes count(distinct x) over a table of its own and over its joins with another, alone and beside
+	// other aggregates and other count(distinct x), in the select list, in HAVING, and in ORDER BY, over the whole
+	// input and over groups, whose values repeat side by side and apart, are NULL, and are zeros of both signs; in
+	// scalar subqueries of selects and of writes; and the forms with DISTINCT that s4ql refuses, each followed by a
+	// statement that it runs.
 	CountDistinct = &Profile{Name: "countdistinct", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, CountDistinct: true}
-	// Time writes the forms that read the time of the statement, current_timestamp, current_date,
-	// current_time, date, time, datetime, unixepoch, and julianday, on two tables of its own: in DEFAULT,
-	// on the key too, in SET and DO UPDATE, in the select list, WHERE, ON, HAVING, aggregates, and
-	// subqueries, and the forms that s4ql refuses with advice, each followed by the statement that the
-	// advice leads to. Each call has a time of its own, which is often the last millisecond of a second, a
-	// minute, an hour, a day, or a year, and in years before 0 too. Every ORDER BY gives the rows one
-	// order alone.
+	// Time writes the forms that read the time of the statement, current_timestamp, current_date, current_time, date,
+	// time, datetime, unixepoch, and julianday, on two tables of its own: in DEFAULT, on the key too, in SET and DO
+	// UPDATE, in the select list, WHERE, ON, HAVING, aggregates, and subqueries, and the forms that s4ql refuses, each
+	// followed by a statement that it runs. Each call has a time of its own, which is often the last millisecond of a
+	// second, a minute, an hour, a day, or a year, and in years before 0 too. Every ORDER BY gives the rows one order
+	// alone.
 	Time = &Profile{Name: "time", Weights: weights(1, 6, 10, 0, 5, 1, 0, 0), Transactions: 4, Parameters: 1, Time: true}
 	// Inserts weighs the inserts of several rows: of two to six rows and now and then of 31, with a list
 	// and without, with literals and parameters, with defaults that each row computes, and with
@@ -499,167 +496,153 @@ var (
 	// it, a value of another type, a text that is too long, and another number of values.
 	Inserts = &Profile{Name: "inserts", Faults: []string{areaRows}, Aim: 3, Weights: weights(3, 22, 4, 1, 2, 2, 2, 1), Where: 1, Indexes: 1, Columns: 2,
 		Defaults: 1, DefaultExpressions: 3, Parameters: 3, Transactions: 3, Keys: 1, Returning: 3, KeyLeftOut: 8, Upserts: 2, Rows: 1}
-	// Or writes OR in WHERE of a select, an update, and a delete, in ON of an inner and of a left join, in
-	// HAVING, and in WHERE of a subquery, with sides of every kind of condition, joined by AND and nested,
-	// beside conditions that serve each access; sides that fail, before and after one that guards them;
-	// and the forms that s4ql refuses with advice, each followed by the statement that the advice leads
-	// to. Its tables are those of Joins.
+	// Or writes OR in WHERE of a select, an update, and a delete, in ON of an inner and of a left join, in HAVING, and
+	// in WHERE of a subquery, with sides of every kind of condition, joined by AND and nested, beside conditions that
+	// serve each access; sides that fail, before and after one that guards them; and the forms that s4ql refuses, each
+	// followed by a statement that it runs. Its tables are those of Joins.
 	Or = &Profile{Name: "or", Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Ors: true}
-	// Joins3 writes chains of joins, of three to five tables of its own: inner and left joins in every
-	// order, each found by a column of any earlier table; conditions on any tables in each ON and in WHERE,
-	// also two on one table in two places, of which one guards an error of the other; orders that the loops
-	// deliver and others; aggregates and groups, as in Joins; and the forms that s4ql refuses with advice, each
-	// followed by the statement that the advice leads to.
+	// Joins3 writes chains of joins, of three to five tables of its own: inner and left joins in every order, each
+	// found by a column of any earlier table; conditions on any tables in each ON and in WHERE, also two on one table
+	// in two places, of which one guards an error of the other; orders that the loops deliver and others; aggregates
+	// and groups, as in Joins; and the forms that s4ql refuses, each followed by a statement that it runs.
 	Joins3 = &Profile{Name: "joins3", Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Chains: true}
-	// Conditional writes CASE, coalesce, ifnull, nullif, and iif on two tables of its own and on a join of
-	// two others: in the select list, WHERE, ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates, SET, an
-	// upsert, and a default; with operators that fail in a branch that is taken for some rows; and the
-	// forms that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	// Conditional writes CASE, coalesce, ifnull, nullif, and iif on two tables of its own and on a join of two others:
+	// in the select list, WHERE, ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates, SET, an upsert, and a
+	// default; with operators that fail in a branch that is taken for some rows; and the forms that s4ql refuses, each
+	// followed by a statement that it runs.
 	Conditional = &Profile{Name: "conditional", Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, Conditional: true}
-	// CTE writes selects over a common table expression or a subquery in FROM, one to three of them in each
-	// other, of two tables of its own and now and then of their joins: bodies that are plain and those
-	// with LIMIT, an aggregate, GROUP BY, or DISTINCT, also over each other, each with conditions, errors,
-	// and values of its own; under a select of every such form; with lists of names, and names that are
-	// those of a table; and the forms that s4ql refuses with advice, each followed by the statement that
-	// the advice leads to.
+	// CTE writes selects over a common table expression or a subquery in FROM, one to three of them in each other, of
+	// two tables of its own and now and then of their joins: bodies that are plain and those with LIMIT, an aggregate,
+	// GROUP BY, or DISTINCT, also over each other, each with conditions, errors, and values of its own; under a select
+	// of every such form; with lists of names, and names that are those of a table; and the forms that s4ql refuses,
+	// each followed by a statement that it runs.
 	CTE = &Profile{Name: "cte", slot: 28, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, CTE: true}
-	// InSubquery writes IN and NOT IN of a subquery in WHERE of a select, an update, and a delete, in ON
-	// of an inner and of a left join, and in HAVING, alone, beside other conditions, and in the sides of
-	// an OR. The subquery reads the table of the statement or another one, or joins two, with conditions,
-	// aggregates, GROUP BY, HAVING, DISTINCT, ORDER BY, and LIMIT, and gives NULL, duplicates, no row, and
-	// errors; and it writes the forms that s4ql refuses with advice, each followed by the statement that
-	// the advice leads to. Its tables are those of Joins.
+	// InSubquery writes IN and NOT IN of a subquery in WHERE of a select, an update, and a delete, in ON of an inner
+	// and of a left join, and in HAVING, alone, beside other conditions, and in the sides of an OR. The subquery reads
+	// the table of the statement or another one, or joins two, with conditions, aggregates, GROUP BY, HAVING,
+	// DISTINCT, ORDER BY, and LIMIT, and gives NULL, duplicates, no row, and errors; and it writes the forms that s4ql
+	// refuses, each followed by a statement that it runs. Its tables are those of Joins.
 	InSubquery = &Profile{Name: "insubquery", slot: Slots, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Sets: true}
-	// ReturningExprs computes values in RETURNING of an insert of one row and of several, with and without
-	// ON CONFLICT, of an update, and of a delete, over the row as it is written or was: arithmetic, text,
-	// conditions, LIKE, whole numbers of a REAL column in a CASE and in a function, the time of the
-	// statement, and random bytes, beside columns and *, with aliases and with parameters; values that fail for some rows, for all, or before the first; and the forms that s4ql
-	// refuses with advice, each followed by the statements that the advice leads to.
+	// ReturningExprs computes values in RETURNING of an insert of one row and of several, with and without ON
+	// CONFLICT, of an update, and of a delete, over the row as it is written or was: arithmetic, text, conditions,
+	// LIKE, whole numbers of a REAL column in a CASE and in a function, the time of the statement, and random bytes,
+	// beside columns and *, with aliases and with parameters; values that fail for some rows, for all, or before the
+	// first; and the forms that s4ql refuses, each followed by statements that it runs.
 	ReturningExprs = &Profile{Name: "returningexprs", slot: 30, Weights: weights(1, 13, 1, 0, 8, 5, 0, 0), Transactions: 4, Parameters: 1, ReturningExprs: true}
-	// ValuesExprs writes inserts of one to four rows with expressions of every kind in VALUES, also of the
-	// key and with NULL, with a default beside them that reads the time or draws bytes, with both actions
-	// of ON CONFLICT, and with RETURNING; expressions that fail, of the first row and of a later one;
-	// names and numbers of values that SQLite refuses; and the forms that s4ql refuses with advice, each
-	// followed by the statement that the advice leads to. Each call has a time of its own, as in Time.
+	// ValuesExprs writes inserts of one to four rows with expressions of every kind in VALUES, also of the key and
+	// with NULL, with a default beside them that reads the time or draws bytes, with both actions of ON CONFLICT, and
+	// with RETURNING; expressions that fail, of the first row and of a later one; names and numbers of values that
+	// SQLite refuses; and the forms that s4ql refuses, each followed by a statement that it runs. Each call has a time
+	// of its own, as in Time.
 	ValuesExprs = &Profile{Name: "valuesexprs", slot: 29, Weights: weights(1, 18, 3, 0, 1, 2, 0, 0), Transactions: 4, Parameters: 1, ValuesExprs: true}
-	// Keys writes every statement on two tables with a primary key of several columns, and on their joins
-	// with each other and with a table whose key is one column: inserts of one row and several, upserts on
-	// the key in any order of its columns and on other columns, updates of a part of the key, deletes, and
-	// queries by every column of the key, by a leading part of it, and by such a part and a range, in every
-	// order; with NULL for a column of the key; and the forms that s4ql refuses with advice, each followed by
-	// the statement that the advice leads to.
+	// Keys writes every statement on two tables with a primary key of several columns, and on their joins with each
+	// other and with a table whose key is one column: inserts of one row and several, upserts on the key in any order
+	// of its columns and on other columns, updates of a part of the key, deletes, and queries by every column of the
+	// key, by a leading part of it, and by such a part and a range, in every order; with NULL for a column of the key;
+	// and the forms that s4ql refuses, each followed by a statement that it runs.
 	Keys = &Profile{Name: "keys", slot: 33, Weights: weights(1, 7, 14, 0, 5, 2, 0, 0), Transactions: 4, Parameters: 1, KeyColumns: true}
-	// Like writes LIKE and NOT LIKE, with ESCAPE and without, in WHERE of a select, an update, and a delete,
-	// in ON of an inner and of a left join, in HAVING, in GROUP BY, in the select list, and in WHERE of a
-	// subquery, alone, joined by AND, and in an OR, beside conditions that serve each access. The operands
-	// are columns of every type, literals, arguments, and computed texts, and the texts differ in the case
-	// of ASCII and of other letters and hold wildcards; an escape fails, before and after a condition that
-	// guards it; and the forms that s4ql refuses with advice are each followed by the statement that the
-	// advice leads to. Its two tables are its own.
+	// Like writes LIKE and NOT LIKE, with ESCAPE and without, in WHERE of a select, an update, and a delete, in ON of
+	// an inner and of a left join, in HAVING, in GROUP BY, in the select list, and in WHERE of a subquery, alone,
+	// joined by AND, and in an OR, beside conditions that serve each access. The operands are columns of every type,
+	// literals, arguments, and computed texts, and the texts differ in the case of ASCII and of other letters and hold
+	// wildcards; an escape fails, before and after a condition that guards it; and the forms that s4ql refuses are
+	// each followed by a statement that it runs. Its two tables are its own.
 	Like = &Profile{Name: "like", slot: 31, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Likes: true}
-	// TextFns writes length, upper, substr, replace, trim, instr, abs, round, unicode, char, typeof,
-	// octet_length, min and max of several arguments, and CAST on a table of every type and on a join of two others: in the
-	// select list, WHERE, ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates, SET, an upsert, and a default; with
-	// bytes that are no text, texts near the length limit, and the forms that s4ql refuses with advice, each
-	// followed by the statement that the advice leads to.
+	// TextFns writes length, upper, substr, replace, trim, instr, abs, round, unicode, char, typeof, octet_length, min
+	// and max of several arguments, and CAST on a table of every type and on a join of two others: in the select list,
+	// WHERE, ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates, SET, an upsert, and a default; with bytes
+	// that are no text, texts near the length limit, and the forms that s4ql refuses, each followed by a statement
+	// that it runs.
 	TextFns = &Profile{Name: "textfns", slot: 34, Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, TextFns: true}
 
-	// AddColumns writes ALTER TABLE ADD COLUMN on two tables of its own, of every class of column, with each
-	// form of a default and with NOT NULL, on tables with rows, without, and whose rows the transaction
-	// deleted, with a name that the table has, as a key, and with a default that is not constant; beside
-	// them every kind of statement on the columns that were added, whose older rows hold the default, on
-	// tables with indexes, also of such a column; and the other forms of ALTER TABLE, which s4ql refuses
-	// with advice. Its test begins transactions more often.
+	// AddColumns writes ALTER TABLE ADD COLUMN on two tables of its own, of every class of column, with each form of a
+	// default and with NOT NULL, on tables with rows, without, and whose rows the transaction deleted, with a name
+	// that the table has, as a key, and with a default that is not constant; beside them every kind of statement on
+	// the columns that were added, whose older rows hold the default, on tables with indexes, also of such a column;
+	// and the other forms of ALTER TABLE, which s4ql refuses. Its test begins transactions more often.
 	AddColumns = &Profile{Name: "addcolumn", slot: 36, Weights: weights(2, 8, 8, 1, 5, 3, 0, 0), Transactions: 2, Parameters: 1, AddColumns: true}
-	// Unique writes every statement on two tables with one to three unique sets of columns beside the key,
-	// of constraints and of unique indexes, which it also creates, over rows that break them too, and drops:
-	// inserts, updates, and upserts whose rows meet others, of their own statement too, on the key, on a
-	// unique set, and on any; NULL in a unique column; shifts and exchanges of unique values; and queries by
-	// the unique indexes; with the forms that s4ql refuses with advice, each followed by the statement that
-	// the advice leads to.
+	// Unique writes every statement on two tables with one to three unique sets of columns beside the key, of
+	// constraints and of unique indexes, which it also creates, over rows that break them too, and drops: inserts,
+	// updates, and upserts whose rows meet others, of their own statement too, on the key, on a unique set, and on
+	// any; NULL in a unique column; shifts and exchanges of unique values; and queries by the unique indexes; with the
+	// forms that s4ql refuses, each followed by a statement that it runs.
 	Unique = &Profile{Name: "unique", slot: 37, Weights: weights(1, 12, 9, 0, 11, 2, 2, 1), Indexes: 1, Transactions: 3, Parameters: 1, Uniques: true}
-	// Union writes selects joined by UNION ALL and UNION, two to four of them, of two tables of its own: each
-	// plain, with DISTINCT, an aggregate, or GROUP BY, of a join, over a body, without FROM, or a compound of
-	// its own, with NULL, duplicates, and errors; as a statement, as a common table expression, also one that
-	// two arms read, and as a subquery in FROM, under a select of every form; with an ORDER BY of names and
-	// positions and a LIMIT; the errors of the numbers of columns and of the ORDER BY; and the forms that s4ql
-	// refuses with advice, each followed by the statement that the advice leads to.
+	// Union writes selects joined by UNION ALL and UNION, two to four of them, of two tables of its own: each plain,
+	// with DISTINCT, an aggregate, or GROUP BY, of a join, over a body, without FROM, or a compound of its own, with
+	// NULL, duplicates, and errors; as a statement, as a common table expression, also one that two arms read, and as
+	// a subquery in FROM, under a select of every form; with an ORDER BY of names and positions and a LIMIT; the
+	// errors of the numbers of columns and of the ORDER BY; and the forms that s4ql refuses, each followed by a
+	// statement that it runs.
 	Union = &Profile{Name: "union", slot: 40, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Union: true}
-	// Windows writes count(*) over () and row_number() over (...) on a table of its own and on its joins
-	// with another, each with a key of one column or of two, and count(*) over () on their groups: windows
-	// by columns and expressions, ascending and descending, with NULL and with ties before the key that ends
-	// them, with and without PARTITION BY, one or several in a list, of which some are equal; with the ORDER
-	// BY of the window, another, one of the alias of a number, n1, and none; with a LIMIT that leaves rows
-	// out of the list and not of the count; over no row; expressions that fail in WHERE, in a window, and in
-	// the list; and the forms that s4ql refuses with advice, each followed by the statement that the advice
-	// leads to.
+	// Windows writes count(*) over () and row_number() over (...) on a table of its own and on its joins with another,
+	// each with a key of one column or of two, and count(*) over () on their groups: windows by columns and
+	// expressions, ascending and descending, with NULL and with ties before the key that ends them, with and without
+	// PARTITION BY, one or several in a list, of which some are equal; with the ORDER BY of the window, another, one
+	// of the alias of a number, n1, and none; with a LIMIT that leaves rows out of the list and not of the count; over
+	// no row; expressions that fail in WHERE, in a window, and in the list; and the forms that s4ql refuses, each
+	// followed by a statement that it runs.
 	Windows = &Profile{Name: "windows", slot: 35, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Windows: true}
-	// CorrelatedSubqueries writes EXISTS, NOT EXISTS, IN, NOT IN, and scalar subqueries that name columns of the
-	// row around them, in WHERE of a select, an update, and a delete, in ON of an inner and of a left join, in
-	// the select list, and in SET, alone, beside other conditions, and in the sides of an OR, of one table, of
-	// a join of two and three, and over a body in FROM. The subqueries read the table of the statement, also
-	// one whose name hides it, or another one, by every access, with a value that is NULL, with aggregates,
-	// GROUP BY, ORDER BY, and LIMIT 1, and with errors; and it writes the forms that s4ql refuses with advice,
-	// each followed by the statement that the advice leads to. Its tables are those of Joins.
+	// CorrelatedSubqueries writes EXISTS, NOT EXISTS, IN, NOT IN, and scalar subqueries that name columns of the row
+	// around them, in WHERE of a select, an update, and a delete, in ON of an inner and of a left join, in the select
+	// list, and in SET, alone, beside other conditions, and in the sides of an OR, of one table, of a join of two and
+	// three, and over a body in FROM. The subqueries read the table of the statement, also one whose name hides it, or
+	// another one, by every access, with a value that is NULL, with aggregates, GROUP BY, ORDER BY, and LIMIT 1, and
+	// with errors; and it writes the forms that s4ql refuses, each followed by a statement that it runs. Its tables
+	// are those of Joins.
 	CorrelatedSubqueries = &Profile{Name: "correlated", slot: 39, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Correlated: true}
-	// ForeignKeys writes every statement on three tables whose foreign keys reference each other, themselves,
-	// and in a circle, by one column and by several, to the primary key and to other unique columns, with each
-	// action of ON DELETE: inserts, updates, upserts, and deletes that break a key and that do not; chains of
-	// rows, whose rows come in any order in one statement, and their deletes; the texts that move children
-	// from a row to another; drops of parents and of their unique indexes, and keys that no parent serves,
-	// which s4ql refuses; joins of a child and its parent; and the forms of a key that s4ql refuses with
-	// advice, each followed by the statement that the advice leads to.
+	// ForeignKeys writes every statement on three tables whose foreign keys reference each other, themselves, and in a
+	// circle, by one column and by several, to the primary key and to other unique columns, with each action of ON
+	// DELETE: inserts, updates, upserts, and deletes that break a key and that do not; chains of rows, whose rows come
+	// in any order in one statement, and their deletes; the texts that move children from a row to another; drops of
+	// parents and of their unique indexes, and keys that no parent serves, which s4ql refuses; joins of a child and
+	// its parent; and the forms of a key that s4ql refuses, each followed by a statement that it runs.
 	ForeignKeys = &Profile{Name: "foreignkeys", slot: 41, Weights: weights(2, 10, 8, 1, 7, 8, 1, 1), Indexes: 1, Transactions: 3, Parameters: 1, ForeignKeys: true}
-	// Schema writes creations and drops of four tables and four indexes, with every form and place of a
-	// constraint of uniqueness, names in quotes, and names in another case, and reads sqlite_master between
-	// them in each form in which an application does: by a type, a name, and a table; in EXISTS, in IN, in a
-	// scalar subquery, and in a body; joined with itself and with a table of names; with GROUP BY, DISTINCT,
-	// ORDER BY, and LIMIT; the errors of its names; and the forms that s4ql refuses with advice, each followed
-	// by the statement that the advice leads to.
+	// Schema writes creations and drops of four tables and four indexes, with every form and place of a constraint of
+	// uniqueness, names in quotes, and names in another case, and reads sqlite_master between them in each form in
+	// which an application does: by a type, a name, and a table; in EXISTS, in IN, in a scalar subquery, and in a
+	// body; joined with itself and with a table of names; with GROUP BY, DISTINCT, ORDER BY, and LIMIT; the errors of
+	// its names; and the forms that s4ql refuses, each followed by a statement that it runs.
 	Schema = &Profile{Name: "schema", slot: 48, Weights: weights(8, 3, 20, 3, 1, 1, 5, 3), Indexes: 1, Transactions: 3, Parameters: 1, Schema: true}
-	// Params writes every kind of statement on two tables of its own with parameters as numbers and as names,
-	// by position and by name: a parameter in several places, in the clauses, the subqueries that read the row
-	// around them, the bodies, and the arms of a compound, numbers in any order and with one that no parameter
-	// has, names that differ only in their case, terms that are the same because their parameter is one, texts
-	// of several statements, errors of SQLite and of the evaluation, arguments that are not one for each
-	// parameter, and the parameters that s4ql refuses with advice, each followed by the statement that the
-	// advice leads to.
+	// Params writes every kind of statement on two tables of its own with parameters as numbers and as names, by
+	// position and by name: a parameter in several places, in the clauses, the subqueries that read the row around
+	// them, the bodies, and the arms of a compound, numbers in any order and with one that no parameter has, names
+	// that differ only in their case, terms that are the same because their parameter is one, texts of several
+	// statements, errors of SQLite and of the evaluation, arguments that are not one for each parameter, and the
+	// parameters that s4ql refuses, each followed by a statement that it runs.
 	Params = &Profile{Name: "params", slot: 46, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Params: true}
-	// InsertSelect writes inserts of the rows of a select, into the table that the select reads and into another:
-	// of a table, a join, a body before the insert and before the select, groups, DISTINCT, a compound, a window
-	// function, and the rows that the table lacks, with the columns in another order and some left out, with ON CONFLICT
-	// for rows that meet each other and rows of the table, with RETURNING, with an ORDER BY of every row, of some, and none,
-	// and with errors of the select and of a constraint; and the forms that s4ql refuses with advice, each followed
-	// by the statement that the advice leads to.
+	// InsertSelect writes inserts of the rows of a select, into the table that the select reads and into another: of a
+	// table, a join, a body before the insert and before the select, groups, DISTINCT, a compound, a window function,
+	// and the rows that the table lacks, with the columns in another order and some left out, with ON CONFLICT for
+	// rows that meet each other and rows of the table, with RETURNING, with an ORDER BY of every row, of some, and
+	// none, and with errors of the select and of a constraint; and the forms that s4ql refuses, each followed by a
+	// statement that it runs.
 	InsertSelect = &Profile{Name: "insertselect", slot: 47, Weights: weights(1, 16, 0, 0, 1, 3, 0, 0), Transactions: 4, Parameters: 1, InsertSelects: true}
-	// BodyJoins writes joins of two to four common table expressions, subqueries in FROM, and tables, of two tables of its
-	// own: inner, left, and cross joins, with a body on either side and one that is read twice; bodies that are plain and
-	// those with values, GROUP BY, an aggregate, DISTINCT, LIMIT, UNION and UNION ALL, a window function, no table, and a body
-	// of their own, with names that are those of a table and lists of names; under rows and groups, with conditions, errors, orders
-	// and a LIMIT; and the forms that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	// BodyJoins writes joins of two to four common table expressions, subqueries in FROM, and tables, of two tables of
+	// its own: inner, left, and cross joins, with a body on either side and one that is read twice; bodies that are
+	// plain and those with values, GROUP BY, an aggregate, DISTINCT, LIMIT, UNION and UNION ALL, a window function, no
+	// table, and a body of their own, with names that are those of a table and lists of names; under rows and groups,
+	// with conditions, errors, orders and a LIMIT; and the forms that s4ql refuses, each followed by a statement that
+	// it runs.
 	BodyJoins = &Profile{Name: "bodyjoins", slot: 42, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, BodyJoins: true}
-	// JSON writes -> and ->> with a CAST or a test for NULL on two tables of documents: in the select list, WHERE,
-	// ON, GROUP BY, HAVING, ORDER BY, the arguments of aggregates and functions, SET, VALUES, an upsert, RETURNING,
+	// JSON writes -> and ->> with a CAST or a test for NULL on two tables of documents: in the select list, WHERE, ON,
+	// GROUP BY, HAVING, ORDER BY, the arguments of aggregates and functions, SET, VALUES, an upsert, RETURNING,
 	// subqueries, CTEs, compounds, and windows, over documents of a column, a literal, a parameter, and a string
 	// within another. The documents of two sequences in five are strict, with fields of one type each; those of the
 	// others have now and then what SQLite takes and s4ql refuses, and a value of another type. It also reads texts
-	// that are no JSON, and writes the forms that s4ql refuses with advice, each followed by the statement that the
-	// advice leads to.
+	// that are no JSON, and writes the forms that s4ql refuses, each followed by a statement that it runs.
 	JSON = &Profile{Name: "json", slot: 49, Weights: weights(2, 5, 16, 1, 4, 1, 0, 0), Transactions: 4, Parameters: 1, JSON: true}
-	// DropColumns writes ALTER TABLE DROP COLUMN on two tables of its own, of a column at every position, also
-	// the last one besides the key, of one that the key, a constraint, or an index holds, and of one with a
-	// foreign key to a third table; ALTER TABLE ADD COLUMN after it, mostly with the name of a column that was
-	// dropped and with another type and default; and beside them every kind of statement on the columns that
-	// are left, in the same transaction and in others. What s4ql refuses is followed by the statements that
-	// its advice leads to.
+	// DropColumns writes ALTER TABLE DROP COLUMN on two tables of its own, of a column at every position, also the
+	// last one besides the key, of one that the key, a constraint, or an index holds, and of one with a foreign key to
+	// a third table; ALTER TABLE ADD COLUMN after it, mostly with the name of a column that was dropped and with
+	// another type and default; and beside them every kind of statement on the columns that are left, in the same
+	// transaction and in others. What s4ql refuses is followed by statements that it runs.
 	DropColumns = &Profile{Name: "alterdrop", slot: 57, Weights: weights(1, 8, 10, 1, 5, 4, 1, 1), Indexes: 1, Transactions: 2, Parameters: 1, DropColumns: true}
-	// InsertErrors writes inserts whose text has none, one, or several of the errors that SQLite finds before
-	// it runs an insert: rows of other numbers of values, a table or a column of the list that is not there, a
-	// name in VALUES, another number of values than columns, a wrong conflict target, and a wrong name in DO
-	// UPDATE and in RETURNING. A value is often a CAST, alone or in an expression, since one that stands alone
-	// decides whether an error comes from [stmt.RowsError] or from [stmt.NamesError]. Each INSERT OR and
-	// REPLACE beside an ON CONFLICT, which s4ql refuses with advice, is followed by the insert that the advice
-	// leads to.
+	// InsertErrors writes inserts whose text has none, one, or several of the errors that SQLite finds before it runs
+	// an insert: rows of other numbers of values, a table or a column of the list that is not there, a name in VALUES,
+	// another number of values than columns, a wrong conflict target, and a wrong name in DO UPDATE and in RETURNING.
+	// A value is often a CAST, alone or in an expression, since one that stands alone decides whether an error comes
+	// from [stmt.RowsError] or from [stmt.NamesError]. Each INSERT OR and REPLACE beside an ON CONFLICT, which s4ql
+	// refuses, is followed by an insert that it runs.
 	InsertErrors = &Profile{Name: "inserterrors", slot: 59, Weights: weights(1, 18, 2, 1, 0, 3, 0, 0), Transactions: 4, Parameters: 1, InsertErrors: true}
 	// Snapshots writes every statement on tables that hold together every form of a schema and every kind of
 	// value: keys of several columns, constraints of uniqueness before and after the key, indexes whose order
@@ -668,12 +651,12 @@ var (
 	// and drops of all these.
 	Snapshots = &Profile{Name: "snapshots", slot: 62, Weights: weights(2, 12, 8, 1, 4, 4, 2, 1), Indexes: 1, Transactions: 3, Parameters: 1, Snapshots: true}
 	// UniqueOrder writes statements whose order must tie no two rows, on a table with unique constraints and unique
-	// indexes of columns that take NULL and of others, and on its joins with another and with itself: selects,
-	// scalar subqueries and subqueries of IN, also of an update and a delete, common table expressions and subqueries in FROM that show some
-	// of the columns, row_number() over (...), SELECT DISTINCT, and the arms of a UNION, each with an order that has a
-	// whole unique set, a part of one, the key, or neither, beside other columns; with the unique indexes dropped, made
-	// again, and made without UNIQUE; and with the orders that s4ql refuses with advice, each followed by the
-	// statement that the advice leads to.
+	// indexes of columns that take NULL and of others, and on its joins with another and with itself: selects, scalar
+	// subqueries and subqueries of IN, also of an update and a delete, common table expressions and subqueries in FROM
+	// that show some of the columns, row_number() over (...), SELECT DISTINCT, and the arms of a UNION, each with an
+	// order that has a whole unique set, a part of one, the key, or neither, beside other columns; with the unique
+	// indexes dropped, made again, and made without UNIQUE; and with the orders that s4ql refuses, each followed by a
+	// statement that it runs.
 	UniqueOrder = &Profile{Name: "uniqueorder", slot: 43, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, UniqueOrders: true}
 	// InLookups writes selects, joins, updates, and deletes with an IN of a list in WHERE, on the tables of
 	// Keys: on a column of the key or of an index, with = before it and with = or a range after it, beside
@@ -689,11 +672,11 @@ var (
 	// every kind of statement, which reads and writes by the new names and by the old, and other changes of
 	// the schema. It has more transactions than most profiles.
 	AlterRename = &Profile{Name: "alterrename", slot: 56, Weights: weights(2, 8, 13, 1, 5, 4, 1, 1), Indexes: 1, Transactions: 2, Parameters: 1, Renames: true}
-	// KeyUpdates writes every statement on tables like those of ForeignKeys, most of whose foreign keys say ON
-	// UPDATE CASCADE: updates and upserts that change values which rows reference, of one row and of several, to
-	// values that meet others, to NULL, and to the same; cascades into the primary key of a child and its
-	// unique sets, along chains of rows and of tables, into the table itself, and in a circle; and the forms of
-	// ON UPDATE that s4ql refuses with advice, each followed by the statement that the advice leads to.
+	// KeyUpdates writes every statement on tables like those of ForeignKeys, most of whose foreign keys say ON UPDATE
+	// CASCADE: updates and upserts that change values which rows reference, of one row and of several, to values that
+	// meet others, to NULL, and to the same; cascades into the primary key of a child and its unique sets, along
+	// chains of rows and of tables, into the table itself, and in a circle; and the forms of ON UPDATE that s4ql
+	// refuses, each followed by a statement that it runs.
 	KeyUpdates = &Profile{Name: "fkupdate", slot: 55, Weights: weights(2, 6, 8, 1, 18, 3, 1, 1), Indexes: 1, Transactions: 3, Parameters: 1, KeyUpdates: true}
 	// Forward writes selects whose answer depends on the order of the rows that they read, of two tables of its
 	// own: aggregates, alone, by group, with HAVING, and with ORDER BY of an aggregate, over bodies that are
@@ -703,14 +686,13 @@ var (
 	// Its reals add up to another sum in another order, by the last bits or by an infinity, and its integers
 	// overflow in one order alone.
 	Forward = &Profile{Name: "forward", slot: 51, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, Forward: true}
-	// Nested writes the statements whose names SQLite looks up in several places: IN and NOT IN of a subquery over
-	// a join, of a select, an update, and a delete, with a name in each clause of the subquery that both its
-	// tables have, one, only the statement around, or none; names after a missing one in a test for NULL; GROUP BY
-	// with ORDER BY in a subquery used as a value, also without a table around it; values that no row computes in
-	// RETURNING; DISTINCT over two tables with one alias, and of one expression in two spellings; and the forms of
-	// these that s4ql refuses with advice, each followed by the statement that the advice leads to where that is
-	// one statement. SQLite judges each of its statements itself, and no model does. Its tables are those of Joins
-	// and one more.
+	// Nested writes the statements whose names SQLite looks up in several places: IN and NOT IN of a subquery over a
+	// join, of a select, an update, and a delete, with a name in each clause of the subquery that both its tables
+	// have, one, only the statement around, or none; names after a missing one in a test for NULL; GROUP BY with ORDER
+	// BY in a subquery used as a value, also without a table around it; values that no row computes in RETURNING;
+	// DISTINCT over two tables with one alias, and of one expression in two spellings; and the forms of these that
+	// s4ql refuses, each followed by a statement that it runs where one has the same rows. SQLite judges each of its
+	// statements itself, and no model does. Its tables are those of Joins and one more.
 	Nested = &Profile{Name: "nested", slot: 60, Weights: weights(1, 4, 14, 0, 4, 2, 0, 0), Transactions: 4, Parameters: 1, Nested: true}
 	// BodyAnswers writes selects with a window function over a CTE or a subquery in FROM whose columns fail for
 	// some rows of one table: a column inside an expression that does not read it for the row that fails, alone in
@@ -749,9 +731,9 @@ func (p *Profile) HasForeignKeys() bool { return p.OfForeignKeys() || p.Snapshot
 // [KeyUpdates].
 func (p *Profile) OfForeignKeys() bool { return p.ForeignKeys || p.KeyUpdates }
 
-// AdviceKind is the start of the kinds of what the advice of the refusals of p reaches, as
-// [Call.JudgeAdvice] counts them.
-func (p *Profile) AdviceKind() string {
+// RefusalKind is the start of the kinds of what the refusals of p reach, as
+// [Call.JudgeRefusal] counts them.
+func (p *Profile) RefusalKind() string {
 	switch {
 	case p.Conditional:
 		return "case: "
@@ -789,7 +771,7 @@ func (p *Profile) KeyKind() string {
 	case p.DropColumns:
 		return "alterdrop: "
 	case p.Renames, p.KeyUpdates:
-		return p.AdviceKind()
+		return p.RefusalKind()
 	}
 	return p.KeyExcuseKind()
 }
@@ -806,20 +788,20 @@ func (p *Profile) KeyRefusalKind() string {
 // is not the one to compare with.
 func (p *Profile) KeyExcuseKind() string {
 	if p.KeyUpdates {
-		return p.AdviceKind()
+		return p.RefusalKind()
 	}
-	return ForeignKeys.AdviceKind()
+	return ForeignKeys.RefusalKind()
 }
 
-// FormsOf gives what counts the forms of expressions that the profile whose [Profile.AdviceKind] is advice
+// FormsOf gives what counts the forms of expressions that the profile whose [Profile.RefusalKind] is kind
 // weighs, each in the place that it stands in, [CountChoices], [CountFunctions], or [CountJSON], or nil for another profile.
-func FormsOf(advice string) func(s stmt.Statement, at int, count func(kind string)) {
-	switch advice {
-	case Conditional.AdviceKind():
+func FormsOf(kind string) func(s stmt.Statement, at int, count func(kind string)) {
+	switch kind {
+	case Conditional.RefusalKind():
 		return CountChoices
-	case TextFns.AdviceKind():
+	case TextFns.RefusalKind():
 		return CountFunctions
-	case JSON.AdviceKind():
+	case JSON.RefusalKind():
 		return CountJSON
 	}
 	return nil

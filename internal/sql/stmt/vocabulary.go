@@ -94,7 +94,7 @@ func fieldKeys(n ast.Node, t ast.Token) []string {
 // nodeName of the node n, from [nodeNames], which names every type of node. NOT INDEXED has a name of
 // its own, apart from INDEXED BY, which is a node of the same type, and so have GLOB, REGEXP, and
 // MATCH, apart from LIKE. A row value before IN of VALUES has
-// that of the row value, whose advice for IN holds for it as for a list.
+// that of the row value.
 func nodeName(n ast.Node) string {
 	switch n := n.(type) {
 	case *ast.IndexedBy:
@@ -107,7 +107,7 @@ func nodeName(n ast.Node) string {
 			return nodeNames["Row"]
 		}
 	case *ast.TableFunction:
-		if what := jsonFunction(asciiLower(dequote(n.Name.Name)), len(n.Args)); what != "" {
+		if what := jsonFunction(asciiLower(dequote(n.Name.Name))); what != "" {
 			return what
 		}
 	}
@@ -151,7 +151,7 @@ var nodeNames = map[string]string{
 	"Variable":  "parameter",
 	"ColumnRef": "column reference",
 	"Paren":     "parentheses",
-	"Row":       "row value; compare each column, as in a = 1 AND b = 2, a >= 1 AND (a > 1 OR b > 2) for (a, b) > (1, 2), ((a = 1 AND b = 2) OR (a = 3 AND b = 4)) for IN, or ((a <> 1 OR b <> 2) AND (a <> 3 OR b <> 4)) for NOT IN",
+	"Row":       "row value",
 	"Subquery":  "subquery",
 	"Exists":    "EXISTS",
 	"Unary":     "unary operator",
@@ -195,7 +195,7 @@ var nodeNames = map[string]string{
 	"OrderBy":        "ORDER BY clause",
 	"OrderingTerm":   "ordering term",
 	"Limit":          "LIMIT clause",
-	"With":           "WITH clause; run its SELECT as a statement of its own and give what it reads as arguments",
+	"With":           "WITH clause",
 	"CTE":            "common table expression",
 	"ColumnNames":    "column list",
 	"ColumnName":     "column name",

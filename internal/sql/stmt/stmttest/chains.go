@@ -123,7 +123,7 @@ func (d *chainDraw) call(nested bool) Call {
 	return c
 }
 
-// statement draws a join that s4ql supports, or one that it refuses, whose advice the next calls follow.
+// statement draws a join that s4ql supports, or one that it refuses, which the next calls follow.
 func (d *chainDraw) statement() Call {
 	last := len(d.tables) - 1
 	for i := 1; i <= last; i++ {
@@ -253,12 +253,11 @@ func (d *chainDraw) output() {
 	}
 }
 
-// refused turns the join into one that s4ql refuses with advice, and puts the calls that follow the advice in
-// the queue.
+// refused turns the join into one that s4ql refuses, and puts the calls that follow it in the queue.
 func (d *chainDraw) refused() Call {
 	last := len(d.tables) - 1
-	refuse := func(c Call, why, advice string) Call {
-		c.Refusal, c.Advice = why, advice
+	refuse := func(c Call, why, form string) Call {
+		c.Refusal, c.Form = why, form
 		return c
 	}
 	then := func(why string, d *chainDraw) {
@@ -289,19 +288,19 @@ func (d *chainDraw) refused() Call {
 	of := d.pair(0, last)
 	switch d.r.IntN(12) {
 	case 0:
-		const why = "chain: " + adviceIndex
+		const why = "chain: " + followsIndex
 		d.on[last] = []joinTerm{term(of.equal(end.column("h"), d.tables[d.r.IntN(last)].column("k")))}
 		d.s.queue = append(d.s.queue, Call{Src: "create index if not exists " + end.table + "_h on " + end.table + " (h)", Supported: true})
-		then(adviceIndex, d)
+		then(followsIndex, d)
 		d.s.queue = append(d.s.queue, Call{Src: "drop index if exists " + end.table + "_h", Supported: true})
-		return refuse(d.call(false), why, "; create an index on "+end.table+"(h)")
+		return refuse(d.call(false), why, withoutLookup(d.ops[last]))
 	case 1:
 		const why = "chain: write the first two tables in the other order"
 		d.ops[1], d.on[1] = inner(), []joinTerm{term(of.equal(second.column("h"), first.column("k")))}
 		other := copied()
 		swap(other, 0, 1)
 		then(why, other)
-		return refuse(d.call(false), why, " or write the first two tables in the other order")
+		return refuse(d.call(false), why, "join without a lookup on …")
 	case 2:
 		const why = "chain: move the condition into WHERE"
 		third := d.tables[2]
@@ -311,7 +310,7 @@ func (d *chainDraw) refused() Call {
 		other.where = []joinTerm{moved}
 		then(why, other)
 		d.on[1] = append(slices.Clip(d.on[1]), moved)
-		return refuse(d.call(false), why, "ON that names "+third.ref+", a table after its join; move the condition into WHERE for the same rows")
+		return refuse(d.call(false), why, "ON that names …, a table after its join")
 	case 3:
 		const why = "chain: join the later table first"
 		third := d.tables[2]
@@ -321,23 +320,23 @@ func (d *chainDraw) refused() Call {
 			other := copied()
 			swap(other, 1, 2)
 			then("chain: join the later table of an inner ON first", other)
-			return refuse(d.call(false), "chain: join the later table of an inner ON first", "ON that names "+third.ref+", a table after its join; join "+third.ref+" before "+second.ref)
+			return refuse(d.call(false), "chain: join the later table of an inner ON first", "ON that names …, a table after its join")
 		}
 		d.ops[1] = "left join"
 		d.on[1] = append(slices.Clip(d.on[1]), term(second.column("h")+d.pick(" <= ", " <> ", " >= ")+third.column("h")))
 		other := copied()
 		swap(other, 1, 2)
 		then(why, other)
-		return refuse(d.call(false), why, "ON of a left join that names "+third.ref+", a table after its join; join "+third.ref+" before "+second.ref)
+		return refuse(d.call(false), why, "ON of a left join that names …, a table after its join")
 	case 4, 5:
 		why := "chain: move the equality of WHERE into ON, or write JOIN"
-		word, equality := "WHERE does", term(of.equal(second.column("k"), first.column("k")))
+		equality := term(of.equal(second.column("k"), first.column("k")))
 		d.ops[1], d.on[1] = "left join", []joinTerm{term(first.column("h") + " > 0")}
 		own, same := copied(), copied()
 		own.on[1] = append(slices.Clip(own.on[1]), equality)
 		same.ops[1] = "join"
 		if d.r.IntN(2) == 0 {
-			why, word = "chain: move the equality of a later ON into its own, or write JOIN", "the ON of a later join does"
+			why = "chain: move the equality of a later ON into its own, or write JOIN"
 			d.ops[2] = inner()
 			own.ops[2], same.ops[2] = d.ops[2], d.ops[2]
 			d.on[2] = append(slices.Clip(d.on[2]), equality)
@@ -348,7 +347,7 @@ func (d *chainDraw) refused() Call {
 		}
 		then("chain: move the equality into its own ON", own)
 		then("chain: write JOIN for the same rows", same)
-		return refuse(d.call(false), why, "; "+word+" not find rows of the right table; move the equality on "+second.column("k")+" into ")
+		return refuse(d.call(false), why, withoutLookup(d.ops[1]))
 	case 6:
 		const why = "chain: pin the first column of a key"
 		by := d.tables[d.r.IntN(last)]
@@ -356,14 +355,14 @@ func (d *chainDraw) refused() Call {
 		other := copied()
 		other.on[last] = append([]joinTerm{term(end.column("k") + " = " + by.column("g"))}, d.on[last]...)
 		then(why, other)
-		return refuse(d.call(false), why, "; pin the first column of a key or index by equality")
+		return refuse(d.call(false), why, withoutLookup(d.ops[last]))
 	case 7:
 		const why = "chain: compare the key with a column alone"
 		d.on[last] = []joinTerm{term(of.equal(end.column("k"), first.column("k")+" + "+second.column("k")))}
 		other := copied()
 		other.on[last] = []joinTerm{term(end.column("k") + " = " + second.column("h"))}
 		then(why, other)
-		return refuse(d.call(false), why, "an expression of an earlier row cannot supply the key; compare "+end.column("k")+" with a column of an earlier table alone")
+		return refuse(d.call(false), why, withoutLookup(d.ops[last]))
 	case 8:
 		const why = "chain: join the first tables alone"
 		d.tables, d.ops, d.on = nil, nil, nil
@@ -378,7 +377,7 @@ func (d *chainDraw) refused() Call {
 		other := copied()
 		other.tables = d.tables[:8]
 		then(why, other)
-		c := refuse(d.call(false), why, "join of more than 8 tables; join the first 8")
+		c := refuse(d.call(false), why, "join of more than 8 tables")
 		c.Supported = false
 		return c
 	case 9:
@@ -386,10 +385,10 @@ func (d *chainDraw) refused() Call {
 		d.ops[1] = "join"
 		d.on[2] = []joinTerm{term(d.pair(1, 2).equal(d.tables[2].column("k"), second.column(d.pick("k", "g", "h"))))}
 		then(why, d)
-		return refuse(d.call(true), why, "join in parentheses; write the tables one after another without them")
+		return refuse(d.call(true), why, "join in parentheses")
 	case 10:
 		d.ops[last] = "right join"
-		c := refuse(d.call(false), "chain: RIGHT join", "RIGHT join after another join; read its table in a SELECT of its own")
+		c := refuse(d.call(false), "chain: RIGHT join", "RIGHT join after another join")
 		c.Supported = false
 		return c
 	}
@@ -400,5 +399,5 @@ func (d *chainDraw) refused() Call {
 	other := copied()
 	other.tail = " order by " + strings.Join(keys, ", ") + " limit 3"
 	then(why, other)
-	return refuse(d.call(false), why, "; include "+strings.Join(keys, ", "))
+	return refuse(d.call(false), why, "LIMIT on a join without ORDER BY on all primary keys")
 }

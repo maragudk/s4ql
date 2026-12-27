@@ -10,23 +10,6 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-func TestSameRefusal(t *testing.T) {
-	const want = "s4ql: not supported: sheep (at offset 7)"
-	for _, test := range []struct {
-		name, got string
-		expected  bool
-	}{
-		{"should take the refusal", want, true},
-		{"should take the refusal with advice", "s4ql: not supported: sheep; shear them (at offset 7)", true},
-		{"should refuse another offset", "s4ql: not supported: sheep; shear them (at offset 8)", false},
-		{"should refuse another refusal", "s4ql: not supported: sheep of wool; shear them (at offset 7)", false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			is.Equal(t, test.expected, stmttest.SameRefusal(test.got, want))
-		})
-	}
-}
-
 // cascading is a schema with the tables p, c, whose p references p (k) and cascades, d, whose c references c (p) and
 // cascades, and u, whose p references p (k) and does not.
 type cascading struct{}

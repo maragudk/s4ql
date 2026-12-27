@@ -92,7 +92,7 @@ func RuleOfDrop(s *stmt.DropColumn, st DropState) DropRule {
 		r.Held = `1: cannot drop UNIQUE column: "` + s.Column.Value + `"`
 	}
 	if constraint != "" {
-		r.Refusal, r.kind = "ALTER TABLE DROP COLUMN of the column "+column.Value+", which a "+constraint+" of the table holds; in one transaction, read all rows, drop the table, create it without the column", "column that a "+constraint+" of the table holds"
+		r.Refusal, r.kind = "ALTER TABLE DROP COLUMN of the column "+column.Value+", which a "+constraint+" of the table holds", "column that a "+constraint+" of the table holds"
 	}
 	var indexes []string
 	for _, ix := range st.Indexes {
@@ -109,10 +109,10 @@ func RuleOfDrop(s *stmt.DropColumn, st DropState) DropRule {
 		}
 	}
 	if constraint == "" && len(indexes) > 0 {
-		r.Refusal = "ALTER TABLE DROP COLUMN of the column " + column.Value + ", which an index holds; first write DROP INDEX " + strings.Join(indexes, " and DROP INDEX ")
+		r.Refusal = "ALTER TABLE DROP COLUMN of the column " + column.Value + ", which an index holds"
 		r.kind = "column that " + map[bool]string{true: "one index holds", false: "several indexes hold"}[len(indexes) == 1]
 		if child := childOn(st.Children, create, is); child != "" {
-			r.Refusal = "ALTER TABLE DROP COLUMN of the column " + column.Value + ", which a FOREIGN KEY of " + child + " references; in one transaction, read all rows, drop the table, create it without the column"
+			r.Refusal = "ALTER TABLE DROP COLUMN of the column " + column.Value + ", which a FOREIGN KEY of " + child + " references"
 			r.kind = "column with an index that a FOREIGN KEY references"
 		}
 	}

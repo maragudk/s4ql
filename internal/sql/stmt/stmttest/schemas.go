@@ -60,7 +60,7 @@ func SchemaIndexes() []TableIndex {
 // so most statements name one that is there, and some do not.
 type schemaSequence struct {
 	tables, indexes []*schemaObject
-	// queue holds the setup, and then the calls that follow the advice of a refusal.
+	// queue holds the setup, and then the calls that follow a refusal.
 	queue []Call
 }
 
@@ -384,14 +384,20 @@ func (d schemaDraw) misnamed() string {
 		"select x.sql from (select name from sqlite_master) x")
 }
 
-// refused gives a read of the schema that s4ql refuses with advice, and puts the call that follows it in the
-// queue.
+// refused gives a read of the schema that s4ql refuses, and puts the call that follows it in the queue.
 func (d schemaDraw) refused() Call {
-	refuse := func(src, why, advice string, then ...string) Call {
+	refuse := func(src, why, form string, then ...string) Call {
 		for _, text := range then {
 			d.s.queue = append(d.s.queue, Call{Src: text, Supported: true, Query: true, Follows: why})
 		}
-		return Call{Src: src, Query: !strings.HasPrefix(src, "pragma"), Refusal: why, Advice: advice}
+		return Call{Src: src, Query: !strings.HasPrefix(src, "pragma"), Refusal: why, Form: form}
+	}
+	// pragma refuses a PRAGMA or the function of one.
+	pragma := func(src, why string, then ...string) Call {
+		if strings.HasPrefix(src, "pragma") {
+			return refuse(src, why, "PRAGMA …", then...)
+		}
+		return refuse(src, why, "pragma_…", then...)
 	}
 	t, i := *d.object(d.s.tables, true), *d.object(d.s.indexes, true)
 	text := func(o schemaObject) string { return "'" + strings.ReplaceAll(o.value, "'", "''") + "'" }
@@ -400,51 +406,48 @@ func (d schemaDraw) refused() Call {
 		// A PRAGMA finds them in any case of their letters.
 		t.name, t.value, i.name, i.value = strings.ToUpper(t.name), strings.ToUpper(t.value), strings.ToUpper(i.name), strings.ToUpper(i.value)
 	}
-	const (
-		tables = "SELECT name FROM sqlite_master WHERE type = 'table'"
-		noKey  = ", which leaves out the index of a primary key"
-	)
+	const tables = "SELECT name FROM sqlite_master WHERE type = 'table'"
 	switch d.r.IntN(14) {
 	case 0:
-		return refuse("select * from sqlite_master"+where, "the columns that are kept", "write type, name, tbl_name in its place", "select type, name, tbl_name from sqlite_master"+where)
+		return refuse("select * from sqlite_master"+where, "the columns that are kept", "* of sqlite_master", "select type, name, tbl_name from sqlite_master"+where)
 	case 1:
-		return refuse("select m.* from names n join sqlite_master m on m.name = n.name", "the columns that are kept, with their table", "write m.type, m.name, m.tbl_name in its place", "select m.type, m.name, m.tbl_name from names n join sqlite_master m on m.name = n.name")
+		return refuse("select m.* from names n join sqlite_master m on m.name = n.name", "the columns that are kept, with their table", "* of sqlite_master", "select m.type, m.name, m.tbl_name from names n join sqlite_master m on m.name = n.name")
 	case 2:
-		return refuse("select "+d.pick("sql", "name, sql", "m.sql")+" from sqlite_master m"+where, "no text of a statement", "column sql of sqlite_master; the text of a statement is not kept")
+		return refuse("select "+d.pick("sql", "name, sql", "m.sql")+" from sqlite_master m"+where, "no text of a statement", "column … of sqlite_master")
 	case 3:
-		return refuse("select name from sqlite_master where "+d.pick("rootpage > 2", "rowid = 1"), "no number of a row", " of sqlite_master; ")
+		return refuse("select name from sqlite_master where "+d.pick("rootpage > 2", "rowid = 1"), "no number of a row", "column … of sqlite_master")
 	case 4:
-		return refuse("select name from names n join sqlite_master m on m.name = n.name where sql > 1", "the table of a column", "write the name of that table before it", "select n.name from names n join sqlite_master m on m.name = n.name where n.sql > 1")
+		return refuse("select name from names n join sqlite_master m on m.name = n.name where sql > 1", "the table of a column", "column … of sqlite_master", "select n.name from names n join sqlite_master m on m.name = n.name where n.sql > 1")
 	case 5:
-		return refuse("select name from "+d.pick("sqlite_schema", "SQLITE_schema")+where, "the one name of the table", "sqlite_schema; write sqlite_master", "select name from sqlite_master"+where)
+		return refuse("select name from "+d.pick("sqlite_schema", "SQLITE_schema")+where, "the one name of the table", "sqlite_schema", "select name from sqlite_master"+where)
 	case 6:
-		return refuse("select name from main."+d.pick("sqlite_schema", "sqlite_master")+where, "the name alone", "; write sqlite_master alone", "select name from sqlite_master"+where)
+		return refuse("select name from main."+d.pick("sqlite_schema", "sqlite_master")+where, "the name alone", "schema name before …", "select name from sqlite_master"+where)
 	case 7:
-		return refuse("select name from sqlite_temp_master", "no temporary table", "sqlite_temp_master; no table is temporary")
+		return refuse("select name from sqlite_temp_master", "no temporary table", "sqlite_temp_master")
 	case 8:
 		if d.r.IntN(2) == 0 {
 			write := tables + " AND lower(name) = lower(" + text(t) + ")"
-			return refuse(d.pick("pragma table_list("+t.name+")", "select name from pragma_table_list("+text(t)+")"), "whether a table exists", "; write "+write, write)
+			return pragma(d.pick("pragma table_list("+t.name+")", "select name from pragma_table_list("+text(t)+")"), "whether a table exists", write)
 		}
-		return refuse(d.pick("pragma table_list", "select name from pragma_table_list"), "the tables", "; write "+tables+", which leaves out the tables of SQLite itself", tables)
+		return pragma(d.pick("pragma table_list", "select name from pragma_table_list"), "the tables", tables)
 	case 9:
 		write := "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(" + text(t) + ")"
-		return refuse(d.pick("pragma table_info("+t.name+")", "pragma table_xinfo("+text(t)+")", "select name from pragma_table_info("+text(t)+")"), "whether a table exists", "; the columns of a table t are those of the result of SELECT * FROM t WHERE 1 = 0, which gives no row, and its key, NOT NULL, and defaults cannot be read; for whether the table exists, write "+write, write)
+		return pragma(d.pick("pragma table_info("+t.name+")", "pragma table_xinfo("+text(t)+")", "select name from pragma_table_info("+text(t)+")"), "whether a table exists", write)
 	case 10:
 		if d.r.IntN(3) == 0 {
 			from := "select t.name, i.name from sqlite_master t "
 			join := "join sqlite_master i ON i.type = 'index' AND lower(i.tbl_name) = lower(t.name)"
-			return refuse(from+"join pragma_index_list(t.name) i where t.type = 'table'", "the indexes of each table", "; "+join+" in its place"+noKey, from+join+" where t.type = 'table'")
+			return refuse(from+"join pragma_index_list(t.name) i where t.type = 'table'", "the indexes of each table", "pragma_…", from+join+" where t.type = 'table'")
 		}
 		write := "SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(" + text(t) + ")"
-		return refuse(d.pick("pragma index_list("+t.name+")", "select name from pragma_index_list("+text(t)+")"), "the indexes of a table", "; write "+write, write)
+		return pragma(d.pick("pragma index_list("+t.name+")", "select name from pragma_index_list("+text(t)+")"), "the indexes of a table", write)
 	case 12:
-		return refuse("select name from sqlite_master m where exists (select 1 from names m where m.sql > 1)", "another alias in a subquery", "give that table another alias", "select name from sqlite_master m where exists (select 1 from names n where n.sql > 1)")
+		return refuse("select name from sqlite_master m where exists (select 1 from names m where m.sql > 1)", "another alias in a subquery", "column … of sqlite_master", "select name from sqlite_master m where exists (select 1 from names n where n.sql > 1)")
 	case 13:
-		return refuse("select name, 1 as sql from sqlite_master union select name, sql from names order by sql, name", "the position in a compound", "write the position that it has in the list", "select name, 1 as sql from sqlite_master union select name, sql from names order by 2, 1")
+		return refuse("select name, 1 as sql from sqlite_master union select name, sql from names order by sql, name", "the position in a compound", "name of a column in the ORDER BY of a compound that reads sqlite_master", "select name, 1 as sql from sqlite_master union select name, sql from names order by 2, 1")
 	}
 	write := "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND lower(name) = lower(" + text(i) + ")"
-	return refuse(d.pick("pragma index_info("+i.name+")", "select name from pragma_index_xinfo("+text(i)+")"), "whether an index exists", "; the columns of an index cannot be read; for whether the index exists, write "+write, write)
+	return pragma(d.pick("pragma index_info("+i.name+")", "select name from pragma_index_xinfo("+text(i)+")"), "whether an index exists", write)
 }
 
 // CountSchema counts with count what a read of [SchemaTable] of the text src reached that gave rows, or not:

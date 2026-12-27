@@ -67,9 +67,9 @@ func TestDistinctModel_Outcome(t *testing.T) {
 }
 
 func TestDistinctModel_Refusal(t *testing.T) {
-	const ties, unordered = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; ", "LIMIT on SELECT DISTINCT without ORDER BY; "
+	const ties, unordered = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie", "LIMIT on SELECT DISTINCT without ORDER BY"
 	tests := []struct{ name, src, want string }{
-		{"should refuse an order outside the list", "select distinct g from a order by h", "ORDER BY h outside the list of SELECT DISTINCT; "},
+		{"should refuse an order outside the list", "select distinct g from a order by h", "ORDER BY outside the list of SELECT DISTINCT"},
 		{"should take an order of the whole list", "select distinct g, h from a order by h, g limit 1", ""},
 		{"should refuse a LIMIT whose order misses a column", "select distinct g, h from a order by h limit 1", ties},
 		{"should refuse a LIMIT whose order misses several columns", "select distinct * from a order by g limit 1", ties},
@@ -94,12 +94,12 @@ func TestDistinctModel_Refusal(t *testing.T) {
 func TestDistinctModel_Refusal_twice(t *testing.T) {
 	t.Run("should refuse a column or a result column that the ORDER BY names twice after a *, and take an expression that it repeats", func(t *testing.T) {
 		for src, want := range map[string]string{
-			"select distinct *, 0 - k as n from a order by n, 4":                  "column named twice in ORDER BY; leave out the later one",
-			"select distinct *, g as n from a order by 2, n":                      "column named twice in ORDER BY; leave out the later one",
+			"select distinct *, 0 - k as n from a order by n, 4":                  "column named twice in ORDER BY",
+			"select distinct *, g as n from a order by 2, n":                      "column named twice in ORDER BY",
 			"select distinct *, 0 - g as n, 0 - g as m from a order by n, m":      "",
 			"select distinct 0 - g, 0 - g as n from a order by 0 - g, n":          "",
-			"select distinct a.* from a join b on b.k = a.k order by b.h, a.k, 1": "column named twice in ORDER BY; leave out the later one",
-			"select distinct a.* from a join b on b.k = a.k order by b.h, a.k":    "ORDER BY b.h outside the list of SELECT DISTINCT; ",
+			"select distinct a.* from a join b on b.k = a.k order by b.h, a.k, 1": "column named twice in ORDER BY",
+			"select distinct a.* from a join b on b.k = a.k order by b.h, a.k":    "ORDER BY outside the list of SELECT DISTINCT",
 			"select distinct 0 - g as n from a order by n, 0 - g":                 "",
 		} {
 			is.Equal(t, want, planDistinct(t, src).Refusal(), src)

@@ -165,7 +165,7 @@ func selectedOf(s *stmt.Select) *Query {
 }
 
 // checkSelected refuses, from the types alone, a result column of the levels in root that can give a value of another
-// type than its column, as an insert of VALUES refuses it, with the CAST that converts it. It also refuses WHERE TRUE where a
+// type than its column, as an insert of VALUES refuses it. It also refuses WHERE TRUE where a
 // column of the tables or the alias of a result column has that name, which SQLite tests there.
 func (i *insert) checkSelected(root *level) error {
 	for _, l := range root.each() {
@@ -173,10 +173,10 @@ func (i *insert) checkSelected(root *level) error {
 			continue
 		}
 		if slices.ContainsFunc(l.table.GetColumns(), func(c *s4qlpb.Column) bool { return fold(displayName(c.GetName())) == "true" }) {
-			return &stmt.NotSupportedError{What: "WHERE TRUE on a table with a column named true; write WHERE 1 = 1", Offset: l.query.Select.Span.Start}
+			return &stmt.NotSupportedError{What: "WHERE TRUE on a table with a column named true", Offset: l.query.Select.Span.Start}
 		}
 		if slices.ContainsFunc(l.query.Select.Results, func(c stmt.ResultColumn) bool { return fold(c.Alias.Value) == "true" }) {
-			return &stmt.NotSupportedError{What: "WHERE TRUE beside a result column named true; write WHERE 1 = 1", Offset: l.query.Select.Span.Start}
+			return &stmt.NotSupportedError{What: "WHERE TRUE beside a result column named true", Offset: l.query.Select.Span.Start}
 		}
 	}
 	if len(root.columns) != len(i.positions) || len(root.list.items) < len(i.positions) {
@@ -193,51 +193,9 @@ func (i *insert) checkSelected(root *level) error {
 		if types == 0 || columnClass(types.column()) == columnClass(typ) {
 			continue
 		}
-		cast := fmt.Sprintf("write CAST(x AS %v) for its expression x", typeName(typ))
-		offset := root.query.Select.Span.Start
-		switch it := root.list.items[k]; {
-		case root.compound():
-			cast = fmt.Sprintf("write CAST(x AS %v) for the expression x that each SELECT has there", typeName(typ))
-		case it.subquery != nil || it.window != nil:
-			// A subquery, or a window function.
-			cast = fmt.Sprintf("name it x and read the SELECT as a subquery in FROM, with CAST(x AS %v) in the list around it", typeName(typ))
-		}
-		return &stmt.NotSupportedError{Offset: offset, What: fmt.Sprintf("result column %v of the SELECT, of %v, for %v; %v", k+1, types, columnName(i.table, position), cast+types.lossIn(typ))}
+		return &stmt.NotSupportedError{Offset: root.query.Select.Span.Start, What: fmt.Sprintf("result column %v of the SELECT, of %v, for %v", k+1, types, columnName(i.table, position))}
 	}
 	return nil
-}
-
-// lossIn says what a CAST of values of the types c to typ makes of those that SQLite refuses to store in a column of
-// that type or stores as another value, or is "" where SQLite stores the same.
-func (c columnTypes) lossIn(typ s4qlpb.Type) string {
-	var parts []string
-	integer := columnClass(typ) == classInteger
-	if integer && c&reals != 0 {
-		parts = append(parts, "cuts 1.5 to 1")
-	}
-	if columnClass(typ) == classBlob {
-		parts = append(parts, "stores the bytes of its text")
-	}
-	if columnClass(typ) == classText && c&blobs != 0 {
-		blob := "a blob"
-		if c == integers|reals|texts|blobs {
-			// The expression may have none.
-			blob = "a blob, if there is one,"
-		}
-		parts = append(parts, "reads the bytes of "+blob+" as text")
-	}
-	if c&(texts|blobs) != 0 {
-		switch {
-		case integer:
-			parts = append(parts, "reads '1e3' as 1 and 'x' as 0")
-		case typ == s4qlpb.Type_TYPE_REAL:
-			parts = append(parts, "reads '1x' as 1.0 and 'x' as 0.0")
-		}
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return ", which " + strings.Join(parts, ", and ")
 }
 
 // String of the types c, as a message names them: "integers and reals", or "several types" for those of an expression

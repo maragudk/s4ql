@@ -123,7 +123,6 @@ func planDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access
 		return d, nil
 	}
 	if d.refuse(); d.refusal == "" && d.joined && !m.Lookup {
-		// The message goes on with what to write instead, which depends on the indexes.
 		d.refusal = m.Refusal()
 	}
 	if d.refusal != "" {
@@ -159,13 +158,6 @@ func distinctNeeds(q *stmt.Select, tables []JoinTable) (needs string, ok bool) {
 // result gives the result columns, and the terms of the ORDER BY as columns of the result.
 func (d *DistinctModel) result() error {
 	m := d.visits
-	name := func(side, position int) string {
-		n := m.tables[side].Columns[position].Name
-		if d.joined || d.q.Qualified {
-			n = m.names[side] + "." + n
-		}
-		return n
-	}
 	star := func(table stmt.Name) {
 		for side, t := range m.tables {
 			for position := range t.Columns {
@@ -217,7 +209,7 @@ func (d *DistinctModel) result() error {
 	twice := func(term [2]int, offset int) bool {
 		if terms[term] {
 			// s4ql says so before it says that another term is outside the list.
-			d.refusal, d.refusedAt = "column named twice in ORDER BY; leave out the later one", offset
+			d.refusal, d.refusedAt = "column named twice in ORDER BY", offset
 			return true
 		}
 		terms[term] = true
@@ -239,7 +231,7 @@ func (d *DistinctModel) result() error {
 					return nil
 				}
 				if d.refusal == "" {
-					d.refusal, d.refusedAt = fmt.Sprintf("ORDER BY %v%v; ", name(side, position), outsideDistinct), o.Name.Offset
+					d.refusal, d.refusedAt = outsideDistinct, o.Name.Offset
 				}
 				continue
 			}
@@ -299,8 +291,7 @@ func (d *DistinctModel) rest() []int {
 }
 
 // refuse decides whether s4ql refuses the LIMIT: rows can tie under the ORDER BY, unless it names
-// every result column, or what tells the rows of the tables apart that the other ones are of, as [TellsApart] says. What a message
-// says to write instead is left out, as in [DistinctModel.result].
+// every result column, or what tells the rows of the tables apart that the other ones are of, as [TellsApart] says.
 func (d *DistinctModel) refuse() {
 	if d.refusal != "" || d.limit < 0 || d.apart {
 		return
@@ -336,9 +327,9 @@ func (d *DistinctModel) refuse() {
 	if !tied {
 		return
 	}
-	d.refusal, d.refusedAt = "LIMIT on SELECT DISTINCT without ORDER BY; ", d.q.Limit.Span.Start
+	d.refusal, d.refusedAt = "LIMIT on SELECT DISTINCT without ORDER BY", d.q.Limit.Span.Start
 	if len(d.q.OrderBy) > 0 {
-		d.refusal = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; "
+		d.refusal = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie"
 	}
 }
 
@@ -467,22 +458,21 @@ func (d *DistinctModel) delivers(key []IndexKeyColumn, pinned func(position int)
 	return true, backward, turns
 }
 
-// outsideDistinct is what stands behind the name of the column in the refusal of an ORDER BY of another column than
-// those of a SELECT DISTINCT.
-const outsideDistinct = " outside the list of SELECT DISTINCT"
+// outsideDistinct is the refusal of an ORDER BY of another column than those of a SELECT DISTINCT.
+const outsideDistinct = "ORDER BY outside the list of SELECT DISTINCT"
 
 // Early reports whether the statement fails before it reads a row that it compares: as soon as it is
 // called, where another error comes with the rows.
 func (d *DistinctModel) Early() bool { return d.visits.Failed != "" }
 
-// Refusal is the start of the message with which s4ql refuses the statement, or "".
+// Refusal is the message with which s4ql refuses the statement, or "".
 func (d *DistinctModel) Refusal() string { return d.refusal }
 
 // DistinctRefusal reports whether message, of an error of s4ql, is one that [DistinctModel.Refusal]
 // gives.
 func DistinctRefusal(message string) bool {
 	message = strings.TrimPrefix(message, "s4ql: not supported: ")
-	return strings.HasPrefix(message, "LIMIT on SELECT DISTINCT ") || strings.HasPrefix(message, "ORDER BY ") && strings.Contains(message, outsideDistinct+"; ")
+	return strings.HasPrefix(message, "LIMIT on SELECT DISTINCT ") || strings.HasPrefix(message, "ORDER BY outside the list of SELECT DISTINCT")
 }
 
 // visited gives the rows that the statement visits, for the scan backward, and the error that ends them.
@@ -667,8 +657,7 @@ func (d *DistinctModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the DISTINCT after the rows %v", got.Rows), nil
 		}
-		kind, _, _ := strings.Cut(got.Refused, ";")
-		kind, _, _ = strings.Cut(kind, " on items")
+		kind, _, _ := strings.Cut(refusedOffset.ReplaceAllString(got.Refused, ""), " on items")
 		if strings.HasPrefix(kind, "ORDER BY ") {
 			kind = "ORDER BY outside the list"
 		}

@@ -105,8 +105,6 @@ type scan struct {
 	found *core.RowReader
 	r     reader
 	table *s4qlpb.CreateTable
-	// name of the table in the statement: its alias, or the name that it was created with.
-	name string
 	// access is how the scan reads the rows of the table.
 	access access
 	// subqueries holds what each subquery of the statement read, scalar or of EXISTS, in the order of
@@ -2100,11 +2098,11 @@ func (u *update) checkTypes() error {
 				return internalError("a computed value of SET of type %T", u.exprs[i])
 			}
 			if c := expressionClass(arithmetic.Expression, u.computed[i]); !comparable(into, c) {
-				return unmet(fmt.Sprintf("%v for %v", expressionName(c), columnName(u.table, position)), c, into)
+				return unmet(fmt.Sprintf("%v for %v", expressionName(c), columnName(u.table, position)))
 			}
 		case u.subqueries[i] != nil:
 			if sub := u.subqueries[i]; !comparable(into, sub.class) {
-				return unmet(fmt.Sprintf("%v for %v", sub.name, columnName(u.table, position)), sub.class, into)
+				return unmet(fmt.Sprintf("%v for %v", sub.name, columnName(u.table, position)))
 			}
 		default:
 			if err := checkType(u.table, position, u.values[i], u.exprs[i], "for"); err != nil {
@@ -2279,7 +2277,7 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 		}
 		if same {
 			if err := u.w.upsert(ctx, name, row); err != nil {
-				return u.collision(ctx, row, err)
+				return err
 			}
 			if err := u.cascades.afterRow(ctx, old, row); err != nil {
 				return err
@@ -2296,7 +2294,7 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 		}
 		// Else a planted bug: the row of the old key stays.
 		if _, err := u.w.insertNew(ctx, name, row, core.Conflict{}); err != nil {
-			return u.collision(ctx, row, err)
+			return err
 		}
 		if err := u.cascades.afterRow(ctx, old, row); err != nil {
 			return err
@@ -2446,9 +2444,6 @@ func finds(ctx context.Context, src source) (bool, error) {
 // that fails, or else that of src. Where the tests force a path whose scan finds the rows in another
 // order than o, the rows before that row are those of the path, as the rows whose conditions are
 // evaluated at all are.
-//
-// Where change fails with an [updateCollision], changeRows looks among the keys that are left for the
-// one of the row that has the values, and gives the error with the advice if it finds it.
 func changeRows(ctx context.Context, w writer, name string, key []int, src source, o changeOrder, b bugs, updatesKey bool, change func(found keySet, key []*s4qlpb.Value) error) (int64, error) {
 	if b.changeNothing {
 		// The planted bug: the statement finds no row.
@@ -2458,7 +2453,6 @@ func changeRows(ctx context.Context, w writer, name string, key []int, src sourc
 		return changedOneByOne(ctx, key, f, updatesKey, func(key []*s4qlpb.Value) error { return change(nil, key) })
 	}
 	var n int64
-	var failed *updateCollision
 	err := w.keys(ctx, name, o.by, func(k keySet) error {
 		var found error
 		for row, err := range src.rows(ctx) {
@@ -2480,23 +2474,10 @@ func changeRows(ctx context.Context, w writer, name string, key []int, src sourc
 			if err != nil {
 				return err
 			}
-			if failed != nil {
-				// Only whether the statement changes the row that made it fail is still open.
-				if slices.EqualFunc(key, failed.holder, equalValues) {
-					return failed.later()
-				}
-				continue
-			}
 			if err := change(k, key); err != nil {
-				if errors.As(err, &failed) {
-					continue
-				}
 				return err
 			}
 			n++
-		}
-		if failed != nil {
-			return failed.failed
 		}
 		return found
 	})
@@ -2629,13 +2610,11 @@ type build struct {
 	unread []int
 	// item is the number of the item of FROM that is built, from 0, of a level that joins bodies, and held are the bodies
 	// of the statement that it reads in more than one place.
-	item int
-	held map[*stmt.Body]*heldBody
-	// written are the levels of the statement as the text has them, before any is merged.
-	written []*level
-	r       reader
-	args    []*s4qlpb.Value
-	limit   int
+	item  int
+	held  map[*stmt.Body]*heldBody
+	r     reader
+	args  []*s4qlpb.Value
+	limit int
 	// env of the statement: its time, which every call of strftime of it reads, and the host's
 	// random bytes, which every call of randomblob reads.
 	env expr.Env
@@ -2688,10 +2667,6 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			if from != nil && b.level.items != nil {
 				from.table = t
 			}
-		}
-		s.name = s.table.GetTable()
-		if n.Alias.Raw != "" {
-			s.name = n.Alias.Value
 		}
 		if n.Inner != nil || n.Qualified {
 			if err := b.scope(ctx, n, s); err != nil {
@@ -2760,9 +2735,6 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			return nil, err
 		}
 		var missing error
-		if j := src.(*scan).join; j != nil {
-			j.star = n.Star || slices.ContainsFunc(n.Results, func(c ResultColumn) bool { return c.Star && c.StarTable.Raw == "" })
-		}
 		if table.Inner != nil || table.Qualified {
 			o = resolvedOrder(n, o, src.(*scan).table, true, b.how.bugs.nameBugs)
 			n, missing = expandStars(n, src.(*scan).table)
@@ -2805,12 +2777,11 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			}
 			b.list = list
 			if n.Distinct {
-				b.order.distinct = newDistinct(n.DistinctAt, table, src.(*scan), list, b.how.bugs)
+				b.order.distinct = newDistinct(n.DistinctAt, src.(*scan), list, b.how.bugs)
 				b.order.distinct.limited = l != nil
-				b.order.distinct.unkeyed = b.level != nil && b.level.unkeyed != nil
+				b.order.distinct.unkeyed = b.level != nil && b.level.unkeyed
 				b.order.distinct.union = b.level.compound()
 				b.order.distinct.extended = src.(*scan).join.extended()
-				b.order.distinct.scalar, b.order.distinct.set = b.first != nil, b.first != nil
 			}
 			b.subs.outerAliases(list.aliases)
 			rows, err := b.ordered(ctx, src.(*scan), f, o, l)
@@ -2955,7 +2926,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 	b.order.turnMixed, b.order.ascendLast, b.order.skipGap = b.how.bugs.turnMixed, b.how.bugs.ascendLast, b.how.bugs.skipGap
 	if s.join != nil {
-		if err := s.join.checkOn(ctx, s.table, f.Conditions, conditions); err != nil {
+		if err := s.join.checkOn(s.table, f.Conditions, conditions); err != nil {
 			return nil, err
 		}
 	}
@@ -3054,19 +3025,13 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if max(len(keys), len(b.order.columns)) > core.MaxSpoolKeys {
 			return nil, &stmt.NotSupportedError{What: "more than 999 sort keys over a CTE or a subquery in FROM", Offset: 0}
 		}
-	} else if s.join != nil && !b.order.grouped && b.level != nil && b.level.unkeyed != nil {
-		if err := b.level.totalJoin(total, l); err != nil && !b.list.numbersRows(s.table, o, total) {
+	} else if s.join != nil && !b.order.grouped && b.level != nil && b.level.unkeyed {
+		if err := b.level.totalJoin(l); err != nil && !b.list.numbersRows(s.table, o, total) {
 			return nil, err
 		}
-	} else {
-		var results []ResultColumn
-		if b.list != nil {
-			results = b.list.results
-		}
-		if !numbered {
-			if err := b.total(ctx, b.order, s, total, l, results); err != nil {
-				return nil, err
-			}
+	} else if !numbered {
+		if err := b.total(ctx, b.order, s, total, l); err != nil {
+			return nil, err
 		}
 	}
 	if b.level.compound() {
@@ -4002,7 +3967,7 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 			columns := s.table.GetColumns()
 			value, tested := columnClass(columns[pair].GetType()), columnClass(columns[c.position].GetType())
 			if value != tested || value.several() {
-				return unmet(fmt.Sprintf("%v compared with %v", columnName(s.table, pair), columnName(s.table, c.position)), tested, value)
+				return unmet(fmt.Sprintf("%v compared with %v", columnName(s.table, pair), columnName(s.table, c.position)))
 			}
 			c.paired, c.pair, c.nullCompares = true, pair, b.how.bugs.nullCompares
 			continue
@@ -4041,7 +4006,7 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 				if err != nil {
 					return err
 				}
-				return unmet(fmt.Sprintf("%v compared with %v", what, expressionName(tested)), tested, tested)
+				return unmet(fmt.Sprintf("%v compared with %v", what, expressionName(tested)))
 			}
 			continue
 		}
@@ -4071,7 +4036,7 @@ func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) err
 			return err
 		}
 		if !isLike(fc.Operator) && !comparable(tested, class) {
-			return unmet(fmt.Sprintf("%v compared with %v%v", what, strings.TrimSuffix(name, ","), b.subs.convert(e, tested, class)), tested, class)
+			return unmet(fmt.Sprintf("%v compared with %v", what, strings.TrimSuffix(name, ",")))
 		}
 		if _, ok := e.(*Subquery); ok {
 			c.inLoop = true
@@ -4180,7 +4145,7 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 	if comparable(tested, values) {
 		return nil
 	}
-	return unmet(fmt.Sprintf("%v compared with %v", expressionName(values), name), tested, values)
+	return unmet(fmt.Sprintf("%v compared with %v", expressionName(values), name))
 }
 
 // reach the rows of the scan s for a filter of the conditions and the ORDER BY of the build: give the

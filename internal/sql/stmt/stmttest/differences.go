@@ -346,7 +346,7 @@ func Differences() []Difference {
 		{
 			ID: "limit-that-can-tie", Class: ErrorForAnswer,
 			When:   "a LIMIT stands without an ORDER BY that holds a unique key",
-			Record: "todo/limit-order.md", Words: "LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key",
+			Record: "todo/limit-order.md", Words: "LIMIT without ORDER BY",
 			Excuses: []string{
 				"a refusal, judged by the model of the statement or by the rules, where SQLite answers",
 			},
@@ -357,7 +357,7 @@ func Differences() []Difference {
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select a from t limit 1",
-				Ours:   "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset 22)",
+				Ours:   "s4ql: not supported: LIMIT without ORDER BY (at offset 22)",
 				Theirs: "[1]",
 				Near:   "select a from t order by k limit 1",
 			},
@@ -454,7 +454,7 @@ func Differences() []Difference {
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select k from t order by k, k",
-				Ours:   "s4ql: not supported: column named twice in ORDER BY; leave out the later one (at offset 28)",
+				Ours:   "s4ql: not supported: column named twice in ORDER BY (at offset 28)",
 				Theirs: "[1; 2; 3]",
 				Near:   "select k from t order by k",
 			},
@@ -474,7 +474,7 @@ func Differences() []Difference {
 				Setup:  shownTables,
 				Src:    "alter table t add c int not null",
 				Within: []string{"delete from t"},
-				Ours:   "s4ql: not supported: the column c, which only a table without rows takes, on the table t, whose rows the transaction deleted; add the column in a transaction of its own after this one, or give it a constant default other than NULL",
+				Ours:   "s4ql: not supported: the column c, which only a table without rows takes, on the table t, whose rows the transaction deleted",
 				Theirs: "[]",
 				Near:   "alter table t add c int",
 			},
@@ -491,7 +491,7 @@ func Differences() []Difference {
 			Shown: Shown{
 				Setup:  append(slices.Clone(shownTables), "create index t_a on t (a)"),
 				Src:    "alter table t drop column a",
-				Ours:   "s4ql: not supported: ALTER TABLE DROP COLUMN of the column a, which an index holds; first write DROP INDEX t_a (at offset 26)",
+				Ours:   "s4ql: not supported: ALTER TABLE DROP COLUMN of the column a, which an index holds (at offset 26)",
 				Theirs: "1/1: error in index t_a after drop column: no such column: a",
 				Near:   "alter table t drop column s",
 			},
@@ -505,7 +505,7 @@ func Differences() []Difference {
 				Setup:  shownTables,
 				Src:    "alter table t add c int default (cast('12' as int))",
 				After:  "select k, c from t order by k",
-				Ours:   "s4ql: not supported: the column c, whose default is a CAST, on the table t, which has rows; write the value that the default gives as a literal",
+				Ours:   "s4ql: not supported: the column c, whose default is a CAST, on the table t, which has rows",
 				Theirs: "[1,12; 2,12; 3,12]",
 				Near:   "alter table t add c int default 12",
 			},
@@ -521,7 +521,7 @@ func Differences() []Difference {
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "insert into t (k, r) values (9, 2.0) returning coalesce(r, null)",
-				Ours:   "s4ql: not supported: REAL column as a value of CASE or of a function in RETURNING, where SQLite gives a whole number as an integer; write r * 1.0 for a column r, which gives a real (at offset 56)",
+				Ours:   "s4ql: not supported: REAL column as a value of CASE or of a function in RETURNING (at offset 56)",
 				Theirs: "[2]",
 				Near:   "insert into t (k, r) values (9, 2.0) returning coalesce(r + 0.0, null)",
 			},
@@ -529,7 +529,7 @@ func Differences() []Difference {
 		{
 			ID: "subquery-in-returning", Class: ErrorForAnswer,
 			When:   "RETURNING has a subquery",
-			Record: "todo/writing.md", Words: "A subquery run as the message says can give another value",
+			Record: "todo/writing.md", Words: "A subquery run as a `select` after the statement can give another value",
 			Excuses: []string{
 				"a refusal, judged by the model of the statement or by the rules, where SQLite answers",
 			},
@@ -537,7 +537,7 @@ func Differences() []Difference {
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "delete from t returning k, (select count(*) from t)",
-				Ours:   "s4ql: not supported: subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction, with those values as arguments; where it reads the table that the statement changes, change one row with each statement, since SQLite runs it after the change of each row (at offset 27)",
+				Ours:   "s4ql: not supported: subquery in RETURNING (at offset 27)",
 				Theirs: "[1,2; 2,1; 3,0]",
 				Near:   "delete from t returning k",
 			},
@@ -569,7 +569,7 @@ func Differences() []Difference {
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select row_number() over (order by a) from t",
-				Ours:   "s4ql: not supported: row_number under an ORDER BY that can tie; add k to the ORDER BY of its window (at offset 7)",
+				Ours:   "s4ql: not supported: row_number under an ORDER BY that can tie (at offset 7)",
 				Theirs: "[1; 2; 3]",
 				Near:   "select row_number() over (order by a, k) from t",
 			},
@@ -963,7 +963,7 @@ func Differences() []Difference {
 				Setup:  shownTables,
 				Src:    "select distinct ?, ? from t where k = 1",
 				Args:   []any{longText(600), longText(600)},
-				Ours:   "s4ql: not supported: SELECT DISTINCT of a row over the length limit; leave out a long column (at offset 7)",
+				Ours:   "s4ql: not supported: SELECT DISTINCT of a row over the length limit (at offset 7)",
 				Theirs: `["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]`,
 				Near:   "select ?, ? from t where k = 1",
 			},
@@ -1425,7 +1425,7 @@ func Differences() []Difference {
 			Shown: Shown{
 				Setup:  []string{"create table p (k int primary key, u int) strict, without rowid"},
 				Src:    "create table c (k int primary key, a int references p (u)) strict, without rowid",
-				Ours:   "s4ql: not supported: FOREIGN KEY to columns of the table p that are not unique together; reference its PRIMARY KEY or all columns of a UNIQUE, or first write CREATE UNIQUE INDEX on them (at offset 52)",
+				Ours:   "s4ql: not supported: FOREIGN KEY to columns of the table p that are not unique together (at offset 52)",
 				Theirs: "[]",
 				Near:   "create table c (k int primary key, a int references p (k)) strict, without rowid",
 			},
@@ -1496,7 +1496,7 @@ func Differences() []Difference {
 			Shown: Shown{
 				Setup:  shownTables,
 				Src:    "select k from t where row_number() over (order by k) = 1",
-				Ours:   "s4ql: not supported: window function outside the select list; select it, with an alias, beside the primary key and what the rest of the SELECT reads, in a subquery in FROM, and write the SELECT, with the alias in its place, around it (at offset 22)",
+				Ours:   "s4ql: not supported: window function outside the select list (at offset 22)",
 				Theirs: "1/1: misuse of window function row_number()",
 				Near:   "select k from t where nosuch = 1",
 			},

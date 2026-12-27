@@ -168,7 +168,7 @@ func TestEngine_countDistinct(t *testing.T) {
 				continue
 			}
 			is.Equal(t, "18/18: string or blob too big", want.err, fmt.Sprint(n))
-			is.Equal(t, "s4ql: not supported: count(DISTINCT) of a value over the length limit; leave the value out with WHERE, and count it in the application (at offset 7)", got.message, fmt.Sprint(n))
+			is.Equal(t, "s4ql: not supported: count(DISTINCT) of a value over the length limit (at offset 7)", got.message, fmt.Sprint(n))
 		}
 		// A key that leaves one row spares SQLite the record.
 		long := strings.Repeat("a", 2000)
@@ -178,82 +178,28 @@ func TestEngine_countDistinct(t *testing.T) {
 	})
 }
 
-// TestEngine_countDistinctAdvice follows the message of each refusal of DISTINCT in a call: the
-// statement that it tells to write gives what SQLite gives for the refused one.
-func TestEngine_countDistinctAdvice(t *testing.T) {
+// TestEngine_countDistinctRefusals has each refusal of DISTINCT in a call.
+func TestEngine_countDistinctRefusals(t *testing.T) {
 	d := distinctDuo(t, 0)
 	d.run("insert into c values (6, 4, 'zz')").ok()
-	perGroup := func(apply func([]string) []string) func([]string) []string {
-		return func(rows []string) []string {
-			var keys []string
-			values := map[string][]string{}
-			for _, row := range rows {
-				key, value, _ := strings.Cut(row, ",")
-				if _, ok := values[key]; !ok {
-					keys, values[key] = append(keys, key), nil
-				}
-				values[key] = append(values[key], value)
-			}
-			var out []string
-			for _, key := range keys {
-				out = append(out, key+","+apply(values[key])[0])
-			}
-			return out
-		}
-	}
-	given := func(rows []string) []string {
-		return slices.DeleteFunc(slices.Clone(rows), func(row string) bool { return row == "null" })
-	}
-	sum := func(rows []string) []string {
-		if rows = given(rows); len(rows) == 0 {
-			return []string{"null"}
-		}
-		return sumOf(rows)
-	}
-	// total is a real, also of no value.
-	total := func(rows []string) []string { return []string{"real " + sumOf(given(rows))[0]} }
 	for _, tc := range []struct {
-		refused, what, at, rewrite string
-		apply                      func(rows []string) []string
+		refused, what, at string
 	}{
-		{"select sum(distinct a) from p", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application", "distinct", "select distinct a from p", sum},
-		{"select a, sum(distinct k * 0 + 2) from p group by a", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application", "distinct", "select distinct a, k * 0 + 2 from p", perGroup(sum)},
-		{"select avg(distinct a) from p", "DISTINCT in sum or avg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add or average those that are not NULL in the application", "distinct", "select distinct a from p", func(rows []string) []string {
-			var n int
-			_, err := fmt.Sscan(sum(rows)[0], &n)
-			is.NotError(t, err)
-			return []string{fmt.Sprintf("real %g", float64(n)/float64(len(given(rows))))}
-		}},
-		{"select total(distinct a) from p", "DISTINCT in total; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add those that are not NULL in the application", "total", "select distinct a from p", total},
-		{"select total(distinct a) from e", "DISTINCT in total; select the values with SELECT DISTINCT, beside any GROUP BY terms, and add those that are not NULL in the application", "total", "select distinct a from e", total},
-		{"select p, group_concat(distinct v) from c group by p", "DISTINCT in group_concat or string_agg; select the values with SELECT DISTINCT, beside any GROUP BY terms, and join those that are not NULL in the application", "group_concat", "select distinct p, v from c", perGroup(func(rows []string) []string {
-			if rows = given(rows); len(rows) == 0 {
-				return []string{"null"}
-			}
-			var texts []string
-			for _, row := range rows {
-				texts = append(texts, strings.Trim(row, `"`))
-			}
-			slices.Sort(texts)
-			return []string{fmt.Sprintf("%q", strings.Join(texts, ","))}
-		})},
-		{"select min(distinct a), max(a) from p", "DISTINCT in a call; leave out DISTINCT", "distinct", "select min(a), max(a) from p", nil},
-		{"select max(distinct s) from p", "DISTINCT in a call; leave out DISTINCT", "distinct", "select max(s) from p", nil},
-		{"select a, min(distinct s) from p group by a", "DISTINCT in a call; leave out DISTINCT", "distinct", "select a, min(s) from p group by a", nil},
-		{"select distinct count(distinct a) from p", "DISTINCT with an aggregate; leave out DISTINCT", "distinct count", "select count(distinct a) from p", nil},
-		{"select distinct a, count(distinct s) from p group by a", "DISTINCT with GROUP BY; leave out DISTINCT", "distinct a", "select a, count(distinct s) from p group by a", nil},
+		{"select sum(distinct a) from p", "DISTINCT in sum or avg", "distinct"},
+		{"select a, sum(distinct k * 0 + 2) from p group by a", "DISTINCT in sum or avg", "distinct"},
+		{"select avg(distinct a) from p", "DISTINCT in sum or avg", "distinct"},
+		{"select total(distinct a) from p", "DISTINCT in total", "total"},
+		{"select total(distinct a) from e", "DISTINCT in total", "total"},
+		{"select p, group_concat(distinct v) from c group by p", "DISTINCT in group_concat or string_agg", "group_concat"},
+		{"select min(distinct a), max(a) from p", "DISTINCT in a call", "distinct"},
+		{"select max(distinct s) from p", "DISTINCT in a call", "distinct"},
+		{"select a, min(distinct s) from p group by a", "DISTINCT in a call", "distinct"},
+		{"select distinct count(distinct a) from p", "DISTINCT with an aggregate", "distinct count"},
+		{"select distinct a, count(distinct s) from p group by a", "DISTINCT with GROUP BY", "distinct a"},
 	} {
 		t.Run(tc.refused, func(t *testing.T) {
 			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", tc.what, strings.Index(tc.refused, tc.at)), d.i.query(tc.refused).message)
-			want := d.o.runAsWritten(t, tc.refused)
-			is.Equal(t, "", want.err)
-			got := d.i.query(tc.rewrite)
-			is.Equal(t, d.o.runAsWritten(t, tc.rewrite).String(), got.String())
-			rows := got.rows
-			if tc.apply != nil {
-				rows = tc.apply(rows)
-			}
-			is.EqualSlice(t, slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(rows)))
+			is.Equal(t, "", d.o.runAsWritten(t, tc.refused).err)
 		})
 	}
 
@@ -414,11 +360,11 @@ func judgeCountDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select
 	case got.err == "" && c.Query && (text.err != "" || text.String() != got.String()):
 		return fail("the engine gives %v, and SQLite for the text %v", got, text)
 	}
-	if failure := judgeAdvice(c, got, count); failure != "" {
+	if failure := judgeForm(c, got, count); failure != "" {
 		return fail("%v", failure)
 	}
 	if got.err != "not supported" && c.Follows != "" && count != nil {
-		count("advice followed: " + c.Follows)
+		count("follows a refusal: " + c.Follows)
 	}
 	return ""
 }

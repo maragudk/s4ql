@@ -12,7 +12,6 @@ import (
 
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
-	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // TableColumn of a table as SQLite has it: its name as the table stores it, its declared type, such
@@ -293,7 +292,7 @@ func typeRule(table string, columns []TableColumn, insert *stmt.Insert, args []a
 			if e := row[i].Expression; e.Present() {
 				class, _ := expressionClass(e, nil, args)
 				if c := columns[position]; !meets(class, ColumnClass(c.Type)) || arithmeticOf(e, class) && !numeric(ColumnClass(c.Type)) {
-					return fmt.Sprintf("s4ql: not supported: an expression of type %v for %v%v", class, columnNamed(table, c), oneType(class))
+					return fmt.Sprintf("s4ql: not supported: an expression of type %v for %v", class, columnNamed(table, c))
 				}
 				continue
 			}
@@ -2181,26 +2180,6 @@ func ExistsRule(tables map[string][]TableColumn, indexes map[string]bool, s stmt
 	return ""
 }
 
-// oneSpelling is what the refusal of a repeated term of GROUP BY adds where SQLite tells two spellings of
-// one of its literals apart, such as 1.0 and 1.00, and 0 and -0, or "".
-func oneSpelling(term stmt.Expression) string {
-	const why = ", and write its literals everywhere as the first one does"
-	switch v := term.Value.(type) {
-	case stmt.Real, stmt.Blob:
-		return why
-	case stmt.Integer:
-		if v == 0 || v != stmt.Integer(int32(v)) || v == math.MinInt32 {
-			return why
-		}
-	}
-	for _, o := range term.Operands {
-		if oneSpelling(o) != "" {
-			return why
-		}
-	}
-	return ""
-}
-
 // TwiceRule of the select q, which SQLite prepares, of one table of the columns: s4ql's "not supported"
 // for a term of ORDER BY or of GROUP BY that an earlier one of the clause is too, where one is
 // written with its table and one is not, or only the table tells what one stands for; or "". The statement
@@ -2227,7 +2206,7 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 			continue
 		}
 		if seen[position] {
-			return fmt.Sprintf(twice, "ORDER BY; leave out the later one", q.OrderBy[i].Name.Offset)
+			return fmt.Sprintf(twice, "ORDER BY", q.OrderBy[i].Name.Offset)
 		}
 		seen[position] = true
 	}
@@ -2235,7 +2214,7 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 	for i, e := range named.GroupBy {
 		term := bare(e)
 		if slices.ContainsFunc(terms, term.Equal) {
-			return fmt.Sprintf(twice, "GROUP BY; leave out the later one"+oneSpelling(term), q.GroupOffsets[i])
+			return fmt.Sprintf(twice, "GROUP BY", q.GroupOffsets[i])
 		}
 		terms = append(terms, term)
 	}
@@ -2246,7 +2225,7 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 			at = o.Expression.Span.Start
 		}
 		if o.Group > 0 && groups[o.Group] {
-			return fmt.Sprintf(twice, "ORDER BY; leave out the later one", at)
+			return fmt.Sprintf(twice, "ORDER BY", at)
 		}
 		groups[o.Group] = true
 	}
@@ -2315,13 +2294,6 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 		}
 		return ""
 	}
-	qualifier := ""
-	switch {
-	case q.Qualified && q.Alias.Raw != "":
-		qualifier = nameInAdvice(q.Alias.Value) + "."
-	case q.Qualified:
-		qualifier = nameInAdvice(name) + "."
-	}
 	if q.Distinct {
 		// A list of one column, which is the only one that the ORDER BY can name.
 		at := ColumnOf(columns, distinctColumnOf(q))
@@ -2329,35 +2301,14 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 			at = 0
 		}
 		if at >= 0 && q.OrderBy == nil {
-			return fmt.Sprintf("s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY; add ORDER BY %v (at offset %v)", qualifier+columns[at].Name, q.Limit.Span.Start)
+			return fmt.Sprintf("s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY (at offset %v)", q.Limit.Span.Start)
 		}
 		return ""
-	}
-	text := func(position int) string {
-		text := qualifier + nameInAdvice(columns[position].Name)
-		at := slices.IndexFunc(q.Results, func(r stmt.ResultColumn) bool {
-			return r.Alias.Raw != "" && r.Alias.Fold() == asciiFold(columns[position].Name)
-		})
-		if at >= 0 && qualifier == "" && (ColumnOf(columns, q.Results[at].Column) != position || slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Star })) {
-			// An alias of the select list hides the column, or can, beside a star.
-			text = nameInAdvice(name) + "." + text
-			if q.Alias.Raw != "" {
-				text = nameInAdvice(q.Alias.Value) + "." + nameInAdvice(columns[position].Name)
-			}
-		}
-		return text
 	}
 	has := func(position int) bool {
 		return slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position })
 	}
-	var key, missing []string
-	for _, position := range KeyOf(columns) {
-		key = append(key, text(position))
-		if !has(position) {
-			missing = append(missing, text(position))
-		}
-	}
-	if missing == nil || numbered(q, columns) {
+	if !slices.ContainsFunc(KeyOf(columns), func(position int) bool { return !has(position) }) || numbered(q, columns) {
 		return ""
 	}
 	var sets []UniqueSet
@@ -2367,14 +2318,10 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 	if _, ok := TellsApart(columns, sets, has); ok {
 		return ""
 	}
-	named, beside := strings.Join(key, ", "), besideKey(columns, sets, has, text)
 	if q.OrderBy == nil {
-		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v%v (at offset %v)", name, named, beside, q.Limit.Span.Start)
+		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY (at offset %v)", q.Limit.Span.Start)
 	}
-	if len(missing) < len(key) {
-		return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key %v of %v%v (at offset %v)", strings.Join(missing, ", "), named, name, beside, q.Limit.Span.Start)
-	}
-	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v%v (at offset %v)", name, named, beside, q.Limit.Span.Start)
+	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset %v)", q.Limit.Span.Start)
 }
 
 // TellsApart reports whether columns, those at the positions of which has is true, tell the rows of the table of
@@ -2399,43 +2346,6 @@ func TellsApart(columns []TableColumn, sets []UniqueSet, has func(position int) 
 	return index, held > 0
 }
 
-// besideKey is what a refusal says after the primary key of a table: the first unique set without NULL that
-// does in place of what the order lacks of the key, unless the order lacks as much of it too, and the first that the
-// order has and that takes NULL. text gives the name of the column at a position.
-func besideKey(columns []TableColumn, sets []UniqueSet, has func(position int) bool, text func(position int) string) string {
-	var does, not string
-	var missing []string
-	for _, position := range KeyOf(columns) {
-		if !has(position) {
-			missing = append(missing, text(position))
-		}
-	}
-	for _, set := range sets {
-		var names, lacks, with []string
-		null := false
-		for _, position := range set.Columns {
-			names = append(names, text(position))
-			if null = null || takesNull(columns[position]); has(position) {
-				with = append(with, text(position))
-			} else {
-				lacks = append(lacks, text(position))
-			}
-		}
-		are := map[bool]string{true: "are", false: "is"}[len(names) > 1]
-		switch {
-		case null && lacks == nil && not == "":
-			not = "; " + strings.Join(names, ", ") + " " + are + " unique too, but several rows can have NULL there"
-		case !null && does == "" && slices.ContainsFunc(missing, func(name string) bool { return !slices.Contains(lacks, name) }):
-			if with != nil {
-				with = []string{"with " + strings.Join(with, ", ") + " "}
-			}
-			does = fmt.Sprintf("; %v, which %v%v unique and NOT NULL, %v in place of %v", strings.Join(lacks, ", "), strings.Join(with, ""),
-				map[bool]string{true: "are", false: "is"}[len(lacks) > 1], map[bool]string{true: "do", false: "does"}[len(lacks) > 1], strings.Join(missing, ", "))
-		}
-	}
-	return does + not
-}
-
 // numbered reports whether the ORDER BY of the select q, of a table of the columns, has the alias of a row_number
 // and each term of its PARTITION BY, so that no two rows tie.
 func numbered(q *stmt.Select, columns []TableColumn) bool {
@@ -2453,17 +2363,6 @@ func numbered(q *stmt.Select, columns []TableColumn) bool {
 			})
 		})
 	})
-}
-
-// nameInAdvice is the name as advice writes it: in double quotes if a statement needs them, and for true
-// and false, which are values without them.
-func nameInAdvice(name string) string {
-	kind, n := token.Next(name)
-	quoted := n > 0 && strings.ContainsRune("\"`[", rune(name[0]))
-	if kind != token.ID || n != len(name) || quoted || asciiLower(name) == "true" || asciiLower(name) == "false" {
-		return Quote(name)
-	}
-	return name
 }
 
 // distinctColumnOf the select q, a scalar subquery with DISTINCT: its one column, or the zero name for a
@@ -2513,6 +2412,6 @@ func OrderedName(q *stmt.Select, o stmt.OrderColumn) stmt.Name {
 
 // OrderRefusal reports whether message is of a kind of refusal that [OrderRule] gives.
 func OrderRefusal(message string) bool {
-	return strings.HasPrefix(message, "s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column (at offset ") || strings.HasPrefix(message, "s4ql: not supported: LIMIT without ORDER BY; ") ||
-		strings.HasPrefix(message, "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY; ") || strings.HasPrefix(message, "s4ql: not supported: LIMIT under an ORDER BY that can tie; ")
+	return strings.HasPrefix(message, "s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column (at offset ") || strings.HasPrefix(message, "s4ql: not supported: LIMIT without ORDER BY") ||
+		strings.HasPrefix(message, "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY") || strings.HasPrefix(message, "s4ql: not supported: LIMIT under an ORDER BY that can tie")
 }
