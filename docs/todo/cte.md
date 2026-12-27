@@ -52,7 +52,7 @@ A syntax error after two names of one `with` comes before `duplicate WITH table 
 
 - `hex(x)` of a body column of texts and blobs, such as `coalesce(s, b) as x`, is refused, where `hex(coalesce(s, b))` runs. The same holds for `length`, `octet_length`, and `substr`.
 - A CTE or a subquery in `from` inside a scalar subquery or `exists`.
-- A `with` before an `insert`, an `update`, or a `delete`.
+- A `with` before an `update`, a `delete`, or an `insert` of `values`.
 - What the model does not hold: columns of blobs in a body, `exists` in a list, two columns of one name, and an expression that a merge would make larger than 1,000 terms.
 - `pair.checkBody`, which judges the bodies of `FuzzSQL` that no profile wrote, compares the rows without their order and takes any overflow or `string or blob too big` that SQLite alone gives.
 - Mutation testing of the new code, in the workflow in CI.
