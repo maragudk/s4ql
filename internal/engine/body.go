@@ -243,8 +243,8 @@ func listOf(s *stmt.Select) []stmt.ResultColumn {
 }
 
 // merges reports whether the select s can hold the body, which is the item of the number of its FROM: the body has a FROM, and no aggregate, GROUP
-// BY, DISTINCT, or LIMIT, and no window function, which sees the rows before the conditions of s. Such a
-// body is streamed all the same where the merged select would be one that s4ql does not run or that means
+// BY, DISTINCT, or LIMIT, and no window function, which sees the rows before the conditions of s, and is not [mixed], whose
+// rows are sorted. Such a body is streamed all the same where the merged select would be one that s4ql does not run or that means
 // something else:
 //
 //   - s names a value of the body that has no column, a literal, a parameter, or EXISTS, elsewhere than
@@ -258,7 +258,7 @@ func (b *Body) merges(s *stmt.Select, item int) bool {
 	if of.Shared && computes(body) {
 		return false
 	}
-	if !plainBody(body) {
+	if !plainBody(body) || mixed(body) {
 		return false
 	}
 	aggregated := s.GroupBy != nil || s.HasAggregate()
@@ -460,8 +460,8 @@ type level struct {
 	in     []*level
 	around *level
 	first  bool
-	// sorted is whether the level is an arm of a compound for which SQLite sorts its rows: of a UNION, or of one
-	// with an ORDER BY, or of a compound that is such an arm.
+	// sorted is whether the level is an arm of a compound for which SQLite sorts its rows: of a UNION, of one with an
+	// ORDER BY, or of a [mixed] one, or of a compound that is such an arm.
 	sorted bool
 	// next is the arm after this one in the text of a compound, or nil, and operator the one between
 	// them, at the offset.
@@ -477,7 +477,9 @@ type level struct {
 	// last columns that only sort its rows.
 	last   bool
 	hidden int
-	bugs   bugs
+	// anyOrder is whether a sum of integers of the level fails where some order of its rows overflows.
+	anyOrder bool
+	bugs     bugs
 	// stands is the min or max of the text that decides on the row that stands for a group once SQLite has written
 	// the bodies into the level, or the zero Expression if it is the one that the plan of the level has.
 	stands stmt.Expression
@@ -585,6 +587,14 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 // prepareLevels gives the levels of the query q, up to the stage [stagePrepared].
 func (b build) prepareLevels(ctx context.Context, q *Query) (*level, error) {
 	root := levelsOf(q)
+	if b.how.bugs.armsUnsorted {
+		for _, l := range root.each() {
+			if l.around != nil && mixed(l.around.query.Select) {
+				// The planted bug takes the arms of a mixed compound for those of a UNION ALL.
+				l.sorted = false
+			}
+		}
+	}
 	if err := b.prepare(ctx, root); err != nil {
 		return nil, err
 	}
@@ -908,7 +918,7 @@ func levelsOf(q *Query) *level {
 	for _, l := range slices.Backward(root.each()) {
 		if s := l.query.Select; l.compound() {
 			for _, arm := range l.in {
-				arm.sorted = l.sorted || s.Distinct || s.OrderBy != nil
+				arm.sorted = l.sorted || s.Distinct || s.OrderBy != nil || mixed(s)
 			}
 		}
 	}
@@ -965,7 +975,7 @@ func mergeLevels(l *level, bugs bugs) *level {
 	q := queryOf(s)
 	q.Joins, q.Subqueries, q.Select, q.Items = len(s.Joins), subqueriesOf(s.Subqueries), s, inner.query.Items
 	// The merged level has the table of the level that it holds, by whose names it is written.
-	return &level{query: q, bodyRead: inner.bodyRead, items: inner.items, bugs: inner.bugs, table: inner.table, in: inner.in, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last, hidden: hidden, sorted: l.sorted}
+	return &level{query: q, bodyRead: inner.bodyRead, items: inner.items, bugs: inner.bugs, table: inner.table, in: inner.in, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last, hidden: hidden, sorted: l.sorted, anyOrder: l.anyOrder}
 }
 
 // extremum is the number, from 1, of the term of a that decides on the row that stands for a group of the level, or 0.
@@ -2174,6 +2184,11 @@ func (b build) passing(s *scan, conditions []condition, keys []sortKey, n int64)
 	if keys == nil {
 		for _, c := range b.order.columns {
 			keys = append(keys, sortKey{position: c.Position, descending: c.Descending})
+		}
+	}
+	if keys == nil && b.level.sortsArms() {
+		for i := range b.level.from.GetColumns() {
+			keys = append(keys, sortKey{position: i, descending: b.how.backward})
 		}
 	}
 	if keys == nil {

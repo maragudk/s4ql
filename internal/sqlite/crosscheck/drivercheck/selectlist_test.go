@@ -186,7 +186,7 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 	if sel, ok := s.(*stmt.Select); ok && p.schemas {
 		return p.schemaOutcome(src, c, sel, bound, args, r, o)
 	}
-	if p.crosses && stmttest.CrossedForm(s) != "" {
+	if p.crosses != nil && p.crosses.TextForm(s) != "" {
 		return p.textOutcome(src, c, s, bound, args, r, o)
 	}
 	if sel, ok := s.(*stmt.Select); p.lateral(s, o) || p.correlated && ok && sel.Body != nil {
@@ -918,7 +918,7 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 		}
 	}
 	want := run(p.tb, o, callQuery, first, [][]any{raw}, mattnText)
-	if want.failed != "" && p.crosses {
+	if want.failed != "" && p.crosses != nil {
 		// SQLite fails for a row, in an order of its own, and has the columns before it.
 		rows, err := o.QueryContext(p.tb.Context(), first, raw...)
 		is.NotError(p.tb, err, src)

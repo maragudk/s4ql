@@ -656,7 +656,6 @@ var Refusals = []Refusal{
 	{Name: "SELECT DISTINCT of a row over the length limit", Clause: ClauseLimits},
 	{Name: "SELECT DISTINCT of more than 999 columns", Clause: ClauseLimits},
 	{Name: "WHERE deeper than SQLite's limit", Clause: ClauseLimits},
-	{Name: "ORDER BY record over the length limit for some grouping orders", Clause: ClauseLimits},
 	{Name: "compound SELECT of more than 500 SELECTs", Clause: ClauseLimits},
 	{Name: "more than 1000 SELECTs, each CTE counted once for every SELECT that reads it", Clause: ClauseLimits},
 	{Name: "more than 100 CTEs and subqueries in FROM, each read by the next", Clause: ClauseLimits},

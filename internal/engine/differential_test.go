@@ -1884,8 +1884,8 @@ type pair struct {
 	// forward is set for a sequence of [stmttest.Forward], every select of which [pair.checkBodyModel] judges, but for
 	// those with a correlated subquery.
 	forward bool
-	// crosses is set for a sequence of [stmttest.Crossed], whose statements [pair.crossed] counts.
-	crosses bool
+	// crosses is the profile of a sequence whose statements their text judges, which [pair.crossed] counts, or nil.
+	crosses *stmttest.Profile
 	// orders is set for a sequence of [stmttest.Ordered], whose statements [orderedReached] judges and counts.
 	orders bool
 }
@@ -2084,7 +2084,9 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.foreigns, p.renames = profile.HasForeignKeys(), profile == stmttest.AlterRename
 	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile.OfForeignKeys() || p.renames || p.uniqueOrders
 	p.unions, p.bodyJoins = profile == stmttest.Union, profile == stmttest.BodyJoins
-	p.crosses, p.orders = profile == stmttest.Crossed, profile == stmttest.Ordered
+	if p.crosses, p.orders = nil, profile == stmttest.Ordered; profile.JudgedByText() {
+		p.crosses = profile
+	}
 	p.schemas = profile == stmttest.Schema
 	p.params, p.nested = profile == stmttest.Params, profile == stmttest.Nested
 	p.inserting = profile == stmttest.InsertSelect
@@ -2147,17 +2149,17 @@ func orderedReached(c stmttest.Call, a answer, count func(kind string)) string {
 	return ""
 }
 
-// crossed counts the outcome of the last call, of the statement s of [stmttest.Crossed], by its form.
+// crossed counts the outcome of the last call, of the statement s of the profile that its text judges, by its form.
 func (p *pair) crossed(s stmt.Statement) {
 	if s == nil {
 		return
 	}
-	if form := stmttest.CrossedForm(s); form != "" {
-		p.count("crossed: " + form + ": " + crossedOutcome(p.last))
+	if form := p.crosses.TextForm(s); form != "" {
+		p.count(p.crosses.Name + ": " + form + ": " + crossedOutcome(p.last))
 	}
 }
 
-// crossedOutcome names the outcome a of a statement of [stmttest.Crossed].
+// crossedOutcome names the outcome a of a statement that its text judges.
 func crossedOutcome(a answer) string {
 	switch {
 	case a.eval != nil:
@@ -2302,7 +2304,7 @@ func (p *pair) step(c stmttest.Call) string {
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
 	}
-	if p.crosses && failure == "" {
+	if p.crosses != nil && failure == "" {
 		s, _ := stmt.Check(c.Src)
 		p.crossed(s)
 	}
@@ -2390,7 +2392,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	} else if err == nil && p.namedTwice(c, s) {
 		return ""
-	} else if err == nil && (testsValue(s) || p.crosses && aliased(s)) {
+	} else if err == nil && (testsValue(s) || p.crosses != nil && aliased(s)) {
 		return p.checkValues(c, s)
 	} else if err == nil && listedStatement(s) {
 		return p.checkListed(c, s)
@@ -5938,7 +5940,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.InsertSelect:
 		// Include each form of a select under each ON CONFLICT, and each statement that follows a refusal.
 		n *= 3
-	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.Ordered:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.Ordered:
 		// Include each form of a body, and of an arm, under each form of select, and each error in each form.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:

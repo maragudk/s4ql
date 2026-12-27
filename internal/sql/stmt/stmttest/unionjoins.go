@@ -50,6 +50,8 @@ type unionJoins struct {
 	refusals  []string
 	// keys are the messages of [ZeroKeyRefusals].
 	keys []string
+	// sums is the answer of [SumsJoined].
+	sums bool
 }
 
 // unionRows are the rows that a select or a body gives.
@@ -172,6 +174,7 @@ func (u *unionJoins) read(q *stmt.Select) unionRows {
 		for _, e := range aggregatesOf(q, func(a stmt.Aggregate) bool {
 			return a != stmt.AggCountStar && a != stmt.AggCount && a != stmt.AggCountDistinct
 		}) {
+			u.sums = u.sums || e.Aggregate == stmt.AggSum
 			if e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg || signs(e.Operands[0], from) {
 				u.refuse(e.Span.Start, "aggregate")
 			}

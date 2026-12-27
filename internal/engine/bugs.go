@@ -2667,6 +2667,8 @@ type bodyBugs struct {
 	bodyStarts bool
 	// unionsJoined takes what the order of equal rows decides over a join of two UNION ALL.
 	unionsJoined bool
+	// sumsOneOrder adds the integers over such a join up in the order in which they come alone.
+	sumsOneOrder bool
 	// unionsJoinedUnsigned refuses it where no real can be -0.0 too.
 	unionsJoinedUnsigned bool
 	// differenceUnsigned takes a group's term that is a difference for one that is never -0.0.
@@ -2677,6 +2679,10 @@ type bodyBugs struct {
 	callsTaken bool
 	// callsRefused refuses two such calls also where the row is the same.
 	callsRefused bool
+	// longGroupsRefused refuses the groups with a record over the length limit once it reads the first of them.
+	longGroupsRefused bool
+	// longGroupsGiven checks the length of no such record.
+	longGroupsGiven bool
 	// groupRepeatedOnce counts two names of one value in a GROUP BY once for the length of a record.
 	groupRepeatedOnce bool
 	// carriedItemsLost carries no column of the bodies of a join for a window function.
@@ -2731,6 +2737,10 @@ type compoundBugs struct {
 	unionWithinArms bool
 	// unionNulls has no two rows of a UNION equal that hold a NULL.
 	unionNulls bool
+	// unionAllLast gives the rows of the arms after the last UNION of a compound in a body after those of the arms before.
+	unionAllLast bool
+	// armsUnsorted takes the zero that a group shows in an arm of such a compound for one that no order decides.
+	armsUnsorted bool
 	// unionAllDrops gives each row of a UNION ALL once.
 	unionAllDrops bool
 	// unionLastNames names the columns after those of the last arm.

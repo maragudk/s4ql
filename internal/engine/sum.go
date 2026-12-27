@@ -14,6 +14,10 @@ type sum struct {
 	count, integer    int64
 	total, correction float64
 	approx, overflow  bool
+	// rise and fall are the sums of the positive and of the negative integers, and unsafe is whether one of them left the
+	// range of an integer: see [sum.addInAnyOrder].
+	rise, fall int64
+	unsafe     bool
 }
 
 func (s *sum) add(v *s4qlpb.Value) {
@@ -51,6 +55,24 @@ func (s *sum) add(v *s4qlpb.Value) {
 	}
 }
 
+// addInAnyOrder is add for a sum of integers whose rows can come in another order in SQLite: it notes whether some order
+// of them overflows. Every sum on the way, in any order, lies between that of the negative values and that of the
+// positive ones, and one order has each of the two.
+func (s *sum) addInAnyOrder(v *s4qlpb.Value) {
+	s.add(v)
+	if !v.HasInteger() {
+		return
+	}
+	at := &s.rise
+	if v.GetInteger() < 0 {
+		at = &s.fall
+	}
+	x := v.GetInteger()
+	next := *at + x
+	s.unsafe = s.unsafe || (*at^next)&(x^next) < 0
+	*at = next
+}
+
 // splitInteger follows SQLite's kahanBabuskaNeumaierInit. Both parts
 // are exactly representable and the split determines the order of rounding.
 func splitInteger(x int64) (float64, float64) {
@@ -78,7 +100,7 @@ func (s *sum) result(term aggInput, b *bugs) (*s4qlpb.Value, error) {
 		return s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build(), nil
 	}
 	if term.agg == stmt.AggSum {
-		if s.overflow {
+		if s.overflow || s.unsafe {
 			return nil, &stepError{err: integerOverflow()}
 		}
 		if !s.approx {

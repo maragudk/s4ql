@@ -4,7 +4,7 @@
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
 default	18944	6314	NULL values in the log
-default	70387	23462	SQLite's error
+default	71850	23950	SQLite's error
 default	8	2	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 default	3	1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
 default	16	5	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
@@ -542,21 +542,21 @@ default	3	1	case: refused: a condition beside the operand of CASE
 default	16	5	case: refused: a condition without a comparison
 default	12	4	case: refused: a literal before IS in CASE
 default	8	2	case: refused: a subquery in a function
-default	2289	763	close and open
+default	2336	778	close and open
 default	184	61	columns dropped in a read-only transaction, judged by the rules
 default	566	188	columns dropped in a write transaction, judged by the rules
 default	75	25	columns dropped of its own that changes nothing, judged by the rules
 default	28	9	columns dropped of its own that fails, judged by the rules
 default	60	20	columns dropped of the log, judged by the rules
-default	22792	7597	commits
+default	23128	7709	commits
 default	1331	443	commits of an insert that computed a default expression
-default	4619	1539	commits of more than one statement
-default	6700	2233	commits with a parameter
-default	55297	18432	committed writes
-default	364	121	compound selects in a read-only transaction compared with SQLite
-default	970	323	compound selects in a write transaction compared with SQLite
+default	4679	1559	commits of more than one statement
+default	6699	2233	commits with a parameter
+default	55838	18612	committed writes
+default	363	121	compound selects in a read-only transaction compared with SQLite
+default	966	322	compound selects in a write transaction compared with SQLite
 default	911	303	compound selects of their own compared with SQLite
-default	84	28	compound selects of their own refused or failed, checked by the rules
+default	85	28	compound selects of their own refused or failed, checked by the rules
 default	10	3	correlated subqueries of the generators of other profiles, in a select compared with SQLite
 default	5	1	correlated subqueries of the generators of other profiles, in a write compared with SQLite
 default	13	4	correlated subqueries of the generators of other profiles, refused
@@ -695,15 +695,15 @@ default	16	5	countdistinct: rows before the error of a count(distinct x)
 default	203	67	countdistinct: several count(distinct x)
 default	48	16	countdistinct: value of another count(distinct x)
 default	252	84	countdistinct: value of the group before
-default	891	297	crash, then a copy of the cache
-default	835	278	crash, then an empty cache
-default	400	133	crash, then an empty cache, of a log with an index
+default	914	304	crash, then a copy of the cache
+default	852	284	crash, then an empty cache
+default	411	137	crash, then an empty cache, of a log with an index
 default	349	116	create index: 1/1: index … already exists
 default	189	63	create index: 1/1: no such column: …
-default	2271	757	create index: 1/1: no such table: …
+default	2290	763	create index: 1/1: no such table: …
 default	271	90	create index: 1/1: there is already a table named …
-default	466	155	create index: 8/8: attempt to write a readonly database
-default	9650	3216	create index: ok
+default	471	157	create index: 8/8: attempt to write a readonly database
+default	9767	3255	create index: ok
 default	503	167	create tables with a default expression in the log
 default	1068	356	create tables with a default in the log
 default	49	16	crossed: aggregate: 1/1: no such table: goods
@@ -932,22 +932,22 @@ default	7	2	distinct: ties backward
 default	5	1	distinct: ties forward
 default	765	255	drop index: 1/1: no such index: …
 default	77	25	drop index: 8/8: attempt to write a readonly database
-default	1674	558	drop index: ok
+default	1677	559	drop index: ok
 default	177	59	evaluation errors that SQLite's result of their operator justifies
-default	5803	1934	failed: no lease
-default	314	104	failed: stopped
-default	2296	765	failed: timeout
-default	1771	590	fault: broken read
-default	551	183	fault: conflict
-default	819	273	fault: cut-off
-default	3187	1062	fault: lost request
-default	2983	994	fault: lost response
-default	2757	919	fault: no answer
-default	330	110	fault: outage
-default	6524	2174	fault: slow way
-default	235	78	fault: write applied after a crash
-default	685	228	fault: write applied after its caller gave up
-default	1985	661	fault: write stuck in the network
+default	5933	1977	failed: no lease
+default	319	106	failed: stopped
+default	2322	774	failed: timeout
+default	1815	605	fault: broken read
+default	562	187	fault: conflict
+default	830	276	fault: cut-off
+default	3236	1078	fault: lost request
+default	3047	1015	fault: lost response
+default	2793	931	fault: no answer
+default	336	112	fault: outage
+default	6649	2216	fault: slow way
+default	240	80	fault: write applied after a crash
+default	698	232	fault: write applied after its caller gave up
+default	2008	669	fault: write stuck in the network
 default	95	31	foreign keys: delete from a child that changes no row
 default	94	31	foreign keys: delete from a child that changes rows
 default	30	10	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -1431,7 +1431,7 @@ default	67	22	in: write of its own that changes nothing
 default	20	6	in: write of its own that fails
 default	141	47	in: write of the log
 default	644	214	in: write of the log before a transaction
-default	748	249	indexes dropped while the rows of a query that read by them were open
+default	749	249	indexes dropped while the rows of a query that read by them were open
 default	12	4	inlookup: groups that a key gives
 default	3	1	inlookup: inner join in delivered order
 default	3	1	inlookup: inner join in sorted order
@@ -1654,10 +1654,10 @@ default	40	13	insertselect: select: a window function: ok
 default	3	1	insertselect: select: no table: fails
 default	51	17	insertselect: select: no table: ok
 default	5	1	insertselect: the select fails after a row
-default	1726	=	integrity checks after a crash
+default	1766	=	integrity checks after a crash
 default	38	=	integrity checks after a load of a snapshot
-default	1726	=	integrity checks after the replay
-default	3452	=	integrity checks at the end
+default	1766	=	integrity checks after the replay
+default	3532	=	integrity checks at the end
 default	1383	461	joins in a read-only transaction compared with SQLite
 default	4216	1405	joins in a write transaction compared with SQLite
 default	3689	1229	joins of their own compared with SQLite
@@ -2582,10 +2582,10 @@ default	18	6	params: wrong arguments: named arguments for numbers
 default	13	4	params: wrong arguments: no argument of a name
 default	26	8	params: wrong arguments: one argument too many
 default	74	24	params: wrong arguments: too few arguments
-default	2280	760	pending
-default	11089	3696	query not read to its end
-default	7425	2475	read-only transactions
-default	4957	1652	refused for the type
+default	2314	771	pending
+default	11355	3785	query not read to its end
+default	7557	2519	read-only transactions
+default	5295	1765	refused for the type
 default	225	75	renames in a read-only transaction, judged by the rules
 default	811	270	renames in a write transaction, judged by the rules
 default	137	45	renames of its own that changes nothing, judged by the rules
@@ -2672,7 +2672,7 @@ default	6	2	renames: update that names what a rename named: no such column
 default	30	10	renames: update that names what a rename named: no such table
 default	6	2	renames: update that names what a rename named: ok
 default	12	4	renames: upsert of no column of a key of several rows that changes rows
-default	1219	406	replays of a log with an index
+default	1253	417	replays of a log with an index
 default	571	190	returning: * beside other result columns
 default	33	11	returning: SQLite's error: ESCAPE expression must be a single character
 default	61	20	returning: SQLite's error: NOT NULL constraint failed
@@ -2758,11 +2758,11 @@ default	847	282	returning: write of its own that changes nothing
 default	61	20	returning: write of its own that fails
 default	775	258	returning: write of the log
 default	4388	1462	returning: write of the log before a transaction
-default	32217	10739	rows of several columns
+default	32797	10932	rows of several columns
 default	62	20	rows: RETURNING in the order of the text
 default	60	20	rows: RETURNING in the reverse of the order of the text
 default	51	17	rows: a default with randomblob for each row
-default	86	28	rows: do nothing that writes some of its rows
+default	127	42	rows: do nothing that writes some of its rows
 default	50	16	rows: do nothing whose row meets an earlier one
 default	33	11	rows: do nothing with RETURNING that writes some of its rows
 default	18	6	rows: do nothing with RETURNING whose row meets an earlier one
@@ -2772,7 +2772,7 @@ default	102	34	rows: do nothing with parameters
 default	9	3	rows: do nothing: fails on a later row
 default	12	4	rows: do nothing: fails on a later row: NOT NULL constraint failed
 default	14	4	rows: do nothing: fails on the first row: NOT NULL constraint failed
-default	593	197	rows: do nothing: ok
+default	893	297	rows: do nothing: ok
 default	98	32	rows: do update that changes a row
 default	33	11	rows: do update that writes some of its rows
 default	58	19	rows: do update whose row meets an earlier one
@@ -2790,16 +2790,16 @@ default	22	7	rows: do update: fails on the first row: NOT NULL constraint failed
 default	191	63	rows: do update: ok
 default	12	4	rows: fails before its rows:  values for 
 default	89	29	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
-default	251	83	rows: fails before its rows: attempt to write a readonly database
+default	298	99	rows: fails before its rows: attempt to write a readonly database
 default	16	5	rows: fails before its rows: evaluation error
 default	168	56	rows: fails before its rows: has no column named
 default	28	9	rows: fails before its rows: no such column
-default	817	272	rows: fails before its rows: no such table
+default	894	298	rows: fails before its rows: no such table
 default	137	45	rows: fails before its rows: not supported
 default	116	38	rows: fails before its rows: values were supplied
 default	18	6	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
-default	251	83	rows: insert in a read-only transaction: attempt to write a readonly database
-default	152	50	rows: insert in a read-only transaction: no such table
+default	298	99	rows: insert in a read-only transaction: attempt to write a readonly database
+default	164	54	rows: insert in a read-only transaction: no such table
 default	7	2	rows: insert in a write transaction:  values for 
 default	49	16	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
 default	84	28	rows: insert in a write transaction: NOT NULL constraint failed
@@ -2807,9 +2807,9 @@ default	189	63	rows: insert in a write transaction: UNIQUE constraint failed
 default	10	3	rows: insert in a write transaction: evaluation error
 default	100	33	rows: insert in a write transaction: has no column named
 default	18	6	rows: insert in a write transaction: no such column
-default	377	125	rows: insert in a write transaction: no such table
+default	409	136	rows: insert in a write transaction: no such table
 default	75	25	rows: insert in a write transaction: not supported
-default	689	229	rows: insert in a write transaction: ok
+default	850	283	rows: insert in a write transaction: ok
 default	56	18	rows: insert in a write transaction: values were supplied
 default	34	11	rows: insert with RETURNING with parameters
 default	62	20	rows: insert with RETURNING: fails on a later row
@@ -3032,12 +3032,12 @@ default	753	251	selects over a body in a read-only transaction compared with SQL
 default	2062	687	selects over a body in a write transaction compared with SQLite
 default	1811	603	selects over a body of their own compared with SQLite
 default	213	71	selects over a body of their own refused or failed, checked by the rules
-default	3895	1298	selects read by an index
+default	3907	1302	selects read by an index
 default	190	63	selects refused for a LIMIT whose ORDER BY can tie
 default	55	18	selects with LIMIT and without ORDER BY with SQLite's error
-default	6655	2218	selects with LIMIT that succeeded
-default	5533	1844	selects with ORDER BY that gave rows
-default	9326	3108	selects with ORDER BY with SQLite's error
+default	6652	2217	selects with LIMIT that succeeded
+default	5580	1860	selects with ORDER BY that gave rows
+default	9641	3213	selects with ORDER BY with SQLite's error
 default	4560	1520	selects with WHERE in a transaction compared with SQLite
 default	603	201	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default	1203	401	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
@@ -3058,7 +3058,7 @@ default	846	282	selects with subqueries that succeeded of their own
 default	264	88	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	137	45	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 default	1740	580	selects with subqueries with SQLite's error
-default	14752	4917	skipped
+default	15090	5030	skipped
 default	410	136	snapshots: UNIQUE after the key
 default	194	64	snapshots: UNIQUE before the key
 default	52	17	snapshots: a commit whose snapshot two caches gave
@@ -3082,10 +3082,10 @@ default	377	125	snapshots: an index that is not unique
 default	350	116	snapshots: an index with DESC
 default	11	3	snapshots: crash, then a cache that a snapshot is loaded into
 default	263	87	snapshots: indexes in another order than their names
-default	142449	47483	statements in a transaction
-default	13346	4448	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	9454	3151	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	2974	991	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	144557	48185	statements in a transaction
+default	13679	4559	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	9634	3211	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	3004	1001	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default	225	75	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	16	5	statements of the select list judged by the rules, listed: EXISTS failed before any row
 default	146	48	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -3106,8 +3106,8 @@ default	301	100	statements of the select list of their own refused or failed, ch
 default	610	203	statements of the select list refused or failed in a transaction, checked by the rules
 default	29358	9786	statements on an engine that forces an index path
 default	1253	417	statements read by the index that their engine forces
-default	8345	2781	statements that do nothing in a transaction, compared with SQLite
-default	4647	1549	statements that do nothing, compared with SQLite
+default	8536	2845	statements that do nothing in a transaction, compared with SQLite
+default	4789	1596	statements that do nothing, compared with SQLite
 default	14404	4801	statements with RETURNING
 default	1039	346	statements with RETURNING in a transaction whose rows are compared with SQLite
 default	858	286	statements with RETURNING of their own that gave rows
@@ -3122,7 +3122,7 @@ default	3534	1178	statements with a value on the left
 default	520	173	statements with a value on the left read by a key or an index
 default	417	139	statements with a value on the left that found rows
 default	1476	492	statements with a value on the left with SQLite's error
-default	20992	6997	statements with arithmetic
+default	21121	7040	statements with arithmetic
 default	362	120	statements with arithmetic refused by the rules of its types
 default	501	167	statements with arithmetic refused for its types in a transaction
 default	312	104	statements with arithmetic refused for its types of their own
@@ -3133,7 +3133,7 @@ default	86	28	statements with arithmetic that failed: s4ql: integer overflow in 
 default	67	22	statements with arithmetic that failed: s4ql: integer overflow of their own
 default	32	10	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 default	12	4	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	7857	2619	statements with arithmetic with SQLite's error
+default	7907	2635	statements with arithmetic with SQLite's error
 default	23	7	statements with randomblob in SET refused for the type
 default	3	1	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 default	44	14	statements with randomblob in SET that found no row
@@ -3159,7 +3159,7 @@ default	63	21	subqueries of the log: subquery whose value was that of its one ro
 default	8	2	subqueries of their own: subquery that gave ErrSubqueryRows
 default	74	24	subqueries of their own: subquery whose value was NULL
 default	49	16	subqueries of their own: subquery whose value was that of its one row
-default	120584	40194	succeeded
+default	122321	40773	succeeded
 default	4282	1427	texts of several statements in a transaction
 default	2452	817	texts of several statements of their own
 default	141	47	texts of several statements refused before any statement ran
@@ -3243,11 +3243,11 @@ default	39	13	time: unixepoch in a subquery
 default	42	14	time: unixepoch in the WHERE of DO UPDATE
 default	96	32	time: unixepoch in the argument of an aggregate
 default	110	36	time: unixepoch in the select list
-default	18799	6266	transactions committed
-default	580	193	transactions not committed
-default	6553	2184	transactions rolled back
-default	431	143	transactions unknown
-default	127	42	union: LIMIT that cuts a compound
+default	19166	6388	transactions committed
+default	591	197	transactions not committed
+default	6680	2226	transactions rolled back
+default	441	147	transactions unknown
+default	126	42	union: LIMIT that cuts a compound
 default	33	11	union: ORDER BY of a name of a later arm
 default	58	19	union: ORDER BY of a name with its table
 default	17	5	union: SQLite's error of a compound: do not have the same number of result columns
@@ -3256,32 +3256,32 @@ default	829	276	union: SQLite's error of a compound: no such
 default	11	3	union: SQLite's error of a compound: term out of range
 default	32	10	union: UNION ALL and UNION as a body
 default	23	7	union: UNION ALL and UNION as a statement
-default	394	131	union: UNION ALL as a body
-default	422	140	union: UNION ALL as a statement
-default	232	77	union: UNION as a body
+default	393	131	union: UNION ALL as a body
+default	421	140	union: UNION ALL as a statement
+default	230	76	union: UNION as a body
 default	220	73	union: UNION as a statement
-default	293	97	union: arm with DISTINCT
-default	386	128	union: arm with GROUP BY
-default	437	145	union: arm with a body
-default	206	68	union: arm with a join
+default	291	97	union: arm with DISTINCT
+default	385	128	union: arm with GROUP BY
+default	432	144	union: arm with a body
+default	205	68	union: arm with a join
 default	121	40	union: arm with a join of three tables
-default	203	67	union: arm with an aggregate
-default	1554	518	union: arm with no clause
+default	202	67	union: arm with an aggregate
+default	1550	516	union: arm with no clause
 default	196	65	union: arm with no table
-default	165	55	union: common table expression that several arms read
+default	163	54	union: common table expression that several arms read
 default	134	44	union: compound in an arm of another
 default	870	290	union: compound of 2 arms
-default	310	103	union: compound of 3 arms
-default	143	47	union: compound of 4 arms
+default	308	102	union: compound of 3 arms
+default	141	47	union: compound of 4 arms
 default	99	33	union: compound that is not run
 default	417	139	union: compound whose rows can come in several orders
 default	183	61	union: compound with ORDER BY
-default	310	103	union: compound with ORDER BY and LIMIT
-default	830	276	union: compound with no ORDER BY
-default	393	131	union: condition over a compound
+default	309	103	union: compound with ORDER BY and LIMIT
+default	827	275	union: compound with no ORDER BY
+default	390	130	union: condition over a compound
 default	45	15	union: duplicates that a UNION drops: across arms
 default	12	4	union: duplicates that a UNION drops: across arms, with NULL
-default	276	92	union: duplicates that a UNION drops: none
+default	274	91	union: duplicates that a UNION drops: none
 default	59	19	union: duplicates that a UNION drops: within an arm
 default	35	11	union: duplicates that a UNION drops: within an arm and across arms
 default	20	6	union: duplicates that a UNION drops: within an arm and across arms, with NULL
@@ -3316,13 +3316,30 @@ default	12	4	union: refused: write one type for ORDER BY
 default	11	3	union: refused: write one type for UNION
 default	7	2	union: refused: write one type in a body
 default	10	3	union: refused: write one type in an arm of a body
-default	58	19	union: rows before the error of a compound
-default	71	23	union: select over a compound with DISTINCT
+default	57	19	union: rows before the error of a compound
+default	70	23	union: select over a compound with DISTINCT
 default	146	48	union: select over a compound with GROUP BY
-default	48	16	union: select over a compound with ORDER BY and LIMIT
+default	47	15	union: select over a compound with ORDER BY and LIMIT
 default	74	24	union: select over a compound with an aggregate
-default	319	106	union: select over a compound with no clause
+default	318	106	union: select over a compound with no clause
 default	4	1	union: zeros of both signs that a UNION merges: across arms
+default	64	21	unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+default	24	8	unionorder: body of a UNION and a UNION ALL with a sum: ran
+default	111	37	unionorder: body of a UNION and a UNION ALL with a sum: refused
+default	21	7	unionorder: body of a UNION and a UNION ALL with a sum: rows
+default	36	12	unionorder: body of a UNION and a UNION ALL: ran
+default	160	53	unionorder: body of a UNION and a UNION ALL: refused
+default	168	56	unionorder: body of a UNION and a UNION ALL: rows
+default	168	56	unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+default	57	19	unionorder: body of a join of a UNION ALL with a sum: ran
+default	98	32	unionorder: body of a join of a UNION ALL with a sum: rows
+default	39	13	unionorder: body of a join of a UNION ALL: rows
+default	79	26	unionorder: groups of a repeated term: ran
+default	35	11	unionorder: groups of a repeated term: rows
+default	172	57	unionorder: groups of a repeated term: too big
+default	15	5	unionorder: statement of a UNION and a UNION ALL: ran
+default	67	22	unionorder: statement of a UNION and a UNION ALL: refused
+default	64	21	unionorder: statement of a UNION and a UNION ALL: rows
 default	228	76	unique: create unique index
 default	33	11	unique: create unique index that fails: UNIQUE constraint failed of a unique set
 default	7	2	unique: create unique index that fails: already exists
@@ -3583,18 +3600,18 @@ default	15	5	uniqueorder: write in a write transaction
 default	5	1	uniqueorder: write of its own that changes nothing
 default	4	1	uniqueorder: write of the log
 default	13	4	uniqueorder: write of the log before a transaction
-default	1120	373	unknown
-default	29716	9905	updates and deletes
-default	6464	2154	updates and deletes in a transaction whose count of changes is compared with SQLite
-default	1706	568	updates and deletes of their own whose count of changes is compared with SQLite
-default	2373	791	updates and deletes that change no row, compared with SQLite
-default	6125	2041	updates and deletes that succeeded and changed rows
-default	12087	4029	updates and deletes with SQLite's error
+default	1134	378	unknown
+default	30048	10016	updates and deletes
+default	6565	2188	updates and deletes in a transaction whose count of changes is compared with SQLite
+default	1762	587	updates and deletes of their own whose count of changes is compared with SQLite
+default	2396	798	updates and deletes that change no row, compared with SQLite
+default	6254	2084	updates and deletes that succeeded and changed rows
+default	12223	4074	updates and deletes with SQLite's error
 default	744	248	updates read by an index
-default	1368	456	updates with arithmetic that changed rows in a transaction
-default	700	233	updates with arithmetic that changed rows of their own
-default	2218	739	updates with arithmetic that succeeded in a transaction
-default	1330	443	updates with arithmetic that succeeded of their own
+default	1398	466	updates with arithmetic that changed rows in a transaction
+default	724	241	updates with arithmetic that changed rows of their own
+default	2258	752	updates with arithmetic that succeeded in a transaction
+default	1364	454	updates with arithmetic that succeeded of their own
 default	30	10	updates with subqueries and RETURNING that gave rows
 default	71	23	updates with subqueries that changed rows in a transaction
 default	60	20	updates with subqueries that changed rows of their own
@@ -3605,19 +3622,19 @@ default	172	57	updates with subqueries that succeeded of their own
 default	102	34	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	64	21	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 default	485	161	updates with subqueries with SQLite's error
-default	71745	23915	upserts
-default	22449	7483	upserts in a transaction whose count of changes is compared with SQLite
+default	72203	24067	upserts
+default	22610	7536	upserts in a transaction whose count of changes is compared with SQLite
 default	115	38	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	23	7	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default	5455	1818	upserts of their own in the log, checked by the rules
-default	5272	1757	upserts of their own whose count of changes is compared with SQLite
+default	5537	1845	upserts of their own in the log, checked by the rules
+default	5351	1783	upserts of their own whose count of changes is compared with SQLite
 default	232	77	upserts refused by s4ql's rules
-default	6982	2327	upserts that change no row, compared with SQLite
-default	17356	5785	upserts with DO NOTHING that succeeded and changed a row
-default	18244	6081	upserts with DO NOTHING that succeeded and changed no row
+default	7042	2347	upserts that change no row, compared with SQLite
+default	17517	5839	upserts with DO NOTHING that succeeded and changed a row
+default	18383	6127	upserts with DO NOTHING that succeeded and changed no row
 default	1848	616	upserts with DO UPDATE that succeeded and changed a row
 default	189	63	upserts with DO UPDATE that succeeded and changed no row
-default	17104	5701	upserts with SQLite's error
+default	17228	5742	upserts with SQLite's error
 default	177	59	upserts with an evaluation error
 default	4253	1417	values of a default in the log
 default	171	57	values: NULL of an expression for a column with a default
@@ -3823,7 +3840,7 @@ default	176	58	windows: window function with LIMIT
 default	385	128	windows: window in another order than that of the scan
 default	299	99	windows: window whose first term ties
 default	321	107	windows: window with a descending term
-default	1614	538	writes with arithmetic in the log
+default	1659	553	writes with arithmetic in the log
 default/mixed	43	14	NULL values in the log
 default/mixed	1564	521	SQLite's error
 default/mixed	46	15	close and open
@@ -9792,14 +9809,14 @@ default/union	8	2	budget: spools of an arm and around it
 default/union	8	2	budget: winners of the rows of two arms
 default/union	8	2	budget: write after refusal
 default/union	57	19	close and open
-default/union	307	102	commits
+default/union	306	102	commits
 default/union	50	16	commits of more than one statement
-default/union	63	21	commits with a parameter
-default/union	1023	341	committed writes
-default/union	364	121	compound selects in a read-only transaction compared with SQLite
-default/union	970	323	compound selects in a write transaction compared with SQLite
+default/union	62	20	commits with a parameter
+default/union	1021	340	committed writes
+default/union	363	121	compound selects in a read-only transaction compared with SQLite
+default/union	966	322	compound selects in a write transaction compared with SQLite
 default/union	911	303	compound selects of their own compared with SQLite
-default/union	84	28	compound selects of their own refused or failed, checked by the rules
+default/union	85	28	compound selects of their own refused or failed, checked by the rules
 default/union	6	2	count(*) selects that failed with an evaluation error
 default/union	18	6	crash, then a copy of the cache
 default/union	22	7	crash, then an empty cache
@@ -9822,7 +9839,7 @@ default/union	37	12	fault: broken read
 default/union	6	2	fault: conflict
 default/union	22	7	fault: cut-off
 default/union	68	22	fault: lost request
-default/union	54	18	fault: lost response
+default/union	55	18	fault: lost response
 default/union	64	21	fault: no answer
 default/union	149	49	fault: slow way
 default/union	8	2	fault: write applied after its caller gave up
@@ -9833,15 +9850,15 @@ default/union	40	=	integrity checks after the replay
 default/union	80	=	integrity checks at the end
 default/union	519	173	not run
 default/union	64	21	pending
-default/union	442	147	query not read to its end
+default/union	443	147	query not read to its end
 default/union	161	53	read-only transactions
 default/union	93	31	refused for the type
 default/union	33	11	replays of a log with an index
 default/union	358	119	rows of several columns
 default/union	203	67	selects read by an index
 default/union	4	1	selects with LIMIT and without ORDER BY with SQLite's error
-default/union	343	114	selects with LIMIT that succeeded
-default/union	289	96	selects with ORDER BY that gave rows
+default/union	340	113	selects with LIMIT that succeeded
+default/union	287	95	selects with ORDER BY that gave rows
 default/union	345	115	selects with ORDER BY with SQLite's error
 default/union	19	6	selects with arithmetic that succeeded in a transaction
 default/union	10	3	selects with arithmetic that succeeded of their own
@@ -9851,7 +9868,7 @@ default/union	27	9	selects with subqueries that succeeded in a transaction
 default/union	6	2	selects with subqueries that succeeded of their own
 default/union	23	7	selects with subqueries with SQLite's error
 default/union	337	112	skipped
-default/union	3151	1050	statements in a transaction
+default/union	3145	1048	statements in a transaction
 default/union	359	119	statements of IF NOT EXISTS or IF EXISTS that did nothing
 default/union	186	62	statements of IF NOT EXISTS or IF EXISTS that did their work
 default/union	59	19	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
@@ -9864,7 +9881,7 @@ default/union	17	5	statements with arithmetic with SQLite's error
 default/union	61	20	statements with subqueries
 default/union	33	11	statements with subqueries that succeeded, whose subqueries the engine did not compute
 default/union	10	3	statements with two subqueries or more that succeeded
-default/union	3231	1077	succeeded
+default/union	3226	1075	succeeded
 default/union	67	22	texts of several statements in a transaction
 default/union	57	19	texts of several statements of their own
 default/union	14	4	texts of several statements that failed after a statement succeeded in a transaction
@@ -9878,10 +9895,10 @@ default/union	46	15	texts of several statements that ran to their end in a trans
 default/union	25	8	texts of several statements that ran to their end of their own
 default/union	21	7	texts of several statements with a commit of each of two statements or more
 default/union	12	4	texts of several statements with one commit
-default/union	419	139	transactions committed
+default/union	418	139	transactions committed
 default/union	4	1	transactions not committed
 default/union	125	41	transactions rolled back
-default/union	127	42	union: LIMIT that cuts a compound
+default/union	126	42	union: LIMIT that cuts a compound
 default/union	33	11	union: ORDER BY of a name of a later arm
 default/union	58	19	union: ORDER BY of a name with its table
 default/union	17	5	union: SQLite's error of a compound: do not have the same number of result columns
@@ -9890,32 +9907,32 @@ default/union	829	276	union: SQLite's error of a compound: no such
 default/union	11	3	union: SQLite's error of a compound: term out of range
 default/union	32	10	union: UNION ALL and UNION as a body
 default/union	23	7	union: UNION ALL and UNION as a statement
-default/union	394	131	union: UNION ALL as a body
-default/union	422	140	union: UNION ALL as a statement
-default/union	232	77	union: UNION as a body
+default/union	393	131	union: UNION ALL as a body
+default/union	421	140	union: UNION ALL as a statement
+default/union	230	76	union: UNION as a body
 default/union	220	73	union: UNION as a statement
-default/union	293	97	union: arm with DISTINCT
-default/union	386	128	union: arm with GROUP BY
-default/union	437	145	union: arm with a body
-default/union	206	68	union: arm with a join
+default/union	291	97	union: arm with DISTINCT
+default/union	385	128	union: arm with GROUP BY
+default/union	432	144	union: arm with a body
+default/union	205	68	union: arm with a join
 default/union	121	40	union: arm with a join of three tables
-default/union	203	67	union: arm with an aggregate
-default/union	1554	518	union: arm with no clause
+default/union	202	67	union: arm with an aggregate
+default/union	1550	516	union: arm with no clause
 default/union	196	65	union: arm with no table
-default/union	165	55	union: common table expression that several arms read
+default/union	163	54	union: common table expression that several arms read
 default/union	134	44	union: compound in an arm of another
 default/union	870	290	union: compound of 2 arms
-default/union	310	103	union: compound of 3 arms
-default/union	143	47	union: compound of 4 arms
+default/union	308	102	union: compound of 3 arms
+default/union	141	47	union: compound of 4 arms
 default/union	99	33	union: compound that is not run
 default/union	417	139	union: compound whose rows can come in several orders
 default/union	183	61	union: compound with ORDER BY
-default/union	310	103	union: compound with ORDER BY and LIMIT
-default/union	830	276	union: compound with no ORDER BY
-default/union	393	131	union: condition over a compound
+default/union	309	103	union: compound with ORDER BY and LIMIT
+default/union	827	275	union: compound with no ORDER BY
+default/union	390	130	union: condition over a compound
 default/union	45	15	union: duplicates that a UNION drops: across arms
 default/union	12	4	union: duplicates that a UNION drops: across arms, with NULL
-default/union	276	92	union: duplicates that a UNION drops: none
+default/union	274	91	union: duplicates that a UNION drops: none
 default/union	59	19	union: duplicates that a UNION drops: within an arm
 default/union	35	11	union: duplicates that a UNION drops: within an arm and across arms
 default/union	20	6	union: duplicates that a UNION drops: within an arm and across arms, with NULL
@@ -9950,19 +9967,19 @@ default/union	12	4	union: refused: write one type for ORDER BY
 default/union	11	3	union: refused: write one type for UNION
 default/union	7	2	union: refused: write one type in a body
 default/union	10	3	union: refused: write one type in an arm of a body
-default/union	58	19	union: rows before the error of a compound
-default/union	71	23	union: select over a compound with DISTINCT
+default/union	57	19	union: rows before the error of a compound
+default/union	70	23	union: select over a compound with DISTINCT
 default/union	146	48	union: select over a compound with GROUP BY
-default/union	48	16	union: select over a compound with ORDER BY and LIMIT
+default/union	47	15	union: select over a compound with ORDER BY and LIMIT
 default/union	74	24	union: select over a compound with an aggregate
-default/union	319	106	union: select over a compound with no clause
+default/union	318	106	union: select over a compound with no clause
 default/union	4	1	union: zeros of both signs that a UNION merges: across arms
 default/union	24	8	unknown
-default/union	109	36	updates and deletes
-default/union	36	12	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/union	107	35	updates and deletes
+default/union	35	11	updates and deletes in a transaction whose count of changes is compared with SQLite
 default/union	12	4	updates and deletes of their own whose count of changes is compared with SQLite
-default/union	21	7	updates and deletes that change no row, compared with SQLite
-default/union	32	10	updates and deletes that succeeded and changed rows
+default/union	20	6	updates and deletes that change no row, compared with SQLite
+default/union	31	10	updates and deletes that succeeded and changed rows
 default/union	36	12	updates and deletes with SQLite's error
 default/union	1740	580	upserts
 default/union	588	196	upserts in a transaction whose count of changes is compared with SQLite
@@ -13621,6 +13638,103 @@ default/crossed	86	28	upserts that change no row, compared with SQLite
 default/crossed	363	121	upserts with DO NOTHING that succeeded and changed a row
 default/crossed	172	57	upserts with DO NOTHING that succeeded and changed no row
 default/crossed	369	123	upserts with SQLite's error
+default/unionorder	1463	487	SQLite's error
+default/unionorder	47	15	close and open
+default/unionorder	337	112	commits
+default/unionorder	60	20	commits of more than one statement
+default/unionorder	543	181	committed writes
+default/unionorder	23	7	crash, then a copy of the cache
+default/unionorder	17	5	crash, then an empty cache
+default/unionorder	11	3	crash, then an empty cache, of a log with an index
+default/unionorder	19	6	create index: 1/1: no such table: …
+default/unionorder	5	1	create index: 8/8: attempt to write a readonly database
+default/unionorder	117	39	create index: ok
+default/unionorder	3	1	drop index: ok
+default/unionorder	130	43	failed: no lease
+default/unionorder	5	1	failed: stopped
+default/unionorder	26	8	failed: timeout
+default/unionorder	44	14	fault: broken read
+default/unionorder	11	3	fault: conflict
+default/unionorder	11	3	fault: cut-off
+default/unionorder	49	16	fault: lost request
+default/unionorder	63	21	fault: lost response
+default/unionorder	36	12	fault: no answer
+default/unionorder	6	2	fault: outage
+default/unionorder	125	41	fault: slow way
+default/unionorder	5	1	fault: write applied after a crash
+default/unionorder	13	4	fault: write applied after its caller gave up
+default/unionorder	23	7	fault: write stuck in the network
+default/unionorder	40	=	integrity checks after a crash
+default/unionorder	40	=	integrity checks after the replay
+default/unionorder	80	=	integrity checks at the end
+default/unionorder	34	11	pending
+default/unionorder	265	88	query not read to its end
+default/unionorder	132	44	read-only transactions
+default/unionorder	338	112	refused for the type
+default/unionorder	34	11	replays of a log with an index
+default/unionorder	580	193	rows of several columns
+default/unionorder	41	13	rows: do nothing that writes some of its rows
+default/unionorder	300	100	rows: do nothing: ok
+default/unionorder	47	15	rows: fails before its rows: attempt to write a readonly database
+default/unionorder	77	25	rows: fails before its rows: no such table
+default/unionorder	47	15	rows: insert in a read-only transaction: attempt to write a readonly database
+default/unionorder	12	4	rows: insert in a read-only transaction: no such table
+default/unionorder	32	10	rows: insert in a write transaction: no such table
+default/unionorder	161	53	rows: insert in a write transaction: ok
+default/unionorder	12	4	selects read by an index
+default/unionorder	49	16	selects with ORDER BY that gave rows
+default/unionorder	315	105	selects with ORDER BY with SQLite's error
+default/unionorder	338	112	skipped
+default/unionorder	2114	704	statements in a transaction
+default/unionorder	333	111	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/unionorder	180	60	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/unionorder	30	10	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/unionorder	191	63	statements that do nothing in a transaction, compared with SQLite
+default/unionorder	142	47	statements that do nothing, compared with SQLite
+default/unionorder	129	43	statements with arithmetic
+default/unionorder	50	16	statements with arithmetic with SQLite's error
+default/unionorder	1742	580	succeeded
+default/unionorder	368	122	transactions committed
+default/unionorder	11	3	transactions not committed
+default/unionorder	127	42	transactions rolled back
+default/unionorder	10	3	transactions unknown
+default/unionorder	64	21	unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+default/unionorder	24	8	unionorder: body of a UNION and a UNION ALL with a sum: ran
+default/unionorder	111	37	unionorder: body of a UNION and a UNION ALL with a sum: refused
+default/unionorder	21	7	unionorder: body of a UNION and a UNION ALL with a sum: rows
+default/unionorder	36	12	unionorder: body of a UNION and a UNION ALL: ran
+default/unionorder	160	53	unionorder: body of a UNION and a UNION ALL: refused
+default/unionorder	168	56	unionorder: body of a UNION and a UNION ALL: rows
+default/unionorder	168	56	unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+default/unionorder	57	19	unionorder: body of a join of a UNION ALL with a sum: ran
+default/unionorder	98	32	unionorder: body of a join of a UNION ALL with a sum: rows
+default/unionorder	39	13	unionorder: body of a join of a UNION ALL: rows
+default/unionorder	79	26	unionorder: groups of a repeated term: ran
+default/unionorder	35	11	unionorder: groups of a repeated term: rows
+default/unionorder	172	57	unionorder: groups of a repeated term: too big
+default/unionorder	15	5	unionorder: statement of a UNION and a UNION ALL: ran
+default/unionorder	67	22	unionorder: statement of a UNION and a UNION ALL: refused
+default/unionorder	64	21	unionorder: statement of a UNION and a UNION ALL: rows
+default/unionorder	14	4	unknown
+default/unionorder	334	111	updates and deletes
+default/unionorder	102	34	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/unionorder	56	18	updates and deletes of their own whose count of changes is compared with SQLite
+default/unionorder	24	8	updates and deletes that change no row, compared with SQLite
+default/unionorder	130	43	updates and deletes that succeeded and changed rows
+default/unionorder	136	45	updates and deletes with SQLite's error
+default/unionorder	30	10	updates with arithmetic that changed rows in a transaction
+default/unionorder	24	8	updates with arithmetic that changed rows of their own
+default/unionorder	40	13	updates with arithmetic that succeeded in a transaction
+default/unionorder	34	11	updates with arithmetic that succeeded of their own
+default/unionorder	458	152	upserts
+default/unionorder	161	53	upserts in a transaction whose count of changes is compared with SQLite
+default/unionorder	82	27	upserts of their own in the log, checked by the rules
+default/unionorder	79	26	upserts of their own whose count of changes is compared with SQLite
+default/unionorder	60	20	upserts that change no row, compared with SQLite
+default/unionorder	161	53	upserts with DO NOTHING that succeeded and changed a row
+default/unionorder	139	46	upserts with DO NOTHING that succeeded and changed no row
+default/unionorder	124	41	upserts with SQLite's error
+default/unionorder	45	15	writes with arithmetic in the log
 default/ordered	1002	334	NULL values in the log
 default/ordered	1515	505	SQLite's error
 default/ordered	56	18	close and open
@@ -14339,7 +14453,7 @@ idle/transactions	21	7	updates and deletes that succeeded and changed rows
 idle/transactions	118	39	updates and deletes with SQLite's error
 idle/transactions	7	2	updates read by an index
 hammer	29214	9738	NULL values in the log
-hammer	156740	52246	SQLite's error
+hammer	156735	52245	SQLite's error
 hammer	6	2	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 hammer	6	2	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: duplicate column name
 hammer	18	6	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
@@ -14893,15 +15007,15 @@ hammer	958	319	columns dropped in a write transaction, judged by the rules
 hammer	113	37	columns dropped of its own that changes nothing, judged by the rules
 hammer	53	17	columns dropped of its own that fails, judged by the rules
 hammer	102	34	columns dropped of the log, judged by the rules
-hammer	32817	10939	commits
+hammer	32818	10939	commits
 hammer	2104	701	commits of an insert that computed a default expression
 hammer	7158	2386	commits of more than one statement
-hammer	12642	4214	commits with a parameter
-hammer	89123	29707	committed writes
-hammer	734	244	compound selects in a read-only transaction compared with SQLite
-hammer	1672	557	compound selects in a write transaction compared with SQLite
-hammer	2055	685	compound selects of their own compared with SQLite
-hammer	221	73	compound selects of their own refused or failed, checked by the rules
+hammer	12640	4213	commits with a parameter
+hammer	89158	29719	committed writes
+hammer	703	234	compound selects in a read-only transaction compared with SQLite
+hammer	1671	557	compound selects in a write transaction compared with SQLite
+hammer	2051	683	compound selects of their own compared with SQLite
+hammer	231	77	compound selects of their own refused or failed, checked by the rules
 hammer	36	12	correlated subqueries of the generators of other profiles, in a select compared with SQLite
 hammer	9	3	correlated subqueries of the generators of other profiles, in a write compared with SQLite
 hammer	31	10	correlated subqueries of the generators of other profiles, refused
@@ -15049,7 +15163,7 @@ hammer	372	124	create index: 1/1: no such column: …
 hammer	4693	1564	create index: 1/1: no such table: …
 hammer	627	209	create index: 1/1: there is already a table named …
 hammer	1002	334	create index: 8/8: attempt to write a readonly database
-hammer	16847	5615	create index: ok
+hammer	16850	5616	create index: ok
 hammer	654	218	create tables with a default expression in the log
 hammer	1353	451	create tables with a default in the log
 hammer	6	2	crossed: aggregate: 1/1: ESCAPE expression must be a single character
@@ -15246,7 +15360,7 @@ hammer	425	141	distinct: DISTINCT in a scalar subquery
 hammer	261	87	distinct: DISTINCT over a left join
 hammer	124	41	distinct: DISTINCT over a left join: duplicates dropped
 hammer	2726	908	distinct: DISTINCT over a table
-hammer	811	270	distinct: DISTINCT over a table: duplicates dropped
+hammer	812	270	distinct: DISTINCT over a table: duplicates dropped
 hammer	176	58	distinct: DISTINCT over an inner join
 hammer	58	19	distinct: DISTINCT over an inner join: duplicates dropped
 hammer	42	14	distinct: DISTINCT that fails after a duplicate
@@ -15256,11 +15370,11 @@ hammer	122	40	distinct: LIMIT 0
 hammer	16	5	distinct: a zero of the sign that SQLite gives on another path
 hammer	22	7	distinct: delivered backward
 hammer	13	4	distinct: delivered forward
-hammer	182	60	distinct: delivered order
+hammer	183	61	distinct: delivered order
 hammer	30	10	distinct: delivered order with LIMIT
 hammer	491	163	distinct: duplicate apart from its first row
 hammer	120	40	distinct: duplicate in sorted order after as many rows as the LIMIT
-hammer	894	298	distinct: duplicate next to its first row
+hammer	895	298	distinct: duplicate next to its first row
 hammer	277	92	distinct: duplicate with a NULL
 hammer	139	46	distinct: duplicate with a NULL beside a value
 hammer	127	42	distinct: duplicate with a zero of the other sign
@@ -15298,20 +15412,20 @@ hammer	17	5	distinct: ties backward
 hammer	11	3	distinct: ties forward
 hammer	2027	675	drop index: 1/1: no such index: …
 hammer	177	59	drop index: 8/8: attempt to write a readonly database
-hammer	3181	1060	drop index: ok
+hammer	3182	1060	drop index: ok
 hammer	347	115	evaluation errors that SQLite's result of their operator justifies
-hammer	8373	2791	failed: no lease
+hammer	8374	2791	failed: no lease
 hammer	22101	7367	failed: timeout
 hammer	129	43	fault: broken read
 hammer	1146	382	fault: conflict
 hammer	468	156	fault: cut-off
-hammer	1735	578	fault: lost request
-hammer	1639	546	fault: lost response
-hammer	1997	665	fault: no answer
+hammer	1733	577	fault: lost request
+hammer	1638	546	fault: lost response
+hammer	1995	665	fault: no answer
 hammer	181	60	fault: outage
-hammer	3586	1195	fault: slow way
+hammer	3587	1195	fault: slow way
 hammer	725	241	fault: write applied after its caller gave up
-hammer	3231	1077	fault: write stuck in the network
+hammer	3230	1076	fault: write stuck in the network
 hammer	129	43	foreign keys: delete from a child that changes no row
 hammer	162	54	foreign keys: delete from a child that changes rows
 hammer	50	16	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -15815,7 +15929,7 @@ hammer	165	55	in: write of its own that changes nothing
 hammer	38	12	in: write of its own that fails
 hammer	240	80	in: write of the log
 hammer	2054	684	in: write of the log before a transaction
-hammer	1305	435	indexes dropped while the rows of a query that read by them were open
+hammer	1306	435	indexes dropped while the rows of a query that read by them were open
 hammer	23	7	inlookup: groups that a key gives
 hammer	12	4	inlookup: groups that are sorted
 hammer	9	3	inlookup: inner join in delivered order
@@ -16793,7 +16907,7 @@ hammer	127	42	nested: write: attempt to write a readonly database
 hammer	3079	1026	nested: write: no rows
 hammer	816	272	nested: write: no such table
 hammer	1293	431	nested: write: rows
-hammer	60769	20256	not run
+hammer	60736	20245	not run
 hammer	1340	446	or: and in an or
 hammer	203	67	or: delete with or
 hammer	58	19	or: delete with or and RETURNING
@@ -17051,9 +17165,9 @@ hammer	51	17	params: wrong arguments: named arguments for numbers
 hammer	31	10	params: wrong arguments: no argument of a name
 hammer	87	29	params: wrong arguments: one argument too many
 hammer	136	45	params: wrong arguments: too few arguments
-hammer	24112	8037	query not read to its end
-hammer	17609	5869	read-only transactions
-hammer	11761	3920	refused for the type
+hammer	24107	8035	query not read to its end
+hammer	17601	5867	read-only transactions
+hammer	11762	3920	refused for the type
 hammer	466	155	renames in a read-only transaction, judged by the rules
 hammer	1105	368	renames in a write transaction, judged by the rules
 hammer	249	83	renames of its own that changes nothing, judged by the rules
@@ -17232,7 +17346,7 @@ hammer	1309	436	returning: write of its own that changes nothing
 hammer	113	37	returning: write of its own that fails
 hammer	1463	487	returning: write of the log
 hammer	13342	4447	returning: write of the log before a transaction
-hammer	50829	16943	rows of several columns
+hammer	50832	16944	rows of several columns
 hammer	129	43	rows: RETURNING in the order of the text
 hammer	102	34	rows: RETURNING in the reverse of the order of the text
 hammer	58	19	rows: a default with randomblob for each row
@@ -17514,11 +17628,11 @@ hammer	1801	600	selects over a body in a read-only transaction compared with SQL
 hammer	4295	1431	selects over a body in a write transaction compared with SQLite
 hammer	4907	1635	selects over a body of their own compared with SQLite
 hammer	527	175	selects over a body of their own refused or failed, checked by the rules
-hammer	9108	3036	selects read by an index
+hammer	9099	3033	selects read by an index
 hammer	479	159	selects refused for a LIMIT whose ORDER BY can tie
 hammer	189	63	selects with LIMIT and without ORDER BY with SQLite's error
-hammer	15110	5036	selects with LIMIT that succeeded
-hammer	11090	3696	selects with ORDER BY that gave rows
+hammer	15103	5034	selects with LIMIT that succeeded
+hammer	11075	3691	selects with ORDER BY that gave rows
 hammer	23955	7985	selects with ORDER BY with SQLite's error
 hammer	12294	4098	selects with WHERE in a transaction compared with SQLite
 hammer	502	167	selects with WHERE in a transaction compared with SQLite, read by an index
@@ -17526,14 +17640,14 @@ hammer	2498	832	selects with WHERE in a transaction that give rows, compared wit
 hammer	6500	2166	selects with WHERE of their own compared with SQLite
 hammer	188	62	selects with WHERE of their own compared with SQLite, read by an index
 hammer	1305	435	selects with WHERE of their own that give rows, compared with SQLite
-hammer	7525	2508	selects with arithmetic that succeeded in a transaction
+hammer	7524	2508	selects with arithmetic that succeeded in a transaction
 hammer	5883	1961	selects with arithmetic that succeeded of their own
 hammer	169	56	selects with subqueries that failed with ErrSubqueryRows
 hammer	1767	589	selects with subqueries that gave rows
 hammer	20	6	selects with subqueries that gave rows in a read-only transaction after a write was committed
 hammer	5214	1738	selects with subqueries that succeeded
-hammer	2850	950	selects with subqueries that succeeded in a transaction
-hammer	2364	788	selects with subqueries that succeeded of their own
+hammer	2849	949	selects with subqueries that succeeded in a transaction
+hammer	2365	788	selects with subqueries that succeeded of their own
 hammer	735	245	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	460	153	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	79	26	selects with subqueries that the engine computed in a read-only transaction after a write was committed
@@ -17561,9 +17675,9 @@ hammer	109	36	snapshots: an added column of a table with rows
 hammer	139	46	snapshots: an index that is not unique
 hammer	130	43	snapshots: an index with DESC
 hammer	88	29	snapshots: indexes in another order than their names
-hammer	291356	97118	statements in a transaction
-hammer	28789	9596	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer	12118	4039	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer	291273	97091	statements in a transaction
+hammer	28791	9597	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer	12119	4039	statements of IF NOT EXISTS or IF EXISTS that did their work
 hammer	4974	1658	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 hammer	899	299	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer	68	22	statements of the select list judged by the rules, listed: EXISTS failed before any row
@@ -17583,8 +17697,8 @@ hammer	4587	1529	statements of the select list judged by the rules, select read 
 hammer	91	30	statements of the select list of their own in the log, checked by the rules
 hammer	871	290	statements of the select list of their own refused or failed, checked by the rules
 hammer	1922	640	statements of the select list refused or failed in a transaction, checked by the rules
-hammer	16208	5402	statements that do nothing in a transaction, compared with SQLite
-hammer	11531	3843	statements that do nothing, compared with SQLite
+hammer	16196	5398	statements that do nothing in a transaction, compared with SQLite
+hammer	11545	3848	statements that do nothing, compared with SQLite
 hammer	30089	10029	statements with RETURNING
 hammer	2005	668	statements with RETURNING in a transaction whose rows are compared with SQLite
 hammer	1613	537	statements with RETURNING of their own that gave rows
@@ -17599,7 +17713,7 @@ hammer	12342	4114	statements with a value on the left
 hammer	2027	675	statements with a value on the left read by a key or an index
 hammer	1133	377	statements with a value on the left that found rows
 hammer	5885	1961	statements with a value on the left with SQLite's error
-hammer	49593	16531	statements with arithmetic
+hammer	49592	16530	statements with arithmetic
 hammer	771	257	statements with arithmetic refused by the rules of its types
 hammer	1360	453	statements with arithmetic refused for its types in a transaction
 hammer	775	258	statements with arithmetic refused for its types of their own
@@ -17619,13 +17733,13 @@ hammer	126	42	statements with randomblob in WHERE refused for the type
 hammer	11	3	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	171	57	statements with randomblob in WHERE that found no row
 hammer	66	22	statements with randomblob in WHERE that found rows
-hammer	17015	5671	statements with subqueries
+hammer	17014	5671	statements with subqueries
 hammer	102	34	statements with subqueries and an argument of LIMIT that s4ql refuses
 hammer	869	289	statements with subqueries in a transaction whose values are checked against SQLite's
 hammer	288	96	statements with subqueries of the log whose values are checked against SQLite's
 hammer	408	136	statements with subqueries of their own whose values are checked against SQLite's
 hammer	204	68	statements with subqueries that failed: no lease
-hammer	634	211	statements with subqueries that failed: timeout
+hammer	633	211	statements with subqueries that failed: timeout
 hammer	4889	1629	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer	1089	363	statements with two subqueries or more that succeeded
 hammer	42	14	subqueries in a transaction: subquery that gave ErrSubqueryRows
@@ -17636,22 +17750,22 @@ hammer	175	58	subqueries of the log: subquery whose value was that of its one ro
 hammer	33	11	subqueries of their own: subquery that gave ErrSubqueryRows
 hammer	306	102	subqueries of their own: subquery whose value was NULL
 hammer	143	47	subqueries of their own: subquery whose value was that of its one row
-hammer	227533	75844	succeeded
-hammer	6994	2331	texts of several statements in a transaction
-hammer	4900	1633	texts of several statements of their own
+hammer	227535	75845	succeeded
+hammer	6991	2330	texts of several statements in a transaction
+hammer	4903	1634	texts of several statements of their own
 hammer	129	43	texts of several statements refused before any statement ran
-hammer	1368	456	texts of several statements that failed after a statement succeeded in a transaction
-hammer	2694	898	texts of several statements that failed after a statement succeeded of their own
-hammer	1441	480	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer	2254	751	texts of several statements that failed after a statement succeeded, as failed
+hammer	1367	455	texts of several statements that failed after a statement succeeded in a transaction
+hammer	2693	897	texts of several statements that failed after a statement succeeded of their own
+hammer	1440	480	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer	2252	750	texts of several statements that failed after a statement succeeded, as failed
 hammer	101	33	texts of several statements that failed after a statement succeeded, as skipped
-hammer	266	88	texts of several statements that failed after a statement succeeded, as unknown
+hammer	267	89	texts of several statements that failed after a statement succeeded, as unknown
 hammer	1799	599	texts of several statements that failed at their first statement in a transaction
 hammer	1354	451	texts of several statements that failed at their first statement of their own
-hammer	3755	1251	texts of several statements that ran to their end in a transaction
-hammer	795	265	texts of several statements that ran to their end of their own
-hammer	913	304	texts of several statements with a commit of each of two statements or more
-hammer	904	301	texts of several statements with one commit
+hammer	3753	1251	texts of several statements that ran to their end in a transaction
+hammer	799	266	texts of several statements that ran to their end of their own
+hammer	914	304	texts of several statements with a commit of each of two statements or more
+hammer	906	302	texts of several statements with one commit
 hammer	1466	488	texts with aggregate that s4ql does not support
 hammer	370	123	time: date in DEFAULT
 hammer	51	17	time: date in DO UPDATE SET
@@ -17719,62 +17833,62 @@ hammer	60	20	time: unixepoch in a subquery
 hammer	76	25	time: unixepoch in the WHERE of DO UPDATE
 hammer	254	84	time: unixepoch in the argument of an aggregate
 hammer	231	77	time: unixepoch in the select list
-hammer	38750	12916	transactions committed
-hammer	1289	429	transactions not committed
-hammer	13848	4616	transactions rolled back
+hammer	38754	12918	transactions committed
+hammer	1288	429	transactions not committed
+hammer	13843	4614	transactions rolled back
 hammer	825	275	transactions unknown
-hammer	252	84	union: LIMIT that cuts a compound
-hammer	56	18	union: ORDER BY of a name of a later arm
-hammer	105	35	union: ORDER BY of a name with its table
-hammer	67	22	union: SQLite's error of a compound: do not have the same number of result columns
+hammer	255	85	union: LIMIT that cuts a compound
+hammer	54	18	union: ORDER BY of a name of a later arm
+hammer	108	36	union: ORDER BY of a name with its table
+hammer	66	22	union: SQLite's error of a compound: do not have the same number of result columns
 hammer	28	9	union: SQLite's error of a compound: does not match any column
 hammer	1657	552	union: SQLite's error of a compound: no such
 hammer	22	7	union: SQLite's error of a compound: term out of range
-hammer	57	19	union: UNION ALL and UNION as a body
+hammer	56	18	union: UNION ALL and UNION as a body
 hammer	56	18	union: UNION ALL and UNION as a statement
-hammer	769	256	union: UNION ALL as a body
-hammer	769	256	union: UNION ALL as a statement
-hammer	496	165	union: UNION as a body
-hammer	462	154	union: UNION as a statement
-hammer	609	203	union: arm with DISTINCT
-hammer	737	245	union: arm with GROUP BY
-hammer	896	298	union: arm with a body
-hammer	419	139	union: arm with a join
-hammer	205	68	union: arm with a join of three tables
-hammer	349	116	union: arm with an aggregate
-hammer	3100	1033	union: arm with no clause
-hammer	396	132	union: arm with no table
-hammer	328	109	union: common table expression that several arms read
-hammer	249	83	union: compound in an arm of another
-hammer	1690	563	union: compound of 2 arms
-hammer	649	216	union: compound of 3 arms
-hammer	270	90	union: compound of 4 arms
-hammer	171	57	union: compound that is not run
-hammer	763	254	union: compound whose rows can come in several orders
-hammer	366	122	union: compound with ORDER BY
-hammer	598	199	union: compound with ORDER BY and LIMIT
-hammer	1645	548	union: compound with no ORDER BY
-hammer	742	247	union: condition over a compound
-hammer	87	29	union: duplicates that a UNION drops: across arms
-hammer	28	9	union: duplicates that a UNION drops: across arms, with NULL
-hammer	582	194	union: duplicates that a UNION drops: none
-hammer	124	41	union: duplicates that a UNION drops: within an arm
+hammer	766	255	union: UNION ALL as a body
+hammer	756	252	union: UNION ALL as a statement
+hammer	493	164	union: UNION as a body
+hammer	456	152	union: UNION as a statement
+hammer	605	201	union: arm with DISTINCT
+hammer	729	243	union: arm with GROUP BY
+hammer	893	297	union: arm with a body
+hammer	411	137	union: arm with a join
+hammer	200	66	union: arm with a join of three tables
+hammer	343	114	union: arm with an aggregate
+hammer	3071	1023	union: arm with no clause
+hammer	392	130	union: arm with no table
+hammer	325	108	union: common table expression that several arms read
+hammer	245	81	union: compound in an arm of another
+hammer	1675	558	union: compound of 2 arms
+hammer	637	212	union: compound of 3 arms
+hammer	271	90	union: compound of 4 arms
+hammer	170	56	union: compound that is not run
+hammer	756	252	union: compound whose rows can come in several orders
+hammer	356	118	union: compound with ORDER BY
+hammer	596	198	union: compound with ORDER BY and LIMIT
+hammer	1631	543	union: compound with no ORDER BY
+hammer	738	246	union: condition over a compound
+hammer	85	28	union: duplicates that a UNION drops: across arms
+hammer	27	9	union: duplicates that a UNION drops: across arms, with NULL
+hammer	576	192	union: duplicates that a UNION drops: none
+hammer	123	41	union: duplicates that a UNION drops: within an arm
 hammer	65	21	union: duplicates that a UNION drops: within an arm and across arms
-hammer	55	18	union: duplicates that a UNION drops: within an arm and across arms, with NULL
-hammer	72	24	union: duplicates that a UNION drops: within an arm, with NULL
+hammer	54	18	union: duplicates that a UNION drops: within an arm and across arms, with NULL
+hammer	74	24	union: duplicates that a UNION drops: within an arm, with NULL
 hammer	225	75	union: error in a compound: s4ql: division by zero
-hammer	52	17	union: error of the last arm of a UNION
-hammer	18	6	union: follows a refusal: group for EXCEPT
-hammer	19	6	union: follows a refusal: group for INTERSECT
-hammer	18	6	union: follows a refusal: move the order out of the compound
-hammer	24	8	union: follows a refusal: order by every column for a LIMIT
+hammer	51	17	union: error of the last arm of a UNION
+hammer	19	6	union: follows a refusal: group for EXCEPT
+hammer	18	6	union: follows a refusal: group for INTERSECT
+hammer	17	5	union: follows a refusal: move the order out of the compound
+hammer	23	7	union: follows a refusal: order by every column for a LIMIT
 hammer	24	8	union: follows a refusal: order the compound for a LIMIT
-hammer	18	6	union: follows a refusal: write a select for the row of VALUES
+hammer	19	6	union: follows a refusal: write a select for the row of VALUES
 hammer	18	6	union: follows a refusal: write an EXISTS for each select
-hammer	24	8	union: follows a refusal: write one type for ORDER BY
-hammer	15	5	union: follows a refusal: write one type for UNION
+hammer	26	8	union: follows a refusal: write one type for ORDER BY
+hammer	16	5	union: follows a refusal: write one type for UNION
 hammer	4	1	union: follows a refusal: write one type in a body
-hammer	4	1	union: follows a refusal: write one type in an arm of a body
+hammer	5	1	union: follows a refusal: write one type in an arm of a body
 hammer	103	34	union: integers and reals in a column of a compound
 hammer	29	9	union: refused by the rules: join without a lookup on notes
 hammer	23	7	union: refused by the rules: left join without a lookup on notes
@@ -17784,7 +17898,7 @@ hammer	45	15	union: refused: group for INTERSECT
 hammer	32	10	union: refused: move the order out of the compound
 hammer	28	9	union: refused: order by every column for a LIMIT
 hammer	29	9	union: refused: order the compound for a LIMIT
-hammer	45	15	union: refused: write IN for INTERSECT
+hammer	44	14	union: refused: write IN for INTERSECT
 hammer	44	14	union: refused: write NOT IN for EXCEPT
 hammer	42	14	union: refused: write a select for the row of VALUES
 hammer	37	12	union: refused: write an EXISTS for each select
@@ -17792,12 +17906,12 @@ hammer	33	11	union: refused: write one type for ORDER BY
 hammer	22	7	union: refused: write one type for UNION
 hammer	7	2	union: refused: write one type in a body
 hammer	8	2	union: refused: write one type in an arm of a body
-hammer	118	39	union: rows before the error of a compound
-hammer	134	44	union: select over a compound with DISTINCT
-hammer	279	93	union: select over a compound with GROUP BY
+hammer	115	38	union: rows before the error of a compound
+hammer	137	45	union: select over a compound with DISTINCT
+hammer	272	90	union: select over a compound with GROUP BY
 hammer	109	36	union: select over a compound with ORDER BY and LIMIT
-hammer	179	59	union: select over a compound with an aggregate
-hammer	621	207	union: select over a compound with no clause
+hammer	178	59	union: select over a compound with an aggregate
+hammer	619	206	union: select over a compound with no clause
 hammer	11	3	union: zeros of both signs that a UNION merges: across arms
 hammer	8	2	union: zeros of both signs that a UNION merges: within an arm
 hammer	345	115	unique: create unique index
@@ -18092,12 +18206,12 @@ hammer	9	3	uniqueorder: write of its own that changes nothing
 hammer	18	6	uniqueorder: write of the log
 hammer	109	36	uniqueorder: write of the log before a transaction
 hammer	1666	555	unknown
-hammer	66498	22166	updates and deletes
-hammer	12050	4016	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer	3026	1008	updates and deletes of their own whose count of changes is compared with SQLite
-hammer	4740	1580	updates and deletes that change no row, compared with SQLite
-hammer	10971	3657	updates and deletes that succeeded and changed rows
-hammer	27017	9005	updates and deletes with SQLite's error
+hammer	66494	22164	updates and deletes
+hammer	12053	4017	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer	3021	1007	updates and deletes of their own whose count of changes is compared with SQLite
+hammer	4737	1579	updates and deletes that change no row, compared with SQLite
+hammer	10969	3656	updates and deletes that succeeded and changed rows
+hammer	27015	9005	updates and deletes with SQLite's error
 hammer	1398	466	updates read by an index
 hammer	2459	819	updates with arithmetic that changed rows in a transaction
 hammer	1202	400	updates with arithmetic that changed rows of their own
@@ -18113,19 +18227,19 @@ hammer	423	141	updates with subqueries that succeeded of their own
 hammer	326	108	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	201	67	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	1625	541	updates with subqueries with SQLite's error
-hammer	143828	47942	upserts
-hammer	39213	13071	upserts in a transaction whose count of changes is compared with SQLite
+hammer	143829	47943	upserts
+hammer	39191	13063	upserts in a transaction whose count of changes is compared with SQLite
 hammer	278	92	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 hammer	36	12	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-hammer	5061	1687	upserts of their own in the log, checked by the rules
-hammer	4887	1629	upserts of their own whose count of changes is compared with SQLite
+hammer	5063	1687	upserts of their own in the log, checked by the rules
+hammer	4888	1629	upserts of their own whose count of changes is compared with SQLite
 hammer	502	167	upserts refused by s4ql's rules
-hammer	10317	3439	upserts that change no row, compared with SQLite
+hammer	10372	3457	upserts that change no row, compared with SQLite
 hammer	23801	7933	upserts with DO NOTHING that succeeded and changed a row
-hammer	32309	10769	upserts with DO NOTHING that succeeded and changed no row
+hammer	32343	10781	upserts with DO NOTHING that succeeded and changed no row
 hammer	3386	1128	upserts with DO UPDATE that succeeded and changed a row
 hammer	442	147	upserts with DO UPDATE that succeeded and changed no row
-hammer	28435	9478	upserts with SQLite's error
+hammer	28433	9477	upserts with SQLite's error
 hammer	396	132	upserts with an evaluation error
 hammer	7865	2621	values of a default in the log
 hammer	581	193	values: NULL of an expression for a column with a default
@@ -24363,7 +24477,7 @@ hammer/unique	4	1	upserts with DO UPDATE that succeeded and changed no row
 hammer/unique	1061	353	upserts with SQLite's error
 hammer/unique	364	121	writes with arithmetic in the log
 hammer/union	190	63	NULL values in the log
-hammer/union	2411	803	SQLite's error
+hammer/union	2406	802	SQLite's error
 hammer/union	10	3	budget: UNION ALL that keeps nothing
 hammer/union	10	3	budget: distinct rows of a UNION
 hammer/union	10	3	budget: input spool of an arm
@@ -24373,141 +24487,141 @@ hammer/union	10	3	budget: sort of the rows of two arms
 hammer/union	10	3	budget: spools of an arm and around it
 hammer/union	10	3	budget: winners of the rows of two arms
 hammer/union	10	3	budget: write after refusal
-hammer/union	301	100	commits
+hammer/union	302	100	commits
 hammer/union	55	18	commits of more than one statement
-hammer/union	102	34	commits with a parameter
-hammer/union	1700	566	committed writes
-hammer/union	734	244	compound selects in a read-only transaction compared with SQLite
-hammer/union	1672	557	compound selects in a write transaction compared with SQLite
-hammer/union	2055	685	compound selects of their own compared with SQLite
-hammer/union	221	73	compound selects of their own refused or failed, checked by the rules
+hammer/union	100	33	commits with a parameter
+hammer/union	1735	578	committed writes
+hammer/union	703	234	compound selects in a read-only transaction compared with SQLite
+hammer/union	1671	557	compound selects in a write transaction compared with SQLite
+hammer/union	2051	683	compound selects of their own compared with SQLite
+hammer/union	231	77	compound selects of their own refused or failed, checked by the rules
 hammer/union	21	7	count(*) selects that failed with an evaluation error
 hammer/union	59	19	create index: 1/1: no such table: …
 hammer/union	8	2	create index: 8/8: attempt to write a readonly database
-hammer/union	565	188	create index: ok
+hammer/union	568	189	create index: ok
 hammer/union	41	13	distinct: DISTINCT over a table
-hammer/union	8	2	distinct: DISTINCT over a table: duplicates dropped
-hammer/union	4	1	distinct: delivered order
-hammer/union	8	2	distinct: duplicate next to its first row
+hammer/union	9	3	distinct: DISTINCT over a table: duplicates dropped
+hammer/union	5	1	distinct: delivered order
+hammer/union	9	3	distinct: duplicate next to its first row
 hammer/union	16	5	distinct: follows a refusal: write IN for INTERSECT
 hammer/union	25	8	distinct: follows a refusal: write NOT IN for EXCEPT
 hammer/union	4	1	distinct: sorted order
-hammer/union	14	4	drop index: ok
-hammer/union	116	38	failed: no lease
+hammer/union	15	5	drop index: ok
+hammer/union	117	39	failed: no lease
 hammer/union	242	80	failed: timeout
 hammer/union	6	2	fault: conflict
 hammer/union	4	1	fault: cut-off
-hammer/union	12	4	fault: lost request
-hammer/union	10	3	fault: lost response
-hammer/union	11	3	fault: no answer
-hammer/union	33	11	fault: slow way
+hammer/union	10	3	fault: lost request
+hammer/union	9	3	fault: lost response
+hammer/union	9	3	fault: no answer
+hammer/union	34	11	fault: slow way
 hammer/union	9	3	fault: write applied after its caller gave up
-hammer/union	6	2	fault: write stuck in the network
-hammer/union	14	4	indexes dropped while the rows of a query that read by them were open
+hammer/union	5	1	fault: write stuck in the network
+hammer/union	15	5	indexes dropped while the rows of a query that read by them were open
 hammer/union	40	=	integrity checks after the replay
 hammer/union	40	=	integrity checks at the end
-hammer/union	1439	479	not run
-hammer/union	922	307	query not read to its end
-hammer/union	285	95	read-only transactions
-hammer/union	203	67	refused for the type
+hammer/union	1406	468	not run
+hammer/union	917	305	query not read to its end
+hammer/union	277	92	read-only transactions
+hammer/union	204	68	refused for the type
 hammer/union	40	13	replays of a log with an index
-hammer/union	437	145	rows of several columns
-hammer/union	275	91	selects read by an index
+hammer/union	440	146	rows of several columns
+hammer/union	266	88	selects read by an index
 hammer/union	17	5	selects with LIMIT and without ORDER BY with SQLite's error
-hammer/union	647	215	selects with LIMIT that succeeded
-hammer/union	561	187	selects with ORDER BY that gave rows
+hammer/union	640	213	selects with LIMIT that succeeded
+hammer/union	546	182	selects with ORDER BY that gave rows
 hammer/union	737	245	selects with ORDER BY with SQLite's error
-hammer/union	26	8	selects with arithmetic that succeeded in a transaction
+hammer/union	25	8	selects with arithmetic that succeeded in a transaction
 hammer/union	23	7	selects with arithmetic that succeeded of their own
 hammer/union	36	12	selects with subqueries that gave rows
 hammer/union	82	27	selects with subqueries that succeeded
-hammer/union	39	13	selects with subqueries that succeeded in a transaction
-hammer/union	43	14	selects with subqueries that succeeded of their own
+hammer/union	38	12	selects with subqueries that succeeded in a transaction
+hammer/union	44	14	selects with subqueries that succeeded of their own
 hammer/union	37	12	selects with subqueries with SQLite's error
 hammer/union	710	236	skipped
-hammer/union	5497	1832	statements in a transaction
-hammer/union	826	275	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer/union	227	75	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/union	5414	1804	statements in a transaction
+hammer/union	828	276	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/union	228	76	statements of IF NOT EXISTS or IF EXISTS that did their work
 hammer/union	79	26	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-hammer/union	385	128	statements that do nothing in a transaction, compared with SQLite
-hammer/union	441	147	statements that do nothing, compared with SQLite
-hammer/union	88	29	statements with arithmetic
+hammer/union	373	124	statements that do nothing in a transaction, compared with SQLite
+hammer/union	455	151	statements that do nothing, compared with SQLite
+hammer/union	87	29	statements with arithmetic
 hammer/union	7	2	statements with arithmetic that failed: s4ql: division by zero in a transaction
 hammer/union	31	10	statements with arithmetic with SQLite's error
-hammer/union	126	42	statements with subqueries
-hammer/union	7	2	statements with subqueries that failed: timeout
+hammer/union	125	41	statements with subqueries
+hammer/union	6	2	statements with subqueries that failed: timeout
 hammer/union	82	27	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer/union	26	8	statements with two subqueries or more that succeeded
-hammer/union	6217	2072	succeeded
-hammer/union	126	42	texts of several statements in a transaction
-hammer/union	143	47	texts of several statements of their own
-hammer/union	17	5	texts of several statements that failed after a statement succeeded in a transaction
-hammer/union	92	30	texts of several statements that failed after a statement succeeded of their own
-hammer/union	17	5	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer/union	87	29	texts of several statements that failed after a statement succeeded, as failed
-hammer/union	5	1	texts of several statements that failed after a statement succeeded, as unknown
+hammer/union	6219	2073	succeeded
+hammer/union	123	41	texts of several statements in a transaction
+hammer/union	146	48	texts of several statements of their own
+hammer/union	16	5	texts of several statements that failed after a statement succeeded in a transaction
+hammer/union	91	30	texts of several statements that failed after a statement succeeded of their own
+hammer/union	16	5	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer/union	85	28	texts of several statements that failed after a statement succeeded, as failed
+hammer/union	6	2	texts of several statements that failed after a statement succeeded, as unknown
 hammer/union	12	4	texts of several statements that failed at their first statement in a transaction
 hammer/union	17	5	texts of several statements that failed at their first statement of their own
-hammer/union	97	32	texts of several statements that ran to their end in a transaction
-hammer/union	34	11	texts of several statements that ran to their end of their own
-hammer/union	22	7	texts of several statements with a commit of each of two statements or more
-hammer/union	24	8	texts of several statements with one commit
-hammer/union	705	235	transactions committed
-hammer/union	7	2	transactions not committed
-hammer/union	220	73	transactions rolled back
+hammer/union	95	31	texts of several statements that ran to their end in a transaction
+hammer/union	38	12	texts of several statements that ran to their end of their own
+hammer/union	23	7	texts of several statements with a commit of each of two statements or more
+hammer/union	26	8	texts of several statements with one commit
+hammer/union	709	236	transactions committed
+hammer/union	6	2	transactions not committed
+hammer/union	215	71	transactions rolled back
 hammer/union	9	3	transactions unknown
-hammer/union	252	84	union: LIMIT that cuts a compound
-hammer/union	56	18	union: ORDER BY of a name of a later arm
-hammer/union	105	35	union: ORDER BY of a name with its table
-hammer/union	67	22	union: SQLite's error of a compound: do not have the same number of result columns
+hammer/union	255	85	union: LIMIT that cuts a compound
+hammer/union	54	18	union: ORDER BY of a name of a later arm
+hammer/union	108	36	union: ORDER BY of a name with its table
+hammer/union	66	22	union: SQLite's error of a compound: do not have the same number of result columns
 hammer/union	28	9	union: SQLite's error of a compound: does not match any column
 hammer/union	1657	552	union: SQLite's error of a compound: no such
 hammer/union	22	7	union: SQLite's error of a compound: term out of range
-hammer/union	57	19	union: UNION ALL and UNION as a body
+hammer/union	56	18	union: UNION ALL and UNION as a body
 hammer/union	56	18	union: UNION ALL and UNION as a statement
-hammer/union	769	256	union: UNION ALL as a body
-hammer/union	769	256	union: UNION ALL as a statement
-hammer/union	496	165	union: UNION as a body
-hammer/union	462	154	union: UNION as a statement
-hammer/union	609	203	union: arm with DISTINCT
-hammer/union	737	245	union: arm with GROUP BY
-hammer/union	896	298	union: arm with a body
-hammer/union	419	139	union: arm with a join
-hammer/union	205	68	union: arm with a join of three tables
-hammer/union	349	116	union: arm with an aggregate
-hammer/union	3100	1033	union: arm with no clause
-hammer/union	396	132	union: arm with no table
-hammer/union	328	109	union: common table expression that several arms read
-hammer/union	249	83	union: compound in an arm of another
-hammer/union	1690	563	union: compound of 2 arms
-hammer/union	649	216	union: compound of 3 arms
-hammer/union	270	90	union: compound of 4 arms
-hammer/union	171	57	union: compound that is not run
-hammer/union	763	254	union: compound whose rows can come in several orders
-hammer/union	366	122	union: compound with ORDER BY
-hammer/union	598	199	union: compound with ORDER BY and LIMIT
-hammer/union	1645	548	union: compound with no ORDER BY
-hammer/union	742	247	union: condition over a compound
-hammer/union	87	29	union: duplicates that a UNION drops: across arms
-hammer/union	28	9	union: duplicates that a UNION drops: across arms, with NULL
-hammer/union	582	194	union: duplicates that a UNION drops: none
-hammer/union	124	41	union: duplicates that a UNION drops: within an arm
+hammer/union	766	255	union: UNION ALL as a body
+hammer/union	756	252	union: UNION ALL as a statement
+hammer/union	493	164	union: UNION as a body
+hammer/union	456	152	union: UNION as a statement
+hammer/union	605	201	union: arm with DISTINCT
+hammer/union	729	243	union: arm with GROUP BY
+hammer/union	893	297	union: arm with a body
+hammer/union	411	137	union: arm with a join
+hammer/union	200	66	union: arm with a join of three tables
+hammer/union	343	114	union: arm with an aggregate
+hammer/union	3071	1023	union: arm with no clause
+hammer/union	392	130	union: arm with no table
+hammer/union	325	108	union: common table expression that several arms read
+hammer/union	245	81	union: compound in an arm of another
+hammer/union	1675	558	union: compound of 2 arms
+hammer/union	637	212	union: compound of 3 arms
+hammer/union	271	90	union: compound of 4 arms
+hammer/union	170	56	union: compound that is not run
+hammer/union	756	252	union: compound whose rows can come in several orders
+hammer/union	356	118	union: compound with ORDER BY
+hammer/union	596	198	union: compound with ORDER BY and LIMIT
+hammer/union	1631	543	union: compound with no ORDER BY
+hammer/union	738	246	union: condition over a compound
+hammer/union	85	28	union: duplicates that a UNION drops: across arms
+hammer/union	27	9	union: duplicates that a UNION drops: across arms, with NULL
+hammer/union	576	192	union: duplicates that a UNION drops: none
+hammer/union	123	41	union: duplicates that a UNION drops: within an arm
 hammer/union	65	21	union: duplicates that a UNION drops: within an arm and across arms
-hammer/union	55	18	union: duplicates that a UNION drops: within an arm and across arms, with NULL
-hammer/union	72	24	union: duplicates that a UNION drops: within an arm, with NULL
+hammer/union	54	18	union: duplicates that a UNION drops: within an arm and across arms, with NULL
+hammer/union	74	24	union: duplicates that a UNION drops: within an arm, with NULL
 hammer/union	225	75	union: error in a compound: s4ql: division by zero
-hammer/union	52	17	union: error of the last arm of a UNION
-hammer/union	18	6	union: follows a refusal: group for EXCEPT
-hammer/union	19	6	union: follows a refusal: group for INTERSECT
-hammer/union	18	6	union: follows a refusal: move the order out of the compound
-hammer/union	24	8	union: follows a refusal: order by every column for a LIMIT
+hammer/union	51	17	union: error of the last arm of a UNION
+hammer/union	19	6	union: follows a refusal: group for EXCEPT
+hammer/union	18	6	union: follows a refusal: group for INTERSECT
+hammer/union	17	5	union: follows a refusal: move the order out of the compound
+hammer/union	23	7	union: follows a refusal: order by every column for a LIMIT
 hammer/union	24	8	union: follows a refusal: order the compound for a LIMIT
-hammer/union	18	6	union: follows a refusal: write a select for the row of VALUES
+hammer/union	19	6	union: follows a refusal: write a select for the row of VALUES
 hammer/union	18	6	union: follows a refusal: write an EXISTS for each select
-hammer/union	24	8	union: follows a refusal: write one type for ORDER BY
-hammer/union	15	5	union: follows a refusal: write one type for UNION
+hammer/union	26	8	union: follows a refusal: write one type for ORDER BY
+hammer/union	16	5	union: follows a refusal: write one type for UNION
 hammer/union	4	1	union: follows a refusal: write one type in a body
-hammer/union	4	1	union: follows a refusal: write one type in an arm of a body
+hammer/union	5	1	union: follows a refusal: write one type in an arm of a body
 hammer/union	103	34	union: integers and reals in a column of a compound
 hammer/union	29	9	union: refused by the rules: join without a lookup on notes
 hammer/union	23	7	union: refused by the rules: left join without a lookup on notes
@@ -24517,7 +24631,7 @@ hammer/union	45	15	union: refused: group for INTERSECT
 hammer/union	32	10	union: refused: move the order out of the compound
 hammer/union	28	9	union: refused: order by every column for a LIMIT
 hammer/union	29	9	union: refused: order the compound for a LIMIT
-hammer/union	45	15	union: refused: write IN for INTERSECT
+hammer/union	44	14	union: refused: write IN for INTERSECT
 hammer/union	44	14	union: refused: write NOT IN for EXCEPT
 hammer/union	42	14	union: refused: write a select for the row of VALUES
 hammer/union	37	12	union: refused: write an EXISTS for each select
@@ -24525,29 +24639,29 @@ hammer/union	33	11	union: refused: write one type for ORDER BY
 hammer/union	22	7	union: refused: write one type for UNION
 hammer/union	7	2	union: refused: write one type in a body
 hammer/union	8	2	union: refused: write one type in an arm of a body
-hammer/union	118	39	union: rows before the error of a compound
-hammer/union	134	44	union: select over a compound with DISTINCT
-hammer/union	279	93	union: select over a compound with GROUP BY
+hammer/union	115	38	union: rows before the error of a compound
+hammer/union	137	45	union: select over a compound with DISTINCT
+hammer/union	272	90	union: select over a compound with GROUP BY
 hammer/union	109	36	union: select over a compound with ORDER BY and LIMIT
-hammer/union	179	59	union: select over a compound with an aggregate
-hammer/union	621	207	union: select over a compound with no clause
+hammer/union	178	59	union: select over a compound with an aggregate
+hammer/union	619	206	union: select over a compound with no clause
 hammer/union	11	3	union: zeros of both signs that a UNION merges: across arms
 hammer/union	8	2	union: zeros of both signs that a UNION merges: within an arm
 hammer/union	17	5	unknown
-hammer/union	272	90	updates and deletes
-hammer/union	80	26	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer/union	28	9	updates and deletes of their own whose count of changes is compared with SQLite
-hammer/union	41	13	updates and deletes that change no row, compared with SQLite
-hammer/union	71	23	updates and deletes that succeeded and changed rows
-hammer/union	83	27	updates and deletes with SQLite's error
-hammer/union	3420	1140	upserts
-hammer/union	1115	371	upserts in a transaction whose count of changes is compared with SQLite
-hammer/union	73	24	upserts of their own in the log, checked by the rules
-hammer/union	72	24	upserts of their own whose count of changes is compared with SQLite
-hammer/union	449	149	upserts that change no row, compared with SQLite
+hammer/union	268	89	updates and deletes
+hammer/union	83	27	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/union	23	7	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/union	38	12	updates and deletes that change no row, compared with SQLite
+hammer/union	69	23	updates and deletes that succeeded and changed rows
+hammer/union	81	27	updates and deletes with SQLite's error
+hammer/union	3421	1140	upserts
+hammer/union	1093	364	upserts in a transaction whose count of changes is compared with SQLite
+hammer/union	75	25	upserts of their own in the log, checked by the rules
+hammer/union	73	24	upserts of their own whose count of changes is compared with SQLite
+hammer/union	504	168	upserts that change no row, compared with SQLite
 hammer/union	504	168	upserts with DO NOTHING that succeeded and changed a row
-hammer/union	1132	377	upserts with DO NOTHING that succeeded and changed no row
-hammer/union	402	134	upserts with SQLite's error
+hammer/union	1166	388	upserts with DO NOTHING that succeeded and changed no row
+hammer/union	400	133	upserts with SQLite's error
 hammer/correlated	684	228	NULL values in the log
 hammer/correlated	2565	855	SQLite's error
 hammer/correlated	11	3	budget: a text of each run of a subquery

@@ -499,4 +499,18 @@ func TestRaised_Windowed(t *testing.T) {
 		is.Equal(t, 2, len(r.Windowed()))
 		is.True(t, !strings.Contains(text, "limit"), text)
 	})
+
+	t.Run("should have those of an aggregate and of a result column that the ORDER BY names", func(t *testing.T) {
+		for src, want := range map[string]int{
+			"select k, max(abs(k)), count(*) over () from t group by k order by k limit 1":              1,
+			"select k, abs(k) as x, count(*) over () from t order by x desc limit 1":                    1,
+			"select k, abs(k), count(*) over () from t order by 2 limit 1":                              1,
+			"select k, abs(k) as x, 1 / k as y, count(*) over () from t order by k, \"X\" desc limit 1": 1,
+			"select k, abs(k) as x, count(*) over () from t order by k limit 1":                         0,
+		} {
+			r, err := stmttest.Raise(src, 0)
+			is.NotError(t, err)
+			is.Equal(t, want, len(r.Windowed()), src)
+		}
+	})
 }

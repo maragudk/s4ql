@@ -404,7 +404,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	// SQLite compares the terms of the text, and a merged term does not say how the others stood.
 	if !b.how.bugs.groupRepeatedOnce && slices.ContainsFunc(a.GroupRepeated, func(n int) bool { return n > 0 }) {
-		list.repeatedTerms, list.offset = a.GroupRepeated, a.GroupOffsets[0]
+		list.repeatedTerms = a.GroupRepeated
 	}
 	if b.joined || slices.ContainsFunc(a.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
 		if len(a.GroupBy) > core.MaxSpoolKeys {
@@ -436,10 +436,10 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	// Even a matching multi-column order may need a second sort
 	// when an index keeps groups together in a different order.
-	if len(list.keys) == 0 && (separate || len(keys) > 1 || len(keys) > 0 && list.repeatedTerms != nil) {
+	if !b.how.bugs.longGroupsGiven && len(list.keys) == 0 && (separate || len(keys) > 1 || len(keys) > 0 && list.repeatedTerms != nil) {
 		list.record = &groupResultRecord{
 			keys: keys, limited: o.limited || o.scalar, limit: b.limit,
-			optional: !separate, offset: a.GroupOffsets[0], repeated: list.repeatedTerms,
+			repeated: list.repeatedTerms, refused: b.how.bugs.longGroupsRefused,
 		}
 	}
 	o.explicit = len(o.columns)

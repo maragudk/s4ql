@@ -514,7 +514,7 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			fields = append(fields, slices.Repeat(key[i:i+1], k.copies(r.repeatedTerms))...)
 		}
 		if sorterLength(fields, nil, nil, g.limited, math.MaxInt64) > int64(g.limit) {
-			return longOrder(r.offset)
+			return &stepError{err: tooBig()}
 		}
 	}
 	return s.Put(ctx, key, out)
@@ -596,13 +596,17 @@ func sorterLength(keys, out []*s4qlpb.Value, keyed []bool, limited bool, sequenc
 }
 
 // groupResultRecord checks the length of SQLite's ORDER BY record
-// when the engine can stream the groups without sorting them again.
+// when the engine can stream the groups without sorting them again. SQLite may need no sort either, or a shorter record,
+// for some order of the groups that it chooses. A record that is too long for another gives its error all the same: only
+// the data tells the length, and groups before this one have been given by then.
 type groupResultRecord struct {
-	keys              []groupKey
-	limit, offset     int
-	limited, optional bool
+	keys    []groupKey
+	limit   int
+	limited bool
 	// repeated is the [stmt.Select.GroupRepeated] of the groups if one of their terms has several names, or nil.
 	repeated []int
+	// refused is set for the planted bug longGroupsRefused.
+	refused bool
 }
 
 func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) error {
@@ -616,10 +620,7 @@ func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) er
 		}
 	}
 	if sorterLength(fields, nil, nil, r.limited, sequence) > int64(r.limit) {
-		if r.optional {
-			return longOrder(r.offset)
-		}
-		return &stepError{err: tooBig()}
+		return r.tooLong()
 	}
 	if r.repeated != nil {
 		fields = slices.Clone(out)
@@ -629,10 +630,19 @@ func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) er
 			}
 		}
 		if sorterLength(fields, nil, nil, r.limited, math.MaxInt64) > int64(r.limit) {
-			return longOrder(r.offset)
+			return r.tooLong()
 		}
 	}
 	return nil
+}
+
+// tooLong is the error of a record over the length limit.
+func (r *groupResultRecord) tooLong() error {
+	if r.refused {
+		// The planted bug refuses groups after it gave others.
+		return &stmt.NotSupportedError{What: "SELECT DISTINCT of a row over the length limit"}
+	}
+	return &stepError{err: tooBig()}
 }
 
 // copies gives the most fields that SQLite's record of a finished group has for the term beside the result columns, where
@@ -649,11 +659,6 @@ func (k groupKey) copies(repeated []int) int {
 // [stmt.Select.GroupRepeated].
 func (k groupKey) several(repeated []int) bool {
 	return k.group > 0 && repeated != nil && repeated[k.group-1] > 0
-}
-
-// longOrder refuses a finished group whose record is over the length limit for some way that SQLite can take.
-func longOrder(offset int) error {
-	return &stmt.NotSupportedError{What: "ORDER BY record over the length limit for some grouping orders", Offset: offset}
 }
 
 // groupInputs sorts rows before aggregation. Each payload starts with
@@ -789,7 +794,7 @@ func (b build) groupedRows(src source) *aggregate {
 	r := b.list
 	g := r.inputs
 	if g == nil {
-		return b.countingDistinct(r.aggregate(src, b.how.bugs))
+		return b.countingDistinct(b.level.ordering(r.aggregate(src, b.how.bugs)))
 	}
 	g.source, g.engine, g.usage, g.limit = src, b.how.e, b.how.usage, b.limit
 	if b.joined && b.how.bugs.joinUncharged {
@@ -810,7 +815,7 @@ func (b build) groupedRows(src source) *aggregate {
 		// The planted bug adds a descending arrival number to the key.
 		g.dirs = append(g.dirs, true)
 	}
-	a := b.countingDistinct(r.aggregate(g, b.how.bugs))
+	a := b.countingDistinct(b.level.ordering(r.aggregate(g, b.how.bugs)))
 	if g.carried != nil {
 		a.inputs = g
 	}

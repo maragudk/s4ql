@@ -1337,7 +1337,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.q.Profile() == stmttest.Crossed || r.modelled(s) || r.returnsMore(s) || r.judged(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries) || r.keyed(s) || r.q.Profile() == stmttest.Nested) {
+			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.q.Profile().JudgedByText() || r.modelled(s) || r.returnsMore(s) || r.judged(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries) || r.keyed(s) || r.q.Profile() == stmttest.Nested) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
@@ -5504,14 +5504,14 @@ func (r *run) forcedIndex(o *oracle, a *attempt, s stmt.Statement) *stmttest.Acc
 // stray reports whether the statement s, of the attempt a or of the log, is one that [lateral] reports on the
 // tables of o, and of a profile whose judges know no correlated subquery, so that [run.strayed] judges it: but for
 // one that SQLite does not prepare and the engine refuses. One that the engine refuses as correlated always is, and so
-// is every select, update, and delete of the profile that crosses the forms, and every statement of the profile of
+// is every statement of a profile that [stmttest.Profile.TextForm] names, and every statement of the profile of
 // nested names, which [run.nested] judges.
 func (r *run) stray(o *oracle, a *attempt, s stmt.Statement) bool {
 	if r.q.Profile() == stmttest.Nested {
 		return true
 	}
-	if r.q.Profile() == stmttest.Crossed {
-		return stmttest.CrossedForm(s) != ""
+	if r.q.Profile().JudgedByText() {
+		return r.q.Profile().TextForm(s) != ""
 	}
 	if r.q.Profile() == stmttest.CorrelatedSubqueries || r.modelled(s) || r.judged(s) || r.returnsMore(s) {
 		return false
@@ -5535,12 +5535,11 @@ func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args 
 	}
 	sel, isSelect := s.(*stmt.Select)
 	event := func(kind string) { r.event("correlated subqueries of the generators of other profiles, " + kind) }
-	// The models of this package do not hold what [stmttest.Crossed] draws.
-	modelled := r.q.Profile() != stmttest.Crossed
+	modelled := !r.q.Profile().JudgedByText()
 	if !modelled {
 		event = func(string) {}
 		if a != nil {
-			r.event("crossed: " + stmttest.CrossedForm(s) + ": " + crossedOutcome(a.answer))
+			r.event(r.q.Profile().Name + ": " + r.q.Profile().TextForm(s) + ": " + crossedOutcome(a.answer))
 		}
 	}
 	known := a != nil && (a.state == succeeded || a.state == sqliteFailed || a.typeRefused || a.answer.err == evaluationError)
@@ -6763,7 +6762,7 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}, {stmttest.Crossed, 40}, {stmttest.Ordered, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}, {stmttest.Crossed, 40}, {stmttest.UnionOrder, 40}, {stmttest.Ordered, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
@@ -8946,6 +8945,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"divisionOverflows", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
 		{"failureEnds", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost, noDifference}},
 		{"refusalShifted", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},
+		{"longGroupsGiven", defaultWorkload, "default", stmttest.UnionOrder, []string{", and SQLite's record of a finished group is too long: "}},
 		// The bugs of the joins of bodies, beside a window function and of a UNION ALL.
 		{"groupRepeatedOnce", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite's record of a row has the value of two names twice: "}},
 		{"carriedItemsLost", defaultWorkload, "default", stmttest.Crossed, []string{lost, ", and SQLite fails on every path: "}},
@@ -8955,6 +8955,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"callsRefused", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},
 		{"unionsJoined", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite "}},
 		{"unionsJoinedUnsigned", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},
+		// The bugs of the orders of a UNION beside a UNION ALL, and of the record of the groups.
+		{"unionAllLast", defaultWorkload, "default", stmttest.UnionOrder, []string{", and SQLite ", invented}},
+		{"armsUnsorted", defaultWorkload, "default", stmttest.UnionOrder, []string{", and SQLite "}},
+		{"sumsOneOrder", defaultWorkload, "default", stmttest.UnionOrder, []string{", and a sum of it overflows in some order of its rows"}},
+		{"longGroupsRefused", defaultWorkload, "default", stmttest.UnionOrder, []string{"the engine refuses it after the rows ", ": the engine refuses it with "}},
 		// The rows that stay are in the commit too, as in seed 4611686018427415698.
 		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds", " for its key after the statements of the commit"}},
 		// The bugs of the order of rows, of the rows before an error, and of the columns of REAL and BLOB.
@@ -9042,6 +9047,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"callsTaken":              " group by c",
 		"callsRefused":            " group by c",
 		"unionsJoined":            " union all ",
+		"unionAllLast":            " union all ",
+		"armsUnsorted":            " * 0.0",
+		"sumsOneOrder":            "sum(",
+		"longGroupsRefused":       " group by ",
+		"longGroupsGiven":         " group by ",
 		"unionsJoinedUnsigned":    " union all ",
 		"carriedLate":             " over (",
 		"carriedUnnamed":          " over (",

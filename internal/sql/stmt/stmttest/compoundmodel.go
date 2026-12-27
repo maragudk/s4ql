@@ -37,8 +37,8 @@ type CompoundModel struct {
 	reals bool
 	// refuses and loose are those of [BodyModel], and mixes whether [BodyModel.mixes] holds, of any select that ran.
 	refuses, loose, mixes bool
-	// sorted are the arms whose rows SQLite can sort: those of a UNION, or of a compound with an ORDER BY, and the
-	// arms in them.
+	// sorted are the arms whose rows SQLite can sort: those of a UNION, of a compound that [mixes], or of one with an
+	// ORDER BY, and the arms in them.
 	sorted map[*stmt.Select]bool
 	// made holds the answers of the selects that are run already: several arms can read one.
 	made map[settledSelect]compoundAnswer
@@ -90,9 +90,14 @@ func (m *CompoundModel) sorts(s *stmt.Select) {
 		return
 	}
 	for _, arm := range append([]stmt.Arm{{Select: s.Body.Select}}, s.Body.Arms...) {
-		m.sorted[arm.Select] = s.Compound && (m.sorted[s] || s.Distinct || s.OrderBy != nil)
+		m.sorted[arm.Select] = s.Compound && (m.sorted[s] || s.Distinct || s.OrderBy != nil || mixes(s))
 		m.sorts(arm.Select)
 	}
+}
+
+// mixes reports whether the select is a compound with arms after a UNION ALL that comes after a UNION.
+func mixes(s *stmt.Select) bool {
+	return s.Compound && !s.Distinct && s.Body.Select.Compound
 }
 
 // groupsExtremum reports whether the select s, or one in it, groups beside a min or max.
@@ -273,7 +278,10 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 	for _, arm := range s.Body.Arms {
 		arms = append(arms, arm.Select)
 	}
-	sorted := s.Distinct || s.OrderBy != nil
+	// SQLite merges the rows of the arms after a UNION into those of the UNION, each sorted by every column, and a body gives
+	// its rows so. The order of those of a statement is open.
+	merges := mixes(s) && s.OrderBy == nil && s != m.sel
+	sorted := s.Distinct || s.OrderBy != nil || merges
 	for i, arm := range arms {
 		next, err := m.of(arm, settled || s.Distinct || s.Limited())
 		if err != nil {
@@ -353,12 +361,12 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 			o.rows, o.ends = lastArms(s.Body, o), nil
 		}
 		for _, backward := range []bool{false, true} {
-			if backward && (!s.Distinct || settled || s.Limited() && !m.drawn) {
+			if backward && (!s.Distinct && !merges || settled || s.Limited() && !m.drawn) {
 				break
 			}
 			terms := slices.Clone(by)
 			for i := range a.names {
-				if s.Distinct && !slices.ContainsFunc(by, func(o compoundTerm) bool { return o.column == i }) {
+				if (s.Distinct || merges) && !slices.ContainsFunc(by, func(o compoundTerm) bool { return o.column == i }) {
 					// What the ORDER BY leaves open.
 					terms = append(terms, compoundTerm{i, backward})
 				}
