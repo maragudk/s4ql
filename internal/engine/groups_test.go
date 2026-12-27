@@ -146,6 +146,10 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 			continue
 		}
 		result, err := plan.Groups(c.Src, q, args, cols, back, math.MaxInt, p.walkQuery(nil))
+		if err != nil && strings.HasSuffix(err.Error(), groupsOverflow) && p.o.unlimited(t, c.Src, args...).err == groupsOverflow {
+			// The argument of an aggregate, or a sum, overflows in SQLite, which gives no row then to look at.
+			return p.unmodelled(c, a)
+		}
 		is.NotError(t, err, c.Src)
 		var rows []string
 		for _, row := range result.Queries {
@@ -193,6 +197,10 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 	return fmt.Sprintf("no matching group order: %v", reasons)
 }
 
+// groupsOverflow is SQLite's error for the argument of an aggregate or a sum that overflows, which the queries of
+// [stmttest.GroupPlan.Groups] give too.
+const groupsOverflow = "1/1: integer overflow"
+
 func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select, args []any, other bool) ([]string, []stmttest.Failure, string, bool) {
 	p.t.Helper()
 	q = stmttest.ScalarGroups(src, q)
@@ -206,6 +214,9 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	q = *p.o.named(p.t, &q)
 	plan, cols := p.groupPlan(&q, args, e.ForcedPath())
 	result, err := plan.Groups(src, &q, args, cols, false, 2, p.walkQuery(nil))
+	if err != nil && strings.HasSuffix(err.Error(), groupsOverflow) {
+		return nil, nil, "", false
+	}
 	is.NotError(p.t, err)
 	if result.Failure != nil {
 		return nil, []stmttest.Failure{*result.Failure}, "final", false
@@ -994,4 +1005,32 @@ func TestEngine_groupZeros(t *testing.T) {
 	is.Equal(t, "", got.err, got.message)
 	got = d.i.query("select r, min(a), max(k), min(a + 0) from (" + long + ") where k < 0 group by r")
 	is.Equal(t, "not supported", got.err, got.message)
+}
+
+func TestPair_grouped(t *testing.T) {
+	for _, src := range []string{
+		"select octet_length(b), min(abs(cast(s as integer))) as x from texts group by octet_length(b)",
+		"select octet_length(b), min(abs(cast(s as integer))) as x from texts group by octet_length(b) order by x, octet_length(b)",
+		"select octet_length(b), sum(k) as x from texts group by octet_length(b)",
+	} {
+		t.Run("should judge groups of which SQLite gives none, since an aggregate overflows: "+src, func(t *testing.T) {
+			p := newPair(t, newInstance(t, engine.Options{}), nil)
+			for _, s := range []string{
+				"create table texts (k int primary key, s text, b blob) strict, without rowid",
+				"insert into texts values (1, '5', x'01'), (9223372036854775807, '-9223372036854775808', x'02')",
+			} {
+				is.Equal(t, "", p.step(stmttest.Call{Src: s, Supported: true}))
+			}
+
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}))
+			is.Equal(t, "1/1: integer overflow", p.last.err)
+
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			got := p.last
+			got.err, got.message, got.rows = "", "", []string{"1,5", "2,7"}
+			failure := p.grouped(stmttest.Call{Src: src, Query: true, Supported: true}, s.(*stmt.Select), nil, got, false)
+			is.True(t, strings.Contains(failure, "the engine gives columns") || strings.Contains(failure, "the engine gives rows"), failure)
+		})
+	}
 }

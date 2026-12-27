@@ -850,6 +850,8 @@ func TestEngine_bodyRefusals(t *testing.T) {
 			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(16)) = min(randomblob(17)) from z",
 			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(k)) = min(randomblob(k + 1)) from z",
 			"select min(randomblob(a + 16)) = min(randomblob(b + 16)) from (select 0 as a, -0 as b from p)",
+			// The first aggregate has 1,000 parts, the most that are compared.
+			"select min(randomblob(a)) = min(randomblob(b)) from (select abs(k)" + strings.Repeat(" + k", 498) + " as a, k + 1 as b from p)",
 			"with x as (select k, k+k+k+k+k+k+k+k as a from p), y as (select k, a+a+a+a+a+a+a+a as a from x), z as (select k, a+a+a+a+a+a+a+a as a from y) select min(randomblob(k)) = min(randomblob(k + 1)) from z having sum(a) > 0",
 		} {
 			want := d.o.runAsWritten(t, src)
@@ -1031,7 +1033,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 			}
 			break
 		}
-		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+		return fail("%v", againstText(got, text))
 	}
 	countNeeds("a select over a body", got, event, count)
 	if got.err != "not supported" && c.Follows != "" && count != nil {
@@ -1201,8 +1203,15 @@ func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select
 				if !yield(crossed, o.run(t, crossed, args...)) || crossed != varied && !yield(varied, o.run(t, varied, args...)) {
 					return
 				}
-				if kept := keepLeft(crossed); kept != crossed && !yield(kept, o.run(t, kept, args...)) {
-					return
+				if kept := keepLeft(crossed); kept != crossed {
+					k := o.run(t, kept, args...)
+					if k.err == "" {
+						// A call has no declared type, which the columns of an answer name.
+						k.columns = columnsOf(t, o, crossed)
+					}
+					if !yield(kept, k) {
+						return
+					}
 				}
 			}
 		}
@@ -1211,8 +1220,12 @@ func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select
 
 // keepLeft writes the text src so that SQLite makes no inner join of its left joins, whose tables it would read in an
 // order of its own: the conditions after a left join test the columns of its table inside a call, through which SQLite
-// does not see that a NULL fails them.
+// does not see that a NULL fails them, and a body with one gives those columns from a call, for the conditions around it.
 func keepLeft(src string) string {
+	// The text without its literals, which can hold what looks like a clause. They are back at the end, in their order.
+	literal := regexp.MustCompile(`'([^']|'')*'`)
+	literals := literal.FindAllString(src, -1)
+	src = literal.ReplaceAllLiteralString(src, "''")
 	left := regexp.MustCompile(`left join \w+ as (\w+)`)
 	after := regexp.MustCompile(` (join|where) `)
 	end := regexp.MustCompile(`^ (group by|order by|limit|union) `)
@@ -1234,7 +1247,46 @@ func keepLeft(src string) string {
 		column := regexp.MustCompile(`\b` + src[m[2]:m[3]] + `\.\w+`)
 		src = src[:start] + column.ReplaceAllString(src[start:stop], "coalesce($0, null)") + src[stop:]
 	}
-	return src
+	for i := range left.FindAllStringIndex(src, -1) {
+		m := left.FindAllStringSubmatchIndex(src, -1)[i]
+		start, depth := m[0], 0
+		for ; start > 0 && depth >= 0; start-- {
+			switch src[start-1] {
+			case ')':
+				depth++
+			case '(':
+				depth--
+			}
+		}
+		if depth == 0 {
+			// The select is in no body, and its columns have no name but that of the column.
+			continue
+		}
+		// The loop ends before the bracket.
+		start += len("(")
+		list, rest, _ := strings.Cut(src[start:], " from ")
+		list, isSelect := strings.CutPrefix(list, "select ")
+		if !isSelect {
+			continue
+		}
+		column := regexp.MustCompile(`^(` + src[m[2]:m[3]] + `\.(\w+))( as \w+)?$`)
+		items := strings.Split(list, ", ")
+		for i, item := range items {
+			if c := column.FindStringSubmatch(item); c != nil {
+				name := c[3]
+				if name == "" {
+					name = " as " + c[2]
+				}
+				items[i] = "coalesce(" + c[1] + ", null)" + name
+			}
+		}
+		src = src[:start] + "select " + strings.Join(items, ", ") + " from " + rest
+	}
+	return regexp.MustCompile("''").ReplaceAllStringFunc(src, func(string) string {
+		text := literals[0]
+		literals = literals[1:]
+		return text
+	})
 }
 
 // otherZeroKind counts what [otherZero] takes.
@@ -1255,6 +1307,15 @@ func otherZero(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, 
 		}
 	}
 	return false
+}
+
+// againstText says how the engine's answer got differs from SQLite's answer text for the text of the statement.
+func againstText(got, text answer) string {
+	difference := fmt.Sprintf("the engine gives %v, and SQLite for the text %v", got, text)
+	if got.err == "" && text.err == "" && signless(got) == signless(text) {
+		difference += ", which has zeros of other signs"
+	}
+	return difference
 }
 
 // signless gives the text of the answer a with 0.0 for each -0.0, to tell a zero of the other sign from another value.
@@ -1292,6 +1353,9 @@ func TestOtherZero(t *testing.T) {
 		{"should take the zero over a DISTINCT over a UNION ALL that is sorted by its list", "select distinct x from (select distinct 1 as n, x * 0.0 as x, k * -1 as k from (select k, x from t where k = 1 union all select k, x from t where k = 2)) as q", true},
 		{"should take the zero over a DISTINCT by an index of the table that ends it", "select max(z) as z from (select distinct k, x, (k - 4) * 0.0 as z from t)", true},
 		{"should take the zero over a body with a window function in the order of its table", "select distinct x * 0.0 as z from (select x, k, row_number() over (order by x desc) as n from t where g = 1 or k = 3)", true},
+		{"should refuse the zero of a UNION before the rows of a UNION ALL after it, which SQLite merges with them on every path", "select z, count(*) as n from (select -0.0 as z, 5 as b union select -0.0, 5 union all select x * 0.0, g from t where k = 3) as q group by z", false},
+		{"should refuse that zero of a UNION ALL inside a body, and with a UNION between two UNION ALL", "select z from (select * from (select -0.0 as z, 5 as b union all select -0.0, 5 union select -0.0, 6 union all select x * 0.0, g from t where k = 3) as p) as q group by z", false},
+		{"should refuse the zero of the rows of the UNION ALL where the merge gives them last", "select z, count(*) as n from (select -0.0 as z, 0 as b union select -0.0, 5 union all select x * 0.0, g from t where k = 3) as q group by z", false},
 		{"should refuse a zero that no row has", "select distinct x * 0.0 as z from t where g = 2", false},
 		{"should refuse the zero of the first of two arms", "select 0.0 as z union select -0.0", false},
 		{"should refuse the zero of the first arm of a UNION where the last has one sign", "select x * 0.0 as z from t where g = 1 union select x * -0.0 from t where g = 2", false},
@@ -1783,6 +1847,53 @@ func TestOrdersOtherwise_leftJoin(t *testing.T) {
 		got.rows = []string{"real 0"}
 		is.Equal(t, "a sum that SQLite gives on another path", ordersOtherwise(t, o, src, nil, s, got, text), src)
 		got.rows = []string{"real 0.5"}
+		is.Equal(t, "", ordersOtherwise(t, o, src, nil, s, got, text), src)
+	}
+}
+
+func TestKeepLeft(t *testing.T) {
+	t.Run("should write the columns of a left join in a call, and leave a literal that looks like one", func(t *testing.T) {
+		src := "select sum(r) from (select 'x, b.g, it''s from ' as s, b.r from a as a left join b as b on b.g = a.g where b.g > 0 and a.s = 'b.g') as q"
+		want := "select sum(r) from (select 'x, b.g, it''s from ' as s, coalesce(b.r, null) as r from a as a left join b as b on b.g = a.g where coalesce(b.g, null) > 0 and a.s = 'b.g') as q"
+		is.Equal(t, want, keepLeft(src))
+	})
+}
+
+// The condition that drops the rows of NULLs can also stand around the body that has the left join, on a name that the
+// body gives the column.
+func TestOrdersOtherwise_leftJoinInBody(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{
+		"create table a (k int primary key, g int) strict, without rowid",
+		"create index a_g on a (g)",
+		"create table b (k int primary key, g int, r real) strict, without rowid",
+		"create index b_g on b (g)",
+		"insert into a values (0, 1), (1, null), (2, 1), (4, 1), (5, 2), (7, 1)",
+		"insert into b values (0, 1, -2e10), (1, 2, -2e10), (2, 1, 1e100), (3, 1, -1e100), (4, 1, 0.3)",
+		"create table c (k int primary key, g int, i int) strict, without rowid",
+		"create index c_g on c (g)",
+		"insert into c values (0, 1, 9223372036854775807), (1, 1, -9223372036854775807)",
+	} {
+		is.Equal(t, "", o.run(t, src).err, src)
+	}
+	// The order of SQLite's inner join adds the largest integer of each row of a first, and overflows.
+	overflows := "select sum(i) as n from (select b.i, b.g from a as a left join c as b on b.g = a.g) as q where g = 1"
+	is.Equal(t, "1/1: integer overflow", o.run(t, overflows).err)
+	is.Equal(t, "a sum that SQLite gives on another path", ordersOtherwise(t, o, overflows, nil, stmtOf(overflows).(*stmt.Select),
+		answer{columns: columnsOf(t, o, overflows), rows: []string{"0"}}, o.run(t, overflows)))
+	for _, src := range []string{
+		"select sum(r) from (select k, g, r from (select a.k, b.g, b.r from a as a left join b as b on b.g = a.g) as q1) as q2 where g = 1 group by g",
+		"with q as (select b.r, b.g from a as a left join b as b on b.g = a.g) select sum(r) from q where g = 1 group by g",
+		"select sum(r) from (select b.r, b.g as n from a as a left join b as b on b.g = a.g) as q where n = 1 group by n",
+		"select g, sum(r) from (select b.r, b.g from a as a left join b as b on b.g = a.g) as q where g = 1 group by g",
+	} {
+		s := stmtOf(src).(*stmt.Select)
+		text := o.run(t, src)
+		is.True(t, len(text.rows) == 1 && strings.HasSuffix(text.rows[0], "real 0"), src)
+		got := text
+		got.rows = []string{strings.Replace(text.rows[0], "real 0", "real -7.999999999879999e+10", 1)}
+		is.Equal(t, "a sum that SQLite gives on another path", ordersOtherwise(t, o, src, nil, s, got, text), src)
+		got.rows = []string{strings.Replace(text.rows[0], "real 0", "real 0.5", 1)}
 		is.Equal(t, "", ordersOtherwise(t, o, src, nil, s, got, text), src)
 	}
 }

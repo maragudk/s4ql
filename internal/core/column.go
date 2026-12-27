@@ -502,13 +502,9 @@ func applyAddColumn(c *conn, ac *s4qlpb.AddColumn) (int, error) {
 		return 0, err
 	}
 	if c.bugs.addedRecomputed && col.dflt != nil {
-		// The planted bug.
-		other := " - 1"
-		if col.typ == s4qlpb.Type_TYPE_TEXT || col.typ == s4qlpb.Type_TYPE_BLOB {
-			other = " || x'78'"
-		}
+		// The planted bug. SQLite takes a text or a blob for a number here.
 		name := quote(col.name)
-		if err := c.exec(fmt.Sprint("update main.", quote(t.name), " set ", name, " = cast(", name, other, " as ", typeNames[col.typ], ")")); err != nil {
+		if err := c.exec(fmt.Sprint("update main.", quote(t.name), " set ", name, " = cast(", name, " - 1 as ", typeNames[col.typ], ")")); err != nil {
 			return 0, err
 		}
 	}

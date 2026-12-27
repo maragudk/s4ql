@@ -125,6 +125,7 @@ func TestCompound_refusals(t *testing.T) {
 		{"select k from t where exists (select k from t union all select 1)", "union", "compound SELECT in EXISTS"},
 		{"select k from t where exists (select k from t union all select t.k from t join u on u.k = t.k)", "union", "compound SELECT in EXISTS"},
 		{"select k from t where exists (select k from t union all select k from u where u.k = 1)", "union", "compound SELECT in EXISTS"},
+		{"select k from t where exists (select k from t union all select k from u where u.k = v)", "union", "compound SELECT in EXISTS"},
 		{"select k from t where exists (select k from t union all select k as n from u)", "union", "compound SELECT in EXISTS"},
 		{"select k from t where exists (select k from t union all select 1 from u as x)", "union", "compound SELECT in EXISTS"},
 		{"select k from t where exists (select k from t union all select u.* from u)", "union", "compound SELECT in EXISTS"},

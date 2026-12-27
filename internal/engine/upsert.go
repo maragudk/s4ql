@@ -43,13 +43,14 @@ func excludedName(name string) string {
 
 // combinedTable of an upsert into the table t: a table of the name of t, of its columns in their
 // order, and then of a column of the name that [excludedName] gives and of the type of each, in their
-// order, with the key of t. A row of it is a row of t followed by the row that the insert proposes.
+// order. Its key is left out, since nothing reads it. A row of it is a row of t followed by the row that
+// the insert proposes.
 func combinedTable(t *s4qlpb.CreateTable) *s4qlpb.CreateTable {
 	columns := slices.Clone(t.GetColumns())
 	for _, c := range t.GetColumns() {
 		columns = append(columns, s4qlpb.Column_builder{Name: new(excludedName(c.GetName())), Type: new(c.GetType())}.Build())
 	}
-	return s4qlpb.CreateTable_builder{Table: new(t.GetTable()), Columns: columns, PrimaryKey: t.GetPrimaryKey()}.Build()
+	return s4qlpb.CreateTable_builder{Table: new(t.GetTable()), Columns: columns}.Build()
 }
 
 // combinedExpression of the expression e of DO UPDATE: e with each excluded.c as the column of its

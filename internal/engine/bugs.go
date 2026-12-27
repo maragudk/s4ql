@@ -666,6 +666,16 @@ type bugs struct {
 	substrStart bool
 	// upperUnicode makes upper change letters beyond ASCII too.
 	upperUnicode bool
+	// lowerUnicode makes lower change letters beyond ASCII too.
+	lowerUnicode bool
+	// hexLower makes hex write its digits in lower case.
+	hexLower bool
+	// hexNull makes hex of a NULL give NULL.
+	hexNull bool
+	// concatTurned makes || write its right operand first.
+	concatTurned bool
+	// concatNull makes || give its other operand for a NULL.
+	concatNull bool
 	// trimSpaces makes trim, ltrim, and rtrim take spaces off where they are given other characters.
 	trimSpaces bool
 	// replaceEmpty makes replace find the empty text before every character.
@@ -2436,6 +2446,16 @@ func (b bugs) fault() expr.Fault {
 		return expr.FaultSubstrStart
 	case b.upperUnicode:
 		return expr.FaultUpperUnicode
+	case b.lowerUnicode:
+		return expr.FaultLowerUnicode
+	case b.hexLower:
+		return expr.FaultHexLower
+	case b.hexNull:
+		return expr.FaultHexNull
+	case b.concatTurned:
+		return expr.FaultConcatTurned
+	case b.concatNull:
+		return expr.FaultConcatNull
 	case b.trimSpaces:
 		return expr.FaultTrimSpaces
 	case b.replaceEmpty:

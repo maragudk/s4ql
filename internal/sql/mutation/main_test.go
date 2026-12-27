@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -166,16 +167,21 @@ func TestParsePkgs(t *testing.T) {
 
 func TestValidateFlags(t *testing.T) {
 	t.Run("should accept valid boundary values", func(t *testing.T) {
-		is.NotError(t, validateFlags(1, 0.1, 0, 0, time.Minute, time.Minute))
-		is.NotError(t, validateFlags(4, 20, time.Minute, 4<<30, time.Minute, time.Minute))
+		is.NotError(t, validateFlags(1, 0.1, 0, 0, time.Minute, time.Minute, 0))
+		is.NotError(t, validateFlags(4, 20, time.Minute, 4<<30, time.Minute, time.Minute, 0))
 	})
 
 	t.Run("should reject invalid baseline and mutant limits", func(t *testing.T) {
 		for _, d := range []time.Duration{0, -time.Second} {
-			is.True(t, validateFlags(1, 20, 0, 0, d, time.Minute) != nil)
-			is.True(t, validateFlags(1, 20, 0, 0, time.Minute, d) != nil)
+			is.True(t, validateFlags(1, 20, 0, 0, d, time.Minute, 0) != nil)
+			is.True(t, validateFlags(1, 20, 0, 0, time.Minute, d, 0) != nil)
 		}
-		is.True(t, validateFlags(1, 20, time.Minute, 0, time.Minute, time.Second) != nil)
+		is.True(t, validateFlags(1, 20, time.Minute, 0, time.Minute, time.Second, 0) != nil)
+	})
+
+	t.Run("should refuse a negative budget, which would be none", func(t *testing.T) {
+		is.NotError(t, validateFlags(1, 20, 0, 0, time.Minute, time.Minute, time.Hour))
+		is.True(t, validateFlags(1, 20, 0, 0, time.Minute, time.Minute, -time.Second) != nil)
 	})
 
 	tests := []struct {
@@ -196,7 +202,7 @@ func TestValidateFlags(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run("should refuse "+test.name, func(t *testing.T) {
-			err := validateFlags(test.jobs, test.factor, test.minTime, test.memory, time.Minute, time.Minute)
+			err := validateFlags(test.jobs, test.factor, test.minTime, test.memory, time.Minute, time.Minute, 0)
 			is.True(t, err != nil, "expected error for "+test.name)
 		})
 	}
@@ -260,6 +266,26 @@ func TestRunMutants(t *testing.T) {
 	})
 }
 
+func TestRunMutants_deadline(t *testing.T) {
+	// The first mutant ends, and the second runs until the budget ends, which the test does itself.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var got []string
+	err := runMutants(ctx, []mutant{{Key: "done"}, {Key: "cut"}, {Key: "never"}}, 1, t.TempDir(), func(ctx context.Context, m mutant, _ string) result {
+		if m.Key == "cut" {
+			cancel()
+			<-ctx.Done()
+			return result{Key: m.Key, Status: statusStopped}
+		}
+		return result{Key: m.Key, Status: statusKilled}
+	}, func(res result) error {
+		got = append(got, res.Key)
+		return nil
+	})
+	is.Error(t, context.Canceled, err)
+	is.EqualSlice(t, []string{"done"}, got)
+}
+
 // TestPlan runs the command in a small module. Both packages have mutants and
 // dependents, but only the two unmodified engine stages should run.
 func TestPlan(t *testing.T) {
@@ -269,6 +295,7 @@ func TestPlan(t *testing.T) {
 	}
 	files := map[string]string{
 		"go.mod":                      "module " + module + "\n\ngo 1.24\n",
+		"go.sum":                      "",
 		"internal/sql/token/token.go": "package token\nconst (Abort = iota; End)\n",
 		"equivalent.txt":              "",
 		"internal/core/a.go":          "package core\nfunc Value() int { return 1 }\n",
@@ -284,7 +311,14 @@ import (
 )
 
 func TestEngine(t *testing.T) { record(t) }
-func TestSimulation_plantedBugs(t *testing.T) { record(t) }
+func TestSimulation_plantedBugs(t *testing.T) {
+	record(t)
+	t.Run("valueWrong", func(t *testing.T) {
+		if core.Value() > 100 {
+			t.Fatal("the bug is found by another violation")
+		}
+	})
+}
 
 func record(t *testing.T) {
 	if limit := flag.Lookup("test.timeout").Value.String(); limit != "37m0s" {
@@ -308,16 +342,46 @@ func record(t *testing.T) {
 	is.NotError(t, err, string(output))
 
 	cmd := exec.CommandContext(t.Context(), bin, "-plan", "-pkgs", "internal/core,internal/expr", "-equivalent", "equivalent.txt",
-		"-baseline-time", "37m", "-min-time", "2m", "-max-time", "2m", "-out", "unused")
+		"-baseline-time", "37m", "-min-time", "1h", "-max-time", "1h", "-out", "unused", "-baselines", "times.json")
 	cmd.Dir = root
 	output, err = cmd.CombinedOutput()
 	is.NotError(t, err, string(output))
-	for _, want := range []string{"6 mutants", "other packages in internal/engine (TestSimulation_plantedBugs)", "limit 2m0s", "runner-minutes"} {
+	for _, want := range []string{"6 mutants", "other packages in internal/engine (TestSimulation_plantedBugs)", "(the planted bugs that the declaration names), of 1", "limit 1h0m0s", "runner-minutes"} {
 		is.True(t, strings.Contains(string(output), want), string(output))
 	}
 	runs, err := os.ReadFile(filepath.Join(root, enginePkg, "runs"))
 	is.NotError(t, err)
-	is.Equal(t, "TestEngine\nTestSimulation_plantedBugs\n", string(runs))
+	ran := strings.Fields(string(runs))
+	slices.Sort(ran)
+	is.EqualSlice(t, []string{"TestEngine", "TestSimulation_plantedBugs"}, ran)
 	_, err = os.Stat(filepath.Join(root, "unused"))
 	is.Error(t, os.ErrNotExist, err)
+
+	// A run takes the times from the file, so the engine's tests run on mutants only.
+	b, err := readBaselines(filepath.Join(root, "times.json"))
+	is.NotError(t, err)
+	is.Equal(t, 2, len(b.Packages[enginePkg].Tests))
+	is.Equal(t, 1, len(b.Packages[enginePkg].Bugs))
+	is.NotError(t, os.Remove(filepath.Join(root, enginePkg, "runs")))
+	run := func(args ...string) (string, error) {
+		cmd := exec.CommandContext(t.Context(), bin, append([]string{"-pkgs", "internal/core", "-equivalent", "equivalent.txt", "-baselines", "times.json", "-min-time", "1h", "-max-time", "1h"}, args...)...)
+		cmd.Dir = root
+		output, err := cmd.CombinedOutput()
+		return string(output), err
+	}
+	text, err := run("-out", "out", "-run", "remove statement")
+	is.NotError(t, err, text)
+	is.True(t, !strings.Contains(text, "measured"), text)
+
+	// Its budget is over before a mutant has a result, and it still ends well and says so.
+	text, err = run("-out", "cut", "-budget", "1ns")
+	is.NotError(t, err, text)
+	is.True(t, strings.Contains(text, "stopped after the budget of 1ns, with 3 mutants without a result"), text)
+	counts, err := os.ReadFile(filepath.Join(root, "cut", "counts"))
+	is.NotError(t, err)
+	is.True(t, strings.Contains(string(counts), "pending=3\n"), string(counts))
+
+	is.NotError(t, os.WriteFile(filepath.Join(root, "internal/core/a.go"), []byte("package core\nfunc Value() int { return 3 }\n"), 0o644))
+	text, err = run("-out", "other")
+	is.True(t, err != nil && strings.Contains(text, "the baselines are of other code"), text)
 }

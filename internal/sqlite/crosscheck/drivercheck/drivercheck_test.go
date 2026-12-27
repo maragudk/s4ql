@@ -8896,7 +8896,10 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Snapshots:
 		// Include a default that is computed, and each kind of drop.
 		return 60
-	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.Ordered:
+	case stmttest.Forward:
+		// Include an answer that another order of the rows changes, over each kind of body.
+		return 250
+	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.Ordered:
 		// Include each error, and each statement that follows a refusal.
 		return 150
 	}

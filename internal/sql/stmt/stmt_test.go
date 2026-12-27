@@ -484,7 +484,13 @@ func createKeyed(s *stmt.CreateTable) string {
 	constraint := func(what string, columns []stmt.Name) string {
 		var names []string
 		for _, n := range columns {
-			names = append(names, n.Raw)
+			// SQLite's error for a column that is missing depends on the quotes, and a keyword such as CAST that names a
+			// column needs them here.
+			if slices.ContainsFunc(s.Columns, func(c stmt.Column) bool { return c.Name.Fold() == n.Fold() }) {
+				names = append(names, quoteColumn(n))
+			} else {
+				names = append(names, n.Raw)
+			}
 		}
 		return foreign(columns[0].Offset) + ", " + what + " (" + strings.Join(names, ", ") + ")"
 	}
