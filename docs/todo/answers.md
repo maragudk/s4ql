@@ -49,7 +49,7 @@ The five statements that the work on joins with a body reported are of these kin
 
 - **By hand:** `TestEngine_windowCarried`, `TestEngine_windowEvent`, `TestEngine_bodyRefusals`, and `TestSelect_Merge_carried`.
 - **The profile `bodyanswers`** of `stmttest`, in slot 63, draws such selects in the four generated checks. [Its README](../../internal/sql/stmt/stmttest/README.md#a-body-whose-columns-fail) has the forms and the oracle.
-- **Fourteen planted bugs,** each found by at least 142 of 1,000 seeds, in the [engine's README](../../internal/engine/README.md#tests).
+- **Fourteen planted bugs,** each found by at least 142 of 1,000 seeds, in the [engine's README](../../internal/engine/README.md#how-it-is-tested).
 - **A search of its own, not committed:** 100,000 statements against SQLite. 44,244 gave the same rows and 14,266 the same error. s4ql refused 35,013 and failed alone for 6,027, and 429 gave another error. None gave other rows. In 21, SQLite failed and s4ql gave rows: 10 since s4ql tests the conditions of a body first, 2 since SQLite tests a condition before it looks for the partner of a join, 3 for a `sum` in another order, 1 for a row after a `limit`, and 5 for the first open item below. Before the fix, a search of 120,000 had 163, about 114 of them the fault. The search does not look at the sign of a zero.
 
 ### Open

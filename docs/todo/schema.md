@@ -31,7 +31,6 @@ The spec is silent on constraints. The lead proposes wording to Markus.
 - **`do update` on a unique target may set the key,** which moves the row. Setting a column of the target stays refused.
 - **`do update` without a target is refused.** SQLite takes it, and which row it changes then depends on the order in which the indexes were made.
 - **A `unique` on the columns of the primary key, or of an earlier `unique`, is refused,** in the same order of the columns, since SQLite makes no index for it. In another order it is another index, and is taken.
-- **`insert or ignore` names `on conflict do nothing` without a target,** and `replace` says to delete first a row that has other unique values of the new row, since both have to hold in a table with unique columns.
 - **`drop index` of the index of a constraint** gives SQLite's `index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped`, for the name that SQLite gives it, `sqlite_autoindex_t_1`.
 - **Two attributes of telemetry came with it:** `statement.index.unique` for a `create index`, and `statement.insert.conflict` for an `insert` with `on conflict`, the columns of its target. A write that fails for a unique value has the constraint in `error` and the code in `sqlite.extended_code` already.
 
@@ -46,7 +45,6 @@ With `t (k int primary key, n int unique, v int)`, an index on `(v desc)`, and t
 ### Open
 
 - **`distinct` over unique columns** still compares the rows, and a lookup that pins a unique index is a scan that ends after one row.
-- Lookups by the elements of an `in` on a unique column, which is the [open question of `in`](in-list.md).
 
 ## Orders by a unique set
 
@@ -92,7 +90,7 @@ Built on 2026-12-24 in #390. 15 of 24. What runs is in [the roadmap](../roadmap.
 - **A key of more than 250 columns is refused.** The cache finds a row by one condition per column, and SQLite limits the depth of an expression to 1,000.
 - **A join looks up its inner table by the first columns of a key.** A join on another column alone is refused as before.
 - **A `limit` needs every column of the key in the `order by`,** also one that the `where` pins, by the rule of one column.
-- **`in` on a column of the key stays a filter,** by [the rule of `in`](in-list.md). So does an equality on a later column of the key without one on those before it.
+- **An equality on a later column of the key without one on those before it stays a filter.** `in` of a list on a column of the key finds rows by [its own rule](key-lookups.md).
 - **A row value, `(a, b) = (1, 2)`, `(a, b) > (1, 2)`, or `(a, b) in (...)`, stays refused.** The known rewrites are `a = 1 and b = 2`, such pairs with `or` in parentheses for `in`, and `a >= 1 and (a > 1 or b > 2)`, the usual condition of a page of rows by such a key, which reads the key from `a = 1` on.
 - **The error of a key that exists** names the columns in the order of the key, as SQLite's does: `UNIQUE constraint failed: t.b, t.a`. `NOT NULL` fails for the first column in the order of the table, as for other columns.
 - **A column of the key takes an expression in `values`,** as any column does. The insert computes the whole row before it looks for the key, so rows of one statement whose computed keys are the same meet each other, and `on conflict` and `excluded` see the computed values. The profile `keys` draws no expression in `values`: `TestEngine_computedKeyOfSeveralColumns` holds them, and `TestEngine_returningWithKeyOfSeveralColumns` the expressions of `returning`, which see the new key of an updated row and the old one of a deleted row.
@@ -102,10 +100,6 @@ Built on 2026-12-24 in #390. 15 of 24. What runs is in [the roadmap](../roadmap.
 
 - `create table t (a int, b int, primary key (a, b, a)) strict, without rowid` is refused. SQLite leaves the second `a` out.
 - `insert into t values (1, 1, 1) on conflict (a, b, n) do update set n = 2` is refused as `assignment to a column of the conflict target`, where SQLite gives `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint`: the pass refuses before the engine knows the key, as with a key of one column.
-
-### Open
-
-- Lookups by the elements of an `in` on the last column of the key, which is the [open question of `in`](in-list.md).
 
 ## `alter table ... add column`
 
