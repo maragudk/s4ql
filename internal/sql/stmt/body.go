@@ -29,8 +29,33 @@ type Body struct {
 	// Shared is whether the text reads the common table expression in more than one place, in a statement that
 	// joins a body.
 	Shared bool
+	// Repeated is whether SQLite reads the common table expression more than once: in several places of the text, or in one
+	// that is in such an expression.
+	Repeated bool
 	// reads are the places that read it.
 	reads map[*ast.TableSource]bool
+}
+
+// repeat marks the body, and each common table expression that it reads, as [Body.Repeated].
+func (b *Body) repeat() {
+	if b == nil || b.Repeated {
+		return
+	}
+	b.Repeated = b.Name != (Name{})
+	selects := []*Select{b.Select}
+	for _, a := range b.Arms {
+		selects = append(selects, a.Select)
+	}
+	for len(selects) > 0 {
+		s := selects[0]
+		selects = selects[1:]
+		for i := range s.Subqueries {
+			selects = append(selects, &s.Subqueries[i])
+		}
+		for _, in := range s.Bodies() {
+			in.repeat()
+		}
+	}
 }
 
 // withError gives the error that SQLite has for the names of the common table expressions of a

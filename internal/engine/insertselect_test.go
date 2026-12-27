@@ -1029,6 +1029,7 @@ func conflictDuo(t *testing.T) *duo {
 		"create table i (id text primary key default (lower(hex(randomblob(16)))), v int, w int default 3) strict, without rowid",
 		"create table o (id text primary key default (hex(hex(randomblob(8)) || nullif('x', 'x'))), v int) strict, without rowid",
 		"create table l (id int primary key default (length(randomblob(1))), v int) strict, without rowid",
+		"create table c (id text primary key default ('a' || 'b' || lower(hex(randomblob(16)))"+strings.Repeat(" || 'x'", 60)+"), v int) strict, without rowid",
 		"insert into s values (1, 1, 5, 0.0, 'e'), (2, 1, 9, -0.0, 'd'), (3, 2, 7, 1.0, 'c'), (4, 2, null, 1.0, 'b'), (5, 1, 7, -0.0, 'a')",
 		"insert into j values (1, 1, 10), (1, 2, 20), (2, 1, 30), (3, 1, 40)",
 		"insert into d values (2, 0, 0.5)",
@@ -1057,6 +1058,7 @@ func TestEngine_insertSelectOnConflict(t *testing.T) {
 			"insert into d (k, v) select row_number() over (order by v, k), v from s where true" + update,
 			"insert into u (k, v) select k, v from s where true on conflict do nothing",
 			"insert into i (v) select g from s where true on conflict (id) do update set v = 0",
+			"insert into c (v) select g from s where true on conflict (id) do update set v = 0",
 			// The order decides.
 			"insert into d (k, v) select g, v from s order by k" + update,
 			"insert into d (k, v) select g, v from s order by k desc" + update,

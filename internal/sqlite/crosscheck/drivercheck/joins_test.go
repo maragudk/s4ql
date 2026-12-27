@@ -899,6 +899,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		rules = append(rules, stmttest.UnionJoinRefusals(leaves, columnsOf)...)
 		rules = append(rules, stmttest.ZeroKeyRefusals(leaves, columnsOf)...)
 		rules = append(rules, stmttest.ExtremeCallRefusals(leaves)...)
+		rules = append(rules, stmttest.GroupsUnsureRefusals(leaves)...)
 		if r.failed != before || !slices.Contains(rules, r.err) {
 			return fmt.Sprintf("the rules refuse it with one of %q", rules)
 		}

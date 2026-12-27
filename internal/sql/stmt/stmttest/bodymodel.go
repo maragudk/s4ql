@@ -20,10 +20,11 @@ import (
 // then the literal rows that the next one reads, so that SQLite never sees a body and can move nothing
 // into one or out of one. The model shares nothing with [stmt.Select.Merge].
 type BodyModel struct {
-	args   []any
-	query  JoinQuery
-	forced *Access
-	levels int
+	statement *stmt.Select
+	args      []any
+	query     JoinQuery
+	forced    *Access
+	levels    int
 	// merged says for each body, the innermost first, whether it is merged.
 	merged   []bool
 	segments []*bodySegment
@@ -158,7 +159,7 @@ func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 // planBody is [PlanBody] for a select whose innermost body can be a compound with the rows given, whose
 // columns have the names.
 func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery, given *bodyRows, names []string) (*BodyModel, error) {
-	b := &BodyModel{args: args, query: query, forced: forced, given: given}
+	b := &BodyModel{statement: q, args: args, query: query, forced: forced, given: given}
 	levels := []*stmt.Select{q}
 	for s := q; s.Body != nil && !s.Body.Select.Compound; s = s.Body.Select {
 		levels = append(levels, s.Body.Select)
@@ -2057,6 +2058,10 @@ func (b *BodyModel) sorts(g *bodySegment) bool {
 func (b *BodyModel) Judge(got JoinOutcome, count func(kind string)) (string, error) {
 	if count == nil {
 		count = func(string) {}
+	}
+	if refusesGroups(b.statement, got) {
+		count("refused: " + GroupsUnsure)
+		return "", nil
 	}
 	if strings.HasPrefix(got.Refused, MixedZeros) {
 		if _, _, err := b.Outcome(got.Event); err != nil && b.refusal == "" {

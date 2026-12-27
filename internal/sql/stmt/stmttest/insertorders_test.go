@@ -115,3 +115,35 @@ func TestDecidesOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestGroupsUnsureRefusals(t *testing.T) {
+	const over = "select sum(v) from (select max(v) as v from "
+	for _, test := range []struct {
+		name, src string
+		refused   bool
+	}{
+		{"should refuse the groups of a body with an ORDER BY under a HAVING that says =", over + "(select * from m order by k desc limit 3) group by g, k having g = 1)", true},
+		{"should refuse those of a UNION beside an IN", over + "(select k, v from m union select g, v from m) where v in (1) group by k)", true},
+		{"should refuse those of a body with a join that has such a body", over + "(select y.k, y.v from (select k, v from m order by k limit 3) as y join d as x on x.k > y.k) group by k)", true},
+		{"should refuse those of a join with such a body", over + "(select k, v from m order by k limit 3) as y join d as x on x.k > y.k group by y.k)", true},
+		{"should refuse none without an equality", over + "(select k, g, v from m order by k desc limit 3) where g > 1 group by g, k)", false},
+		{"should refuse none at the GROUP BY of the statement", "select k, max(v) as v from (select k, v from m order by k desc limit 3) where k = 1 group by k", false},
+		{"should refuse those of an insert", "insert into d (k) " + over + "(select k, g, v from m order by k desc limit 3) where g = 1 group by g, k)", true},
+		{"should refuse those of a body with a constant", over + "(select k, v, 1 as c from (select k, v from m order by k limit 3)) group by c, k)", true},
+		{"should refuse none under a limited ORDER BY by every term", over + "(select * from m order by k desc limit 3) where g = 1 group by g, k order by k, g limit 2)", false},
+		{"should refuse those under an ORDER BY by some of the terms", over + "(select * from m order by k desc limit 3) where g = 1 group by g, k order by g limit 2)", true},
+		{"should refuse those of the statement that SQLite can read backward", "select y.k, max(y.v) as v from d as x join (select k, v from m order by k desc limit 3) as y on y.k = x.k group by y.k order by y.k", true},
+		{"should refuse none that it cannot", "select k, max(v) as v from (select k, v from m order by k desc limit 3) group by k order by k", false},
+		{"should refuse none over a body without an order", over + "(select k + 0 as k, v, g from m) where g = 1 group by g, k)", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			var want []string
+			if test.refused {
+				want = []string{fmt.Sprintf("s4ql: not supported: %v (at offset %v)", stmttest.GroupsUnsure, strings.LastIndex(test.src, "group by ")+len("group by "))}
+			}
+			is.EqualSlice(t, want, stmttest.GroupsUnsureRefusals(s))
+		})
+	}
+}

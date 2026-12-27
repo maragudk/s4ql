@@ -142,14 +142,33 @@ func (d *orderDraw) met(table string) string {
 func (d *orderDraw) settled() string {
 	where := d.pick("", "", " where k < 5", " where z <= 0.0", " where k <> 2")
 	var body string
-	switch d.r.IntN(7) {
+	switch d.r.IntN(10) {
+	case 7, 8, 9:
+		// A body that gives on the rows of an ordered one, beside a table, and at times one that shows a column twice.
+		by := d.pick("v desc, k", "k desc", "k desc")
+		switch d.r.IntN(6) {
+		case 0:
+			// A held body, which SQLite can read from its last row, and a sum that overflows in one of the two orders.
+			body = "select q.g as g, sum(q.v) as v from p left join (select k, g, 1 as one, case k when 1 then 9223372036854775807 when 2 then 1 else -1 end as v from m order by g desc, k" + d.pick("", " desc") + " limit 9) as q on q.one = p.k where p.k = 1 group by q.g order by q.g limit 1"
+			return d.over("select sum(v), count(*) from x", body)
+		case 1, 2:
+			// An EXISTS that SQLite can read before the body.
+			body = "select max(z) as z, max(v) as v, max(g) as g from (select k, z, v, g from m where z <= 0.0 order by " + by + " limit 9) as q where exists (select 1 from p" + d.pick("", " where p.k > 0", " where p.k > 0 and p.a >= q.g") + ") group by " + by[:1]
+			return d.over("select max(z), min(z) from x", body)
+		}
+		inner := "(select k, z, v, g, " + d.pick("g + 0", "g + 0", "g + 0", "g + 0", "k") + " as c from m where z <= 0.0 order by " + by + " limit 9)"
+		if d.r.IntN(9) > 0 {
+			inner = "(select " + d.pick("*", "g, k, c, z, v", "c, k, v, z, 1 as g") + " from " + inner + d.pick("", "", "", " where v > 0", " where g = 1") + ")"
+		}
+		body = "select max(q.z) as z, max(q.v) as v, max(q.g) as g from " + inner + " as q left join p on p.k = q.g group by " + d.pick("", "", "", "q.g, ") + d.pick("q.c, q."+by[:1], "q."+by[:1], "q."+by[:1], "q."+by[:1])
+		return d.over(d.pick("select max(z), min(z) from x", "select max(z), min(z) from x", "select sum(v), count(*) from x"), body)
 	case 0, 1:
 		body = "select z, v, g, " + d.pick("", "count(*) over () as c, ") + "row_number() over (" + d.pick("", "", "partition by g ") + "order by " + d.pick("k desc", "k desc", "v desc, k", "z desc, k", "g desc, k desc") + ") as n from m" + where
 	case 2:
 		body = d.pick("select distinct z, v, g from m"+where, "select distinct v, z, g from m"+where, "select distinct m.z, m.v, p.a as g from m join p on p.k = m.g", "select distinct z, v, g from (select z * 1.0 as z, v, g, k from m order by k desc limit 9)")
 	case 3, 4, 5:
-		if d.r.IntN(2) == 0 {
-			// What the HAVING and the select around it say of a term.
+		if d.r.IntN(3) > 0 {
+			// What a condition says of a term: the WHERE of the select, which SQLite is sure to use, or another one.
 			order := d.pick("k", "k", "v", "z")
 			from, equal := "select * from m", d.pick("1", "2", "3")
 			if d.r.IntN(6) > 0 {
@@ -161,11 +180,17 @@ func (d *orderDraw) settled() string {
 				// The largest is a zero.
 				from, over = from+" where z <= 0.0", "select max(z), min(z) from x"
 			}
-			body = "select max(z) as z, max(v) as v, g from (" + from + " order by " + order + " desc" + map[bool]string{true: "", false: ", k"}[order == "k"] + " limit 9) as q group by g, " + order
-			if d.r.IntN(2) == 0 {
-				return d.over(over, body+" having g = "+equal)
+			body = "select max(z) as z, max(v) as v, g from (" + from + " order by " + order + " desc" + map[bool]string{true: "", false: ", k"}[order == "k"] + " limit 9) as q"
+			group := " group by g, " + order
+			switch d.r.IntN(9) {
+			case 0:
+				return d.over(over, body+group+" having g = "+equal)
+			case 1, 2:
+				return d.over(over+" where g = "+equal, body+group)
+			case 3:
+				return d.over(over, body+" where g "+d.pick("in ("+equal+")", "= "+equal+" and g = "+equal, "= z - z + "+equal)+d.pick("", "", " and exists (select 1 from p where p.k = q.g)")+group)
 			}
-			return d.over(over+" where g = "+equal, body)
+			return d.over(over, body+" where g = "+equal+group)
 		}
 		body = "select max(z) as z, max(v) as v, max(g) as g from "
 		switch d.r.IntN(7) {
@@ -268,4 +293,105 @@ func AddsUpAll(s *stmt.Select) bool { return !s.Compound && s.GroupBy == nil && 
 // Meets reports whether message is a refusal of [MeetRefusal].
 func Meets(message string) bool {
 	return refusedWith(message, meetsUnordered) || refusedWith(message, meetsTied)
+}
+
+// GroupsUnsure is the name of a refusal of [GroupsUnsureRefusals].
+const GroupsUnsure = "GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain"
+
+// refusesGroups reports whether the outcome is a refusal of [GroupsUnsureRefusals] of the select, before any row.
+func refusesGroups(s *stmt.Select, got JoinOutcome) bool {
+	return got.Refused != "" && len(got.Rows) == 0 && slices.Contains(GroupsUnsureRefusals(s), "s4ql: not supported: "+got.Refused)
+}
+
+// GroupsUnsureRefusals gives each message with which s4ql may refuse the statement s since the order of its groups hangs on what SQLite
+// makes of its conditions and bodies: at a GROUP BY inside a body, over one whose rows an ORDER BY or a UNION orders. In a join it can also be the order of the rows of a group. Something in
+// the statement has to raise the doubt: an equality, an IN, an IS NULL, an EXISTS, a join, a window function, or a body with a constant or
+// with one column twice. These are all that a refusal can be, and not all of them are due: a statement that s4ql answers is judged by its rows.
+func GroupsUnsureRefusals(s stmt.Statement) []string {
+	var selects []*stmt.Select
+	switch s := s.(type) {
+	case *stmt.Select:
+		selects = append(selects, s)
+		for i := range s.Subqueries {
+			selects = append(selects, &s.Subqueries[i])
+		}
+	case *stmt.Insert:
+		if s.Select != nil {
+			selects = append(selects, s.Select)
+		}
+	}
+	var refusals []string
+	doubt, repeated := false, false
+	raises := func(o stmt.Operator) bool {
+		return o == stmt.OpEqual || o == stmt.OpIn || o == stmt.OpIsNull || o == stmt.OpExists
+	}
+	var says func(cs []stmt.Condition)
+	says = func(cs []stmt.Condition) {
+		for _, c := range cs {
+			doubt = doubt || raises(c.Operator)
+			for _, side := range c.Sides {
+				says(side)
+			}
+		}
+	}
+	// read reports whether an ORDER BY or a compound is in a body of q. own is whether q gives the rows of the statement.
+	var read func(q *stmt.Select, own bool) bool
+	read = func(q *stmt.Select, own bool) bool {
+		says(q.Where)
+		doubt = doubt || q.Joins != nil || q.HasWindow()
+		for _, h := range q.Having {
+			eachExpression(h, func(e stmt.Expression) { doubt = doubt || raises(e.Operator) })
+		}
+		shown := map[string]bool{}
+		show := func(n stmt.Name) {
+			name := asciiFold(n.Value)
+			doubt, shown[name] = doubt || shown[name], true
+		}
+		for _, c := range q.Columns {
+			show(c)
+		}
+		for _, r := range q.Results {
+			switch e := r.Value.Expression; {
+			case r.Column.Raw != "":
+				show(r.Column)
+			case e.Kind == stmt.ExprColumn:
+				show(e.Column)
+			case r.Star:
+				doubt = doubt || len(q.Results) > 1
+			case !e.HasColumn():
+				doubt = true
+			}
+		}
+		// SQLite can hold the rows of a body in a join, and of a common table expression, and read them backward.
+		ordered, held := false, q.Joins != nil || repeated
+		for _, b := range q.Bodies() {
+			if b == nil {
+				continue
+			}
+			repeated = repeated || b.Repeated
+			ordered = ordered || b.Select.OrderBy != nil || b.Select.Compound || len(b.Arms) > 0
+			ordered = read(b.Select, false) || ordered
+			for _, a := range b.Arms {
+				read(a.Select, false)
+			}
+			held = held || repeated
+		}
+		// The limit keeps an ORDER BY in a body, and one by every term of the GROUP BY leaves no two groups in a tie.
+		total := q.Limited()
+		for i := range q.GroupBy {
+			total = total && slices.ContainsFunc(q.OrderBy, func(c stmt.OrderColumn) bool { return c.Group == i+1 })
+		}
+		if ordered && q.GroupBy != nil && (held || !own && !total) {
+			doubt = doubt || held
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", GroupsUnsure, q.GroupOffsets[0]))
+		}
+		return ordered
+	}
+	for _, q := range selects {
+		read(q, true)
+	}
+	if !doubt {
+		return nil
+	}
+	return refusals
 }

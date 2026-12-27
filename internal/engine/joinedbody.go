@@ -508,7 +508,7 @@ func (l *level) mergeItems(in []*level, bugs bugs) *level {
 	names := strings.Split(itemNames(l.table, l.items), "\x00")
 	out := &level{items: slices.Clone(l.items), bugs: l.bugs, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last}
 	out.within, out.unkeyed, out.alike, out.keys, out.sorted = l.within, l.unkeyed, l.alike, l.keys, l.sorted
-	out.armed, out.turned, out.anyOrder = l.armed, l.turned, l.anyOrder
+	out.armed, out.turned, out.anyOrder, out.groups = l.armed, l.turned, l.anyOrder, l.groups
 	// alone has the call that decides on the row that stands for a group, and nothing else.
 	alone := l.ofItems(l.listing([]stmt.ResultColumn{{Value: stmt.Term{Expression: l.stands}}}))
 	before, values, columns := s, map[int]*stmt.Select{}, map[int][]string{}

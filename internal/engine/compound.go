@@ -180,8 +180,18 @@ func (l *level) orderCompound(merged bool) error {
 	return nil
 }
 
-// resultNamed finds the result column of the level that the name n of an ORDER BY is, from 0, or -1.
+// resultNamed finds the result column of the level that the name n of an ORDER BY of a compound is, from 0, or -1.
 func (l *level) resultNamed(n stmt.Name) int {
+	aliased, showing := l.resultsNamed(n)
+	for _, at := range slices.Concat(aliased, showing) {
+		return at
+	}
+	return -1
+}
+
+// resultsNamed finds the result columns of the level that have the name n as an alias, or as the name of a column of a *, and the others
+// that show the column of that name, from 0.
+func (l *level) resultsNamed(n stmt.Name) (aliased, showing []int) {
 	s := l.query.Select
 	table := l.table
 	if source := s.Table.Value; n.Qualifier != "" && (source != "" || s.Alias.Raw != "") {
@@ -196,14 +206,14 @@ func (l *level) resultNamed(n stmt.Name) int {
 	if found = found && !ambiguousColumn(of, n); !found {
 		column = -1
 	}
-	i, same := 0, -1
+	i := 0
 	for _, c := range listOf(s) {
 		if !c.Star {
-			if n.Qualifier == "" && c.Alias != (stmt.Name{}) && fold(c.Alias.Value) == fold(n.Value) {
-				return i
-			}
-			if same < 0 && found && c.Column != (stmt.Name{}) && of[c.Column.Fold()] == column {
-				same = i
+			switch {
+			case n.Qualifier == "" && c.Alias != (stmt.Name{}) && fold(c.Alias.Value) == fold(n.Value):
+				aliased = append(aliased, i)
+			case found && c.Column != (stmt.Name{}) && of[c.Column.Fold()] == column:
+				showing = append(showing, i)
 			}
 			i++
 			continue
@@ -216,16 +226,16 @@ func (l *level) resultNamed(n stmt.Name) int {
 			if scoped && c.StarTable.Raw != "" && fold(table) != c.StarTable.Fold() {
 				continue
 			}
-			if n.Qualifier == "" && fold(name) == fold(n.Value) {
-				return i
-			}
-			if same < 0 && at == column {
-				same = i
+			switch {
+			case n.Qualifier == "" && fold(name) == fold(n.Value):
+				aliased = append(aliased, i)
+			case at == column:
+				showing = append(showing, i)
 			}
 			i++
 		}
 	}
-	return same
+	return aliased, showing
 }
 
 // columnTypes is the set of the types that the values of a result column can have, but for NULL, which is

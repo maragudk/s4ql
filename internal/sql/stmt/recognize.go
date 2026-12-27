@@ -1437,6 +1437,9 @@ func (r *recognizer) wholeSelect(sel *ast.Select) *Select {
 		return s
 	}
 	for _, b := range r.bodies {
+		if len(b.reads) > 1 {
+			b.repeat()
+		}
 		b.Shared, b.reads = r.joinsBody && len(b.reads) > 1, nil
 	}
 	if s.bodiesDeep() > 100 {

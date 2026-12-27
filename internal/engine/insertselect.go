@@ -243,27 +243,35 @@ func apartByDefault(c *s4qlpb.Column) (bool, error) {
 		return c.GetDefault().GetLiteral().HasNull(), nil
 	}
 	e, err := defaultExpression(c.GetDefault())
-	return showsRandom(e), err
+	random, _ := showsRandom(e)
+	return random, err
 }
 
 // showsRandom reports whether the value of e has every bit of a randomblob of 8 bytes or more, as `'p_' || lower(hex(randomblob(16)))` does,
-// and `length(randomblob(16))` does not.
-func showsRandom(e stmt.Expression) bool {
+// and `length(randomblob(16))` does not, and whether e is sure not to be NULL, which beside such a value takes the bits away.
+func showsRandom(e stmt.Expression) (random, present bool) {
 	switch {
+	case e.Kind == stmt.ExprValue:
+		return false, e.Value != stmt.Null{}
 	case e.Kind == stmt.ExprConcat:
-		// A NULL beside it takes the bits away.
-		return slices.ContainsFunc(e.Operands, showsRandom) && !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool {
-			return !showsRandom(o) && (o.Value == nil || o.Value == stmt.Null{})
-		})
+		present = true
+		for _, o := range e.Operands {
+			r, p := showsRandom(o)
+			random, present = random || r, present && p
+		}
+		return random && present, present
 	case e.Kind != stmt.ExprCall:
-		return false
+		return false, false
 	case e.Function == stmt.FuncRandomblob:
 		n, ok := e.Operands[0].Value.(stmt.Integer)
-		return ok && n >= 8
-	case e.Function == stmt.FuncHex, e.Function == stmt.FuncLower, e.Function == stmt.FuncUpper:
+		return ok && n >= 8, ok
+	case e.Function == stmt.FuncHex:
+		random, _ = showsRandom(e.Operands[0])
+		return random, true
+	case e.Function == stmt.FuncLower, e.Function == stmt.FuncUpper:
 		return showsRandom(e.Operands[0])
 	}
-	return false
+	return false, false
 }
 
 // meet has [build.decides] check the level by m, or each arm of a UNION ALL without ORDER BY.

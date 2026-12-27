@@ -301,7 +301,7 @@ Each line has what draws, what takes the rows, and whether their order can chang
 
 ## The order of a body, 2026-12-27
 
-`select min(z) from (select z, row_number() over (order by k desc) as n from t)` could show the zero of the other sign, on no path of SQLite's, and `select sum(i) from (select distinct i from t)` could give a sum where SQLite's overflows. A body that a `select` reads forward now gives its rows in SQLite's order. The code is in `bodyorder.go` and `window.go` (`windowRows`).
+`select min(z) from (select z, row_number() over (order by k desc) as n from t)` could show the zero of the other sign, on no path of SQLite's, and `select sum(i) from (select distinct i from t)` could give a sum where SQLite's overflows. A body that a `select` reads forward now gives its rows in SQLite's order, or the statement is refused. The code is in `bodyorder.go` and `window.go` (`windowRows`).
 
 ### What SQLite does
 
@@ -309,15 +309,38 @@ Each line has what draws, what takes the rows, and whether their order can chang
 - **A body with a `distinct`** gives each row where the first of the equal ones came, also over one table.
 - **A body with a `group by`** gives its groups ascending by the terms, with three exceptions. An `order by` in the body below that has the terms gives them its directions. An `order by` of the compound around an arm gives its directions to the terms of the arm, by their places, where the two have the same number of terms. And where the rows of each group come side by side from the table, no sort runs, and the groups come as the table is read: where the terms are the first columns of the table as it is stored, in any order, or where every row is a group of its own, since the terms hold the whole key.
 - **More tables and bodies in one `select`.** The same holds for a join, loop after loop: a body after a table of which one row is read, or whose rows the terms tell apart, ends the search with its own `order by`.
-- **A column of one value** counts for sorted. SQLite takes it from a `where` or an `on` with `=`, `is null`, or an `in` of one value, also over equal columns (`a = b and b = 1`), from a `having` over the terms, and from the `select` around the body. A `cast` of another type than that of the column gives no such value.
+- **A column of one value** counts for sorted. SQLite learns that from many places: a `where`, an `on`, or a `having`, of the `select` or of one around it, over equal columns too, and by the types of both sides.
+- **A body that only gives on the rows of another** (`select * from (select … order by … limit 9)`) is written into the `select` around it, with its conditions.
+- **An `order by` in a body** is on one result column, also where two show the same one: in `select k, k as b … order by k` the groups by `b` need no sort, and those by `k` do.
+- **An `exists`** in a `where` becomes a join, so what its own `where` says counts too.
+- **A `row_number()`** that sorts the rows as the `order by` of its body does makes SQLite drop that `order by`, and then it sorts the groups.
 - **From 64 terms on** SQLite always sorts. A term under two names counts twice.
 
-s4ql does the same in each case (`level.arrives`, `build.groupsOf`, `level.looped`, `level.equalities`). An index that SQLite reads the table by is another path, as [before](../roadmap.md#order-of-rows-and-expressions).
+### What s4ql does
 
-One form is left to that difference: a body that s4ql streams for a constant in its list, as in `select sum(n) from (select max(v) as n from (select k, g, v, 1 as c from t) group by v, k, g)`. SQLite writes that body into the `select` and reads the groups in the order of the key, and s4ql sorts them by the terms, as SQLite does on another path.
+Over tables, s4ql gives the groups in an order that some index would give, as [before](../roadmap.md#order-of-rows-and-expressions).
+
+Over a body with an `order by` no index gives another order, so s4ql gives SQLite's order or refuses the statement (`build.groupsOf`, `level.fixed`). Of what gives a column one value it is sure of one thing only: `column = constant` in the `where` of the `select` itself, with no other equality on that column in the statement, and not on the right of a left join or on a computed column. Where any other condition could decide whether SQLite sorts, and the order shows, the statement fails with `GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain`:
+
+- `select sum(n) from (select max(v) as n, b from (select * from t order by a desc limit 9) group by b, a) where b = 1` is refused. With `where b = 1` inside, beside the `group by`, it runs.
+- A `count`, a `max` of integers, or a plain `select` around the groups shows no order, so such a statement runs. So does one that joins the groups to a table on their key.
+- Groups with an `order by` of their own by every term, and a `limit`, come in one order either way, so such a statement runs.
+- An `exists` in the `where` beside the `group by` is refused where the order shows, since SQLite can read its table before the body.
+- An ordered body that shows one column twice, or that has a window function, is refused where that decides.
+- A body that joins an ordered body to something and stands in a join itself is refused too, since SQLite writes its tables into the `select` around it.
+
+An earlier version followed SQLite's rules for what it knows of a column. The reviews found more than thirty forms in which it was wrong, so s4ql refuses instead.
+
+One form is left to the difference of another path: a body that s4ql streams for a constant in its list, as in `select sum(n) from (select max(v) as n from (select k, g, v, 1 as c from t) group by v, k, g)`. SQLite writes that body into the `select` and reads the groups in the order of the key, and s4ql sorts them by the terms, as SQLite does on another path.
+
+SQLite may also read an ordered body backward, and then each group takes up its rows in the other order. It does so where the groups are to come in the other direction than the `order by` of the body has, and it holds the rows of the body: in a join, and for a common table expression that is read twice. A `sum` of integers then overflows in one of the two and not in the other. s4ql refuses such a `group by` with the same words (`level.readsBackward`), unless it has only counts and the largest or smallest of values that are no reals:
+
+- `select y.a, sum(y.v) from f as x left join (select k, a, b, v from m order by a desc, k limit 9) as y on y.b = x.k group by y.a` is refused. With `order by a` in the body, or `order by y.a desc` around the groups, it runs.
+
+Over a table with an `exists` beside it, s4ql gives the groups in the order of the table, as SQLite does where it reads that first.
 
 ### Checks
 
-- **By hand:** `TestEngine_bodyArrival`, `TestEngine_groupsTogether`, and `TestEngine_windowBody`, against SQLite.
-- **The profile `insertorder`** draws such bodies too, with zeros of both signs, reals whose sum follows the order, and integers that overflow. The planted bugs are `windowBodyScanned`, `bodyDistinctSorted`, `bodyGroupsAscend`, and `groupsKnowWhere`.
+- **By hand:** `TestEngine_bodyArrival`, `TestEngine_groupsTogether`, `TestEngine_groupsUnsure`, and `TestEngine_windowBody`, against SQLite.
+- **The profile `insertorder`** draws such bodies too, with zeros of both signs, reals whose sum follows the order, and integers that overflow. The planted bugs are `windowBodyScanned`, `bodyDistinctSorted`, `bodyGroupsAscend`, `groupsKnowWhere`, `groupsLoseBody`, `groupsKnowNothing`, `groupsReadForward`, and `groupsExistsLast`. `stmttest.GroupsUnsureRefusals` says where the refusal may come.
 - **Three excuses of the checks are gone.** They took any real beside equal integers for a sum over a body with a `row_number()`, and turned the windows of a body into the order of its table. They hid other answers: another group that a `limit` kept, and a `sum` of 0 for 1. The models of windows and of `distinct` now give SQLite's order in a body, and the checks hold s4ql to it.

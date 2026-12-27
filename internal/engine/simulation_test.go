@@ -8987,13 +8987,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"meetsInKey", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with ", ", and SQLite ", ": it upserts the row "}},
 		{"meetsUnmoved", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with ", ", and SQLite ", ": it upserts the row "}},
 		{"meetsZeroSame", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with ", ", and SQLite ", ": it upserts the row "}},
-		{"mergedDrawn", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", writesOrder, ": it upserts the row ", "UNIQUE constraint failed: w."}},
+		{"mergedDrawn", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", writesOrder, ": it upserts the row ", "UNIQUE constraint failed: w.", " rows in SQLite, and its caller was told "}},
 		// The row that stays can break the other unique set of w, in s4ql alone or in SQLite alone.
-		{"mergedDescends", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", writesOrder, ": it upserts the row ", "UNIQUE constraint failed: w."}},
+		{"mergedDescends", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", writesOrder, ": it upserts the row ", "UNIQUE constraint failed: w.", " rows in SQLite, and its caller was told "}},
 		{"windowBodyScanned", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		{"bodyDistinctSorted", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		{"bodyGroupsAscend", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		{"groupsKnowWhere", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
+		{"groupsLoseBody", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
+		{"groupsReadForward", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
+		{"groupsExistsLast", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
+		{"groupsKnowNothing", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		// The rows that stay are in the commit too, as in seed 4611686018427415698.
 		// A later select of the transaction can count or add it too.
 		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds", " for its key after the statements of the commit", `, and SQLite columns "`}},
@@ -9028,8 +9032,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"nullArgument": `\b(length|octet_length|upper|substr|substring|replace|l?trim|rtrim|instr|round|unicode|char)\(| as (int|integer|real|text|blob)\)`,
 		"extremeNull":  `\b(min|max)\(`, "roundEven": `round\(`,
 		// The insert, or the rows of its table after it.
-		"groupsKnowWhere": ` having g = | where g = `,
-		"meetsTaken":      ofInserts, "meetsUnmoved": ` do update set [ku] = |of the table [dw]\b`, "meetsZeroSame": ` (into|from) d\b|of the table d\b`, "mergedDescends": ofInserts, "mergedDrawn": ofInserts, "meetsInKey": ` (into|from) w\b|of the table w\b`,
+		"groupsKnowWhere": ` having g = | where g (=|in) |, k as c from m where | as q where exists `, "groupsKnowNothing": ` where g = `, "groupsLoseBody": ` left join p on p.k = q.g group by `, "groupsReadForward": ` from p left join `, "groupsExistsLast": ` as q where exists `,
+		"meetsTaken": ofInserts, "meetsUnmoved": ` do update set [ku] = |of the table [dw]\b`, "meetsZeroSame": ` (into|from) d\b|of the table d\b`, "mergedDescends": ofInserts, "mergedDrawn": ofInserts, "meetsInKey": ` (into|from) w\b|of the table w\b`,
 		"lowerUnicode": `lower\(` + written(`[^\x00-\x7f]`), "hexNull": `hex\(` + written(`(""|null)`), "hexLower": `hex\(` + written(`"[^"]*[a-f]`),
 		"concatTurned": `\|\|` + written(""), "concatNull": `\|\|` + written("null"),
 		"jsonComma": `->`, "jsonFirstName": `->`, "jsonMalformedNull": `->`, "jsonLastOff": `\[#-`, "jsonSplitName": `a\.b`, "jsonMissingNull": `->`,

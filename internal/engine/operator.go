@@ -3062,6 +3062,10 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err := b.decides(ctx, s, d, o, total); err != nil {
 			return nil, err
 		}
+		if b.order.grouped {
+			_, certain := b.groupsOf(s, conditions)
+			b.level.unsure, b.level.backward = !certain, b.level.readsBackward(b.agg)
+		}
 	}
 	if b.level != nil && b.level.around != nil && b.level.stage == stageChecks && b.agg == nil && !s.streams {
 		// What tells the rows of the level apart, for the level around it.
@@ -3101,7 +3105,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 
 	var groups groupOrder
 	if b.order.grouped && b.how.settled {
-		if groups = b.groupsOf(s, conditions); b.list.inputs != nil {
+		if groups, _ = b.groupsOf(s, conditions); b.list.inputs != nil {
 			b.list.inputs.groups = groups
 		}
 	}

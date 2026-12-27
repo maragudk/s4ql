@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -469,6 +470,13 @@ type level struct {
 	operator string
 	// types of the result columns.
 	types []columnTypes
+	// groups is the order of the groups of the level over a body with an ORDER BY, by the places of their terms in the text, as the
+	// checks found it, or nil. SQLite resolves the names before it writes one body into another, as they do.
+	groups *groupOrder
+	// backward is whether SQLite can read a body of the level backward, as [level.readsBackward] says.
+	backward bool
+	// unsure is whether the order of the groups of the level hangs on what SQLite makes of the statement, as [build.groupsOf] says.
+	unsure bool
 	// refused is what is not supported in the GROUP BY of the level, or nil.
 	refused *stmt.NotSupportedError
 	// streams is whether a subquery of the level names a column of what the level reads, as [Query.streamed] says.
@@ -668,9 +676,15 @@ func (b build) checkLevels(ctx context.Context, root *level) error {
 			return err
 		}
 		if l.around == nil {
+			if err := l.uncertain(); err != nil {
+				return err
+			}
 			continue
 		}
 		l.describe()
+		if err := l.uncertain(); err != nil {
+			return err
+		}
 		if l.first && l.around.compound() {
 			if err := l.around.joinArms(); err != nil {
 				return err
@@ -978,7 +992,7 @@ func mergeLevels(l *level, bugs bugs) *level {
 	q := queryOf(s)
 	q.Joins, q.Subqueries, q.Select, q.Items = len(s.Joins), subqueriesOf(s.Subqueries), s, inner.query.Items
 	// The merged level has the table of the level that it holds, by whose names it is written.
-	return &level{query: q, bodyRead: inner.bodyRead, items: inner.items, bugs: inner.bugs, table: inner.table, in: inner.in, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last, hidden: hidden, sorted: l.sorted, anyOrder: l.anyOrder}
+	return &level{query: q, bodyRead: inner.bodyRead, items: inner.items, bugs: inner.bugs, table: inner.table, in: inner.in, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last, hidden: hidden, sorted: l.sorted, anyOrder: l.anyOrder, groups: cmp.Or(l.groups, inner.groups)}
 }
 
 // extremum is the number, from 1, of the term of a that decides on the row that stands for a group of the level, or 0.

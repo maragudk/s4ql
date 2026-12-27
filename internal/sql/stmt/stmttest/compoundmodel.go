@@ -63,16 +63,17 @@ type compoundAnswer struct {
 	hidden, alike bool
 }
 
+// uncounted stands for the number of rows of an arm that fails, whose groups the model gives in no certain order.
+const uncounted = -2
+
 // compoundRows are the rows of a select up to its error.
 type compoundRows struct {
 	rows []string
 	err  string
-	// given is the number of rows of each arm in the select, or -1 where the model does not know it, and compared the
+	// given is the number of rows of each arm in the select, or -1 where the model does not know that of any arm, or [uncounted], and compared the
 	// number of rows of which the UNION that the select is drops the duplicates.
 	given    []int
 	compared int
-	// uncounted is whether given can be off, since the model does not know in which order an arm that fails gives its groups.
-	uncounted bool
 	// none is whether no arm in it was asked for a row.
 	none bool
 	// ends has, while the rows of the arms are put together, how many there are up to the end of each arm.
@@ -258,7 +259,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 		m.refuses, m.loose, m.mixes = m.refuses || b.refuses, m.loose || b.loose, m.mixes || b.mixes()
 		o := compoundRows{rows: out.Rows, err: out.Err, given: []int{len(out.Rows)}}
 		if names != nil {
-			o.given, o.uncounted = slices.Clone(given.given), given.uncounted
+			o.given = slices.Clone(given.given)
 			none := slices.ContainsFunc(ran, func(r *bodyRows) bool { return r.none })
 			for i := range o.given {
 				switch {
@@ -272,7 +273,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 		}
 		if names == nil && settled && out.Err != "" && slices.ContainsFunc(b.segments, func(g *bodySegment) bool { return g.sel.GroupBy != nil }) {
 			// How many groups come before the one that fails is a matter of SQLite's order of the groups.
-			o.uncounted = true
+			o.given = []int{uncounted}
 		}
 		a.add(o)
 	}
@@ -314,7 +315,7 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 				continue
 			}
 			for _, p := range next.outcomes {
-				a.add(compoundRows{rows: slices.Concat(o.rows, p.rows), err: p.err, given: slices.Concat(o.given, p.given), uncounted: o.uncounted || p.uncounted, ends: append(slices.Clone(o.ends), len(o.rows)+len(p.rows))})
+				a.add(compoundRows{rows: slices.Concat(o.rows, p.rows), err: p.err, given: slices.Concat(o.given, p.given), ends: append(slices.Clone(o.ends), len(o.rows)+len(p.rows))})
 			}
 		}
 		if len(a.outcomes) > 400 {
@@ -612,6 +613,10 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 	if err != nil {
 		return "", err
 	}
+	if refusesGroups(m.sel, got) {
+		count("refused: " + GroupsUnsure)
+		return "", nil
+	}
 	if strings.HasPrefix(got.Refused, MixedZeros) {
 		// A select that the rules refuse for another reason too has not run.
 		if mixes := m.mixes || m.refusals != nil && groupsExtremum(m.sel); !mixes || len(got.Rows) > 0 {
@@ -726,9 +731,14 @@ func (m *CompoundModel) judgeEvent(got JoinOutcome, o compoundRows) string {
 		// It fails before it has a source, or a condition without a column is false, and the event says less.
 		return ""
 	}
-	if !got.First && !o.uncounted && !slices.Contains(o.given, -1) {
+	if !got.First && !slices.Contains(o.given, -1) {
 		var rows []string
-		for _, n := range o.given {
+		counted := strings.Split(got.Event["statement.arms.rows"], ",")
+		for i, n := range o.given {
+			if n == uncounted && i < len(counted) {
+				rows = append(rows, counted[i])
+				continue
+			}
 			rows = append(rows, fmt.Sprint(n))
 		}
 		want["statement.arms.rows"] = strings.Join(rows, ",")
