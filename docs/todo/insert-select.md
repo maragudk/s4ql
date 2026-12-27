@@ -62,7 +62,7 @@ It writes each row as its `select` gives it, so the order is that of the `select
 
 - **The rows of a compound with a `union` go in ascending** where the statement has an `on conflict`. Without one, two rows that meet fail the statement in any order.
 - **Every other order that the text does not decide is refused,** if two rows can meet: `ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet`, and `ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY`. The offset is that of the `on conflict`.
-- **Rows can meet** if nothing says that they do not: a unique set of the table that is filled from a key of the table read, from the terms of a `group by`, or with one row in all. A unique column that is left out holds `null` or its default, and only `null` or a random value keeps two rows apart. A `do update` that sets a column of a unique set can make any two rows meet.
+- **Rows can meet** if nothing says that they do not: a unique set of the table that is filled from a key of the table read, from the terms of a `group by`, or with one row in all. A unique column that is left out holds `null` or its default, and only `null`, or a random value of 8 bytes or more that the default shows whole, keeps two rows apart. A `do update` that sets a column of a unique set can make any two rows meet.
 - **Two rows that are the same in every column may come in any order,** but not where they can differ in the sign of a zero.
 - **The rule is the one of a `limit`,** and needs the same unique indexes to stay (`needs`).
 
