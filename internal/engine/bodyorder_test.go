@@ -1,11 +1,66 @@
 package engine_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	"maragu.dev/is"
 )
+
+// TestEngine_groupsTogether pins which selects SQLite takes to find the rows of each group together, so that no sort
+// orders the groups, by the overflow of a sum and by the group that a LIMIT keeps.
+func TestEngine_groupsTogether(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table t (k int primary key, v int not null, n int) strict, without rowid",
+		"insert into t values (1, 9223372036854775807, null), (2, 1, 1), (3, -1, null)",
+		"create table p (a int, b int, v int not null, primary key (a, b)) strict, without rowid",
+		"insert into p values (1, 1, 9223372036854775807), (1, 2, 1), (1, 3, -1), (2, 0, -1), (2, 3, 1), (3, 3, -9223372036854775808)",
+		"create table r (k int primary key, g int not null, x real not null) strict, without rowid",
+		"insert into r values (1, 1, -1e100), (2, 1, 1e16), (3, 1, -1e16), (4, 1, 1.0), (5, 1, 1e100), (6, 2, 0.5)")
+	var many strings.Builder
+	for i := range 61 {
+		fmt.Fprintf(&many, ", k + %v", i+1)
+	}
+	const best, kept = ") group by g order by s desc, g limit 1", "select g, sum(x) as s from (select "
+	for _, src := range []string{
+		// The ORDER BY of the first body of a join.
+		kept + "max(b.g) as g, max(b.x) as x from (select k from r order by k desc limit 6) as a left join r as b on b.k = a.k group by a.k" + best,
+		kept + "max(b.g) as g, max(b.x) as x from (select k from r order by k desc limit 6) as a join r as b on b.k = a.k group by a.k" + best,
+		kept + "max(b.g) as g, max(b.x) as x from (select k from r order by k desc limit 6) as a join r as b on b.k = a.k group by a.k, b.g" + best,
+		// A shared body, which a count reads first.
+		"with d as (select distinct v from t) select count(*) from d join t on t.k = d.v union all select sum(v) from d",
+		"with d as (select distinct v from t) select d.v from d join t on t.k = d.v union all select sum(v) from d",
+		// Two names of one column.
+		"select sum(n) from (select max(v) as n from (select k as a, k as b, v from t) group by v, a, b)",
+		"select sum(n) from (select max(v) as n from (select a, a as c, b, v from p) group by v, b, a, c)",
+		"select sum(n) from (select max(v) as n from (select a, b, b as c, v from p) group by b, c)",
+		"select sum(n) from (select max(v) as n from (select b, b as c, v from p) group by c, b)",
+		"select max(z) as z from (select max(v * 0.0) as z from (select k as a, k as b, v from t) group by a, b union select 5.0 order by 1 desc limit 9)",
+		"select 1 as one, max(v * 0.0) as z from (select k as a, k as b, v from t) group by a, b union select 1, 5.0 order by 1, 2 desc",
+		"select 1 as one, max(v * 0.0) as z from (select k as a, k as b, v from t) group by a, b union select 1, 5.0 order by 1 desc, 2",
+		// A column with one value, before and after the first of the key.
+		"select sum(n) from (select max(v) as n from p where b = 3 group by v, a)",
+		"select sum(n) from (select max(v) as n from p where a = 1 group by v, b)",
+		"select sum(n) from (select max(v) as n from p where a in (1) group by v, b)",
+		"select sum(n) from (select max(v) as n from p where a in (1, 2) and b = 3 group by v, a)",
+		"select sum(n) from (select max(v) as n from t where n is null group by v, k, n)",
+		"select sum(n) from (select max(x.v) as n from p as x left join p as y on y.a = x.a and x.a = 1 group by x.b, x.a)",
+		"select sum(n) from (select max(x.v) as n from p as x join p as y on y.a = x.a and x.a = 1 group by x.b, x.a)",
+		// 63 terms, and 64.
+		kept + "max(g) as g, x from r group by x, k" + many.String() + best,
+		kept + "max(g) as g, x from r group by x, k" + many.String() + ", k + 62" + best,
+	} {
+		t.Run("should give the answer of SQLite to "+src, func(t *testing.T) {
+			want := d.o.runAsWritten(t, src)
+			for seed := range uint64(4) {
+				d.i.e.SetSeed(seed)
+				got := d.i.query(src)
+				is.Equal(t, want.String(), got.String(), got.message)
+			}
+		})
+	}
+}
 
 // TestEngine_bodyArrival pins the order of the rows of a body where the select around it shows it: by which of the two zeros it
 // gives, the last bits of a sum, and an overflow.

@@ -233,7 +233,7 @@ func meetingOf(ctx context.Context, r reader, t *s4qlpb.CreateTable, positions, 
 }
 
 // apartByDefault reports whether no two rows that leave out the column c have one value there: its default is NULL, or
-// random.
+// has all of a long random value.
 func apartByDefault(c *s4qlpb.Column) (bool, error) {
 	switch {
 	case !c.HasDefault():
@@ -242,7 +242,24 @@ func apartByDefault(c *s4qlpb.Column) (bool, error) {
 		return c.GetDefault().GetLiteral().HasNull(), nil
 	}
 	e, err := defaultExpression(c.GetDefault())
-	return e.Random(), err
+	return showsRandom(e), err
+}
+
+// showsRandom reports whether the value of e has every bit of a randomblob of 8 bytes or more, as `'p_' || lower(hex(randomblob(16)))` does,
+// and `length(randomblob(16))` does not.
+func showsRandom(e stmt.Expression) bool {
+	switch {
+	case e.Kind == stmt.ExprConcat:
+		return slices.ContainsFunc(e.Operands, showsRandom)
+	case e.Kind != stmt.ExprCall:
+		return false
+	case e.Function == stmt.FuncRandomblob:
+		n, ok := e.Operands[0].Value.(stmt.Integer)
+		return ok && n >= 8
+	case e.Function == stmt.FuncHex, e.Function == stmt.FuncLower, e.Function == stmt.FuncUpper:
+		return showsRandom(e.Operands[0])
+	}
+	return false
 }
 
 // meet has [build.decides] check the level by m, or each arm of a UNION ALL without ORDER BY.
@@ -327,6 +344,12 @@ func (b build) apart(ctx context.Context, s *scan, d *distinct, set []int, terms
 	}
 	if r.numbersRows(s.table, &Order{Columns: terms}, total) {
 		return true, nil
+	}
+	if b.level.alike && slices.ContainsFunc(r.items, func(it resultItem) bool {
+		return it.window != nil && it.window.expression.Window.Function == stmt.WindowRowNumber
+	}) {
+		// The columns tell rows of a UNION ALL apart but for those that are the same, and the numbers of these differ.
+		return false, nil
 	}
 	indexes, ok, err := b.tells(ctx, s, holds)
 	if ok {

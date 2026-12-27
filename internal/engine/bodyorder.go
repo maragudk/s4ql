@@ -24,13 +24,16 @@ import (
 //   - A select with a row_number() gives its rows in the order of the window: see [build.windowRows].
 
 // arrives reports whether the rows of the DISTINCT of the level have to come in the order in which the first of each came: the
-// level is no statement, and nothing sorts its rows. A count sees no order.
+// level is no statement, and nothing sorts its rows. A count sees no order, but another place that reads a shared body can.
 func (l *level) arrives(d *distinct) bool {
 	if l == nil || l.last || d.union || d.items == nil || l.query.Select.OrderBy != nil {
 		return false
 	}
 	if l.around.compound() {
 		return !l.sorted
+	}
+	if l.held() {
+		return true
 	}
 	a, _ := l.around.query.aggregate()
 	return a == nil || a.GroupBy != nil || slices.ContainsFunc(a.Aggregates, func(t AggregateTerm) bool {
@@ -110,10 +113,15 @@ type groupOrder struct {
 // groupsOf gives the order of the groups of the level. The scan s has the rows that the conditions leave.
 func (b build) groupsOf(s *scan, conditions []condition) groupOrder {
 	l := b.level
-	if l == nil || l.last || b.how.bugs.bodyGroupsAscend || slices.ContainsFunc(b.agg.GroupRepeated, func(n int) bool { return n > 0 }) {
+	if l == nil || l.last || b.how.bugs.bodyGroupsAscend {
 		return groupOrder{}
 	}
 	of := columnPositions(s.table)
+	// repeated are the terms that have the value of an earlier one.
+	var repeated []stmt.Expression
+	for i, n := range b.agg.GroupRepeated {
+		repeated = append(repeated, slices.Repeat(b.agg.GroupBy[i:i+1], n)...)
+	}
 	at := func(i int) int {
 		if e := b.agg.GroupBy[i]; e.Kind == stmt.ExprColumn {
 			return of[e.Column.Fold()]
@@ -121,14 +129,16 @@ func (b build) groupsOf(s *scan, conditions []condition) groupOrder {
 		return -1
 	}
 	terms := len(b.agg.GroupBy)
-	if s.streams && s.join == nil && len(l.in) == 1 {
+	// SQLite finds the rows of a group together for 63 terms at most.
+	together := terms+len(repeated) < 64
+	if first := l.firstBody(s); first != nil && together && repeated == nil {
 		// SQLite takes a term that = gives one value for sorted, and matches the others with the ORDER BY of the body one by one.
 		done, turned := make([]bool, terms), make([]bool, terms)
 		for i := range done {
-			done[i] = at(i) >= 0 && pinOf(s.table, at(i), conditions) != nil
+			done[i] = at(i) >= 0 && oneValue(conditions, at(i), 0, 0)
 		}
 		i := max(slices.Index(done, false), 0)
-		for _, o := range l.in[0].orderedBy() {
+		for _, o := range first.orderedBy() {
 			if i == terms || at(i) != o.result {
 				break
 			}
@@ -139,8 +149,10 @@ func (b build) groupsOf(s *scan, conditions []condition) groupOrder {
 			return groupOrder{turned: turned}
 		}
 	}
-	if by := loopedTerms(s, conditions, b.agg.GroupBy); by != nil {
-		return groupOrder{terms: by}
+	if together {
+		if by := loopedTerms(s, conditions, slices.Concat(b.agg.GroupBy, repeated)); by != nil {
+			return groupOrder{terms: slices.DeleteFunc(by, func(i int) bool { return i >= terms })}
+		}
 	}
 	c := l.around
 	if !c.compound() {
@@ -154,14 +166,52 @@ func (b build) groupsOf(s *scan, conditions []condition) groupOrder {
 		// SQLite sorts the arms by the other columns too.
 		n = len(c.from.GetColumns())
 	}
-	if n != terms {
+	if n != terms+len(repeated) {
 		return groupOrder{}
 	}
 	turned := make([]bool, terms)
-	for i, o := range by {
-		turned[i] = o.Descending
+	for i := range turned {
+		place := i
+		if repeated != nil {
+			place = b.agg.GroupPlaces[i]
+		}
+		turned[i] = place < len(by) && by[place].Descending
 	}
 	return groupOrder{turned: turned}
+}
+
+// firstBody gives the level of the body that the scan s, or the first loop of its join, reads, or nil.
+func (l *level) firstBody(s *scan) *level {
+	if s.join == nil {
+		if s.streams && len(l.in) == 1 {
+			return l.in[0]
+		}
+		return nil
+	}
+	if i := slices.IndexFunc(l.in, func(in *level) bool { return in.item == 0 }); i >= 0 && s.join.first().outer.streams {
+		return l.in[i]
+	}
+	return nil
+}
+
+// oneValue reports whether the conditions leave one value in the column at the position p of a table, for each row of the
+// loops before it: the loop over the table is the number loop, from 0, and its columns are those from start on. The ON of a
+// left join leaves out no row of an earlier table. SQLite reads an IN of one value as =.
+func oneValue(conditions []condition, p, start, loop int) bool {
+	return slices.ContainsFunc(conditions, func(c condition) bool {
+		if c.match && c.on != loop {
+			return false
+		}
+		switch c.op {
+		case stmt.OpEqual:
+			return c.position == p && (c.value != nil || c.paired && c.pair < start) || c.paired && c.pair == p && c.position < start
+		case stmt.OpIn:
+			return c.position == p && len(c.list) == 1 && len(c.points) == 1
+		case stmt.OpIsNull:
+			return c.position == p
+		}
+		return false
+	})
 }
 
 // orderGroups gives the sort of the access a of a table the order of the groups.
@@ -217,11 +267,7 @@ func loopedTerms(s *scan, conditions []condition, terms []stmt.Expression) []int
 			return nil
 		}
 		in := func(p int) bool { return p >= start && p < end }
-		given := func(p int) bool {
-			return slices.ContainsFunc(conditions, func(c condition) bool {
-				return c.op == stmt.OpEqual && (c.position == p && (c.value != nil || c.paired && c.pair < start) || c.paired && c.pair == p && c.position < start)
-			})
-		}
+		given := func(p int) bool { return oneValue(conditions, p, start, n) }
 		for i, e := range terms {
 			if e.Kind == stmt.ExprColumn && in(reads[i][0]) && given(reads[i][0]) {
 				done[i], rest = true, append(rest, i)
@@ -240,10 +286,13 @@ func loopedTerms(s *scan, conditions []condition, terms []stmt.Expression) []int
 					stored = append(stored, p)
 				}
 			}
+			// The search takes the first columns of the key that are given, or in a list.
+			searched := true
 			for j, p := range stored {
-				if j < key && given(p) {
+				if searched = searched && j < key; searched && given(p) {
 					continue
 				}
+				searched = searched && slices.ContainsFunc(conditions, func(c condition) bool { return c.op == stmt.OpIn && c.position == p && (!c.match || c.on == n) })
 				apart = apart && (j < key || !s.table.GetColumns()[p].GetNullable())
 				i := slices.IndexFunc(terms, func(e stmt.Expression) bool { return e.Kind == stmt.ExprColumn && of[e.Column.Fold()] == p })
 				if i < 0 || done[i] {
