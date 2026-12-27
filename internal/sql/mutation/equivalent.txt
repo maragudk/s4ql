@@ -1762,3 +1762,13 @@ internal/engine/distinct.go build.distinctRows condition: d.signed(s.table) => t
 	Equal rows without a REAL are the same values, so the last of them is what the first is. A computed column is never read in the order of a key.
 internal/format/check.go checkChoice constant: return 0, err => return 1, err
 	Every caller drops the type where there is an error.
+internal/engine/tx.go Conn.queryIn remove statement: r.end(ctx, err) => #6
+	Only the planted bugs aggSubqueryOutsideTx and groupScalarOutside come here.
+internal/core/tx.go Tx.Commit condition: err != nil => true #8
+	Only the planted bug cacheFirst comes here, and the cache is then committed before the log all the same.
+internal/core/snapshot.go PlantSnapshot swap cases: case "snapshotNoIndex": b.noIndex = true case "snapshotNoUnique": b.noUnique = true => case "snapshotNoIndex": b.noUnique = true case "snapshotNoUnique": b.noIndex = true
+	Two planted bugs trade their names, and the tests find each by either.
+internal/engine/in.go inSet.holds condition: err != nil => false
+	A lookup fails only as it stops the instance, and the statement ends with the error of the stop.
+internal/core/cache.go conn.checkEncoding condition: encoding == "" => false
+	Only a build of SQLite without UTF-16, that of the browser, gives no encoding.

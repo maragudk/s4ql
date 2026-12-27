@@ -387,7 +387,11 @@ func TestBody_refusals(t *testing.T) {
 			return strings.Repeat("select * from (", n) + "select k from t" + strings.Repeat(")", n)
 		}
 		selectOf(t, nested(100))
-		_, err := stmt.Check(nested(101))
-		is.Equal(t, "s4ql: not supported: more than 100 CTEs and subqueries in FROM, each read by the next (at offset 0)", err.Error())
+		later := func(n int) string { return "select k from t union all " + nested(n) }
+		selectOf(t, later(100))
+		for _, src := range []string{nested(101), later(101)} {
+			_, err := stmt.Check(src)
+			is.Equal(t, "s4ql: not supported: more than 100 CTEs and subqueries in FROM, each read by the next (at offset 0)", fmt.Sprint(err))
+		}
 	})
 }

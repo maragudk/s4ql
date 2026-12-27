@@ -72,6 +72,7 @@ func TestSelect_Distinct_refusals(t *testing.T) {
 		offset    int
 	}{
 		{"select distinct count(*) from t", "DISTINCT with an aggregate; leave out DISTINCT", 7},
+		{"select distinct max(a) + abs(a) from t", "DISTINCT with an aggregate; leave out DISTINCT", 7},
 		{"select distinct max(a), 1 from t having max(a) > 1", "DISTINCT with an aggregate; leave out DISTINCT", 7},
 		{"select * from t where a=(select distinct max(a) from u)", "DISTINCT with an aggregate; leave out DISTINCT", 32},
 		{"select distinct a, count(*) from t group by a", "DISTINCT with GROUP BY; leave out DISTINCT", 7},

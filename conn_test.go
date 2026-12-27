@@ -4036,6 +4036,7 @@ func TestConn_parameters(t *testing.T) {
 			rows int
 		}{
 			{text, []any{sql.Named("a", 3), sql.Named("b", 7), sql.Named("c", 1)}, `s4ql: wrong arguments: the argument named "c", and no parameter of that name; the names, whose case counts, are :a, :b`, 4},
+			{"delete from p where k = :a; update p set k = :b where k = :a", []any{sql.Named("a", 3), sql.Named("c", 1)}, `s4ql: wrong arguments: the argument named "c", and no parameter of that name; the names, whose case counts, are :a, :b`, 4},
 			{text, []any{sql.Named("a", 3), sql.Named("b", 7), sql.Named("a", 1)}, `s4ql: wrong arguments: two arguments named "a"`, 4},
 			{text, []any{sql.Named("a", 3), 7}, `s4ql: wrong arguments: argument 2 has no name, and argument 1 is named "a"; pass every argument by name, or every one by position`, 4},
 			{text, []any{3, 7, 8}, "s4ql: wrong number of arguments: 3 for a text whose 2 statements have 2 parameters", 4},
