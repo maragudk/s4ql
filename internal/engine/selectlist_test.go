@@ -423,7 +423,7 @@ func listedRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []str
 // prepareRefusals checks the refusals that precede a SQLite prepare error.
 // A SELECT stops at a wide scalar before checking competing errors or
 // deferred names. On writes competing errors precede deferred names.
-// A column beside an aggregate in a correlated subquery of the select list comes before the WHERE,
+// A correlated subquery of the select list beside an aggregate or groups comes before the WHERE,
 // but for a subquery of several columns after a comparison.
 func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOnly bool, message string) []string {
 	t.Helper()
@@ -441,9 +441,9 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 	if table.Raw != "" {
 		_, columns = o.columns(t, table.Value)
 	}
-	if table.Raw != "" && isSelect && (aggMisuse || strings.HasPrefix(message, "sub-select returns ")) {
-		if first := stmttest.UngroupedRefusals(s, columns, lookup); first != nil {
-			return first[:1]
+	if table.Raw != "" && (aggMisuse || strings.HasPrefix(message, "sub-select returns ")) {
+		if first := stmttest.ListRefusal(s, columns, lookup); first != "" {
+			return []string{first}
 		}
 	}
 	// SQLite takes an aggregate of the columns of the statement alone for one of the statement, which then misuses
@@ -2266,7 +2266,8 @@ func TestPrepareRefusals_names(t *testing.T) {
 				}
 			}
 			statements = append(statements, fmt.Sprintf("select max(i) as n from t where n = 1 and k = (%v)", a), fmt.Sprintf("select max(i) as n from t where k = (%v) and n = 1", a))
-			for _, exists := range []string{"exists (select k from u where x = i)", "exists (select k from u where x = 1), exists (select k from u where x <> i and x = i)"} {
+			for _, exists := range []string{"exists (select k from u where x = i)", "exists (select k from u where x = 1), exists (select k from u where x <> i and x = i)",
+				"exists (select k from u where x = t.k), exists (select k from u where x = i)", "coalesce((select x from u where x = t.k), 1)"} {
 				statements = append(statements,
 					fmt.Sprintf("select max(i) as n, %v as e from t where k = (%v) and n = 1", exists, a),
 					fmt.Sprintf("select max(i), %v as e from t where k = (%v) and i in (select * from u)", exists, a),

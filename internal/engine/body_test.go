@@ -1033,7 +1033,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 			}
 			break
 		}
-		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+		return fail("%v", againstText(got, text))
 	}
 	countNeeds("a select over a body", got, event, count)
 	if got.err != "not supported" && c.Follows != "" && count != nil {
@@ -1052,8 +1052,8 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 // pathAnswers gives SQLite's answers for the select s with the text src when it reads the tables by another path than
 // the ones that its planner chose: each table, also that of a subquery, by its primary key or by one of its indexes,
 // every pair of them, the loops of the joins in the order of the text or in its own, what no path orders in
-// either direction, and the rows of a DISTINCT in a body sorted, as s4ql gives them where it sorts, or not. The orders
-// of the engine's rows are among these.
+// either direction, the rows of a DISTINCT in a body sorted, as s4ql gives them where it sorts, or not, and those of a
+// UNION before a UNION ALL first, as [unionsApart] writes them. The orders of the engine's rows are among these.
 func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select) iter.Seq[answer] {
 	t.Helper()
 	apart := unionsApart(src, s)
@@ -1091,7 +1091,7 @@ func unionsApart(src string, s *stmt.Select) string {
 		for _, arm := range s.Body.Arms {
 			walk(arm.Select)
 		}
-		if s.Compound && first.Compound {
+		if s.Compound && first.Compound && (len(s.OrderBy) == 0 || namesAlike(s.Body)) {
 			// The arms up to the last UNION, before one of UNION ALL.
 			inserts[first.Span.Start], inserts[first.Span.End] = "select * from (", ")"
 		}
@@ -1101,6 +1101,32 @@ func unionsApart(src string, s *stmt.Select) string {
 		src = src[:at] + inserts[at] + src[at:]
 	}
 	return src
+}
+
+// namesAlike reports whether no arm of the body b names a column otherwise than the first does, so that an ORDER BY means
+// the same columns with fewer arms in sight.
+func namesAlike(b *stmt.Body) bool {
+	first := b.Select
+	for first.Compound {
+		if !namesAlike(first.Body) {
+			return false
+		}
+		first = first.Body.Select
+	}
+	name := func(r stmt.ResultColumn) string {
+		if r.Alias.Raw != "" {
+			return r.Alias.Fold()
+		}
+		return r.Column.Fold()
+	}
+	return !slices.ContainsFunc(b.Arms, func(a stmt.Arm) bool {
+		for i, r := range a.Select.Results {
+			if n := name(r); n != "" && (i >= len(first.Results) || n != name(first.Results[i])) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // textAnswers gives those of [pathAnswers] for one text.
@@ -1237,9 +1263,12 @@ func textAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select
 					return
 				}
 				if kept := keepLeft(crossed); kept != crossed {
-					// A call has no declared type, which the columns of an answer name.
 					k := o.run(t, kept, args...)
-					if k.columns = a.columns; !yield(k) {
+					if k.err == "" {
+						// A call has no declared type, which the columns of an answer name.
+						k.columns = columnsOf(t, o, crossed)
+					}
+					if !yield(k) {
 						return
 					}
 				}
@@ -1252,6 +1281,10 @@ func textAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select
 // order of its own: the conditions after a left join test the columns of its table inside a call, through which SQLite
 // does not see that a NULL fails them, and a body with one gives those columns from a call, for the conditions around it.
 func keepLeft(src string) string {
+	// The text without its literals, which can hold what looks like a clause. They are back at the end, in their order.
+	literal := regexp.MustCompile(`'([^']|'')*'`)
+	literals := literal.FindAllString(src, -1)
+	src = literal.ReplaceAllLiteralString(src, "''")
 	left := regexp.MustCompile(`left join \w+ as (\w+)`)
 	after := regexp.MustCompile(` (join|where) `)
 	end := regexp.MustCompile(`^ (group by|order by|limit|union) `)
@@ -1308,7 +1341,11 @@ func keepLeft(src string) string {
 		}
 		src = src[:start] + "select " + strings.Join(items, ", ") + " from " + rest
 	}
-	return src
+	return regexp.MustCompile("''").ReplaceAllStringFunc(src, func(string) string {
+		text := literals[0]
+		literals = literals[1:]
+		return text
+	})
 }
 
 // otherZeroKind counts what [otherZero] takes.
@@ -1329,6 +1366,15 @@ func otherZero(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, 
 		}
 	}
 	return false
+}
+
+// againstText says how the engine's answer got differs from SQLite's answer text for the text of the statement.
+func againstText(got, text answer) string {
+	difference := fmt.Sprintf("the engine gives %v, and SQLite for the text %v", got, text)
+	if got.err == "" && text.err == "" && signless(got) == signless(text) {
+		difference += ", which has zeros of other signs"
+	}
+	return difference
 }
 
 // signless gives the text of the answer a with 0.0 for each -0.0, to tell a zero of the other sign from another value.
@@ -1716,6 +1762,29 @@ func TestOrdersOtherwise_leftJoin(t *testing.T) {
 	}
 }
 
+func TestUnionsApart(t *testing.T) {
+	for _, c := range []struct{ name, src, want string }{
+		{"should make the arms up to the last UNION a body, also under an ORDER BY of the names of the first arm",
+			"select z from (select 1 as z union select 2 union all select 3 as z order by z limit 3) as q",
+			"select z from (select * from (select 1 as z union select 2) union all select 3 as z order by z limit 3) as q"},
+		{"should leave a compound whose ORDER BY can mean another column with fewer arms",
+			"select b from (select 1 as a, 2 as b union select 2 as x, 1 as y union all select 3 as y, 4 as x order by x, y limit 1) as q",
+			"select b from (select 1 as a, 2 as b union select 2 as x, 1 as y union all select 3 as y, 4 as x order by x, y limit 1) as q"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			is.Equal(t, c.want, unionsApart(c.src, stmtOf(c.src).(*stmt.Select)))
+		})
+	}
+}
+
+func TestKeepLeft(t *testing.T) {
+	t.Run("should write the columns of a left join in a call, and leave a literal that looks like one", func(t *testing.T) {
+		src := "select sum(r) from (select 'x, b.g, it''s from ' as s, b.r from a as a left join b as b on b.g = a.g where b.g > 0 and a.s = 'b.g') as q"
+		want := "select sum(r) from (select 'x, b.g, it''s from ' as s, coalesce(b.r, null) as r from a as a left join b as b on b.g = a.g where coalesce(b.g, null) > 0 and a.s = 'b.g') as q"
+		is.Equal(t, want, keepLeft(src))
+	})
+}
+
 // The condition that drops the rows of NULLs can also stand around the body that has the left join, on a name that the
 // body gives the column.
 func TestOrdersOtherwise_leftJoinInBody(t *testing.T) {
@@ -1727,9 +1796,17 @@ func TestOrdersOtherwise_leftJoinInBody(t *testing.T) {
 		"create index b_g on b (g)",
 		"insert into a values (0, 1), (1, null), (2, 1), (4, 1), (5, 2), (7, 1)",
 		"insert into b values (0, 1, -2e10), (1, 2, -2e10), (2, 1, 1e100), (3, 1, -1e100), (4, 1, 0.3)",
+		"create table c (k int primary key, g int, i int) strict, without rowid",
+		"create index c_g on c (g)",
+		"insert into c values (0, 1, 9223372036854775807), (1, 1, -9223372036854775807)",
 	} {
 		is.Equal(t, "", o.run(t, src).err, src)
 	}
+	// The order of SQLite's inner join adds the largest integer of each row of a first, and overflows.
+	overflows := "select sum(i) as n from (select b.i, b.g from a as a left join c as b on b.g = a.g) as q where g = 1"
+	is.Equal(t, "1/1: integer overflow", o.run(t, overflows).err)
+	is.Equal(t, "a sum that SQLite gives on another path", ordersOtherwise(t, o, overflows, nil, stmtOf(overflows).(*stmt.Select),
+		answer{columns: columnsOf(t, o, overflows), rows: []string{"0"}}, o.run(t, overflows)))
 	for _, src := range []string{
 		"select sum(r) from (select k, g, r from (select a.k, b.g, b.r from a as a left join b as b on b.g = a.g) as q1) as q2 where g = 1 group by g",
 		"with q as (select b.r, b.g from a as a left join b as b on b.g = a.g) select sum(r) from q where g = 1 group by g",

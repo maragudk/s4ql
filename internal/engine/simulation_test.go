@@ -142,7 +142,7 @@ var idleWorkload = func() workload {
 }()
 
 // heldWorkload is [idleWorkload] whose idlers hold the rows of a query open: see [run.heldRows]. Only a
-// planted bug runs it.
+// planted bug runs it. Its transactions sit idle longer, since one ends for the lease only once another instance has taken it.
 var heldWorkload = func() workload {
 	w := idleWorkload
 	w.held, w.idle = true, 3*time.Minute
@@ -6763,11 +6763,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}, {stmttest.Crossed, 40}, {stmttest.Ordered, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 90}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 60}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 70}, {stmttest.Crossed, 40}, {stmttest.Ordered, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 50}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 50}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}, {stmttest.Crossed, 40}, {stmttest.Ordered, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 60}, {stmttest.InSubquery, 40}, {stmttest.Keys, 100}, {stmttest.Windows, 90}, {stmttest.AddColumns, 90}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 50}, {stmttest.Schema, 65}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 70}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 70}, {stmttest.InLookups, 50}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 80}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}, {stmttest.Crossed, 40}, {stmttest.Ordered, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}, {stmttest.Schema, 20}}, 0.25},
 }
 
@@ -7352,9 +7352,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	drawnFinds := []string{drawn, " with other rows: the engine gives", " with another error: the engine gives", " with other rows before its error: the engine gives", " with its rows in another order: the engine gives",
 		" has statement.direction ", " has statement.bodies.direction ", " has statement.join.direction ", " has statement.arms.rows ", " has statement.bodies.rows "}
 	const armRows = `the event of the compound select has statement.arms.rows "`
-	// otherZeroShown is of a select whose rows no model says: SQLite, asked in every way that shows the other zero of a
-	// column, does not have the one that the engine shows.
-	const otherZeroShown = `, and SQLite for the text columns "`
+	// otherZeroShown is of a select that differs from SQLite's answer, asked in every way that shows the other zero of a
+	// column, in the signs of zeros alone.
+	const otherZeroShown = ", which has zeros of other signs"
 	// joinedFinds are the differences of a join of a body from its model, by how its bodies run, with and without aggregates,
 	// and joinedEvents those of its event. One that the model does not hold is compared with SQLite's rows alone, joinedRows.
 	const heldBody, streamedBody, mergedBodies = "join of a held body", "join of a streamed body", "join of merged bodies"
@@ -8704,7 +8704,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of lower, hex, and ||, on the profiles whose expressions hold them most often: what they compute is
 		// stored, or returned, and a NULL in place of a text fails in what reads it.
 		{"lowerUnicode", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", otherRow, ` gives columns "`}},
-		{"hexNull", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", `the engine gives the error "`}},
+		{"hexNull", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", `the engine gives the error "19/1299: NOT NULL constraint failed: notes.`, `the engine gives the error "s4ql: integer overflow in `}},
 		{"hexLower", defaultWorkload, "default", stmttest.ValuesExprs, []string{otherRow, returnedOther}},
 		{"concatTurned", defaultWorkload, "default", stmttest.ValuesExprs, []string{otherRow, returnedOther}},
 		{"concatNull", defaultWorkload, "default", stmttest.ValuesExprs, append([]string{otherRow, errorOther, returnedOther, countedOther, failsOther, eventOther}, stored...)},
@@ -8888,7 +8888,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The next three are in the load, which every seed with a commit runs at its end.
 		{"loadPosition", defaultWorkload, "default", stmttest.Snapshots, []string{"the cache of a snapshot, after the rest of the log, gives the snapshot ", "the cache of a snapshot does not serve: ", "it records no commit object, and holds the table "}},
 		// The damaged rows can also meet the UNIQUE constraint of the table that they are loaded into.
-		{"loadUnchecked", defaultWorkload, "default", stmttest.Snapshots, []string{" loads although its object ", " is damaged, fails without its name: "}},
+		{"loadUnchecked", defaultWorkload, "default", stmttest.Snapshots, []string{" loads although its object ", ": the snapshot is broken: UNIQUE constraint failed: "}},
 		{"loadCommitsEarly", defaultWorkload, "default", stmttest.Snapshots, []string{", and a snapshot is loaded into an empty one"}},
 		// The bugs of ON UPDATE CASCADE. The first four leave children as they were, whose key then breaks, unless
 		// another row has the old value by then. The next is the same after a replay alone. Its cache also runs the
@@ -8979,6 +8979,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// forms match the text of a violation that names what a bug of the profile conditional, textfns, or json can
 	// affect: its form in the statement, or a table that the profile writes with one.
 	const anyCase = `\bcase\b|\bi?if\(`
+	// written matches a row of a commit that has, on one of the two sides, what value matches, and a read or a
+	// RETURNING of a table of the profiles valuesexprs and returningexprs, which show a wrong write or default without its form.
+	written := func(value string) string {
+		return `|: it upserts the row .*` + value + `.* for its key after |of the (table|column) (notes|v|w)\b|\bfrom (notes|v|w)\b|\binto (notes|v|w)\b.* returning `
+	}
 	forms := map[string]string{
 		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
 		// The ORDER BY of the statement comes after the FROM, and that of a window before it.
@@ -8989,8 +8994,19 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"replaceEmpty": `replace\(`, "castRounds": ` as int(eger)?\)`, "castHex": ` as int(eger)?\)`, "instrBytes": `instr\(`,
 		"nullArgument": `\b(length|octet_length|upper|substr|substring|replace|l?trim|rtrim|instr|round|unicode|char)\(| as (int|integer|real|text|blob)\)`,
 		"extremeNull":  `\b(min|max)\(`, "roundEven": `round\(`,
+		"lowerUnicode": `lower\(` + written(`[^\x00-\x7f]`), "hexNull": `hex\(` + written(`(""|null)`), "hexLower": `hex\(` + written(`"[^"]*[a-f]`),
+		"concatTurned": `\|\|` + written(""), "concatNull": `\|\|` + written("null"),
 		"jsonComma": `->`, "jsonFirstName": `->`, "jsonMalformedNull": `->`, "jsonLastOff": `\[#-`, "jsonSplitName": `a\.b`, "jsonMissingNull": `->`,
 		"jsonSpace": ` -> `, "jsonCanonical": ` -> `, "jsonEscaped": ` ->> `, "jsonNullText": ` ->> `, "jsonTrueAny": ` ->> `, "jsonWide": ` ->> `,
+	}
+	// causes are the violations of a bug that others give too, by the text that is among its finds, with what the statement
+	// must hold for the bug to cause it.
+	causes := map[string]map[string]*regexp.Regexp{
+		"sumEmptyZero":      {`, and SQLite columns "`: regexp.MustCompile(`\bsum\(`)},
+		"sumPlain":          {"in the drawn order with": regexp.MustCompile(`\bsum\(`)},
+		"foreignFirstChild": {" in SQLite, and its caller read columns ": regexp.MustCompile(`\bdelete `)},
+		"pointsLast":        {": NOT NULL constraint failed: ": regexp.MustCompile(` in \(`)},
+		"pointsWrongColumn": {": NOT NULL constraint failed: ": regexp.MustCompile(` in \(`)},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
@@ -9287,6 +9303,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				}
 				if bug == "groupRankZero" && !strings.Contains(v, " order by count(*)") {
 					return false
+				}
+				for find, cause := range causes[bug] {
+					if strings.Contains(v, find) && !cause.MatchString(v) {
+						return false
+					}
 				}
 				return strings.Contains(v, scope) && form.MatchString(v) && (!grouped || strings.Contains(v, " group by ")) &&
 					(bug != "groupLimitRejected" || strings.Contains(v, " limit "))

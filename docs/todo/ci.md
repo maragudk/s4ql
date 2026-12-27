@@ -1,5 +1,10 @@
 # CI
 
+## The times after the merges of the week, 2026-12-27
+
+- **No job is within three minutes of its limit.** On `main`, in [run 52057338169](https://github.com/maragudk/s4ql/actions/runs/52057338169), the longest `go test` of each job against 1,200 s took 838 s in `test-core`, 828 s in `test-engine`, 794 s in `asan-drivercheck`, 745 s in `crosscheck-drivercheck`, 631 s in `asan-engine`, and 589 s in `sql-engine`.
+- **To watch: the first shard of `asan-drivercheck` and of `crosscheck-drivercheck`,** where 100 more sequences of `forward` fall. At the times of that run they add about 80 s to 501 and 608 s.
+
 ## A third shard for the driver check under the address sanitizer, 2026-12-26
 
 - **Fixed: `asan-drivercheck (1)` came within a minute of its `go test` timeout.** It took 1,150 of 1,200 s on pull request #434, and 764 to 946 s on `main` before. The job has three shards now, so a pull request has 61 checks, and one job of the 61 waits for a runner.

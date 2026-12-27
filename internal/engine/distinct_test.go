@@ -479,7 +479,7 @@ func judgeDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		return fail("%v", failure)
 	case got.err == "" && c.Query && text.String() != got.String():
 		if !otherZero(t, o, c.Src, args, s, got, text) {
-			return fail("the engine gives %v, and SQLite for the text %v", got, text)
+			return fail("%v", againstText(got, text))
 		}
 		if count != nil {
 			count(otherZeroKind)

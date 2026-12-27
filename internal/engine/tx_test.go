@@ -569,13 +569,22 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.CorrelatedSubqueries, stmttest.Nested:
 			// Include a bound from the outer row, and each error of a join.
 			times = 6
-		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
+		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 			// Include each error.
 			times = 4
+		case stmttest.UniqueOrder:
+			// Include each refusal of a DISTINCT.
+			times = 6
 		case stmttest.AddColumns, stmttest.DropColumns:
 			// Include each refusal of a column for a table that the transaction emptied.
 			times = 6
-		case stmttest.CTE, stmttest.Union, stmttest.InsertSelect, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers:
+		case stmttest.Union:
+			// Include a refusal of a group by a zero that can have both signs.
+			times = 10
+		case stmttest.Forward:
+			// Include an order that decides a LIMIT over the groups of a UNION.
+			times = 10
+		case stmttest.CTE, stmttest.InsertSelect, stmttest.BodyJoins, stmttest.BodyAnswers:
 			// Include each form of a body or of the select of an insert, and each error over one.
 			times = 8
 		case stmttest.Crossed, stmttest.Ordered:

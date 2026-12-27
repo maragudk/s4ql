@@ -1494,8 +1494,8 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 			return b.choice(n, row)
 		case stmt.FuncHex:
 			v, err := b.hex(n, row)
-			if b.fault != 0 && err == nil {
-				return b.faultyHex(n, v, row)
+			if b.fault == FaultHexLower && err == nil {
+				return textValue(strings.ToLower(v.text)), nil
 			}
 			return v, err
 		case stmt.FuncStrftime:
@@ -1698,6 +1698,9 @@ func (b Bound) hex(n *node, row []*s4qlpb.Value) (Value, error) {
 		case s4qlpb.Value_Blob_case:
 			bs, typ = p.GetBlob(), TypeBlob
 		case s4qlpb.Value_Null_case:
+			if b.fault == FaultHexNull {
+				return Value{}, nil
+			}
 		default:
 			return Value{}, internalError("a value of kind %v", p.WhichKind())
 		}
@@ -1706,7 +1709,7 @@ func (b Bound) hex(n *node, row []*s4qlpb.Value) (Value, error) {
 		}
 	default:
 		v, err := b.evalNode(n.left, row)
-		if err != nil {
+		if err != nil || b.fault == FaultHexNull && v.Null() {
 			return Value{}, err
 		}
 		s = v.text

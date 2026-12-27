@@ -1463,7 +1463,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 			count(sum)
 		}
 	case got.err == "" && text.err == "" && text.String() != got.String(), got.err == "" && text.err != "" && stmttest.HasSet(s):
-		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+		return fail("%v", againstText(got, text))
 	case got.err == "" && c.Query && text.err != "" && got.columns != o.columnNames(t, c.Src):
 		return fail("the engine gives the columns %q, and SQLite %q", got.columns, o.columnNames(t, c.Src))
 	case got.err == "" && likeFailed(text.err):

@@ -567,7 +567,7 @@ func judgeCompound(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 				kind = ordersOtherwise(t, o, c.Src, args, s, got, text)
 			}
 			if kind == "" {
-				return fail("the engine gives %v, and SQLite for the text %v", got, text)
+				return fail("%v", againstText(got, text))
 			}
 			if count != nil {
 				count(kind)

@@ -358,7 +358,7 @@ func judgeCountDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select
 	case failure != "":
 		return fail("%v", failure)
 	case got.err == "" && c.Query && (text.err != "" || text.String() != got.String()):
-		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+		return fail("%v", againstText(got, text))
 	}
 	if failure := judgeForm(c, got, count); failure != "" {
 		return fail("%v", failure)

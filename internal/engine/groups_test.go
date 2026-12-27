@@ -146,7 +146,7 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 			continue
 		}
 		result, err := plan.Groups(c.Src, q, args, cols, back, math.MaxInt, p.walkQuery(nil))
-		if err != nil && p.o.unlimited(t, c.Src, args...).err == "1/1: integer overflow" {
+		if err != nil && strings.HasSuffix(err.Error(), groupsOverflow) && p.o.unlimited(t, c.Src, args...).err == groupsOverflow {
 			// The argument of an aggregate, or a sum, overflows in SQLite, which gives no row then to look at.
 			return p.unmodelled(c, a)
 		}
@@ -197,6 +197,10 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 	return fmt.Sprintf("no matching group order: %v", reasons)
 }
 
+// groupsOverflow is SQLite's error for the argument of an aggregate or a sum that overflows, which the queries of
+// [stmttest.GroupPlan.Groups] give too.
+const groupsOverflow = "1/1: integer overflow"
+
 func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select, args []any, other bool) ([]string, []stmttest.Failure, string, bool) {
 	p.t.Helper()
 	q = stmttest.ScalarGroups(src, q)
@@ -210,6 +214,9 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	q = *p.o.named(p.t, &q)
 	plan, cols := p.groupPlan(&q, args, e.ForcedPath())
 	result, err := plan.Groups(src, &q, args, cols, false, 2, p.walkQuery(nil))
+	if err != nil && strings.HasSuffix(err.Error(), groupsOverflow) {
+		return nil, nil, "", false
+	}
 	is.NotError(p.t, err)
 	if result.Failure != nil {
 		return nil, []stmttest.Failure{*result.Failure}, "final", false

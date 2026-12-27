@@ -883,7 +883,7 @@ func judgeBodyJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 			}
 		}
 	case got.err == "" && c.Query && (text.err != "" || text.String() != got.String()):
-		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+		return fail("%v", againstText(got, text))
 	}
 	if got.err != "not supported" && c.Follows != "" {
 		count("follows a refusal: " + c.Follows)

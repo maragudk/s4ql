@@ -95,7 +95,7 @@ The decisions and notes of the builders of the piece of work "text functions", t
     - A part without a column of an expression with a column is computed with it on each row, where SQLite computes a concatenation without a call inside it before any row: `update t set u = ? || ? || s` and `select k from t where k = 99 and ? || ? || u = 'x'` fail in SQLite on an empty table and give no row in s4ql, and DO UPDATE with such a part inserts its row in s4ql without a conflict where SQLite fails.
     - More generally, the rows that a statement evaluates are those of its access, and SQLite evaluates the terms that an index covers before the others and those with a subquery last, so where the two read or order differently, one fails and the other does not. The generated checks of text are the place to look for more.
   - Nowhere does s4ql give another value than SQLite for a row that both evaluate; the review ran about 500 more statements and found none.
-- **Open, for the generated checks:** the planted bugs of `||`, `lower`, and `hex`. The profile of text is built, in [The workload and the differential test](#the-workload-and-the-differential-test), and the driver's generated test runs it. Mutation testing of the new code of the engine is open too.
+- **Open, for the generated checks:** nothing but mutation testing. The profile of text is built, in [The workload and the differential test](#the-workload-and-the-differential-test), and the driver's generated test runs it. The simulation and `TestDifferential_plantedBugs` plant five bugs since 2026-12-27, `lowerUnicode`, `hexLower`, `hexNull`, `concatTurned`, and `concatNull`, on the profiles whose expressions hold these forms most often: the simulation finds them on `returningexprs` and `valuesexprs` in 17 to 98 seeds of 100, and on `textfns` in 2 to 20.
 
 ## Constant text by s4ql's own rule
 
@@ -202,7 +202,6 @@ Built by the builder of branch `exact-constant-text` on 2026-12-01, in test code
 - **No fault of s4ql was found.** No value of s4ql differs from SQLite's for a row that both evaluate, in 2,000 sequences of `textfunctions` and 2,000 of `mixed`, nor in the runs at the nightly's sizes below.
 - **The long runs,** after the last change of the generators and the merge of `main` with the upsert engine, on the Mac Mini at a load of about 20: `go test -count=1 -p 3 -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400` passed in 1,112 s, and `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' ./internal/engine/` in 417 s. `go test ./drivercheck/` of `internal/sqlite/crosscheck` passed in 46 s, and gave the same counts twice. After the fixes of the review and the merge of `main` with #187, at a load of about 24, the three passed again: 887 s, 434 s, and 67 s.
 - **Open:**
-  - The planted bugs of `||`, `lower`, and `hex`, in the simulation and in the differential test.
   - The driver check runs the profile without a lowered length limit and requires no kind of it.
   - Text in a text of several statements: the profile `several` has the area off.
   - The kind "text: constant text that serves the pins of an index" is reached too rarely to require.

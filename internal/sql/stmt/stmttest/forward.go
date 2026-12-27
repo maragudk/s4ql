@@ -127,9 +127,11 @@ func (d *forwardDraw) name() string {
 
 // statement draws a select of each form that reads forward, and a few that do not.
 func (d *forwardDraw) statement() string {
-	switch n := d.r.IntN(20); {
-	case n < 7:
+	switch n := d.r.IntN(22); {
+	case n < 3:
 		return "select " + d.calls("") + " from " + d.from(2) + d.where("")
+	case n < 7:
+		return d.aimed()
 	case n < 10:
 		return d.grouped()
 	case n < 11:
@@ -144,8 +146,52 @@ func (d *forwardDraw) statement() string {
 		return d.limited()
 	case n < 18:
 		return d.joined()
+	case n < 20:
+		return d.correlated()
 	}
-	return d.correlated()
+	return d.aimed()
+}
+
+// aimed draws a sum over a whole body of each form that orders its rows, in groups and in all, of reals, whose last
+// bits the order of the rows decides, or of integers, which overflow in some orders alone, and a few statements that a
+// body with drawn clauses rarely gives.
+func (d *forwardDraw) aimed() string {
+	list, table := forwardList(""), d.pick("ledger", "ledger", "ledger", "rates")
+	distinct, plain := "select distinct "+list+" from "+table, "select "+list+" from "+d.table()
+	call := d.pick("sum(r)", "avg(r)", "sum(i)", "sum(i)", "sum(i)")
+	switch d.r.IntN(19) {
+	case 0:
+		// The key or an index serves the condition around the body.
+		return "select " + d.pick("sum(r)", "count(*), max(r)", "g, r") + " from (select " + list + " from " + table + d.pick("", " where g = 1", " where h >= 0") + ") as q where " + d.pick("k = 1", "k = 2", "k = 3", "k = 4", "k = 5", "g = 1", "g = 2")
+	case 1:
+		// The count is of the rows before the LIMIT.
+		return "select k, h from (select k, count(*) over () as h from (" + distinct + ") as a) as b order by k" + d.pick("", " desc") + " limit " + d.pick("1", "2")
+	case 2, 3:
+		return "select " + call + " from (select r, i, row_number() over (order by " + d.pick("h desc, k", "k desc", "r, k") + ") as n from (" + distinct + ") as a) as b"
+	case 4:
+		// No index of rates begins with h, for which the join of the arm is refused.
+		return "select k, r from ledger union " + d.pick("", "all ") + "select a.k, b.r from ledger as a left join rates as b on b.h = a.h" + d.where("a.")
+	case 5:
+		// The sum of the last arm fails for some rows.
+		return "select g, k from " + table + " union select g, sum(i) from ledger group by g"
+	case 6:
+		// Which zero shows is that of the row that comes first.
+		return "select distinct h * -0.0 as z from (" + plain + " union all " + plain + ") as b"
+	case 7:
+		// SQLite adds the rows of a table in the order of the window, or in that of an index.
+		return "select sum(r) from (select r, row_number() over (order by " + d.pick("h desc, k", "k desc", "r, k") + ") as n from " + table + ") as b"
+	case 8, 9:
+		// A body is computed before the select over it, and the sum of large reals of a group is not finite.
+		return "select count(*), max(r) from (select g, sum(r) as r from " + table + " group by g) as b"
+	}
+	body := d.pick(distinct, distinct, distinct, plain+" union "+distinct, plain+" union "+distinct, plain+" union "+plain, plain+" union "+plain, plain+" union all "+plain, plain+" union all "+distinct,
+		"select k, g, sum(r) as r, min(i) as i, h from "+table+" group by k, g, h", "select k, g, max(r) as r, sum(i) as i, h from "+table+" group by k, g, h", "select "+list+" from ("+distinct+") as a", plain)
+	if d.one(4) {
+		return "select " + call + " from (" + body + ") as b"
+	}
+	// A group of every row holds rows whose sum their order decides more often than one of g.
+	by := d.pick("g", "k * 0", "k * 0", "k * 0")
+	return "select " + by + ", " + call + " from (" + body + ") as b group by " + by + d.pick("", "", " order by "+by, " order by "+by+" limit 2", " order by "+by+" desc limit 1", " order by "+by+" limit 3")
 }
 
 // zeros draws an arm of 0.0 and -0.0.

@@ -103,19 +103,6 @@ const (
 	FaultJSONWide
 )
 
-// faultyHex gives what [Bound.hex] gives, v, for the call n on the row with the planted fault of b.
-func (b Bound) faultyHex(n *node, v Value, row []*s4qlpb.Value) (Value, error) {
-	switch {
-	case b.fault == FaultHexLower:
-		return textValue(strings.ToLower(v.text)), nil
-	case b.fault == FaultHexNull && v.text == "":
-		if x, err := b.evalNode(n.left, row); err != nil || x.Null() {
-			return Value{}, err
-		}
-	}
-	return v, nil
-}
-
 // faultyConcat gives l || r with the planted fault of b, and whether the fault changes it.
 func (b Bound) faultyConcat(l, r Value) (Value, bool) {
 	switch {

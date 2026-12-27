@@ -201,7 +201,7 @@ The refusal of `real not null default 0`, `DEFAULT of another type than its colu
 
 ### Unique columns and the text functions
 
-At `cc9727ff`, which brought `unique` constraints, more text functions, and `cast`, about 285,000 statements ran on both sides, and no new fault was found. The 10 that differed are updates of several rows that set a unique column. SQLite's planner took another order of the rows there, [as recorded](../todo/schema.md#known-differences-from-sqlite).
+At `cc9727ff`, which brought `unique` constraints, more text functions, and `cast`, about 285,000 statements ran on both sides, and no new fault was found. The 10 that differed are updates of several rows that set a unique column. SQLite's planner took another order of the rows there, [as recorded](../todo/schema.md).
 
 | Theme | Statements |
 | --- | --- |

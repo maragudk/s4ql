@@ -242,6 +242,16 @@ Decisions of the builder:
 
 A search of its own, which is not committed, ran 7,200 statements in all directions against SQLite with an oracle that shares nothing with the models: 2,379 writes with RETURNING, 1,751 selects of which 741 failed at a row, 1,208 groups of which 354 failed, and 1,862 joins and correlated values with REAL and BLOB. It found no difference. Three planted oracles were found by the profile's own run: an engine that swaps two rows of a write with a subquery, an SQLite that fails for every statement of the profile, and a model that gives one REAL wrong.
 
+## The tests' debt (2026-12-27)
+
+The merges of the week had moved the draws of most profiles. 43 required kinds and one least number had been dropped, 37 planted bugs had no count, and the nightly failed.
+
+- **41 of the 43 kinds are required again,** by draws aimed at them (`forwardDraw.aimed`), or by more sequences and seeds: 160 sequences of `forward` in `TestDifferential`, 200 of `union` and `forward` in `TestConn_differential`, 250 of `forward` in `TestGenerated`, and 405 more seeds of thirteen profiles in `TestSimulation`.
+- **The other two stay out, each with its reason beside it in the `.kinds` file.** In `TestSimulation`, "inlookup: join of 3 tables with rows before its error" comes twice in 120 seeds, and "union: a zero of the sign that SQLite gives on another path" would take 106 seeds of hammer. So does an older one of `TestGenerated`: "key updates: update that SQLite runs with a column of the key set to itself" belonged to a fault that SQLite 3.55.0 has fixed.
+- **The draws of the ten rarest planted bugs are stronger:** averages of small integers, batches in half of the sequences of `aggregates`, a table of ties in every other sequence of `selectlist`, more DISTINCT over joins, subqueries of several rows, and a transaction that sits idle for up to three minutes.
+- **Decision: a violation that several bugs can cause names its cause.** `causes` in `TestSimulation_plantedBugs` holds what the statement must have for the bug to cause it, beside `forms`, which holds that for every violation of a bug. A select that differs from SQLite's answer in the signs of zeros alone says so (`againstText`).
+- **Open: the groups before an overflow.** Where a sum of a group overflows in SQLite, the model has no rows to compare, and `pair.grouped` judges the error alone, so an engine that loses the groups before it passes there. The bug `groupFailureAlone` is found by other failures.
+
 ## Open
 
 - **Open: the rows with a least number of 1.** Fourteen kinds of `TestDifferential` are reached three to five times by the profile that reaches them most, among them "WHERE with a column that the table does not have under IS NULL or IS NOT NULL, alone no such column" (4 times, by the profile of the values on the left). They hold, since the runs are a function of their seeds, and a change of the generator of their area can take one below three, which the recount then names. More sequences of the profile, or a statement of the generator that aims at the kind, raises one.

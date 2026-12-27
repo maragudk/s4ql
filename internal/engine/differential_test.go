@@ -5938,7 +5938,10 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.InsertSelect:
 		// Include each form of a select under each ON CONFLICT, and each statement that follows a refusal.
 		n *= 3
-	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.Ordered:
+	case stmttest.Forward:
+		// Include an answer that another order of the rows changes, over each kind of body.
+		n *= 4
+	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.Ordered:
 		// Include each form of a body, and of an arm, under each form of select, and each error in each form.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:
@@ -6345,6 +6348,12 @@ func TestDifferential_plantedBugs(t *testing.T) {
 		// it too, by pair.checkAccess, in 7 of the 12 of 30 sequences that found it on 2026-12-08, and the
 		// others by that error, which comes before the access, as in seed 82.
 		{"randomServes", stmttest.Computed, 2, []string{"and the model chooses", "the engine reports no access of a query that failed on no subquery", "which SQLite's result of its operator justifies it for no row", "by the rules of order the statement fails nowhere"}, 0},
+		// The bugs of the functions of text and of ||, on the profile that computes them in SET and in WHERE.
+		{"lowerUnicode", stmttest.TextFunctions, 1, nil, 0},
+		{"hexLower", stmttest.TextFunctions, 1, nil, 0},
+		{"hexNull", stmttest.TextFunctions, 1, nil, 0},
+		{"concatTurned", stmttest.TextFunctions, 1, nil, 0},
+		{"concatNull", stmttest.TextFunctions, 1, nil, 0},
 		// A default computed once for the statement gives every row what it should have, since the bytes
 		// of randomblob are the same in every draw and the clock stands. Only the count of the draws
 		// tells it, which the statements of an engine of the simulation share.

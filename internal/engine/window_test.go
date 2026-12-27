@@ -1261,7 +1261,7 @@ func judgeWindow(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 			count("an overflow of a sum in SQLite's order of the rows alone")
 		}
 	case got.err == "" && c.Query && (text.err != "" || text.String() != got.String() || m.Total() && !slices.Equal(text.rows, got.rows)):
-		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+		return fail("%v", againstText(got, text))
 	}
 	if failure := judgeForm(c, got, count); failure != "" {
 		return fail("%v", failure)

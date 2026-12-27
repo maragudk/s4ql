@@ -111,7 +111,7 @@ func sumSequence(r Rand) []Call {
 	lists := []string{
 		"sum(r), avg(r), avg(i), min(r * 0.0), max(r * 0.0)",
 		// An average of small integers has a fraction, which that of i is too large for.
-		"avg(k), avg(j - 1) where k > 0",
+		"avg(k), avg(j - 1) where k > 1",
 		"avg(k + g), sum(k)",
 		"sum(i)",
 		"sum(r), avg(i), sum(i) - 1, min(r * 0.0), max(r * 0.0) where g = 1",
