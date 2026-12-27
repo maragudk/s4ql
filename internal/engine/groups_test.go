@@ -146,6 +146,10 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 			continue
 		}
 		result, err := plan.Groups(c.Src, q, args, cols, back, math.MaxInt, p.walkQuery(nil))
+		if err != nil && p.o.unlimited(t, c.Src, args...).err == "1/1: integer overflow" {
+			// The argument of an aggregate, or a sum, overflows in SQLite, which gives no row then to look at.
+			return p.unmodelled(c, a)
+		}
 		is.NotError(t, err, c.Src)
 		var rows []string
 		for _, row := range result.Queries {
@@ -994,4 +998,32 @@ func TestEngine_groupZeros(t *testing.T) {
 	is.Equal(t, "", got.err, got.message)
 	got = d.i.query("select r, min(a), max(k), min(a + 0) from (" + long + ") where k < 0 group by r")
 	is.Equal(t, "not supported", got.err, got.message)
+}
+
+func TestPair_grouped(t *testing.T) {
+	for _, src := range []string{
+		"select octet_length(b), min(abs(cast(s as integer))) as x from texts group by octet_length(b)",
+		"select octet_length(b), min(abs(cast(s as integer))) as x from texts group by octet_length(b) order by x, octet_length(b)",
+		"select octet_length(b), sum(k) as x from texts group by octet_length(b)",
+	} {
+		t.Run("should judge groups of which SQLite gives none, since an aggregate overflows: "+src, func(t *testing.T) {
+			p := newPair(t, newInstance(t, engine.Options{}), nil)
+			for _, s := range []string{
+				"create table texts (k int primary key, s text, b blob) strict, without rowid",
+				"insert into texts values (1, '5', x'01'), (9223372036854775807, '-9223372036854775808', x'02')",
+			} {
+				is.Equal(t, "", p.step(stmttest.Call{Src: s, Supported: true}))
+			}
+
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}))
+			is.Equal(t, "1/1: integer overflow", p.last.err)
+
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			got := p.last
+			got.err, got.message, got.rows = "", "", []string{"1,5", "2,7"}
+			failure := p.grouped(stmttest.Call{Src: src, Query: true, Supported: true}, s.(*stmt.Select), nil, got, false)
+			is.True(t, strings.Contains(failure, "the engine gives columns") || strings.Contains(failure, "the engine gives rows"), failure)
+		})
+	}
 }
