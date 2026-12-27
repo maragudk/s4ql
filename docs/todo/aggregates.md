@@ -290,14 +290,29 @@ Each line has what draws, what takes the rows, and whether their order can chang
 
 ### Known differences from SQLite
 
-- **A sum over a body with `row_number()`.** `select sum(r) from (select r, row_number() over (order by h) as n from t)`: SQLite gives the rows of the body in the order of the window, and s4ql in that of the table. The last bits can differ, and one of the two can overflow. So can the sign of the zero that a `distinct`, a `min`, a `max`, or a `group by` over such a body shows, also over a table without an index: `select min(z) from (select z, row_number() over (order by k desc) as n from t)`.
-- **What reads a `distinct`.** `select sum(r) from (select distinct g, r from t)`: SQLite adds the rows in the order of its scan, and s4ql in that of the listed columns, where a spool compares them. The same holds for the zero that a `distinct`, a `group by`, a `min`, or a `max` over it shows. SQLite gives s4ql's answer for the body with `order by 1, 2 limit 1000000`.
 - **An `order by` without a `limit` in a body.** s4ql refuses it. Without it, a sum in the `select` around the body is that of the forward order. `order by k desc limit 1000` in the body keeps the order, and gives SQLite's sum for it.
 
 ### Open
 
-- The model of windows in a body cannot say which sum SQLite gives. The checks compare with SQLite's sum for the body in the order of its table where the body is one table. For the others, such as a join, they take any real beside equal integers and counts, and an integer overflow of one of the two, if the body has a `row_number()`, and count it.
 - Where no model judges a statement, as in `FuzzSQL`, the checks take a zero of the other sign if SQLite gives it on any path to the tables, not only on the one that s4ql reads by.
 - Which groups come first is drawn, and a window holds the groups until all are read. So whether such a statement is over `Options.SpoolLimit` can depend on the draw, where the sets of a `count(distinct)` need most of the limit.
 - Two rows of a `union all` that are equal but for their `row_number()` always come in the order of their numbers under an `order by` that lists all columns of the body: `select k, row_number() over (order by k) as n from (select k from t union all select k from t) order by k`. They came so before. The spec asks for a drawn order.
 - A text within a few bytes of the length limit can meet it by the draw: the record of a `distinct` or of a window holds the number of the row, whose size grows with it.
+
+## The order of a body, 2026-12-27
+
+`select min(z) from (select z, row_number() over (order by k desc) as n from t)` could show the zero of the other sign, on no path of SQLite's, and `select sum(i) from (select distinct i from t)` could give a sum where SQLite's overflows. A body that a `select` reads forward now gives its rows in SQLite's order. The code is in `bodyorder.go` and `window.go` (`windowRows`).
+
+### What SQLite does
+
+- **A body with a `row_number()`** gives its rows in the order of the first window in its list that has one. Rows of a `union all` that are the same in every column keep their order.
+- **A body with a `distinct`** gives each row where the first of the equal ones came, also over one table.
+- **A body with a `group by`** gives its groups ascending by the terms, with three exceptions. An `order by` in the body below that has the terms gives them its directions. An `order by` of the compound around an arm gives its directions to the terms of the arm, by their places, where the two have the same number of terms. And where the rows of each group come side by side from the table, no sort runs, and the groups come as the table is read: where the terms are the first columns of the table as it is stored, in any order, or where every row is a group of its own, since the terms hold the whole key.
+
+s4ql does the same in each case (`level.arrives`, `build.groupsOf`, `loopedTerms`). An index that SQLite reads the table by is another path, as [before](../roadmap.md#order-of-rows-and-expressions).
+
+### Checks
+
+- **By hand:** `TestEngine_bodyArrival` and `TestEngine_windowBody`, against SQLite.
+- **The profile `insertorder`** draws such bodies too, with zeros of both signs, reals whose sum follows the order, and integers that overflow. The planted bugs are `windowBodyScanned`, `bodyDistinctSorted`, and `bodyGroupsAscend`.
+- **Three excuses of the checks are gone.** They took any real beside equal integers for a sum over a body with a `row_number()`, and turned the windows of a body into the order of its table. They hid other answers: another group that a `limit` kept, and a `sum` of 0 for 1. The models of windows and of `distinct` now give SQLite's order in a body, and the checks hold s4ql to it.
