@@ -145,7 +145,7 @@ var idleWorkload = func() workload {
 // planted bug runs it.
 var heldWorkload = func() workload {
 	w := idleWorkload
-	w.held = true
+	w.held, w.idle = true, 3*time.Minute
 	return w
 }()
 
@@ -8701,6 +8701,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// This one runs in the hammer environment, as turnMixed does. There 13 of the first 100 seeds find
 		// it by its own violation, and in the default one 1 of them does.
 		{"instrBytes", hammerWorkload, "hammer", stmttest.TextFns, chosen},
+		// The bugs of lower, hex, and ||, on the profiles whose expressions hold them most often: what they compute is
+		// stored, or returned, and a NULL in place of a text fails in what reads it.
+		{"lowerUnicode", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", otherRow, ` gives columns "`}},
+		{"hexNull", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", `the engine gives the error "`}},
+		{"hexLower", defaultWorkload, "default", stmttest.ValuesExprs, []string{otherRow, returnedOther}},
+		{"concatTurned", defaultWorkload, "default", stmttest.ValuesExprs, []string{otherRow, returnedOther}},
+		{"concatNull", defaultWorkload, "default", stmttest.ValuesExprs, append([]string{otherRow, errorOther, returnedOther, countedOther, failsOther, eventOther}, stored...)},
 		{"nullArgument", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"extremeNull", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"roundEven", defaultWorkload, "default", stmttest.TextFns, chosen},

@@ -1011,3 +1011,47 @@ func ExistsWalk(a *WriteAccess, q *stmt.Select, args []any, limit int, query fun
 	}
 	return false, nil, nil
 }
+
+// tieSequence opens every other sequence that has a select list and no aggregates with the table ties, on which two
+// rows tie in each sort by an alias, two subqueries of one statement fail in different ways, and an update or a
+// delete changes what its own EXISTS finds. A random table rarely holds any of them.
+func tieSequence(r Rand) []Call {
+	if r.IntN(2) != 0 {
+		return nil
+	}
+	pick := func(options ...string) string { return options[r.IntN(len(options))] }
+	setup := []string{"create table if not exists ties (k int primary key, a int, b int, s text) strict, without rowid"}
+	keys := []int{0, 1, 2, 3, 4, 5}
+	shuffle(r, keys)
+	for _, k := range keys {
+		// The row with the key 1 alone has the least a.
+		setup = append(setup, fmt.Sprintf("insert into ties values (%v, %v, %v, %v) on conflict (k) do update set a = excluded.a, b = excluded.b", k+1, min(k, 2), k%2, pick("'x'", "'y'", "null")))
+	}
+	again := Call{Src: strings.Join(setup, "; "), Statements: len(setup), Each: true}
+	var calls, queries []Call
+	for _, src := range setup {
+		calls = append(calls, Call{Src: src, Supported: true})
+		again.Supports = append(again.Supports, true)
+	}
+	add := func(src string) {
+		queries = append(queries, Call{Src: src, Supported: true, Query: strings.HasPrefix(src, "select")})
+	}
+	for _, term := range []string{"a + 1", "b * 2", "s is null", "a > 1"} {
+		add("select k, " + term + " as x from ties" + pick("", " where k > 0", " where b >= 0") + " order by x" + pick("", " desc"))
+	}
+	divides, several := "(select k from ties where k = 1 and 6 / (k - 1) > 0)", "(select "+pick("k", "a")+" from ties)"
+	for _, head := range []string{"select k from ties", "update ties set b = 3", "delete from ties"} {
+		first, second := divides, several
+		if r.IntN(2) == 0 {
+			first, second = second, first
+		}
+		add(head + " where a = " + first + " and b = " + second)
+	}
+	shuffle(r, queries)
+	calls = append(calls, again)
+	calls = append(calls, queries...)
+	for _, head := range []string{"update ties set a = 7", "delete from ties"} {
+		calls = append(calls, again, Call{Src: head + " where exists (select 1 from ties where a = 0)", Supported: true})
+	}
+	return append(calls, again)
+}

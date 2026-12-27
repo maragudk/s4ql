@@ -168,7 +168,7 @@ func (d *correlatedDraw) scalar(s joinSide) joinTerm {
 	case 10:
 		// The rows of the statement decide whether it has a value, which is one of theirs.
 		list, tail = s.column(d.pick("k", "g")), " order by "+q.column("k")+" limit 1"
-	case 11:
+	case 11, 12:
 		if !d.calm {
 			// Often two rows.
 			list = c()

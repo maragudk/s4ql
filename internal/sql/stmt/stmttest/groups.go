@@ -45,9 +45,9 @@ func batchRows(r Rand, g, j int) ([]string, map[string]string) {
 	return rows, sample
 }
 
-// groupSequence opens some of the sequences without a totals table.
+// groupSequence opens every other sequence without a totals table.
 func groupSequence(r Rand) []Call {
-	if r.IntN(3) != 0 {
+	if r.IntN(2) != 0 {
 		return nil
 	}
 	setup := []string{

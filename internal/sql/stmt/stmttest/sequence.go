@@ -555,6 +555,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 			q.aggregateCalls = groupSequence(q.entity(areaAggregates, "groups"))
 		}
 	}
+	if p.on(areaSelectList) && !p.on(areaAggregates) {
+		q.aggregateCalls = tieSequence(q.entity(areaSelectList, "ties"))
+	}
 	if p.on(areaJoins) {
 		q.joins = newJoinSequence(q.entity(areaJoins, "tables"))
 	}

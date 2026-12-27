@@ -1493,7 +1493,11 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 		case stmt.FuncCoalesce, stmt.FuncIfnull, stmt.FuncNullif, stmt.FuncIif, stmt.FuncIf, stmt.FuncMin, stmt.FuncMax:
 			return b.choice(n, row)
 		case stmt.FuncHex:
-			return b.hex(n, row)
+			v, err := b.hex(n, row)
+			if b.fault != 0 && err == nil {
+				return b.faultyHex(n, v, row)
+			}
+			return v, err
 		case stmt.FuncStrftime:
 			return b.strftime(n, row)
 		case stmt.FuncRandomblob:
@@ -1512,6 +1516,9 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 		// allocation where it is larger than the limit.
 		if len(v.text)+1 > b.limit {
 			return Value{}, &Error{Kind: ErrTooLong, Op: n.kind, Function: n.function, Span: n.span}
+		}
+		if b.fault == FaultLowerUnicode {
+			return textValue(strings.ToLower(v.text)), nil
 		}
 		return textValue(lower(v.text)), nil
 	case stmt.ExprIsNull:
@@ -1534,6 +1541,11 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 	r, err := b.evalNode(n.right, row)
 	if err != nil {
 		return Value{}, err
+	}
+	if b.fault != 0 && n.kind == stmt.ExprConcat && len(l.text)+len(r.text) <= b.limit {
+		if v, ok := b.faultyConcat(l, r); ok {
+			return v, nil
+		}
 	}
 	if l.kind == kindNull || r.kind == kindNull {
 		return Value{}, nil
