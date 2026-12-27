@@ -781,6 +781,7 @@ var plantable = map[string]func(b *bugs){
 	"windowDescAscends":     func(b *bugs) { b.windowDescAscends = true },
 	"bodyDistinctSorted":    func(b *bugs) { b.bodyDistinctSorted = true },
 	"bodyGroupsAscend":      func(b *bugs) { b.bodyGroupsAscend = true },
+	"groupsKnowWhere":       func(b *bugs) { b.groupsKnowWhere = true },
 	"windowBodyScanned":     func(b *bugs) { b.windowBodyScanned = true },
 	"meetsTaken":            func(b *bugs) { b.meetsTaken = true },
 	"meetsInKey":            func(b *bugs) { b.meetsInKey = true },

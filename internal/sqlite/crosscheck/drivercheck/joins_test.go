@@ -915,7 +915,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	is.NotError(tb, err, src)
 	if isSelect {
 		// The rows without an error, or those before it.
-		if failure := p.strayRows(raised, args, r, o, sel); failure != "" {
+		if failure := p.strayRows(src, raised, args, r, o, sel); failure != "" {
 			return failure
 		}
 	}
@@ -973,7 +973,12 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	if all || isSelect && stmttest.HasWindow(sel) {
 		form := stmttest.RaisedForm{Sorted: true, Windowed: !all, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
 		for _, text := range raised.Demands(form) {
-			if failure := p.trial(o, text, args); failure != "" {
+			failure := p.trial(o, text, args)
+			if failure == stmttest.GivenOverflow && raised.Raised(failure) == "" && isSelect && sel.Body != nil && p.trial(o, firstStatement(src), args) == "" {
+				// A body can give its rows in another order in this text than in the statement, whose sum does not overflow.
+				continue
+			}
+			if failure != "" {
 				return fmt.Sprintf("a value of the text has the error %q", cmp.Or(raised.Raised(failure), failure))
 			}
 		}
@@ -999,10 +1004,10 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	return p.rowsOutcome(src, c, args, raw, r, o, p.crosses.Name+": "+p.crosses.TextForm(s)+": ran", want)
 }
 
-// strayRows is [stmttest.Strays] of the rows of r, those of the select sel of raised with the arguments args as SQLite
+// strayRows is [stmttest.Strays] of the rows of r, those of the select sel of the text src and of raised with the arguments args as SQLite
 // binds them, or those before its error, against those of o with NULL for what fails. The sign of a zero can differ where
 // [stmttest.ShowsOne] says so.
-func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runner, sel *stmt.Select) string {
+func (p *pair) strayRows(src string, raised *stmttest.Raised, args []any, r outcome, o runner, sel *stmt.Select) string {
 	tb := p.tb
 	tb.Helper()
 	if len(r.before) == 0 && len(r.rows) == 0 {
@@ -1032,6 +1037,11 @@ func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runne
 		return all
 	}
 	want := run(tb, o, callQuery, text, [][]any{stmttest.Used(text, args)}, mattnText)
+	if want.err == stmttest.GivenOverflow && sel != nil && sel.Body != nil && stmttest.AddsUpAll(sel) && len(r.before) == 0 && p.trial(o, firstStatement(src), args) == "" {
+		// The body gives its rows in another order in the text than in the statement, whose sum does not overflow. SQLite's own row is
+		// what the one of s4ql is compared with next.
+		return ""
+	}
 	if want.err == stmttest.GivenOverflow && sel != nil && !stmttest.AddsUpAll(sel) {
 		// A group or an arm has a sum that overflows, whose row s4ql can reach after others.
 		form.Totals = true

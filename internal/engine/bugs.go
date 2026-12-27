@@ -585,6 +585,9 @@ type bugs struct {
 	bodyDistinctSorted bool
 	// bodyGroupsAscend gives the groups of a body or an arm ascending, whatever ORDER BY is in it or around it.
 	bodyGroupsAscend bool
+	// groupsKnowWhere gives the groups of a body in the order that its own WHERE and ON decide, without what its HAVING and the
+	// selects around it say of its columns.
+	groupsKnowWhere bool
 	// windowBodyScanned gives the rows of a body with a row_number() in the order in which it reads them, and not in that of the
 	// window.
 	windowBodyScanned bool

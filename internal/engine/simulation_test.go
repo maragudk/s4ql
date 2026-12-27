@@ -8971,6 +8971,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"windowBodyScanned", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		{"bodyDistinctSorted", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		{"bodyGroupsAscend", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
+		{"groupsKnowWhere", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		// The rows that stay are in the commit too, as in seed 4611686018427415698.
 		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds", " for its key after the statements of the commit"}},
 		// The bugs of the order of rows, of the rows before an error, and of the columns of REAL and BLOB.
@@ -8999,7 +9000,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"nullArgument": `\b(length|octet_length|upper|substr|substring|replace|l?trim|rtrim|instr|round|unicode|char)\(| as (int|integer|real|text|blob)\)`,
 		"extremeNull":  `\b(min|max)\(`, "roundEven": `round\(`,
 		// The insert, or the rows of its table after it.
-		"meetsTaken": ofInserts, "meetsUnmoved": ` do update set [ku] = |of the table [dw]\b`, "meetsZeroSame": ` (into|from) d\b|of the table d\b`, "mergedDescends": ofInserts, "meetsInKey": ` (into|from) w\b|of the table w\b`,
+		"groupsKnowWhere": ` having g = | where g = `,
+		"meetsTaken":      ofInserts, "meetsUnmoved": ` do update set [ku] = |of the table [dw]\b`, "meetsZeroSame": ` (into|from) d\b|of the table d\b`, "mergedDescends": ofInserts, "mergedDrawn": ofInserts, "meetsInKey": ` (into|from) w\b|of the table w\b`,
 		"jsonComma": `->`, "jsonFirstName": `->`, "jsonMalformedNull": `->`, "jsonLastOff": `\[#-`, "jsonSplitName": `a\.b`, "jsonMissingNull": `->`,
 		"jsonSpace": ` -> `, "jsonCanonical": ` -> `, "jsonEscaped": ` ->> `, "jsonNullText": ` ->> `, "jsonTrueAny": ` ->> `, "jsonWide": ` ->> `,
 	}
@@ -9062,7 +9064,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"callsRefused":            " group by c",
 		"unionsJoined":            " union all ",
 		"unionAllLast":            " union all ",
-		"mergedDrawn":             " union ",
 		"windowBodyScanned":       "row_number()",
 		"bodyDistinctSorted":      "(select distinct ",
 		"bodyGroupsAscend":        " group by ",

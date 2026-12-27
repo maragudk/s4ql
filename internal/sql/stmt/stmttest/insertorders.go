@@ -148,6 +148,25 @@ func (d *orderDraw) settled() string {
 	case 2:
 		body = d.pick("select distinct z, v, g from m"+where, "select distinct v, z, g from m"+where, "select distinct m.z, m.v, p.a as g from m join p on p.k = m.g", "select distinct z, v, g from (select z * 1.0 as z, v, g, k from m order by k desc limit 9)")
 	case 3, 4, 5:
+		if d.r.IntN(2) == 0 {
+			// What the HAVING and the select around it say of a term.
+			order := d.pick("k", "k", "v", "z")
+			from, equal := "select * from m", d.pick("1", "2", "3")
+			if d.r.IntN(6) > 0 {
+				// Every row has the value.
+				from, equal = "select k, z, v, g - g as g from m", "0"
+			}
+			over := d.pick("select sum(z) from x", "select sum(v), count(*) from x", "select sum(v), count(*) from x")
+			if d.r.IntN(3) > 0 {
+				// The largest is a zero.
+				from, over = from+" where z <= 0.0", "select max(z), min(z) from x"
+			}
+			body = "select max(z) as z, max(v) as v, g from (" + from + " order by " + order + " desc" + map[bool]string{true: "", false: ", k"}[order == "k"] + " limit 9) as q group by g, " + order
+			if d.r.IntN(2) == 0 {
+				return d.over(over, body+" having g = "+equal)
+			}
+			return d.over(over+" where g = "+equal, body)
+		}
 		body = "select max(z) as z, max(v) as v, max(g) as g from "
 		switch d.r.IntN(7) {
 		case 0:

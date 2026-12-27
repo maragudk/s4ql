@@ -210,14 +210,16 @@ func castAffinity(e stmt.Expression) string {
 	return map[stmt.Function]string{stmt.FuncCastInteger: "INT", stmt.FuncCastReal: "REAL", stmt.FuncCastText: "TEXT", stmt.FuncCastBlob: "BLOB"}[e.Function]
 }
 
-// where adds what the expression e of a HAVING or a WHERE says, if it has no aggregate.
-func (q *equalities) where(e stmt.Expression, of map[string]int, to func(position int) int) {
+// having adds what the expression e of the HAVING of a select says, if it has no column but the terms of its GROUP BY, and no aggregate.
+func (q *equalities) having(e stmt.Expression, terms []stmt.Expression, of map[string]int, to func(position int) int) {
 	switch {
 	case e.Kind == stmt.ExprAnd:
 		for _, o := range e.Operands {
-			q.where(o, of, to)
+			q.having(o, terms, of, to)
 		}
-	case e.HasAggregate():
+	case e.HasAggregate(), slices.ContainsFunc(expressionPositions(e, of), func(p int) bool {
+		return !slices.ContainsFunc(terms, func(t stmt.Expression) bool { return t.Kind == stmt.ExprColumn && of[t.Column.Fold()] == p })
+	}):
 	case e.Kind == stmt.ExprCompare && e.Operator == stmt.OpEqual, e.Kind == stmt.ExprIn && e.Operator == stmt.OpIn && len(e.Operands) == 2 && !e.Operands[1].HasColumn():
 		q.equal(e.Operands[0], e.Operands[1], 0, of, to)
 	case e.Kind == stmt.ExprIsNull && e.Operator == stmt.OpIsNull && e.Operands[0].Kind == stmt.ExprColumn:
@@ -320,11 +322,17 @@ func (l *level) equalities(conditions []condition) *equalities {
 				}
 			}
 		}
+		if l.bugs.groupsKnowWhere {
+			return
+		}
 		for _, h := range s.Having {
-			q.where(h, of, to)
+			q.having(h, s.GroupBy, of, to)
 		}
 	}
 	add(l.query.Select, of, same)
+	if l.bugs.groupsKnowWhere {
+		return q
+	}
 	// to gives the column of the table of the level that a result column of in shows, or -1.
 	to := l.columnOf
 	for in := l; in.around != nil && !in.query.Select.Limited() && !in.held() && !slices.ContainsFunc(in.query.Select.Results, isWindow); in = in.around {
