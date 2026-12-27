@@ -334,6 +334,29 @@ func TestReader_Read(t *testing.T) {
 		})
 	}
 
+	t.Run("should stop when the rollback before it fixes its state again cannot be prepared", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			h := &yieldHook{Host: w.host, site: "core: a read before the check of the lease"}
+			d := w.openWith(t, "a", h, w.client(), core.Options{})
+			is.NotError(t, d.Wait(t.Context()))
+			transact(t, d, create("t1", 1, "k"))
+			rd, err := d.Reader(t.Context())
+			is.NotError(t, err)
+			var once sync.Once
+			commit := func() {
+				once.Do(func() {
+					transact(t, d, upsert("t1", 1))
+					transact(t, d, upsert("t1", 2))
+					rd.FailRollback()
+				})
+			}
+			h.f.Store(&commit)
+			_, err = rd.Read(t.Context())
+			is.Error(t, core.ErrRollbackOpen, err)
+			is.Error(t, core.ErrStopped, d.Err())
+		})
+	})
+
 	// Instance a holds the lease, and a read on a passes its first check. a is then cut off from the
 	// store for longer than its lease, b takes the lease, and commits X. a takes the lease back after
 	// b has released it, and catches up. The read fixes its state between the two checks, and must be

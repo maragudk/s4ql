@@ -702,8 +702,8 @@ func (s *uniqueOrderSequence) distinct(d *uniqueOrderDraw) orderedForm {
 	from, rows := "people", []orderedFrom{s.tables[0].all("")}
 	where, test := "", false
 	var write func(list, tail string, more []string) string
-	switch d.r.IntN(5) {
-	case 0:
+	switch d.r.IntN(6) {
+	case 0, 5:
 		from, rows = s.joined(d)
 	case 1:
 		write = s.inner(d, &form)

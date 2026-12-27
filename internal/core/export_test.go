@@ -241,6 +241,11 @@ func (d *DB) FailWriterRollback() {
 	d.w.rollbackSQL = "rollback to"
 }
 
+// FailRollback makes SQLite fail to prepare the next rollback of the reader.
+func (rd *Reader) FailRollback() {
+	rd.c.rollbackSQL = "rollback to"
+}
+
 // FailRollback makes SQLite fail to prepare the rollback that ends the read transaction.
 func (r *ReadTx) FailRollback() {
 	r.c.rollbackSQL = "rollback to"

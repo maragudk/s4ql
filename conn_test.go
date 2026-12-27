@@ -4036,6 +4036,7 @@ func TestConn_parameters(t *testing.T) {
 			rows int
 		}{
 			{text, []any{sql.Named("a", 3), sql.Named("b", 7), sql.Named("c", 1)}, `s4ql: wrong arguments: the argument named "c", and no parameter of that name`, 4},
+			{"delete from p where k = :a; update p set k = :b where k = :a", []any{sql.Named("a", 3), sql.Named("c", 1)}, `s4ql: wrong arguments: the argument named "c", and no parameter of that name`, 4},
 			{text, []any{sql.Named("a", 3), sql.Named("b", 7), sql.Named("a", 1)}, `s4ql: wrong arguments: two arguments named "a"`, 4},
 			{text, []any{sql.Named("a", 3), 7}, `s4ql: wrong arguments: argument 2 has no name, and argument 1 is named "a"`, 4},
 			{text, []any{3, 7, 8}, "s4ql: wrong number of arguments: 3 for a text whose 2 statements have 2 parameters", 4},
@@ -4752,6 +4753,7 @@ func TestClose(t *testing.T) {
 			answered <- conn.QueryRowContext(t.Context(), select1).Scan(&v)
 		}()
 		<-waits
+		is.Equal(t, int64(0), h.spare.Load(), "the statement did not wait for the close of the rows")
 		close(release)
 
 		// The close of the rows hands the connection to the statement, which then runs on an
@@ -4865,6 +4867,10 @@ func openLogged(t *testing.T, w *world, h host.Host, log *panickyLog) *sql.DB {
 type turnHost struct {
 	*sim.Free
 	waits atomic.Pointer[func()]
+	// spare counts the waits that found a permit free, of the connections of the host. The one permit of
+	// a connection is taken when it is made, so a call that finds one free runs beside the call that it
+	// waits for.
+	spare atomic.Int64
 }
 
 // at a wait for the turn of a connection, call f from now on, or nothing if f is nil. f can set the
@@ -4882,20 +4888,36 @@ func (h *turnHost) NewSemaphore(name string, n int) host.Semaphore {
 	if name != "turn of the connection" {
 		return s
 	}
-	return &turnSemaphore{Semaphore: s, h: h}
+	turn := &turnSemaphore{Semaphore: s, h: h}
+	turn.free.Store(int64(n))
+	return turn
 }
 
 // turnSemaphore is the semaphore of the turn of a connection on a [turnHost].
 type turnSemaphore struct {
 	host.Semaphore
 	h *turnHost
+	// free permits. A release counts before the permit is free, so it is never too low.
+	free atomic.Int64
 }
 
 func (s *turnSemaphore) Acquire(ctx context.Context) error {
 	if f := s.h.waits.Load(); f != nil {
+		if s.free.Load() > 0 {
+			s.h.spare.Add(1)
+		}
 		(*f)()
 	}
-	return s.Semaphore.Acquire(ctx)
+	err := s.Semaphore.Acquire(ctx)
+	if err == nil {
+		s.free.Add(-1)
+	}
+	return err
+}
+
+func (s *turnSemaphore) Release(ctx context.Context) {
+	s.free.Add(1)
+	s.Semaphore.Release(ctx)
 }
 
 // closeBeside closes a database many times over, each time a new one that holds t1 with three rows,

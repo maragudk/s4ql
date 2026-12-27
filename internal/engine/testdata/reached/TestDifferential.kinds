@@ -4390,9 +4390,8 @@
 1	reached: forward: answer that another order changes: DISTINCT over a UNION
 3	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
 1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
-# Left out on 2026-12-27, when the rows of a DISTINCT in a body came in SQLite's order alone: the profile forward reaches it
-# twice, and TestConn_differential keeps it.
-#   reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
+3	reached: forward: answer that another order changes: GROUP BY over a UNION
+2	reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
 8	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 7	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 5	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
@@ -4477,16 +4476,15 @@
 3	reached: union: zeros of both signs that a UNION merges: within an arm
 1	reached: forward: answer that another order changes: GROUP BY over a body with GROUP BY
 1	reached: forward: arm with no table
+6	reached: forward: bodies of both kinds under GROUP BY and LIMIT
 1	reached: forward: compound in an arm of another
+4	reached: forward: condition over a merged body: primary key
+8	reached: forward: error of the last arm of a UNION
 3	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
 3	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
 9	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
 10	reached: forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
 2	reached: union: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
-# Left out on 2026-12-25, with the merge of the profile json: no run reaches these three times any
-# more, as a required kind must be.
-#   reached: forward: bodies of both kinds under GROUP BY and LIMIT
-#   reached: forward: condition over a merged body: primary key
 
 11	reached: nested: DISTINCT of an expression with a column outside the subquery: no rows
 19	reached: nested: DISTINCT of an expression with a column outside the subquery: rows
@@ -4571,10 +4569,6 @@
 5	reached: nested: refused: write the table of a column outside the subquery in both terms
 1159	reached: nested: write: no rows
 901	reached: nested: write: rows
-# Left out on 2026-12-26, when four branches were merged together, which moves the draws of the profile: it reached
-# these three times and does so twice now. The profile union reaches the error of a last arm 70 times.
-#   reached: forward: answer that another order changes: GROUP BY over a UNION
-#   reached: forward: error of the last arm of a UNION
 # The computed columns of a body, and the aggregates of randomblob over one, of the profile bodyanswers: a third of what it reaches.
 50	reached: answers: a merged body under GROUP BY
 8	reached: answers: a merged body under GROUP BY and LIMIT

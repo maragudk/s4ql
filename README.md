@@ -52,6 +52,8 @@ As of 2026-12-27:
   - Several statements in one `Exec`, run one after another. `Query` and `Prepare` take one.
   - Storage: a database is a log of commits in S3, with a local SQLite cache. One instance at a time holds a lease on it. Commits, recovery after a crash, and replay of the log work.
   - Observability: structured log events through `log/slog`, and, if the caller passes a tracer provider in the options, OpenTelemetry spans for statements, transactions, commits, the lease, and each request to S3.
+
+  The SQL that s4ql runs and refuses is listed in [docs/dialect.md](docs/dialect.md).
 - **How it is checked:** against SQLite with generated statements, in the engine and through `database/sql`, in a deterministic simulation with planted bugs, and with mutation testing and fuzzing. The storage is also tested against a real S3-compatible bucket in CI.
 - **Not built:** the other actions of a foreign key, `not` of a condition, other functions, such as `quote`, and other operators, bare columns beside aggregates, `total`, and `distinct` in other aggregates, `offset`, `right` and `full join`, `using`, joins in parentheses, in scalar subqueries, and in `exists`, comma joins, `with recursive`, a common table expression or a subquery in `from` inside a subquery, `intersect` and `except`, `with` before an `update`, a `delete`, or an `insert` of `values`, opening from a snapshot, and a statement while rows of the same transaction are open.
 - **Next:** consolidation of what is built, and then snapshots in production, which shorten the open of an empty cache. The rest, by area, is in the [roadmap](docs/roadmap.md#at-a-glance).

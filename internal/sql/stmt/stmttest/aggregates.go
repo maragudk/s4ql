@@ -110,6 +110,9 @@ func sumSequence(r Rand) []Call {
 	calls = append(calls, setup, setup)
 	lists := []string{
 		"sum(r), avg(r), avg(i), min(r * 0.0), max(r * 0.0)",
+		// An average of small integers has a fraction, which that of i is too large for.
+		"avg(k), avg(j - 1) where k > 1",
+		"avg(k + g), sum(k)",
 		"sum(i)",
 		"sum(r), avg(i), sum(i) - 1, min(r * 0.0), max(r * 0.0) where g = 1",
 		"sum(r), avg(r), avg(i) where g = 1 and j <= 0",
@@ -136,6 +139,7 @@ func sumSequence(r Rand) []Call {
 		Call{Src: "select sum(r), avg(r), min(r * 0.0), max(r * 0.0) from totals where k >= 0", Query: true, Supported: true},
 		Call{Src: "select sum(i), sum(r) from totals where g = 1 and j <= 0", Query: true, Supported: true},
 		Call{Src: "select sum(i) from totals where k >= 0", Query: true, Supported: true},
+		Call{Src: "select avg(k), avg(k * 3) from totals where j <= 0", Query: true, Supported: true},
 	)
 	for _, prefix := range []string{"select k from totals", "update totals set g = 1", "delete from totals"} {
 		for _, fn := range []string{"sum", "avg"} {

@@ -50,6 +50,16 @@ const (
 	FaultSubstrStart
 	// FaultUpperUnicode makes upper change letters beyond ASCII too.
 	FaultUpperUnicode
+	// FaultLowerUnicode makes lower change letters beyond ASCII too.
+	FaultLowerUnicode
+	// FaultHexLower makes hex write its digits in lower case.
+	FaultHexLower
+	// FaultHexNull makes hex of a NULL give NULL, where it gives an empty text.
+	FaultHexNull
+	// FaultConcatTurned makes || write its right operand before its left one.
+	FaultConcatTurned
+	// FaultConcatNull makes || give its other operand for a NULL.
+	FaultConcatNull
 	// FaultTrimSpaces makes trim, ltrim, and rtrim take spaces off where they are given other characters.
 	FaultTrimSpaces
 	// FaultReplaceEmpty makes replace find the empty text before every character.
@@ -92,6 +102,17 @@ const (
 	// FaultJSONWide makes ->> of a number that is no integer of 64 bits give SQLite's integer for it in a cast to one.
 	FaultJSONWide
 )
+
+// faultyConcat gives l || r with the planted fault of b, and whether the fault changes it.
+func (b Bound) faultyConcat(l, r Value) (Value, bool) {
+	switch {
+	case b.fault == FaultConcatTurned && !l.Null() && !r.Null():
+		return textValue(r.text + l.text), true
+	case b.fault == FaultConcatNull && l.Null() != r.Null():
+		return textValue(l.text + r.text), true
+	}
+	return Value{}, false
+}
 
 // faultyFind gives what [Bound.find] gives for the document doc at the path p with the planted fault of b.
 func (b Bound) faultyFind(doc string, p jsondoc.Path) (jsondoc.Value, bool, error) {

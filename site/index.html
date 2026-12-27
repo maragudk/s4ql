@@ -677,8 +677,8 @@ footer ul {
     </div>
     <dl class="sheet">
       <div><dt class="caps">Nothing to operate</dt><dd>There is no server, no cluster, and no replica to look after. The bucket is the only infrastructure and the source of truth.</dd></div>
-      <div><dt class="caps">A database per user</dt><dd>Each database is a key prefix, so one bucket holds as many databases as you like. One database per user costs nothing extra, and write-heavy work spreads across them.</dd></div>
-      <div><dt class="caps">SQLite's SQL, strictly</dt><dd>s4ql speaks a strict subset of SQLite's SQL. Whatever it accepts behaves exactly as in SQLite. Everything else is rejected, never reinterpreted.</dd></div>
+      <div><dt class="caps">A database per user</dt><dd>Each database is a key prefix, so one bucket holds as many databases as you like. That makes room for one database per user, and spreads write-heavy work.</dd></div>
+      <div><dt class="caps">SQLite's SQL, strictly</dt><dd>s4ql speaks a strict subset of SQLite's SQL. A statement gives SQLite's answer or an error, never a different answer. What is not supported is refused by name.</dd></div>
       <div><dt class="caps">Trust without reading</dt><dd><a href="https://www.maragu.dev/">Markus</a> sets the goals and takes part in design and architecture; he does not review code. The bet is that a database can earn trust when its correctness is checked, not read.</dd></div>
     </dl>
   </div>
@@ -732,10 +732,12 @@ footer ul {
 
     <dl class="sheet">
       <div><dt class="caps">Interface</dt><dd><code>s4ql.Open(ctx, s4ql.Options{Bucket: "app", Prefix: "users/42", CacheDir: "cache"})</code> returns a standard <code>*sql.DB</code>.</dd></div>
+      <div><dt class="caps">SQL</dt><dd>Joins, subqueries, common table expressions, <code>union</code>, window functions, upserts, <code>returning</code>, foreign keys, and JSON reads. The <a href="https://github.com/maragudk/s4ql/blob/main/docs/dialect.md">dialect page</a> lists what runs and what is refused.</dd></div>
       <div><dt class="caps">Transactions</dt><dd>ACID within one database. No transaction spans databases.</dd></div>
       <div><dt class="caps">Writes</dt><dd>One write transaction at a time per database. A second writer waits until the first has committed or rolled back.</dd></div>
       <div><dt class="caps">Reads</dt><dd>In parallel, from a local SQLite cache, without contacting S3. Each read sees one consistent state. The cache is never ahead of S3 and can be rebuilt from the log at any time.</dd></div>
       <div><dt class="caps">Lease</dt><dd>One instance at a time holds the database's lease, recorded in the manifest. A spare instance waits and takes over when the lease is released or times out.</dd></div>
+      <div><dt class="caps">Telemetry</dt><dd>Structured log events through <code>log/slog</code>, and traces if you pass a tracer provider.</dd></div>
       <div><dt class="caps">S3 must offer</dt><dd>Strong consistency, compare-and-swap, and create-if-absent, as Amazon S3 and Tigris do.</dd></div>
     </dl>
   </div>
@@ -763,9 +765,9 @@ footer ul {
 
     <dl class="sheet">
       <div><dt class="caps">Buggify</dt><dd>Marked points in the production code do something legal but unusual in simulation: return an error, add a delay, take a rare branch. Each run switches on a different subset.</dd></div>
-      <div><dt class="caps">SQLite is the oracle</dt><dd>s4ql has its own parser and engine, and checks them against SQLite. Results and errors are compared with SQLite's, and the parser runs on SQLite's own test statements.</dd></div>
+      <div><dt class="caps">SQLite is the oracle</dt><dd>s4ql has its own parser and engine, and checks them against SQLite. Generated statements run on both, and their results and errors are compared. The parser runs on SQLite's own test statements.</dd></div>
       <div><dt class="caps">Real S3</dt><dd>A conformance suite and integration tests run against a real S3-compatible bucket on Tigris, to check that the simulated store behaves like the real one.</dd></div>
-      <div><dt class="caps">Tests that test the tests</dt><dd>Property-based tests, fuzzing, and mutation testing. Bugs are planted on purpose to count how many seeds the simulation needs to find each one.</dd></div>
+      <div><dt class="caps">Tests that test the tests</dt><dd>Bugs are planted on purpose to count how many seeds the simulation needs to find each one. Mutation testing changes the code in samples, and a test has to fail. Property-based tests and fuzzing run beside them.</dd></div>
       <div><dt class="caps">Everything written down</dt><dd>The <a href="https://github.com/maragudk/s4ql/blob/main/docs/spec.md">spec</a>, the <a href="https://github.com/maragudk/s4ql/tree/main/docs/research">research</a>, the builders' diaries, and the <a href="https://github.com/maragudk/s4ql/tree/main/docs/conversations">conversations</a> behind each decision are in the repository.</dd></div>
     </dl>
   </div>
@@ -775,7 +777,7 @@ footer ul {
   <div class="wrap">
     <div class="block-head">
       <h2 id="roadmap-h">Roadmap</h2>
-      <p>s4ql is an experiment. It is not ready for use, and anything in it may change. SQL grows in small pieces, and each piece is checked against SQLite before the next one starts.</p>
+      <p>s4ql is an experiment. It is not ready for use, and anything in it may change. SQL grows in small pieces, each checked against SQLite.</p>
     </div>
     <ol class="road">
       <li class="built">
@@ -790,32 +792,47 @@ footer ul {
       </li>
       <li class="built">
         <span class="glyph" aria-hidden="true"></span>
-        <div><h3>SQL on one table</h3><p><code>strict, without rowid</code> tables with a primary key, defaults, and indexes. <code>select</code> with <code>where</code>, <code>order by</code>, and <code>limit</code>. <code>insert</code> of one row, <code>update</code>, <code>delete</code>, and <code>returning</code>. A scalar subquery, also of another table, in the <code>where</code> of <code>select</code>, <code>update</code>, and <code>delete</code>. Arguments and transactions. Built in 15 slices.</p></div>
+        <div><h3>SQL on one table</h3><p><code>strict, without rowid</code> tables with a primary key, defaults, unique constraints, and indexes. <code>select</code> with <code>where</code>, <code>order by</code>, and <code>limit</code>. <code>insert</code>, <code>update</code>, <code>delete</code>, and <code>returning</code>. Arguments by position and by name, and transactions.</p></div>
         <span class="where caps">Built</span>
       </li>
       <li class="built">
         <span class="glyph" aria-hidden="true"></span>
-        <div><h3>Grouping and joining</h3><p><code>group by</code>, aggregates, and <code>join</code>.</p></div>
+        <div><h3>Grouping, joining, and nesting</h3><p><code>group by</code>, aggregates, and <code>distinct</code>. Inner and left joins of up to eight tables. Subqueries, common table expressions, <code>union</code>, and the window functions <code>count(*) over ()</code> and <code>row_number()</code>.</p></div>
         <span class="where caps">Built</span>
       </li>
       <li class="built">
         <span class="glyph" aria-hidden="true"></span>
-        <div><h3>Upserts and batches</h3><p>Upserts with <code>on conflict (key) do nothing</code> and <code>do update</code>, several rows per <code>insert</code>, and several statements in one <code>Exec</code>.</p></div>
+        <div><h3>Upserts and batches</h3><p>Upserts with <code>on conflict do nothing</code> and <code>do update</code>, several rows per <code>insert</code>, <code>insert ... select</code>, and several statements in one <code>Exec</code>.</p></div>
+        <span class="where caps">Built</span>
+      </li>
+      <li class="built">
+        <span class="glyph" aria-hidden="true"></span>
+        <div><h3>Foreign keys and schema changes</h3><p>Foreign keys that are always enforced, with cascades. <code>alter table</code> to add, drop, and rename columns and to rename tables.</p></div>
+        <span class="where caps">Built</span>
+      </li>
+      <li class="built">
+        <span class="glyph" aria-hidden="true"></span>
+        <div><h3>Expressions</h3><p>Arithmetic, functions of text and numbers, <code>case</code>, <code>cast</code>, the current time, random bytes, and JSON reads with <code>-&gt;</code> and <code>-&gt;&gt;</code>.</p></div>
+        <span class="where caps">Built</span>
+      </li>
+      <li class="built">
+        <span class="glyph" aria-hidden="true"></span>
+        <div><h3>A limit on what a statement holds</h3><p>Sorts, groups, <code>distinct</code>, held subqueries, and the rows of an <code>insert ... select</code> can spill to disk and share one limit, <code>Options.SpoolLimit</code>. A statement over it fails and changes nothing.</p></div>
         <span class="where caps">Built</span>
       </li>
       <li class="next">
         <span class="glyph" aria-hidden="true"></span>
-        <div><h3>Expressions</h3><p>Operators and functions. Each expression gives SQLite's answer or an error, never a different answer. Arithmetic, functions of text and numbers, and <code>cast</code> are built.</p></div>
-        <span class="where caps">Next</span>
-      </li>
-      <li class="next">
-        <span class="glyph" aria-hidden="true"></span>
-        <div><h3>A memory limit</h3><p>A statement that would hold more rows in memory than a set limit fails with a clear error and changes nothing.</p></div>
+        <div><h3>Snapshots</h3><p>An instance with an empty cache opens from a snapshot and the commits after it. Today it replays every commit.</p></div>
         <span class="where caps">Next</span>
       </li>
       <li class="later">
         <span class="glyph" aria-hidden="true"></span>
-        <div><h3>More SQL</h3><p>More of SQLite's SQL, piece by piece, and large intermediate results spooled to the cache.</p></div>
+        <div><h3>More SQL</h3><p>More of SQLite's operators and functions, and times other than the current one.</p></div>
+        <span class="where caps">Later</span>
+      </li>
+      <li class="later">
+        <span class="glyph" aria-hidden="true"></span>
+        <div><h3>A skill for coding agents</h3><p>What s4ql's SQL supports, and how to rewrite what it refuses.</p></div>
         <span class="where caps">Later</span>
       </li>
       <li class="later">
@@ -866,6 +883,7 @@ footer ul {
       <li><a href="https://pkg.go.dev/maragu.dev/s4ql">Go docs</a></li>
       <li><a href="https://github.com/maragudk/s4ql/blob/main/docs/spec.md">Spec</a></li>
       <li><a href="https://github.com/maragudk/s4ql/blob/main/docs/roadmap.md">Roadmap</a></li>
+      <li><a href="https://github.com/maragudk/s4ql/blob/main/docs/dialect.md">Dialect</a></li>
       <li><a href="https://github.com/maragudk/s4ql/blob/main/docs/todo.md">To do</a></li>
     </ul>
   </div>

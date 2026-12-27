@@ -83,7 +83,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		reads.usage, reads.sets, reads.ordered = how.usage, how.sets, how.ordered
 		reads.outside, reads.aggSubOutside = how.outside, how.aggSubOutside
 	}
-	from := build{r: r, args: args, limit: limit, env: env, how: reads, unread: q.Unread, merged: p.Conflict != nil && !how.bugs.mergedDrawn}
+	from := build{r: r, args: args, limit: limit, env: env, how: reads, merged: p.Conflict != nil && !how.bugs.mergedDrawn}
 	root, err := from.prepareLevels(ctx, q)
 	if err != nil {
 		return nil, err
@@ -144,7 +144,6 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		return nil, err
 	}
 	i.plantPositions(root.columns)
-	from.unread = nil
 	bodies := root.bodies()
 	segments, err := from.planLevels(ctx, root, true)
 	if err != nil {
@@ -367,7 +366,10 @@ func (b build) apart(ctx context.Context, s *scan, d *distinct, set []int, terms
 	listed := *d
 	listed.keys = slices.Clone(d.keys)
 	in := func(k distinctKey) bool {
-		return slices.ContainsFunc(set, func(i int) bool { return i == k.item || k.position >= 0 && r.items[i].position == k.position })
+		if k.position < 0 {
+			return slices.Contains(set, k.item)
+		}
+		return slices.ContainsFunc(set, func(i int) bool { return r.items[i].position == k.position })
 	}
 	slices.SortStableFunc(listed.keys[d.explicit:], func(a, b distinctKey) int {
 		return cmp.Compare(map[bool]int{true: 0, false: 1}[in(a)], map[bool]int{true: 0, false: 1}[in(b)])
@@ -421,7 +423,7 @@ func (b build) groupsApart(set []int, holds func(position int) bool) bool {
 // selectedOf is the plan of the select s of an insert, as [NewPlan] gives that of a select that is a statement.
 func selectedOf(s *stmt.Select) *Query {
 	q := selectOf(s)
-	q.Select, q.Unread, q.WithError = s, s.Unread, s.WithError()
+	q.Select, q.WithError = s, s.WithError()
 	return q
 }
 

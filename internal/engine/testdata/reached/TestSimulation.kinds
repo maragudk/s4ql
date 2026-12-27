@@ -1323,6 +1323,7 @@
 9	values: do nothing of several rows: refused
 6	values: do nothing with RETURNING of one row: NOT NULL constraint failed
 2	values: do nothing with RETURNING of one row: evaluation error
+1	values: do nothing with RETURNING of one row: evaluation error of a default
 225	values: do nothing with RETURNING of one row: ok
 3	values: do nothing with RETURNING of one row: refused
 9	values: do nothing with RETURNING of several rows: NOT NULL constraint failed
@@ -1426,10 +1427,12 @@
 8	keys: inner join: several matches of one row by 1 of 2 columns of the key
 4	keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
 6	keys: inner join: several matches of one row by 1 of 3 columns of the key
+2	keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
 2	keys: inner join: several matches of one row by an index
 3	keys: join of 3 tables in delivered order
 3	keys: join of 3 tables in delivered order backward
 8	keys: join of 3 tables in sorted order
+2	keys: join of 3 tables in sorted order with LIMIT
 1	keys: join of 3 tables that is empty before it reads
 26	keys: join of 3 tables that looks up by 1 of 2 columns of the key
 28	keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
@@ -1449,11 +1452,13 @@
 1	keys: left join in delivered order with LIMIT
 4	keys: left join in sorted order
 2	keys: left join in sorted order with LIMIT
+2	keys: left join that is empty before it reads
 7	keys: left join that looks up by 1 of 2 columns of the key
 10	keys: left join that looks up by 1 of 2 columns of the key and a range
 2	keys: left join that looks up by 1 of 3 columns of the key
 2	keys: left join that looks up by 1 of 3 columns of the key and a range
 2	keys: left join that looks up by 2 of 3 columns of the key
+1	keys: left join that looks up by 2 of 3 columns of the key and a range
 7	keys: left join that looks up by a key of one column
 18	keys: left join that looks up by every column of the key
 6	keys: left join with GROUP BY
@@ -1881,11 +1886,13 @@
 10	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
 3	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: duplicate column name
+1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 12	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
 3	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: attempt to write a readonly database
 6	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
 6	addcolumn: column with DEFAULT NULL and NOT NULL, on no table: no such table
 5	addcolumn: column with DEFAULT NULL, on a table with rows: added
+2	addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
 2	addcolumn: column with DEFAULT NULL, on a table with rows: duplicate column name
 12	addcolumn: column with DEFAULT NULL, on a table without rows: added
 3	addcolumn: column with DEFAULT NULL, on a table without rows: attempt to write a readonly database
@@ -1904,6 +1911,7 @@
 5	addcolumn: column with a default of blob and NOT NULL, on no table: no such table
 6	addcolumn: column with a default of blob, on a table with rows: added
 2	addcolumn: column with a default of blob, on a table with rows: attempt to write a readonly database
+5	addcolumn: column with a default of blob, on a table with rows: duplicate column name
 1	addcolumn: column with a default of blob, on a table without rows: Cannot add a PRIMARY KEY column
 9	addcolumn: column with a default of blob, on a table without rows: added
 2	addcolumn: column with a default of blob, on a table without rows: attempt to write a readonly database
@@ -1916,6 +1924,7 @@
 10	addcolumn: column with a default of integer and NOT NULL, on a table without rows: attempt to write a readonly database
 37	addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
 20	addcolumn: column with a default of integer and NOT NULL, on no table: no such table
+1	addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
 19	addcolumn: column with a default of integer, on a table with rows: added
 5	addcolumn: column with a default of integer, on a table with rows: attempt to write a readonly database
 8	addcolumn: column with a default of integer, on a table with rows: duplicate column name
@@ -1932,6 +1941,7 @@
 7	addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
 7	addcolumn: column with a default of real and NOT NULL, on no table: no such table
 4	addcolumn: column with a default of real, on a table with rows: added
+1	addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
 2	addcolumn: column with a default of real, on a table with rows: duplicate column name
 7	addcolumn: column with a default of real, on a table without rows: added
 3	addcolumn: column with a default of real, on a table without rows: attempt to write a readonly database
@@ -1972,6 +1982,7 @@
 15	addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 3	addcolumn: column without a default and NOT NULL, on a table with rows: attempt to write a readonly database
 8	addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
+2	addcolumn: column without a default and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 35	addcolumn: column without a default and NOT NULL, on a table without rows: added
 12	addcolumn: column without a default and NOT NULL, on a table without rows: attempt to write a readonly database
 17	addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
@@ -2094,6 +2105,7 @@
 10	unique: left join with rows
 11	unique: left join: a NULL that supplies the lookup
 13	unique: left join: lookup by an index
+1	unique: left join: lookup by the primary key
 1	unique: left join: several matches of one row by an index
 5	unique: left row with a match
 33	unique: left row without a match
@@ -2374,6 +2386,9 @@
 8	windows: count(*) over () over groups of an inner join
 5	windows: error of a streamed body: s4ql: division by zero
 11	windows: error of a streamed body: s4ql: integer overflow
+1	windows: error over a merged body: s4ql: integer overflow
+1	windows: follows a refusal: number the groups around them
+3	windows: follows a refusal: number the groups, and compute with the number, around them
 78	windows: one window function twice
 97	windows: partition of NULL with several rows
 199	windows: partitions of several rows
@@ -2428,6 +2443,7 @@
 228	windows: window by an expression
 65	windows: window function beside a *
 138	windows: window function over no row
+1	windows: window function that fails: 1/1: integer overflow
 31	windows: window function that fails: s4ql: division by zero
 11	windows: window function that fails: s4ql: integer overflow
 179	windows: window function with LIMIT
@@ -2566,6 +2582,7 @@
 2	foreign keys: inner join that looks up by a key of one column
 7	foreign keys: inner join that looks up by an index
 4	foreign keys: inner join that looks up by every column of the key
+3	foreign keys: inner join without a row
 11	foreign keys: inner join: a NULL that supplies the lookup
 7	foreign keys: inner join: lookup by an index
 8	foreign keys: inner join: lookup by the primary key
@@ -2678,11 +2695,15 @@
 4	forward: answer that another order changes: DISTINCT over a UNION
 4	forward: answer that another order changes: DISTINCT over a body with DISTINCT
 1	forward: answer that another order changes: DISTINCT over a body with GROUP BY
+4	forward: answer that another order changes: GROUP BY and LIMIT over a body with DISTINCT
+5	forward: answer that another order changes: GROUP BY over a UNION
+3	forward: answer that another order changes: GROUP BY over a body with DISTINCT
 6	forward: answer that another order changes: ORDER BY and LIMIT of a join
 9	forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 9	forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
 33	forward: answer that another order changes: a window function over a UNION ALL
 7	forward: answer that another order changes: an aggregate over a UNION
+4	forward: answer that another order changes: an aggregate over a UNION ALL
 7	forward: answer that another order changes: an aggregate over a body with DISTINCT
 3	forward: answer that another order changes: an aggregate over a body with GROUP BY
 16	forward: answer that another order changes: no clause over a UNION
@@ -2766,20 +2787,6 @@
 41	forward: zeros of both signs that a UNION merges: within an arm
 5	union: zeros of both signs that a UNION merges: across arms
 3	union: zeros of both signs that a UNION merges: within an arm
-# Left out on 2026-12-25, when a catch-up came to download each commit object once, which moves
-# the draws of the seeds with the engine unchanged. Each was reached three or four
-# times by one environment before, and is still reached, but by none three times:
-#   foreign keys: inner join without a row
-#   values: do nothing with RETURNING of one row: evaluation error of a default
-#   keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
-#   addcolumn: column with DEFAULT NULL, on a table with rows: attempt to write a readonly database
-#   addcolumn: column with a default of blob, on a table with rows: duplicate column name
-#   addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
-#   windows: follows a refusal: number the groups, and compute with the number, around them
-#   windows: error over a merged body: s4ql: integer overflow
-#   windows: window function that fails: 1/1: integer overflow
-# Left out for the same reason: each environment of the profile schema reaches it, but none three times:
-#   schema: duplicate apart from its first row
 70	schema: DISTINCT over a table
 13	schema: DISTINCT over a table: duplicates dropped
 35	schema: EXISTS in WHERE
@@ -2830,6 +2837,7 @@
 54	schema: delete with in that changes no row
 1	schema: delivered backward
 19	schema: delivered order
+2	schema: duplicate apart from its first row
 12	schema: duplicate next to its first row
 5	schema: duplicates that a UNION drops: across arms
 12	schema: duplicates that a UNION drops: none
@@ -3102,18 +3110,6 @@
 72	insert errors: values for, of a text with another number of values than columns
 4	insert errors: values were supplied, of a text with a wrong conflict target
 30	insert errors: values were supplied, of a text with another number of values than columns
-# Left out later on 2026-12-25, when a task of its own came to renew the lease during a catch-up,
-# which moves the draws in the same way. Each was reached three times by one environment before, and
-# is still reached, but by none three times:
-#   keys: join of 3 tables in sorted order with LIMIT
-#   keys: left join that is empty before it reads
-#   keys: left join that looks up by 2 of 3 columns of the key and a range
-#   unique: left join: lookup by the primary key
-#   windows: follows a refusal: number the groups around them
-# Left out on 2026-12-25, when the drop of a column came to run in the profile addcolumn, which moves its
-# draws. Each was reached three or four times by one environment before, and by none three times now:
-#   addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
-#   addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
 # ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
 1	addcolumn: dropcolumn that names an added column: attempt to write a readonly database
 7	addcolumn: dropcolumn that names an added column: no such column
@@ -3127,6 +3123,7 @@
 30	alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
 3	alterdrop: dropped: the first column, on a table with rows
 21	alterdrop: dropped: the first column, on a table without rows
+1	alterdrop: dropped: the first column, with its foreign key, on a table with rows
 8	alterdrop: dropped: the first column, with its foreign key, on a table without rows
 24	alterdrop: dropped: the last column, on a table with rows
 40	alterdrop: dropped: the last column, on a table without rows
@@ -3171,14 +3168,7 @@
 158	snapshots: an index with DESC
 3	snapshots: crash, then a cache that a snapshot is loaded into
 120	snapshots: indexes in another order than their names
-# Left out on 2026-12-26, when seven branches were merged together: the task that renews the lease during a
-# catch-up moves the draws of the profiles that were built without it. Each was reached three times by one
-# environment before, and is still reached, but by none three times. TestDifferential requires the second.
-#   addcolumn: column without a default and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
-#   alterdrop: dropped: the first column, with its foreign key, on a table with rows
 # Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
-# Left out, since the same catch-up moved it from three times to two, and the profile distinct reaches it 54 times:
-#   uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
 7	uniqueorder: DISTINCT over a left join
 41	uniqueorder: DISTINCT over a table
 4	uniqueorder: DISTINCT over a table: duplicates dropped
@@ -3275,6 +3265,7 @@
 20	uniqueorder: partitions of several rows
 56	uniqueorder: refused by the rules: LIMIT
 29	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+1	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
 71	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
 73	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
 3	uniqueorder: refused by the rules: LIMIT without ORDER BY
@@ -3346,7 +3337,9 @@
 52	uniqueorder: write of the log before a transaction
 # Lookups by IN of a list, of the profile inlookup: a third of what it reaches.
 # Left out on 2026-12-26, when six branches were merged together, which moves the draws of the profile. The hammer
-# environment reached it three times before, and reaches it twice now, also in 60 seeds in place of 40:
+# environment reached it three times before, and reaches it twice now, also in 120 seeds in place of 50, and default
+# once in 120, on 2026-12-27. The joins of three tables of the profile joins, and the selects of this one, keep a
+# failure after rows:
 #   inlookup: join of 3 tables with rows before its error
 6	inlookup: groups that a key gives
 2	inlookup: groups that are sorted
@@ -3830,18 +3823,16 @@
 2	key updates: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
 
 3	forward: arm with no table
+14	forward: bodies of both kinds under GROUP BY and LIMIT
+13	forward: condition over a merged body: primary key
 5	forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
 4	forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
 10	forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
 18	forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
-# Left out on 2026-12-25, with the merge of the profile json: no run reaches these three times any
-# more, as a required kind must be.
-#   forward: answer that another order changes: GROUP BY and LIMIT over a body with DISTINCT
-#   forward: answer that another order changes: GROUP BY over a UNION
-#   forward: answer that another order changes: GROUP BY over a body with DISTINCT
-#   forward: answer that another order changes: an aggregate over a UNION ALL
-#   forward: bodies of both kinds under GROUP BY and LIMIT
-#   forward: total of a body whose rows a LIMIT leaves out
+30	forward: total of a body whose rows a LIMIT leaves out
+# Left out on 2026-12-25, with the merge of the profile json: no run reaches this three times any more, as a
+# required kind must be, and on 2026-12-27 the hammer environment needs 106 seeds in place of 40 for it. The profiles
+# distinct and forward keep it:
 #   union: a zero of the sign that SQLite gives on another path
 
 22	nested: DISTINCT of an expression with a column outside the subquery: no rows
@@ -3982,9 +3973,6 @@
 1411	nested: write: no rows
 448	nested: write: no such table
 680	nested: write: rows
-# Left out on 2026-12-26, when four branches were merged together, which moves the draws of the profile: no
-# environment reaches this three times any more.
-#   forward: condition over a merged body: primary key
 # The computed columns of a body, and the aggregates of randomblob over one, of the profile bodyanswers: a third of what it reaches.
 47	answers: a merged body under GROUP BY
 12	answers: a merged body under GROUP BY and LIMIT
@@ -4021,9 +4009,7 @@
 1	answers: computed columns: one in a window around another of each row: not supported
 6	answers: computed columns: one in the ORDER BY of each row: no error
 5	answers: computed columns: one in the ORDER BY of each row: not supported
-# Left out on 2026-12-26, when four branches were merged together, which moves the draws of the profile: default and
-# hammer reach it once each, where default reached it three times. The three other generated checks require SQLite's error there, not s4ql's.
-#   answers: computed columns: one in the ORDER BY of each row: s4ql: integer overflow
+1	answers: computed columns: one in the ORDER BY of each row: s4ql: integer overflow
 3	answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
 45	answers: computed columns: one inside an expression of each group without a window function: no error
 1	answers: computed columns: one inside an expression of each group without a window function: s4ql: division by zero

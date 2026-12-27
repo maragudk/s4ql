@@ -233,10 +233,12 @@ test: test-changes
 	cd $(SIMLINT) && go test -shuffle on ./...
 
 # test-changes runs the tests of the rule by which CI's job changes decides which jobs a change
-# needs, in .github/scripts. SH is the shell that runs the script, such as SH=dash, the sh of CI.
+# needs, and of the rule by which the nightly workflow decides whether its planted bugs run, both in
+# .github/scripts. SH is the shell that runs the script, such as SH=dash, the sh of CI.
 .PHONY: test-changes
 test-changes:
 	sh .github/scripts/changes_test.sh
+	sh .github/scripts/planted-bugs_test.sh
 
 # test-engine-race runs the i-th of n shards of the tests of ENGINE under the race detector, with
 # RACESHARD=i/n. Each shard runs its share of the subtests of TestSimulation_plantedBugs, which

@@ -308,12 +308,34 @@ func TestEngine_joinedBodyErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("should give the error of a body that several places read at the first of them, before the rows of a later arm", func(t *testing.T) {
+		d := joinedLines(t)
+		const src = "with x as (select g, sum(" + big + ") as m from l group by g) select x.m from x where 2 < 1 union all select k from g union all select y.m from g join x as y on y.g = g.k where 1 = 0"
+		o := d.o.run(t, src)
+		is.Equal(t, "1/1: integer overflow", o.err)
+		is.Equal(t, 0, len(o.rows))
+		got := d.i.query(src)
+		is.Equal(t, "integer overflow", got.message)
+		is.Equal(t, 0, len(got.before))
+	})
+
+	t.Run("should group by a zero of either sign beside max and min of a value that bodies without a left join double twelve times", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, r real not null) strict, without rowid", "insert into t values (1, 0.0), (2, -0.0), (3, 1.0)",
+			"create table u (k int primary key) strict, without rowid", "insert into u values (1), (2), (3)")
+		x := "select k, r, k as v from t"
+		for n := range 12 {
+			x = fmt.Sprintf("select a.k as k, a.r as r, a.v + a.v as v from (%v) as a join u as w%v on w%v.k = a.k", x, n, n)
+		}
+		d.run("select x.r, max(x.v), min(x.v) from (" + x + ") as x join u on u.k = x.k group by x.r").ok()
+	})
+
 	t.Run("should give SQLite's error for a star over two bodies of one name, and refuse one over a table and a body", func(t *testing.T) {
 		d := joinedLines(t)
 		for _, src := range []string{
 			"with x as (select g, count(*) as c from l group by g) select * from x join x on x.g = x.g",
 			"select 1, x.* from (select g from l) as x join (select g from l) as x on 1 = 1",
 			"select x.g from l as x join (select g from l) as x on 1 = 1",
+			"select x.* from g as x join l as x on 1 = 1 join (select g from l) as y on 1 = 1",
 		} {
 			se := d.o.prepare(t, src)
 			is.True(t, se != nil, src)
@@ -350,6 +372,16 @@ func TestEngine_joinedBodyOnce(t *testing.T) {
 		is.Equal(t, "materialized", event["statement.bodies"])
 		is.Equal(t, "2", event["statement.bodies.held_rows"])
 		is.Equal(t, "false", event["statement.bodies.spilled"])
+	})
+
+	t.Run("should count the rows of a compound that two bodies read, and not those of its arms", func(t *testing.T) {
+		d, record := joinedEvents(t)
+		const src = "with x as (select k, g + 1 as h from l where k < 4 union all select k, a + 1 from g where k < 3) select y.k, z.h from (select k, h from x where h > 2) as y join (select k, h from x where k > 1) as z on z.k = y.k"
+		d.draws(false, src)
+		event := record(src)
+		is.Equal(t, "materialized,streamed,materialized", event["statement.bodies"])
+		// The five rows of the compound, once, and the three that the second body holds of them.
+		is.Equal(t, "8", event["statement.bodies.held_rows"])
 	})
 
 	t.Run("should leave the name of a materialized subquery without an alias empty in the event", func(t *testing.T) {
@@ -999,7 +1031,7 @@ func judgeBodyJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 			}
 		}
 	case got.err == "" && c.Query && (text.err != "" || text.String() != got.String()):
-		return fail("the engine gives %v, and SQLite for the text %v", got, text)
+		return fail("%v", againstText(got, text))
 	}
 	if got.err != "not supported" && c.Follows != "" {
 		count("follows a refusal: " + c.Follows)

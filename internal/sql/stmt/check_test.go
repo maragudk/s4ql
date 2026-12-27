@@ -1590,6 +1590,7 @@ var checkCases = []checkCase{
 	{name: "max with ALL", src: "select max(all a) from t", err: "s4ql: not supported: ALL in a call (at offset 11)"},
 	{name: "min with ORDER BY inside call", src: "select min(a order by a) from t", err: "s4ql: not supported: ORDER BY clause (at offset 13)"},
 	{name: "count(*) with FILTER", src: "select count(*) filter (where a = 1) from t", err: "s4ql: not supported: FILTER clause (at offset 16)"},
+	{name: "min of text in arithmetic with FILTER", src: "select 1 + min('a') filter (where a > 0) from t", err: "s4ql: not supported: FILTER clause (at offset 20)"},
 	{name: "min with FILTER", src: "select min(a) filter (where a > 0) from t", err: "s4ql: not supported: FILTER clause (at offset 14)"},
 	{name: "count(*) with OVER", src: "select count(*) over () from t",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 30}, Table: name("t", "t", 29), Results: []stmt.ResultColumn{
@@ -1648,6 +1649,7 @@ var checkCases = []checkCase{
 	{name: "lower of min of number", src: "select lower(min(1)) from t", err: "s4ql: not supported: number as an argument (at offset 13)"},
 	{name: "lower of min of blob", src: "select lower(min(x'01')) from t", err: "s4ql: not supported: blob as an argument (at offset 13)"},
 	{name: "hex of min of NULL", src: "select hex(min(null)) from t", err: "s4ql: not supported: NULL as an argument (at offset 11)"},
+	{name: "lower of min of randomblob", src: "select lower(min(randomblob(4))) from t", err: "s4ql: not supported: blob as an argument (at offset 13)"},
 	{name: "randomblob of min of real", src: "select randomblob(min(1.5)) from t", err: "s4ql: not supported: real as the length of randomblob (at offset 18)"},
 	{name: "randomblob of min of text", src: "select randomblob(min('a')) from t", err: "s4ql: not supported: text as the length of randomblob (at offset 18)"},
 	{name: "count(*) in parentheses", src: "select (count(*)) from t", err: "s4ql: not supported: parentheses (at offset 7)"},

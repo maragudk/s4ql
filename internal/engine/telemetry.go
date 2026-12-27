@@ -810,7 +810,8 @@ func (b *joinedReads) within(s *scan) {
 		for _, l := range s.join.loops() {
 			b.body(l.inner.body, l.inner.held)
 		}
-	case s.streams && s.held == nil && s.body.arms != nil:
+	case s.streams && s.body.arms != nil:
+		// A held body is one select, never the arms of a compound.
 		for _, arm := range s.body.arms {
 			b.query(arm)
 		}

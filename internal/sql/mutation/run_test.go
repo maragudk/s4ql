@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -44,15 +45,15 @@ func TestRunner_run(t *testing.T) {
 	}
 
 	// The time limit of a stage is never reached by a mutant that ends, however slow the machine.
-	r := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, maxTime: time.Hour, baselineTime: time.Hour, memory: 4 << 30, procs: 1}
-	is.NotError(t, r.plan([]string{"internal/sql/parser", "internal/sql/loop", "internal/sql/loud", "."}))
+	r := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, maxTime: time.Hour, baselineTime: time.Hour, memory: 4 << 30, procs: 1, quick: time.Hour}
+	is.NotError(t, r.plan([]string{"internal/sql/parser", "internal/sql/loop", "internal/sql/loud", "."}, 2))
 
 	t.Run("should fail to plan a package with no test stages", func(t *testing.T) {
-		r2 := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, maxTime: time.Hour, baselineTime: time.Hour, memory: 4 << 30, procs: 1}
-		err := r2.plan([]string{"internal/sql/notests"})
+		r2 := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, maxTime: time.Hour, baselineTime: time.Hour, memory: 4 << 30, procs: 1, quick: time.Hour}
+		err := r2.plan([]string{"internal/sql/notests"}, 1)
 		is.True(t, err != nil && strings.Contains(err.Error(), "no test stages"), "expected 0-stage error, got: "+fmt.Sprint(err))
 
-		err = r2.plan([]string{"./internal/sql/parser"})
+		err = r2.plan([]string{"./internal/sql/parser"}, 1)
 		is.True(t, err != nil && strings.Contains(err.Error(), "no test stages"), "expected 0-stage error for uncleaned path, got: "+fmt.Sprint(err))
 	})
 
@@ -129,6 +130,32 @@ func TestRunner_run(t *testing.T) {
 		is.True(t, strings.Contains(res.Detail, "changed since its mutants were made"), res.Detail)
 	})
 
+	t.Run("should give no result for a mutant whose run is cancelled in its build or in its tests", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		m := mutantOf(t, root, "internal/sql/loop/loop.go", "i++", "i--")
+		is.Equal(t, statusStopped, r.run(ctx, m, t.TempDir()).Status)
+
+		// The first output of the tests says that they run.
+		ctx, cancel = context.WithCancel(t.Context())
+		defer cancel()
+		bin := filepath.Join(t.TempDir(), "loud.test")
+		loud := mutantOf(t, root, "internal/sql/loud/loud.go", "if stop {", "if false {")
+		src, err := os.ReadFile(filepath.Join(root, loud.File))
+		is.NotError(t, err)
+		mutated := filepath.Join(t.TempDir(), "loud.go")
+		is.NotError(t, os.WriteFile(mutated, loud.apply(src), 0o644))
+		overlay := filepath.Join(t.TempDir(), "overlay.json")
+		is.NotError(t, os.WriteFile(overlay, fmt.Appendf(nil, `{"Replace": {%q: %q}}`, filepath.Join(root, loud.File), mutated), 0o644))
+		msg, err := r.build(t.Context(), "internal/sql/loud", overlay, bin)
+		is.NotError(t, err, msg)
+		s := stage{layer: layerHand, pkg: "internal/sql/loud", tests: []string{"TestHang"}, verbose: writerFunc(func(p []byte) (int, error) {
+			cancel()
+			return len(p), nil
+		})}
+		is.Equal(t, statusStopped, r.runStage(ctx, bin, s, time.Hour).Status)
+	})
+
 	t.Run("should run stages normally when memory limit is 0", func(t *testing.T) {
 		noMem := *r
 		noMem.memory = 0
@@ -137,6 +164,10 @@ func TestRunner_run(t *testing.T) {
 		is.Equal(t, statusKilled, res.Status, res.Detail)
 	})
 }
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestHead(t *testing.T) {
 	t.Run("should detect timeout past 64 KiB even when followed by more than 16 KiB of stack traces", func(t *testing.T) {
@@ -271,7 +302,6 @@ func TestStageLimit(t *testing.T) {
 		{time.Millisecond, time.Minute},
 		{6 * time.Second, 2 * time.Minute},
 		{15 * time.Minute, r.maxTime},
-		{r.maxTime, r.maxTime},
 	} {
 		got, err := r.stageLimit(test.baseline)
 		is.NotError(t, err)
@@ -281,6 +311,11 @@ func TestStageLimit(t *testing.T) {
 	got, err := r.stageLimit(time.Minute)
 	is.NotError(t, err)
 	is.Equal(t, r.maxTime, got)
-	_, err = r.stageLimit(r.maxTime + time.Nanosecond)
-	is.True(t, err != nil && strings.Contains(err.Error(), "exceeds -max-time"))
+	// A limit near the baseline stops a mutant that no test kills on a machine under load.
+	_, err = r.stageLimit(r.maxTime/headroom + time.Nanosecond)
+	is.True(t, err != nil && strings.Contains(err.Error(), "is less than 3 times the baseline"))
+	r.factor = 1
+	got, err = r.stageLimit(r.maxTime)
+	is.NotError(t, err)
+	is.Equal(t, r.maxTime, got)
 }

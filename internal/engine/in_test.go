@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -1051,6 +1052,31 @@ func TestEngine_inSubqueryEvent(t *testing.T) {
 }
 
 func TestEngine_inSubqueryErrors(t *testing.T) {
+	t.Run("should give the stop of an instance that is closed after the first row, and no row of a NOT IN that it has not looked up", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, b int) strict, without rowid", "insert into t values (1, 0), (2, 3)",
+			"create table u (k int primary key, a int) strict, without rowid", "insert into u values (1, 0), (2, 2), (3, 3), (4, 9)")
+		// The rows of y are held, so that the closed cache reads none after the first.
+		const src = "select y.a from t join (select a, 1 as one, count(*) as n from u group by a) as y on y.one = 1 where t.k = 1 and y.a not in (select b from t)"
+		d.run(src).ok()
+		rows, err := d.i.c.Query(t.Context(), src)
+		is.NotError(t, err)
+		closed := make(chan error, 1)
+		given := 0
+		for _, err = range rows.All() {
+			if err != nil {
+				break
+			}
+			if given++; given == 1 {
+				go func() { closed <- d.i.d.Close(context.WithoutCancel(t.Context())) }()
+				<-d.i.d.Done()
+			}
+		}
+		is.Equal(t, 1, given)
+		is.Error(t, core.ErrClosed, err)
+		is.NotError(t, rows.Close())
+		is.NotError(t, <-closed)
+	})
+
 	t.Run("should give SQLite's errors of the tables, the names, and the columns, where SQLite gives them", func(t *testing.T) {
 		d := newDuo(t, 0, inSubquerySetUp...)
 		for _, src := range []string{
