@@ -3212,8 +3212,8 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `mergedDescends` | 477 of 1,000, 465 of them by its own violation, ", and SQLite " | none, a bug of inserts of a select | 0 |
 | `windowBodyScanned` | 181 of 1,000, 176 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
 | `bodyDistinctSorted` | 90 of 1,000, 87 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `bodyGroupsAscend` | 137 of 1,000, 137 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsKnowWhere` | 166 of 1,000, 165 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `bodyGroupsAscend` | 166 of 1,000, 165 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsKnowWhere` | 137 of 1,000, 137 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
 | `joinedPerRow` | 820 of 1,000, 820 of them by its own violation, "the event of the join has statement.rows_read" | none, a bug of a body as a table of a join | 0 |
 | `joinedTwice` | 750 of 1,000, 728 of them by its own violation, `` the event of the select over a body has statement.bodies.held_rows " `` | none, a bug of a body as a table of a join | 0 |
 | `joinedTwoStates` | 724 of 1,000, 195 of them by its own violation, "join of a held body without some rows: the engine gives" | none, a bug of a body as a table of a join | 0 |
@@ -3238,16 +3238,16 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `paramMixed` | 935 of 1,000, 935 of them by its own violation, ", whose parameters the rule refuses with \"parameters of two kinds, " | none, a bug of parameters | 0 |
 | `paramPrefixes` | 747 of 1,000, 571 of them by its own violation, ", whose parameters the rule refuses with \"parameters of two kinds, " | none, a bug of parameters | 0 |
 | `paramOuterCollides` | 129 of 1,000, 63 of them by its own violation, "s4ql: not supported: argument " | none, a bug of parameters | 0 |
-| `selectedReadsOwn` | 772 of 1,000, 738 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
-| `selectedPartial` | 120 of 1,000, each by its own violation, "and the select fails with" | none, a bug of `insert ... select` | 0 |
-| `selectedByName` | 87 of 200, 22 of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
-| `selectedReversed` | 700 of 1,000, 553 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
-| `selectedReturningTurned` | 577 of 1,000, each by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
-| `selectedDefaultNull` | 124 of 200, 53 of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
+| `selectedReadsOwn` | 768 of 1,000, 724 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
+| `selectedPartial` | 109 of 1,000, 107 of them by its own violation, "and the select fails with" | none, a bug of `insert ... select` | 0 |
+| `selectedByName` | 422 of 1,000, 86 of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
+| `selectedReversed` | 673 of 1,000, 516 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
+| `selectedReturningTurned` | 552 of 1,000, each by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
+| `selectedDefaultNull` | 676 of 1,000, 271 of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
 | `selectedUnchecked` | 253 of 1,000, each by its own violation, "the storage core refused a call that the engine had checked: invalid: NULL in the" | none, a bug of `insert ... select` | 0 |
-| `selectedDeduplicated` | 412 of 1,000, 250 of them by its own violation, "the insert gives the error "" | none, a bug of `insert ... select` | 0 |
-| `selectedCounted` | 552 of 1,000, 474 of them by its own violation, "the insert counts" | none, a bug of `insert ... select` | 0 |
-| `selectedUnordered` | 400 of 1,000, 273 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
+| `selectedDeduplicated` | 373 of 1,000, 240 of them by its own violation, "the insert gives the error "" | none, a bug of `insert ... select` | 0 |
+| `selectedCounted` | 511 of 1,000, 433 of them by its own violation, "the insert counts" | none, a bug of `insert ... select` | 0 |
+| `selectedUnordered` | 831 of 1,000, 818 of them by its own violation, "the insert gives "s4ql: not supported: ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY" | none, a bug of `insert ... select` | 0 |
 | `selectedUncharged` | 265 of 1,000, each by its own violation, "rows of the select of an insert and its groups exceeded" | none, a bug of `insert ... select` | 0 |
 | `valuesTimePerRow` | 809 of 1,000, 620 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
 | `valuesTimeApart` | 751 of 1,000, 521 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
