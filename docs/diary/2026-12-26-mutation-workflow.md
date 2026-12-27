@@ -150,6 +150,8 @@ I had tested the reason for `inSet.holds` with a stop by a local failure alone, 
 
 A test of mine for the error of a CTE that two arms read failed on the code as it is, where SQLite gives `integer overflow` and s4ql no row. `docs/todo/cte.md` has this difference already.
 
+`go test -count=1 -run '^TestSimulation$|^TestDifferential$' ./internal/engine` ended at Go's limit of 10 minutes on the loaded machine (`FAIL maragu.dev/s4ql/internal/engine 600.512s`). With `-timeout 60m` both passed, in 696 s.
+
 ### What I learned
 
 The rows are not all that a caller sees. The event of the statement and the limit of a spool told two mutants from the code whose rows are the same.
