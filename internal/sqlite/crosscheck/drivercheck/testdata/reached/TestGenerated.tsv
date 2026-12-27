@@ -7683,7 +7683,7 @@ cte	173	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 cte	29	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 cte	13	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 cte	65	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-cte	50	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+cte	52	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 cte	79	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 cte	439	146	insert no such table
 cte	2585	861	insert ok
@@ -7750,7 +7750,7 @@ cte	220	73	reached: cte: a streamed body under ORDER BY and LIMIT
 cte	65	21	reached: cte: a streamed body under an aggregate
 cte	154	51	reached: cte: a streamed body under no clause
 cte	20	6	reached: cte: bodies of both kinds under DISTINCT
-cte	21	7	reached: cte: bodies of both kinds under DISTINCT and LIMIT
+cte	20	6	reached: cte: bodies of both kinds under DISTINCT and LIMIT
 cte	42	14	reached: cte: bodies of both kinds under GROUP BY
 cte	39	13	reached: cte: bodies of both kinds under GROUP BY and LIMIT
 cte	10	3	reached: cte: bodies of both kinds under LIMIT alone
@@ -7758,8 +7758,8 @@ cte	74	24	reached: cte: bodies of both kinds under ORDER BY
 cte	49	16	reached: cte: bodies of both kinds under ORDER BY and LIMIT
 cte	17	5	reached: cte: bodies of both kinds under an aggregate
 cte	40	13	reached: cte: bodies of both kinds under no clause
-cte	678	226	reached: cte: body merged
-cte	1846	615	reached: cte: body streamed
+cte	677	225	reached: cte: body merged
+cte	1844	614	reached: cte: body streamed
 cte	67	22	reached: cte: condition over a merged body: full scan
 cte	30	10	reached: cte: condition over a merged body: index
 cte	31	10	reached: cte: condition over a merged body: none
@@ -7777,7 +7777,7 @@ cte	33	11	reached: cte: error of a streamed body: s4ql: division by zero
 cte	12	4	reached: cte: error of a streamed body: s4ql: integer overflow
 cte	6	2	reached: cte: error over a merged body: s4ql: division by zero
 cte	19	6	reached: cte: error over a streamed body: s4ql: division by zero
-cte	373	124	reached: cte: first row over a body
+cte	372	124	reached: cte: first row over a body
 cte	15	5	reached: cte: follows a refusal: leave out RECURSIVE
 cte	12	4	reached: cte: follows a refusal: leave out the hint
 cte	24	8	reached: cte: follows a refusal: move the order out of the body
@@ -7803,13 +7803,13 @@ cte	16	5	reached: cte: refused: show the key of the body
 cte	14	4	reached: cte: rows that tie in the order of a streamed body
 cte	883	294	reached: cte: selects in a chain: 2
 cte	564	188	reached: cte: selects in a chain: 3
-cte	171	57	reached: cte: selects in a chain: 4
+cte	170	56	reached: cte: selects in a chain: 4
 cte	47	15	reached: cte: streamed body in a drawn direction
-cte	189	63	reached: cte: streamed body that is not run
+cte	188	62	reached: cte: streamed body that is not run
 cte	135	45	reached: cte: streamed body with DISTINCT
 cte	122	40	reached: cte: streamed body with DISTINCT and LIMIT
-cte	333	111	reached: cte: streamed body with GROUP BY
-cte	234	78	reached: cte: streamed body with GROUP BY and LIMIT
+cte	332	110	reached: cte: streamed body with GROUP BY
+cte	233	77	reached: cte: streamed body with GROUP BY and LIMIT
 cte	39	13	reached: cte: streamed body with LIMIT alone
 cte	597	199	reached: cte: streamed body with ORDER BY and LIMIT
 cte	133	44	reached: cte: streamed body with an aggregate
@@ -9848,7 +9848,7 @@ windows	132	44	reached: windows: rows without an ORDER BY
 windows	415	138	reached: windows: selects in a chain: 2
 windows	30	10	reached: windows: selects in a chain: 3
 windows	167	55	reached: windows: several windows
-windows	186	62	reached: windows: streamed body in a drawn direction
+windows	187	62	reached: windows: streamed body in a drawn direction
 windows	15	5	reached: windows: streamed body that is not run
 windows	74	24	reached: windows: streamed body with GROUP BY
 windows	29	9	reached: windows: streamed body with ORDER BY and LIMIT
@@ -10901,7 +10901,7 @@ union	63	=	excused: SQLite's error at prepare, s4ql's at the run of the statemen
 union	28	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 union	5	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 union	183	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-union	156	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+union	157	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 union	77	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 union	117	39	insert no such table
 union	1312	437	insert ok
@@ -10978,28 +10978,28 @@ union	67	22	reached: union: ORDER BY of a name of a later arm
 union	99	33	reached: union: ORDER BY of a name with its table
 union	62	20	reached: union: UNION ALL and UNION as a body
 union	68	22	reached: union: UNION ALL and UNION as a statement
-union	714	238	reached: union: UNION ALL as a body
+union	713	237	reached: union: UNION ALL as a body
 union	705	235	reached: union: UNION ALL as a statement
 union	438	146	reached: union: UNION as a body
 union	413	137	reached: union: UNION as a statement
 union	508	169	reached: union: arm with DISTINCT
-union	732	244	reached: union: arm with GROUP BY
-union	755	251	reached: union: arm with a body
+union	731	243	reached: union: arm with GROUP BY
+union	753	251	reached: union: arm with a body
 union	429	143	reached: union: arm with a join
 union	237	79	reached: union: arm with a join of three tables
 union	344	114	reached: union: arm with an aggregate
 union	2815	938	reached: union: arm with no clause
 union	383	127	reached: union: arm with no table
-union	271	90	reached: union: common table expression that several arms read
-union	229	76	reached: union: compound in an arm of another
-union	1518	506	reached: union: compound of 2 arms
+union	270	90	reached: union: common table expression that several arms read
+union	228	76	reached: union: compound in an arm of another
+union	1517	505	reached: union: compound of 2 arms
 union	621	207	reached: union: compound of 3 arms
 union	261	87	reached: union: compound of 4 arms
 union	137	45	reached: union: compound that is not run
 union	764	254	reached: union: compound whose rows can come in several orders
 union	320	106	reached: union: compound with ORDER BY
 union	578	192	reached: union: compound with ORDER BY and LIMIT
-union	1502	500	reached: union: compound with no ORDER BY
+union	1501	500	reached: union: compound with no ORDER BY
 union	667	222	reached: union: condition over a compound
 union	74	24	reached: union: duplicates that a UNION drops: across arms
 union	24	8	reached: union: duplicates that a UNION drops: across arms, with NULL
@@ -11044,7 +11044,7 @@ union	118	39	reached: union: select over a compound with DISTINCT
 union	292	97	reached: union: select over a compound with GROUP BY
 union	102	34	reached: union: select over a compound with ORDER BY and LIMIT
 union	168	56	reached: union: select over a compound with an aggregate
-union	534	178	reached: union: select over a compound with no clause
+union	533	177	reached: union: select over a compound with no clause
 union	3	1	reached: union: zeros of both signs that a UNION merges: across arms
 union	6	2	reached: union: zeros of both signs that a UNION merges: within an arm
 union	33	11	reached: update WHERE that reads a get of one key ok, rows changed
@@ -11502,7 +11502,7 @@ bodyjoins	108	=	excused: SQLite's error at prepare, s4ql's at the run of the sta
 bodyjoins	23	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 bodyjoins	7	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 bodyjoins	139	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-bodyjoins	346	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+bodyjoins	348	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 bodyjoins	11	3	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 bodyjoins	57	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 bodyjoins	247	82	insert no such table
@@ -11564,7 +11564,7 @@ bodyjoins	527	175	reached: bodyjoins: compared with SQLite's rows alone
 bodyjoins	21	7	reached: bodyjoins: error of a body that the join does not compute
 bodyjoins	19	6	reached: bodyjoins: error of a held body
 bodyjoins	8	2	reached: bodyjoins: error of the join of a body
-bodyjoins	482	160	reached: bodyjoins: first row of a join of a body
+bodyjoins	481	160	reached: bodyjoins: first row of a join of a body
 bodyjoins	40	13	reached: bodyjoins: follows a refusal: join a body by a constant
 bodyjoins	31	10	reached: bodyjoins: follows a refusal: name the subquery and join it by a constant
 bodyjoins	33	11	reached: bodyjoins: follows a refusal: order by the groups of the body too
@@ -12313,59 +12313,58 @@ params	101	33	write transaction: rows left open
 params	20	6	write transaction: rows of RETURNING left open
 params	6	2	write transaction: select ok with rows after a write of the transaction
 params	3	1	write transaction: select while rows are open
-insertselect	583	194	begin ok
-insertselect	459	153	call begin
-insertselect	16	5	call begin in a transaction
+insertselect	580	193	begin ok
+insertselect	456	152	call begin
+insertselect	19	6	call begin in a transaction
 insertselect	6	2	call begin read-only in a transaction
-insertselect	4182	1394	call exec
-insertselect	725	241	call exec with arguments
-insertselect	1688	562	call prepare, exec
-insertselect	885	295	call prepare, exec several times
-insertselect	146	48	call prepare, exec several times with arguments
-insertselect	297	99	call prepare, exec with arguments
-insertselect	267	89	call prepare, query
-insertselect	157	52	call prepare, query with arguments
-insertselect	511	170	call query
-insertselect	285	95	call query row
-insertselect	168	56	call query row with arguments
-insertselect	305	101	call query with arguments
-insertselect	9693	3231	compared with SQLite
+insertselect	4180	1393	call exec
+insertselect	734	244	call exec with arguments
+insertselect	1709	569	call prepare, exec
+insertselect	871	290	call prepare, exec several times
+insertselect	137	45	call prepare, exec several times with arguments
+insertselect	314	104	call prepare, exec with arguments
+insertselect	256	85	call prepare, query
+insertselect	150	50	call prepare, query with arguments
+insertselect	522	174	call query
+insertselect	287	95	call query row
+insertselect	161	53	call query row with arguments
+insertselect	317	105	call query with arguments
+insertselect	9695	3231	compared with SQLite
 insertselect	15	5	createindex attempt to write a readonly database
 insertselect	37	12	createindex no such table
 insertselect	399	133	createindex ok
 insertselect	659	219	createtable ok
-insertselect	105	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-insertselect	18	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+insertselect	106	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+insertselect	20	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 insertselect	6	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-insertselect	35	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+insertselect	34	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 insertselect	59	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-insertselect	103	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-insertselect	164	54	insert UNIQUE constraint failed
-insertselect	46	15	insert no rows
+insertselect	101	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+insertselect	144	48	insert UNIQUE constraint failed
+insertselect	48	16	insert no rows
 insertselect	336	112	insert no such table
-insertselect	2388	796	insert ok
-insertselect	216	72	insert with a parameter UNIQUE constraint failed
-insertselect	244	81	insert with a parameter no such table
-insertselect	1233	411	insert with a parameter ok
-insertselect	59	19	other not supported
-insertselect	3	1	other syntax error
+insertselect	2291	763	insert ok
+insertselect	192	64	insert with a parameter UNIQUE constraint failed
+insertselect	236	78	insert with a parameter no such table
+insertselect	1164	388	insert with a parameter ok
+insertselect	58	19	other not supported
 insertselect	19	6	reached: LIMIT without ORDER BY not supported
-insertselect	113	37	reached: NULL argument into a column that takes NULL ok
+insertselect	112	37	reached: NULL argument into a column that takes NULL ok
 insertselect	430	143	reached: NULL given for a column with a default, which takes NULL ok
 insertselect	68	22	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 insertselect	704	234	reached: NULL literal into a column that takes NULL ok
-insertselect	43	14	reached: SET with argument nil ok, no row found
-insertselect	13	4	reached: argument NULL as *[]uint8
-insertselect	21	7	reached: argument NULL as *float64
+insertselect	44	14	reached: SET with argument nil ok, no row found
+insertselect	11	3	reached: argument NULL as *[]uint8
+insertselect	22	7	reached: argument NULL as *float64
 insertselect	14	4	reached: argument NULL as *int64
-insertselect	7	2	reached: argument NULL as *sql.NullString
-insertselect	14	4	reached: argument NULL as *string
-insertselect	19	6	reached: argument NULL as sql.NullFloat64
-insertselect	21	7	reached: argument NULL as sql.NullInt64
-insertselect	12	4	reached: argument NULL as sql.NullString
-insertselect	14	4	reached: argument NULL as sql.Null[[]uint8]
-insertselect	4	1	reached: argument empty string
-insertselect	557	185	reached: argument int64
+insertselect	6	2	reached: argument NULL as *sql.NullString
+insertselect	13	4	reached: argument NULL as *string
+insertselect	21	7	reached: argument NULL as sql.NullFloat64
+insertselect	20	6	reached: argument NULL as sql.NullInt64
+insertselect	11	3	reached: argument NULL as sql.NullString
+insertselect	16	5	reached: argument NULL as sql.Null[[]uint8]
+insertselect	3	1	reached: argument empty string
+insertselect	555	185	reached: argument int64
 insertselect	12	4	reached: argument nil
 insertselect	144	48	reached: argument string
 insertselect	13	4	reached: create index if not exists attempt to write a readonly database
@@ -12375,178 +12374,178 @@ insertselect	9	3	reached: create table if not exists attempt to write a readonly
 insertselect	537	179	reached: create table if not exists did its work
 insertselect	356	118	reached: create table with a default expression on another column ok
 insertselect	51	17	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-insertselect	15	5	reached: delete with WHERE attempt to write a readonly database
-insertselect	135	45	reached: delete with WHERE ok, no row found
+insertselect	16	5	reached: delete with WHERE attempt to write a readonly database
+insertselect	136	45	reached: delete with WHERE ok, no row found
 insertselect	51	17	reached: delete with WHERE ok, rows changed
-insertselect	168	56	reached: delete without WHERE ok, no row found
-insertselect	111	37	reached: delete without WHERE ok, rows changed
-insertselect	187	62	reached: insert into INT attempt to write a readonly database
+insertselect	174	58	reached: delete without WHERE ok, no row found
+insertselect	109	36	reached: delete without WHERE ok, rows changed
+insertselect	186	62	reached: insert into INT attempt to write a readonly database
 insertselect	1714	571	reached: insert into INT ok
-insertselect	44	14	reached: insert with RETURNING * UNIQUE constraint failed
-insertselect	222	74	reached: insert with RETURNING * ok
-insertselect	119	39	reached: insert with RETURNING through prepare, query ok
-insertselect	228	76	reached: insert with RETURNING through query ok
-insertselect	56	18	reached: insert with RETURNING through query row ok
-insertselect	60	20	reached: insert with RETURNING through query, rows left open ok
-insertselect	187	62	reached: insert without a list attempt to write a readonly database
+insertselect	38	12	reached: insert with RETURNING * UNIQUE constraint failed
+insertselect	212	70	reached: insert with RETURNING * ok
+insertselect	111	37	reached: insert with RETURNING through prepare, query ok
+insertselect	218	72	reached: insert with RETURNING through query ok
+insertselect	49	16	reached: insert with RETURNING through query row ok
+insertselect	59	19	reached: insert with RETURNING through query, rows left open ok
+insertselect	186	62	reached: insert without a list attempt to write a readonly database
 insertselect	1714	571	reached: insert without a list ok
-insertselect	79	26	reached: insertselect: DO UPDATE of some rows beside inserted ones
-insertselect	328	109	reached: insertselect: a column left out with a default
-insertselect	298	99	reached: insertselect: a column left out with a default that is an expression
-insertselect	11	3	reached: insertselect: a later row fails: NOT NULL constraint failed
-insertselect	168	56	reached: insertselect: a later row fails: UNIQUE constraint failed
-insertselect	299	99	reached: insertselect: a read-only transaction
-insertselect	157	52	reached: insertselect: a result column with the name of another column
-insertselect	470	156	reached: insertselect: columns in another order
-insertselect	6	2	reached: insertselect: do nothing with RETURNING: NOT NULL constraint failed
-insertselect	6	2	reached: insertselect: do nothing with RETURNING: UNIQUE constraint failed
-insertselect	12	4	reached: insertselect: do nothing with RETURNING: a row meets one of the statement
-insertselect	77	25	reached: insertselect: do nothing with RETURNING: no row
-insertselect	96	32	reached: insertselect: do nothing with RETURNING: ok
-insertselect	12	4	reached: insertselect: do nothing: UNIQUE constraint failed
-insertselect	13	4	reached: insertselect: do nothing: a row meets one of the statement
-insertselect	92	30	reached: insertselect: do nothing: no row
-insertselect	173	57	reached: insertselect: do nothing: ok
-insertselect	6	2	reached: insertselect: do update with RETURNING: NOT NULL constraint failed
-insertselect	18	6	reached: insertselect: do update with RETURNING: UNIQUE constraint failed
-insertselect	20	6	reached: insertselect: do update with RETURNING: a row meets one of the statement
-insertselect	8	2	reached: insertselect: do update with RETURNING: an evaluation error of the select
-insertselect	135	45	reached: insertselect: do update with RETURNING: no row
-insertselect	180	60	reached: insertselect: do update with RETURNING: ok
-insertselect	37	12	reached: insertselect: do update: UNIQUE constraint failed
-insertselect	23	7	reached: insertselect: do update: a row meets one of the statement
-insertselect	14	4	reached: insertselect: do update: an evaluation error of the select
-insertselect	200	66	reached: insertselect: do update: no row
-insertselect	187	62	reached: insertselect: do update: ok
+insertselect	62	20	reached: insertselect: DO UPDATE of some rows beside inserted ones
+insertselect	308	102	reached: insertselect: a column left out with a default
+insertselect	278	92	reached: insertselect: a column left out with a default that is an expression
+insertselect	10	3	reached: insertselect: a later row fails: NOT NULL constraint failed
+insertselect	147	49	reached: insertselect: a later row fails: UNIQUE constraint failed
+insertselect	288	96	reached: insertselect: a read-only transaction
+insertselect	135	45	reached: insertselect: a result column with the name of another column
+insertselect	431	143	reached: insertselect: columns in another order
+insertselect	5	1	reached: insertselect: do nothing with RETURNING: NOT NULL constraint failed
+insertselect	8	2	reached: insertselect: do nothing with RETURNING: UNIQUE constraint failed
+insertselect	7	2	reached: insertselect: do nothing with RETURNING: a row meets one of the statement
+insertselect	72	24	reached: insertselect: do nothing with RETURNING: no row
+insertselect	75	25	reached: insertselect: do nothing with RETURNING: ok
+insertselect	6	2	reached: insertselect: do nothing: UNIQUE constraint failed
+insertselect	10	3	reached: insertselect: do nothing: a row meets one of the statement
+insertselect	65	21	reached: insertselect: do nothing: no row
+insertselect	154	51	reached: insertselect: do nothing: ok
+insertselect	4	1	reached: insertselect: do update with RETURNING: NOT NULL constraint failed
+insertselect	15	5	reached: insertselect: do update with RETURNING: UNIQUE constraint failed
+insertselect	17	5	reached: insertselect: do update with RETURNING: a row meets one of the statement
+insertselect	5	1	reached: insertselect: do update with RETURNING: an evaluation error of the select
+insertselect	106	35	reached: insertselect: do update with RETURNING: no row
+insertselect	155	51	reached: insertselect: do update with RETURNING: ok
+insertselect	17	5	reached: insertselect: do update: UNIQUE constraint failed
+insertselect	16	5	reached: insertselect: do update: a row meets one of the statement
+insertselect	10	3	reached: insertselect: do update: an evaluation error of the select
+insertselect	170	56	reached: insertselect: do update: no row
+insertselect	155	51	reached: insertselect: do update: ok
 insertselect	10	3	reached: insertselect: follows a refusal: cast a number for a column of text
-insertselect	40	13	reached: insertselect: follows a refusal: cast in the list around a window function
-insertselect	21	7	reached: insertselect: follows a refusal: move the order out of the body
+insertselect	39	13	reached: insertselect: follows a refusal: cast in the list around a window function
+insertselect	20	6	reached: insertselect: follows a refusal: move the order out of the body
 insertselect	17	5	reached: insertselect: follows a refusal: order the rows of a LIMIT
 insertselect	22	7	reached: insertselect: follows a refusal: write ON CONFLICT DO NOTHING for OR IGNORE
-insertselect	17	5	reached: insertselect: follows a refusal: write VALUES in a compound as SELECT
+insertselect	16	5	reached: insertselect: follows a refusal: write VALUES in a compound as SELECT
 insertselect	15	5	reached: insertselect: insert with RETURNING: NOT NULL constraint failed
-insertselect	132	44	reached: insertselect: insert with RETURNING: UNIQUE constraint failed
+insertselect	124	41	reached: insertselect: insert with RETURNING: UNIQUE constraint failed
 insertselect	10	3	reached: insertselect: insert with RETURNING: an evaluation error of the select
-insertselect	233	77	reached: insertselect: insert with RETURNING: no row
-insertselect	163	54	reached: insertselect: insert with RETURNING: ok
-insertselect	175	58	reached: insertselect: insert: UNIQUE constraint failed
+insertselect	238	79	reached: insertselect: insert with RETURNING: no row
+insertselect	170	56	reached: insertselect: insert with RETURNING: ok
+insertselect	166	55	reached: insertselect: insert: UNIQUE constraint failed
 insertselect	16	5	reached: insertselect: insert: an evaluation error of the select
-insertselect	267	89	reached: insertselect: insert: no row
+insertselect	276	92	reached: insertselect: insert: no row
 insertselect	149	49	reached: insertselect: insert: ok
 insertselect	6	2	reached: insertselect: insert: refused
-insertselect	50	16	reached: insertselect: not held by a model
-insertselect	214	71	reached: insertselect: order: ORDER BY
-insertselect	101	33	reached: insertselect: order: ORDER BY and LIMIT
-insertselect	320	106	reached: insertselect: order: none
+insertselect	49	16	reached: insertselect: not held by a model
+insertselect	261	87	reached: insertselect: order: ORDER BY
+insertselect	132	44	reached: insertselect: order: ORDER BY and LIMIT
+insertselect	172	57	reached: insertselect: order: none
 insertselect	17	5	reached: insertselect: refused: cast a number for a column of text
 insertselect	23	7	reached: insertselect: refused: cast in the list around a window function
 insertselect	19	6	reached: insertselect: refused: order the rows of a LIMIT
-insertselect	174	58	reached: insertselect: rows of the table that the insert writes, read in FROM
-insertselect	105	35	reached: insertselect: rows of the table that the insert writes, read in a body
-insertselect	96	32	reached: insertselect: rows of the table that the insert writes, read in a join
-insertselect	54	18	reached: insertselect: rows of the table that the insert writes, read in a subquery
-insertselect	86	28	reached: insertselect: rows of the table that the insert writes, read in an arm
-insertselect	313	104	reached: insertselect: rows: one
-insertselect	635	211	reached: insertselect: rows: several
-insertselect	69	23	reached: insertselect: select: DISTINCT: fails
-insertselect	160	53	reached: insertselect: select: DISTINCT: ok
-insertselect	50	16	reached: insertselect: select: GROUP BY: fails
-insertselect	174	58	reached: insertselect: select: GROUP BY: ok
-insertselect	43	14	reached: insertselect: select: UNION ALL: fails
+insertselect	156	52	reached: insertselect: rows of the table that the insert writes, read in FROM
+insertselect	80	26	reached: insertselect: rows of the table that the insert writes, read in a body
+insertselect	85	28	reached: insertselect: rows of the table that the insert writes, read in a join
+insertselect	47	15	reached: insertselect: rows of the table that the insert writes, read in a subquery
+insertselect	87	29	reached: insertselect: rows of the table that the insert writes, read in an arm
+insertselect	293	97	reached: insertselect: rows: one
+insertselect	565	188	reached: insertselect: rows: several
+insertselect	59	19	reached: insertselect: select: DISTINCT: fails
+insertselect	149	49	reached: insertselect: select: DISTINCT: ok
+insertselect	46	15	reached: insertselect: select: GROUP BY: fails
+insertselect	157	52	reached: insertselect: select: GROUP BY: ok
+insertselect	42	14	reached: insertselect: select: UNION ALL: fails
 insertselect	125	41	reached: insertselect: select: UNION ALL: ok
 insertselect	19	6	reached: insertselect: select: UNION: fails
 insertselect	61	20	reached: insertselect: select: UNION: ok
-insertselect	37	12	reached: insertselect: select: a common table expression: fails
-insertselect	170	56	reached: insertselect: select: a common table expression: ok
-insertselect	37	12	reached: insertselect: select: a join: fails
-insertselect	200	66	reached: insertselect: select: a join: ok
-insertselect	23	7	reached: insertselect: select: a subquery in FROM: fails
-insertselect	124	41	reached: insertselect: select: a subquery in FROM: ok
-insertselect	40	13	reached: insertselect: select: a subquery in WHERE: fails
-insertselect	251	83	reached: insertselect: select: a subquery in WHERE: ok
-insertselect	107	35	reached: insertselect: select: a table: fails
-insertselect	476	158	reached: insertselect: select: a table: ok
-insertselect	37	12	reached: insertselect: select: a window function: fails
-insertselect	112	37	reached: insertselect: select: a window function: ok
-insertselect	16	5	reached: insertselect: select: no table: fails
-insertselect	99	33	reached: insertselect: select: no table: ok
-insertselect	21	7	reached: insertselect: the select fails after a row
-insertselect	659	219	reached: listed: SQLite's error when it prepares the text
-insertselect	920	306	reached: listed: a prepared statement run again
-insertselect	586	195	reached: listed: in a read-only transaction
-insertselect	1377	459	reached: listed: in a write transaction
+insertselect	31	10	reached: insertselect: select: a common table expression: fails
+insertselect	144	48	reached: insertselect: select: a common table expression: ok
+insertselect	31	10	reached: insertselect: select: a join: fails
+insertselect	176	58	reached: insertselect: select: a join: ok
+insertselect	15	5	reached: insertselect: select: a subquery in FROM: fails
+insertselect	104	34	reached: insertselect: select: a subquery in FROM: ok
+insertselect	34	11	reached: insertselect: select: a subquery in WHERE: fails
+insertselect	220	73	reached: insertselect: select: a subquery in WHERE: ok
+insertselect	99	33	reached: insertselect: select: a table: fails
+insertselect	449	149	reached: insertselect: select: a table: ok
+insertselect	33	11	reached: insertselect: select: a window function: fails
+insertselect	103	34	reached: insertselect: select: a window function: ok
+insertselect	15	5	reached: insertselect: select: no table: fails
+insertselect	97	32	reached: insertselect: select: no table: ok
+insertselect	18	6	reached: insertselect: the select fails after a row
+insertselect	651	217	reached: listed: SQLite's error when it prepares the text
+insertselect	896	298	reached: listed: a prepared statement run again
+insertselect	563	187	reached: listed: in a read-only transaction
+insertselect	1388	462	reached: listed: in a write transaction
 insertselect	4304	1434	reached: literal integer
 insertselect	685	228	reached: literal null
 insertselect	1182	394	reached: literal text
-insertselect	223	74	reached: or: delete with or
-insertselect	2016	672	reached: or: delete with or that changes no row
-insertselect	227	75	reached: or: write in a read-only transaction
+insertselect	215	71	reached: or: delete with or
+insertselect	2041	680	reached: or: delete with or that changes no row
+insertselect	216	72	reached: or: write in a read-only transaction
 insertselect	13	4	reached: several statements through prepare, exec not supported
-insertselect	9	3	reached: several statements through prepare, exec several times not supported
-insertselect	12	4	reached: several statements: 5 statements failed
+insertselect	10	3	reached: several statements through prepare, exec several times not supported
+insertselect	11	3	reached: several statements: 5 statements failed
 insertselect	97	32	reached: several statements: 5 statements ok
-insertselect	209	69	reached: several statements: createindex that ran
-insertselect	319	106	reached: several statements: createtable that ran
-insertselect	12	4	reached: several statements: failed
-insertselect	11	3	reached: several statements: failed after a statement ran: attempt to write a readonly database
-insertselect	837	279	reached: several statements: insert that ran
+insertselect	207	69	reached: several statements: createindex that ran
+insertselect	316	105	reached: several statements: createtable that ran
+insertselect	11	3	reached: several statements: failed
+insertselect	10	3	reached: several statements: failed after a statement ran: attempt to write a readonly database
+insertselect	839	279	reached: several statements: insert that ran
 insertselect	97	32	reached: several statements: ok
-insertselect	109	36	reached: several statements: statements that depend on each other first
-insertselect	2743	914	reached: table read back after an update or a delete
-insertselect	17	5	reached: update WHERE that reads a get of one key ok, rows changed
-insertselect	15	5	reached: update with WHERE attempt to write a readonly database
-insertselect	87	29	reached: update with WHERE ok, no row found
-insertselect	17	5	reached: update with WHERE ok, rows changed
+insertselect	108	36	reached: several statements: statements that depend on each other first
+insertselect	2752	917	reached: table read back after an update or a delete
+insertselect	16	5	reached: update WHERE that reads a get of one key ok, rows changed
+insertselect	14	4	reached: update with WHERE attempt to write a readonly database
+insertselect	88	29	reached: update with WHERE ok, no row found
+insertselect	16	5	reached: update with WHERE ok, rows changed
 insertselect	18	6	reached: upsert do nothing on a conflict ok
 insertselect	1223	407	reached: upsert do nothing without a conflict ok
-insertselect	18	6	reached: upsert do update on a conflict in a write transaction ok
-insertselect	63	21	reached: upsert do update on a conflict ok
-insertselect	65	21	reached: upsert do update without a conflict ok
-insertselect	147	49	reached: upsert in a read-only transaction attempt to write a readonly database
-insertselect	345	115	reached: upsert prepared and run again ok
-insertselect	187	62	read-only transaction begin ok
-insertselect	67	22	read-only transaction commit ok on a pinned connection
-insertselect	71	23	read-only transaction commit ok through the pool
-insertselect	20	6	read-only transaction rollback ok on a pinned connection
-insertselect	29	9	read-only transaction rollback ok through the pool
-insertselect	81	27	read-only transaction: call prepare outside, exec in the transaction
-insertselect	19	6	read-only transaction: call prepare outside, query in the transaction
-insertselect	20	6	read-only transaction: call prepare, exec several times with arguments
+insertselect	19	6	reached: upsert do update on a conflict in a write transaction ok
+insertselect	64	21	reached: upsert do update on a conflict ok
+insertselect	66	22	reached: upsert do update without a conflict ok
+insertselect	146	48	reached: upsert in a read-only transaction attempt to write a readonly database
+insertselect	343	114	reached: upsert prepared and run again ok
+insertselect	186	62	read-only transaction begin ok
+insertselect	64	21	read-only transaction commit ok on a pinned connection
+insertselect	69	23	read-only transaction commit ok through the pool
+insertselect	22	7	read-only transaction rollback ok on a pinned connection
+insertselect	31	10	read-only transaction rollback ok through the pool
+insertselect	83	27	read-only transaction: call prepare outside, exec in the transaction
+insertselect	20	6	read-only transaction: call prepare outside, query in the transaction
+insertselect	18	6	read-only transaction: call prepare, exec several times with arguments
 insertselect	10	3	read-only transaction: createtable attempt to write a readonly database
-insertselect	310	103	read-only transaction: insert attempt to write a readonly database
-insertselect	49	16	read-only transaction: insert no such table
-insertselect	176	58	read-only transaction: insert with a parameter attempt to write a readonly database
-insertselect	12	4	read-only transaction: reached: several statements: failed
-insertselect	396	132	write transaction begin ok
+insertselect	309	103	read-only transaction: insert attempt to write a readonly database
+insertselect	48	16	read-only transaction: insert no such table
+insertselect	165	55	read-only transaction: insert with a parameter attempt to write a readonly database
+insertselect	11	3	read-only transaction: reached: several statements: failed
+insertselect	394	131	write transaction begin ok
 insertselect	24	8	write transaction commit ok after a create table
-insertselect	108	36	write transaction commit ok after a failed call
-insertselect	95	31	write transaction commit ok after a statement with RETURNING
-insertselect	182	60	write transaction commit ok after an insert
-insertselect	109	36	write transaction commit ok on a pinned connection
+insertselect	115	38	write transaction commit ok after a failed call
+insertselect	89	29	write transaction commit ok after a statement with RETURNING
+insertselect	172	57	write transaction commit ok after an insert
+insertselect	105	35	write transaction commit ok on a pinned connection
 insertselect	168	56	write transaction commit ok through the pool
 insertselect	13	4	write transaction rollback ok after a create table
-insertselect	45	15	write transaction rollback ok after a failed call
-insertselect	42	14	write transaction rollback ok after a statement with RETURNING
+insertselect	49	16	write transaction rollback ok after a failed call
+insertselect	41	13	write transaction rollback ok after a statement with RETURNING
 insertselect	80	26	write transaction rollback ok after an insert
-insertselect	61	20	write transaction rollback ok on a pinned connection
-insertselect	58	19	write transaction rollback ok through the pool
-insertselect	149	49	write transaction: call exec with arguments
-insertselect	50	16	write transaction: call prepare outside, exec in the transaction with arguments
-insertselect	19	6	write transaction: call prepare outside, query in the transaction with arguments
-insertselect	36	12	write transaction: call prepare, exec several times with arguments
-insertselect	82	27	write transaction: call prepare, exec with arguments
-insertselect	16	5	write transaction: call prepare, query with arguments
-insertselect	32	10	write transaction: call query beside the transaction
-insertselect	20	6	write transaction: call query row with arguments
-insertselect	26	8	write transaction: call query with arguments
-insertselect	164	54	write transaction: call query, rows left open
+insertselect	62	20	write transaction rollback ok on a pinned connection
+insertselect	59	19	write transaction rollback ok through the pool
+insertselect	155	51	write transaction: call exec with arguments
+insertselect	48	16	write transaction: call prepare outside, exec in the transaction with arguments
+insertselect	21	7	write transaction: call prepare outside, query in the transaction with arguments
+insertselect	33	11	write transaction: call prepare, exec several times with arguments
+insertselect	86	28	write transaction: call prepare, exec with arguments
+insertselect	17	5	write transaction: call prepare, query with arguments
+insertselect	33	11	write transaction: call query beside the transaction
+insertselect	19	6	write transaction: call query row with arguments
+insertselect	27	9	write transaction: call query with arguments
+insertselect	171	57	write transaction: call query, rows left open
 insertselect	28	9	write transaction: createtable ok
-insertselect	57	19	write transaction: insert UNIQUE constraint failed
-insertselect	96	32	write transaction: insert no such table
-insertselect	528	176	write transaction: insert ok
-insertselect	327	109	write transaction: insert with a parameter ok
-insertselect	23	7	write transaction: reached: several statements: ok
-insertselect	51	17	write transaction: rows of RETURNING left open
+insertselect	54	18	write transaction: insert UNIQUE constraint failed
+insertselect	102	34	write transaction: insert no such table
+insertselect	513	171	write transaction: insert ok
+insertselect	312	104	write transaction: insert with a parameter ok
+insertselect	24	8	write transaction: reached: several statements: ok
+insertselect	49	16	write transaction: rows of RETURNING left open
 schema	28	9	addcolumn attempt to write a readonly database
 schema	17	5	addcolumn duplicate column name
 schema	34	11	addcolumn no such table
@@ -13207,7 +13206,7 @@ forward	534	178	call prepare, exec several times
 forward	1153	384	call prepare, query
 forward	2306	768	call query
 forward	1161	387	call query row
-forward	14154	4718	compared with SQLite
+forward	14155	4718	compared with SQLite
 forward	35	11	createindex attempt to write a readonly database
 forward	71	23	createindex no such table
 forward	587	195	createindex ok
@@ -13215,7 +13214,7 @@ forward	572	190	createtable ok
 forward	163	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 forward	41	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 forward	10	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-forward	327	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+forward	326	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 forward	172	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 forward	104	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 forward	342	114	insert no such table
@@ -13247,13 +13246,13 @@ forward	101	33	reached: forward: a streamed body under DISTINCT
 forward	344	114	reached: forward: a streamed body under GROUP BY
 forward	130	43	reached: forward: a streamed body under GROUP BY and LIMIT
 forward	159	53	reached: forward: a streamed body under ORDER BY and LIMIT
-forward	704	234	reached: forward: a streamed body under an aggregate
+forward	703	234	reached: forward: a streamed body under an aggregate
 forward	5	1	reached: forward: answer that another order changes: DISTINCT over a UNION
 forward	20	6	reached: forward: answer that another order changes: DISTINCT over a UNION ALL
 forward	12	4	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
 forward	3	1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
 forward	14	4	reached: forward: answer that another order changes: GROUP BY over a UNION
-forward	7	2	reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
+forward	6	2	reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
 forward	5	1	reached: forward: answer that another order changes: GROUP BY over a body with GROUP BY
 forward	21	7	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 forward	23	7	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
@@ -13261,7 +13260,7 @@ forward	18	6	reached: forward: answer that another order changes: ORDER BY and L
 forward	109	36	reached: forward: answer that another order changes: a window function over a UNION ALL
 forward	13	4	reached: forward: answer that another order changes: an aggregate over a UNION
 forward	3	1	reached: forward: answer that another order changes: an aggregate over a UNION ALL
-forward	13	4	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
+forward	11	3	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
 forward	6	2	reached: forward: answer that another order changes: an aggregate over a body with GROUP BY
 forward	41	13	reached: forward: answer that another order changes: no clause over a UNION
 forward	53	17	reached: forward: answer that another order changes: no clause over a UNION ALL
@@ -13279,7 +13278,7 @@ forward	52	17	reached: forward: bodies of both kinds under GROUP BY
 forward	22	7	reached: forward: bodies of both kinds under GROUP BY and LIMIT
 forward	67	22	reached: forward: bodies of both kinds under an aggregate
 forward	405	135	reached: forward: body merged
-forward	1837	612	reached: forward: body streamed
+forward	1836	612	reached: forward: body streamed
 forward	64	21	reached: forward: compound in an arm of another
 forward	1355	451	reached: forward: compound of 2 arms
 forward	119	39	reached: forward: compound of 3 arms
@@ -13304,15 +13303,15 @@ forward	19	6	reached: forward: error of a streamed body: s4ql: real result that 
 forward	20	6	reached: forward: error of the last arm of a UNION
 forward	11	3	reached: forward: error over a merged body: 1/1: integer overflow
 forward	5	1	reached: forward: error over a merged body: s4ql: real result that is not finite
-forward	88	29	reached: forward: error over a streamed body: 1/1: integer overflow
+forward	90	30	reached: forward: error over a streamed body: 1/1: integer overflow
 forward	31	10	reached: forward: error over a streamed body: s4ql: division by zero
-forward	52	17	reached: forward: error over a streamed body: s4ql: real result that is not finite
+forward	50	16	reached: forward: error over a streamed body: s4ql: real result that is not finite
 forward	30	10	reached: forward: error without a body: 1/1: integer overflow
 forward	53	17	reached: forward: error without a body: s4ql: division by zero
 forward	29	9	reached: forward: error without a body: s4ql: real result that is not finite
 forward	94	31	reached: forward: first row of a join
 forward	564	188	reached: forward: first row over a body
-forward	343	114	reached: forward: first row over a compound
+forward	344	114	reached: forward: first row over a compound
 forward	3	1	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
 forward	13	4	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
 forward	20	6	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
@@ -13334,13 +13333,13 @@ forward	110	36	reached: forward: select over a compound with ORDER BY and LIMIT
 forward	206	68	reached: forward: select over a compound with an aggregate
 forward	258	86	reached: forward: select over a compound with no clause
 forward	676	225	reached: forward: selects in a chain: 1
-forward	1388	462	reached: forward: selects in a chain: 2
+forward	1387	462	reached: forward: selects in a chain: 2
 forward	406	135	reached: forward: selects in a chain: 3
 forward	14	4	reached: forward: selects in a chain: 4
 forward	920	306	reached: forward: streamed body with DISTINCT
 forward	375	125	reached: forward: streamed body with GROUP BY
 forward	155	51	reached: forward: streamed body with ORDER BY and LIMIT
-forward	368	122	reached: forward: streamed body with a window function
+forward	367	122	reached: forward: streamed body with a window function
 forward	118	39	reached: forward: subquery for a NULL of the statement
 forward	182	60	reached: forward: subquery of the table of the statement
 forward	253	84	reached: forward: subquery that differs from row to row
@@ -13354,7 +13353,7 @@ forward	311	103	reached: insert without a list attempt to write a readonly datab
 forward	2806	935	reached: insert without a list ok
 forward	468	156	reached: listed: SQLite's error when it prepares the text
 forward	491	163	reached: listed: in a read-only transaction
-forward	979	326	reached: listed: in a write transaction
+forward	980	326	reached: listed: in a write transaction
 forward	10249	3416	reached: literal integer
 forward	1101	367	reached: literal null
 forward	2525	841	reached: literal real
@@ -13394,17 +13393,17 @@ forward	196	65	read-only transaction: rows left open
 forward	330	110	read-only transaction: select ok with rows
 forward	47	15	select no rows
 forward	468	156	select no such table
-forward	4222	1407	select ok
+forward	4224	1408	select ok
 forward	3206	1068	select ok with rows
 forward	504	168	write transaction begin ok
 forward	33	11	write transaction commit ok after a create table
-forward	97	32	write transaction commit ok after a failed call
+forward	99	33	write transaction commit ok after a failed call
 forward	122	40	write transaction commit ok after an insert
 forward	154	51	write transaction commit ok on a pinned connection
 forward	174	58	write transaction commit ok through the pool
 forward	63	21	write transaction commit ok while rows are open
 forward	21	7	write transaction rollback ok after a create table
-forward	63	21	write transaction rollback ok after a failed call
+forward	64	21	write transaction rollback ok after a failed call
 forward	53	17	write transaction rollback ok after an insert
 forward	94	31	write transaction rollback ok on a pinned connection
 forward	82	27	write transaction rollback ok through the pool
@@ -13416,9 +13415,9 @@ forward	116	38	write transaction: insert no such table
 forward	563	187	write transaction: insert ok
 forward	12	4	write transaction: insert while rows are open
 forward	47	15	write transaction: reached: several statements: ok
-forward	342	114	write transaction: rows left open
-forward	229	76	write transaction: select ok with rows after a write of the transaction
-forward	175	58	write transaction: select while rows are open
+forward	341	113	write transaction: rows left open
+forward	228	76	write transaction: select ok with rows after a write of the transaction
+forward	174	58	write transaction: select while rows are open
 inlookup	434	144	begin ok
 inlookup	338	112	call begin
 inlookup	21	7	call begin in a transaction
@@ -16156,3 +16155,140 @@ unionorder	190	63	write transaction: insert ok
 unionorder	162	54	write transaction: rows left open
 unionorder	54	18	write transaction: select ok with rows after a write of the transaction
 unionorder	87	29	write transaction: select while rows are open
+insertorder	446	148	begin ok
+insertorder	11	3	beside a write transaction: select ok with rows
+insertorder	326	108	call begin
+insertorder	15	5	call begin in a transaction
+insertorder	13	4	call begin read-only in a transaction
+insertorder	2279	759	call exec
+insertorder	918	306	call prepare, exec
+insertorder	459	153	call prepare, exec several times
+insertorder	485	161	call prepare, query
+insertorder	940	313	call query
+insertorder	499	166	call query row
+insertorder	6178	2059	compared with SQLite
+insertorder	7	2	createindex attempt to write a readonly database
+insertorder	4	1	createindex no such table
+insertorder	63	21	createindex ok
+insertorder	1047	349	createtable ok
+insertorder	104	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+insertorder	22	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+insertorder	6	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+insertorder	126	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+insertorder	470	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+insertorder	66	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+insertorder	85	28	insert UNIQUE constraint failed
+insertorder	5	1	insert no rows
+insertorder	348	116	insert no such table
+insertorder	1386	462	insert ok
+insertorder	5	1	reached: create index if not exists attempt to write a readonly database
+insertorder	32	10	reached: create index if not exists did its work
+insertorder	17	5	reached: create index if not exists did nothing: an index of the name exists
+insertorder	4	1	reached: create index if not exists no such table
+insertorder	27	9	reached: create table if not exists attempt to write a readonly database
+insertorder	560	186	reached: create table if not exists did its work
+insertorder	293	97	reached: create table if not exists did nothing: a table of the name exists
+insertorder	204	68	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+insertorder	57	19	reached: delete with WHERE attempt to write a readonly database
+insertorder	214	71	reached: delete with WHERE ok, no row found
+insertorder	204	68	reached: delete with WHERE ok, rows changed
+insertorder	315	105	reached: delete without WHERE ok, no row found
+insertorder	365	121	reached: delete without WHERE ok, rows changed
+insertorder	44	14	reached: insert into INT attempt to write a readonly database
+insertorder	370	123	reached: insert into INT ok
+insertorder	44	14	reached: insert without a list attempt to write a readonly database
+insertorder	370	123	reached: insert without a list ok
+insertorder	77	25	reached: insertorder: body of a compound: ran
+insertorder	72	24	reached: insertorder: body with DISTINCT: ran
+insertorder	19	6	reached: insertorder: body with GROUP BY: 1/1: integer overflow
+insertorder	227	75	reached: insertorder: body with GROUP BY: ran
+insertorder	6	2	reached: insertorder: body with a row_number: 1/1: integer overflow
+insertorder	136	45	reached: insertorder: body with a row_number: ran
+insertorder	44	14	reached: insertorder: insert of a UNION ALL: ran
+insertorder	40	13	reached: insertorder: insert of a UNION ALL: refused
+insertorder	44	14	reached: insertorder: insert of a UNION and a UNION ALL: refused
+insertorder	11	3	reached: insertorder: insert of a UNION, ordered: 19/1555: UNIQUE constraint failed: w.k
+insertorder	17	5	reached: insertorder: insert of a UNION, ordered: 19/2067: UNIQUE constraint failed: w.u
+insertorder	146	48	reached: insertorder: insert of a UNION, ordered: ran
+insertorder	27	9	reached: insertorder: insert of a UNION, ordered: refused in a read-only transaction
+insertorder	87	29	reached: insertorder: insert of a UNION: ran
+insertorder	17	5	reached: insertorder: insert of a UNION: refused in a read-only transaction
+insertorder	14	4	reached: insertorder: insert of a table, ordered: 19/1555: UNIQUE constraint failed: w.k
+insertorder	15	5	reached: insertorder: insert of a table, ordered: 19/2067: UNIQUE constraint failed: w.u
+insertorder	164	54	reached: insertorder: insert of a table, ordered: ran
+insertorder	36	12	reached: insertorder: insert of a table, ordered: refused
+insertorder	28	9	reached: insertorder: insert of a table, ordered: refused in a read-only transaction
+insertorder	89	29	reached: insertorder: insert of a table: ran
+insertorder	202	67	reached: insertorder: insert of a table: refused
+insertorder	31	10	reached: insertorder: insert of a table: refused in a read-only transaction
+insertorder	1006	335	reached: insertorder: read: ran
+insertorder	490	163	reached: listed: SQLite's error when it prepares the text
+insertorder	149	49	reached: listed: a prepared statement run again
+insertorder	386	128	reached: listed: in a read-only transaction
+insertorder	617	205	reached: listed: in a write transaction
+insertorder	996	332	reached: literal integer
+insertorder	198	66	reached: literal real
+insertorder	76	25	reached: rows: do nothing: fails
+insertorder	450	150	reached: rows: do nothing: ok
+insertorder	36	12	reached: rows: insert: attempt to write a readonly database
+insertorder	40	13	reached: rows: insert: no such table
+insertorder	450	150	reached: rows: insert: ok
+insertorder	31	10	reached: rows: through exec: fails
+insertorder	198	66	reached: rows: through exec: ok
+insertorder	4	1	reached: rows: through prepare outside, exec in the transaction: fails
+insertorder	15	5	reached: rows: through prepare, exec several times: fails
+insertorder	157	52	reached: rows: through prepare, exec several times: ok
+insertorder	26	8	reached: rows: through prepare, exec: fails
+insertorder	86	28	reached: rows: through prepare, exec: ok
+insertorder	1348	449	reached: table read back after an update or a delete
+insertorder	158	52	reached: update WHERE that reads a get of one key ok, rows changed
+insertorder	30	10	reached: update with WHERE attempt to write a readonly database
+insertorder	46	15	reached: update with WHERE ok, no row found
+insertorder	158	52	reached: update with WHERE ok, rows changed
+insertorder	46	15	reached: upsert do nothing on a conflict ok
+insertorder	274	91	reached: upsert do nothing without a conflict ok
+insertorder	32	10	reached: upsert in a read-only transaction attempt to write a readonly database
+insertorder	50	16	reached: upsert prepared and run again ok
+insertorder	153	51	read-only transaction begin ok
+insertorder	50	16	read-only transaction commit ok on a pinned connection
+insertorder	58	19	read-only transaction commit ok through the pool
+insertorder	26	8	read-only transaction rollback ok on a pinned connection
+insertorder	19	6	read-only transaction rollback ok through the pool
+insertorder	59	19	read-only transaction: call prepare outside, exec in the transaction
+insertorder	29	9	read-only transaction: call prepare outside, query in the transaction
+insertorder	41	13	read-only transaction: createtable attempt to write a readonly database
+insertorder	195	65	read-only transaction: insert attempt to write a readonly database
+insertorder	74	24	read-only transaction: insert no such table
+insertorder	15	5	read-only transaction: insert while rows are open
+insertorder	48	16	read-only transaction: rows left open
+insertorder	76	25	read-only transaction: select ok with rows
+insertorder	70	23	select no rows
+insertorder	244	81	select no such table
+insertorder	1395	465	select ok
+insertorder	859	286	select ok with rows
+insertorder	293	97	write transaction begin ok
+insertorder	36	12	write transaction commit ok after a create table
+insertorder	86	28	write transaction commit ok after a failed call
+insertorder	34	11	write transaction commit ok after a statement with RETURNING
+insertorder	80	26	write transaction commit ok after an insert
+insertorder	89	29	write transaction commit ok on a pinned connection
+insertorder	108	36	write transaction commit ok through the pool
+insertorder	15	5	write transaction commit ok while rows are open
+insertorder	12	4	write transaction rollback ok after a create table
+insertorder	40	13	write transaction rollback ok after a failed call
+insertorder	19	6	write transaction rollback ok after a statement with RETURNING
+insertorder	44	14	write transaction rollback ok after an insert
+insertorder	52	17	write transaction rollback ok on a pinned connection
+insertorder	44	14	write transaction rollback ok through the pool
+insertorder	15	5	write transaction rollback ok while rows are open
+insertorder	27	9	write transaction: call query beside the transaction
+insertorder	270	90	write transaction: call query, rows left open
+insertorder	133	44	write transaction: createtable ok
+insertorder	21	7	write transaction: insert UNIQUE constraint failed
+insertorder	93	31	write transaction: insert no such table
+insertorder	293	97	write transaction: insert ok
+insertorder	31	10	write transaction: insert while rows are open
+insertorder	99	33	write transaction: rows left open
+insertorder	34	11	write transaction: rows of RETURNING left open
+insertorder	97	32	write transaction: select ok with rows after a write of the transaction
+insertorder	32	10	write transaction: select while rows are open

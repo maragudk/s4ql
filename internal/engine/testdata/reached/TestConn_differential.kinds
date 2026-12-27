@@ -3687,7 +3687,9 @@
 31	reached: forward: a streamed body under GROUP BY and LIMIT
 37	reached: forward: a streamed body under ORDER BY and LIMIT
 297	reached: forward: a streamed body under an aggregate
-1	reached: forward: a sum over a body that SQLite orders by its window
+# Left out on 2026-12-27, when a body with a row_number() came in the order of its window, as in SQLite: no run reaches a sum that
+# differs for it any more.
+#   reached: forward: a sum over a body that SQLite orders by its window
 1	reached: forward: a sum that SQLite gives on another path
 51	reached: forward: a zero of the sign that SQLite gives on another path
 3	reached: forward: answer that another order changes: DISTINCT over a UNION
@@ -4204,7 +4206,9 @@
 5	reached: insertorder: body with DISTINCT: ran
 32	reached: insertorder: body with DISTINCT: rows
 5	reached: insertorder: body with GROUP BY: 1/1: integer overflow
-5	reached: insertorder: body with GROUP BY: ran
+# Lowered from 5 on 2026-12-27, when a GROUP BY over an ordered body was refused where SQLite could sort its groups or not: a
+# third of the 4 that are left.
+1	reached: insertorder: body with GROUP BY: ran
 108	reached: insertorder: body with GROUP BY: rows
 4	reached: insertorder: body with a row_number: 1/1: integer overflow
 12	reached: insertorder: body with a row_number: ran

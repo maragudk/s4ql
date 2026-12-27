@@ -2690,7 +2690,9 @@
 29	forward: a streamed body under GROUP BY and LIMIT
 42	forward: a streamed body under ORDER BY and LIMIT
 257	forward: a streamed body under an aggregate
-1	forward: a sum that SQLite gives on another path
+# Left out on 2026-12-27, when bodies came in the order of SQLite or were refused: one run reaches it, where three did, and
+# TestConn_differential keeps it.
+#   forward: a sum that SQLite gives on another path
 30	forward: a zero of the sign that SQLite gives on another path
 4	forward: answer that another order changes: DISTINCT over a UNION
 4	forward: answer that another order changes: DISTINCT over a body with DISTINCT
