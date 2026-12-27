@@ -3506,7 +3506,9 @@
 19	reached: forward: a streamed body under ORDER BY and LIMIT
 155	reached: forward: a streamed body under an aggregate
 2	reached: forward: answer that another order changes: DISTINCT over a UNION
-1	reached: forward: answer that another order changes: DISTINCT over a UNION ALL
+# Left out on 2026-12-27, when the rows of a DISTINCT in a body came in SQLite's order alone: the profile forward reaches it
+# twice, and TestConn_differential of the engine keeps it.
+#   reached: forward: answer that another order changes: DISTINCT over a UNION ALL
 1	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
 1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
 5	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
@@ -3930,3 +3932,28 @@
 223	reached: unionorder: groups of a repeated term: ran
 70	reached: unionorder: statement of a UNION and a UNION ALL: ran
 45	reached: unionorder: statement of a UNION and a UNION ALL: refused
+# The order of the rows of an insert and of a body, of the profile insertorder: a third of what it reaches.
+27	reached: insertorder: body of a compound: ran
+36	reached: insertorder: body with DISTINCT: ran
+4	reached: insertorder: body with GROUP BY: 1/1: integer overflow
+93	reached: insertorder: body with GROUP BY: ran
+4	reached: insertorder: body with a row_number: 1/1: integer overflow
+65	reached: insertorder: body with a row_number: ran
+15	reached: insertorder: insert of a UNION ALL: ran
+13	reached: insertorder: insert of a UNION ALL: refused
+14	reached: insertorder: insert of a UNION and a UNION ALL: refused
+3	reached: insertorder: insert of a UNION, ordered: 19/1555: UNIQUE constraint failed: w.k
+5	reached: insertorder: insert of a UNION, ordered: 19/2067: UNIQUE constraint failed: w.u
+48	reached: insertorder: insert of a UNION, ordered: ran
+9	reached: insertorder: insert of a UNION, ordered: refused in a read-only transaction
+29	reached: insertorder: insert of a UNION: ran
+5	reached: insertorder: insert of a UNION: refused in a read-only transaction
+4	reached: insertorder: insert of a table, ordered: 19/1555: UNIQUE constraint failed: w.k
+6	reached: insertorder: insert of a table, ordered: 19/2067: UNIQUE constraint failed: w.u
+54	reached: insertorder: insert of a table, ordered: ran
+12	reached: insertorder: insert of a table, ordered: refused
+8	reached: insertorder: insert of a table, ordered: refused in a read-only transaction
+29	reached: insertorder: insert of a table: ran
+68	reached: insertorder: insert of a table: refused
+10	reached: insertorder: insert of a table: refused in a read-only transaction
+334	reached: insertorder: read: ran

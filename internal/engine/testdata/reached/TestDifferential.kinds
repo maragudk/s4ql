@@ -4390,7 +4390,9 @@
 1	reached: forward: answer that another order changes: DISTINCT over a UNION
 3	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
 1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
-2	reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
+# Left out on 2026-12-27, when the rows of a DISTINCT in a body came in SQLite's order alone: the profile forward reaches it
+# twice, and TestConn_differential keeps it.
+#   reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
 8	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 7	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 5	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
@@ -4801,3 +4803,12 @@
 83	reached: unionorder: groups of a repeated term: too big
 47	reached: unionorder: statement of a UNION and a UNION ALL: refused
 66	reached: unionorder: statement of a UNION and a UNION ALL: rows
+# The order of the rows of an insert and of a body, of the profile insertorder: a third of what it reaches.
+24	reached: insertorder: body of a compound: rows
+33	reached: insertorder: body with DISTINCT: rows
+5	reached: insertorder: body with GROUP BY: 1/1: integer overflow
+91	reached: insertorder: body with GROUP BY: rows
+3	reached: insertorder: body with a row_number: 1/1: integer overflow
+62	reached: insertorder: body with a row_number: rows
+86	reached: insertorder: read: ran
+278	reached: insertorder: read: rows
