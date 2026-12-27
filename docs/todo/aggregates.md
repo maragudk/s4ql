@@ -339,6 +339,8 @@ SQLite may also read an ordered body backward, and then each group takes up its 
 
 Over a table with an `exists` beside it, s4ql gives the groups in the order of the table, as SQLite does where it reads that first.
 
+**Open:** a primary key of the joined table among the terms. For `select sum(v) from (select max(y.v) as v from f as x join (select … order by b desc, a desc, k limit 20) as y on y.a = x.g group by y.a, x.k) as q`, SQLite reads `f` by its key and gives the groups in that order, without a sort. s4ql sorts them by `y.a, x.k`, as SQLite does with an index on `f (g)`. So one can give `integer overflow` where the other gives a sum. The rule on [an answer under one of SQLite's plans](oracle.md) names the sign of a zero, the last bits of a sum of reals, and tied rows, and not this.
+
 ### Checks
 
 - **By hand:** `TestEngine_bodyArrival`, `TestEngine_groupsTogether`, `TestEngine_groupsUnsure`, and `TestEngine_windowBody`, against SQLite.
