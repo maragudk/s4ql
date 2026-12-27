@@ -6,7 +6,7 @@
 # gone: the summary of the round names the commit. The first line that is not empty and does not
 # start with # is the commit.
 #
-# A sample completes no round, so its commit stands in a comment here. Four samples of what changed
+# A sample completes no round, so its commit stands in a comment here. Six samples of what changed
 # since 8c53a53f are worked through, and the mutants outside them have not run:
 # - Run 45829576470 of 2026-11-26, over everything that had changed: a fifth, 631 of 3,035 mutants,
 #   by the seed 1. All of its 22 survivors are explained.
@@ -17,6 +17,10 @@
 #   mutants, by the seed 2. All of its 20 survivors are explained.
 # - Run 51276043259 of 2026-12-23 at 290f7aff, over the same five files and join.go: a fortieth, 251
 #   of 9,562 mutants, by the seed 3. All of its 16 survivors are explained.
+# - Run 51752221361 of 2026-12-25, over everything: 299 of the 14,714 mutants of its sample ran before
+#   its shards failed. All of its 4 survivors are explained.
+# - Run 52035479588 of 2026-12-27 at b9ed05c6, over everything: 300 of 89,220 mutants, by the seed 2.
+#   All of its 34 survivors are explained, and 3 mutants have no result.
 #
 # 8c53a53f is #156, the last commit that the rounds of arithmetic in stmt, the evaluator, and the
 # engine mutated, which ran on their own machine before the workflow existed.
