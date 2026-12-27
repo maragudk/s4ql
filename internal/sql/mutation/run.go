@@ -21,8 +21,8 @@ import (
 
 const module = "maragu.dev/s4ql"
 
-// Layers of the tests, in the order in which the stages of one rank run against a mutant. A mutant is killed by the
-// first layer that fails.
+// Layers of the tests, in the order in which the stages of one rank run against a mutant. A mutant is
+// killed by the first layer that fails.
 const (
 	layerHand      = "hand-written"
 	layerCorpus    = "corpus"

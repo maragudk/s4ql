@@ -1740,16 +1740,10 @@ internal/engine/operator.go build.types swap arguments: comparable(valueClass(c.
 # The pilot of the sample of 2026-12-26.
 internal/core/cache.go conn.create condition: len(t.foreignKeys) == 0 => false
 	recordForeignKeys then deletes the rows of a table that has none, since a drop deletes them with the table, and inserts none.
-internal/engine/body.go written.leftJoins condition: slices.ContainsFunc(l.query.Select.Joins, func(j stmt.Join) bool { return j.Left }) => true
-	The answer only saves the look at an expression that no left join is in. nullRow and outer test each join for Left themselves, and an expression that small counts has at most 1,000 parts, fewer than they look at.
 
 # The survivors of the sample of 2026-12-27.
 internal/engine/join.go nestedLoop.rows remove statement: return => #13
 	The planted bug joinedUnmatchedTwice then goes on after its consumer has stopped, in the bug alone, whose tests still find it.
-internal/engine/dropcolumn.go columnHolders remove statement: return holders{}, err =>
-	A read that fails leaves the transaction to be rolled back only, so the look for the foreign keys after it fails with the same cause.
-internal/engine/distinct.go distinctRows.put condition: v.HasReal() => true
-	Every row of a UNION with a zero then carries the number of its arm, and the last of equal rows takes the place of the first. They are the same but for 0.0 and -0.0, so only the spool grows.
 internal/engine/default.go passNode remove statement: return stmt.Expression{}, err =>
 	No test can reach it: an operand fails only for a kind, an operator, or a function that the check of a commit object refuses.
 internal/engine/operator.go insert.run condition: collided(err) != nil => false
@@ -1758,8 +1752,6 @@ stmt/recognize.go starBefore constant: k-1 => k-0
 	The result column that an ORDER BY names by its alias, its expression, or its position is no *: orderPosition tests that one itself.
 internal/expr/function.go firstCharacter operator: c < 0xfe => c <= 0xfe
 	0xfe has no low bit, so the mask of the case gives 0, as the default does.
-internal/engine/distinct.go build.distinctRows condition: d.signed(s.table) => true
-	Equal rows without a REAL are the same values, so the last of them is what the first is. A computed column is never read in the order of a key.
 internal/format/check.go checkChoice constant: return 0, err => return 1, err
 	Every caller drops the type where there is an error.
 internal/engine/tx.go Conn.queryIn remove statement: r.end(ctx, err) => #6
@@ -1768,7 +1760,5 @@ internal/core/tx.go Tx.Commit condition: err != nil => true #8
 	Only the planted bug cacheFirst comes here, and the cache is then committed before the log all the same.
 internal/core/snapshot.go PlantSnapshot swap cases: case "snapshotNoIndex": b.noIndex = true case "snapshotNoUnique": b.noUnique = true => case "snapshotNoIndex": b.noUnique = true case "snapshotNoUnique": b.noIndex = true
 	Two planted bugs trade their names, and the tests find each by either.
-internal/engine/in.go inSet.holds condition: err != nil => false
-	A lookup fails only as it stops the instance, and the statement ends with the error of the stop.
 internal/core/cache.go conn.checkEncoding condition: encoding == "" => false
 	Only a build of SQLite without UTF-16, that of the browser, gives no encoding.

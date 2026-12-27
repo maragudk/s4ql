@@ -427,9 +427,9 @@ func (r *runner) declared(s stage, m mutant, src []byte) (stage, bool, error) {
 	return s, len(bugs) > 0, err
 }
 
-// headroom is how many times its baseline a stage may take at the least, unless -factor asks for less. The builds and tests of the
-// other mutants share the machine, and a stage that only they slow down past its limit would count as
-// a kill that no test made.
+// headroom is how many times its baseline a stage may take at the least, unless -factor asks for less.
+// The builds and tests of the other mutants share the machine, and a stage that only they slow down past
+// its limit would count as a kill that no test made.
 const headroom = 3
 
 // stageLimit caps the product before it can overflow a duration.

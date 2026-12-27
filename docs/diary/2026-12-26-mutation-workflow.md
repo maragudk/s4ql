@@ -116,3 +116,52 @@ A limit must hold on a runner that is slower than the one that measured it. The 
 
 Measuring takes 40 to 70 minutes of a round. `TestSimulation_plantedBugs` alone is 33 to 60 of them.
 
+## Step 3: The sample and its survivors
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The prompt of step 1, whose brief says of the survivors: "Kill the 4 survivors of the broken run and up to 20 of the new sample's with tests, each shown to fail on the mutant; list the rest in `docs/todo/mutation.md`."
+
+**Interpretation:** Wait for the sample, decide for each survivor whether it is a gap in the tests, equivalent, or code that should go, and prove each new test on its mutant.
+
+**Inferred intent:** Tests that notice when the code is wrong, and a list of equivalent mutants that can be trusted.
+
+### What I did
+
+Run 52035479588 ended with success after 5 h 8 min and 1,756 runner-minutes. Of 300 mutants, 206 were killed, 1 timed out, 56 did not compile, 34 survived, and 3 have no result, because two shards reached their budget of 4 h. The issue #179 has the survivors by file and line.
+
+21 of the 34 are killed by new tests, each shown to fail on its mutant. 3 stood in code that nothing needs, which is gone: `item` in `newDistinct`, the primary key in `combinedTable`, and a condition in `joinedReads.within`. 10 are equivalent and listed with their reasons.
+
+A second round of review read the changes since the first one, by a Claude sub-agent on Opus and by codex on `gpt-6.3-astra`. Both found that my reasons for `inSet.holds`, `written.leftJoins`, `build.distinctRows`, and `distinctRows.put` were wrong, and codex that the one for `columnHolders` was. All five have a test now. `selectedOf` in `/internal/engine/insertselect.go` set a field that nothing reads since step 2, which is gone too. The job `plan` has 5 h, so that its message on a failed measuring comes before the job's own limit.
+
+### Why
+
+An entry in the list of equivalent mutants turns a check off for good, so a wrong one costs more than a survivor.
+
+### What worked
+
+The Opus reviewer ran the listed mutants on statements of its own. A nest of twelve bodies refuted one reason, and an instance that is closed after the first row another.
+
+### What didn't work
+
+I had tested the reason for `inSet.holds` with a stop by a local failure alone, for which it holds. An instance that is closed gives no error at the end of the statement, so the mutant gave a row that the `not in` excludes.
+
+A test of mine for the error of a CTE that two arms read failed on the code as it is, where SQLite gives `integer overflow` and s4ql no row. `docs/todo/cte.md` has this difference already.
+
+### What I learned
+
+The rows are not all that a caller sees. The event of the statement and the limit of a spool told two mutants from the code whose rows are the same.
+
+### What was tricky
+
+The limit of 1,000 parts in `level.written` shows only through two aggregates of `randomblob`, since a tighter limit comes first for every other statement.
+
+### What warrants review
+
+The ten entries under "The survivors of the sample of 2026-12-27" in `/internal/sql/mutation/equivalent.txt`.
+
+### Future work
+
+87% of the time of the mutants went to the survivors, which run every stage. Skipping the stages that never execute the mutated line would cut that, as `/docs/todo/mutation.md` says.

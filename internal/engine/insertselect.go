@@ -159,7 +159,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 // selectedOf is the plan of the select s of an insert, as [NewPlan] gives that of a select that is a statement.
 func selectedOf(s *stmt.Select) *Query {
 	q := selectOf(s)
-	q.Select, q.Unread, q.WithError = s, s.Unread, s.WithError()
+	q.Select, q.WithError = s, s.WithError()
 	return q
 }
 

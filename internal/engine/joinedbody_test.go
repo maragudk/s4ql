@@ -319,6 +319,16 @@ func TestEngine_joinedBodyErrors(t *testing.T) {
 		is.Equal(t, 0, len(got.before))
 	})
 
+	t.Run("should group by a zero of either sign beside max and min of a value that bodies without a left join double twelve times", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, r real not null) strict, without rowid", "insert into t values (1, 0.0), (2, -0.0), (3, 1.0)",
+			"create table u (k int primary key) strict, without rowid", "insert into u values (1), (2), (3)")
+		x := "select k, r, k as v from t"
+		for n := range 12 {
+			x = fmt.Sprintf("select a.k as k, a.r as r, a.v + a.v as v from (%v) as a join u as w%v on w%v.k = a.k", x, n, n)
+		}
+		d.run("select x.r, max(x.v), min(x.v) from (" + x + ") as x join u on u.k = x.k group by x.r").ok()
+	})
+
 	t.Run("should give SQLite's error for a star over two bodies of one name, and refuse one over a table and a body", func(t *testing.T) {
 		d := joinedLines(t)
 		for _, src := range []string{
