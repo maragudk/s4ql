@@ -580,6 +580,26 @@ type bugs struct {
 	windowOutputOrder bool
 	// windowDescAscends takes the descending terms of a window ascending.
 	windowDescAscends bool
+	// bodyDistinctSorted gives the rows of a DISTINCT over a body or a join sorted to a select that reads their order, and not as
+	// they came.
+	bodyDistinctSorted bool
+	// bodyGroupsAscend gives the groups of a body or an arm ascending, whatever ORDER BY is in it or around it.
+	bodyGroupsAscend bool
+	// windowBodyScanned gives the rows of a body with a row_number() in the order in which it reads them, and not in that of the
+	// window.
+	windowBodyScanned bool
+	// meetsTaken takes an insert with ON CONFLICT whose rows meet in an order that nothing decides.
+	meetsTaken bool
+	// meetsInKey finds the rows of an insert that meet in the primary key alone, and not in another unique column.
+	meetsInKey bool
+	// meetsUnmoved finds the rows of an insert that meet by the values that they give alone, also where DO UPDATE sets a unique column.
+	meetsUnmoved bool
+	// meetsZeroSame takes two rows that differ in the sign of a zero for the same row, so that their order decides nothing.
+	meetsZeroSame bool
+	// mergedDrawn inserts the rows of a UNION with ON CONFLICT in the direction that the engine draws, and not ascending.
+	mergedDrawn bool
+	// mergedDescends inserts them descending by the columns that the ORDER BY does not have.
+	mergedDescends bool
 	// windowNullsLast puts NULL after every value in the order of a window.
 	windowNullsLast bool
 	// windowSecondShared gives every row_number of a statement the window of the first.

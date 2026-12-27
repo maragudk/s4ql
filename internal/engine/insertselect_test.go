@@ -210,7 +210,7 @@ func TestEngine_insertSelect(t *testing.T) {
 			"insert into g select x, count(*) from s where x is not null group by x on conflict (x) do nothing",
 			"insert into g select 'b', 1 on conflict (x) do update set n = 5",
 			"insert into g select s.x, 1 from s join t on t.k = s.k where s.x is not null on conflict (x) do nothing",
-			"insert into g select x, k from s where x is not null union all select x, 1 from s where x is not null on conflict (x) do nothing",
+			"insert into g select x, k from s where x is not null union all select x, 1 from s where x is not null order by 2, 1 on conflict (x) do nothing",
 		} {
 			d.run(src).ok()
 			d.same()
@@ -316,7 +316,7 @@ func TestEngine_insertSelect(t *testing.T) {
 		d.run("insert into w values (1, 1), (2, 0), (3, 3)").ok()
 		for n, sel := range []string{
 			"select k + %v, k as true from w where %v",
-			`select k + %v, n as "TRUE" from w where %v on conflict do nothing`,
+			`select k + %v, n as "TRUE" from w where %v order by k on conflict do nothing`,
 			"select k + %v, 0 as true from w where %v",
 			"select distinct k + %v, n as true from w where %v order by 1",
 			"select k + 50, n from w union all select k + %v, n as true from w where %v",
@@ -390,7 +390,7 @@ func TestEngine_insertSelect(t *testing.T) {
 		}
 		for _, buffer := range []int64{0, 1 << 20} {
 			i.e.SetReturningMemory(buffer)
-			for _, src := range []string{"insert into t select * from s", "insert into s select k + 100, x from s where true on conflict (k) do nothing"} {
+			for _, src := range []string{"insert into t select * from s", "insert into s select k + 100, x from s order by k on conflict (k) do nothing"} {
 				_, err := i.c.Exec(t.Context(), src)
 				is.Error(t, core.ErrSpoolLimit, err, src)
 				is.EqualSlice(t, []string{"0"}, i.query("select count(*) from t").rows)
@@ -594,6 +594,17 @@ func selectedPlan(t testing.TB, o *oracle, src string, s *stmt.Insert, args []an
 	return stmttest.PlanSelected(src, s, args, table, name, limit, forced, event, o.joinRows(t), query, run)
 }
 
+// meetRefusal is [stmttest.MeetRefusal] of the insert s with the arguments args on the database of o.
+func meetRefusal(t testing.TB, o *oracle, s *stmt.Insert, args []any) (refusal string, sure bool) {
+	t.Helper()
+	return stmttest.MeetRefusal(s, args, func(n stmt.Name) stmttest.JoinTable {
+		if _, columns := o.columns(t, n.Value); columns == nil {
+			return stmttest.JoinTable{}
+		}
+		return o.joinTable(t, n)
+	}, o.joinRows(t))
+}
+
 // setRows makes the rows of the table of the name those given, in the order of its columns, on run, which runs a statement.
 func setRows(t testing.TB, name string, rows []string, run func(src string, args []any) string) {
 	t.Helper()
@@ -705,6 +716,11 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 			if len(got.before) > 0 {
 				return fail("the engine refuses the insert after the rows %v", got.before)
 			}
+			if stmttest.Meets(got.message) {
+				if refusal, _ := meetRefusal(t, o, s, args); refusal == "" || !strings.HasPrefix(got.message, refusal) {
+					return fail("the engine refuses the insert with %q, and the rules with %q", got.message, refusal)
+				}
+			}
 			continue
 		}
 		plan, err := selectedPlan(t, o, c.Src, s, args, p.i.limit, forced, event)
@@ -733,6 +749,11 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 		}
 	}
 	got := answers[0]
+	if got.err == "" && unheld != "" && prepared == nil {
+		if refusal, sure := meetRefusal(t, o, s, args); sure && refusal != "" {
+			return fail("the engine gives %v, and the rules refuse the insert with %q", got, refusal)
+		}
+	}
 	is.Equal(t, "", o.run(t, "savepoint s4ql_selected").err)
 	want := o.run(t, c.Src, args...)
 	if len(args) != s.Parameters() {
@@ -787,13 +808,19 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 			o.setRows(t, name, tables[0])
 		}
 	default:
-		// SQLite can read the tables another way than s4ql does. The order of the rows decides on the rows of RETURNING, on the
-		// first error, and by ON CONFLICT on the rows of the table.
-		promised := s.Select.OrderBy != nil || decided != nil && len(decided.Rows) < 2 || (got.err == "") != (want.err == "") && !s.Conflict.Present()
-		if !s.Conflict.Present() && got.err == "" {
-			promised = promised || !slices.Equal(slices.Sorted(slices.Values(got.rows)), slices.Sorted(slices.Values(want.rows))) || !slices.Equal(tables[0], o.unlimited(t, table).rows)
+		// SQLite can read the tables another way than s4ql does. The order of the rows decides on the rows of RETURNING and on the
+		// first error, and by ON CONFLICT on the rows of the table, so there s4ql promises SQLite's wherever two of them meet.
+		promised := s.Select.OrderBy != nil || s.Conflict.Present() && (got.err == "") != (want.err == "") || got.err == "" && !slices.Equal(tables[0], o.unlimited(t, table).rows) || decided != nil && len(decided.Rows) < 2 || (got.err == "") != (want.err == "") && !s.Conflict.Present()
+		if got.err == "" {
+			promised = promised || !slices.Equal(slices.Sorted(slices.Values(got.rows)), slices.Sorted(slices.Values(want.rows)))
 		}
+		zeros := promised && got.err == "" && want.err == "" && sameButZeros(nil, false, got.rows, want.rows) && sameButZeros(nil, true, tables[0], o.unlimited(t, table).rows)
 		end(true)
+		if zeros && insertsOnPath(t, o, c.Src, args, s, table, got, tables[0]) {
+			count(otherZeroKind)
+			o.setRows(t, name, tables[0])
+			break
+		}
 		if promised {
 			return fail("the engine gives %v and the rows %v in the table, and SQLite, for one order of the rows, %v and %v changes", got, tables[0], want, changes)
 		}
@@ -820,6 +847,22 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 	}
 	p.y.compared()
 	return ""
+}
+
+// insertsOnPath reports whether SQLite, on one of the paths of [pathAnswers] of the select of the insert s of the text src, gives the
+// rows of the answer got in any order, and leaves the rows that the query table gives as stored. The database stays as it was.
+func insertsOnPath(t testing.TB, o *oracle, src string, args []any, s *stmt.Insert, table string, got answer, stored []string) bool {
+	t.Helper()
+	is.Equal(t, "", o.run(t, "savepoint s4ql_path").err)
+	defer func() { is.Equal(t, "", o.run(t, "release s4ql_path").err) }()
+	for _, want := range pathAnswers(t, o, src, args, s.Select) {
+		same := want.err == "" && slices.Equal(slices.Sorted(slices.Values(got.rows)), slices.Sorted(slices.Values(want.rows))) && slices.Equal(stored, o.unlimited(t, table).rows)
+		is.Equal(t, "", o.run(t, "rollback to s4ql_path").err)
+		if same {
+			return true
+		}
+	}
+	return false
 }
 
 // setRows is [setRows] on SQLite, without the length limit.
@@ -965,4 +1008,120 @@ func holdsCommit(name string, rows []string, c *logCommit) bool {
 		}
 	}
 	return true
+}
+
+// conflictDuo has the tables of the tests of the order of the rows of an insert with ON CONFLICT: the sources s, with an index
+// that gives its rows in another order than its key, and j, and the targets d, u with a second unique column, and i whose key has
+// a random default.
+func conflictDuo(t *testing.T) *duo {
+	t.Helper()
+	return newDuo(t, 0,
+		"create table s (k int primary key, g int not null, v int, z real not null, x text not null) strict, without rowid",
+		"create index s_g on s (g, v desc)",
+		"create unique index s_x on s (x)",
+		"create table j (a int, b int, v int, primary key (a, b)) strict, without rowid",
+		"create table d (k int primary key, v int, z real) strict, without rowid",
+		"create table u (k int primary key, v int, w int unique) strict, without rowid",
+		"create table i (id text primary key default (lower(hex(randomblob(16)))), v int, w int default 3) strict, without rowid",
+		"insert into s values (1, 1, 5, 0.0, 'e'), (2, 1, 9, -0.0, 'd'), (3, 2, 7, 1.0, 'c'), (4, 2, null, 1.0, 'b'), (5, 1, 7, -0.0, 'a')",
+		"insert into j values (1, 1, 10), (1, 2, 20), (2, 1, 30), (3, 1, 40)",
+		"insert into d values (2, 0, 0.5)",
+		"insert into u values (3, 0, 30)",
+	)
+}
+
+func TestEngine_insertSelectOnConflict(t *testing.T) {
+	const update = " on conflict (k) do update set v = excluded.v"
+
+	t.Run("should write the rows in the order of SQLite where that can decide which of them stays, in every order that it draws", func(t *testing.T) {
+		d := conflictDuo(t)
+		d.i.e.SetPath(engine.Path{})
+		for _, src := range []string{
+			// No two rows of the select meet.
+			"insert into d (k, v) select k, v from s where true" + update,
+			"insert into d (k, v) select g, count(*) from s group by g" + update,
+			"insert into d (k, v) select g, max(v) from s group by g order by max(v)" + update,
+			"insert into d (k, v) select distinct g, 4 from s where true on conflict (k) do nothing",
+			"insert into d (k, v) select max(k), 4 from s where true" + update,
+			"insert into d (k, v) select 2, 4" + update,
+			"insert into d (v, k) select v, k from (select k, v from s where g = 1) where true" + update,
+			"insert into d (k, v) select k, n from (select g as k, count(*) as n from s group by g) where true" + update,
+			"insert into d (k, v) select row_number() over (order by v, k), v from s where true" + update,
+			"insert into u (k, v) select k, v from s where true on conflict do nothing",
+			"insert into i (v) select g from s where true on conflict (id) do update set v = 0",
+			// The order decides.
+			"insert into d (k, v) select g, v from s order by k" + update,
+			"insert into d (k, v) select g, v from s order by k desc" + update,
+			"insert into d (k, v) select g, v from s order by k on conflict (k) do nothing",
+			"insert into d (k, v) select g, v from s order by x" + update,
+			"insert into d (k, v) select g, v from s order by v desc, g" + update,
+			"insert into d (k, v) select g, v from s order by k limit 3" + update,
+			"insert into d (k, v) select s.k, j.v from s join j on j.a = s.g order by j.b desc, j.a" + update,
+			"insert into u (k, w) select g, k from s order by k on conflict (k) do update set v = excluded.w",
+			"insert into u (k, w) select g, k + 40 from s order by k on conflict (k) do update set w = excluded.w",
+			"insert into d (k, v) select k, v from (select g as k, v, k as n from s) order by n desc" + update,
+			"insert into d (k, v) select g, v from s where k = 1 union all select g, v from s where k = 2 order by 1, 2" + update,
+			// The rows that tie are the same.
+			"insert into d (k, v) select g, 7 from s order by g" + update,
+			"insert into d (k, v) select g, 7 from s where true" + update,
+			// A UNION gives its rows ascending, and an ORDER BY of some of its columns leaves the others so.
+			"insert into d (k, v) select g, v from s where k > 2 union select g, v from s where k < 3" + update,
+			"insert into d (k, v) select g, v from s union select 1, 8 on conflict (k) do nothing",
+			"insert into d (k, v) select g, v from s union select 1, 8 order by 1" + update,
+			"insert into d (k, v) select g, v from s union select 1, 8 order by 2 desc" + update,
+			"insert into d (k, v) select 1, 20 union select g, v from s union all select 2, 8" + update,
+			"insert into d (k, v) select 1, 20 union select g, v from s union all select 2, 8 on conflict (k) do nothing",
+			"insert into d (k, v) select 1, 20 union all select g, v from s union select 2, 8 order by 2 desc on conflict (k) do nothing",
+			// The arms of a UNION ALL come in the order of the text.
+			"insert into d (k, v) select 1, 8 union all select 1, 7 union all select 1, 9" + update,
+			"insert into d (k, v) select 1, 8 union all select 1, 7 union all select 1, 9 on conflict (k) do nothing",
+			"insert into d (k, v) select k, v from s union all select k, v + 1 from s where k < 4 union all select a, max(v) from j group by a" + update,
+		} {
+			for seed := range uint64(12) {
+				d.begin()
+				d.i.e.SetSeed(seed)
+				got := d.run(src).got
+				is.Equal(t, "", got.err, src+": "+got.message)
+				is.Equal(t, d.o.run(t, "select k, v, z from d order by k").String(), d.i.query("select k, v, z from d order by k").String(), src)
+				is.Equal(t, d.o.run(t, "select * from u order by k").String(), d.i.query("select * from u order by k").String(), src)
+				d.end(false)
+			}
+		}
+	})
+
+	t.Run("should refuse ON CONFLICT where the order of SQLite's plan decides which row stays, before it writes one", func(t *testing.T) {
+		d := conflictDuo(t)
+		const (
+			none = "ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet"
+			tie  = "ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY"
+		)
+		for _, c := range []struct{ what, src string }{
+			{none, "insert into d (k, v) select g, v from s where true" + update},
+			{none, "insert into d (k, v) select g, v from s where true on conflict do nothing"},
+			{none, "insert into d (k, v) select distinct g, v from s where true" + update},
+			{none, "insert into d (k, v) select g, max(v) from s group by g, x" + update},
+			{none, "insert into d (k, v) select s.k, j.v from s join j on j.a = s.g where true" + update},
+			{none, "insert into d (k, v) select k + 1, v from s where true" + update},
+			{none, "insert into d (k, v) select g, v from s union all select 1, 2" + update},
+			{none, "insert into d (k, v) select k, v from (select g as k, v from s) where true" + update},
+			{none, "insert into d (k, z) select g, z from s where true on conflict (k) do nothing"},
+			{none, "insert into d (k, z) select 1, z from s where true on conflict (k) do nothing"},
+			// Neither body shows what tells its rows apart.
+			{none, "insert into d (k, v) select 1, x.v from (select v, row_number() over (partition by g order by v, k) as n from s) as x join (select max(a) as m from j) as y on y.m = x.n where true on conflict (k) do nothing"},
+			// Rows with one key and other zeros, of which the plan of the arm gives the first.
+			{none, "insert into d (k, z) select g, z from s union select 9, 9.0 union all select g, z from s where true on conflict (k) do nothing"},
+			{none, "insert into u (k, v, w) select k, v, g from s where true on conflict (k) do nothing"},
+			{none, "insert into u (k, w) select k, v from s where true on conflict (k) do update set w = excluded.w"},
+			{tie, "insert into d (k, v) select g, v from s order by g" + update},
+			{tie, "insert into d (k, z) select g, z from s order by g, z on conflict (k) do nothing"},
+			{tie, "insert into d (k, v) select s.g, j.v from s join j on j.a = s.g order by s.k" + update},
+			{tie, "insert into d (k, z) select g, z from s union all select 1, 0.0 order by 1, 2 on conflict (k) do nothing"},
+			{tie, "insert into d (k, v) select g, v from s union all select 1, 2 order by 1" + update},
+		} {
+			d.refused(c.what, "on conflict", c.src)
+		}
+		// Without ON CONFLICT, two rows that meet fail in every order.
+		d.run("insert into d (k, v) select g, v from s").is("19/1555: UNIQUE constraint failed: d.k")
+		d.same()
+	})
 }

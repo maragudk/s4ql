@@ -172,6 +172,8 @@ type Conflict struct {
 	Action stmt.ConflictAction
 	Set    []Assignment
 	Where  []Condition
+	// Offset of ON CONFLICT in the text.
+	Offset int
 }
 
 // Update sets the columns of Set in each row of Source, a [*Scan] of the table, or a [*Filter] of
@@ -624,7 +626,7 @@ func NewPlan(s stmt.Statement) Plan {
 	case *stmt.Insert:
 		p := &Insert{Table: s.Table, Columns: s.Columns, Returning: returningOf(s.Returning), Unread: gaps(s.ParameterNames())}
 		if c := s.Conflict; c.Present() {
-			p.Conflict = &Conflict{Target: c.Target, Action: c.Action, Set: assignmentsOf(c.Set), Where: conditionsOf(c.Where)}
+			p.Conflict = &Conflict{Target: c.Target, Action: c.Action, Set: assignmentsOf(c.Set), Where: conditionsOf(c.Where), Offset: c.Span.Start}
 		}
 		if s.Select != nil {
 			p.Query, p.ParseError = selectedOf(s.Select), s.RowsError()

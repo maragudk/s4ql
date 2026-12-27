@@ -514,6 +514,7 @@ func (b *BodyJoinModel) compute(it *joinedItem, i int, table func(n stmt.Name) J
 	if err != nil {
 		return err
 	}
+	m.inner = true
 	if it.rows.answer, err = m.of(s, b.settled); err != nil {
 		return err
 	}

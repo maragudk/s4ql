@@ -951,8 +951,8 @@ func Differences() []Difference {
 		},
 		{
 			ID: "row-over-limit", Class: ErrorForAnswer,
-			When:   "a row of a DISTINCT, a group, or a window could make a record over the limit in some plan of SQLite",
-			Record: "todo/distinct.md", Words: "Rows over the length limit",
+			When:   "a value of a count(distinct x), a group, or a window could make a record over the limit in some plan of SQLite",
+			Record: "todo/distinct.md", Words: "A value near the length limit",
 			Excuses: []string{
 				"a grouped select whose record is longer than the length limit, checked against SQLite and the length of the rows",
 				"a refusal, judged by the model of the statement or by the rules, where SQLite answers",
@@ -961,10 +961,28 @@ func Differences() []Difference {
 			Shown: Shown{
 				Limit:  1000,
 				Setup:  shownTables,
+				Src:    "select count(distinct ? || 'x') from t where k = 1",
+				Args:   []any{longText(998)},
+				Ours:   "s4ql: not supported: count(DISTINCT) of a value over the length limit (at offset 7)",
+				Theirs: `[1]`,
+				Near:   "select count(? || 'x') from t where k = 1",
+			},
+		},
+		{
+			ID: "long-distinct", Class: ErrorForAnswer,
+			When:   "a row of a DISTINCT could make a record over the limit in some plan of SQLite",
+			Record: "todo/distinct.md", Words: "Rows over the length limit",
+			Excuses: []string{
+				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
+			},
+			Holds: tooBigForRows,
+			Shown: Shown{
+				Limit:  1000,
+				Setup:  shownTables,
 				Src:    "select distinct ?, ? from t where k = 1",
 				Args:   []any{longText(600), longText(600)},
-				Ours:   "s4ql: not supported: SELECT DISTINCT of a row over the length limit (at offset 7)",
-				Theirs: `["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]`,
+				Ours:   "18/18: string or blob too big",
+				Theirs: `["` + longText(600) + `","` + longText(600) + `"]`,
 				Near:   "select ?, ? from t where k = 1",
 			},
 		},
@@ -1024,7 +1042,7 @@ func Differences() []Difference {
 		},
 		{
 			ID: "sorted-record", Class: AnswerForError,
-			When:   "the record that SQLite sorts of a row is over the limit",
+			When:   "the record that SQLite sorts of a row, or keeps of a row of a body, is over the limit",
 			Record: "todo/slice-13.md", Words: "stays as a known difference, by the lead's decision",
 			Excuses: []string{
 				"a sorted select that SQLite refuses for the length of what it sorts, checked against SQLite without the length limit",
@@ -1397,7 +1415,6 @@ func Differences() []Difference {
 			Record: "todo/aggregates.md", Words: "the last bits of a `sum` or `avg` of reals",
 			Excuses: []string{
 				"a sum that SQLite gives on another path",
-				"a sum over a body that SQLite orders by its window",
 			},
 			Holds: func(o Observed) bool {
 				return o.Ours.Err == "" && o.Theirs.Err == "" && !sameRows(o.Ours.Rows, o.Theirs.Rows)

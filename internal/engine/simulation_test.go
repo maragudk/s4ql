@@ -6762,7 +6762,7 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}, {stmttest.Crossed, 40}, {stmttest.UnionOrder, 40}, {stmttest.Ordered, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 40}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}, {stmttest.Crossed, 40}, {stmttest.UnionOrder, 40}, {stmttest.InsertOrder, 40}, {stmttest.Ordered, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
@@ -8960,6 +8960,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"armsUnsorted", defaultWorkload, "default", stmttest.UnionOrder, []string{", and SQLite "}},
 		{"sumsOneOrder", defaultWorkload, "default", stmttest.UnionOrder, []string{", and a sum of it overflows in some order of its rows"}},
 		{"longGroupsRefused", defaultWorkload, "default", stmttest.UnionOrder, []string{"the engine refuses it after the rows ", ": the engine refuses it with "}},
+		// The bugs of the order in which an insert takes the rows of a select, and of the rows of a body.
+		{"meetsTaken", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with ", ", and SQLite ", ": it upserts the row "}},
+		{"meetsInKey", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with ", ", and SQLite ", ": it upserts the row "}},
+		{"meetsUnmoved", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with ", ", and SQLite ", ": it upserts the row "}},
+		{"meetsZeroSame", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with ", ", and SQLite ", ": it upserts the row "}},
+		{"mergedDrawn", defaultWorkload, "default", stmttest.InsertOrder, []string{": the engine refuses it with "}},
+		// The row that stays can break the other unique set of w, in s4ql alone or in SQLite alone.
+		{"mergedDescends", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", writesOrder, ": it upserts the row ", "UNIQUE constraint failed: w."}},
+		{"windowBodyScanned", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
+		{"bodyDistinctSorted", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
+		{"bodyGroupsAscend", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		// The rows that stay are in the commit too, as in seed 4611686018427415698.
 		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds", " for its key after the statements of the commit"}},
 		// The bugs of the order of rows, of the rows before an error, and of the columns of REAL and BLOB.
@@ -8976,6 +8987,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// forms match the text of a violation that names what a bug of the profile conditional, textfns, or json can
 	// affect: its form in the statement, or a table that the profile writes with one.
 	const anyCase = `\bcase\b|\bi?if\(`
+	const ofInserts = ` (into|from) [dw]\b|of the table [dw]\b`
 	forms := map[string]string{
 		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
 		// The ORDER BY of the statement comes after the FROM, and that of a window before it.
@@ -8986,6 +8998,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"replaceEmpty": `replace\(`, "castRounds": ` as int(eger)?\)`, "castHex": ` as int(eger)?\)`, "instrBytes": `instr\(`,
 		"nullArgument": `\b(length|octet_length|upper|substr|substring|replace|l?trim|rtrim|instr|round|unicode|char)\(| as (int|integer|real|text|blob)\)`,
 		"extremeNull":  `\b(min|max)\(`, "roundEven": `round\(`,
+		// The insert, or the rows of its table after it.
+		"meetsTaken": ofInserts, "meetsUnmoved": ofInserts, "meetsZeroSame": ofInserts, "mergedDescends": ofInserts, "meetsInKey": ` (into|from) w\b|of the table w\b`,
 		"jsonComma": `->`, "jsonFirstName": `->`, "jsonMalformedNull": `->`, "jsonLastOff": `\[#-`, "jsonSplitName": `a\.b`, "jsonMissingNull": `->`,
 		"jsonSpace": ` -> `, "jsonCanonical": ` -> `, "jsonEscaped": ` ->> `, "jsonNullText": ` ->> `, "jsonTrueAny": ` ->> `, "jsonWide": ` ->> `,
 	}
@@ -9048,6 +9062,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"callsRefused":            " group by c",
 		"unionsJoined":            " union all ",
 		"unionAllLast":            " union all ",
+		"mergedDrawn":             " union ",
+		"windowBodyScanned":       "row_number()",
+		"bodyDistinctSorted":      "(select distinct ",
+		"bodyGroupsAscend":        " group by ",
 		"armsUnsorted":            " * 0.0",
 		"sumsOneOrder":            "sum(",
 		"longGroupsRefused":       " group by ",

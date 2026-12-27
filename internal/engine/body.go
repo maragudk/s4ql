@@ -491,6 +491,9 @@ type level struct {
 	// over (), or nil.
 	counted *int64
 
+	// meets says which rows of the level can meet in the table that an insert with ON CONFLICT writes, or is nil.
+	meets *meeting
+
 	// zeros holds what [level.gives] said of the result columns, by their position.
 	zeros map[int]bool
 
@@ -611,7 +614,7 @@ func (b build) prepare(ctx context.Context, root *level) error {
 	}
 	levels := root.each()
 	for _, l := range levels {
-		if err := l.orderCompound(); err != nil {
+		if err := l.orderCompound(b.merged && l.last); err != nil {
 			return err
 		}
 		if err := b.check(ctx, l, stageNames); err != nil {

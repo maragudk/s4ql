@@ -44,6 +44,9 @@ type WindowModel struct {
 	// [CountDistinctModel.chooses].
 	carried []stmt.Expression
 	chooses bool
+	// body is whether another select reads the rows. They then come in the order of the first window with a row_number, as
+	// SQLite gives them.
+	body bool
 }
 
 // windowTerm is a term of an order: the result column of the number result, from 1, or the expression.
@@ -567,6 +570,9 @@ func (w *WindowModel) outcome(backward bool) (windowOutcome, error) {
 		return o, nil
 	}
 	rows = slices.Clone(o.visited)
+	if w.body && len(w.by) == 0 && len(w.windows) > 0 {
+		rows = slices.Clone(o.numbered[0])
+	}
 	if backward && !w.total {
 		slices.Reverse(rows)
 	}

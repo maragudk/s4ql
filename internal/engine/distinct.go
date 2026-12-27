@@ -466,6 +466,8 @@ type distinctRows struct {
 	arms   []*lazy
 	unions []bool
 	at     int
+	// arrives is whether the rows come in the order in which the first of each came.
+	arrives bool
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 }
@@ -482,6 +484,7 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 			r.unions = append(r.unions, a.Union)
 		}
 	}
+	r.arrives = r.sort && !b.how.bugs.bodyDistinctSorted && b.how.settled && b.level.arrives(d)
 	group := make([]int, len(d.keys))
 	for i, k := range d.keys {
 		group[i] = i
@@ -546,6 +549,9 @@ func (r *distinctRows) columns() []Column {
 }
 
 func (r *distinctRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	if r.sort && r.arrives {
+		return r.arrivalRows(ctx)
+	}
 	if r.sort {
 		rows := readSpool(ctx, r.source, r.engine, r.usage, r.dirs, r.put)
 		if r.arms == nil {
@@ -626,7 +632,7 @@ func (r *distinctRows) key(row []*s4qlpb.Value, sequence int64) ([]*s4qlpb.Value
 		}
 	}
 	if max(sorterLength(grouped, nil, nil, true, sequence), sorterLength(sorted, nil, nil, true, sequence)) > int64(r.limit) {
-		return nil, &stmt.NotSupportedError{What: "SELECT DISTINCT of a row over the length limit", Offset: d.offset}
+		return nil, &stepError{err: tooBig()}
 	}
 	d.rows++
 	return key, nil
@@ -671,6 +677,9 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 		if held {
 			return nil
 		}
+	}
+	if r.arrives {
+		key = append(slices.Clip(key), integerValue(sequence))
 	}
 	if r.limited {
 		if keep, err := s.Candidate(ctx, by, r.n); err != nil || !keep {

@@ -54,6 +54,8 @@ type BodyModel struct {
 	signs bool
 	// sorted is whether the select is an arm of a compound for which SQLite sorts its rows.
 	sorted bool
+	// inner is whether another select reads the rows of the select, and settles whether one around it takes them forward.
+	inner, settles bool
 	// refuses is whether SQLite's way to run the statement decides which zero such a group shows, so that s4ql
 	// refuses the statement.
 	refuses bool
@@ -421,6 +423,16 @@ func (g *bodySegment) settles() bool { return g.grouped() || g.sel.Distinct || g
 // it settles.
 func (b *BodyModel) settled(i int) bool {
 	return !b.drawn && (b.segments[i].sel.Limited() || slices.ContainsFunc(b.segments[i+1:], (*bodySegment).settles))
+}
+
+// isRead reports whether another select reads the rows of the segment.
+func (b *BodyModel) isRead(g *bodySegment) bool { return b.inner || g != b.segments[len(b.segments)-1] }
+
+// arrives reports whether the rows of the DISTINCT of the segment come as the first of each came, as SQLite gives them: a select
+// around it settles, and nothing sorts them.
+func (b *BodyModel) arrives(g *bodySegment) bool {
+	i := slices.Index(b.segments, g)
+	return b.isRead(g) && !g.ordered && (!b.sorted || i != len(b.segments)-1) && (b.settles || slices.ContainsFunc(b.segments[i+1:], (*bodySegment).settles))
 }
 
 // columnOf the name with the name of a table before it, unless that is "".
@@ -1629,6 +1641,7 @@ func (b *BodyModel) distinct(g *bodySegment, from string, args []any, before *bo
 	case d.refusal != "":
 		return errors.New("a DISTINCT that s4ql refuses: " + d.refusal)
 	}
+	d.arrives = b.arrives(g)
 	if g.staged >= 0 {
 		d.from, d.fromArgs = from, args
 		d.access, d.delivered = Access{Full: true}, !g.ordered && !slices.ContainsFunc(d.columns, distinctColumn.varies)
@@ -1676,6 +1689,7 @@ func (b *BodyModel) runJoin(g *bodySegment, backward bool, inner []bool) (*bodyR
 		if d.refusal != "" {
 			return nil, errors.New("a DISTINCT that s4ql refuses: " + d.refusal)
 		}
+		d.arrives = b.arrives(g)
 		o, _, _, err := d.Outcome(backward)
 		out.rows, out.err = o.Rows, o.Err
 		return out, err
@@ -1701,6 +1715,7 @@ func (b *BodyModel) runWindow(g *bodySegment, backward bool) (*bodyRows, error) 
 	if w.refusal != "" {
 		return nil, errors.New("a window function that s4ql refuses: " + w.refusal)
 	}
+	w.body = b.isRead(g)
 	out := &bodyRows{unsure: w.visits.Unsure || g.joined()}
 	if out.none = w.visits.Failed != "" || w.limit == 0; out.none {
 		out.err = w.visits.Failed
@@ -1725,7 +1740,7 @@ func (b *BodyModel) window(g *bodySegment, from string, args []any, before *body
 	if before != nil {
 		w.ends = before.err
 	}
-	w.carried = g.carried
+	w.carried, w.body = g.carried, b.isRead(g)
 	if err := b.numbered(w, backward && b.turns && g == b.segments[0] && g.numbers(), out); err != nil {
 		return err
 	}

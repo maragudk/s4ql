@@ -277,7 +277,8 @@ func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.K
 // each window function: in the order of keys, those of the ORDER BY of the statement, and, limited, at
 // most the first n. Without a total order, the rows that tie turn with backward, and so do all of them
 // without keys. Those of a body turn from its order, or from that of its arms, where the select draws for them:
-// see [Engine.queryReading].
+// see [Engine.queryReading]. The rows of a select that is itself a body or an arm come in the order of the window of its first
+// row_number, as in SQLite, or in the reverse of it with backward.
 func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bool, n int64, backward bool) source {
 	r := b.list
 	width := len(s.table.GetColumns())
@@ -353,7 +354,19 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 	}
 	last := slices.Clip(keys)
 	at.windows.drawn = !total
+	// within is whether the rows are those of a body or an arm, which come in the order of the first of its numbers in the list,
+	// the window that SQLite computes last.
+	within := len(keys) == 0 && len(numbered) > 0 && b.level != nil && !b.level.last && !how.bugs.windowBodyScanned
+	if within {
+		for _, k := range numbered[0].keys {
+			k.descending = k.descending != backward
+			last = append(last, k)
+		}
+	}
 	switch {
+	case within:
+		// Equal rows of a UNION ALL tie.
+		last = append(last, sortKey{position: width + len(r.windows), descending: backward})
 	case s.streams:
 		// The rows of a body keep its order where they tie, or turn where [Engine.queryReading] says so.
 		last = append(last, sortKey{position: width + len(r.windows), descending: backward && !total})
@@ -372,6 +385,10 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 	}
 	totals := &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: n, how: charge(), check: func(key, row []*s4qlpb.Value) error {
 		var repeated []*s4qlpb.Value
+		if within {
+			// SQLite has no sort of its own for it.
+			return length.results(key[len(key)-1:], nil, columns(row), row, 0)
+		}
 		for i, k := range last {
 			repeated = append(repeated, slices.Repeat(key[i:i+1], k.repeated)...)
 		}

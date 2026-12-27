@@ -640,7 +640,7 @@ func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) er
 func (r *groupResultRecord) tooLong() error {
 	if r.refused {
 		// The planted bug refuses groups after it gave others.
-		return &stmt.NotSupportedError{What: "SELECT DISTINCT of a row over the length limit"}
+		return &stmt.NotSupportedError{What: "grouping record over the length limit within SQLite lookaside"}
 	}
 	return &stepError{err: tooBig()}
 }
@@ -691,6 +691,7 @@ type groupInputs struct {
 	restore  map[int]int
 	order    []core.KeyColumn
 	dirs     []bool
+	groups   groupOrder
 	engine   *Engine
 	usage    *core.SpoolUsage
 	limit    int
@@ -802,10 +803,14 @@ func (b build) groupedRows(src source) *aggregate {
 		g.usage = &core.SpoolUsage{}
 	}
 	g.order = b.order.columns
+	turned := b.how.settled && !b.how.backward && b.order.explicit == 0
+	if turned {
+		g.order = g.groups.of(g.order)
+	}
 	g.dirs = make([]bool, len(g.order))
 	for i, c := range g.order {
 		desc := c.Descending
-		if i >= b.order.explicit && !r.spooling() {
+		if i >= b.order.explicit && !r.spooling() && !turned {
 			// The planted bug leaves omitted keys ascending.
 			desc = b.how.backward && !r.bugs.groupInputForward
 		}

@@ -298,6 +298,8 @@ delete from posts where rating is null and views < (select max(views) from posts
 - assignment to a column of the conflict target: `insert into tags values (1, 5, 'x') on conflict (id) do update set id = excluded.id, tag = excluded.tag`
 - second ON CONFLICT clause: `insert into tags values (1, 1, 'x') on conflict (id) do nothing on conflict (id) do nothing`
 - DO UPDATE without a conflict target: `insert into tags values (1, 1, 'x') on conflict do update set tag = 'x'`
+- ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet: `insert into codes (id, code) select views, title from posts where true on conflict (id) do nothing`
+- ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY: `insert into codes (id, code) select views, title from posts where true order by views on conflict (id) do nothing`
 - OR in DO UPDATE: `insert into tags values (1, 1, 'x') on conflict (id) do update set tag = 'x' where tag = 'a' or post_id = 1`
 - alias without AS in RETURNING: `update posts set views = 1 where id = 1 returning id n`
 - alias: `delete from posts as p where p.id = 1`
@@ -1013,7 +1015,6 @@ SQLite's limits hold: 32,766 parameters in a statement, 2,000 columns in a table
 
 - the name … of the …, with which a statement in the cache or one of SQLite's may be longer than the length limit
 - the rename of the table …, for whose name a statement of SQLite's may be longer than the length limit
-- SELECT DISTINCT of a row over the length limit
 - SELECT DISTINCT of more than 999 columns
 - WHERE deeper than SQLite's limit
 - compound SELECT of more than 500 SELECTs

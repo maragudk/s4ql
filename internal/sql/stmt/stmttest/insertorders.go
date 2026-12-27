@@ -1,0 +1,223 @@
+package stmttest
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+// insertOrderSequence draws the calls of [Profile.InsertOrders]: inserts with ON CONFLICT of the rows of a select, whose
+// order decides which of two rows that meet stays, each before a read of its table, and selects over a body whose order
+// shows in the sign of a zero, in the last bits of a sum, or in its overflow. A check judges each by its text alone.
+type insertOrderSequence struct {
+	setup []string
+	queue []Call
+	// indexed is whether m has an index. SQLite can read m by it, so that the order of a scan is not that of the key: m has then no
+	// two zeros, and no numbers whose sum follows their order, and the order shows in the rows that meet alone.
+	indexed bool
+}
+
+// newInsertOrderSequence draws the rows of the tables. The rows of m share the values of g, and have zeros of both signs, reals
+// whose sum follows their order, and integers of which two overflow.
+func newInsertOrderSequence(r Rand) *insertOrderSequence {
+	d := &orderDraw{r: r}
+	s := &insertOrderSequence{setup: []string{
+		"create table if not exists m (k int primary key, g int not null, z real not null, v int not null) strict, without rowid",
+		"create table if not exists p (k int primary key, a int not null) strict, without rowid",
+		"create table if not exists d (k int primary key, v int, z real) strict, without rowid",
+		"create table if not exists w (k int primary key, v int, u int unique) strict, without rowid",
+	}}
+	if s.indexed = r.IntN(4) == 0; s.indexed {
+		s.setup = append(s.setup, "create index if not exists m_g on m ("+d.pick("g, v desc", "g, z", "z desc, g", "v")+")")
+	}
+	var rows, others []string
+	for k := range 5 + r.IntN(3) {
+		// The first two rows meet, with a zero of each sign.
+		g, z := "1", []string{"0.0", "-0.0"}[min(k, 1)]
+		if k > 1 {
+			g, z = d.pick("1", "1", "2", "3"), d.pick("0.0", "-0.0", "0.0", "-0.0", "1.0", "0.1", "1e16", "-1e16")
+		}
+		v := d.pick("1", "2", "3", "4", "5", "9223372036854775807", "-9223372036854775807")
+		if s.indexed {
+			z, v = d.pick("0.5", "1.0", "2.0"), d.pick("1", "2", "3", "4", "5")
+		}
+		rows = append(rows, fmt.Sprintf("(%v, %v, %v, %v)", k+1, g, z, v))
+	}
+	for k := range 3 {
+		others = append(others, fmt.Sprintf("(%v, %v)", k+1, d.pick("1", "1", "2")))
+	}
+	s.setup = append(s.setup, "insert into m values "+strings.Join(rows, ", ")+" on conflict (k) do nothing", "insert into p values "+strings.Join(others, ", ")+" on conflict (k) do nothing",
+		"insert into d values (2, 0, 0.5) on conflict (k) do nothing", "insert into w values (3, 0, 2) on conflict do nothing")
+	s.fill()
+	return s
+}
+
+// fill puts the setup in the queue.
+func (s *insertOrderSequence) fill() {
+	for _, src := range s.setup {
+		s.queue = append(s.queue, Call{Src: src, Supported: true})
+	}
+}
+
+// next call: one from the queue, the setup again, a write of a row, an insert, or a select.
+func (s *insertOrderSequence) next(r Rand) Call {
+	if len(s.queue) > 0 {
+		c := s.queue[0]
+		s.queue = s.queue[1:]
+		return c
+	}
+	d := &orderDraw{r: r}
+	switch n := r.IntN(24); {
+	case n == 0:
+		s.fill()
+		return Call{Src: "delete from m where k > 3", Supported: true}
+	case n < 3:
+		set := d.pick("v = -v", "g = 3 - g", "v = 1", "z = -z", "z = 0.0")
+		if s.indexed {
+			set = d.pick("v = -v", "g = 3 - g", "v = 1")
+		}
+		return Call{Src: fmt.Sprintf("update m set %v where k = %v", set, 1+r.IntN(7)), Supported: true}
+	case n < 16:
+		table := d.pick("d", "d", "d", "w", "w")
+		src := d.insert(table)
+		c := Call{Src: src, Query: strings.HasSuffix(src, " returning *")}
+		// The rows that are there would hide the order of those of the next insert.
+		s.queue = append(s.queue, Call{Src: "select * from " + table + " order by k", Query: true}, Call{Src: "delete from " + table + d.pick("", "", " where k > 1"), Supported: true})
+		return c
+	}
+	return Call{Src: d.settled(), Query: true}
+}
+
+// insert of the rows of a select into the table d, or into w, which has a second unique column, with ON CONFLICT.
+func (d *orderDraw) insert(table string) string {
+	third := map[string]string{"d": "z", "w": "u"}[table]
+	conflict := d.pick(" on conflict do nothing", " on conflict (k) do nothing", " on conflict (k) do update set v = excluded.v", " on conflict (k) do update set "+third+" = excluded."+third,
+		" on conflict (k) do update set v = coalesce(v, 0) / 2 + excluded.k", " on conflict (k) do update set v = excluded.v where excluded.v > 2")
+	if table == "w" && d.r.IntN(2) == 0 {
+		conflict = d.pick(" on conflict (u) do nothing", " on conflict (k) do update set u = excluded.u", " on conflict (u) do update set v = excluded.v", " on conflict (u) do update set k = excluded.k")
+	}
+	return "insert into " + table + " " + d.met(table) + conflict + d.pick("", " returning *")
+}
+
+// met is a select of rows for the table that can meet. The order of most of them is that of the text, or of a UNION.
+func (d *orderDraw) met(table string) string {
+	last := map[string]string{"d": "z", "w": "k / 3"}[table]
+	one := map[string]string{"d": d.pick("0.0", "-0.0", "1.0"), "w": d.pick("1", "2", "3")}[table]
+	where := func() string {
+		return d.pick(" where true", " where true", " where k < 4", " where k > 2", " where k <> 3")
+	}
+	arm := func() string {
+		if d.r.IntN(4) == 0 {
+			return "select " + d.pick("1", "2") + ", " + d.pick("1", "5", "8") + ", " + one
+		}
+		return "select g, v, " + last + " from m" + where()
+	}
+	n := d.r.IntN(12)
+	if table == "w" && d.r.IntN(3) == 0 {
+		// Rows of a key each, which meet in the other column, or only where DO UPDATE moves one.
+		return "select k, v, " + d.pick("k / 3", "k", "k", "null") + " from m" + where()
+	}
+	switch n {
+	case 0, 1, 2, 3:
+		return arm() + " union " + arm() + d.pick("", "", " union "+arm()) + d.pick("", "", " order by 1", " order by 2 desc", " order by 3", " order by 1 desc, 3")
+	case 4:
+		return arm() + " union " + arm() + " union all select " + d.pick("1", "2") + ", " + d.pick("1", "5", "8") + ", " + one
+	case 5:
+		return "select 1, " + d.pick("5", "7") + ", " + one + " union all select 1, " + d.pick("4", "7") + ", " + one + d.pick("", " union all select k, v, "+last+" from m"+where())
+	case 6, 7:
+		return "select g, v, " + last + " from m" + where() + d.pick(" order by k", " order by k desc", " order by z desc, k", " order by v, k desc", " order by 1, 2 desc, 3", " order by g desc, v, k", " order by k limit 4")
+	case 8:
+		return d.pick("select k, v, "+last+" from m"+where(), "select g, max(v), "+one+" from m"+where()+" group by g", "select distinct g, 7, "+one+" from m"+where(),
+			"select row_number() over (order by z, k), v, "+last+" from m"+where(), "select max(g), 7, "+one+" from m"+where(), "select g, v, "+last+" from m"+where()+" order by 1, 2, 3")
+	case 9:
+		return "select g, v, " + last + " from (select g, v, z, k as n from m) order by n" + d.pick("", " desc")
+	}
+	return d.pick("select g, v, "+last+" from m"+where(), "select g, v, "+last+" from m"+where()+" order by "+d.pick("g", "v", "z"), "select distinct g, v, "+last+" from m"+where(),
+		"select g, max(v), "+one+" from m"+where()+" group by g, v", arm()+" union all "+arm(), "select g, k, "+one+" from m"+where())
+}
+
+// settled is a select that takes the rows of a body, z, v, and g, in the order in which SQLite gives them.
+func (d *orderDraw) settled() string {
+	where := d.pick("", "", " where k < 5", " where z <= 0.0", " where k <> 2")
+	var body string
+	switch d.r.IntN(7) {
+	case 0, 1:
+		body = "select z, v, g, " + d.pick("", "count(*) over () as c, ") + "row_number() over (" + d.pick("", "", "partition by g ") + "order by " + d.pick("k desc", "k desc", "v desc, k", "z desc, k", "g desc, k desc") + ") as n from m" + where
+	case 2:
+		body = d.pick("select distinct z, v, g from m"+where, "select distinct v, z, g from m"+where, "select distinct m.z, m.v, p.a as g from m join p on p.k = m.g", "select distinct z, v, g from (select z * 1.0 as z, v, g, k from m order by k desc limit 9)")
+	case 3, 4, 5:
+		body = "select max(z) as z, max(v) as v, max(g) as g from "
+		if d.r.IntN(3) == 0 {
+			body += "(select * from m order by " + d.pick("g desc", "g desc", "v desc", "z desc") + ", k limit 9) as q group by " + d.pick("g", "v", "g, k")
+		} else {
+			body += "m" + where + " group by " + d.pick("g, k", "v, k", "z, g, k", "v, k", "g + 0, k", "k + 0, k", "k, g", "g, v")
+		}
+	default:
+		body = "select max(z) as z, max(v) as v, g from m" + where + " group by " + d.pick("g, v, k", "g, k, v", "v, g, k", "g, v, z") + " union select 0.5, 1, 9 order by " + d.pick("3 desc, 1 desc, 2 desc", "3 desc, 2 desc, 1", "1 desc, 3 desc, 2", "2, 3 desc, 1 desc") + " limit 9"
+	}
+	return d.over(d.pick("select min(z), max(z) from x", "select distinct z from x", "select sum(z) from x", "select sum(v), count(*) from x", "select g, min(z), max(z) from x group by g", "select z, count(*) from x group by z", "select avg(z), min(z) from x where g < 3"), body)
+}
+
+// InsertOrderForm names what the statement s of [Profile.InsertOrders] shows the order of, or is "" for another write.
+func InsertOrderForm(s stmt.Statement) string {
+	if insert, ok := s.(*stmt.Insert); ok && insert.Select != nil {
+		form := map[bool]string{true: "a UNION", false: "a UNION ALL"}[insert.Select.Distinct]
+		if !insert.Select.Compound {
+			form = "a table"
+		} else if mixes(insert.Select) {
+			form = "a UNION and a UNION ALL"
+		}
+		return "insert of " + form + map[bool]string{true: ", ordered"}[insert.Select.OrderBy != nil]
+	}
+	sel, ok := s.(*stmt.Select)
+	if !ok {
+		return ""
+	}
+	if sel.Body == nil {
+		return "read"
+	}
+	body := sel.Body.Select
+	switch {
+	case body.Compound || len(sel.Body.Arms) > 0:
+		return "body of a compound"
+	case slices.ContainsFunc(body.Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Kind == stmt.ExprWindow }):
+		return "body with a row_number"
+	case body.Distinct:
+		return "body with DISTINCT"
+	case body.GroupBy != nil:
+		return "body with GROUP BY"
+	}
+	return "body"
+}
+
+// MeetRefusal is the start of the message with which s4ql refuses the insert s for its ON CONFLICT, since two rows of its select can
+// meet in an order that the text does not decide, or "", and whether the model is sure of it.
+func MeetRefusal(s *stmt.Insert, args []any, table func(n stmt.Name) JoinTable, query JoinQuery) (refusal string, sure bool) {
+	if s.Select == nil || !s.Conflict.Present() {
+		return "", true
+	}
+	p := &SelectedPlan{s: s, columns: table(s.Table).Columns}
+	positions, ok := p.positions()
+	if !ok {
+		return "", false
+	}
+	return p.meets(positions, args, func(n stmt.Name) JoinTable {
+		// The rule computes no row, and so needs no model of the reals.
+		t := table(n)
+		t.Reals = true
+		return t
+	}, query)
+}
+
+// DecidesOrder reports whether the text of the insert s of the rows of a select decides their order: by an ORDER BY, or by a UNION, whose rows
+// SQLite inserts ascending under ON CONFLICT.
+func DecidesOrder(s *stmt.Insert) bool {
+	return s.Select == nil || s.Select.OrderBy != nil || s.Conflict.Present() && s.Select.Compound && (s.Select.Distinct || mixes(s.Select))
+}
+
+// Meets reports whether message is a refusal of [MeetRefusal].
+func Meets(message string) bool {
+	return refusedWith(message, meetsUnordered) || refusedWith(message, meetsTied)
+}

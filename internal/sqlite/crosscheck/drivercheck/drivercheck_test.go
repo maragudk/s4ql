@@ -3009,9 +3009,10 @@ func (p *pair) poolAffected(s stmt.Statement, o outcome) outcome {
 
 // returnedAs gives what differs in the order of the rows that s4ql gives for each run of the write s with
 // RETURNING from that of SQLite, or "": SQLite gives them in the order of the keys, or of the text of an insert,
-// and s4ql in that or its reverse, by the direction in its event.
+// and s4ql in that or its reverse, by the direction in its event. Nothing decides that of the rows that a select without ORDER BY gives
+// to an insert.
 func returnedAs(s stmt.Statement, got, want outcome) string {
-	if s == nil || !returningOf(s).Present() {
+	if insert, ok := s.(*stmt.Insert); s == nil || !returningOf(s).Present() || ok && !stmttest.DecidesOrder(insert) {
 		return ""
 	}
 	wants := want.runs()
@@ -3027,12 +3028,12 @@ func returnedAs(s stmt.Statement, got, want outcome) string {
 
 // gaveFirst reports whether the one row of the QueryRow got of the statement s can come first of the rows that
 // SQLite gives for it: the first or the last of a write with RETURNING, by the direction of the event, and any
-// row of a select.
+// row of a select, also of one without ORDER BY that an insert reads.
 func gaveFirst(s stmt.Statement, got outcome, rows []string) bool {
 	if len(got.rows) != 1 || !slices.Contains(rows, got.rows[0]) {
 		return false
 	}
-	if s == nil || !returningOf(s).Present() || len(rows) == 1 {
+	if insert, ok := s.(*stmt.Insert); s == nil || !returningOf(s).Present() || len(rows) == 1 || ok && !stmttest.DecidesOrder(insert) {
 		return true
 	}
 	switch got.event["statement.direction"] {
@@ -8896,7 +8897,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Snapshots:
 		// Include a default that is computed, and each kind of drop.
 		return 60
-	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.Ordered:
+	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.Ordered:
 		// Include each error, and each statement that follows a refusal.
 		return 150
 	}

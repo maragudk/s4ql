@@ -21,6 +21,9 @@ import (
 // comes before every error of a row. The rows are then inserted, or upserted, in the order in which the select gave
 // them: that of its ORDER BY, and otherwise the one that the engine draws for it, as for a select that is a statement.
 //
+// With ON CONFLICT that order can decide which rows the table holds in the end, so it is that of SQLite, or the insert is
+// refused: see [meeting].
+//
 // SQLite does the same where the select reads the table of the insert, and where the statement has a RETURNING. In
 // every other statement it inserts each row before it computes the next, so a row that violates a constraint
 // wins there over a later one that the select cannot compute.
@@ -78,7 +81,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		reads.usage, reads.sets, reads.ordered = how.usage, how.sets, how.ordered
 		reads.outside, reads.aggSubOutside = how.outside, how.aggSubOutside
 	}
-	from := build{r: r, args: args, limit: limit, env: env, how: reads, unread: q.Unread}
+	from := build{r: r, args: args, limit: limit, env: env, how: reads, unread: q.Unread, merged: p.Conflict != nil && !how.bugs.mergedDrawn}
 	root, err := from.prepareLevels(ctx, q)
 	if err != nil {
 		return nil, err
@@ -121,6 +124,14 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		// SQLite refuses the write before it computes or compares a value.
 		return i, nil
 	}
+	if p.Conflict != nil {
+		meets, err := meetingOf(ctx, w, t, positions, set, p.Conflict.Offset, &how.bugs)
+		if err != nil {
+			return nil, err
+		}
+		meets.ordered = p.Query.Select.OrderBy != nil
+		root.meet(meets)
+	}
 	if err := from.checkLevels(ctx, root); err != nil {
 		return nil, err
 	}
@@ -155,6 +166,207 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		}
 	}
 	return i.sink(ctx, rb, p, set, target)
+}
+
+// meeting says which rows of the select of an insert with ON CONFLICT can meet: have the same values in the columns of a
+// unique set of the table. The order in which two such rows are written decides which of them the table holds, so
+// it has to be the one of SQLite, which writes the rows in the order in which its select gives them:
+//
+//   - that of an ORDER BY, where it leaves no two rows that meet tied, or only rows that are the same;
+//   - for a compound with a UNION, ascending by every column that its ORDER BY does not have, since SQLite merges its arms:
+//     see [level.orderCompound];
+//   - for a UNION ALL without ORDER BY, the arms in the order of the text, where the rows of no arm meet.
+//
+// Every other order is that of the access that SQLite's planner chose, of a scan, a join, a DISTINCT, or groups. So where two
+// rows can meet that no such order decides on, [build.decides] refuses the insert. That is decided from the text and
+// the schema, as the order under a LIMIT is.
+type meeting struct {
+	// sets has the result columns, from 0, that give the columns of each unique set in which rows can meet, but for those
+	// whose value is one for every row. It is one set of none where DO UPDATE sets a column of a unique set, since a row can then
+	// meet any other.
+	sets [][]int
+	// offset of the ON CONFLICT.
+	offset int
+	// ordered is whether the select has an ORDER BY.
+	ordered bool
+	// reals is whether each result column gives a column of type REAL, whose equal values can be the two zeros.
+	reals []bool
+}
+
+// meetingOf the rows of a select whose result columns give the columns at the positions of the table t, with an ON CONFLICT at the
+// offset that sets the columns set.
+func meetingOf(ctx context.Context, r reader, t *s4qlpb.CreateTable, positions, set []int, offset int, bugs *bugs) (*meeting, error) {
+	m := &meeting{offset: offset}
+	for _, position := range positions {
+		m.reals = append(m.reals, t.GetColumns()[position].GetType() == s4qlpb.Type_TYPE_REAL)
+	}
+	sets, err := uniqueSets(ctx, r, t)
+	if err != nil {
+		return nil, err
+	}
+	if bugs.meetsInKey {
+		sets = slices.DeleteFunc(slices.Clone(sets), func(u uniqueSet) bool { return !slices.Equal(u.columns, primaryKey(t)) })
+	}
+	for _, unique := range sets {
+		if !bugs.meetsUnmoved && slices.ContainsFunc(unique.columns, func(position int) bool { return slices.Contains(set, position) }) {
+			m.sets = [][]int{nil}
+			return m, nil
+		}
+		var results []int
+		never := false
+		for _, position := range unique.columns {
+			if k := slices.Index(positions, position); k >= 0 {
+				results = append(results, k)
+				continue
+			}
+			alone, err := apartByDefault(t.GetColumns()[position])
+			if err != nil {
+				return nil, err
+			}
+			never = never || alone
+		}
+		if !never {
+			m.sets = append(m.sets, results)
+		}
+	}
+	return m, nil
+}
+
+// apartByDefault reports whether no two rows that leave out the column c have one value there: its default is NULL, or
+// random.
+func apartByDefault(c *s4qlpb.Column) (bool, error) {
+	switch {
+	case !c.HasDefault():
+		return true, nil
+	case c.GetDefault().HasLiteral():
+		return c.GetDefault().GetLiteral().HasNull(), nil
+	}
+	e, err := defaultExpression(c.GetDefault())
+	return e.Random(), err
+}
+
+// meet has [build.decides] check the level by m, or each arm of a UNION ALL without ORDER BY.
+func (l *level) meet(m *meeting) {
+	if s := l.query.Select; l.compound() && s.OrderBy == nil && !s.Limited() && !s.Distinct && !mixed(s) {
+		for _, arm := range l.in {
+			arm.meet(m)
+		}
+		return
+	}
+	l.meets = m
+}
+
+// decides refuses the level that is the select of an insert with ON CONFLICT unless its ORDER BY o, or the order of
+// a compound, decides between every two rows that meet, as [meeting] says. The scan s, the DISTINCT d, and the columns total of the ORDER BY are
+// those of [build.ordered].
+func (b build) decides(ctx context.Context, s *scan, d *distinct, o *Order, total []core.KeyColumn) error {
+	m := b.level.meets
+	if m == nil || b.how.bugs.meetsTaken || b.level.one || b.agg != nil && len(b.agg.GroupBy) == 0 {
+		return nil
+	}
+	var terms []OrderColumn
+	if o != nil {
+		terms = o.Columns
+	}
+	for _, set := range m.sets {
+		ok, err := b.apart(ctx, s, d, set, terms, total)
+		if err != nil {
+			return err
+		}
+		if ok {
+			continue
+		}
+		what := "ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet"
+		if m.ordered {
+			what = "ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY"
+		}
+		return &stmt.NotSupportedError{Offset: m.offset, What: what}
+	}
+	return nil
+}
+
+// apart reports whether no two rows of the level have the same values in the result columns set and tie in the terms, whose
+// columns are total, unless they are the same row in every column.
+func (b build) apart(ctx context.Context, s *scan, d *distinct, set []int, terms []OrderColumn, total []core.KeyColumn) (bool, error) {
+	r := b.list
+	total, terms = slices.Clone(total), slices.Clone(terms)
+	if b.agg != nil {
+		total = slices.Clone(b.order.columns[:b.order.explicit])
+	}
+	shown := slices.Clone(set)
+	for _, c := range terms {
+		if c.Result > 0 {
+			shown = append(shown, r.starts[c.Result-1])
+		}
+	}
+	for _, k := range set {
+		if it := r.items[k]; b.agg == nil && it.window == nil && it.position >= 0 {
+			total = append(total, core.KeyColumn{Position: it.position})
+		}
+		if n := slices.Index(r.starts, k); n >= 0 && r.results != nil {
+			terms = append(terms, OrderColumn{Result: n + 1})
+		}
+	}
+	holds := positionsIn(total)
+	same := true
+	for k, it := range r.items {
+		if it.plain != nil || it.arithmetic != nil && ofConstants(it.arithmetic.Expression) {
+			continue
+		}
+		held := slices.Contains(shown, k) || b.agg == nil && it.window == nil && it.position >= 0 && holds(it.position)
+		same = same && held && (d != nil || b.how.bugs.meetsZeroSame || !b.level.meets.reals[k] || !b.level.gives(k))
+	}
+	if same {
+		return true, nil
+	}
+	if b.level.compound() {
+		return false, nil
+	}
+	if b.agg != nil {
+		return b.groupsApart(set, holds), nil
+	}
+	if r.numbersRows(s.table, &Order{Columns: terms}, total) {
+		return true, nil
+	}
+	indexes, ok, err := b.tells(ctx, s, holds)
+	if ok {
+		b.how.needs(indexes)
+	}
+	return ok, err
+}
+
+// ofConstants reports whether the expression e has literals, parameters, and calls of them alone, and so one value for every
+// row.
+func ofConstants(e stmt.Expression) bool {
+	switch e.Kind {
+	case stmt.ExprSubquery, stmt.ExprExists, stmt.ExprAggregate:
+		return false
+	}
+	return !e.PerRow() && !e.HasSet() && !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !ofConstants(o) })
+}
+
+// groupsApart reports whether every grouping term is one of the result columns set, or has a position that holds.
+func (b build) groupsApart(set []int, holds func(position int) bool) bool {
+	of := columnPositions(b.level.table)
+	for g, e := range b.agg.GroupBy {
+		if holds(b.list.group[g]) {
+			continue
+		}
+		if !slices.ContainsFunc(set, func(k int) bool {
+			n := slices.Index(b.list.starts, k)
+			if n < 0 {
+				return false
+			}
+			c := b.list.results[n]
+			if v, ok := c.Value.(*Arithmetic); ok {
+				return v.Expression.Group == g+1
+			}
+			return c.Value == nil && e.Kind == stmt.ExprColumn && of[c.Column.Fold()] == of[e.Column.Fold()]
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 // selectedOf is the plan of the select s of an insert, as [NewPlan] gives that of a select that is a statement.

@@ -80,7 +80,7 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		{name: "should move the offset of an error in DO UPDATE to the text of the insert", src: "insert into b select k, g, h from a where true order by k on conflict (k) do update set h = 1 / (h - 5)",
 			right: []stmttest.ValuesAnswer{{Err: "s4ql: division by zero in / (at offset 92)"}},
 			wrong: []stmttest.ValuesAnswer{{Err: "s4ql: division by zero in / (at offset 94)"}, {}}},
-		{name: "should take the rows of a compound, and of a body with arguments", src: "with x as (select k from a where k > ?) insert into b (k, h) select k + ?, 0 from x union all select k + 20, 1 from x order by 1 on conflict (k) do nothing returning k", args: []any{int64(3), int64(0)},
+		{name: "should take the rows of a compound, and of a body with arguments", src: "with x as (select k from a where k > ?) insert into b (k, h) select k + ?, 0 from x union all select k + 20, 1 from x order by 1, 2 on conflict (k) do nothing returning k", args: []any{int64(3), int64(0)},
 			right: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"24"}, Changes: new(int64(1))}},
 			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"4", "24"}}}},
 		{name: "should take the text around the insert as it is, and the arguments of RETURNING", src: "insert /* insert */ into b select k + 10, g, h from a order by k limit 1 returning k, k + ? as n", args: []any{int64(2)},
@@ -107,17 +107,31 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		})
 	}
 
-	t.Run("should take only the table that the rows leave, whichever row was first", func(t *testing.T) {
-		plan, err := planSelected(t, nil, "insert into b select 9, k, h from a where k in (1, 4) on conflict (k) do nothing")
+	t.Run("should take only the table that the rows leave, of which the first of an ORDER BY stays", func(t *testing.T) {
+		plan, err := planSelected(t, nil, "insert into b select 9, k, h from a where k in (1, 4) order by k desc on conflict (k) do nothing")
 		is.NotError(t, err)
-		is.Equal(t, 2, len(plan.Outcomes))
+		is.Equal(t, 1, len(plan.Outcomes))
 		before := []string{"1,1,0", "2,1,5", "3,null,6", "4,3,7"}
-		for row, ok := range map[string]bool{"9,1,1": true, "9,4,3": true, "9,1,3": false, "9,2,0": false} {
+		for row, ok := range map[string]bool{"9,1,1": false, "9,4,3": true, "9,1,3": false, "9,2,0": false} {
 			outcome, failure := plan.Judge(stmttest.SelectedAnswer{Table: append(before[:4:4], row)})
 			is.Equal(t, ok, failure == "" && outcome != nil, row)
 		}
 		_, failure := plan.Judge(stmttest.SelectedAnswer{Table: before})
 		is.True(t, failure != "")
+	})
+
+	t.Run("should ask for the refusal where two rows of the select meet in an order that nothing decides", func(t *testing.T) {
+		plan, err := planSelected(t, nil, "insert into b select 9, k, h from a where k in (1, 4) on conflict (k) do nothing")
+		is.NotError(t, err)
+		is.Equal(t, 1, len(plan.Refusals))
+		is.True(t, stmttest.Meets(plan.Refusals[0]+" (at offset 57)"), plan.Refusals[0])
+	})
+
+	t.Run("should put the rows of a UNION in ascending order", func(t *testing.T) {
+		plan, err := planSelected(t, nil, "insert into b select 9, k, h from a where k > 2 union select 9, 2, 5 on conflict (k) do nothing")
+		is.NotError(t, err)
+		is.Equal(t, 1, len(plan.Outcomes))
+		is.Equal(t, "9,2,5", plan.Outcomes[0].Rows[0])
 	})
 
 	t.Run("should give the insert of the rows as VALUES, and none for one that fails or writes none", func(t *testing.T) {

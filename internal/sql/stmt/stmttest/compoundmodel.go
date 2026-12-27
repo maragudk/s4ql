@@ -33,6 +33,8 @@ type CompoundModel struct {
 	// drawn is whether every select runs in every direction, also where s4ql reads forward: see
 	// [CompoundModel.depends].
 	drawn bool
+	// inner is whether another select reads the rows of sel.
+	inner bool
 	// reals is whether a table is one of [JoinTable.Reals].
 	reals bool
 	// refuses and loose are those of [BodyModel], and mixes whether [BodyModel.mixes] holds, of any select that ran.
@@ -229,7 +231,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 	if c := CompoundOf(s); c != nil {
 		b.turns = !c.Distinct && c.OrderBy == nil && !c.Limited()
 	}
-	b.drawn, b.sorted = m.drawn, m.sorted[s]
+	b.drawn, b.sorted, b.inner, b.settles = m.drawn, m.sorted[s], m.inner || s != m.sel, settled
 	loops := len(b.segments[0].tables) - 1
 	bits := len(b.segments) + loops
 	if settled {
@@ -280,7 +282,7 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 	}
 	// SQLite merges the rows of the arms after a UNION into those of the UNION, each sorted by every column, and a body gives
 	// its rows so. The order of those of a statement is open.
-	merges := mixes(s) && s.OrderBy == nil && s != m.sel
+	merges := mixes(s) && s.OrderBy == nil && (m.inner || s != m.sel)
 	sorted := s.Distinct || s.OrderBy != nil || merges
 	for i, arm := range arms {
 		next, err := m.of(arm, settled || s.Distinct || s.Limited())

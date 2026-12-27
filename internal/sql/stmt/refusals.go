@@ -214,6 +214,8 @@ var Refusals = []Refusal{
 	{Name: "assignment to a column of the conflict target", Clause: ClauseWrites, Example: "insert into tags values (1, 5, 'x') on conflict (id) do update set id = excluded.id, tag = excluded.tag"},
 	{Name: "second ON CONFLICT clause", Clause: ClauseWrites, Example: "insert into tags values (1, 1, 'x') on conflict (id) do nothing on conflict (id) do nothing"},
 	{Name: "DO UPDATE without a conflict target", Clause: ClauseWrites, Example: "insert into tags values (1, 1, 'x') on conflict do update set tag = 'x'"},
+	{Name: "ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet", Clause: ClauseWrites, Example: "insert into codes (id, code) select views, title from posts where true on conflict (id) do nothing"},
+	{Name: "ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY", Clause: ClauseWrites, Example: "insert into codes (id, code) select views, title from posts where true order by views on conflict (id) do nothing"},
 	{Name: "OR in DO UPDATE", Clause: ClauseWrites, Example: "insert into tags values (1, 1, 'x') on conflict (id) do update set tag = 'x' where tag = 'a' or post_id = 1"},
 	{Name: "INSERT", Clause: ClauseWrites},
 	{Name: "UPDATE", Clause: ClauseWrites},
@@ -653,7 +655,6 @@ var Refusals = []Refusal{
 	// Limits.
 	{Name: "the name … of the …, with which a statement in the cache or one of SQLite's may be longer than the length limit", Clause: ClauseLimits},
 	{Name: "the rename of the table …, for whose name a statement of SQLite's may be longer than the length limit", Clause: ClauseLimits},
-	{Name: "SELECT DISTINCT of a row over the length limit", Clause: ClauseLimits},
 	{Name: "SELECT DISTINCT of more than 999 columns", Clause: ClauseLimits},
 	{Name: "WHERE deeper than SQLite's limit", Clause: ClauseLimits},
 	{Name: "compound SELECT of more than 500 SELECTs", Clause: ClauseLimits},

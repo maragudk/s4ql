@@ -189,6 +189,9 @@ func (b build) tells(ctx context.Context, s *scan, holds func(position int) bool
 		indexes, ok = b.level.apart(holds)
 		return indexes, ok, nil
 	}
+	if b.joinsBodies(s) && b.level.unkeyed {
+		return nil, false, nil
+	}
 	key := (uniqueSet{columns: primaryKey(s.table)}).held(holds)
 	if key && !b.joinsBodies(s) {
 		return nil, true, nil
