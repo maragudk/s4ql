@@ -2685,6 +2685,22 @@ type bodyBugs struct {
 	bodyUncharged bool
 	// bodyStarts starts a streamed body before anything asks for its first row.
 	bodyStarts bool
+	// unionsJoined takes what the order of equal rows decides over a join of two UNION ALL.
+	unionsJoined bool
+	// unionsJoinedUnsigned refuses it where no real can be -0.0 too.
+	unionsJoinedUnsigned bool
+	// differenceUnsigned takes a group's term that is a difference for one that is never -0.0.
+	differenceUnsigned bool
+	// differenceSigned takes one that subtracts another value than 0 for one that can be.
+	differenceSigned bool
+	// callsTaken refuses no two calls of min and max that SQLite can take for one or for two.
+	callsTaken bool
+	// callsRefused refuses two such calls also where the row is the same.
+	callsRefused bool
+	// groupRepeatedOnce counts two names of one value in a GROUP BY once for the length of a record.
+	groupRepeatedOnce bool
+	// carriedItemsLost carries no column of the bodies of a join for a window function.
+	carriedItemsLost bool
 	// bodyTiesTaken takes a LIMIT over a body whose rows can tie.
 	bodyTiesTaken bool
 	// bodyWindowMerged tests the conditions around a body with a window function on its columns before the

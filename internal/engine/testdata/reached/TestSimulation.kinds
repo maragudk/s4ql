@@ -4076,6 +4076,20 @@
 5	crossed: join: rows
 5	crossed: join: s4ql: division by zero
 3	crossed: join: too big
+61	crossed: join of a union all: 1/1: no such table: zeros
+24	crossed: join of a union all: ran
+102	crossed: join of a union all: refused
+56	crossed: join of a union all: rows
+1	crossed: join of bodies: 1/1: ESCAPE expression must be a single character
+14	crossed: join of bodies: 1/1: integer overflow
+72	crossed: join of bodies: 1/1: no such table: goods
+29	crossed: join of bodies: 1/1: no such table: parts
+27	crossed: join of bodies: ran
+33	crossed: join of bodies: refused
+39	crossed: join of bodies: rows
+7	crossed: join of bodies: s4ql: division by zero
+4	crossed: join of bodies: s4ql: integer overflow
+3	crossed: join of bodies: too big
 3	crossed: left join: 1/1: ESCAPE expression must be a single character
 18	crossed: left join: 1/1: no such table: goods
 4	crossed: left join: 1/1: no such table: parts

@@ -3826,6 +3826,12 @@
 16	reached: crossed: join: ran
 2	reached: crossed: join: refused
 3	reached: crossed: join: s4ql: division by zero
+44	reached: crossed: join of a union all: ran
+44	reached: crossed: join of a union all: refused
+44	reached: crossed: join of bodies: ran
+11	reached: crossed: join of bodies: 1/1: integer overflow
+20	reached: crossed: join of bodies: refused
+7	reached: crossed: join of bodies: s4ql: division by zero
 21	reached: crossed: left join: ran
 3	reached: crossed: left join: s4ql: division by zero
 4	reached: crossed: select: 1/1: ESCAPE expression must be a single character

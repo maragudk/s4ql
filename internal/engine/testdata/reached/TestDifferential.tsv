@@ -13064,23 +13064,23 @@ json	49	16	reached: values: NULL of an expression for a column without a default
 json	118	39	reached: values: computed: a parameter in an expression
 json	43	14	reached: values: do nothing of one row: evaluation error
 json	105	35	reached: values: do nothing of one row: ok
-crossed	4867	1622	compared with SQLite
-crossed	1055	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-crossed	536	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
-crossed	22	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
-crossed	124	41	reached: SET with literal integer ok, rows changed
-crossed	35	11	reached: SET with literal null ok, rows changed
-crossed	160	53	reached: WHERE run by a sample of its paths
-crossed	352	117	reached: WHERE run by every path
-crossed	160	53	reached: WHERE run by every path on a table with an index
-crossed	49	16	reached: arithmetic with a column in SET of a update, ok
-crossed	25	8	reached: arithmetic with a column in SET of a update, string or blob too big
-crossed	98	32	reached: arithmetic: update that sets a column from itself that changed rows
-crossed	352	117	reached: changed both ways
-crossed	216	72	reached: chosen a get
-crossed	136	45	reached: chosen the primary key with 0 pinned and a range
+crossed	5175	1725	compared with SQLite
+crossed	953	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+crossed	442	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+crossed	18	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+crossed	78	26	reached: SET with literal integer ok, rows changed
+crossed	25	8	reached: SET with literal null ok, rows changed
+crossed	118	39	reached: WHERE run by a sample of its paths
+crossed	264	88	reached: WHERE run by every path
+crossed	118	39	reached: WHERE run by every path on a table with an index
+crossed	35	11	reached: arithmetic with a column in SET of a update, ok
+crossed	17	5	reached: arithmetic with a column in SET of a update, string or blob too big
+crossed	70	23	reached: arithmetic: update that sets a column from itself that changed rows
+crossed	264	88	reached: changed both ways
+crossed	140	46	reached: chosen a get
+crossed	124	41	reached: chosen the primary key with 0 pinned and a range
 crossed	117	39	reached: create index if not exists did its work
-crossed	124	41	reached: create index if not exists did nothing: an index of the name exists
+crossed	113	37	reached: create index if not exists did nothing: an index of the name exists
 crossed	71	23	reached: create index of 1 columns ok
 crossed	46	15	reached: create index of 2 columns ok
 crossed	126	42	reached: create index of a column of type INT ok
@@ -13088,161 +13088,161 @@ crossed	37	12	reached: create index of a column of type TEXT ok
 crossed	117	39	reached: create index of a column that takes NULL ok
 crossed	15	5	reached: create index of a descending column ok
 crossed	117	39	reached: create index ok
-crossed	240	80	reached: create table if not exists did its work
-crossed	258	86	reached: create table if not exists did nothing: a table of the name exists
-crossed	240	80	reached: create table of mixed types ok
-crossed	240	80	reached: create table of which some columns outside the key take NULL ok
-crossed	240	80	reached: create table with the key at 0 ok
-crossed	240	80	reached: create table with two columns of a type ok
-crossed	13	4	reached: crossed: aggregate: 1/1: integer overflow
-crossed	12	4	reached: crossed: aggregate: refused
-crossed	97	32	reached: crossed: aggregate: rows
-crossed	24	8	reached: crossed: aggregate: s4ql: division by zero
-crossed	12	4	reached: crossed: aggregate: s4ql: integer overflow
-crossed	14	4	reached: crossed: aggregate: too big
-crossed	50	16	reached: crossed: body: ran
-crossed	24	8	reached: crossed: body: refused
-crossed	42	14	reached: crossed: body: rows
-crossed	22	7	reached: crossed: body: s4ql: division by zero
-crossed	12	4	reached: crossed: body: s4ql: integer overflow
-crossed	27	9	reached: crossed: body: too big
-crossed	137	45	reached: crossed: delete: ran
-crossed	49	16	reached: crossed: distinct: ran
-crossed	19	6	reached: crossed: distinct: refused
-crossed	52	17	reached: crossed: distinct: rows
-crossed	36	12	reached: crossed: distinct: s4ql: division by zero
-crossed	12	4	reached: crossed: distinct: s4ql: integer overflow
-crossed	8	2	reached: crossed: distinct: too big
-crossed	11	3	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
-crossed	33	11	reached: crossed: groups: ran
+crossed	360	120	reached: create table if not exists did its work
+crossed	310	103	reached: create table if not exists did nothing: a table of the name exists
+crossed	120	40	reached: create table of 3 columns ok
+crossed	360	120	reached: create table of mixed types ok
+crossed	360	120	reached: create table of which some columns outside the key take NULL ok
+crossed	360	120	reached: create table with the key at 0 ok
+crossed	360	120	reached: create table with two columns of a type ok
+crossed	9	3	reached: crossed: aggregate: 1/1: integer overflow
+crossed	9	3	reached: crossed: aggregate: refused
+crossed	62	20	reached: crossed: aggregate: rows
+crossed	11	3	reached: crossed: aggregate: s4ql: division by zero
+crossed	10	3	reached: crossed: aggregate: s4ql: integer overflow
+crossed	8	2	reached: crossed: aggregate: too big
+crossed	25	8	reached: crossed: body: ran
+crossed	43	14	reached: crossed: body: refused
+crossed	116	38	reached: crossed: body: rows
+crossed	12	4	reached: crossed: body: s4ql: division by zero
+crossed	14	4	reached: crossed: body: s4ql: integer overflow
+crossed	26	8	reached: crossed: body: too big
+crossed	125	41	reached: crossed: delete: ran
+crossed	25	8	reached: crossed: distinct: ran
+crossed	12	4	reached: crossed: distinct: refused
+crossed	34	11	reached: crossed: distinct: rows
+crossed	23	7	reached: crossed: distinct: s4ql: division by zero
+crossed	14	4	reached: crossed: distinct: s4ql: integer overflow
+crossed	6	2	reached: crossed: distinct: too big
+crossed	6	2	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
+crossed	25	8	reached: crossed: groups: ran
 crossed	9	3	reached: crossed: groups: refused
-crossed	54	18	reached: crossed: groups: rows
-crossed	37	12	reached: crossed: groups: s4ql: division by zero
-crossed	18	6	reached: crossed: groups: s4ql: integer overflow
-crossed	6	2	reached: crossed: groups: s4ql: real result that is not finite
-crossed	10	3	reached: crossed: groups: too big
-crossed	24	8	reached: crossed: join: ran
-crossed	8	2	reached: crossed: join: refused
-crossed	23	7	reached: crossed: join: rows
-crossed	13	4	reached: crossed: join: s4ql: division by zero
+crossed	33	11	reached: crossed: groups: rows
+crossed	27	9	reached: crossed: groups: s4ql: division by zero
+crossed	11	3	reached: crossed: groups: s4ql: integer overflow
+crossed	5	1	reached: crossed: groups: s4ql: real result that is not finite
+crossed	8	2	reached: crossed: groups: too big
+crossed	162	54	reached: crossed: join of a union all: refused
+crossed	137	45	reached: crossed: join of a union all: rows
+crossed	42	14	reached: crossed: join of bodies: 1/1: integer overflow
+crossed	10	3	reached: crossed: join of bodies: ran
+crossed	67	22	reached: crossed: join of bodies: refused
+crossed	125	41	reached: crossed: join of bodies: rows
+crossed	30	10	reached: crossed: join of bodies: s4ql: division by zero
+crossed	14	4	reached: crossed: join of bodies: s4ql: integer overflow
+crossed	3	1	reached: crossed: join of bodies: too big
+crossed	15	5	reached: crossed: join: ran
+crossed	5	1	reached: crossed: join: refused
+crossed	13	4	reached: crossed: join: rows
+crossed	10	3	reached: crossed: join: s4ql: division by zero
 crossed	6	2	reached: crossed: join: too big
-crossed	28	9	reached: crossed: left join: ran
-crossed	26	8	reached: crossed: left join: rows
-crossed	10	3	reached: crossed: left join: s4ql: division by zero
-crossed	7	2	reached: crossed: left join: too big
-crossed	11	3	reached: crossed: select: 1/1: ESCAPE expression must be a single character
-crossed	64	21	reached: crossed: select: ran
-crossed	24	8	reached: crossed: select: refused
-crossed	82	27	reached: crossed: select: rows
-crossed	37	12	reached: crossed: select: s4ql: division by zero
-crossed	14	4	reached: crossed: select: s4ql: integer overflow
-crossed	12	4	reached: crossed: select: s4ql: real result that is not finite
-crossed	21	7	reached: crossed: select: too big
+crossed	17	5	reached: crossed: left join: ran
+crossed	16	5	reached: crossed: left join: rows
+crossed	8	2	reached: crossed: left join: s4ql: division by zero
+crossed	6	2	reached: crossed: left join: too big
+crossed	12	4	reached: crossed: select: 1/1: ESCAPE expression must be a single character
+crossed	37	12	reached: crossed: select: ran
+crossed	14	4	reached: crossed: select: refused
+crossed	57	19	reached: crossed: select: rows
+crossed	23	7	reached: crossed: select: s4ql: division by zero
+crossed	10	3	reached: crossed: select: s4ql: integer overflow
+crossed	11	3	reached: crossed: select: s4ql: real result that is not finite
+crossed	13	4	reached: crossed: select: too big
 crossed	11	3	reached: crossed: subquery: 1/1: ESCAPE expression must be a single character
-crossed	137	45	reached: crossed: subquery: ran
-crossed	17	5	reached: crossed: subquery: refused
-crossed	77	25	reached: crossed: subquery: rows
-crossed	46	15	reached: crossed: subquery: s4ql: division by zero
-crossed	11	3	reached: crossed: subquery: s4ql: integer overflow
-crossed	14	4	reached: crossed: subquery: too big
-crossed	270	90	reached: crossed: update: ran
-crossed	25	8	reached: crossed: update: too big
-crossed	10	3	reached: crossed: window: 1/1: ESCAPE expression must be a single character
-crossed	28	9	reached: crossed: window: ran
-crossed	15	5	reached: crossed: window: refused
-crossed	76	25	reached: crossed: window: rows
-crossed	19	6	reached: crossed: window: s4ql: division by zero
-crossed	11	3	reached: crossed: window: s4ql: integer overflow
-crossed	9	3	reached: crossed: window: s4ql: real result that is not finite
-crossed	13	4	reached: crossed: window: too big
-crossed	135	45	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-crossed	135	45	reached: delete that changes some rows of a table
-crossed	135	45	reached: delete with WHERE ok, rows changed
-crossed	25	8	reached: exact write errors: a text with a column too long, due and given
-crossed	76	25	reached: exact write errors: an update or a delete judged by the rules of order
-crossed	25	8	reached: exact write errors: the first failure by the rules of order, due and given
-crossed	18	6	reached: in: IN in WHERE
-crossed	4	1	reached: in: IN in an OR of WHERE
-crossed	22	7	reached: in: NOT IN in WHERE
-crossed	5	1	reached: in: NOT IN in an OR of WHERE
-crossed	17	5	reached: in: a plain subquery
-crossed	9	3	reached: in: in beside or
-crossed	18	6	reached: in: in in a select of one table
-crossed	4	1	reached: in: row that IN beside values leaves out
-crossed	5	1	reached: in: row that IN beside values lets through
-crossed	5	1	reached: in: row that NOT IN beside values leaves out
-crossed	5	1	reached: in: row that NOT IN beside values lets through
-crossed	4	1	reached: joins: delivered order
-crossed	4	1	reached: joins: delivered order with LIMIT
-crossed	5	1	reached: joins: error before any row: s4ql: division by zero
-crossed	16	5	reached: joins: inner join
-crossed	16	5	reached: joins: inner join: lookup by the primary key
-crossed	13	4	reached: joins: left join
-crossed	13	4	reached: joins: left join: lookup by the primary key
+crossed	93	31	reached: crossed: subquery: ran
+crossed	16	5	reached: crossed: subquery: refused
+crossed	45	15	reached: crossed: subquery: rows
+crossed	33	11	reached: crossed: subquery: s4ql: division by zero
+crossed	7	2	reached: crossed: subquery: s4ql: integer overflow
+crossed	8	2	reached: crossed: subquery: too big
+crossed	178	59	reached: crossed: update: ran
+crossed	17	5	reached: crossed: update: too big
+crossed	8	2	reached: crossed: window: 1/1: ESCAPE expression must be a single character
+crossed	19	6	reached: crossed: window: ran
+crossed	9	3	reached: crossed: window: refused
+crossed	52	17	reached: crossed: window: rows
+crossed	14	4	reached: crossed: window: s4ql: division by zero
+crossed	12	4	reached: crossed: window: s4ql: integer overflow
+crossed	3	1	reached: crossed: window: s4ql: real result that is not finite
+crossed	7	2	reached: crossed: window: too big
+crossed	123	41	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+crossed	123	41	reached: delete that changes some rows of a table
+crossed	123	41	reached: delete with WHERE ok, rows changed
+crossed	17	5	reached: exact write errors: a text with a column too long, due and given
+crossed	52	17	reached: exact write errors: an update or a delete judged by the rules of order
+crossed	17	5	reached: exact write errors: the first failure by the rules of order, due and given
+crossed	9	3	reached: in: IN in WHERE
+crossed	16	5	reached: in: NOT IN in WHERE
+crossed	10	3	reached: in: a plain subquery
+crossed	6	2	reached: in: in beside or
+crossed	11	3	reached: in: in in a select of one table
+crossed	3	1	reached: in: row that NOT IN beside values leaves out
+crossed	3	1	reached: in: row that NOT IN beside values lets through
+crossed	3	1	reached: joins: delivered order with LIMIT
+crossed	3	1	reached: joins: error before any row: s4ql: division by zero
+crossed	9	3	reached: joins: inner join
+crossed	9	3	reached: joins: inner join: lookup by the primary key
+crossed	10	3	reached: joins: left join
+crossed	10	3	reached: joins: left join: lookup by the primary key
 crossed	4	1	reached: joins: left row with a match
-crossed	4	1	reached: joins: left row without a match
-crossed	4	1	reached: joins: row of NULLs that WHERE rejects
-crossed	28	9	reached: like: escape as an argument: text
-crossed	3	1	reached: like: like below an aggregate or GROUP BY
-crossed	12	4	reached: like: like beside the access full_scan
-crossed	7	2	reached: like: like beside the access primary_key
-crossed	7	2	reached: like: like in WHERE
-crossed	4	1	reached: like: like in a select of a left join
-crossed	22	7	reached: like: like in a select of one table
-crossed	21	7	reached: like: like in an or
+crossed	3	1	reached: joins: left row without a match
+crossed	3	1	reached: joins: loops backward and backward
+crossed	18	6	reached: like: escape as an argument: text
+crossed	9	3	reached: like: like beside the access full_scan
+crossed	5	1	reached: like: like beside the access primary_key
+crossed	5	1	reached: like: like in WHERE
+crossed	15	5	reached: like: like in a select of one table
+crossed	13	4	reached: like: like in an or
 crossed	3	1	reached: like: like read backward
-crossed	28	9	reached: like: pattern as an argument: text
-crossed	3	1	reached: like: rows before the error of a select with like
-crossed	28	9	reached: like: tested value of a column of text
-crossed	23	7	reached: or: and in an or
-crossed	3	1	reached: or: error before any row: s4ql: division by zero
-crossed	6	2	reached: or: error of a later side that a true one hides
-crossed	18	6	reached: or: or below an aggregate or GROUP BY
-crossed	16	5	reached: or: or beside an error: s4ql: division by zero
-crossed	6	2	reached: or: or beside an error: s4ql: integer overflow
-crossed	39	13	reached: or: or beside the access full_scan
-crossed	5	1	reached: or: or beside the access index
-crossed	4	1	reached: or: or beside the access none
-crossed	19	6	reached: or: or beside the access primary_key
-crossed	97	32	reached: or: or in WHERE
-crossed	10	3	reached: or: or in a select of a left join
-crossed	13	4	reached: or: or in a select of an inner join
-crossed	67	22	reached: or: or in a select of one table
-crossed	8	2	reached: or: or in delivered order
-crossed	9	3	reached: or: or read backward
-crossed	3	1	reached: or: or read forward
-crossed	4	1	reached: or: or with a LIMIT that ends it
-crossed	16	5	reached: or: row that a later side alone lets through
-crossed	10	3	reached: or: row that no side lets through, in WHERE
-crossed	36	12	reached: or: row that the first side lets through
-crossed	5	1	reached: or: rows before the error of a select with or
-crossed	21	7	reached: or: side between values
-crossed	121	40	reached: or: side that computes a value
-crossed	35	11	reached: or: side with IN
+crossed	18	6	reached: like: pattern as an argument: text
+crossed	18	6	reached: like: tested value of a column of text
+crossed	19	6	reached: or: and in an or
+crossed	4	1	reached: or: error of a later side that a true one hides
+crossed	12	4	reached: or: or below an aggregate or GROUP BY
+crossed	13	4	reached: or: or beside an error: s4ql: division by zero
+crossed	5	1	reached: or: or beside an error: s4ql: integer overflow
+crossed	29	9	reached: or: or beside the access full_scan
+crossed	3	1	reached: or: or beside the access index
+crossed	9	3	reached: or: or beside the access primary_key
+crossed	68	22	reached: or: or in WHERE
+crossed	7	2	reached: or: or in a select of a left join
+crossed	8	2	reached: or: or in a select of an inner join
+crossed	46	15	reached: or: or in a select of one table
+crossed	7	2	reached: or: or in delivered order
+crossed	3	1	reached: or: or read backward
+crossed	4	1	reached: or: or read forward
+crossed	5	1	reached: or: or with a LIMIT that ends it
+crossed	12	4	reached: or: row that a later side alone lets through
+crossed	8	2	reached: or: row that no side lets through, in WHERE
+crossed	23	7	reached: or: row that the first side lets through
+crossed	7	2	reached: or: rows before the error of a select with or
+crossed	12	4	reached: or: side between values
+crossed	88	29	reached: or: side that computes a value
+crossed	28	9	reached: or: side with IN
 crossed	6	2	reached: or: side with IS NOT NULL
-crossed	10	3	reached: or: side with IS NULL
-crossed	3	1	reached: or: side with a scalar subquery
-crossed	697	232	reached: path backward
-crossed	711	237	reached: path forward
-crossed	51	17	reached: path of an index of a descending column
-crossed	191	63	reached: path of an index with 0 pinned
-crossed	602	200	reached: path of every row
-crossed	232	77	reached: path of the primary key with 0 pinned and a range
-crossed	383	127	reached: path of the primary key with 1 pinned
-crossed	381	127	reached: plan of the cache checked
+crossed	8	2	reached: or: side with IS NULL
+crossed	527	175	reached: path backward
+crossed	529	176	reached: path forward
+crossed	39	13	reached: path of an index of a descending column
+crossed	139	46	reached: path of an index with 0 pinned
+crossed	457	152	reached: path of every row
+crossed	209	69	reached: path of the primary key with 0 pinned and a range
+crossed	251	83	reached: path of the primary key with 1 pinned
+crossed	303	101	reached: plan of the cache checked
 crossed	105	35	reached: replay of indexes into an empty cache
 crossed	98	32	reached: restart with indexes in the cache
-crossed	49	16	reached: text with a column in SET of a update, ok
-crossed	25	8	reached: text with a column in SET of a update, string or blob too big
-crossed	15	5	reached: text: a text that runs again, ok
-crossed	49	16	reached: text: text beside arithmetic in one statement, ok
-crossed	159	53	reached: update WHERE that reads a get of one key ok, rows changed
-crossed	57	19	reached: update that changes no row of a table with rows
-crossed	159	53	reached: update that changes some rows of a table
-crossed	57	19	reached: update with WHERE ok, no row found
-crossed	159	53	reached: update with WHERE ok, rows changed
-crossed	661	220	reached: upsert do nothing on a conflict ok
-crossed	1364	454	reached: upsert do nothing without a conflict ok
+crossed	191	63	reached: rows: do nothing: ok
+crossed	35	11	reached: text with a column in SET of a update, ok
+crossed	17	5	reached: text with a column in SET of a update, string or blob too big
+crossed	5	1	reached: text: a text that runs again, ok
+crossed	35	11	reached: text: text beside arithmetic in one statement, ok
+crossed	103	34	reached: update WHERE that reads a get of one key ok, rows changed
+crossed	37	12	reached: update that changes no row of a table with rows
+crossed	103	34	reached: update that changes some rows of a table
+crossed	37	12	reached: update with WHERE ok, no row found
+crossed	103	34	reached: update with WHERE ok, rows changed
+crossed	590	196	reached: upsert do nothing on a conflict ok
+crossed	1340	446	reached: upsert do nothing without a conflict ok
 forward	10923	3641	compared with SQLite
 forward	527	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 forward	12	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails

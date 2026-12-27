@@ -264,3 +264,41 @@ func TestEngine_wideSortLimit(t *testing.T) {
 		is.Error(t, core.ErrSpoolLimit, err)
 	}
 }
+
+// SQLite's record of a row that it sorts for a GROUP BY has a value once for each term of the text, also where a body
+// gives several terms one value.
+func TestEngine_repeatedGroupTerms(t *testing.T) {
+	const tooBig = "18/18: string or blob too big"
+	setup := []string{
+		"create table t (k int primary key, s text, n int) strict, without rowid", "insert into t values (1, '" + strings.Repeat("x", 1400) + "', 1), (2, 'b', 2)",
+	}
+	for _, src := range []string{
+		"select count(*) from (select s, s as r, s as q from t) group by s, r, q",
+		"select n, r, s, max(n) from (select s, s as r, s as q, n from t) group by q, s, n, r",
+		"select count(*) from (select a, a as b, r from (select s as r, s as a from t)) group by a, b, r",
+		"select min(s) from (select s, s as r, n from t) group by s, r, n order by count(*), n, s, r",
+		"select max(s), min(s), max(r) from (select k, s, s as r from t) group by s, r, k order by k",
+		"select max(s), min(s), max(s) from (select k + 1.0 as a, k + 1.00 as b, s from t) group by a, b order by b, a",
+		"select a, max(a) from (select s as a, s as b from t) group by a, b order by b",
+		"select count(*) from (select k, s as a, s as b, s as c from t) group by k order by max(a), max(b), max(c)",
+		"select max(q.s), min(q.s) from t as q join t as j on j.k = q.k group by q.s, q.k order by q.s, q.k",
+	} {
+		t.Run("should fail for the length of "+src, func(t *testing.T) {
+			d := newDuo(t, 3000, setup...)
+			is.Equal(t, tooBig, d.o.run(t, src).err)
+			got := d.i.query(src)
+			is.True(t, got.err == tooBig || strings.Contains(got.message, "ORDER BY record over the length limit for some grouping orders"), got.String()+got.message)
+		})
+	}
+	for _, src := range []string{
+		"select count(*) from (select s, s as r from t) group by s, r",
+		"select count(*) from (select s, s as r, s as q from t where k = 2) group by s, r, q",
+		"select count(*) from (select n, n as m, s from t) group by n, m, s",
+		"select count(*) from (select s, s as r from t) group by s, r order by s, r",
+	} {
+		t.Run("should give the groups of "+src, func(t *testing.T) {
+			d := newDuo(t, 3000, setup...)
+			d.draws(false, src)
+		})
+	}
+}

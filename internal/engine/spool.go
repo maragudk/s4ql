@@ -499,8 +499,23 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			return err
 		}
 	}
-	if g.recordLength(key[:g.explicit], out, sequence) > int64(g.limit) {
+	fields := key[:g.explicit:g.explicit]
+	for i, k := range r.keys[:g.explicit] {
+		if !k.several(r.repeatedTerms) {
+			fields = append(fields, slices.Repeat(key[i:i+1], k.repeated)...)
+		}
+	}
+	if g.recordLength(fields, out, sequence) > int64(g.limit) {
 		return &stepError{err: tooBig()}
+	}
+	if r.repeatedTerms != nil {
+		fields := slices.Clone(out)
+		for i, k := range r.keys[:g.explicit] {
+			fields = append(fields, slices.Repeat(key[i:i+1], k.copies(r.repeatedTerms))...)
+		}
+		if sorterLength(fields, nil, nil, g.limited, math.MaxInt64) > int64(g.limit) {
+			return longOrder(r.offset)
+		}
 	}
 	return s.Put(ctx, key, out)
 }
@@ -586,6 +601,8 @@ type groupResultRecord struct {
 	keys              []groupKey
 	limit, offset     int
 	limited, optional bool
+	// repeated is the [stmt.Select.GroupRepeated] of the groups if one of their terms has several names, or nil.
+	repeated []int
 }
 
 func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) error {
@@ -594,14 +611,49 @@ func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) er
 		if k.result == 0 {
 			fields = append(fields, group[k.group-1])
 		}
+		if k.group > 0 && !k.several(r.repeated) {
+			fields = append(fields, slices.Repeat(group[k.group-1:][:1], k.repeated)...)
+		}
 	}
-	if sorterLength(fields, nil, nil, r.limited, sequence) <= int64(r.limit) {
-		return nil
+	if sorterLength(fields, nil, nil, r.limited, sequence) > int64(r.limit) {
+		if r.optional {
+			return longOrder(r.offset)
+		}
+		return &stepError{err: tooBig()}
 	}
-	if r.optional {
-		return &stmt.NotSupportedError{What: "ORDER BY record over the length limit for some grouping orders", Offset: r.offset}
+	if r.repeated != nil {
+		fields = slices.Clone(out)
+		for _, k := range r.keys {
+			if k.group > 0 {
+				fields = append(fields, slices.Repeat(group[k.group-1:][:1], k.copies(r.repeated))...)
+			}
+		}
+		if sorterLength(fields, nil, nil, r.limited, math.MaxInt64) > int64(r.limit) {
+			return longOrder(r.offset)
+		}
 	}
-	return &stepError{err: tooBig()}
+	return nil
+}
+
+// copies gives the most fields that SQLite's record of a finished group has for the term beside the result columns, where
+// repeated is the [stmt.Select.GroupRepeated] of the groups. A term whose value has several names is a result column of
+// one of them alone, and does not say of which.
+func (k groupKey) copies(repeated []int) int {
+	if k.result == 0 || k.several(repeated) {
+		return 1 + k.repeated
+	}
+	return k.repeated
+}
+
+// several reports whether the value of the term is that of several terms of the groups, by their
+// [stmt.Select.GroupRepeated].
+func (k groupKey) several(repeated []int) bool {
+	return k.group > 0 && repeated != nil && repeated[k.group-1] > 0
+}
+
+// longOrder refuses a finished group whose record is over the length limit for some way that SQLite can take.
+func longOrder(offset int) error {
+	return &stmt.NotSupportedError{What: "ORDER BY record over the length limit for some grouping orders", Offset: offset}
 }
 
 // groupInputs sorts rows before aggregation. Each payload starts with
@@ -615,6 +667,10 @@ type groupInputs struct {
 	sortedResults map[int]bool
 	sortKeys      []groupKey
 	recordOnly    []int
+	// repeated is the [stmt.Select.GroupRepeated] of the keys.
+	repeated []int
+	// positions are those of the keys that are a column.
+	positions []int
 	// computed are the columns of the grouping terms that are no plain column, and longest the most
 	// bytes of their values in a row, which a window function can have beside each group.
 	computed []int
@@ -649,6 +705,7 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 		g.bound = append(g.bound, bound)
 		if key.Kind == stmt.ExprColumn {
 			g.restore[of[key.Column.Fold()]] = i
+			g.positions = append(g.positions, of[key.Column.Fold()])
 		}
 	}
 	for _, c := range r.carried {
@@ -719,6 +776,9 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 		if e.HasAggregate() || e.Random() || e.HasSet() {
 			need(e)
 		}
+	}
+	if g.repeated = a.GroupRepeated; b.how.bugs.groupRepeatedOnce {
+		g.repeated = nil
 	}
 	g.recordOnly = g.extra[n:]
 	g.extra = g.extra[:n]
@@ -792,6 +852,37 @@ func (g *groupInputs) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 // lateKeyError marks only errors from evaluating input keys.
 type lateKeyError struct{ error }
 
+// check refuses row by the length of SQLite's record of it, where body has the keys and the columns of extra.
+func (g *groupInputs) check(body, row []*s4qlpb.Value) error {
+	record := body
+	for _, pos := range g.recordOnly {
+		record = append(record, row[pos])
+	}
+	// SQLite's record has a value once for each term of the text.
+	for i, n := range g.repeated {
+		record = append(record, slices.Repeat(body[i:i+1], n)...)
+	}
+	if size := sorterLength(record, nil, nil, false, 0); size > int64(g.limit) {
+		// SQLite checks the record limit only when it needs to grow
+		// the output register. Its 1,200-byte lookaside slots can
+		// hide an overrun of a small test limit, depending on reuse.
+		if size <= 1200 {
+			return &stmt.NotSupportedError{What: "grouping record over the length limit within SQLite lookaside", Offset: g.keys[0].Span.Start}
+		}
+		return &stepError{err: tooBig()}
+	}
+	return nil
+}
+
+// checkStored is [groupInputs.check] of a row whose keys are all columns of a table.
+func (g *groupInputs) checkStored(row []*s4qlpb.Value) error {
+	body := make([]*s4qlpb.Value, 0, len(g.keys)+len(g.extra)+len(g.recordOnly))
+	for _, pos := range slices.Concat(g.positions, g.extra) {
+		body = append(body, row[pos])
+	}
+	return g.check(body, row)
+}
+
 func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, sequence int64) error {
 	for _, condition := range g.having {
 		v, err := condition.Eval(row)
@@ -817,18 +908,8 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 	for _, pos := range g.extra {
 		body = append(body, row[pos])
 	}
-	record := body
-	for _, pos := range g.recordOnly {
-		record = append(record, row[pos])
-	}
-	if size := sorterLength(record, nil, nil, false, 0); size > int64(g.limit) {
-		// SQLite checks the record limit only when it needs to grow
-		// the output register. Its 1,200-byte lookaside slots can
-		// hide an overrun of a small test limit, depending on reuse.
-		if size <= 1200 {
-			return &stmt.NotSupportedError{What: "grouping record over the length limit within SQLite lookaside", Offset: g.keys[0].Span.Start}
-		}
-		return &stepError{err: tooBig()}
+	if err := g.check(body, row); err != nil {
+		return err
 	}
 	if g.computed != nil {
 		g.longest = max(g.longest, g.columnsLength(row))

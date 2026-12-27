@@ -383,9 +383,18 @@ func (l *level) signed(e stmt.Expression) bool {
 		// It is 0 - x, and no literal.
 		return false
 	case stmt.ExprSubtract:
-		// -0.0 - 1.0 is not.
-		v, real := e.Operands[1].Value.(stmt.Real)
-		return l.signed(e.Operands[0]) && (!real || v == 0)
+		// It is that of -0.0 and a zero alone, so x - 1 is not.
+		zero := true
+		switch v := e.Operands[1].Value.(type) {
+		case stmt.Real:
+			zero = v == 0
+		case stmt.Integer:
+			zero = v == 0
+		}
+		if l.bugs.differenceUnsigned || l.bugs.differenceSigned {
+			zero = l.bugs.differenceSigned
+		}
+		return l.signed(e.Operands[0]) && zero
 	case stmt.ExprCall:
 		switch e.Function {
 		case stmt.FuncAbs, stmt.FuncRound:
@@ -507,6 +516,9 @@ type bodyRead struct {
 	distinct []int
 	// alike is whether two rows of from can have the same key, where from has one, as the equal rows of a UNION ALL.
 	alike bool
+	// armed is whether the rows come out of a join with an item that is alike after its first, and turned whether it has
+	// two that are, as [level.oneOrder] says.
+	armed, turned bool
 	// within are the types of the columns of from, or nil without a body.
 	within []columnTypes
 	// one is whether the body has at most one row.
@@ -639,6 +651,9 @@ func (b build) checkLevels(ctx context.Context, root *level) error {
 		if err := b.check(ctx, l, stageChecks); err != nil {
 			return err
 		}
+		if err := l.oneOrder(); err != nil {
+			return err
+		}
 		if l.around == nil {
 			continue
 		}
@@ -700,7 +715,15 @@ func (l *level) checkWritten() error {
 				one = i
 			}
 		}
-		if apart != one && l.computesGroups() {
+		// The last new one of SQLite's is one from one to apart. Where all of these have one value, they decide on one row.
+		decided := !strings.Contains(nulls[one], "many")
+		for i := one + 1; i <= apart; i++ {
+			decided = decided && written[i].Same(written[one]) && nulls[i] == nulls[one]
+		}
+		if l.bugs.callsTaken || l.bugs.callsRefused {
+			decided = l.bugs.callsTaken || apart == one
+		}
+		if !decided && l.computesGroups() {
 			return &stmt.NotSupportedError{What: "min or max of two values that differ only in the join that they come from, with an expression in GROUP BY and a window function", Offset: calls[apart].Span.Start}
 		}
 	case last > 0 && l.computesGroups():
@@ -797,7 +820,7 @@ func (b build) tables(ctx context.Context, l *level) error {
 	if err := b.check(ctx, l, stageTables); err != nil || !l.first {
 		return err
 	}
-	l.around.bugs = b.how.bugs
+	l.bugs, l.around.bugs = b.how.bugs, b.how.bugs
 	return l.show()
 }
 
@@ -1812,6 +1835,7 @@ func (l *level) describe() {
 		return
 	}
 	around.within, around.keys, around.distinct = l.types, nil, nil
+	around.armed, around.turned = l.passes()
 	for i, c := range t.GetColumns() {
 		c.SetType(l.types[i].column())
 	}

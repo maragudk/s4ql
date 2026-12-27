@@ -610,7 +610,7 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 		q.joins = q.correlated.tables
 	}
 	if p.on(areaCrossed) {
-		q.crossed = newCrossedSequence(q.entity(areaCrossed, "tables"))
+		q.crossed = newCrossedSequence(q.entity(areaCrossed, "tables"), q.entity(areaCrossed, "zeros"))
 	}
 	if p.on(areaOrdered) {
 		q.ordered = newOrderedSequence(q.entity(areaOrdered, "tables"))
@@ -3059,7 +3059,7 @@ func (q *Sequence) next() Call {
 		return q.nesteds.next(q.stream(areaNested))
 	}
 	if q.crossed != nil {
-		return q.crossed.next(q.stream(areaCrossed))
+		return q.crossed.next(q.stream(areaCrossed), newStepStream(q.seed, areaCrossed+" joins", &q.step))
 	}
 	if q.ordered != nil {
 		return q.ordered.next(q.stream(areaOrdered))

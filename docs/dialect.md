@@ -715,6 +715,7 @@ select id, title, views from posts where views <= :views and (views < :views or 
 - ORDER BY an expression after \* in the list of SELECT DISTINCT
 - ordering term
 - LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY
+- … over a join of a UNION ALL whose order shows
 - LIMIT clause
 
 <!-- end -->

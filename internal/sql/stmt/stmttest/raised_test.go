@@ -404,6 +404,12 @@ func TestRaised_Demands(t *testing.T) {
 		{"should give nothing for the ON of a left join", "select x.k from t x left join t y on y.k = x.k and 6 / x.a > 1", 0, false},
 		{"should not fail for a condition without a column, which stands before every row", "select x.k from t x join t y on y.k = 9 where 6 / 0 > 1", 0, false},
 		{"should give nothing for a select with a LIMIT", "select 6 / a from t order by k limit 1", 0, false},
+		{"should fail for a column of a body that an expression beside a window function names and does not read", "select coalesce(x.k, x.b), count(*) over () from (select k, 6 / a as b from t) as x join t y on y.k = x.k", 1, true},
+		{"should fail for a column of the second body of a join too", "select coalesce(y.k, x.b), count(*) over () from t y join (select k, 6 / a as b from t) as x on y.k = x.k", 1, true},
+		{"should not fail for a row that the join leaves out", "select coalesce(x.k, x.b), count(*) over () from (select k, 6 / a as b from t) as x join t y on y.k = x.k + 2", 2, false},
+		{"should give nothing for such a column without a window function", "select coalesce(x.k, x.b) from (select k, 6 / a as b from t) as x join t y on y.k = x.k", 0, false},
+		{"should give nothing for such a column in a window alone", "select x.k, row_number() over (order by coalesce(x.k, x.b)) from (select k, 6 / a as b from t) as x join t y on y.k = x.k", 0, false},
+		{"should give nothing for a column that nothing names", "select x.k, count(*) over () from (select k, 6 / a as b from t) as x join t y on y.k = x.k", 0, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r, err := stmttest.Raise(test.src, 0)
@@ -471,4 +477,26 @@ func TestRaised_Text_parameters(t *testing.T) {
 			is.Equal(t, want, r.Text(stmttest.RaisedForm{Hard: []int{}, Quiet: func(string) bool { return false }}))
 		})
 	}
+}
+
+func TestRaised_Bodies(t *testing.T) {
+	t.Run("should give each select that holds the operator, and none beside it", func(t *testing.T) {
+		r, err := stmttest.Raise("select x.a, y.b from (select k, a / k as a from t) as x join (select k, b from u) as y on y.k = x.k", 0)
+		is.NotError(t, err)
+		is.Equal(t, 1, len(r.Operators))
+		bodies := r.Bodies(0)
+		is.Equal(t, 2, len(bodies))
+		is.True(t, strings.Contains(bodies[1], "from t") && !strings.Contains(bodies[1], "join"), bodies[1])
+	})
+}
+
+func TestRaised_Windowed(t *testing.T) {
+	t.Run("should leave out the result columns that are in no window function", func(t *testing.T) {
+		r, err := stmttest.Raise("select 1 / k, row_number() over (order by 2 / k, k) from t where 3 / k > 0 limit 1", 0)
+		is.NotError(t, err)
+		is.Equal(t, 3, len(r.Operators))
+		text := r.Text(stmttest.RaisedForm{Hard: r.Windowed(), Sorted: true})
+		is.Equal(t, 2, len(r.Windowed()))
+		is.True(t, !strings.Contains(text, "limit"), text)
+	})
 }

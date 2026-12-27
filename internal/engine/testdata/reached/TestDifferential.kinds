@@ -4667,6 +4667,15 @@
 7	reached: crossed: join: rows
 4	reached: crossed: join: s4ql: division by zero
 2	reached: crossed: join: too big
+54	reached: crossed: join of a union all: refused
+45	reached: crossed: join of a union all: rows
+14	reached: crossed: join of bodies: 1/1: integer overflow
+3	reached: crossed: join of bodies: ran
+22	reached: crossed: join of bodies: refused
+41	reached: crossed: join of bodies: rows
+10	reached: crossed: join of bodies: s4ql: division by zero
+4	reached: crossed: join of bodies: s4ql: integer overflow
+1	reached: crossed: join of bodies: too big
 9	reached: crossed: left join: ran
 8	reached: crossed: left join: rows
 3	reached: crossed: left join: s4ql: division by zero

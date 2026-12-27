@@ -1520,6 +1520,9 @@ type Select struct {
 	// GroupReads are what each term of GroupBy read of the body that [Select.Merge] merged, and nil in every other
 	// select.
 	GroupReads []GroupRead
+	// GroupRepeated is the number of the later terms of each term of GroupBy that [Select.Merge] left out, since each has
+	// the value of this one, and nil in every other select.
+	GroupRepeated []int
 	// aliased says how to finish a select whose GROUP BY names an alias of its select list, or is nil.
 	aliased *aliasedGroups
 	// GroupExtremum selects the representative input for expressions

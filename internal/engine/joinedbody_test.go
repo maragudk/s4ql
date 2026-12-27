@@ -661,6 +661,110 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		}
 	})
 
+	// alikeTables has zeros of both signs, a table of the same key for one row of a UNION ALL each, and u, which is alike.
+	alikeTables := func(t *testing.T) *duo {
+		return newDuo(t, 0, "create table zeros (k int primary key, a int not null, z real) strict, without rowid",
+			"insert into zeros values (1, 1, 0.0), (2, 1, -0.0), (3, 2, -0.0), (4, 2, 1.5)")
+	}
+	const (
+		u     = "(select 1 as a, z from zeros union all select 1, z from zeros)"
+		sound = "(select 1 as a, z + 0.0 as z from zeros union all select 1, z + 0.0 from zeros)"
+		whole = "(select a, k as z from zeros union all select a, k from zeros)"
+	)
+
+	t.Run("should refuse what decides by the order of a join with a UNION ALL which of two zeros it shows", func(t *testing.T) {
+		const name = " over a join of a UNION ALL whose order shows"
+		body := func(first, second string) string {
+			return " from (select p.a, p.z, x.a as b, x.z as y, count(*) over () as n from " + first + " as p join " + second + " as x on x.a = p.a) as q"
+		}
+		two := " from " + u + " as p cross join " + u + " as x on x.a = p.a"
+		for _, tc := range []struct{ what, at, src string }{
+			{"LIMIT", "3", "select p.z, x.z" + two + " order by p.a, p.z, x.a, x.z limit 3"},
+			{"row_number", "row_number", "select p.z, row_number() over (order by p.a, p.z, x.a, x.z) as n" + two + " order by n"},
+			{"row_number", "row_number", "with u as " + u + " select p.z, row_number() over (order by p.a, p.z, x.a, x.z) as n from u as p join u as x on x.a = p.a"},
+			{"row_number", "row_number", "select z, row_number() over (order by a, z, b, y) as m from (select p.a, p.z, x.a as b, x.z as y" + two + ") as q"},
+			{"LIMIT", "3", "select p.z, x.z, y.k from " + u + " as p join " + u + " as x on x.a = p.a join zeros as y on y.k = x.a order by p.a, p.z, x.a, x.z, y.k limit 3"},
+			// One UNION ALL after the first item is enough where a body with the join runs first.
+			{"DISTINCT", "distinct", "select distinct y" + body("zeros", u)},
+			{"GROUP BY", "a, y", "select a, y, count(*)" + body("zeros", u) + " group by a, y"},
+			{"aggregate", "min", "select min(y)" + body("zeros", u)},
+			{"aggregate", "sum", "select sum(y)" + body("zeros", u)},
+			{"UNION", "union select", "select p.a, x.z from zeros as p join " + u + " as x on x.a = p.a union select k, z from zeros"},
+		} {
+			at := tc.at
+			if tc.what == "GROUP BY" {
+				at = "y"
+			}
+			d := alikeTables(t)
+			d.refused(tc.what+name, at, tc.src)
+			is.Equal(t, "", d.o.run(t, tc.src).err)
+		}
+	})
+
+	t.Run("should refuse what another order of a join with a UNION ALL changes further out", func(t *testing.T) {
+		const (
+			name  = " over a join of a UNION ALL whose order shows"
+			arms  = "(select a, z from t where k = 2 union all select a, z from t where k = 1)"
+			join  = "select x.z from p join " + arms + " as x on x.a = p.a union all select 1.0"
+			three = "(select k from o where k = 1 union all select k from o where k > 1 union all select k from o where k < 0)"
+			q     = "(select o.k, o.v, o.x - 1 as z, count(*) over () as n from o cross join " + three + " as r on r.k = o.k)"
+		)
+		for _, tc := range []struct{ what, at, src string }{
+			// A compound and a body leave out the key of the first item.
+			{"LIMIT", "2", join + " order by 1 limit 2"},
+			{"LIMIT", "2", "select b.z from (" + join + ") as b order by b.z limit 2"},
+			{"row_number", "row_number", "select b.z, row_number() over (order by b.z) as n from (" + join + ") as b order by n limit 2"},
+			{"LIMIT", "1", "select k * 0.0 as a from " + q + " as q union all select 2.0 order by 1 limit 1"},
+			// A sum of reals depends on its order without a zero, and an expression over integers gives either zero.
+			{"aggregate", "sum", "select count(*) from " + q + " as q having sum(z) > 0.0"},
+			{"aggregate", "min", "select min(k * 0.0) from " + q + " as q"},
+			{"DISTINCT", "distinct", "select distinct k * 0.0 from " + q + " as q"},
+			{"GROUP BY", "k * 0.0", "select max(k) from " + q + " as q group by k * 0.0"},
+			// A subquery gives the zero, and a function without a column a real.
+			{"LIMIT", "1", "select (select b.z from o where k = 1) as a from (select k * 0.0 as z from " + q + " as q union all select 2.0) as b order by b.z limit 1"},
+			{"aggregate", "sum", "select sum(v * julianday()) from " + q + " as q"},
+			// The rows of the next item come in the order of the body.
+			{"aggregate", "min", "select min(b.a) from " + q + " as q cross join (select k, a from s union select k, a from s) as b on b.k = q.k"},
+			// The row that stands for a group computes a column.
+			{"GROUP BY", "c", "select coalesce(q.n, q.bad) as c, min(y.a), count(*) over () from (select k, n, abs(v) as bad from " + q + " as i) as q left join (select k, 1 as a from o) as y on y.k = q.k group by c"},
+		} {
+			d := newDuo(t, 0, "create table t (k int primary key, a int not null, z real) strict, without rowid", "insert into t values (1, 1, 0.0), (2, 1, -0.0)",
+				"create table p (k int primary key, a int not null) strict, without rowid", "insert into p values (1, 1), (2, 1)",
+				"create table o (k int primary key, v int not null, x real not null) strict, without rowid",
+				"insert into o values (-2, 1, -1e100), (-1, 1, 1e16), (1, -9223372036854775807 - 1, -1e16), (2, 1, 2.0), (3, 1, 1e100)",
+				"create table s (k int primary key, a real not null) strict, without rowid", "insert into s values (-1, -0.0), (1, 0.0)")
+			d.refused(tc.what+name, tc.at, tc.src)
+		}
+	})
+
+	t.Run("should give the rows of SQLite over a join with a UNION ALL where its order decides no zero", func(t *testing.T) {
+		d := alikeTables(t)
+		for _, src := range []string{
+			// No zero is -0.0, or no column is a real.
+			"select p.z, x.z from " + sound + " as p cross join " + sound + " as x on x.a = p.a order by p.a, p.z, x.a, x.z limit 9",
+			"select p.z, x.z, row_number() over (order by p.a, p.z, x.a, x.z) as n from " + whole + " as p join " + whole + " as x on x.a = p.a order by n limit 9",
+			// One of the two alone is alike.
+			"select p.k, x.z from zeros as p cross join " + u + " as x on x.a = p.a order by p.k, x.a, x.z limit 9",
+			"select p.z, x.k, row_number() over (order by p.a, p.z, x.k) as n from " + u + " as p cross join zeros as x on x.k = p.a order by n",
+		} {
+			d.draws(true, src)
+		}
+		for _, src := range []string{
+			"select p.z, x.z from " + u + " as p join " + u + " as x on x.a = p.a",
+			"select count(distinct z), count(z) from (select p.a, x.z, count(*) over () as n from zeros as p join " + u + " as x on x.a = p.a) as q",
+			"select a, count(*) from (select p.a, x.z, count(*) over () as n from zeros as p join " + u + " as x on x.a = p.a) as q group by a",
+			"select distinct a from (select p.a, x.z, count(*) over () as n from zeros as p join " + u + " as x on x.a = p.a) as q",
+			"select max(z + 0.0), min(abs(z)) from (select p.a, x.z, count(*) over () as n from zeros as p join " + u + " as x on x.a = p.a) as q",
+			"select z + 0.0, count(*) from (select p.a, x.z, count(*) over () as n from zeros as p join " + u + " as x on x.a = p.a) as q group by z + 0.0",
+			"select p.a from " + u + " as p join " + u + " as x on x.a = p.a order by p.a, p.z, x.a, x.z limit 3",
+			"select x.* from " + u + " as p join (select a, k from zeros union all select a, k from zeros) as x on x.a = p.a order by p.a, p.z, x.a, x.k limit 3",
+			"select sum(case when z > 0.5 then 1 else 0 end), sum(coalesce(a, 1)) from (select p.a, x.z, count(*) over () as n from zeros as p join " + u + " as x on x.a = p.a) as q",
+			"select distinct p.z, x.z from " + sound + " as p cross join " + sound + " as x on x.a = p.a",
+		} {
+			d.draws(false, src)
+		}
+	})
+
 	t.Run("should find the rows of a merged body by a key", func(t *testing.T) {
 		d := joinedLines(t)
 		d.draws(false, "select g.k, x.k from g join (select k, n from l) as x on x.k = g.k join g as y on y.k = g.k where x.n > y.k")
@@ -785,6 +889,16 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			is.Equal(t, "1/1: integer overflow", d.o.run(t, src).err, src)
 			is.True(t, strings.HasPrefix(d.i.query(src).message, "s4ql: not supported: min or max of two values that differ only in the join that they come from, with an expression in GROUP BY and a window function (at offset "), src)
 		}
+	})
+
+	t.Run("should give SQLite's answer for two names of one column of a body on the right of a left join, with no call of another value between them", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, g int, v int) strict, without rowid", "insert into t values (1, null, 5), (2, 1, 7), (3, 1, 6)")
+		const from = ", count(*) over () from (select k, g, abs(v) as bad from t) as d left join (select z.k, z.v as a, z.v as b from t as z join t as q on q.k = z.k) as y on y.k = d.k group by c"
+		for _, calls := range []string{"min(y.a), min(y.b)", "max(y.a), max(y.b)", "max(d.k), min(y.a), min(y.b)", "min(y.a), min(y.b), min(y.a)"} {
+			d.draws(false, "select coalesce(d.g, d.bad) as c, "+calls+from)
+		}
+		d.refused("min or max of two values that differ only in the join that they come from, with an expression in GROUP BY and a window function",
+			"min(y.b)", "select coalesce(d.g, d.bad) as c, min(y.a), max(d.k), min(y.b)"+from)
 	})
 
 	t.Run("should plan a group over a chain of bodies that each name the one before twice", func(t *testing.T) {

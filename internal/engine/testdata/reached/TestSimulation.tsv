@@ -4,7 +4,7 @@
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
 default	20677	6892	NULL values in the log
-default	74320	24773	SQLite's error
+default	74251	24750	SQLite's error
 default	8	2	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 default	3	1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
 default	16	5	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
@@ -544,17 +544,17 @@ default	3	1	case: refused: a condition beside the operand of CASE
 default	16	5	case: refused: a condition without a comparison
 default	12	4	case: refused: a literal before IS in CASE
 default	8	2	case: refused: a subquery in a function
-default	2419	806	close and open
+default	2415	805	close and open
 default	184	61	columns dropped in a read-only transaction, judged by the rules
 default	566	188	columns dropped in a write transaction, judged by the rules
 default	75	25	columns dropped of its own that changes nothing, judged by the rules
 default	28	9	columns dropped of its own that fails, judged by the rules
 default	60	20	columns dropped of the log, judged by the rules
-default	24123	8041	commits
+default	24196	8065	commits
 default	1331	443	commits of an insert that computed a default expression
-default	4899	1633	commits of more than one statement
-default	7028	2342	commits with a parameter
-default	59092	19697	committed writes
+default	4908	1636	commits of more than one statement
+default	7029	2343	commits with a parameter
+default	59189	19729	committed writes
 default	364	121	compound selects in a read-only transaction compared with SQLite
 default	970	323	compound selects in a write transaction compared with SQLite
 default	911	303	compound selects of their own compared with SQLite
@@ -646,7 +646,7 @@ default	146	48	count(*) selects in a read-only transaction
 default	106	35	count(*) selects in a write transaction after its own writes
 default	34	11	count(*) selects refused for alias in WHERE
 default	49	16	count(*) selects refused for second aggregate in WHERE
-default	486	162	count(*) selects that failed with an evaluation error
+default	480	160	count(*) selects that failed with an evaluation error
 default	71	23	count(*) selects that succeeded through Exec
 default	20	6	count(*) selects with SQLite misuse of aggregate in WHERE
 default	110	36	count(*) selects: 0 rows on an empty table
@@ -697,87 +697,90 @@ default	16	5	countdistinct: rows before the error of a count(distinct x)
 default	203	67	countdistinct: several count(distinct x)
 default	48	16	countdistinct: value of another count(distinct x)
 default	252	84	countdistinct: value of the group before
-default	953	317	crash, then a copy of the cache
-default	873	291	crash, then an empty cache
-default	424	141	crash, then an empty cache, of a log with an index
+default	945	315	crash, then a copy of the cache
+default	881	293	crash, then an empty cache
+default	426	142	crash, then an empty cache, of a log with an index
 default	340	113	create index: 1/1: index … already exists
 default	182	60	create index: 1/1: no such column: …
-default	2387	795	create index: 1/1: no such table: …
+default	2377	792	create index: 1/1: no such table: …
 default	270	90	create index: 1/1: there is already a table named …
-default	466	155	create index: 8/8: attempt to write a readonly database
-default	10454	3484	create index: ok
+default	462	154	create index: 8/8: attempt to write a readonly database
+default	10456	3485	create index: ok
 default	503	167	create tables with a default expression in the log
 default	1068	356	create tables with a default in the log
-default	3	1	crossed: aggregate: 1/1: ESCAPE expression must be a single character
-default	67	22	crossed: aggregate: 1/1: no such table: goods
-default	6	2	crossed: aggregate: 1/1: no such table: parts
-default	6	2	crossed: aggregate: ran
-default	3	1	crossed: aggregate: refused
-default	34	11	crossed: aggregate: rows
+default	49	16	crossed: aggregate: 1/1: no such table: goods
+default	4	1	crossed: aggregate: 1/1: no such table: parts
+default	5	1	crossed: aggregate: ran
+default	21	7	crossed: aggregate: rows
 default	4	1	crossed: aggregate: s4ql: division by zero
-default	4	1	crossed: aggregate: s4ql: integer overflow
+default	3	1	crossed: aggregate: s4ql: integer overflow
 default	4	1	crossed: aggregate: too big
-default	68	22	crossed: body: 1/1: no such table: goods
-default	4	1	crossed: body: 1/1: no such table: parts
-default	28	9	crossed: body: ran
-default	10	3	crossed: body: rows
-default	6	2	crossed: body: s4ql: division by zero
-default	11	3	crossed: body: too big
-default	36	12	crossed: delete: 1/1: no such table: goods
+default	62	20	crossed: body: 1/1: no such table: goods
+default	31	10	crossed: body: 1/1: no such table: parts
+default	29	9	crossed: body: ran
+default	25	8	crossed: body: refused
+default	38	12	crossed: body: rows
+default	5	1	crossed: body: s4ql: division by zero
+default	4	1	crossed: body: s4ql: integer overflow
+default	14	4	crossed: body: too big
+default	30	10	crossed: delete: 1/1: no such table: goods
 default	5	1	crossed: delete: 8/8: attempt to write a readonly database
-default	34	11	crossed: delete: ran
-default	56	18	crossed: distinct: 1/1: no such table: goods
-default	6	2	crossed: distinct: 1/1: no such table: parts
-default	21	7	crossed: distinct: ran
-default	3	1	crossed: distinct: refused
-default	22	7	crossed: distinct: rows
-default	10	3	crossed: distinct: s4ql: division by zero
-default	13	4	crossed: distinct: too big
-default	69	23	crossed: groups: 1/1: no such table: goods
-default	26	8	crossed: groups: ran
-default	5	1	crossed: groups: refused
-default	22	7	crossed: groups: rows
-default	9	3	crossed: groups: s4ql: division by zero
-default	9	3	crossed: groups: too big
-default	36	12	crossed: join: 1/1: no such table: goods
-default	11	3	crossed: join: 1/1: no such table: parts
-default	14	4	crossed: join: ran
-default	7	2	crossed: join: rows
-default	4	1	crossed: join: s4ql: division by zero
-default	5	1	crossed: join: too big
-default	23	7	crossed: left join: 1/1: no such table: goods
-default	7	2	crossed: left join: 1/1: no such table: parts
-default	16	5	crossed: left join: ran
-default	3	1	crossed: left join: refused
-default	7	2	crossed: left join: rows
-default	3	1	crossed: left join: s4ql: division by zero
-default	3	1	crossed: left join: too big
-default	3	1	crossed: select: 1/1: ESCAPE expression must be a single character
-default	89	29	crossed: select: 1/1: no such table: goods
-default	38	12	crossed: select: ran
-default	8	2	crossed: select: refused
-default	25	8	crossed: select: rows
-default	14	4	crossed: select: s4ql: division by zero
-default	15	5	crossed: select: too big
+default	30	10	crossed: delete: ran
+default	41	13	crossed: distinct: 1/1: no such table: goods
+default	28	9	crossed: distinct: ran
+default	11	3	crossed: distinct: rows
+default	8	2	crossed: distinct: too big
+default	40	13	crossed: groups: 1/1: no such table: goods
+default	16	5	crossed: groups: ran
+default	3	1	crossed: groups: refused
+default	10	3	crossed: groups: rows
+default	7	2	crossed: groups: s4ql: division by zero
+default	7	2	crossed: groups: too big
+default	68	22	crossed: join of a union all: 1/1: no such table: zeros
+default	16	5	crossed: join of a union all: ran
+default	110	36	crossed: join of a union all: refused
+default	53	17	crossed: join of a union all: rows
+default	15	5	crossed: join of bodies: 1/1: integer overflow
+default	99	33	crossed: join of bodies: 1/1: no such table: goods
+default	44	14	crossed: join of bodies: 1/1: no such table: parts
+default	30	10	crossed: join of bodies: ran
+default	23	7	crossed: join of bodies: refused
+default	28	9	crossed: join of bodies: rows
+default	4	1	crossed: join of bodies: s4ql: division by zero
+default	4	1	crossed: join of bodies: s4ql: integer overflow
+default	18	6	crossed: join: 1/1: no such table: goods
+default	8	2	crossed: join: 1/1: no such table: parts
+default	13	4	crossed: join: ran
+default	4	1	crossed: join: too big
+default	17	5	crossed: left join: 1/1: no such table: goods
+default	6	2	crossed: left join: 1/1: no such table: parts
+default	7	2	crossed: left join: ran
+default	3	1	crossed: left join: rows
+default	13	4	crossed: select: 1/1: ESCAPE expression must be a single character
+default	61	20	crossed: select: 1/1: no such table: goods
+default	34	11	crossed: select: ran
+default	13	4	crossed: select: rows
+default	11	3	crossed: select: s4ql: division by zero
+default	3	1	crossed: select: s4ql: integer overflow
+default	6	2	crossed: select: too big
 default	3	1	crossed: subquery: 1/1: ESCAPE expression must be a single character
-default	114	38	crossed: subquery: 1/1: no such table: goods
-default	31	10	crossed: subquery: 1/1: no such table: parts
-default	54	18	crossed: subquery: ran
+default	69	23	crossed: subquery: 1/1: no such table: goods
+default	16	5	crossed: subquery: 1/1: no such table: parts
+default	29	9	crossed: subquery: ran
 default	5	1	crossed: subquery: refused
-default	13	4	crossed: subquery: rows
-default	11	3	crossed: subquery: s4ql: division by zero
-default	6	2	crossed: subquery: too big
-default	121	40	crossed: update: 1/1: no such table: goods
-default	33	11	crossed: update: 8/8: attempt to write a readonly database
-default	110	36	crossed: update: ran
-default	12	4	crossed: update: too big
-default	75	25	crossed: window: 1/1: no such table: goods
+default	8	2	crossed: subquery: rows
+default	7	2	crossed: subquery: s4ql: division by zero
+default	3	1	crossed: subquery: too big
+default	76	25	crossed: update: 1/1: no such table: goods
+default	11	3	crossed: update: 8/8: attempt to write a readonly database
+default	74	24	crossed: update: ran
+default	11	3	crossed: update: too big
+default	57	19	crossed: window: 1/1: no such table: goods
 default	3	1	crossed: window: 1/1: no such table: parts
-default	14	4	crossed: window: ran
-default	6	2	crossed: window: refused
-default	18	6	crossed: window: rows
-default	12	4	crossed: window: s4ql: division by zero
-default	3	1	crossed: window: s4ql: real result that is not finite
+default	11	3	crossed: window: ran
+default	8	2	crossed: window: refused
+default	9	3	crossed: window: rows
+default	10	3	crossed: window: s4ql: division by zero
 default	6	2	crossed: window: too big
 default	98	32	cte: CTE that shadows a table for a later one
 default	5	1	cte: a merged body under DISTINCT
@@ -860,10 +863,10 @@ default	104	34	cte: streamed body with an aggregate
 default	72	24	cte: streamed body with no clause
 default	119	39	cte: streamed body with no table
 default	690	230	deletes read by an index
-default	88	29	deletes with arithmetic that changed rows in a transaction
-default	66	22	deletes with arithmetic that changed rows of their own
-default	275	91	deletes with arithmetic that succeeded in a transaction
-default	221	73	deletes with arithmetic that succeeded of their own
+default	87	29	deletes with arithmetic that changed rows in a transaction
+default	65	21	deletes with arithmetic that changed rows of their own
+default	274	91	deletes with arithmetic that succeeded in a transaction
+default	220	73	deletes with arithmetic that succeeded of their own
 default	17	5	deletes with subqueries and RETURNING that gave rows
 default	43	14	deletes with subqueries that changed rows in a transaction
 default	29	9	deletes with subqueries that changed rows of their own
@@ -929,24 +932,24 @@ default	363	121	distinct: sorted order
 default	110	36	distinct: sorted order with LIMIT
 default	7	2	distinct: ties backward
 default	5	1	distinct: ties forward
-default	799	266	drop index: 1/1: no such index: …
+default	800	266	drop index: 1/1: no such index: …
 default	77	25	drop index: 8/8: attempt to write a readonly database
-default	1820	606	drop index: ok
+default	1826	608	drop index: ok
 default	189	63	evaluation errors that SQLite's result of their operator justifies
-default	6169	2056	failed: no lease
-default	322	107	failed: stopped
-default	2476	825	failed: timeout
-default	1871	623	fault: broken read
-default	596	198	fault: conflict
-default	848	282	fault: cut-off
-default	3398	1132	fault: lost request
-default	3179	1059	fault: lost response
-default	2858	952	fault: no answer
-default	335	111	fault: outage
-default	6924	2308	fault: slow way
+default	6168	2056	failed: no lease
+default	320	106	failed: stopped
+default	2481	827	failed: timeout
+default	1881	627	fault: broken read
+default	599	199	fault: conflict
+default	853	284	fault: cut-off
+default	3380	1126	fault: lost request
+default	3180	1060	fault: lost response
+default	2879	959	fault: no answer
+default	339	113	fault: outage
+default	6920	2306	fault: slow way
 default	250	83	fault: write applied after a crash
-default	736	245	fault: write applied after its caller gave up
-default	2077	692	fault: write stuck in the network
+default	730	243	fault: write applied after its caller gave up
+default	2088	696	fault: write stuck in the network
 default	95	31	foreign keys: delete from a child that changes no row
 default	94	31	foreign keys: delete from a child that changes rows
 default	30	10	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -1446,7 +1449,7 @@ default	67	22	in: write of its own that changes nothing
 default	20	6	in: write of its own that fails
 default	141	47	in: write of the log
 default	644	214	in: write of the log before a transaction
-default	819	273	indexes dropped while the rows of a query that read by them were open
+default	823	274	indexes dropped while the rows of a query that read by them were open
 default	12	4	inlookup: groups that a key gives
 default	3	1	inlookup: inner join in delivered order
 default	3	1	inlookup: inner join in sorted order
@@ -2598,10 +2601,10 @@ default	18	6	params: wrong arguments: named arguments for numbers
 default	13	4	params: wrong arguments: no argument of a name
 default	26	8	params: wrong arguments: one argument too many
 default	74	24	params: wrong arguments: too few arguments
-default	2427	809	pending
-default	11919	3973	query not read to its end
-default	7827	2609	read-only transactions
-default	4961	1653	refused for the type
+default	2431	810	pending
+default	11949	3983	query not read to its end
+default	7799	2599	read-only transactions
+default	5105	1701	refused for the type
 default	225	75	renames in a read-only transaction, judged by the rules
 default	811	270	renames in a write transaction, judged by the rules
 default	137	45	renames of its own that changes nothing, judged by the rules
@@ -2774,7 +2777,7 @@ default	845	281	returning: write of its own that changes nothing
 default	61	20	returning: write of its own that fails
 default	776	258	returning: write of the log
 default	4387	1462	returning: write of the log before a transaction
-default	34245	11415	rows of several columns
+default	34370	11456	rows of several columns
 default	75	25	rows: RETURNING in the order of the text
 default	65	21	rows: RETURNING in the reverse of the order of the text
 default	51	17	rows: a default with randomblob for each row
@@ -2788,7 +2791,7 @@ default	156	52	rows: do nothing with parameters
 default	15	5	rows: do nothing: fails on a later row
 default	12	4	rows: do nothing: fails on a later row: NOT NULL constraint failed
 default	14	4	rows: do nothing: fails on the first row: NOT NULL constraint failed
-default	700	233	rows: do nothing: ok
+default	769	256	rows: do nothing: ok
 default	137	45	rows: do update that changes a row
 default	34	11	rows: do update that writes some of its rows
 default	80	26	rows: do update whose row meets an earlier one
@@ -2806,16 +2809,16 @@ default	22	7	rows: do update: fails on the first row: NOT NULL constraint failed
 default	238	79	rows: do update: ok
 default	12	4	rows: fails before its rows:  values for 
 default	89	29	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
-default	325	108	rows: fails before its rows: attempt to write a readonly database
+default	332	110	rows: fails before its rows: attempt to write a readonly database
 default	16	5	rows: fails before its rows: evaluation error
 default	168	56	rows: fails before its rows: has no column named
 default	28	9	rows: fails before its rows: no such column
-default	1018	339	rows: fails before its rows: no such table
+default	1032	344	rows: fails before its rows: no such table
 default	137	45	rows: fails before its rows: not supported
 default	116	38	rows: fails before its rows: values were supplied
 default	18	6	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
-default	325	108	rows: insert in a read-only transaction: attempt to write a readonly database
-default	173	57	rows: insert in a read-only transaction: no such table
+default	332	110	rows: insert in a read-only transaction: attempt to write a readonly database
+default	179	59	rows: insert in a read-only transaction: no such table
 default	7	2	rows: insert in a write transaction:  values for 
 default	49	16	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
 default	84	28	rows: insert in a write transaction: NOT NULL constraint failed
@@ -2823,9 +2826,9 @@ default	338	112	rows: insert in a write transaction: UNIQUE constraint failed
 default	10	3	rows: insert in a write transaction: evaluation error
 default	100	33	rows: insert in a write transaction: has no column named
 default	18	6	rows: insert in a write transaction: no such column
-default	491	163	rows: insert in a write transaction: no such table
+default	493	164	rows: insert in a write transaction: no such table
 default	75	25	rows: insert in a write transaction: not supported
-default	840	280	rows: insert in a write transaction: ok
+default	875	291	rows: insert in a write transaction: ok
 default	56	18	rows: insert in a write transaction: values were supplied
 default	39	13	rows: insert with RETURNING with parameters
 default	77	25	rows: insert with RETURNING: fails on a later row
@@ -3048,12 +3051,12 @@ default	1032	344	selects over a body in a read-only transaction compared with SQ
 default	2747	915	selects over a body in a write transaction compared with SQLite
 default	2392	797	selects over a body of their own compared with SQLite
 default	307	102	selects over a body of their own refused or failed, checked by the rules
-default	4397	1465	selects read by an index
+default	4405	1468	selects read by an index
 default	202	67	selects refused for a LIMIT whose ORDER BY can tie
 default	53	17	selects with LIMIT and without ORDER BY with SQLite's error
-default	7231	2410	selects with LIMIT that succeeded
-default	6006	2002	selects with ORDER BY that gave rows
-default	10019	3339	selects with ORDER BY with SQLite's error
+default	7249	2416	selects with LIMIT that succeeded
+default	6031	2010	selects with ORDER BY that gave rows
+default	10042	3347	selects with ORDER BY with SQLite's error
 default	4651	1550	selects with WHERE in a transaction compared with SQLite
 default	648	216	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default	1111	370	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
@@ -3064,17 +3067,17 @@ default	262	87	selects with WHERE of their own compared with SQLite, on an engin
 default	482	160	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 default	87	29	selects with WHERE of their own compared with SQLite, read by an index
 default	512	170	selects with WHERE of their own that give rows, compared with SQLite
-default	3509	1169	selects with arithmetic that succeeded in a transaction
-default	2297	765	selects with arithmetic that succeeded of their own
+default	3456	1152	selects with arithmetic that succeeded in a transaction
+default	2254	751	selects with arithmetic that succeeded of their own
 default	83	27	selects with subqueries that failed with ErrSubqueryRows
-default	796	265	selects with subqueries that gave rows
-default	2120	706	selects with subqueries that succeeded
-default	1275	425	selects with subqueries that succeeded in a transaction
-default	845	281	selects with subqueries that succeeded of their own
+default	790	263	selects with subqueries that gave rows
+default	2103	701	selects with subqueries that succeeded
+default	1269	423	selects with subqueries that succeeded in a transaction
+default	834	278	selects with subqueries that succeeded of their own
 default	255	85	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	131	43	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-default	1753	584	selects with subqueries with SQLite's error
-default	15191	5063	skipped
+default	1724	574	selects with subqueries with SQLite's error
+default	15051	5017	skipped
 default	410	136	snapshots: UNIQUE after the key
 default	194	64	snapshots: UNIQUE before the key
 default	52	17	snapshots: a commit whose snapshot two caches gave
@@ -3098,10 +3101,10 @@ default	377	125	snapshots: an index that is not unique
 default	350	116	snapshots: an index with DESC
 default	11	3	snapshots: crash, then a cache that a snapshot is loaded into
 default	263	87	snapshots: indexes in another order than their names
-default	152006	50668	statements in a transaction
-default	14165	4721	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	10124	3374	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	3216	1072	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	151993	50664	statements in a transaction
+default	14200	4733	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	10158	3386	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	3204	1068	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default	256	85	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	17	5	statements of the select list judged by the rules, listed: EXISTS failed before any row
 default	117	39	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -3120,10 +3123,10 @@ default	1171	390	statements of the select list judged by the rules, select read 
 default	70	23	statements of the select list of their own in the log, checked by the rules
 default	281	93	statements of the select list of their own refused or failed, checked by the rules
 default	646	215	statements of the select list refused or failed in a transaction, checked by the rules
-default	30956	10318	statements on an engine that forces an index path
-default	1292	430	statements read by the index that their engine forces
-default	8906	2968	statements that do nothing in a transaction, compared with SQLite
-default	4905	1635	statements that do nothing, compared with SQLite
+default	31265	10421	statements on an engine that forces an index path
+default	1299	433	statements read by the index that their engine forces
+default	8927	2975	statements that do nothing in a transaction, compared with SQLite
+default	4919	1639	statements that do nothing, compared with SQLite
 default	14893	4964	statements with RETURNING
 default	1123	374	statements with RETURNING in a transaction whose rows are compared with SQLite
 default	881	293	statements with RETURNING of their own that gave rows
@@ -3134,22 +3137,22 @@ default	946	315	statements with RETURNING that gave rows in a transaction
 default	320	106	statements with RETURNING that gave rows in a transaction that was rolled back
 default	7814	2604	statements with RETURNING with SQLite's error
 default	29	9	statements with a subquery of another type than its column, refused
-default	3268	1089	statements with a value on the left
-default	486	162	statements with a value on the left read by a key or an index
-default	394	131	statements with a value on the left that found rows
-default	1337	445	statements with a value on the left with SQLite's error
-default	22124	7374	statements with arithmetic
+default	3235	1078	statements with a value on the left
+default	485	161	statements with a value on the left read by a key or an index
+default	392	130	statements with a value on the left that found rows
+default	1310	436	statements with a value on the left with SQLite's error
+default	21780	7260	statements with arithmetic
 default	337	112	statements with arithmetic refused by the rules of its types
-default	484	161	statements with arithmetic refused for its types in a transaction
-default	302	100	statements with arithmetic refused for its types of their own
+default	478	159	statements with arithmetic refused for its types in a transaction
+default	296	98	statements with arithmetic refused for its types of their own
 default	323	107	statements with arithmetic refused or failed in a transaction, checked by the rules
-default	202	67	statements with arithmetic that failed: s4ql: division by zero in a transaction
-default	128	42	statements with arithmetic that failed: s4ql: division by zero of their own
-default	100	33	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+default	196	65	statements with arithmetic that failed: s4ql: division by zero in a transaction
+default	111	37	statements with arithmetic that failed: s4ql: division by zero of their own
+default	96	32	statements with arithmetic that failed: s4ql: integer overflow in a transaction
 default	66	22	statements with arithmetic that failed: s4ql: integer overflow of their own
-default	40	13	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-default	17	5	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	8318	2772	statements with arithmetic with SQLite's error
+default	41	13	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
+default	15	5	statements with arithmetic that failed: s4ql: real result that is not finite of their own
+default	8133	2711	statements with arithmetic with SQLite's error
 default	21	7	statements with randomblob in SET refused for the type
 default	4	1	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 default	42	14	statements with randomblob in SET that found no row
@@ -3158,15 +3161,15 @@ default	36	12	statements with randomblob in WHERE refused for the type
 default	4	1	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 default	43	14	statements with randomblob in WHERE that found no row
 default	26	8	statements with randomblob in WHERE that found rows
-default	6364	2121	statements with subqueries
+default	6309	2103	statements with subqueries
 default	27	9	statements with subqueries and an argument of LIMIT that s4ql refuses
 default	236	78	statements with subqueries in a transaction whose values are checked against SQLite's
 default	88	29	statements with subqueries of the log whose values are checked against SQLite's
 default	106	35	statements with subqueries of their own whose values are checked against SQLite's
-default	147	49	statements with subqueries that failed: no lease
+default	144	48	statements with subqueries that failed: no lease
 default	44	14	statements with subqueries that failed: timeout
-default	2177	725	statements with subqueries that succeeded, whose subqueries the engine did not compute
-default	475	158	statements with two subqueries or more that succeeded
+default	2160	720	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default	473	157	statements with two subqueries or more that succeeded
 default	17	5	subqueries in a transaction: subquery that gave ErrSubqueryRows
 default	127	42	subqueries in a transaction: subquery whose value was NULL
 default	127	42	subqueries in a transaction: subquery whose value was that of its one row
@@ -3175,7 +3178,7 @@ default	57	19	subqueries of the log: subquery whose value was that of its one ro
 default	9	3	subqueries of their own: subquery that gave ErrSubqueryRows
 default	75	25	subqueries of their own: subquery whose value was NULL
 default	44	14	subqueries of their own: subquery whose value was that of its one row
-default	129414	43138	succeeded
+default	129564	43188	succeeded
 default	4783	1594	texts of several statements in a transaction
 default	2736	912	texts of several statements of their own
 default	143	47	texts of several statements refused before any statement ran
@@ -3259,9 +3262,9 @@ default	39	13	time: unixepoch in a subquery
 default	42	14	time: unixepoch in the WHERE of DO UPDATE
 default	96	32	time: unixepoch in the argument of an aggregate
 default	110	36	time: unixepoch in the select list
-default	19845	6615	transactions committed
-default	601	200	transactions not committed
-default	6998	2332	transactions rolled back
+default	19843	6614	transactions committed
+default	606	202	transactions not committed
+default	6987	2329	transactions rolled back
 default	454	151	transactions unknown
 default	127	42	union: LIMIT that cuts a compound
 default	33	11	union: ORDER BY of a name of a later arm
@@ -3611,18 +3614,18 @@ default	16	5	uniqueorder: write in a write transaction
 default	5	1	uniqueorder: write of its own that changes nothing
 default	5	1	uniqueorder: write of the log
 default	22	7	uniqueorder: write of the log before a transaction
-default	1189	396	unknown
-default	32286	10762	updates and deletes
+default	1187	395	unknown
+default	32166	10722	updates and deletes
 default	7158	2386	updates and deletes in a transaction whose count of changes is compared with SQLite
 default	1901	633	updates and deletes of their own whose count of changes is compared with SQLite
 default	2565	855	updates and deletes that change no row, compared with SQLite
-default	6830	2276	updates and deletes that succeeded and changed rows
-default	13014	4338	updates and deletes with SQLite's error
-default	1103	367	updates read by an index
-default	1557	519	updates with arithmetic that changed rows in a transaction
-default	786	262	updates with arithmetic that changed rows of their own
-default	2469	823	updates with arithmetic that succeeded in a transaction
-default	1453	484	updates with arithmetic that succeeded of their own
+default	6799	2266	updates and deletes that succeeded and changed rows
+default	12940	4313	updates and deletes with SQLite's error
+default	1105	368	updates read by an index
+default	1555	518	updates with arithmetic that changed rows in a transaction
+default	788	262	updates with arithmetic that changed rows of their own
+default	2466	822	updates with arithmetic that succeeded in a transaction
+default	1456	485	updates with arithmetic that succeeded of their own
 default	29	9	updates with subqueries and RETURNING that gave rows
 default	72	24	updates with subqueries that changed rows in a transaction
 default	58	19	updates with subqueries that changed rows of their own
@@ -3633,19 +3636,19 @@ default	165	55	updates with subqueries that succeeded of their own
 default	96	32	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	62	20	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 default	490	163	updates with subqueries with SQLite's error
-default	77362	25787	upserts
-default	24646	8215	upserts in a transaction whose count of changes is compared with SQLite
+default	77412	25804	upserts
+default	24685	8228	upserts in a transaction whose count of changes is compared with SQLite
 default	115	38	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	23	7	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default	5870	1956	upserts of their own in the log, checked by the rules
-default	5673	1891	upserts of their own whose count of changes is compared with SQLite
+default	5918	1972	upserts of their own in the log, checked by the rules
+default	5723	1907	upserts of their own whose count of changes is compared with SQLite
 default	232	77	upserts refused by s4ql's rules
-default	7495	2498	upserts that change no row, compared with SQLite
-default	18615	6205	upserts with DO NOTHING that succeeded and changed a row
-default	19783	6594	upserts with DO NOTHING that succeeded and changed no row
+default	7488	2496	upserts that change no row, compared with SQLite
+default	18674	6224	upserts with DO NOTHING that succeeded and changed a row
+default	19806	6602	upserts with DO NOTHING that succeeded and changed no row
 default	2206	735	upserts with DO UPDATE that succeeded and changed a row
 default	190	63	upserts with DO UPDATE that succeeded and changed no row
-default	18463	6154	upserts with SQLite's error
+default	18431	6143	upserts with SQLite's error
 default	177	59	upserts with an evaluation error
 default	4253	1417	values of a default in the log
 default	171	57	values: NULL of an expression for a column with a default
@@ -13527,168 +13530,176 @@ default/bodyanswers	791	263	upserts with DO NOTHING that succeeded and changed n
 default/bodyanswers	318	106	upserts with DO UPDATE that succeeded and changed a row
 default/bodyanswers	496	165	upserts with SQLite's error
 default/crossed	246	82	NULL values in the log
-default/crossed	1441	480	SQLite's error
-default/crossed	62	20	close and open
-default/crossed	347	115	commits
-default/crossed	58	19	commits of more than one statement
-default/crossed	4	1	commits with a parameter
-default/crossed	599	199	committed writes
-default/crossed	22	7	count(*) selects that failed with an evaluation error
-default/crossed	23	7	crash, then a copy of the cache
-default/crossed	17	5	crash, then an empty cache
-default/crossed	9	3	crash, then an empty cache, of a log with an index
-default/crossed	38	12	create index: 1/1: no such table: …
-default/crossed	6	2	create index: 8/8: attempt to write a readonly database
-default/crossed	84	28	create index: ok
-default/crossed	3	1	crossed: aggregate: 1/1: ESCAPE expression must be a single character
-default/crossed	67	22	crossed: aggregate: 1/1: no such table: goods
-default/crossed	6	2	crossed: aggregate: 1/1: no such table: parts
-default/crossed	6	2	crossed: aggregate: ran
-default/crossed	3	1	crossed: aggregate: refused
-default/crossed	34	11	crossed: aggregate: rows
+default/crossed	1372	457	SQLite's error
+default/crossed	58	19	close and open
+default/crossed	420	140	commits
+default/crossed	67	22	commits of more than one statement
+default/crossed	5	1	commits with a parameter
+default/crossed	696	232	committed writes
+default/crossed	16	5	count(*) selects that failed with an evaluation error
+default/crossed	15	5	crash, then a copy of the cache
+default/crossed	25	8	crash, then an empty cache
+default/crossed	11	3	crash, then an empty cache, of a log with an index
+default/crossed	28	9	create index: 1/1: no such table: …
+default/crossed	86	28	create index: ok
+default/crossed	49	16	crossed: aggregate: 1/1: no such table: goods
+default/crossed	4	1	crossed: aggregate: 1/1: no such table: parts
+default/crossed	5	1	crossed: aggregate: ran
+default/crossed	21	7	crossed: aggregate: rows
 default/crossed	4	1	crossed: aggregate: s4ql: division by zero
-default/crossed	4	1	crossed: aggregate: s4ql: integer overflow
+default/crossed	3	1	crossed: aggregate: s4ql: integer overflow
 default/crossed	4	1	crossed: aggregate: too big
-default/crossed	68	22	crossed: body: 1/1: no such table: goods
-default/crossed	4	1	crossed: body: 1/1: no such table: parts
-default/crossed	28	9	crossed: body: ran
-default/crossed	10	3	crossed: body: rows
-default/crossed	6	2	crossed: body: s4ql: division by zero
-default/crossed	11	3	crossed: body: too big
-default/crossed	36	12	crossed: delete: 1/1: no such table: goods
+default/crossed	62	20	crossed: body: 1/1: no such table: goods
+default/crossed	31	10	crossed: body: 1/1: no such table: parts
+default/crossed	29	9	crossed: body: ran
+default/crossed	25	8	crossed: body: refused
+default/crossed	38	12	crossed: body: rows
+default/crossed	5	1	crossed: body: s4ql: division by zero
+default/crossed	4	1	crossed: body: s4ql: integer overflow
+default/crossed	14	4	crossed: body: too big
+default/crossed	30	10	crossed: delete: 1/1: no such table: goods
 default/crossed	5	1	crossed: delete: 8/8: attempt to write a readonly database
-default/crossed	34	11	crossed: delete: ran
-default/crossed	56	18	crossed: distinct: 1/1: no such table: goods
-default/crossed	6	2	crossed: distinct: 1/1: no such table: parts
-default/crossed	21	7	crossed: distinct: ran
-default/crossed	3	1	crossed: distinct: refused
-default/crossed	22	7	crossed: distinct: rows
-default/crossed	10	3	crossed: distinct: s4ql: division by zero
-default/crossed	13	4	crossed: distinct: too big
-default/crossed	69	23	crossed: groups: 1/1: no such table: goods
-default/crossed	26	8	crossed: groups: ran
-default/crossed	5	1	crossed: groups: refused
-default/crossed	22	7	crossed: groups: rows
-default/crossed	9	3	crossed: groups: s4ql: division by zero
-default/crossed	9	3	crossed: groups: too big
-default/crossed	36	12	crossed: join: 1/1: no such table: goods
-default/crossed	11	3	crossed: join: 1/1: no such table: parts
-default/crossed	14	4	crossed: join: ran
-default/crossed	7	2	crossed: join: rows
-default/crossed	4	1	crossed: join: s4ql: division by zero
-default/crossed	5	1	crossed: join: too big
-default/crossed	23	7	crossed: left join: 1/1: no such table: goods
-default/crossed	7	2	crossed: left join: 1/1: no such table: parts
-default/crossed	16	5	crossed: left join: ran
-default/crossed	3	1	crossed: left join: refused
-default/crossed	7	2	crossed: left join: rows
-default/crossed	3	1	crossed: left join: s4ql: division by zero
-default/crossed	3	1	crossed: left join: too big
-default/crossed	3	1	crossed: select: 1/1: ESCAPE expression must be a single character
-default/crossed	89	29	crossed: select: 1/1: no such table: goods
-default/crossed	38	12	crossed: select: ran
-default/crossed	8	2	crossed: select: refused
-default/crossed	25	8	crossed: select: rows
-default/crossed	14	4	crossed: select: s4ql: division by zero
-default/crossed	15	5	crossed: select: too big
+default/crossed	30	10	crossed: delete: ran
+default/crossed	41	13	crossed: distinct: 1/1: no such table: goods
+default/crossed	28	9	crossed: distinct: ran
+default/crossed	11	3	crossed: distinct: rows
+default/crossed	8	2	crossed: distinct: too big
+default/crossed	40	13	crossed: groups: 1/1: no such table: goods
+default/crossed	16	5	crossed: groups: ran
+default/crossed	3	1	crossed: groups: refused
+default/crossed	10	3	crossed: groups: rows
+default/crossed	7	2	crossed: groups: s4ql: division by zero
+default/crossed	7	2	crossed: groups: too big
+default/crossed	68	22	crossed: join of a union all: 1/1: no such table: zeros
+default/crossed	16	5	crossed: join of a union all: ran
+default/crossed	110	36	crossed: join of a union all: refused
+default/crossed	53	17	crossed: join of a union all: rows
+default/crossed	15	5	crossed: join of bodies: 1/1: integer overflow
+default/crossed	99	33	crossed: join of bodies: 1/1: no such table: goods
+default/crossed	44	14	crossed: join of bodies: 1/1: no such table: parts
+default/crossed	30	10	crossed: join of bodies: ran
+default/crossed	23	7	crossed: join of bodies: refused
+default/crossed	28	9	crossed: join of bodies: rows
+default/crossed	4	1	crossed: join of bodies: s4ql: division by zero
+default/crossed	4	1	crossed: join of bodies: s4ql: integer overflow
+default/crossed	18	6	crossed: join: 1/1: no such table: goods
+default/crossed	8	2	crossed: join: 1/1: no such table: parts
+default/crossed	13	4	crossed: join: ran
+default/crossed	4	1	crossed: join: too big
+default/crossed	17	5	crossed: left join: 1/1: no such table: goods
+default/crossed	6	2	crossed: left join: 1/1: no such table: parts
+default/crossed	7	2	crossed: left join: ran
+default/crossed	3	1	crossed: left join: rows
+default/crossed	13	4	crossed: select: 1/1: ESCAPE expression must be a single character
+default/crossed	61	20	crossed: select: 1/1: no such table: goods
+default/crossed	34	11	crossed: select: ran
+default/crossed	13	4	crossed: select: rows
+default/crossed	11	3	crossed: select: s4ql: division by zero
+default/crossed	3	1	crossed: select: s4ql: integer overflow
+default/crossed	6	2	crossed: select: too big
 default/crossed	3	1	crossed: subquery: 1/1: ESCAPE expression must be a single character
-default/crossed	114	38	crossed: subquery: 1/1: no such table: goods
-default/crossed	31	10	crossed: subquery: 1/1: no such table: parts
-default/crossed	54	18	crossed: subquery: ran
+default/crossed	69	23	crossed: subquery: 1/1: no such table: goods
+default/crossed	16	5	crossed: subquery: 1/1: no such table: parts
+default/crossed	29	9	crossed: subquery: ran
 default/crossed	5	1	crossed: subquery: refused
-default/crossed	13	4	crossed: subquery: rows
-default/crossed	11	3	crossed: subquery: s4ql: division by zero
-default/crossed	6	2	crossed: subquery: too big
-default/crossed	121	40	crossed: update: 1/1: no such table: goods
-default/crossed	33	11	crossed: update: 8/8: attempt to write a readonly database
-default/crossed	110	36	crossed: update: ran
-default/crossed	12	4	crossed: update: too big
-default/crossed	75	25	crossed: window: 1/1: no such table: goods
+default/crossed	8	2	crossed: subquery: rows
+default/crossed	7	2	crossed: subquery: s4ql: division by zero
+default/crossed	3	1	crossed: subquery: too big
+default/crossed	76	25	crossed: update: 1/1: no such table: goods
+default/crossed	11	3	crossed: update: 8/8: attempt to write a readonly database
+default/crossed	74	24	crossed: update: ran
+default/crossed	11	3	crossed: update: too big
+default/crossed	57	19	crossed: window: 1/1: no such table: goods
 default/crossed	3	1	crossed: window: 1/1: no such table: parts
-default/crossed	14	4	crossed: window: ran
-default/crossed	6	2	crossed: window: refused
-default/crossed	18	6	crossed: window: rows
-default/crossed	12	4	crossed: window: s4ql: division by zero
-default/crossed	3	1	crossed: window: s4ql: real result that is not finite
+default/crossed	11	3	crossed: window: ran
+default/crossed	8	2	crossed: window: refused
+default/crossed	9	3	crossed: window: rows
+default/crossed	10	3	crossed: window: s4ql: division by zero
 default/crossed	6	2	crossed: window: too big
-default/crossed	134	44	failed: no lease
-default/crossed	3	1	failed: stopped
-default/crossed	40	13	failed: timeout
-default/crossed	34	11	fault: broken read
-default/crossed	7	2	fault: conflict
-default/crossed	11	3	fault: cut-off
-default/crossed	77	25	fault: lost request
-default/crossed	65	21	fault: lost response
-default/crossed	47	15	fault: no answer
-default/crossed	3	1	fault: outage
-default/crossed	138	46	fault: slow way
+default/crossed	8	2	drop index: ok
+default/crossed	133	44	failed: no lease
+default/crossed	45	15	failed: timeout
+default/crossed	44	14	fault: broken read
+default/crossed	10	3	fault: conflict
+default/crossed	16	5	fault: cut-off
+default/crossed	59	19	fault: lost request
+default/crossed	66	22	fault: lost response
+default/crossed	68	22	fault: no answer
+default/crossed	7	2	fault: outage
+default/crossed	134	44	fault: slow way
 default/crossed	6	2	fault: write applied after a crash
-default/crossed	14	4	fault: write applied after its caller gave up
-default/crossed	29	9	fault: write stuck in the network
+default/crossed	8	2	fault: write applied after its caller gave up
+default/crossed	40	13	fault: write stuck in the network
+default/crossed	6	2	indexes dropped while the rows of a query that read by them were open
 default/crossed	40	=	integrity checks after a crash
 default/crossed	40	=	integrity checks after the replay
 default/crossed	80	=	integrity checks at the end
-default/crossed	31	10	pending
-default/crossed	130	43	query not read to its end
-default/crossed	161	53	read-only transactions
-default/crossed	38	12	refused for the type
+default/crossed	35	11	pending
+default/crossed	160	53	query not read to its end
+default/crossed	133	44	read-only transactions
+default/crossed	182	60	refused for the type
 default/crossed	27	9	replays of a log with an index
-default/crossed	322	107	rows of several columns
-default/crossed	13	4	selects read by an index
-default/crossed	69	23	selects with LIMIT that succeeded
-default/crossed	20	6	selects with ORDER BY that gave rows
-default/crossed	196	65	selects with ORDER BY with SQLite's error
-default/crossed	155	51	selects with arithmetic that succeeded in a transaction
-default/crossed	113	37	selects with arithmetic that succeeded of their own
-default/crossed	8	2	selects with subqueries that gave rows
-default/crossed	36	12	selects with subqueries that succeeded
-default/crossed	20	6	selects with subqueries that succeeded in a transaction
-default/crossed	16	5	selects with subqueries that succeeded of their own
-default/crossed	77	25	selects with subqueries with SQLite's error
-default/crossed	893	297	skipped
-default/crossed	2073	691	statements in a transaction
-default/crossed	126	42	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default/crossed	127	42	statements of IF NOT EXISTS or IF EXISTS that did their work
-default/crossed	64	21	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-default/crossed	410	136	statements on an engine that forces an index path
-default/crossed	7	2	statements read by the index that their engine forces
-default/crossed	73	24	statements that do nothing in a transaction, compared with SQLite
-default/crossed	53	17	statements that do nothing, compared with SQLite
-default/crossed	89	29	statements with a value on the left
-default/crossed	5	1	statements with a value on the left that found rows
-default/crossed	60	20	statements with a value on the left with SQLite's error
-default/crossed	1013	337	statements with arithmetic
-default/crossed	20	6	statements with arithmetic refused for its types in a transaction
-default/crossed	13	4	statements with arithmetic refused for its types of their own
-default/crossed	23	7	statements with arithmetic that failed: s4ql: division by zero in a transaction
-default/crossed	28	9	statements with arithmetic that failed: s4ql: division by zero of their own
-default/crossed	11	3	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+default/crossed	447	149	rows of several columns
+default/crossed	69	23	rows: do nothing: ok
+default/crossed	7	2	rows: fails before its rows: attempt to write a readonly database
+default/crossed	14	4	rows: fails before its rows: no such table
+default/crossed	7	2	rows: insert in a read-only transaction: attempt to write a readonly database
+default/crossed	6	2	rows: insert in a read-only transaction: no such table
+default/crossed	35	11	rows: insert in a write transaction: ok
+default/crossed	21	7	selects read by an index
+default/crossed	87	29	selects with LIMIT that succeeded
+default/crossed	45	15	selects with ORDER BY that gave rows
+default/crossed	219	73	selects with ORDER BY with SQLite's error
+default/crossed	102	34	selects with arithmetic that succeeded in a transaction
+default/crossed	70	23	selects with arithmetic that succeeded of their own
+default/crossed	19	6	selects with subqueries that succeeded
+default/crossed	14	4	selects with subqueries that succeeded in a transaction
+default/crossed	5	1	selects with subqueries that succeeded of their own
+default/crossed	48	16	selects with subqueries with SQLite's error
+default/crossed	753	251	skipped
+default/crossed	2060	686	statements in a transaction
+default/crossed	161	53	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/crossed	161	53	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/crossed	52	17	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/crossed	719	239	statements on an engine that forces an index path
+default/crossed	14	4	statements read by the index that their engine forces
+default/crossed	94	31	statements that do nothing in a transaction, compared with SQLite
+default/crossed	67	22	statements that do nothing, compared with SQLite
+default/crossed	56	18	statements with a value on the left
+default/crossed	3	1	statements with a value on the left that found rows
+default/crossed	33	11	statements with a value on the left with SQLite's error
+default/crossed	669	223	statements with arithmetic
+default/crossed	14	4	statements with arithmetic refused for its types in a transaction
+default/crossed	7	2	statements with arithmetic refused for its types of their own
+default/crossed	17	5	statements with arithmetic that failed: s4ql: division by zero in a transaction
+default/crossed	11	3	statements with arithmetic that failed: s4ql: division by zero of their own
+default/crossed	7	2	statements with arithmetic that failed: s4ql: integer overflow in a transaction
 default/crossed	5	1	statements with arithmetic that failed: s4ql: integer overflow of their own
-default/crossed	3	1	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-default/crossed	4	1	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default/crossed	583	194	statements with arithmetic with SQLite's error
-default/crossed	131	43	statements with subqueries
-default/crossed	4	1	statements with subqueries that failed: no lease
-default/crossed	36	12	statements with subqueries that succeeded, whose subqueries the engine did not compute
-default/crossed	1290	430	succeeded
-default/crossed	379	126	transactions committed
-default/crossed	6	2	transactions not committed
-default/crossed	124	41	transactions rolled back
+default/crossed	4	1	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
+default/crossed	398	132	statements with arithmetic with SQLite's error
+default/crossed	76	25	statements with subqueries
+default/crossed	19	6	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default/crossed	1440	480	succeeded
+default/crossed	377	125	transactions committed
+default/crossed	11	3	transactions not committed
+default/crossed	113	37	transactions rolled back
 default/crossed	3	1	transactions unknown
-default/crossed	15	5	unknown
-default/crossed	376	125	updates and deletes
-default/crossed	89	29	updates and deletes that succeeded and changed rows
-default/crossed	208	69	updates and deletes with SQLite's error
-default/crossed	5	1	updates with arithmetic that changed rows in a transaction
-default/crossed	6	2	updates with arithmetic that succeeded in a transaction
-default/crossed	933	311	upserts
-default/crossed	216	72	upserts in a transaction whose count of changes is compared with SQLite
-default/crossed	149	49	upserts of their own in the log, checked by the rules
-default/crossed	144	48	upserts of their own whose count of changes is compared with SQLite
-default/crossed	93	31	upserts that change no row, compared with SQLite
-default/crossed	304	101	upserts with DO NOTHING that succeeded and changed a row
-default/crossed	149	49	upserts with DO NOTHING that succeeded and changed no row
-default/crossed	401	133	upserts with SQLite's error
+default/crossed	13	4	unknown
+default/crossed	256	85	updates and deletes
+default/crossed	58	19	updates and deletes that succeeded and changed rows
+default/crossed	134	44	updates and deletes with SQLite's error
+default/crossed	3	1	updates with arithmetic that changed rows in a transaction
+default/crossed	3	1	updates with arithmetic that changed rows of their own
+default/crossed	3	1	updates with arithmetic that succeeded in a transaction
+default/crossed	4	1	updates with arithmetic that succeeded of their own
+default/crossed	983	327	upserts
+default/crossed	255	85	upserts in a transaction whose count of changes is compared with SQLite
+default/crossed	197	65	upserts of their own in the log, checked by the rules
+default/crossed	194	64	upserts of their own whose count of changes is compared with SQLite
+default/crossed	86	28	upserts that change no row, compared with SQLite
+default/crossed	363	121	upserts with DO NOTHING that succeeded and changed a row
+default/crossed	172	57	upserts with DO NOTHING that succeeded and changed no row
+default/crossed	369	123	upserts with SQLite's error
 default/ordered	1002	334	NULL values in the log
 default/ordered	1515	505	SQLite's error
 default/ordered	56	18	close and open
@@ -14406,8 +14417,8 @@ idle/transactions	46	15	updates and deletes in a transaction whose count of chan
 idle/transactions	21	7	updates and deletes that succeeded and changed rows
 idle/transactions	118	39	updates and deletes with SQLite's error
 idle/transactions	7	2	updates read by an index
-hammer	33198	11066	NULL values in the log
-hammer	183151	61050	SQLite's error
+hammer	33168	11056	NULL values in the log
+hammer	183141	61047	SQLite's error
 hammer	17	5	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 hammer	8	2	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
 hammer	8	2	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: duplicate column name
@@ -14971,11 +14982,11 @@ hammer	1748	582	columns dropped in a write transaction, judged by the rules
 hammer	250	83	columns dropped of its own that changes nothing, judged by the rules
 hammer	99	33	columns dropped of its own that fails, judged by the rules
 hammer	170	56	columns dropped of the log, judged by the rules
-hammer	37447	12482	commits
+hammer	37479	12493	commits
 hammer	2492	830	commits of an insert that computed a default expression
-hammer	8230	2743	commits of more than one statement
-hammer	13854	4618	commits with a parameter
-hammer	101979	33993	committed writes
+hammer	8214	2738	commits of more than one statement
+hammer	13844	4614	commits with a parameter
+hammer	101978	33992	committed writes
 hammer	734	244	compound selects in a read-only transaction compared with SQLite
 hammer	1672	557	compound selects in a write transaction compared with SQLite
 hammer	2055	685	compound selects of their own compared with SQLite
@@ -15071,7 +15082,7 @@ hammer	603	201	count(*) selects in a read-only transaction
 hammer	325	108	count(*) selects in a write transaction after its own writes
 hammer	170	56	count(*) selects refused for alias in WHERE
 hammer	204	68	count(*) selects refused for second aggregate in WHERE
-hammer	1491	497	count(*) selects that failed with an evaluation error
+hammer	1462	487	count(*) selects that failed with an evaluation error
 hammer	310	103	count(*) selects that succeeded through Exec
 hammer	89	29	count(*) selects with SQLite misuse of aggregate in WHERE
 hammer	402	134	count(*) selects: 0 rows on an empty table
@@ -15124,89 +15135,102 @@ hammer	99	33	countdistinct: value of another count(distinct x)
 hammer	418	139	countdistinct: value of the group before
 hammer	1082	360	create index: 1/1: index … already exists
 hammer	526	175	create index: 1/1: no such column: …
-hammer	5207	1735	create index: 1/1: no such table: …
+hammer	5200	1733	create index: 1/1: no such table: …
 hammer	618	206	create index: 1/1: there is already a table named …
-hammer	1140	380	create index: 8/8: attempt to write a readonly database
-hammer	19342	6447	create index: ok
+hammer	1131	377	create index: 8/8: attempt to write a readonly database
+hammer	19360	6453	create index: ok
 hammer	710	236	create tables with a default expression in the log
 hammer	1582	527	create tables with a default in the log
-hammer	7	2	crossed: aggregate: 1/1: ESCAPE expression must be a single character
-hammer	73	24	crossed: aggregate: 1/1: no such table: goods
-hammer	9	3	crossed: aggregate: 1/1: no such table: parts
-hammer	25	8	crossed: aggregate: ran
-hammer	13	4	crossed: aggregate: refused
-hammer	82	27	crossed: aggregate: rows
-hammer	29	9	crossed: aggregate: s4ql: division by zero
-hammer	6	2	crossed: aggregate: s4ql: integer overflow
-hammer	30	10	crossed: aggregate: too big
-hammer	68	22	crossed: body: 1/1: no such table: goods
-hammer	14	4	crossed: body: 1/1: no such table: parts
-hammer	62	20	crossed: body: ran
-hammer	20	6	crossed: body: refused
-hammer	34	11	crossed: body: rows
-hammer	14	4	crossed: body: s4ql: division by zero
+hammer	6	2	crossed: aggregate: 1/1: ESCAPE expression must be a single character
+hammer	53	17	crossed: aggregate: 1/1: no such table: goods
+hammer	11	3	crossed: aggregate: ran
+hammer	9	3	crossed: aggregate: refused
+hammer	46	15	crossed: aggregate: rows
+hammer	16	5	crossed: aggregate: s4ql: division by zero
+hammer	5	1	crossed: aggregate: s4ql: integer overflow
+hammer	14	4	crossed: aggregate: too big
+hammer	79	26	crossed: body: 1/1: no such table: goods
+hammer	22	7	crossed: body: 1/1: no such table: parts
+hammer	81	27	crossed: body: ran
+hammer	57	19	crossed: body: refused
+hammer	72	24	crossed: body: rows
+hammer	7	2	crossed: body: s4ql: division by zero
 hammer	5	1	crossed: body: s4ql: integer overflow
-hammer	14	4	crossed: body: too big
-hammer	47	15	crossed: delete: 1/1: no such table: goods
-hammer	29	9	crossed: delete: 8/8: attempt to write a readonly database
-hammer	109	36	crossed: delete: ran
-hammer	83	27	crossed: distinct: 1/1: no such table: goods
-hammer	6	2	crossed: distinct: 1/1: no such table: parts
-hammer	72	24	crossed: distinct: ran
-hammer	15	5	crossed: distinct: refused
-hammer	42	14	crossed: distinct: rows
-hammer	20	6	crossed: distinct: s4ql: division by zero
-hammer	8	2	crossed: distinct: s4ql: integer overflow
-hammer	15	5	crossed: distinct: too big
-hammer	73	24	crossed: groups: 1/1: no such table: goods
-hammer	71	23	crossed: groups: ran
-hammer	17	5	crossed: groups: refused
-hammer	41	13	crossed: groups: rows
-hammer	26	8	crossed: groups: s4ql: division by zero
-hammer	18	6	crossed: groups: too big
-hammer	36	12	crossed: join: 1/1: no such table: goods
-hammer	7	2	crossed: join: 1/1: no such table: parts
-hammer	27	9	crossed: join: ran
-hammer	15	5	crossed: join: rows
-hammer	12	4	crossed: join: s4ql: division by zero
-hammer	9	3	crossed: join: too big
-hammer	7	2	crossed: left join: 1/1: ESCAPE expression must be a single character
-hammer	29	9	crossed: left join: 1/1: no such table: goods
-hammer	8	2	crossed: left join: 1/1: no such table: parts
-hammer	37	12	crossed: left join: ran
-hammer	7	2	crossed: left join: refused
-hammer	16	5	crossed: left join: rows
-hammer	7	2	crossed: left join: s4ql: division by zero
-hammer	7	2	crossed: left join: too big
-hammer	8	2	crossed: select: 1/1: ESCAPE expression must be a single character
-hammer	104	34	crossed: select: 1/1: no such table: goods
-hammer	91	30	crossed: select: ran
-hammer	24	8	crossed: select: refused
-hammer	45	15	crossed: select: rows
-hammer	26	8	crossed: select: s4ql: division by zero
-hammer	8	2	crossed: select: s4ql: integer overflow
-hammer	23	7	crossed: select: too big
-hammer	16	5	crossed: subquery: 1/1: ESCAPE expression must be a single character
-hammer	121	40	crossed: subquery: 1/1: no such table: goods
-hammer	28	9	crossed: subquery: 1/1: no such table: parts
-hammer	109	36	crossed: subquery: ran
+hammer	22	7	crossed: body: too big
+hammer	39	13	crossed: delete: 1/1: no such table: goods
+hammer	20	6	crossed: delete: 8/8: attempt to write a readonly database
+hammer	106	35	crossed: delete: ran
+hammer	66	22	crossed: distinct: 1/1: no such table: goods
+hammer	3	1	crossed: distinct: 1/1: no such table: parts
+hammer	43	14	crossed: distinct: ran
+hammer	11	3	crossed: distinct: refused
+hammer	27	9	crossed: distinct: rows
+hammer	15	5	crossed: distinct: s4ql: division by zero
+hammer	11	3	crossed: distinct: s4ql: integer overflow
+hammer	7	2	crossed: distinct: too big
+hammer	52	17	crossed: groups: 1/1: no such table: goods
+hammer	48	16	crossed: groups: ran
+hammer	9	3	crossed: groups: refused
+hammer	16	5	crossed: groups: rows
+hammer	13	4	crossed: groups: s4ql: division by zero
+hammer	10	3	crossed: groups: too big
+hammer	115	38	crossed: join of a union all: 1/1: no such table: zeros
+hammer	55	18	crossed: join of a union all: ran
+hammer	193	64	crossed: join of a union all: refused
+hammer	111	37	crossed: join of a union all: rows
+hammer	3	1	crossed: join of bodies: 1/1: ESCAPE expression must be a single character
+hammer	26	8	crossed: join of bodies: 1/1: integer overflow
+hammer	116	38	crossed: join of bodies: 1/1: no such table: goods
+hammer	41	13	crossed: join of bodies: 1/1: no such table: parts
+hammer	59	19	crossed: join of bodies: ran
+hammer	74	24	crossed: join of bodies: refused
+hammer	83	27	crossed: join of bodies: rows
+hammer	23	7	crossed: join of bodies: s4ql: division by zero
+hammer	11	3	crossed: join of bodies: s4ql: integer overflow
+hammer	9	3	crossed: join of bodies: too big
+hammer	32	10	crossed: join: 1/1: no such table: goods
+hammer	3	1	crossed: join: 1/1: no such table: parts
+hammer	20	6	crossed: join: ran
+hammer	6	2	crossed: join: rows
+hammer	7	2	crossed: join: s4ql: division by zero
+hammer	4	1	crossed: join: too big
+hammer	3	1	crossed: left join: 1/1: ESCAPE expression must be a single character
+hammer	27	9	crossed: left join: 1/1: no such table: goods
+hammer	3	1	crossed: left join: 1/1: no such table: parts
+hammer	27	9	crossed: left join: ran
+hammer	3	1	crossed: left join: refused
+hammer	11	3	crossed: left join: rows
+hammer	6	2	crossed: left join: s4ql: division by zero
+hammer	4	1	crossed: left join: too big
+hammer	12	4	crossed: select: 1/1: ESCAPE expression must be a single character
+hammer	85	28	crossed: select: 1/1: no such table: goods
+hammer	60	20	crossed: select: ran
+hammer	10	3	crossed: select: refused
+hammer	33	11	crossed: select: rows
+hammer	17	5	crossed: select: s4ql: division by zero
+hammer	5	1	crossed: select: s4ql: integer overflow
+hammer	16	5	crossed: select: too big
+hammer	9	3	crossed: subquery: 1/1: ESCAPE expression must be a single character
+hammer	72	24	crossed: subquery: 1/1: no such table: goods
+hammer	23	7	crossed: subquery: 1/1: no such table: parts
+hammer	86	28	crossed: subquery: ran
 hammer	17	5	crossed: subquery: refused
-hammer	53	17	crossed: subquery: rows
-hammer	30	10	crossed: subquery: s4ql: division by zero
-hammer	8	2	crossed: subquery: s4ql: integer overflow
-hammer	22	7	crossed: subquery: too big
-hammer	122	40	crossed: update: 1/1: no such table: goods
-hammer	64	21	crossed: update: 8/8: attempt to write a readonly database
-hammer	226	75	crossed: update: ran
-hammer	41	13	crossed: update: too big
-hammer	67	22	crossed: window: 1/1: no such table: goods
-hammer	7	2	crossed: window: 1/1: no such table: parts
-hammer	53	17	crossed: window: ran
-hammer	18	6	crossed: window: refused
-hammer	36	12	crossed: window: rows
-hammer	24	8	crossed: window: s4ql: division by zero
-hammer	6	2	crossed: window: s4ql: real result that is not finite
-hammer	17	5	crossed: window: too big
+hammer	23	7	crossed: subquery: rows
+hammer	18	6	crossed: subquery: s4ql: division by zero
+hammer	7	2	crossed: subquery: s4ql: integer overflow
+hammer	9	3	crossed: subquery: too big
+hammer	90	30	crossed: update: 1/1: no such table: goods
+hammer	36	12	crossed: update: 8/8: attempt to write a readonly database
+hammer	147	49	crossed: update: ran
+hammer	18	6	crossed: update: too big
+hammer	49	16	crossed: window: 1/1: no such table: goods
+hammer	5	1	crossed: window: 1/1: no such table: parts
+hammer	40	13	crossed: window: ran
+hammer	10	3	crossed: window: refused
+hammer	26	8	crossed: window: rows
+hammer	14	4	crossed: window: s4ql: division by zero
+hammer	4	1	crossed: window: s4ql: real result that is not finite
+hammer	8	2	crossed: window: too big
 hammer	249	83	cte: CTE that shadows a table for a later one
 hammer	12	4	cte: a merged body under DISTINCT
 hammer	16	5	cte: a merged body under DISTINCT and LIMIT
@@ -15293,19 +15317,19 @@ hammer	164	54	cte: streamed body with no clause
 hammer	243	81	cte: streamed body with no table
 hammer	861	287	deletes read by an index
 hammer	169	56	deletes with arithmetic that changed rows in a transaction
-hammer	125	41	deletes with arithmetic that changed rows of their own
+hammer	124	41	deletes with arithmetic that changed rows of their own
 hammer	512	170	deletes with arithmetic that succeeded in a transaction
-hammer	391	130	deletes with arithmetic that succeeded of their own
+hammer	390	130	deletes with arithmetic that succeeded of their own
 hammer	43	14	deletes with subqueries and RETURNING that gave rows
 hammer	98	32	deletes with subqueries that changed rows in a transaction
 hammer	67	22	deletes with subqueries that changed rows of their own
 hammer	22	7	deletes with subqueries that failed with ErrSubqueryRows
-hammer	802	267	deletes with subqueries that succeeded
+hammer	803	267	deletes with subqueries that succeeded
 hammer	471	157	deletes with subqueries that succeeded in a transaction
-hammer	331	110	deletes with subqueries that succeeded of their own
+hammer	332	110	deletes with subqueries that succeeded of their own
 hammer	233	77	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	146	48	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	1118	372	deletes with subqueries with SQLite's error
+hammer	1117	372	deletes with subqueries with SQLite's error
 hammer	132	44	distinct: DISTINCT in EXISTS
 hammer	425	141	distinct: DISTINCT in a scalar subquery
 hammer	261	87	distinct: DISTINCT over a left join
@@ -15361,22 +15385,22 @@ hammer	571	190	distinct: sorted order
 hammer	190	63	distinct: sorted order with LIMIT
 hammer	17	5	distinct: ties backward
 hammer	11	3	distinct: ties forward
-hammer	2191	730	drop index: 1/1: no such index: …
+hammer	2188	729	drop index: 1/1: no such index: …
 hammer	222	74	drop index: 8/8: attempt to write a readonly database
-hammer	4116	1372	drop index: ok
+hammer	4108	1369	drop index: ok
 hammer	341	113	evaluation errors that SQLite's result of their operator justifies
-hammer	9484	3161	failed: no lease
-hammer	25295	8431	failed: timeout
+hammer	9486	3162	failed: no lease
+hammer	25333	8444	failed: timeout
 hammer	138	46	fault: broken read
-hammer	1268	422	fault: conflict
-hammer	546	182	fault: cut-off
-hammer	1967	655	fault: lost request
-hammer	1871	623	fault: lost response
-hammer	2241	747	fault: no answer
-hammer	198	66	fault: outage
-hammer	4131	1377	fault: slow way
-hammer	813	271	fault: write applied after its caller gave up
-hammer	3609	1203	fault: write stuck in the network
+hammer	1270	423	fault: conflict
+hammer	543	181	fault: cut-off
+hammer	1978	659	fault: lost request
+hammer	1879	626	fault: lost response
+hammer	2243	747	fault: no answer
+hammer	197	65	fault: outage
+hammer	4136	1378	fault: slow way
+hammer	815	271	fault: write applied after its caller gave up
+hammer	3639	1213	fault: write stuck in the network
 hammer	146	48	foreign keys: delete from a child that changes no row
 hammer	203	67	foreign keys: delete from a child that changes rows
 hammer	58	19	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -15890,7 +15914,7 @@ hammer	165	55	in: write of its own that changes nothing
 hammer	38	12	in: write of its own that fails
 hammer	240	80	in: write of the log
 hammer	2054	684	in: write of the log before a transaction
-hammer	1527	509	indexes dropped while the rows of a query that read by them were open
+hammer	1519	506	indexes dropped while the rows of a query that read by them were open
 hammer	23	7	inlookup: groups that a key gives
 hammer	12	4	inlookup: groups that are sorted
 hammer	9	3	inlookup: inner join in delivered order
@@ -17131,9 +17155,9 @@ hammer	51	17	params: wrong arguments: named arguments for numbers
 hammer	31	10	params: wrong arguments: no argument of a name
 hammer	87	29	params: wrong arguments: one argument too many
 hammer	136	45	params: wrong arguments: too few arguments
-hammer	28660	9553	query not read to its end
-hammer	20516	6838	read-only transactions
-hammer	13223	4407	refused for the type
+hammer	28680	9560	query not read to its end
+hammer	20521	6840	read-only transactions
+hammer	13486	4495	refused for the type
 hammer	466	155	renames in a read-only transaction, judged by the rules
 hammer	1105	368	renames in a write transaction, judged by the rules
 hammer	249	83	renames of its own that changes nothing, judged by the rules
@@ -17224,7 +17248,7 @@ hammer	67	22	renames: update that names what a rename named: no such table
 hammer	15	5	renames: update that names what a rename named: ok
 hammer	5	1	renames: upsert of no column of a key of several rows that changes rows
 hammer	11	3	renames: upsert of no column of a key that changes rows
-hammer	1600	533	replays of a log with an index
+hammer	1604	534	replays of a log with an index
 hammer	1744	581	returning: * beside other result columns
 hammer	48	16	returning: SQLite's error: ESCAPE expression must be a single character
 hammer	130	43	returning: SQLite's error: NOT NULL constraint failed
@@ -17312,7 +17336,7 @@ hammer	1313	437	returning: write of its own that changes nothing
 hammer	111	37	returning: write of its own that fails
 hammer	1465	488	returning: write of the log
 hammer	13298	4432	returning: write of the log before a transaction
-hammer	56314	18771	rows of several columns
+hammer	56381	18793	rows of several columns
 hammer	163	54	rows: RETURNING in the order of the text
 hammer	119	39	rows: RETURNING in the reverse of the order of the text
 hammer	68	22	rows: a default with randomblob for each row
@@ -17326,7 +17350,7 @@ hammer	228	76	rows: do nothing with parameters
 hammer	25	8	rows: do nothing: fails on a later row
 hammer	26	8	rows: do nothing: fails on a later row: NOT NULL constraint failed
 hammer	25	8	rows: do nothing: fails on the first row: NOT NULL constraint failed
-hammer	892	297	rows: do nothing: ok
+hammer	1006	335	rows: do nothing: ok
 hammer	225	75	rows: do update that changes a row
 hammer	57	19	rows: do update that writes some of its rows
 hammer	86	28	rows: do update whose row meets an earlier one
@@ -17344,16 +17368,16 @@ hammer	64	21	rows: do update: fails on the first row: NOT NULL constraint failed
 hammer	428	142	rows: do update: ok
 hammer	20	6	rows: fails before its rows:  values for 
 hammer	188	62	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
-hammer	677	225	rows: fails before its rows: attempt to write a readonly database
+hammer	706	235	rows: fails before its rows: attempt to write a readonly database
 hammer	26	8	rows: fails before its rows: evaluation error
 hammer	563	187	rows: fails before its rows: has no column named
 hammer	96	32	rows: fails before its rows: no such column
-hammer	2045	681	rows: fails before its rows: no such table
+hammer	2085	695	rows: fails before its rows: no such table
 hammer	314	104	rows: fails before its rows: not supported
 hammer	401	133	rows: fails before its rows: values were supplied
 hammer	38	12	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
-hammer	677	225	rows: insert in a read-only transaction: attempt to write a readonly database
-hammer	421	140	rows: insert in a read-only transaction: no such table
+hammer	706	235	rows: insert in a read-only transaction: attempt to write a readonly database
+hammer	431	143	rows: insert in a read-only transaction: no such table
 hammer	9	3	rows: insert in a write transaction:  values for 
 hammer	96	32	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
 hammer	164	54	rows: insert in a write transaction: NOT NULL constraint failed
@@ -17361,9 +17385,9 @@ hammer	397	132	rows: insert in a write transaction: UNIQUE constraint failed
 hammer	19	6	rows: insert in a write transaction: evaluation error
 hammer	307	102	rows: insert in a write transaction: has no column named
 hammer	50	16	rows: insert in a write transaction: no such column
-hammer	891	297	rows: insert in a write transaction: no such table
+hammer	907	302	rows: insert in a write transaction: no such table
 hammer	189	63	rows: insert in a write transaction: not supported
-hammer	1300	433	rows: insert in a write transaction: ok
+hammer	1357	452	rows: insert in a write transaction: ok
 hammer	223	74	rows: insert in a write transaction: values were supplied
 hammer	85	28	rows: insert with RETURNING with parameters
 hammer	122	40	rows: insert with RETURNING: fails on a later row
@@ -17596,31 +17620,31 @@ hammer	2240	746	selects over a body in a read-only transaction compared with SQL
 hammer	5310	1770	selects over a body in a write transaction compared with SQLite
 hammer	6159	2053	selects over a body of their own compared with SQLite
 hammer	630	210	selects over a body of their own refused or failed, checked by the rules
-hammer	11149	3716	selects read by an index
+hammer	11131	3710	selects read by an index
 hammer	807	269	selects refused for a LIMIT whose ORDER BY can tie
 hammer	199	66	selects with LIMIT and without ORDER BY with SQLite's error
-hammer	19300	6433	selects with LIMIT that succeeded
-hammer	14283	4761	selects with ORDER BY that gave rows
-hammer	31451	10483	selects with ORDER BY with SQLite's error
+hammer	19384	6461	selects with LIMIT that succeeded
+hammer	14336	4778	selects with ORDER BY that gave rows
+hammer	31522	10507	selects with ORDER BY with SQLite's error
 hammer	12923	4307	selects with WHERE in a transaction compared with SQLite
 hammer	634	211	selects with WHERE in a transaction compared with SQLite, read by an index
 hammer	2920	973	selects with WHERE in a transaction that give rows, compared with SQLite
 hammer	6776	2258	selects with WHERE of their own compared with SQLite
 hammer	226	75	selects with WHERE of their own compared with SQLite, read by an index
 hammer	1538	512	selects with WHERE of their own that give rows, compared with SQLite
-hammer	7808	2602	selects with arithmetic that succeeded in a transaction
-hammer	6232	2077	selects with arithmetic that succeeded of their own
+hammer	7721	2573	selects with arithmetic that succeeded in a transaction
+hammer	6129	2043	selects with arithmetic that succeeded of their own
 hammer	179	59	selects with subqueries that failed with ErrSubqueryRows
-hammer	1823	607	selects with subqueries that gave rows
+hammer	1806	602	selects with subqueries that gave rows
 hammer	18	6	selects with subqueries that gave rows in a read-only transaction after a write was committed
-hammer	5373	1791	selects with subqueries that succeeded
-hammer	2946	982	selects with subqueries that succeeded in a transaction
-hammer	2427	809	selects with subqueries that succeeded of their own
+hammer	5344	1781	selects with subqueries that succeeded
+hammer	2930	976	selects with subqueries that succeeded in a transaction
+hammer	2414	804	selects with subqueries that succeeded of their own
 hammer	737	245	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	477	159	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	77	25	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-hammer	4736	1578	selects with subqueries with SQLite's error
-hammer	38904	12968	skipped
+hammer	4709	1569	selects with subqueries with SQLite's error
+hammer	38619	12873	skipped
 hammer	159	53	snapshots: UNIQUE after the key
 hammer	61	20	snapshots: UNIQUE before the key
 hammer	40	13	snapshots: a commit whose snapshot two caches gave
@@ -17643,10 +17667,10 @@ hammer	109	36	snapshots: an added column of a table with rows
 hammer	139	46	snapshots: an index that is not unique
 hammer	130	43	snapshots: an index with DESC
 hammer	88	29	snapshots: indexes in another order than their names
-hammer	339571	113190	statements in a transaction
-hammer	33729	11243	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer	14823	4941	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer	6299	2099	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer	339620	113206	statements in a transaction
+hammer	33888	11296	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer	14867	4955	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer	6296	2098	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 hammer	1055	351	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer	73	24	statements of the select list judged by the rules, listed: EXISTS failed before any row
 hammer	525	175	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -17665,8 +17689,8 @@ hammer	5024	1674	statements of the select list judged by the rules, select read 
 hammer	126	42	statements of the select list of their own in the log, checked by the rules
 hammer	941	313	statements of the select list of their own refused or failed, checked by the rules
 hammer	2017	672	statements of the select list refused or failed in a transaction, checked by the rules
-hammer	19251	6417	statements that do nothing in a transaction, compared with SQLite
-hammer	13428	4476	statements that do nothing, compared with SQLite
+hammer	19369	6456	statements that do nothing in a transaction, compared with SQLite
+hammer	13469	4489	statements that do nothing, compared with SQLite
 hammer	34254	11418	statements with RETURNING
 hammer	2441	813	statements with RETURNING in a transaction whose rows are compared with SQLite
 hammer	1752	584	statements with RETURNING of their own that gave rows
@@ -17677,22 +17701,22 @@ hammer	1935	645	statements with RETURNING that gave rows in a transaction
 hammer	614	204	statements with RETURNING that gave rows in a transaction that was rolled back
 hammer	17815	5938	statements with RETURNING with SQLite's error
 hammer	88	29	statements with a subquery of another type than its column, refused
-hammer	12357	4119	statements with a value on the left
-hammer	2426	808	statements with a value on the left read by a key or an index
-hammer	1257	419	statements with a value on the left that found rows
-hammer	5649	1883	statements with a value on the left with SQLite's error
-hammer	51076	17025	statements with arithmetic
+hammer	12314	4104	statements with a value on the left
+hammer	2427	809	statements with a value on the left read by a key or an index
+hammer	1252	417	statements with a value on the left that found rows
+hammer	5624	1874	statements with a value on the left with SQLite's error
+hammer	50545	16848	statements with arithmetic
 hammer	747	249	statements with arithmetic refused by the rules of its types
-hammer	1336	445	statements with arithmetic refused for its types in a transaction
-hammer	783	261	statements with arithmetic refused for its types of their own
+hammer	1323	441	statements with arithmetic refused for its types in a transaction
+hammer	761	253	statements with arithmetic refused for its types of their own
 hammer	691	230	statements with arithmetic refused or failed in a transaction, checked by the rules
-hammer	520	173	statements with arithmetic that failed: s4ql: division by zero in a transaction
-hammer	338	112	statements with arithmetic that failed: s4ql: division by zero of their own
-hammer	275	91	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-hammer	196	65	statements with arithmetic that failed: s4ql: integer overflow of their own
+hammer	478	159	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer	327	109	statements with arithmetic that failed: s4ql: division by zero of their own
+hammer	272	90	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+hammer	194	64	statements with arithmetic that failed: s4ql: integer overflow of their own
 hammer	110	36	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-hammer	62	20	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer	19803	6601	statements with arithmetic with SQLite's error
+hammer	56	18	statements with arithmetic that failed: s4ql: real result that is not finite of their own
+hammer	19580	6526	statements with arithmetic with SQLite's error
 hammer	37	12	statements with randomblob in SET refused for the type
 hammer	10	3	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	97	32	statements with randomblob in SET that found no row
@@ -17701,15 +17725,15 @@ hammer	110	36	statements with randomblob in WHERE refused for the type
 hammer	12	4	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	157	52	statements with randomblob in WHERE that found no row
 hammer	60	20	statements with randomblob in WHERE that found rows
-hammer	17413	5804	statements with subqueries
+hammer	17337	5779	statements with subqueries
 hammer	106	35	statements with subqueries and an argument of LIMIT that s4ql refuses
 hammer	876	292	statements with subqueries in a transaction whose values are checked against SQLite's
 hammer	286	95	statements with subqueries of the log whose values are checked against SQLite's
 hammer	412	137	statements with subqueries of their own whose values are checked against SQLite's
 hammer	208	69	statements with subqueries that failed: no lease
-hammer	636	212	statements with subqueries that failed: timeout
-hammer	5077	1692	statements with subqueries that succeeded, whose subqueries the engine did not compute
-hammer	1108	369	statements with two subqueries or more that succeeded
+hammer	635	211	statements with subqueries that failed: timeout
+hammer	5049	1683	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer	1106	368	statements with two subqueries or more that succeeded
 hammer	48	16	subqueries in a transaction: subquery that gave ErrSubqueryRows
 hammer	546	182	subqueries in a transaction: subquery whose value was NULL
 hammer	408	136	subqueries in a transaction: subquery whose value was that of its one row
@@ -17718,7 +17742,7 @@ hammer	176	58	subqueries of the log: subquery whose value was that of its one ro
 hammer	38	12	subqueries of their own: subquery that gave ErrSubqueryRows
 hammer	316	105	subqueries of their own: subquery whose value was NULL
 hammer	150	50	subqueries of their own: subquery whose value was that of its one row
-hammer	266250	88750	succeeded
+hammer	266557	88852	succeeded
 hammer	7952	2650	texts of several statements in a transaction
 hammer	5549	1849	texts of several statements of their own
 hammer	130	43	texts of several statements refused before any statement ran
@@ -17801,10 +17825,10 @@ hammer	60	20	time: unixepoch in a subquery
 hammer	76	25	time: unixepoch in the WHERE of DO UPDATE
 hammer	254	84	time: unixepoch in the argument of an aggregate
 hammer	231	77	time: unixepoch in the select list
-hammer	45238	15079	transactions committed
-hammer	1484	494	transactions not committed
-hammer	16195	5398	transactions rolled back
-hammer	944	314	transactions unknown
+hammer	45230	15076	transactions committed
+hammer	1501	500	transactions not committed
+hammer	16202	5400	transactions rolled back
+hammer	938	312	transactions unknown
 hammer	252	84	union: LIMIT that cuts a compound
 hammer	56	18	union: ORDER BY of a name of a later arm
 hammer	105	35	union: ORDER BY of a name with its table
@@ -18176,18 +18200,18 @@ hammer	43	14	uniqueorder: write in a write transaction
 hammer	19	6	uniqueorder: write of its own that changes nothing
 hammer	24	8	uniqueorder: write of the log
 hammer	133	44	uniqueorder: write of the log before a transaction
-hammer	1877	625	unknown
-hammer	73715	24571	updates and deletes
+hammer	1878	626	unknown
+hammer	73534	24511	updates and deletes
 hammer	13862	4620	updates and deletes in a transaction whose count of changes is compared with SQLite
 hammer	3375	1125	updates and deletes of their own whose count of changes is compared with SQLite
 hammer	5342	1780	updates and deletes that change no row, compared with SQLite
-hammer	12117	4039	updates and deletes that succeeded and changed rows
-hammer	30369	10123	updates and deletes with SQLite's error
+hammer	12070	4023	updates and deletes that succeeded and changed rows
+hammer	30266	10088	updates and deletes with SQLite's error
 hammer	1440	480	updates read by an index
-hammer	2595	865	updates with arithmetic that changed rows in a transaction
-hammer	1308	436	updates with arithmetic that changed rows of their own
-hammer	4351	1450	updates with arithmetic that succeeded in a transaction
-hammer	2578	859	updates with arithmetic that succeeded of their own
+hammer	2597	865	updates with arithmetic that changed rows in a transaction
+hammer	1300	433	updates with arithmetic that changed rows of their own
+hammer	4353	1451	updates with arithmetic that succeeded in a transaction
+hammer	2569	856	updates with arithmetic that succeeded of their own
 hammer	95	31	updates with subqueries and RETURNING that gave rows
 hammer	168	56	updates with subqueries that changed rows in a transaction
 hammer	118	39	updates with subqueries that changed rows of their own
@@ -18198,19 +18222,19 @@ hammer	433	144	updates with subqueries that succeeded of their own
 hammer	323	107	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	202	67	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	1616	538	updates with subqueries with SQLite's error
-hammer	169966	56655	upserts
-hammer	46160	15386	upserts in a transaction whose count of changes is compared with SQLite
+hammer	170114	56704	upserts
+hammer	46238	15412	upserts in a transaction whose count of changes is compared with SQLite
 hammer	317	105	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 hammer	36	12	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-hammer	5860	1953	upserts of their own in the log, checked by the rules
-hammer	5666	1888	upserts of their own whose count of changes is compared with SQLite
+hammer	5899	1966	upserts of their own in the log, checked by the rules
+hammer	5696	1898	upserts of their own whose count of changes is compared with SQLite
 hammer	616	205	upserts refused by s4ql's rules
-hammer	11696	3898	upserts that change no row, compared with SQLite
-hammer	28278	9426	upserts with DO NOTHING that succeeded and changed a row
-hammer	36576	12192	upserts with DO NOTHING that succeeded and changed no row
+hammer	11707	3902	upserts that change no row, compared with SQLite
+hammer	28343	9447	upserts with DO NOTHING that succeeded and changed a row
+hammer	36630	12210	upserts with DO NOTHING that succeeded and changed no row
 hammer	4193	1397	upserts with DO UPDATE that succeeded and changed a row
 hammer	455	151	upserts with DO UPDATE that succeeded and changed no row
-hammer	34920	11640	upserts with SQLite's error
+hammer	34910	11636	upserts with SQLite's error
 hammer	497	165	upserts with an evaluation error
 hammer	8714	2904	values of a default in the log
 hammer	1186	395	values: NULL of an expression for a column with a default
@@ -28236,170 +28260,189 @@ hammer/bodyanswers	337	112	upserts with DO NOTHING that succeeded and changed a 
 hammer/bodyanswers	760	253	upserts with DO NOTHING that succeeded and changed no row
 hammer/bodyanswers	357	119	upserts with DO UPDATE that succeeded and changed a row
 hammer/bodyanswers	541	180	upserts with SQLite's error
-hammer/crossed	386	128	NULL values in the log
-hammer/crossed	2186	728	SQLite's error
-hammer/crossed	572	190	commits
-hammer/crossed	134	44	commits of more than one statement
-hammer/crossed	19	6	commits with a parameter
-hammer/crossed	1317	439	committed writes
-hammer/crossed	68	22	count(*) selects that failed with an evaluation error
-hammer/crossed	73	24	create index: 1/1: no such table: …
-hammer/crossed	14	4	create index: 8/8: attempt to write a readonly database
-hammer/crossed	173	57	create index: ok
-hammer/crossed	7	2	crossed: aggregate: 1/1: ESCAPE expression must be a single character
-hammer/crossed	73	24	crossed: aggregate: 1/1: no such table: goods
-hammer/crossed	9	3	crossed: aggregate: 1/1: no such table: parts
-hammer/crossed	25	8	crossed: aggregate: ran
-hammer/crossed	13	4	crossed: aggregate: refused
-hammer/crossed	82	27	crossed: aggregate: rows
-hammer/crossed	29	9	crossed: aggregate: s4ql: division by zero
-hammer/crossed	6	2	crossed: aggregate: s4ql: integer overflow
-hammer/crossed	30	10	crossed: aggregate: too big
-hammer/crossed	68	22	crossed: body: 1/1: no such table: goods
-hammer/crossed	14	4	crossed: body: 1/1: no such table: parts
-hammer/crossed	62	20	crossed: body: ran
-hammer/crossed	20	6	crossed: body: refused
-hammer/crossed	34	11	crossed: body: rows
-hammer/crossed	14	4	crossed: body: s4ql: division by zero
+hammer/crossed	356	118	NULL values in the log
+hammer/crossed	2176	725	SQLite's error
+hammer/crossed	604	201	commits
+hammer/crossed	118	39	commits of more than one statement
+hammer/crossed	9	3	commits with a parameter
+hammer/crossed	1316	438	committed writes
+hammer/crossed	39	13	count(*) selects that failed with an evaluation error
+hammer/crossed	66	22	create index: 1/1: no such table: …
+hammer/crossed	5	1	create index: 8/8: attempt to write a readonly database
+hammer/crossed	191	63	create index: ok
+hammer/crossed	6	2	crossed: aggregate: 1/1: ESCAPE expression must be a single character
+hammer/crossed	53	17	crossed: aggregate: 1/1: no such table: goods
+hammer/crossed	11	3	crossed: aggregate: ran
+hammer/crossed	9	3	crossed: aggregate: refused
+hammer/crossed	46	15	crossed: aggregate: rows
+hammer/crossed	16	5	crossed: aggregate: s4ql: division by zero
+hammer/crossed	5	1	crossed: aggregate: s4ql: integer overflow
+hammer/crossed	14	4	crossed: aggregate: too big
+hammer/crossed	79	26	crossed: body: 1/1: no such table: goods
+hammer/crossed	22	7	crossed: body: 1/1: no such table: parts
+hammer/crossed	81	27	crossed: body: ran
+hammer/crossed	57	19	crossed: body: refused
+hammer/crossed	72	24	crossed: body: rows
+hammer/crossed	7	2	crossed: body: s4ql: division by zero
 hammer/crossed	5	1	crossed: body: s4ql: integer overflow
-hammer/crossed	14	4	crossed: body: too big
-hammer/crossed	47	15	crossed: delete: 1/1: no such table: goods
-hammer/crossed	29	9	crossed: delete: 8/8: attempt to write a readonly database
-hammer/crossed	109	36	crossed: delete: ran
-hammer/crossed	83	27	crossed: distinct: 1/1: no such table: goods
-hammer/crossed	6	2	crossed: distinct: 1/1: no such table: parts
-hammer/crossed	72	24	crossed: distinct: ran
-hammer/crossed	15	5	crossed: distinct: refused
-hammer/crossed	42	14	crossed: distinct: rows
-hammer/crossed	20	6	crossed: distinct: s4ql: division by zero
-hammer/crossed	8	2	crossed: distinct: s4ql: integer overflow
-hammer/crossed	15	5	crossed: distinct: too big
-hammer/crossed	73	24	crossed: groups: 1/1: no such table: goods
-hammer/crossed	71	23	crossed: groups: ran
-hammer/crossed	17	5	crossed: groups: refused
-hammer/crossed	41	13	crossed: groups: rows
-hammer/crossed	26	8	crossed: groups: s4ql: division by zero
-hammer/crossed	18	6	crossed: groups: too big
-hammer/crossed	36	12	crossed: join: 1/1: no such table: goods
-hammer/crossed	7	2	crossed: join: 1/1: no such table: parts
-hammer/crossed	27	9	crossed: join: ran
-hammer/crossed	15	5	crossed: join: rows
-hammer/crossed	12	4	crossed: join: s4ql: division by zero
-hammer/crossed	9	3	crossed: join: too big
-hammer/crossed	7	2	crossed: left join: 1/1: ESCAPE expression must be a single character
-hammer/crossed	29	9	crossed: left join: 1/1: no such table: goods
-hammer/crossed	8	2	crossed: left join: 1/1: no such table: parts
-hammer/crossed	37	12	crossed: left join: ran
-hammer/crossed	7	2	crossed: left join: refused
-hammer/crossed	16	5	crossed: left join: rows
-hammer/crossed	7	2	crossed: left join: s4ql: division by zero
-hammer/crossed	7	2	crossed: left join: too big
-hammer/crossed	8	2	crossed: select: 1/1: ESCAPE expression must be a single character
-hammer/crossed	104	34	crossed: select: 1/1: no such table: goods
-hammer/crossed	91	30	crossed: select: ran
-hammer/crossed	24	8	crossed: select: refused
-hammer/crossed	45	15	crossed: select: rows
-hammer/crossed	26	8	crossed: select: s4ql: division by zero
-hammer/crossed	8	2	crossed: select: s4ql: integer overflow
-hammer/crossed	23	7	crossed: select: too big
-hammer/crossed	16	5	crossed: subquery: 1/1: ESCAPE expression must be a single character
-hammer/crossed	121	40	crossed: subquery: 1/1: no such table: goods
-hammer/crossed	28	9	crossed: subquery: 1/1: no such table: parts
-hammer/crossed	109	36	crossed: subquery: ran
+hammer/crossed	22	7	crossed: body: too big
+hammer/crossed	39	13	crossed: delete: 1/1: no such table: goods
+hammer/crossed	20	6	crossed: delete: 8/8: attempt to write a readonly database
+hammer/crossed	106	35	crossed: delete: ran
+hammer/crossed	66	22	crossed: distinct: 1/1: no such table: goods
+hammer/crossed	3	1	crossed: distinct: 1/1: no such table: parts
+hammer/crossed	43	14	crossed: distinct: ran
+hammer/crossed	11	3	crossed: distinct: refused
+hammer/crossed	27	9	crossed: distinct: rows
+hammer/crossed	15	5	crossed: distinct: s4ql: division by zero
+hammer/crossed	11	3	crossed: distinct: s4ql: integer overflow
+hammer/crossed	7	2	crossed: distinct: too big
+hammer/crossed	52	17	crossed: groups: 1/1: no such table: goods
+hammer/crossed	48	16	crossed: groups: ran
+hammer/crossed	9	3	crossed: groups: refused
+hammer/crossed	16	5	crossed: groups: rows
+hammer/crossed	13	4	crossed: groups: s4ql: division by zero
+hammer/crossed	10	3	crossed: groups: too big
+hammer/crossed	115	38	crossed: join of a union all: 1/1: no such table: zeros
+hammer/crossed	55	18	crossed: join of a union all: ran
+hammer/crossed	193	64	crossed: join of a union all: refused
+hammer/crossed	111	37	crossed: join of a union all: rows
+hammer/crossed	3	1	crossed: join of bodies: 1/1: ESCAPE expression must be a single character
+hammer/crossed	26	8	crossed: join of bodies: 1/1: integer overflow
+hammer/crossed	116	38	crossed: join of bodies: 1/1: no such table: goods
+hammer/crossed	41	13	crossed: join of bodies: 1/1: no such table: parts
+hammer/crossed	59	19	crossed: join of bodies: ran
+hammer/crossed	74	24	crossed: join of bodies: refused
+hammer/crossed	83	27	crossed: join of bodies: rows
+hammer/crossed	23	7	crossed: join of bodies: s4ql: division by zero
+hammer/crossed	11	3	crossed: join of bodies: s4ql: integer overflow
+hammer/crossed	9	3	crossed: join of bodies: too big
+hammer/crossed	32	10	crossed: join: 1/1: no such table: goods
+hammer/crossed	3	1	crossed: join: 1/1: no such table: parts
+hammer/crossed	20	6	crossed: join: ran
+hammer/crossed	6	2	crossed: join: rows
+hammer/crossed	7	2	crossed: join: s4ql: division by zero
+hammer/crossed	4	1	crossed: join: too big
+hammer/crossed	3	1	crossed: left join: 1/1: ESCAPE expression must be a single character
+hammer/crossed	27	9	crossed: left join: 1/1: no such table: goods
+hammer/crossed	3	1	crossed: left join: 1/1: no such table: parts
+hammer/crossed	27	9	crossed: left join: ran
+hammer/crossed	3	1	crossed: left join: refused
+hammer/crossed	11	3	crossed: left join: rows
+hammer/crossed	6	2	crossed: left join: s4ql: division by zero
+hammer/crossed	4	1	crossed: left join: too big
+hammer/crossed	12	4	crossed: select: 1/1: ESCAPE expression must be a single character
+hammer/crossed	85	28	crossed: select: 1/1: no such table: goods
+hammer/crossed	60	20	crossed: select: ran
+hammer/crossed	10	3	crossed: select: refused
+hammer/crossed	33	11	crossed: select: rows
+hammer/crossed	17	5	crossed: select: s4ql: division by zero
+hammer/crossed	5	1	crossed: select: s4ql: integer overflow
+hammer/crossed	16	5	crossed: select: too big
+hammer/crossed	9	3	crossed: subquery: 1/1: ESCAPE expression must be a single character
+hammer/crossed	72	24	crossed: subquery: 1/1: no such table: goods
+hammer/crossed	23	7	crossed: subquery: 1/1: no such table: parts
+hammer/crossed	86	28	crossed: subquery: ran
 hammer/crossed	17	5	crossed: subquery: refused
-hammer/crossed	53	17	crossed: subquery: rows
-hammer/crossed	30	10	crossed: subquery: s4ql: division by zero
-hammer/crossed	8	2	crossed: subquery: s4ql: integer overflow
-hammer/crossed	22	7	crossed: subquery: too big
-hammer/crossed	122	40	crossed: update: 1/1: no such table: goods
-hammer/crossed	64	21	crossed: update: 8/8: attempt to write a readonly database
-hammer/crossed	226	75	crossed: update: ran
-hammer/crossed	41	13	crossed: update: too big
-hammer/crossed	67	22	crossed: window: 1/1: no such table: goods
-hammer/crossed	7	2	crossed: window: 1/1: no such table: parts
-hammer/crossed	53	17	crossed: window: ran
-hammer/crossed	18	6	crossed: window: refused
-hammer/crossed	36	12	crossed: window: rows
-hammer/crossed	24	8	crossed: window: s4ql: division by zero
-hammer/crossed	6	2	crossed: window: s4ql: real result that is not finite
-hammer/crossed	17	5	crossed: window: too big
-hammer/crossed	3	1	drop index: 1/1: no such index: …
-hammer/crossed	16	5	drop index: ok
-hammer/crossed	140	46	failed: no lease
-hammer/crossed	308	102	failed: timeout
-hammer/crossed	15	5	fault: conflict
-hammer/crossed	10	3	fault: cut-off
-hammer/crossed	25	8	fault: lost request
-hammer/crossed	24	8	fault: lost response
-hammer/crossed	26	8	fault: no answer
-hammer/crossed	4	1	fault: outage
-hammer/crossed	50	16	fault: slow way
-hammer/crossed	7	2	fault: write applied after its caller gave up
-hammer/crossed	33	11	fault: write stuck in the network
-hammer/crossed	12	4	indexes dropped while the rows of a query that read by them were open
+hammer/crossed	23	7	crossed: subquery: rows
+hammer/crossed	18	6	crossed: subquery: s4ql: division by zero
+hammer/crossed	7	2	crossed: subquery: s4ql: integer overflow
+hammer/crossed	9	3	crossed: subquery: too big
+hammer/crossed	90	30	crossed: update: 1/1: no such table: goods
+hammer/crossed	36	12	crossed: update: 8/8: attempt to write a readonly database
+hammer/crossed	147	49	crossed: update: ran
+hammer/crossed	18	6	crossed: update: too big
+hammer/crossed	49	16	crossed: window: 1/1: no such table: goods
+hammer/crossed	5	1	crossed: window: 1/1: no such table: parts
+hammer/crossed	40	13	crossed: window: ran
+hammer/crossed	10	3	crossed: window: refused
+hammer/crossed	26	8	crossed: window: rows
+hammer/crossed	14	4	crossed: window: s4ql: division by zero
+hammer/crossed	4	1	crossed: window: s4ql: real result that is not finite
+hammer/crossed	8	2	crossed: window: too big
+hammer/crossed	8	2	drop index: ok
+hammer/crossed	142	47	failed: no lease
+hammer/crossed	346	115	failed: timeout
+hammer/crossed	17	5	fault: conflict
+hammer/crossed	7	2	fault: cut-off
+hammer/crossed	36	12	fault: lost request
+hammer/crossed	32	10	fault: lost response
+hammer/crossed	28	9	fault: no answer
+hammer/crossed	3	1	fault: outage
+hammer/crossed	55	18	fault: slow way
+hammer/crossed	9	3	fault: write applied after its caller gave up
+hammer/crossed	63	21	fault: write stuck in the network
+hammer/crossed	4	1	indexes dropped while the rows of a query that read by them were open
 hammer/crossed	40	=	integrity checks after the replay
 hammer/crossed	40	=	integrity checks at the end
-hammer/crossed	350	116	query not read to its end
-hammer/crossed	309	103	read-only transactions
-hammer/crossed	133	44	refused for the type
-hammer/crossed	28	9	replays of a log with an index
-hammer/crossed	554	184	rows of several columns
-hammer/crossed	50	16	selects read by an index
-hammer/crossed	132	44	selects with LIMIT that succeeded
-hammer/crossed	49	16	selects with ORDER BY that gave rows
-hammer/crossed	262	87	selects with ORDER BY with SQLite's error
-hammer/crossed	323	107	selects with arithmetic that succeeded in a transaction
-hammer/crossed	329	109	selects with arithmetic that succeeded of their own
-hammer/crossed	38	12	selects with subqueries that gave rows
-hammer/crossed	112	37	selects with subqueries that succeeded
-hammer/crossed	63	21	selects with subqueries that succeeded in a transaction
-hammer/crossed	49	16	selects with subqueries that succeeded of their own
-hammer/crossed	104	34	selects with subqueries with SQLite's error
-hammer/crossed	1801	600	skipped
-hammer/crossed	3949	1316	statements in a transaction
-hammer/crossed	400	133	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer/crossed	152	50	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer/crossed	108	36	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-hammer/crossed	220	73	statements that do nothing in a transaction, compared with SQLite
-hammer/crossed	180	60	statements that do nothing, compared with SQLite
-hammer/crossed	134	44	statements with a value on the left
-hammer/crossed	8	2	statements with a value on the left read by a key or an index
-hammer/crossed	8	2	statements with a value on the left that found rows
-hammer/crossed	69	23	statements with a value on the left with SQLite's error
-hammer/crossed	1765	588	statements with arithmetic
-hammer/crossed	49	16	statements with arithmetic refused for its types in a transaction
-hammer/crossed	53	17	statements with arithmetic refused for its types of their own
-hammer/crossed	83	27	statements with arithmetic that failed: s4ql: division by zero in a transaction
-hammer/crossed	56	18	statements with arithmetic that failed: s4ql: division by zero of their own
-hammer/crossed	18	6	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-hammer/crossed	18	6	statements with arithmetic that failed: s4ql: integer overflow of their own
+hammer/crossed	370	123	query not read to its end
+hammer/crossed	314	104	read-only transactions
+hammer/crossed	396	132	refused for the type
+hammer/crossed	32	10	replays of a log with an index
+hammer/crossed	621	207	rows of several columns
+hammer/crossed	114	38	rows: do nothing: ok
+hammer/crossed	29	9	rows: fails before its rows: attempt to write a readonly database
+hammer/crossed	40	13	rows: fails before its rows: no such table
+hammer/crossed	29	9	rows: insert in a read-only transaction: attempt to write a readonly database
+hammer/crossed	10	3	rows: insert in a read-only transaction: no such table
+hammer/crossed	16	5	rows: insert in a write transaction: no such table
+hammer/crossed	57	19	rows: insert in a write transaction: ok
+hammer/crossed	32	10	selects read by an index
+hammer/crossed	216	72	selects with LIMIT that succeeded
+hammer/crossed	102	34	selects with ORDER BY that gave rows
+hammer/crossed	333	111	selects with ORDER BY with SQLite's error
+hammer/crossed	236	78	selects with arithmetic that succeeded in a transaction
+hammer/crossed	226	75	selects with arithmetic that succeeded of their own
+hammer/crossed	21	7	selects with subqueries that gave rows
+hammer/crossed	83	27	selects with subqueries that succeeded
+hammer/crossed	47	15	selects with subqueries that succeeded in a transaction
+hammer/crossed	36	12	selects with subqueries that succeeded of their own
+hammer/crossed	77	25	selects with subqueries with SQLite's error
+hammer/crossed	1516	505	skipped
+hammer/crossed	3998	1332	statements in a transaction
+hammer/crossed	559	186	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/crossed	196	65	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/crossed	105	35	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/crossed	338	112	statements that do nothing in a transaction, compared with SQLite
+hammer/crossed	221	73	statements that do nothing, compared with SQLite
+hammer/crossed	91	30	statements with a value on the left
+hammer/crossed	9	3	statements with a value on the left read by a key or an index
+hammer/crossed	3	1	statements with a value on the left that found rows
+hammer/crossed	44	14	statements with a value on the left with SQLite's error
+hammer/crossed	1234	411	statements with arithmetic
+hammer/crossed	36	12	statements with arithmetic refused for its types in a transaction
+hammer/crossed	31	10	statements with arithmetic refused for its types of their own
+hammer/crossed	41	13	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer/crossed	45	15	statements with arithmetic that failed: s4ql: division by zero of their own
+hammer/crossed	15	5	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+hammer/crossed	16	5	statements with arithmetic that failed: s4ql: integer overflow of their own
 hammer/crossed	6	2	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-hammer/crossed	9	3	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer/crossed	764	254	statements with arithmetic with SQLite's error
-hammer/crossed	264	88	statements with subqueries
-hammer/crossed	112	37	statements with subqueries that succeeded, whose subqueries the engine did not compute
-hammer/crossed	7	2	statements with two subqueries or more that succeeded
-hammer/crossed	3071	1023	succeeded
-hammer/crossed	735	245	transactions committed
-hammer/crossed	10	3	transactions not committed
-hammer/crossed	232	77	transactions rolled back
-hammer/crossed	14	4	transactions unknown
-hammer/crossed	24	8	unknown
-hammer/crossed	739	246	updates and deletes
-hammer/crossed	189	63	updates and deletes that succeeded and changed rows
-hammer/crossed	306	102	updates and deletes with SQLite's error
-hammer/crossed	7	2	updates with arithmetic that changed rows in a transaction
-hammer/crossed	11	3	updates with arithmetic that changed rows of their own
-hammer/crossed	8	2	updates with arithmetic that succeeded in a transaction
-hammer/crossed	13	4	updates with arithmetic that succeeded of their own
-hammer/crossed	2135	711	upserts
-hammer/crossed	640	213	upserts in a transaction whose count of changes is compared with SQLite
-hammer/crossed	204	68	upserts of their own in the log, checked by the rules
-hammer/crossed	203	67	upserts of their own whose count of changes is compared with SQLite
-hammer/crossed	250	83	upserts that change no row, compared with SQLite
-hammer/crossed	518	172	upserts with DO NOTHING that succeeded and changed a row
-hammer/crossed	575	191	upserts with DO NOTHING that succeeded and changed no row
-hammer/crossed	816	272	upserts with SQLite's error
+hammer/crossed	3	1	statements with arithmetic that failed: s4ql: real result that is not finite of their own
+hammer/crossed	541	180	statements with arithmetic with SQLite's error
+hammer/crossed	188	62	statements with subqueries
+hammer/crossed	84	28	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer/crossed	5	1	statements with two subqueries or more that succeeded
+hammer/crossed	3378	1126	succeeded
+hammer/crossed	727	242	transactions committed
+hammer/crossed	27	9	transactions not committed
+hammer/crossed	239	79	transactions rolled back
+hammer/crossed	8	2	transactions unknown
+hammer/crossed	25	8	unknown
+hammer/crossed	558	186	updates and deletes
+hammer/crossed	142	47	updates and deletes that succeeded and changed rows
+hammer/crossed	203	67	updates and deletes with SQLite's error
+hammer/crossed	9	3	updates with arithmetic that changed rows in a transaction
+hammer/crossed	3	1	updates with arithmetic that changed rows of their own
+hammer/crossed	10	3	updates with arithmetic that succeeded in a transaction
+hammer/crossed	4	1	updates with arithmetic that succeeded of their own
+hammer/crossed	2283	761	upserts
+hammer/crossed	718	239	upserts in a transaction whose count of changes is compared with SQLite
+hammer/crossed	243	81	upserts of their own in the log, checked by the rules
+hammer/crossed	233	77	upserts of their own whose count of changes is compared with SQLite
+hammer/crossed	261	87	upserts that change no row, compared with SQLite
+hammer/crossed	583	194	upserts with DO NOTHING that succeeded and changed a row
+hammer/crossed	629	209	upserts with DO NOTHING that succeeded and changed no row
+hammer/crossed	806	268	upserts with SQLite's error
 hammer/ordered	1483	494	NULL values in the log
 hammer/ordered	2700	900	SQLite's error
 hammer/ordered	860	286	commits
