@@ -1736,3 +1736,9 @@ internal/engine/spool.go spooledGroups.put condition: i < g.explicit => true
 # An argument order that changes nothing.
 internal/engine/operator.go build.types swap arguments: comparable(valueClass(c.value), tested) => comparable(tested, valueClass(c.value))
 	comparable is symmetric.
+
+# The pilot of the sample of 2026-12-26.
+internal/core/cache.go conn.create condition: len(t.foreignKeys) == 0 => false
+	recordForeignKeys then deletes the rows of a table that has none, since a drop deletes them with the table, and inserts none.
+internal/engine/body.go written.leftJoins condition: slices.ContainsFunc(l.query.Select.Joins, func(j stmt.Join) bool { return j.Left }) => true
+	The answer only saves the look at an expression that no left join is in. nullRow and outer test each join for Left themselves, and an expression that small counts has at most 1,000 parts, fewer than they look at.

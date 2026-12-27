@@ -78,7 +78,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		reads.usage, reads.sets, reads.ordered = how.usage, how.sets, how.ordered
 		reads.outside, reads.aggSubOutside = how.outside, how.aggSubOutside
 	}
-	from := build{r: r, args: args, limit: limit, env: env, how: reads, unread: q.Unread}
+	from := build{r: r, args: args, limit: limit, env: env, how: reads}
 	root, err := from.prepareLevels(ctx, q)
 	if err != nil {
 		return nil, err
@@ -131,7 +131,6 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		return nil, err
 	}
 	i.plantPositions(root.columns)
-	from.unread = nil
 	bodies := root.bodies()
 	segments, err := from.planLevels(ctx, root, true)
 	if err != nil {
