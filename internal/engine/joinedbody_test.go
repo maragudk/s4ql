@@ -308,6 +308,17 @@ func TestEngine_joinedBodyErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("should give the error of a body that several places read at the first of them, before the rows of a later arm", func(t *testing.T) {
+		d := joinedLines(t)
+		const src = "with x as (select g, sum(" + big + ") as m from l group by g) select x.m from x where 2 < 1 union all select k from g union all select y.m from g join x as y on y.g = g.k where 1 = 0"
+		o := d.o.run(t, src)
+		is.Equal(t, "1/1: integer overflow", o.err)
+		is.Equal(t, 0, len(o.rows))
+		got := d.i.query(src)
+		is.Equal(t, "integer overflow", got.message)
+		is.Equal(t, 0, len(got.before))
+	})
+
 	t.Run("should give SQLite's error for a star over two bodies of one name, and refuse one over a table and a body", func(t *testing.T) {
 		d := joinedLines(t)
 		for _, src := range []string{

@@ -1758,3 +1758,7 @@ stmt/recognize.go starBefore constant: k-1 => k-0
 	The result column that an ORDER BY names by its alias, its expression, or its position is no *: orderPosition tests that one itself.
 internal/expr/function.go firstCharacter operator: c < 0xfe => c <= 0xfe
 	0xfe has no low bit, so the mask of the case gives 0, as the default does.
+internal/engine/distinct.go build.distinctRows condition: d.signed(s.table) => true
+	Equal rows without a REAL are the same values, so the last of them is what the first is. A computed column is never read in the order of a key.
+internal/format/check.go checkChoice constant: return 0, err => return 1, err
+	Every caller drops the type where there is an error.

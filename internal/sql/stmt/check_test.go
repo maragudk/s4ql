@@ -1709,6 +1709,7 @@ var checkCases = []checkCase{
 	{name: "lower of min of number", src: "select lower(min(1)) from t", err: "s4ql: not supported: number as an argument (at offset 13)"},
 	{name: "lower of min of blob", src: "select lower(min(x'01')) from t", err: "s4ql: not supported: blob as an argument (at offset 13)"},
 	{name: "hex of min of NULL", src: "select hex(min(null)) from t", err: "s4ql: not supported: NULL as an argument (at offset 11)"},
+	{name: "lower of min of randomblob", src: "select lower(min(randomblob(4))) from t", err: "s4ql: not supported: blob as an argument (at offset 13)"},
 	{name: "randomblob of min of real", src: "select randomblob(min(1.5)) from t", err: "s4ql: not supported: real as the length of randomblob (at offset 18)"},
 	{name: "randomblob of min of text", src: "select randomblob(min('a')) from t", err: "s4ql: not supported: text as the length of randomblob (at offset 18)"},
 	{name: "count(*) in parentheses", src: "select (count(*)) from t", err: "s4ql: not supported: parentheses; leave them out, which gives the same value (at offset 7)"},
