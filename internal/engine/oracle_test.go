@@ -469,7 +469,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 				return ""
 			}
 			// Fewer rows than a LIMIT allows have s4ql read them all.
-			if limit, ok := stmttest.BoundValue(sel.Limit, args).(int64); ok && limit >= 0 && int64(len(got.rows)) >= limit {
+			if limit, ok := stmttest.BoundValue(sel.Limit, args).(int64); ok && limit >= 0 && int64(len(got.rows)) >= limit && !stmttest.HasWindow(sel) {
 				return ""
 			}
 			form.Sorted = true

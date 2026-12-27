@@ -19,8 +19,9 @@ type crossedSequence struct {
 	long int
 }
 
-// newCrossedSequence draws the rows of the tables, those of zeros from the stream joins. goods has a column of each type, whose integers are often 0 and
-// whose nullable columns are often NULL, parts, which is smaller, shares its names, and zeros has reals of both signs of 0.
+// newCrossedSequence draws the rows of the tables, those of zeros from the stream joins. goods has a column of each type,
+// whose integers are often 0 and whose nullable columns are often NULL. parts is smaller and shares its names. zeros has
+// reals of both signs of 0.
 func newCrossedSequence(r, joins Rand) *crossedSequence {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
 	s := &crossedSequence{long: LengthLimit * 6 / 10, setup: []string{
@@ -77,9 +78,9 @@ func (s *crossedSequence) next(r, joins Rand) Call {
 	case joins.IntN(10) < 3:
 		d.r = joins
 		switch joins.IntN(10) {
-		case 0, 1, 2:
+		case 0, 1:
 			return d.bodies()
-		case 3, 4, 5:
+		case 2, 3, 4, 5:
 			return d.unions()
 		case 6:
 			return d.records()
@@ -310,15 +311,27 @@ func (d *crossedDraw) bodies() Call {
 	window := d.pick("count(*) over ()", "count(*) over ()", "row_number() over (order by x.k, y.k)", "row_number() over (partition by coalesce(x.k, "+strings.Replace(a, ".b", ".a", 1)+") order by x.k, y.k), count(*) over ()")
 	src := "select x.k, " + list + ", " + window + " from " + x + d.pick(" join ", " join ", " left join ") + y + " on y.k = x." + d.pick("k", "k", "g", "h")
 	if d.r.IntN(4) == 0 {
-		// A subquery keeps a body out of the join, which then computes its columns that nothing names too.
+		// Without a subquery, for which s4ql can run a body alone and compute columns that nothing names.
 		src += " where " + d.condition("x", 0)
 	}
 	return d.call(src+d.pick("", " order by x.k, y.k", " order by x.k, y.k limit 2"), true)
 }
 
 // records draws a select that groups by two names of one value, the text of which can be so long that SQLite's record of
-// a row has no room for it twice.
+// a row has no room for it twice, or one whose condition fails for a later row or
+// for every one.
 func (d *crossedDraw) records() Call {
+	if d.r.IntN(5) < 2 {
+		end := d.pick("", " order by 1")
+		large := int64(9223372036854775807 - d.r.IntN(4))
+		switch d.r.IntN(3) {
+		case 0:
+			return d.call("select distinct "+d.pick("t.g, t.h", "t.r", "t.k + 1")+" from goods as t where t.k + "+d.arg(large)+" > 0"+end, true)
+		case 1:
+			return d.call("select x.k from (select k, k + "+d.arg(large)+" as a from goods) as x where x.a > 0"+end, true)
+		}
+		return d.call("select t.k, t.g from goods as t where t.s like "+d.arg("%")+" escape "+d.arg(d.pick("ab", "ab", ""))+end, true)
+	}
 	body := "(select k, g, h, s, " + d.pick("s as c", "s as c", "g as c") + ", s as d from goods" + d.pick("", "", "", " where k > 1", " where h <> 0") + ")"
 	if d.r.IntN(4) == 0 {
 		body = "(select k, g, s, c, c as d from " + body + ")"
@@ -329,11 +342,11 @@ func (d *crossedDraw) records() Call {
 // groups groups the rows of a body, or of a join of two, beside calls of min and max, of which one decides on the row
 // that shows the zero of a group, or that a window function computes the columns of a body from.
 func (d *crossedDraw) groups() Call {
-	if d.r.IntN(2) == 0 {
+	if d.r.IntN(5) < 2 {
 		// SQLite takes the two calls of a subquery for two, and of one value under two names for one.
 		calls := d.pick("min(s), max(k), min(s)", "min(s), max(k), min(s)", "min(s), max(k), max(s)", "max(p), min(k), max(q)", "max(a), min(k)", "min(z), max(k)")
 		body := "(select k, a, k + 1 as p, k + 1 as q, (select max(k) from parts) as s, z - " + d.pick("0", "0", "0", "1", "1", "2", "0.0", "1.0") + " as z from zeros" + d.pick("", "", " where k > 1") + ") as b"
-		if d.r.IntN(3) > 0 {
+		if d.r.IntN(5) > 0 {
 			// SQLite sorts the rows of an arm of a UNION, and computes the term of the group again for that.
 			return d.call("select z, "+d.pick("max(k)", "min(k)")+" from "+body+" group by z union select 7.0, 1", true)
 		}
@@ -341,7 +354,7 @@ func (d *crossedDraw) groups() Call {
 	}
 	of := d.pick("min", "min", "min", "max")
 	calls := []string{of + "(y.a)", of + "(y.b)"}
-	if other := d.pick("", "min(x.k)", "max(x.k)", "max(x.k)", "max(x.k)"); other != "" {
+	if other := d.pick("", "min(x.k)", "max(x.k)", "max(x.k)", "max(x.k)", "max(x.k)"); other != "" {
 		at := []int{0, 1, 1, 1, 1, 2}[d.r.IntN(6)]
 		calls = append(calls[:at:at], append([]string{other}, calls[at:]...)...)
 	}
@@ -350,14 +363,14 @@ func (d *crossedDraw) groups() Call {
 		"(select z.k, z.k as a, z.k as b from goods as z join goods as w on w.k = z.k) as y", "(select z.k, z.k + 1 as a, z.k + 1 as b from goods as z join parts as w on w.k = z.k) as y",
 		"(select k, h as a, h as b from parts) as y", "(select k, h + 1 as a, h + 1 as b from goods) as y")
 	return d.call("select coalesce(x.g, x.bad) as c, "+strings.Join(calls, ", ")+", count(*) over () from (select k, "+d.pick("g", "k / 9 as g", "k / 9 as g")+", "+d.pick("abs(k - 9223372036854775807 - 2)", "abs(k - 9223372036854775807 - 2)", "abs(k - 9223372036854775807 - 2)", "abs(h - 9223372036854775807 - 1)")+" as bad from goods) as x"+
-		d.pick(" left join ", " left join ", " left join ", " left join ", " join ")+y+" on y.k = x."+d.pick("k", "k", "k", "h")+" group by c", true)
+		d.pick(" left join ", " left join ", " left join ", " left join ", " join ")+y+" on y.k = x.k group by c", true)
 }
 
 // unions joins the rows of a UNION ALL, whose equal rows differ in the sign of a zero, to those of a table or of another one,
 // and has them show in an order that ties them, or show the first of those that are equal.
 func (d *crossedDraw) unions() Call {
 	// No value of the first two kinds is -0.0.
-	kind := d.r.IntN(6)
+	kind := d.r.IntN(8)
 	arm := func() string {
 		z := d.pick("z", "z", "z * 1.0 as z")
 		switch kind {
@@ -382,6 +395,11 @@ func (d *crossedDraw) unions() Call {
 	}
 	from := " from " + p + " as p" + d.pick(" cross join ", " cross join ", " join ", " left join ") + x + " as x on " + at + " = p.a"
 	limit := " limit " + d.pick("1", "2", "3", "5")
+	if d.r.IntN(5) == 0 {
+		// A compound and a body around it leave out the columns of the first item that tell the rows of the second apart.
+		whole := with + "select x.z" + from + " union all select " + map[bool]string{true: "1", false: "1.0"}[kind == 1 && x != "zeros"]
+		return d.call(d.pick(whole+" order by 1"+limit, "select b.z, row_number() over (order by b.z) as n from ("+whole+") as b order by n"+limit, "select b.z from ("+whole+") as b order by b.z"+limit), true)
+	}
 	of := " from (select p.a, p.z, x.a as b, x.z as y, count(*) over () as n" + from + ") as q"
 	switch d.r.IntN(10) {
 	case 0, 1, 2, 3, 4:
@@ -393,7 +411,7 @@ func (d *crossedDraw) unions() Call {
 	case 7:
 		return d.call(with+"select a, y, count(*)"+of+" group by a, y", true)
 	case 8:
-		return d.call(with+"select "+d.pick("min(z)", "max(y)", "sum(b), min(y)")+of, true)
+		return d.call(with+"select "+d.pick("min(z)", "max(y)", "sum(b), min(y)", "sum(z)", "min(a * 0.0)", "max(z + 0.0)", "count(distinct y)")+of, true)
 	}
 	z := "z"
 	if kind == 1 && x != "zeros" {

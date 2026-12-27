@@ -726,6 +726,24 @@ func (r *Raised) Subqueries(i int) []string {
 	return r.queries(r.Operators[i].node, RaisedForm{Hard: []int{i}})
 }
 
+// Bodies gives the text of every select, the whole statement first, that holds the operator at the place i, each alone. A body
+// computes there what the statement around it reads of one row alone.
+func (r *Raised) Bodies(i int) []string {
+	var texts []string
+	of := r.Operators[i].node.Bounds()
+	ast.Walk(r.root, func(n ast.Node) bool {
+		b := n.Bounds()
+		if of.Start < b.Start || of.End > b.End {
+			return false
+		}
+		if sel, ok := n.(*ast.Select); ok {
+			texts = append(texts, r.text(sel, RaisedForm{Hard: []int{i}}))
+		}
+		return true
+	})
+	return texts
+}
+
 // Queries gives the text of every select in parentheses, each alone.
 func (r *Raised) Queries() []string { return r.queries(nil, RaisedForm{Hard: []int{}}) }
 

@@ -9,12 +9,12 @@ import (
 )
 
 // UnionJoined ends the name of a refusal of [UnionJoinRefusals].
-const UnionJoined = " over a join of a UNION ALL with a real that can be both 0.0 and -0.0"
+const UnionJoined = " over a join of a UNION ALL whose order shows"
 
 // UnionJoinRefusals gives each message with which s4ql may refuse the statement s since it takes a row by the order of a
-// join with a UNION ALL, which SQLite writes once for each arm: at a LIMIT or a row_number of a join of two, and at
-// a DISTINCT, a GROUP BY, an aggregate, or a UNION over a body with a join in which one stands after the first item. A
-// column of the UNION ALL can be a real that is -0.0. columnsOf is as for [MergedRefusals].
+// join with a UNION ALL, which SQLite writes once for each arm: at a LIMIT or a row_number of a join of two, or of a
+// compound or a body in which one stands after the first item, and at a DISTINCT, a GROUP BY, an aggregate, or a UNION
+// over such a body. What it shows can be -0.0, or is a sum. columnsOf is as for [MergedRefusals].
 //
 // These are all that a refusal can be, and not all of them are due: a statement that s4ql answers is judged by its rows.
 func UnionJoinRefusals(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) []string {
@@ -79,7 +79,7 @@ func (u *unionJoins) body(b *stmt.Body) unionRows {
 			}
 		}
 		rows.alike = !a.Union
-		if a.Union && rows.armed {
+		if a.Union && rows.armed && rows.any() {
 			u.refuse(b.Arms[i].Offset, "UNION")
 		}
 	}
@@ -121,7 +121,8 @@ func (r unionRows) can(n stmt.Name) bool {
 func (u *unionJoins) read(q *stmt.Select) unionRows {
 	var from unionRows
 	from.signed = map[string]bool{}
-	within := false
+	// within is whether a body has the order of such a join, and tied whether rows of it can tie.
+	within, tied := false, false
 	for i, b := range q.Bodies() {
 		table, item := q.Table, q.Alias.Value
 		if i > 0 {
@@ -140,42 +141,38 @@ func (u *unionJoins) read(q *stmt.Select) unionRows {
 			continue
 		}
 		rows := u.body(b)
-		within = within || rows.armed
+		within, tied = within || rows.armed, tied || rows.armed && rows.alike
 		from.armed, from.turned = from.armed || rows.armed || i > 0 && rows.alike, from.turned || rows.turned || from.alike && rows.alike
 		from.alike = from.alike || rows.alike
 		from.add(item, rows.signed)
 	}
 	grouped := q.HasAggregate() || q.GroupBy != nil
-	if from.any() {
-		if from.turned {
-			for _, r := range q.Results {
-				eachExpression(r.Value.Expression, func(e stmt.Expression) {
-					if e.Kind == stmt.ExprWindow && e.Window.Function == stmt.WindowRowNumber {
-						u.refuse(e.Span.Start, "row_number")
-					}
-				})
-			}
-			for _, c := range q.OrderBy {
-				eachExpression(c.Expression, func(e stmt.Expression) {
-					if e.Kind == stmt.ExprWindow && e.Window.Function == stmt.WindowRowNumber {
-						u.refuse(e.Span.Start, "row_number")
-					}
-				})
-			}
-			if q.Limited() && !q.Distinct && !grouped {
-				u.refuse(q.Limit.Span.Start, "LIMIT")
+	if from.any() && (from.turned || tied) {
+		number := func(e stmt.Expression) {
+			if e.Kind == stmt.ExprWindow && e.Window.Function == stmt.WindowRowNumber {
+				u.refuse(e.Span.Start, "row_number")
 			}
 		}
-		if within {
-			if q.Distinct && !q.Compound {
-				u.refuse(q.DistinctAt, "DISTINCT")
+		for _, r := range q.Results {
+			eachExpression(r.Value.Expression, number)
+		}
+		for _, c := range q.OrderBy {
+			eachExpression(c.Expression, number)
+		}
+		if q.Limited() && !q.Distinct && !grouped {
+			u.refuse(q.Limit.Span.Start, "LIMIT")
+		}
+	}
+	if within {
+		for i, e := range q.GroupBy {
+			if e = aliased(q, e); q.HasWindow() && e.Kind != stmt.ExprColumn || signs(e, from) {
+				u.refuse(q.GroupOffsets[i], "GROUP BY")
 			}
-			for _, offset := range q.GroupOffsets {
-				u.refuse(offset, "GROUP BY")
-			}
-			for _, e := range aggregatesOf(q, func(a stmt.Aggregate) bool {
-				return a != stmt.AggCountStar && a != stmt.AggCount && a != stmt.AggCountDistinct
-			}) {
+		}
+		for _, e := range aggregatesOf(q, func(a stmt.Aggregate) bool {
+			return a != stmt.AggCountStar && a != stmt.AggCount && a != stmt.AggCountDistinct
+		}) {
+			if e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg || signs(e.Operands[0], from) {
 				u.refuse(e.Span.Start, "aggregate")
 			}
 		}
@@ -215,6 +212,9 @@ func (u *unionJoins) read(q *stmt.Select) unionRows {
 			name = r.Text
 		}
 		out.signed[asciiFold(name)] = signs(e, from)
+	}
+	if within && q.Distinct && !q.Compound && out.any() {
+		u.refuse(q.DistinctAt, "DISTINCT")
 	}
 	return out
 }

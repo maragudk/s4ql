@@ -478,3 +478,14 @@ func TestRaised_Text_parameters(t *testing.T) {
 		})
 	}
 }
+
+func TestRaised_Bodies(t *testing.T) {
+	t.Run("should give each select that holds the operator, and none beside it", func(t *testing.T) {
+		r, err := stmttest.Raise("select x.a, y.b from (select k, a / k as a from t) as x join (select k, b from u) as y on y.k = x.k", 0)
+		is.NotError(t, err)
+		is.Equal(t, 1, len(r.Operators))
+		bodies := r.Bodies(0)
+		is.Equal(t, 2, len(bodies))
+		is.True(t, strings.Contains(bodies[1], "from t") && !strings.Contains(bodies[1], "join"), bodies[1])
+	})
+}

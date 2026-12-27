@@ -499,15 +499,17 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			return err
 		}
 	}
-	fields := key[:g.explicit:g.explicit]
-	if !r.bugs.groupRepeatedOnce {
-		// SQLite's record has the value of a term that Merge left out again.
-		for i, k := range r.keys {
-			fields = append(fields, slices.Repeat(key[i:i+1], k.repeated)...)
-		}
-	}
-	if g.recordLength(fields, out, sequence) > int64(g.limit) {
+	if g.recordLength(key[:g.explicit], out, sequence) > int64(g.limit) {
 		return &stepError{err: tooBig()}
+	}
+	if r.repeatedTerms != nil {
+		fields := slices.Clone(out)
+		for i, k := range r.keys[:g.explicit] {
+			fields = append(fields, slices.Repeat(key[i:i+1], k.copies(r.repeatedTerms))...)
+		}
+		if sorterLength(fields, nil, nil, g.limited, sequence) > int64(g.limit) {
+			return longOrder(r.offset)
+		}
 	}
 	return s.Put(ctx, key, out)
 }
@@ -593,6 +595,8 @@ type groupResultRecord struct {
 	keys              []groupKey
 	limit, offset     int
 	limited, optional bool
+	// repeated is the [stmt.Select.GroupRepeated] of the groups if one of their terms has several names, or nil.
+	repeated []int
 }
 
 func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) error {
@@ -601,17 +605,40 @@ func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) er
 		if k.result == 0 {
 			fields = append(fields, group[k.group-1])
 		}
-		if k.group > 0 {
-			fields = append(fields, slices.Repeat(group[k.group-1:][:1], k.repeated)...)
+	}
+	if sorterLength(fields, nil, nil, r.limited, sequence) > int64(r.limit) {
+		if r.optional {
+			return longOrder(r.offset)
+		}
+		return &stepError{err: tooBig()}
+	}
+	if r.repeated != nil {
+		fields = slices.Clone(out)
+		for _, k := range r.keys {
+			if k.group > 0 {
+				fields = append(fields, slices.Repeat(group[k.group-1:][:1], k.copies(r.repeated))...)
+			}
+		}
+		if sorterLength(fields, nil, nil, r.limited, sequence) > int64(r.limit) {
+			return longOrder(r.offset)
 		}
 	}
-	if sorterLength(fields, nil, nil, r.limited, sequence) <= int64(r.limit) {
-		return nil
+	return nil
+}
+
+// copies gives the most fields that SQLite's record of a finished group has for the term beside the result columns, where
+// repeated is the [stmt.Select.GroupRepeated] of the groups. A term whose value has several names is a result column of
+// one of them alone, and does not say of which.
+func (k groupKey) copies(repeated []int) int {
+	if k.result == 0 || k.group > 0 && repeated[k.group-1] > 0 {
+		return 1 + k.repeated
 	}
-	if r.optional {
-		return &stmt.NotSupportedError{What: "ORDER BY record over the length limit for some grouping orders", Offset: r.offset}
-	}
-	return &stepError{err: tooBig()}
+	return k.repeated
+}
+
+// longOrder refuses a finished group whose record is over the length limit for some way that SQLite can take.
+func longOrder(offset int) error {
+	return &stmt.NotSupportedError{What: "ORDER BY record over the length limit for some grouping orders", Offset: offset}
 }
 
 // groupInputs sorts rows before aggregation. Each payload starts with

@@ -15,7 +15,7 @@ func GroupsRepeated(q *stmt.Select) bool {
 	}
 	var values []string
 	for _, e := range q.GroupBy {
-		value, _ := valueIn(q, e)
+		value, _ := valueIn(q, aliased(q, e))
 		if slices.Contains(values, value) {
 			return true
 		}

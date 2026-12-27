@@ -1051,8 +1051,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 // the ones that its planner chose: each table, also that of a subquery, by its primary key or by one of its indexes,
 // every pair of them, the loops of the joins in the order of the text or in its own, what no path orders in
 // either direction, and the rows of a DISTINCT in a body sorted, as s4ql gives them where it sorts, or not. The orders
-// of the engine's rows are among these. Each comes with
-// its text, which gives that answer until the next one.
+// of the engine's rows are among these. Each comes with its text, which gives that answer until the next one.
 func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select) iter.Seq2[string, answer] {
 	t.Helper()
 	join := regexp.MustCompile(`(left )?join `)

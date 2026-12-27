@@ -242,32 +242,31 @@ func (l *level) union() *stmt.Arm {
 	return nil
 }
 
-// oneOrder refuses what decides by the order of a join with a UNION ALL which of two zeros the level shows. SQLite writes
-// such a join once for each arm of the UNION ALL, and gives the rows of one arm after those of the one before. The level
-// runs one loop within the other, so where the UNION ALL is no first item, its rows come in another order, on every path
-// that SQLite can take. That order decides in two places:
+// oneOrder refuses what shows the order of the rows of a join with a UNION ALL. SQLite can write such a join once for each
+// arm of the UNION ALL, and then gives the rows of one arm after those of the one before. The level runs one loop within
+// the other, so where the UNION ALL is no first item, its rows can come in an order that no path of SQLite's has. The
+// order shows in two ways:
 //
-//   - A LIMIT and a row_number of the join itself have an order that names what tells the rows apart. Rows of one item
-//     with a UNION ALL that tie then come in one order, since they share the rows of the others. Those of two such items
-//     do not.
-//   - A DISTINCT, a GROUP BY, an aggregate, and a UNION show the first of equal rows, or add their reals up in order.
-//     SQLite does not write the join so where one of them reads it, but does in a body that it runs before them.
+//   - A LIMIT and a row_number have an order that names what tells the rows apart, but for those that a UNION ALL gives
+//     twice. Such rows can differ in the sign of a zero. Those of one item of a join come in one order, since they share
+//     the rows of the others. Those of two items do not, and neither do those of a body that left the others out.
+//   - A DISTINCT, a GROUP BY, an aggregate, and a UNION take the first of equal rows, or add their reals up. SQLite does
+//     not write the join so where one of them reads it, but does in a body that it runs before them. Every item beside
+//     that body then comes in its order too.
+//
+// A sum of integers can overflow in one of the two orders alone, which is not refused.
 func (l *level) oneOrder() error {
 	if !l.armed || l.bugs.unionsJoined {
 		return nil
 	}
-	// ties are the reals whose sign the order of rows that tie decides, and firsts those that the first of some rows does.
-	var ties, firsts []int
-	at := 0
+	// ties are the columns in which two rows that tie can differ, and within is whether the order comes out of a body.
+	var ties []int
+	within, at := false, 0
 	mark := func(of *bodyRead) {
+		within = within || of.armed
 		for range of.width() {
-			if l.within[at]&reals != 0 && l.computes(at) || l.bugs.unionsJoinedUnsigned {
-				if l.turned && of.alike {
-					ties = append(ties, at)
-				}
-				if of.armed {
-					firsts = append(firsts, at)
-				}
+			if of.alike && (l.turned || of.armed) && l.signedAt(at) {
+				ties = append(ties, at)
 			}
 			at++
 		}
@@ -279,11 +278,11 @@ func (l *level) oneOrder() error {
 		mark(&l.items[i])
 	}
 	refuse := func(offset int, what string) error {
-		return &stmt.NotSupportedError{Offset: offset, What: what + " over a join of a UNION ALL with a real that can be both 0.0 and -0.0"}
+		return &stmt.NotSupportedError{Offset: offset, What: what + " over a join of a UNION ALL whose order shows"}
 	}
 	s := l.query.Select
 	a, _ := l.query.aggregate()
-	if ties != nil {
+	if ties != nil && l.shows(ties) {
 		if l.list != nil {
 			for _, w := range l.list.windows {
 				if w.expression.Window.Function == stmt.WindowRowNumber {
@@ -295,35 +294,109 @@ func (l *level) oneOrder() error {
 			return refuse(s.Limit.Span.Start, "LIMIT")
 		}
 	}
-	if firsts == nil {
+	if !within {
 		return nil
 	}
-	if arm := l.union(); arm != nil {
+	if arm := l.union(); arm != nil && l.shows(nil) {
 		return refuse(arm.Offset, "UNION")
 	}
-	if s.Distinct {
+	if s.Distinct && l.shows(nil) {
 		return refuse(l.query.Root.(*Project).DistinctAt, "DISTINCT")
 	}
 	if a == nil {
 		return nil
 	}
-	of := columnPositions(l.table)
-	var named func(e stmt.Expression) bool
-	named = func(e stmt.Expression) bool {
-		at, ok := of[e.Column.Fold()]
-		return e.Kind == stmt.ExprColumn && ok && slices.Contains(firsts, at) || slices.ContainsFunc(e.Operands, named)
-	}
 	for i, e := range a.GroupBy {
-		if named(e) {
+		// Beside a window function, the row that stands for a group computes the columns of a body.
+		if l.computesGroups() && e.Kind != stmt.ExprColumn || l.showsZero(e, nil) {
 			return refuse(a.GroupOffsets[i], "GROUP BY")
 		}
 	}
 	for _, e := range aggregateCalls(s) {
-		if e.Aggregate != stmt.AggCount && e.Aggregate != stmt.AggCountDistinct && slices.ContainsFunc(e.Operands, named) {
-			return refuse(e.Span.Start, "aggregate")
+		switch e.Aggregate {
+		case stmt.AggMin, stmt.AggMax:
+			if l.showsZero(e.Operands[0], nil) {
+				return refuse(e.Span.Start, "aggregate")
+			}
+		case stmt.AggSum, stmt.AggAvg:
+			if l.hasReal(e.Operands[0]) {
+				return refuse(e.Span.Start, "aggregate")
+			}
 		}
 	}
 	return nil
+}
+
+// shows reports whether a result column of the level can show either zero, by the columns of among alone, or by any if
+// among is nil.
+func (l *level) shows(among []int) bool {
+	column := func(at int) bool { return l.signedAt(at) && (among == nil || slices.Contains(among, at)) }
+	of := columnPositions(l.table)
+	named := func(n stmt.Name) bool {
+		at, ok := of[n.Fold()]
+		return ok && column(at)
+	}
+	s := l.query.Select
+	if l.list == nil || s.Results == nil && s.Columns == nil || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Star }) {
+		for at := range l.table.GetColumns() {
+			if column(at) {
+				return true
+			}
+		}
+	}
+	return slices.ContainsFunc(s.Columns, named) || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
+		if e := r.Value.Expression; e.Present() {
+			return e.Kind != stmt.ExprWindow && l.showsZero(e, among)
+		}
+		return named(r.Column)
+	})
+}
+
+// showsZero reports whether the value of e can be either zero, as shows does for a result column.
+func (l *level) showsZero(e stmt.Expression, among []int) bool {
+	of := columnPositions(l.table)
+	var names func(e stmt.Expression) bool
+	names = func(e stmt.Expression) bool {
+		at, ok := of[e.Column.Fold()]
+		return e.Kind == stmt.ExprColumn && ok && slices.Contains(among, at) || slices.ContainsFunc(e.Operands, names)
+	}
+	return l.hasReal(e) && l.signed(e) && (among == nil || names(e)) || l.bugs.unionsJoinedUnsigned
+}
+
+// signedAt reports whether the column at the position can be either zero.
+func (l *level) signedAt(position int) bool {
+	if l.bugs.unionsJoinedUnsigned {
+		return true
+	}
+	if in, _ := l.bodyOf(position); in == nil {
+		return l.table.GetColumns()[position].GetType() == s4qlpb.Type_TYPE_REAL
+	}
+	return l.within[position]&reals != 0 && l.computes(position)
+}
+
+// hasReal reports whether a part of e can be a real.
+func (l *level) hasReal(e stmt.Expression) bool {
+	switch e.Kind {
+	case stmt.ExprColumn:
+		at, ok := columnPositions(l.table)[e.Column.Fold()]
+		if !ok {
+			return true
+		}
+		if in, _ := l.bodyOf(at); in == nil {
+			return l.table.GetColumns()[at].GetType() == s4qlpb.Type_TYPE_REAL
+		}
+		return l.within[at]&reals != 0
+	case stmt.ExprValue:
+		_, real := e.Value.(stmt.Real)
+		return real
+	case stmt.ExprParameter, stmt.ExprSubquery:
+		return true
+	case stmt.ExprCall:
+		if e.Function == stmt.FuncCastReal || e.Function == stmt.FuncJSONValue || e.Function == stmt.FuncRound {
+			return true
+		}
+	}
+	return slices.ContainsFunc(e.Operands, l.hasReal)
 }
 
 // totalJoin refuses the limit of a level that joins a body which does not show what tells its rows apart.

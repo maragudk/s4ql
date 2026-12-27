@@ -14,6 +14,7 @@ func TestGroupsRepeated(t *testing.T) {
 	for src, want := range map[string]bool{
 		"select count(*)" + from + " group by s, r":                   true,
 		"select count(*)" + from + " group by r, c, s":                true,
+		"select s as n, count(*)" + from + " group by n, r":           true,
 		"select count(*)" + from + " group by p, q":                   true,
 		"select count(*)" + from + " group by s, c":                   false,
 		"select count(*)" + from + " group by s":                      false,

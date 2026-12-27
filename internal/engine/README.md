@@ -2567,8 +2567,8 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `failureEnds` | The rows of a query end at the first evaluation error, without the error. | Default, `crossed` |
    | `refusalShifted` | The refusal of a type names a place one byte further on. | Default, `crossed` |
    | `keepTooBig` | A write that fails with `string or blob too big` keeps the rows that it changed before. | Default, `crossed` |
-   | `unionsJoined` | Two `union all` in one inner join run although the order of the equal rows decides a zero. | Default, `crossed` |
-   | `unionsJoinedUnsigned` | A join with a `union all` is refused also where no real of it can be `-0.0`. | Default, `crossed` |
+   | `unionsJoined` | What shows the order of a join with a `union all` runs. | Default, `crossed` |
+   | `unionsJoinedUnsigned` | It is refused also where no zero can be `-0.0`. | Default, `crossed` |
    | `carriedItemsLost` | A window function carries nothing out of the bodies of a join. | Default, `crossed` |
    | `differenceUnsigned` | No difference counts as one that can be `-0.0`. | Default, `crossed` |
    | `differenceSigned` | Every difference of such a value counts as one, also `z - 1`. | Default, `crossed` |

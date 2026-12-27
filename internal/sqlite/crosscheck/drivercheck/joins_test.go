@@ -910,9 +910,15 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	}
 	if (r.failed == at || r.failed == before) && r.err != "no rows" {
 		if !p.textFails(src, s, args, r.err, o) {
-			if isSelect && stmttest.ComputesGroups(sel) {
-				// Of the rows of a group that tie, one that fails can stand for it by another access than SQLite's. The
-				// checks of the engine run SQLite by its other paths for that.
+			ofBody := false
+			for i := range raised.Operators {
+				ofBody = ofBody || slices.ContainsFunc(raised.Bodies(i), func(text string) bool {
+					got := p.trial(o, text, args)
+					return got != "" && (got == r.err || raised.Raised(got) == r.err)
+				})
+			}
+			if isSelect && stmttest.ComputesGroups(sel) && ofBody {
+				// Of the rows of a group that tie, one whose body fails can stand for it by another access than SQLite's.
 				p.y.excused(excusedEvaluation)
 				return count("failed by another row of a group")
 			}
@@ -933,8 +939,8 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		limit, limited = stmttest.BoundValue(sel.Limit, args).(int64)
 		limited = limited && limit >= 0
 	}
-	// QueryRow reads one row, and a LIMIT can stop s4ql at the last one that it allows.
-	if (c != callQueryRow || r.err == "no rows") && (!limited || int64(len(r.rows)) < limit) {
+	// QueryRow reads one row, and a LIMIT can stop s4ql at the last one that it allows. A window function reads all first.
+	if isSelect && stmttest.HasWindow(sel) || (c != callQueryRow || r.err == "no rows") && (!limited || int64(len(r.rows)) < limit) {
 		form := stmttest.RaisedForm{Sorted: true, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
 		for _, text := range raised.Demands(form) {
 			if failure := p.trial(o, text, args); failure != "" {

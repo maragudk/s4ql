@@ -1016,7 +1016,7 @@ The other profiles draw what their model holds, so where two features meet, few 
 - **A write fails after its first rows** where one row in several has a long text and the SET adds another, and the WHERE is absent or true for most.
 - **Three statements in ten come from a second stream,** so that a change of theirs leaves the others as they are. They read `zeros` too, whose reals are often `0.0` and `-0.0`:
   - joins of two bodies with a window function (`crossedDraw.bodies`), whose values fail for some row, so that a column that the window does not carry loses an error,
-  - joins with a `union all` (`crossedDraw.unions`), whose equal rows differ in the sign of a zero alone, under a LIMIT, a `row_number`, DISTINCT, GROUP BY, an aggregate, or a UNION,
+  - joins with a `union all` (`crossedDraw.unions`), whose equal rows differ in the sign of a zero alone, under a LIMIT, a `row_number`, DISTINCT, GROUP BY, an aggregate, or a UNION, also through a compound and a body around it,
   - groups by a difference that can be `-0.0` or not, and by a column of a body that fails for one row of the group (`crossedDraw.groups`), beside calls of `min` and `max` of which one decides on the row,
   - groups by two names of one value (`crossedDraw.records`), whose text SQLite's record has twice.
 - **Their refusals and answers have rules of their own:** `UnionJoinRefusals`, `ZeroKeyRefusals`, `ExtremeCallRefusals`, `ComputesGroups`, and `GroupsRepeated`.

@@ -278,6 +278,8 @@ func TestEngine_repeatedGroupTerms(t *testing.T) {
 		"select count(*) from (select a, a as b, r from (select s as r, s as a from t)) group by a, b, r",
 		"select min(s) from (select s, s as r, n from t) group by s, r, n order by count(*), n, s, r",
 		"select max(s), min(s), max(r) from (select k, s, s as r from t) group by s, r, k order by k",
+		"select max(s), min(s), max(s) from (select k + 1.0 as a, k + 1.00 as b, s from t) group by a, b order by b, a",
+		"select a, max(a) from (select s as a, s as b from t) group by a, b order by b",
 		"select max(q.s), min(q.s) from t as q join t as j on j.k = q.k group by q.s, q.k order by q.s, q.k",
 	} {
 		t.Run("should fail for the length of "+src, func(t *testing.T) {
@@ -291,7 +293,7 @@ func TestEngine_repeatedGroupTerms(t *testing.T) {
 		"select count(*) from (select s, s as r from t) group by s, r",
 		"select count(*) from (select s, s as r, s as q from t where k = 2) group by s, r, q",
 		"select count(*) from (select n, n as m, s from t) group by n, m, s",
-		"select s, count(*) from (select s, s as r from t) group by s, r order by s, r",
+		"select count(*) from (select s, s as r from t) group by s, r order by s, r",
 	} {
 		t.Run("should give the groups of "+src, func(t *testing.T) {
 			d := newDuo(t, 3000, setup...)

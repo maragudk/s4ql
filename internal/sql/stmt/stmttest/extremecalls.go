@@ -58,7 +58,13 @@ func aliased(q *stmt.Select, e stmt.Expression) stmt.Expression {
 		return e
 	}
 	for _, r := range q.Results {
-		if r.Alias.Value != "" && strings.EqualFold(r.Alias.Value, e.Column.Value) && r.Value.Expression.Present() {
+		if r.Alias.Value == "" || !strings.EqualFold(r.Alias.Value, e.Column.Value) {
+			continue
+		}
+		if r.Column.Raw != "" {
+			return stmt.Expression{Kind: stmt.ExprColumn, Column: r.Column}
+		}
+		if r.Value.Expression.Present() {
 			return r.Value.Expression
 		}
 	}

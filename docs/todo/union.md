@@ -49,6 +49,7 @@ In each of these, s4ql gives an error where SQLite gives rows. `t` has the colum
 
 ### Open
 
+- **`a union b union all c` in a body has another order in SQLite 3.55.0.** It merges the rows of `c` into the sorted ones of the `union`, and s4ql gives them last, as 3.54.0 did. So a zero or an overflow that the order decides can differ, on every path: with `x` as `(select a, z from t where k < 2 union select a, z from t where k = 2 union all select a, z from t where k = 3)`, `select distinct z from x` and `select min(z) from x` can give `-0.0` where SQLite gives `0.0`, and a `sum(v)` over such a compound a sum where SQLite gives `integer overflow`. Found by a review on 2026-12-27 and not decided. `level.oneOrder` could refuse the first as it does over a join.
 - **Conditions around a compound do not reach the arms.** With `x` as `select * from t union all select * from archive`, `select * from x where k = ?` reads both tables whole. Until then, write the condition in each arm.
 - A compound inside `in (...)`, `exists`, or a scalar subquery. Each is refused.
 - `with recursive`, whose body is a compound; see [cte.md](cte.md).

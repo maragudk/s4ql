@@ -4145,6 +4145,17 @@
 16	reached: crossed: join: ran
 5	reached: crossed: join: rows
 6	reached: crossed: join: s4ql: division by zero
+50	reached: crossed: join of a union all: 1/1: no such table: zeros
+43	reached: crossed: join of a union all: refused
+49	reached: crossed: join of a union all: rows
+14	reached: crossed: join of bodies: 1/1: integer overflow
+15	reached: crossed: join of bodies: 1/1: no such table: goods
+15	reached: crossed: join of bodies: 1/1: no such table: parts
+15	reached: crossed: join of bodies: ran
+22	reached: crossed: join of bodies: refused
+34	reached: crossed: join of bodies: rows
+9	reached: crossed: join of bodies: s4ql: division by zero
+4	reached: crossed: join of bodies: s4ql: integer overflow
 9	reached: crossed: left join: ran
 5	reached: crossed: left join: rows
 6	reached: crossed: left join: s4ql: division by zero

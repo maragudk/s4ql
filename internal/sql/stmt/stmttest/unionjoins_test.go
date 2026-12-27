@@ -40,11 +40,16 @@ func TestUnionJoinRefusals(t *testing.T) {
 		{"should refuse nothing without a real", "select p.a" + two(whole, whole) + " order by p.a limit 7", nil},
 		{"should refuse nothing of a join that is distinct itself", "select distinct p.z, x.z" + two(u, u), nil},
 		{"should refuse a DISTINCT over a body with a join of one", "select distinct z" + body(u), [][2]string{{"DISTINCT", "distinct"}}},
-		{"should refuse a GROUP BY and an aggregate over it", "select a, min(z)" + body(u) + " group by a", [][2]string{{"GROUP BY", "a"}, {"aggregate", "min"}}},
+		{"should refuse a GROUP BY and an aggregate over it", "select z, min(z)" + body(u) + " group by z", [][2]string{{"GROUP BY", "z"}, {"aggregate", "min"}}},
 		{"should refuse nothing of a count over it", "select count(*), count(z), count(distinct z)" + body(u), nil},
 		{"should refuse nothing over it without -0.0", "select distinct z" + body(sound), nil},
 		{"should refuse nothing over a body where the join is grouped", "select distinct z from (select x.z, count(*) as n" + two("t", u) + " group by x.z) as q", nil},
 		{"should refuse a UNION of it", "select p.a, x.z" + two("t", u) + " union select a, z from t", [][2]string{{"UNION", "union select"}}},
+		{"should refuse nothing of a DISTINCT that leaves the real out", "select distinct a" + body(u), nil},
+		{"should refuse nothing of a GROUP BY that leaves the real out", "select a, count(*)" + body(u) + " group by a", nil},
+		{"should refuse a sum of a real that is never -0.0", "select sum(z)" + body(sound), [][2]string{{"aggregate", "sum"}}},
+		{"should refuse an expression that can be -0.0 over an integer", "select min(a * 0.0)" + body(whole), [][2]string{{"aggregate", "min"}}},
+		{"should refuse a LIMIT of a compound with a join of one", "select x.z" + two("t", u) + " union all select 1.0 order by 1 limit 7", [][2]string{{"LIMIT", "7"}}},
 		{"should refuse nothing of a write", "delete from t", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -52,7 +57,7 @@ func TestUnionJoinRefusals(t *testing.T) {
 			is.NotError(t, err, test.src)
 			var want []string
 			for _, r := range test.refusals {
-				want = append(want, fmt.Sprintf("s4ql: not supported: %v over a join of a UNION ALL with a real that can be both 0.0 and -0.0 (at offset %v)", r[0], strings.LastIndex(test.src, r[1])))
+				want = append(want, fmt.Sprintf("s4ql: not supported: %v over a join of a UNION ALL whose order shows (at offset %v)", r[0], strings.LastIndex(test.src, r[1])))
 			}
 			is.EqualSlice(t, want, stmttest.UnionJoinRefusals(s, columnsOf), test.src)
 		})
