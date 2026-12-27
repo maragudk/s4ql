@@ -70,6 +70,7 @@ func TestNewPlan(t *testing.T) {
 		{src: "create table t (k text primary key default ('m_' || lower(hex(x'00FF'))), a int default (1), b int not null default (-(1 + 2) * 3), c real default (1 / 2.0), d int default (k), e int default (? + 1), f int default ((select a from u))) strict, without rowid",
 			want: "create table t (k TEXT DEFAULT ('m_' || lower(hex(x'00ff'))), a INT NULL DEFAULT 1, b INT DEFAULT (-(1 + 2) * 3), c REAL NULL DEFAULT (1 / 2.0), d INT NULL DEFAULT not constant, e INT NULL DEFAULT not constant, f INT NULL DEFAULT not constant, primary key (k))\n"},
 		{src: "create index i on t (a, b desc)", want: "create index i on t (a, b desc)\n"},
+		{src: "create unique index if not exists i on t (a)", want: "create unique index if not exists i on t (a)\n"},
 		{src: "drop index I", want: "drop index I\n"},
 		{src: `CREATE TABLE If Not Exists "t" (v int primary key) strict, without rowid`, want: "create table if not exists \"t\" (v INT, primary key (v))\n"},
 		{src: "drop table IF EXISTS t1", want: "drop table if exists t1\n"},

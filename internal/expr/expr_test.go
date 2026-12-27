@@ -1747,6 +1747,7 @@ func TestBound_Long(t *testing.T) {
 		{src: "null || cast(x'ff' as text) || (? || ?)", args: []*s4qlpb.Value{long, long}, want: expr.ErrTooLong},
 		{src: "1 / ? + cast(cast(? || ? as text) as real)", args: []*s4qlpb.Value{integer(0), long, long}, want: expr.ErrTooLong},
 		{src: "cast(x'ff' as text) || ? || ?", args: []*s4qlpb.Value{long, long}, want: expr.ErrInvalidText},
+		{src: "cast(1 / ? as text) || ?", args: []*s4qlpb.Value{integer(0), text(strings.Repeat("a", 80))}, want: expr.ErrDivisionByZero},
 		{src: "cast(? as text) || ?", args: []*s4qlpb.Value{blob([]byte(strings.Repeat("\xff", 60))), long}, want: expr.ErrInvalidText},
 	} {
 		t.Run("should find whether a concatenation is too long in "+test.src, func(t *testing.T) {

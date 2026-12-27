@@ -314,6 +314,7 @@ func TestEngine_joinedBodyErrors(t *testing.T) {
 			"with x as (select g, count(*) as c from l group by g) select * from x join x on x.g = x.g",
 			"select 1, x.* from (select g from l) as x join (select g from l) as x on 1 = 1",
 			"select x.g from l as x join (select g from l) as x on 1 = 1",
+			"select x.* from g as x join l as x on 1 = 1 join (select g from l) as y on 1 = 1",
 		} {
 			se := d.o.prepare(t, src)
 			is.True(t, se != nil, src)

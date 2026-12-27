@@ -73,6 +73,17 @@ func (w *world) emptied(cache string) error {
 	return err
 }
 
+// closing is a body that counts its closes.
+type closing struct {
+	io.ReadCloser
+	closed *int
+}
+
+func (c closing) Close() error {
+	*c.closed++
+	return c.ReadCloser.Close()
+}
+
 func TestWriteSnapshot(t *testing.T) {
 	t.Run("should write the schema and the rows of the commit that the transaction reads, and nothing of a later one", func(t *testing.T) {
 		w := newWorld(t)
@@ -304,6 +315,19 @@ func TestLoadSnapshot(t *testing.T) {
 		is.NotError(t, d.Close(t.Context()))
 		return objects, name, want
 	}
+
+	t.Run("should close the body of each object that it reads", func(t *testing.T) {
+		w := newWorld(t)
+		objects, name, _ := keyed(t, w, core.Options{})
+		opened, closed := 0, 0
+		is.NotError(t, w.loadInto(t, "b", core.Options{}, name, func(ctx context.Context, n format.Name) (io.ReadCloser, error) {
+			body, err := objects.Get(ctx, n)
+			opened++
+			return closing{body, &closed}, err
+		}))
+		is.Equal(t, len(objects), opened)
+		is.Equal(t, opened, closed)
+	})
 
 	t.Run("should load a snapshot into an empty cache, from which an instance goes on with the log, enforces the keys, and writes the same snapshot", func(t *testing.T) {
 		w := newWorld(t)
