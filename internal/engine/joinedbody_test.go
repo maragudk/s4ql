@@ -522,6 +522,40 @@ func TestEngine_joinedBodyTransaction(t *testing.T) {
 	})
 }
 
+func TestEngine_joinedBodySum(t *testing.T) {
+	// SQLite writes the join into each arm of the UNION ALL, so it adds the one number twice before the other, and overflows.
+	// s4ql gives the rows of the arms for each row of p, and no sum of them does.
+	const join = "select x.a, x.v from p join (select 1 as a, 5000000000000000000 as v union all select 1, -5000000000000000000) as x on x.a = p.a"
+	setup := []string{
+		"create table p (k int primary key, a int not null) strict, without rowid", "insert into p values (1, 1), (2, 1)",
+		"create table one (k int primary key) strict, without rowid", "insert into one values (1)",
+	}
+
+	t.Run("should fail for a sum of integers that overflows in the order of SQLite alone", func(t *testing.T) {
+		for _, src := range []string{
+			"select sum(v) from (JOIN union all select 1, 1)", "with x as (JOIN union all select 1, 1) select sum(v), count(*) from x", "select count(*) from (JOIN union all select 1, 1) having sum(v) <> 0",
+			"select sum(v) from (select v, count(*) over () as n from (JOIN))", "select sum(v + 0) from (JOIN union all select 1, 1) where v <> 1", "select sum(coalesce(v, 1)) from (JOIN union all select 1, 1)",
+			"select a, sum(v) from (JOIN union all select 2, 1) group by a", "select a, count(*) from (JOIN union all select 2, 1) group by a order by sum(v), a", "select sum(v) from (JOIN union all select 1, 1) union select 3",
+			"with x as (JOIN union all select 1, 1), y as (select v from x where a = 1) select sum(v) from y",
+		} {
+			d := newDuo(t, 0, setup...)
+			d.draws(false, strings.ReplaceAll(src, "JOIN", join))
+			is.Equal(t, "1/1: integer overflow", d.i.query(strings.ReplaceAll(src, "JOIN", join)).err, src)
+		}
+		d := newDuo(t, 0, setup...)
+		is.Equal(t, "1/1: integer overflow", d.i.exec("insert into one select sum(v) from ("+join+" union all select 1, 1)").err)
+	})
+
+	t.Run("should give a sum that no order overflows, and the average of any", func(t *testing.T) {
+		for _, src := range []string{
+			"select sum(v / 4), sum(-v / 4), count(v) from (JOIN union all select 1, 1)", "select avg(v), min(v), max(v) from (JOIN union all select 1, 1)", "select sum(a), sum(null) from (JOIN union all select 1, 1)",
+			"select sum(v) from (JOIN union all select 1, 1) where v < 0 and v > 1",
+		} {
+			newDuo(t, 0, setup...).draws(false, strings.ReplaceAll(src, "JOIN", join))
+		}
+	})
+}
+
 func TestEngine_joinedBodyRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		src, what, at string

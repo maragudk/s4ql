@@ -271,6 +271,10 @@ func (e *Engine) bodyReading(q *Query) reading {
 	}
 	how.body = new(e.bodyReading(base.Body.Query))
 	how.body.of = base.Body.shared()
+	if in := how.body; mixed(base.Body.Query.Select) && !in.settled {
+		// The sort of [level.sortsArms] turns with the UNION in it.
+		in.backward, in.drawn = in.body.backward, in.body.drawn
+	}
 	for _, a := range base.Body.Arms {
 		in := e.bodyReading(a.Query)
 		in.of = base.Body.shared()

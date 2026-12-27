@@ -254,7 +254,8 @@ func (l *level) union() *stmt.Arm {
 //     not write the join so where one of them reads it, but does in a body that it runs before them. Every item beside
 //     that body then comes in its order too.
 //
-// A sum of integers can overflow in one of the two orders alone, which is not refused.
+// A sum of integers over such a body is the same in both orders, but can overflow in one alone. It runs, and fails where
+// any order of its rows overflows.
 func (l *level) oneOrder() error {
 	if !l.armed || l.bugs.unionsJoined {
 		return nil
@@ -322,9 +323,16 @@ func (l *level) oneOrder() error {
 			if l.hasReal(e.Operands[0]) {
 				return refuse(e.Span.Start, "aggregate")
 			}
+			l.anyOrder = !l.bugs.sumsOneOrder
 		}
 	}
 	return nil
+}
+
+// ordering gives the aggregate a of the level with what [level.oneOrder] says of its sums of integers.
+func (l *level) ordering(a *aggregate) *aggregate {
+	a.anyOrder = l != nil && l.anyOrder
+	return a
 }
 
 // shows reports whether a result column of the level can show either zero, by the columns of among alone, or by any if
@@ -500,7 +508,7 @@ func (l *level) mergeItems(in []*level, bugs bugs) *level {
 	names := strings.Split(itemNames(l.table, l.items), "\x00")
 	out := &level{items: slices.Clone(l.items), bugs: l.bugs, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last}
 	out.within, out.unkeyed, out.alike, out.keys, out.sorted = l.within, l.unkeyed, l.alike, l.keys, l.sorted
-	out.armed, out.turned = l.armed, l.turned
+	out.armed, out.turned, out.anyOrder = l.armed, l.turned, l.anyOrder
 	// alone has the call that decides on the row that stands for a group, and nothing else.
 	alone := l.ofItems(l.listing([]stmt.ResultColumn{{Value: stmt.Term{Expression: l.stands}}}))
 	before, values, columns := s, map[int]*stmt.Select{}, map[int][]string{}

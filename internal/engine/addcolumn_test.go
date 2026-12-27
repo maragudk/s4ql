@@ -807,10 +807,10 @@ func (r *run) newOracle() *oracle {
 	return o
 }
 
-// lengthLimit of the databases of the run, or 0 for the ordinary one: that of [stmttest.Crossed] is low, since
-// its texts are long only for that.
+// lengthLimit of the databases of the run, or 0 for the ordinary one: that of a profile whose statements their
+// text judges is low, since its texts are long only for that.
 func (r *run) lengthLimit() int {
-	if r.q.Profile() == stmttest.Crossed {
+	if r.q.Profile().JudgedByText() {
 		return stmttest.LengthLimit
 	}
 	return 0

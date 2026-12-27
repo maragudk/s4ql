@@ -4179,3 +4179,21 @@
 11	reached: crossed: window: s4ql: division by zero
 2	reached: crossed: window: s4ql: integer overflow
 3	reached: crossed: window: too big
+# The order of a UNION beside a UNION ALL, of the profile unionorder: a third of what it reaches.
+62	reached: unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+6	reached: unionorder: body of a UNION and a UNION ALL with a sum: ran
+81	reached: unionorder: body of a UNION and a UNION ALL with a sum: refused
+56	reached: unionorder: body of a UNION and a UNION ALL with a sum: rows
+17	reached: unionorder: body of a UNION and a UNION ALL: ran
+132	reached: unionorder: body of a UNION and a UNION ALL: refused
+170	reached: unionorder: body of a UNION and a UNION ALL: rows
+160	reached: unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+20	reached: unionorder: body of a join of a UNION ALL with a sum: ran
+139	reached: unionorder: body of a join of a UNION ALL with a sum: rows
+38	reached: unionorder: body of a join of a UNION ALL: rows
+83	reached: unionorder: groups of a repeated term: ran
+94	reached: unionorder: groups of a repeated term: rows
+69	reached: unionorder: groups of a repeated term: too big
+7	reached: unionorder: statement of a UNION and a UNION ALL: ran
+65	reached: unionorder: statement of a UNION and a UNION ALL: refused
+69	reached: unionorder: statement of a UNION and a UNION ALL: rows

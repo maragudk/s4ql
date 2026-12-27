@@ -4616,7 +4616,7 @@ union	1456	485	reached: union: compound select in a read-only transaction
 union	1501	500	reached: union: compound select in a write transaction
 union	616	205	reached: union: compound select in a write transaction after a change of rows
 union	383	127	reached: union: compound that is not run
-union	1785	595	reached: union: compound whose rows can come in several orders
+union	1783	594	reached: union: compound whose rows can come in several orders
 union	748	249	reached: union: compound with ORDER BY
 union	1448	482	reached: union: compound with ORDER BY and LIMIT
 union	3770	1256	reached: union: compound with no ORDER BY
@@ -4658,7 +4658,7 @@ union	37	12	reached: union: refused: write one type for ORDER BY
 union	39	13	reached: union: refused: write one type for UNION
 union	27	9	reached: union: refused: write one type in a body
 union	26	8	reached: union: refused: write one type in an arm of a body
-union	255	85	reached: union: rows before the error of a compound
+union	240	80	reached: union: rows before the error of a compound
 union	270	90	reached: union: select over a compound with DISTINCT
 union	714	238	reached: union: select over a compound with GROUP BY
 union	272	90	reached: union: select over a compound with ORDER BY and LIMIT
@@ -7805,3 +7805,50 @@ bodyanswers	242	80	reached: values: computed: -
 bodyanswers	242	80	reached: values: do nothing of one row: ok
 bodyanswers	134	44	reached: values: insert in a write transaction: ok
 bodyanswers	13	4	reached: values: names: no such table
+unionorder	7200	2400	compared with SQLite
+unionorder	59	19	delete attempt to write a readonly database
+unionorder	838	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+unionorder	74	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+unionorder	84	28	reached: arithmetic: update that sets a column from itself that changed rows
+unionorder	624	208	reached: changed both ways
+unionorder	181	60	reached: changed both ways in a read-only transaction
+unionorder	54	18	reached: commit of a transaction whose update or delete changed rows
+unionorder	54	18	reached: commit of a transaction with a create index or a drop index
+unionorder	13	4	reached: create index attempt to write a readonly database
+unionorder	13	4	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+unionorder	57	19	reached: create index if not exists did its work in a write transaction
+unionorder	39	13	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+unionorder	45	15	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+unionorder	99	33	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+unionorder	111	37	reached: create table if not exists did its work in a write transaction
+unionorder	158	52	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+unionorder	164	54	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+unionorder	152	50	reached: exact write errors: an update or a delete judged by the rules of order
+unionorder	38	12	reached: roll back of a transaction whose update or delete changed rows
+unionorder	43	14	reached: roll back of a transaction with a create index or a drop index
+unionorder	56	18	reached: rows: do nothing that writes some of its rows
+unionorder	534	178	reached: rows: do nothing: ok
+unionorder	231	77	reached: rows: fails before its rows: attempt to write a readonly database
+unionorder	126	42	reached: rows: fails before its rows: no such table
+unionorder	231	77	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+unionorder	76	25	reached: rows: insert in a read-only transaction: no such table
+unionorder	4	1	reached: rows: insert in a write transaction: no such table
+unionorder	320	106	reached: rows: insert in a write transaction: ok
+unionorder	186	62	reached: unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+unionorder	18	6	reached: unionorder: body of a UNION and a UNION ALL with a sum: ran
+unionorder	245	81	reached: unionorder: body of a UNION and a UNION ALL with a sum: refused
+unionorder	169	56	reached: unionorder: body of a UNION and a UNION ALL with a sum: rows
+unionorder	53	17	reached: unionorder: body of a UNION and a UNION ALL: ran
+unionorder	398	132	reached: unionorder: body of a UNION and a UNION ALL: refused
+unionorder	510	170	reached: unionorder: body of a UNION and a UNION ALL: rows
+unionorder	481	160	reached: unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+unionorder	60	20	reached: unionorder: body of a join of a UNION ALL with a sum: ran
+unionorder	419	139	reached: unionorder: body of a join of a UNION ALL with a sum: rows
+unionorder	116	38	reached: unionorder: body of a join of a UNION ALL: rows
+unionorder	249	83	reached: unionorder: groups of a repeated term: ran
+unionorder	283	94	reached: unionorder: groups of a repeated term: rows
+unionorder	208	69	reached: unionorder: groups of a repeated term: too big
+unionorder	22	7	reached: unionorder: statement of a UNION and a UNION ALL: ran
+unionorder	195	65	reached: unionorder: statement of a UNION and a UNION ALL: refused
+unionorder	209	69	reached: unionorder: statement of a UNION and a UNION ALL: rows
+unionorder	96	32	update attempt to write a readonly database

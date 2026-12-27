@@ -1016,7 +1016,6 @@ SQLite's limits hold: 32,766 parameters in a statement, 2,000 columns in a table
 - SELECT DISTINCT of a row over the length limit
 - SELECT DISTINCT of more than 999 columns
 - WHERE deeper than SQLite's limit
-- ORDER BY record over the length limit for some grouping orders
 - compound SELECT of more than 500 SELECTs
 - more than 1000 SELECTs, each CTE counted once for every SELECT that reads it
 - more than 100 CTEs and subqueries in FROM, each read by the next

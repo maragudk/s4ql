@@ -37,7 +37,7 @@ In the first four, s4ql gives an error where SQLite gives another error or succe
 - **A value that `strict` would convert is refused,** such as the text `'1'` for an `int` column, as in every write. An aggregate of NULL alone, such as `max(null)`, counts as an integer, so it is refused for a `text` column.
 - **A part of `do update` without a column that fails** fails the statement also where no row meets a conflict, as with `values`. SQLite computes it at the first conflict.
 - **A default that fails, such as `(9223372036854775807 + 1)`,** fails the statement also where the `select` gives no row. SQLite inserts nothing and succeeds. A default whose call fails, such as `abs` of the smallest integer, fails in both.
-- **Which of two rows that meet comes first, without an `order by`,** follows SQLite's planner there and is drawn here.
+- **Which of two rows that meet comes first, without an `order by`,** follows SQLite's planner there and is drawn here. That of a compound with a `union` is always ascending in SQLite, which is [open](union.md#the-order-of-a-union-b-union-all-c-2026-12-27).
 - **The differences of every `select`** hold: `insert into t select k, 6 / h from u` fails on an `h` of 0, where SQLite inserts NULL.
 
 ### Open

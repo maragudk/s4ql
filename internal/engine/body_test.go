@@ -1052,86 +1052,9 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 // pathAnswers gives SQLite's answers for the select s with the text src when it reads the tables by another path than
 // the ones that its planner chose: each table, also that of a subquery, by its primary key or by one of its indexes,
 // every pair of them, the loops of the joins in the order of the text or in its own, what no path orders in
-// either direction, the rows of a DISTINCT in a body sorted, as s4ql gives them where it sorts, or not, and those of a
-// UNION before a UNION ALL first, as [unionsApart] writes them. The orders of the engine's rows are among these. Each
-// comes with its text, which gives that answer until the next one.
+// either direction, and the rows of a DISTINCT in a body sorted, as s4ql gives them where it sorts, or not. The orders
+// of the engine's rows are among these. Each comes with its text, which gives that answer until the next one.
 func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select) iter.Seq2[string, answer] {
-	t.Helper()
-	apart := unionsApart(src, s)
-	if apart == src {
-		return textAnswers(t, o, src, args, s)
-	}
-	return func(yield func(string, answer) bool) {
-		for _, src := range []string{src, apart} {
-			s, ok := stmtOf(src).(*stmt.Select)
-			is.True(t, ok, src)
-			for text, a := range textAnswers(t, o, src, args, s) {
-				if !yield(text, a) {
-					return
-				}
-			}
-		}
-	}
-}
-
-// unionsApart writes the text src of the select s so that SQLite gives the rows of a UNION before those of a UNION ALL
-// after it, in the order of the text, as s4ql does: the arms up to the last UNION become a body of their own. SQLite
-// otherwise merges the rows of all arms, in the order of the result columns.
-func unionsApart(src string, s *stmt.Select) string {
-	inserts := map[int]string{}
-	var walk func(s *stmt.Select)
-	walk = func(s *stmt.Select) {
-		for _, inner := range s.Subqueries {
-			walk(&inner)
-		}
-		if s.Body == nil {
-			return
-		}
-		first := s.Body.Select
-		walk(first)
-		for _, arm := range s.Body.Arms {
-			walk(arm.Select)
-		}
-		if s.Compound && first.Compound && (len(s.OrderBy) == 0 || namesAlike(s.Body)) {
-			// The arms up to the last UNION, before one of UNION ALL.
-			inserts[first.Span.Start], inserts[first.Span.End] = "select * from (", ")"
-		}
-	}
-	walk(s)
-	for _, at := range slices.Backward(slices.Sorted(maps.Keys(inserts))) {
-		src = src[:at] + inserts[at] + src[at:]
-	}
-	return src
-}
-
-// namesAlike reports whether no arm of the body b names a column otherwise than the first does, so that an ORDER BY means
-// the same columns with fewer arms in sight.
-func namesAlike(b *stmt.Body) bool {
-	first := b.Select
-	for first.Compound {
-		if !namesAlike(first.Body) {
-			return false
-		}
-		first = first.Body.Select
-	}
-	name := func(r stmt.ResultColumn) string {
-		if r.Alias.Raw != "" {
-			return r.Alias.Fold()
-		}
-		return r.Column.Fold()
-	}
-	return !slices.ContainsFunc(b.Arms, func(a stmt.Arm) bool {
-		for i, r := range a.Select.Results {
-			if n := name(r); n != "" && (i >= len(first.Results) || n != name(first.Results[i])) {
-				return true
-			}
-		}
-		return false
-	})
-}
-
-// textAnswers gives those of [pathAnswers] for one text.
-func textAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select) iter.Seq2[string, answer] {
 	t.Helper()
 	join := regexp.MustCompile(`(left )?join `)
 	// at are the ends of the names of the tables with the paths to each, and those of the bodies with a DISTINCT, with
@@ -1430,8 +1353,8 @@ func TestOtherZero(t *testing.T) {
 		{"should take the zero over a DISTINCT over a UNION ALL that is sorted by its list", "select distinct x from (select distinct 1 as n, x * 0.0 as x, k * -1 as k from (select k, x from t where k = 1 union all select k, x from t where k = 2)) as q", true},
 		{"should take the zero over a DISTINCT by an index of the table that ends it", "select max(z) as z from (select distinct k, x, (k - 4) * 0.0 as z from t)", true},
 		{"should take the zero over a body with a window function in the order of its table", "select distinct x * 0.0 as z from (select x, k, row_number() over (order by x desc) as n from t where g = 1 or k = 3)", true},
-		{"should take the zero of a UNION before the rows of a UNION ALL after it, which SQLite merges with them", "select z, count(*) as n from (select -0.0 as z, 5 as b union select -0.0, 5 union all select x * 0.0, g from t where k = 3) as q group by z", true},
-		{"should take that zero of a UNION ALL inside a body, and with a UNION between two UNION ALL", "select z from (select * from (select -0.0 as z, 5 as b union all select -0.0, 5 union select -0.0, 6 union all select x * 0.0, g from t where k = 3) as p) as q group by z", true},
+		{"should refuse the zero of a UNION before the rows of a UNION ALL after it, which SQLite merges with them on every path", "select z, count(*) as n from (select -0.0 as z, 5 as b union select -0.0, 5 union all select x * 0.0, g from t where k = 3) as q group by z", false},
+		{"should refuse that zero of a UNION ALL inside a body, and with a UNION between two UNION ALL", "select z from (select * from (select -0.0 as z, 5 as b union all select -0.0, 5 union select -0.0, 6 union all select x * 0.0, g from t where k = 3) as p) as q group by z", false},
 		{"should refuse the zero of the rows of the UNION ALL where the merge gives them last", "select z, count(*) as n from (select -0.0 as z, 0 as b union select -0.0, 5 union all select x * 0.0, g from t where k = 3) as q group by z", false},
 		{"should refuse a zero that no row has", "select distinct x * 0.0 as z from t where g = 2", false},
 		{"should refuse the zero of the first of two arms", "select 0.0 as z union select -0.0", false},
@@ -1925,21 +1848,6 @@ func TestOrdersOtherwise_leftJoin(t *testing.T) {
 		is.Equal(t, "a sum that SQLite gives on another path", ordersOtherwise(t, o, src, nil, s, got, text), src)
 		got.rows = []string{"real 0.5"}
 		is.Equal(t, "", ordersOtherwise(t, o, src, nil, s, got, text), src)
-	}
-}
-
-func TestUnionsApart(t *testing.T) {
-	for _, c := range []struct{ name, src, want string }{
-		{"should make the arms up to the last UNION a body, also under an ORDER BY of the names of the first arm",
-			"select z from (select 1 as z union select 2 union all select 3 as z order by z limit 3) as q",
-			"select z from (select * from (select 1 as z union select 2) union all select 3 as z order by z limit 3) as q"},
-		{"should leave a compound whose ORDER BY can mean another column with fewer arms",
-			"select b from (select 1 as a, 2 as b union select 2 as x, 1 as y union all select 3 as y, 4 as x order by x, y limit 1) as q",
-			"select b from (select 1 as a, 2 as b union select 2 as x, 1 as y union all select 3 as y, 4 as x order by x, y limit 1) as q"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			is.Equal(t, c.want, unionsApart(c.src, stmtOf(c.src).(*stmt.Select)))
-		})
 	}
 }
 

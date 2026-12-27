@@ -275,6 +275,9 @@ type Profile struct {
 	// BodyAnswers makes every call one of [answerSequence]: a select whose window functions or aggregates read
 	// the computed columns of a body, or a write to its table. The area of these is off without it.
 	BodyAnswers bool
+	// UnionOrders makes every call one of [orderSequence]: a select that shows the order of the rows of a UNION and a
+	// UNION ALL, of a join with a UNION ALL, or of groups, or a write to its tables. The area of these is off without it.
+	UnionOrders bool
 	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
 	// tables. The area of the columns that are added is off without it.
 	AddColumns bool
@@ -308,8 +311,9 @@ type Profile struct {
 // the slot.
 const Slots = 32
 
-// laterSeeds is the first of 1<<40 seeds that are those of the slots from Slots to twice that, so that a
-// profile in one of these leaves the seeds of the others where they are.
+// laterSeeds is the first of 1<<40 seeds that are those of the slots from Slots to twice that, and the 1<<40 after them
+// are those of the slots from there to three times it, so that a profile in one of these leaves the seeds of the others
+// where they are.
 const laterSeeds = 1 << 62
 
 // The profiles. See [Profiles].
@@ -701,6 +705,12 @@ var (
 	// two aggregates of randomblob over the columns of a body, which SQLite computes once where the two have one
 	// value and writes the body into the select, and twice elsewhere.
 	BodyAnswers = &Profile{Name: "bodyanswers", slot: 63, Weights: weights(2, 4, 20, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, BodyAnswers: true}
+	// UnionOrder writes selects over the rows of a compound that has a UNION ALL after a UNION, which SQLite sorts in a
+	// body, and over those of a join with a UNION ALL, which SQLite writes once for each arm: the order shows in the sign
+	// of the zero of a DISTINCT, a group, a MIN, or a MAX, and in a sum of integers that overflows. It also groups by a
+	// long text with several names, whose record is over the length limit after other groups. The tables of the compounds
+	// have no index, and a check judges each statement by its text.
+	UnionOrder = &Profile{Name: "unionorder", slot: 65, Weights: weights(2, 2, 24, 0, 2, 1, 0, 0), Transactions: 4, UnionOrders: true}
 	// Crossed writes the operators that fail, in arithmetic, a long text, a LIKE, a CASE, and an IN of a list,
 	// beside conditions that are true, false, and NULL, in and out of an OR and of a subquery, over the row around
 	// it and not, in the WHERE of a select of one table, of a join and its ON, of a body, of DISTINCT, of a window,
@@ -765,6 +775,20 @@ func (p *Profile) RefusalKind() string {
 	return "joins: "
 }
 
+// JudgedByText reports whether no model holds the statements of p, so that a check judges each by its text.
+func (p *Profile) JudgedByText() bool { return p.Crosses || p.UnionOrders }
+
+// TextForm names the form of the statement s that a check of p judges by its text, or is "" for one that it does not.
+func (p *Profile) TextForm(s stmt.Statement) string {
+	switch {
+	case p.Crosses:
+		return CrossedForm(s)
+	case p.UnionOrders:
+		return OrderForm(s)
+	}
+	return ""
+}
+
 // KeyKind is the start of the kinds of what the foreign keys of p reach.
 func (p *Profile) KeyKind() string {
 	switch {
@@ -815,13 +839,13 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // slots 38, 44, 45, 52, 54, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Crossed, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, Ordered, InsertErrors, Nested, Snapshots, BodyAnswers}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Crossed, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, Ordered, InsertErrors, Nested, Snapshots, BodyAnswers, UnionOrder}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
 			p.slot = next
 		}
-		if p.slot < next || p.slot >= 2*Slots {
+		if p.slot < next || p.slot >= 3*Slots {
 			panic("stmttest: the slot of the profile " + p.Name)
 		}
 		next = p.slot + 1
@@ -837,11 +861,11 @@ func weights(createTable, insert, selects, dropTable, update, del, createIndex, 
 }
 
 // ProfileOf the seed: the profile at the slot of the seed, which is the seed modulo [Slots], and Slots
-// more for a seed of the later slots, and [Mixed] for a slot that no profile has yet.
+// more for a seed of the later slots, or twice that, and [Mixed] for a slot that no profile has yet.
 func ProfileOf(seed uint64) *Profile {
 	slot := seed % Slots
-	if seed >= laterSeeds && seed < laterSeeds+1<<40 {
-		slot += Slots
+	if seed >= laterSeeds && seed < laterSeeds+2<<40 {
+		slot += Slots * (1 + (seed-laterSeeds)>>40)
 	}
 	for _, p := range Profiles {
 		if p.slot == slot {
@@ -855,7 +879,7 @@ func ProfileOf(seed uint64) *Profile {
 // that runs the first seeds of each profile runs the same seeds of each when a profile is added.
 func (p *Profile) Seed(k uint64) uint64 {
 	if p.slot >= Slots {
-		return laterSeeds + k*Slots + p.slot - Slots
+		return laterSeeds + (p.slot/Slots-1)<<40 + k*Slots + p.slot%Slots
 	}
 	return k*Slots + p.slot
 }
@@ -978,6 +1002,8 @@ const (
 	areaTextFns = "textfns"
 	// areaJSON draws the calls of [jsonSequence].
 	areaJSON = "json"
+	// areaUnionOrders draws the tables and the calls of [orderSequence].
+	areaUnionOrders = "unionorders"
 	// areaBodyAnswers draws the table and the calls of [answerSequence].
 	areaBodyAnswers = "bodyanswers"
 	// areaAddColumns draws the tables and the calls of [addSequence].
@@ -1102,6 +1128,8 @@ func (p *Profile) on(area string) bool {
 		return p.TextFns
 	case areaJSON:
 		return p.JSON
+	case areaUnionOrders:
+		return p.UnionOrders
 	case areaBodyAnswers:
 		return p.BodyAnswers
 	case areaAddColumns:

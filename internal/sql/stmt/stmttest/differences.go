@@ -1003,6 +1003,26 @@ func Differences() []Difference {
 			},
 		},
 		{
+			ID: "sorted-groups", Class: ErrorForAnswer,
+			When:   "the record of a group is over the limit for the ORDER BY, and SQLite reads the groups in that order without a sort",
+			Record: "todo/answers.md", Words: "The record of a finished group that SQLite may not sort",
+			Excuses: []string{
+				"a grouped select whose record is longer than the length limit, checked against SQLite and the length of the rows",
+				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
+			},
+			Holds: tooBigForRows,
+			Shown: Shown{
+				Limit:  1000,
+				Setup:  []string{"create table g (k int primary key, n int not null, s text not null) strict, without rowid", "insert into g values (1, 1, 'a'), (2, 2, '" + longText(600) + "')"},
+				Src:    "select n, s, count(*), s from g group by n, s order by n, s",
+				Before: true,
+				Ours:   `18/18: string or blob too big [1,"a",1,"a"]`,
+				Theirs: `[1,"a",1,"a"; 2,"` + longText(600) + `",1,"` + longText(600) + `"]`,
+				Near:   "select n, s, count(*) from g group by n, s order by n, s",
+			},
+			Planted: "longGroupsRefused",
+		},
+		{
 			ID: "sorted-record", Class: AnswerForError,
 			When:   "the record that SQLite sorts of a row is over the limit",
 			Record: "todo/slice-13.md", Words: "stays as a known difference, by the lead's decision",
@@ -1280,6 +1300,26 @@ func Differences() []Difference {
 				Near:   "select g, a, min(h) from g group by g, a order by a, g limit 1",
 			},
 			Decided: "the spec: s4ql's written order decides, and not SQLite's plan",
+		},
+		{
+			ID: "joined-total", Class: ErrorForAnswer,
+			When:   "the integers of a sum over a body with a join of a UNION ALL overflow in some order, and not in the one that SQLite reads",
+			Record: "todo/union.md", Words: "fails where any order of its rows overflows",
+			Excuses: []string{
+				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
+			},
+			Driver: []string{
+				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
+			},
+			Holds: func(o Observed) bool { return o.Ours.Err == GivenOverflow && o.Theirs.Err == "" },
+			Shown: Shown{
+				Setup:  []string{"create table p (k int primary key) strict, without rowid", "insert into p values (1), (2)"},
+				Src:    "select sum(v) from (select x.v from p join (select 1 as a, 5000000000000000000 as v union all select 1, -5000000000000000000 union all select 2, 5000000000000000000) as x on x.a = p.k union all select -1)",
+				Ours:   "1/1: integer overflow",
+				Theirs: "[4999999999999999999]",
+				Near:   "select sum(v / 4) from (select x.v from p join (select 1 as a, 5000000000000000000 as v union all select 1, -5000000000000000000 union all select 2, 5000000000000000000) as x on x.a = p.k union all select -1)",
+			},
+			Planted: "sumsOneOrder",
 		},
 		{
 			ID: "running-total", Class: AnswerForError,

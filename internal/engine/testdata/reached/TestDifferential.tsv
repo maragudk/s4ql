@@ -11530,7 +11530,7 @@ union	1913	637	reached: union: compound of 2 arms
 union	759	253	reached: union: compound of 3 arms
 union	343	114	reached: union: compound of 4 arms
 union	197	65	reached: union: compound that is not run
-union	1014	338	reached: union: compound whose rows can come in several orders
+union	1013	337	reached: union: compound whose rows can come in several orders
 union	418	139	reached: union: compound with ORDER BY
 union	713	237	reached: union: compound with ORDER BY and LIMIT
 union	1884	628	reached: union: compound with no ORDER BY
@@ -11569,7 +11569,7 @@ union	28	9	reached: union: refused: write one type for ORDER BY
 union	21	7	reached: union: refused: write one type for UNION
 union	18	6	reached: union: refused: write one type in a body
 union	10	3	reached: union: refused: write one type in an arm of a body
-union	154	51	reached: union: rows before the error of a compound
+union	148	49	reached: union: rows before the error of a compound
 union	155	51	reached: union: select over a compound with DISTINCT
 union	353	117	reached: union: select over a compound with GROUP BY
 union	145	48	reached: union: select over a compound with ORDER BY and LIMIT
@@ -15033,3 +15033,59 @@ bodyanswers	108	36	reached: upsert do update without a conflict ok
 bodyanswers	356	118	reached: upsert with excluded.c in DO UPDATE ok
 bodyanswers	203	67	reached: values: computed: -
 bodyanswers	203	67	reached: values: do nothing of one row: ok
+unionorder	5760	1920	compared with SQLite
+unionorder	709	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+unionorder	79	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+unionorder	66	22	reached: SET with literal integer ok, rows changed
+unionorder	60	20	reached: SET with literal real ok, rows changed
+unionorder	307	102	reached: WHERE run by every path
+unionorder	206	68	reached: arithmetic with a column in SET of a update, ok
+unionorder	175	58	reached: arithmetic: update that sets a column from itself that changed rows
+unionorder	513	171	reached: changed both ways
+unionorder	146	48	reached: chosen a get
+unionorder	161	53	reached: chosen the primary key with 0 pinned and a range
+unionorder	120	40	reached: create index if not exists did its work
+unionorder	145	48	reached: create index if not exists did nothing: an index of the name exists
+unionorder	120	40	reached: create index of 2 columns ok
+unionorder	120	40	reached: create index of a column of type INT ok
+unionorder	120	40	reached: create index of a column of type TEXT ok
+unionorder	120	40	reached: create index ok
+unionorder	360	120	reached: create table if not exists did its work
+unionorder	454	151	reached: create table if not exists did nothing: a table of the name exists
+unionorder	120	40	reached: create table of 2 columns ok
+unionorder	120	40	reached: create table of 3 columns ok
+unionorder	240	80	reached: create table of mixed types ok
+unionorder	360	120	reached: create table of which no column takes NULL ok
+unionorder	360	120	reached: create table with the key at 0 ok
+unionorder	360	120	reached: create table with two columns of a type ok
+unionorder	161	53	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+unionorder	161	53	reached: delete that changes some rows of a table
+unionorder	161	53	reached: delete with WHERE ok, rows changed
+unionorder	206	68	reached: exact write errors: an update or a delete judged by the rules of order
+unionorder	614	204	reached: path backward
+unionorder	614	204	reached: path forward
+unionorder	614	204	reached: path of every row
+unionorder	322	107	reached: path of the primary key with 0 pinned and a range
+unionorder	292	97	reached: path of the primary key with 1 pinned
+unionorder	335	111	reached: plan of the cache checked
+unionorder	144	48	reached: replay of indexes into an empty cache
+unionorder	133	44	reached: restart with indexes in the cache
+unionorder	140	46	reached: rows: do nothing that writes some of its rows
+unionorder	777	259	reached: rows: do nothing: ok
+unionorder	240	80	reached: unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+unionorder	217	72	reached: unionorder: body of a UNION and a UNION ALL with a sum: refused
+unionorder	71	23	reached: unionorder: body of a UNION and a UNION ALL with a sum: rows
+unionorder	351	117	reached: unionorder: body of a UNION and a UNION ALL: refused
+unionorder	532	177	reached: unionorder: body of a UNION and a UNION ALL: rows
+unionorder	671	223	reached: unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+unionorder	212	70	reached: unionorder: body of a join of a UNION ALL with a sum: rows
+unionorder	100	33	reached: unionorder: body of a join of a UNION ALL: rows
+unionorder	405	135	reached: unionorder: groups of a repeated term: rows
+unionorder	250	83	reached: unionorder: groups of a repeated term: too big
+unionorder	141	47	reached: unionorder: statement of a UNION and a UNION ALL: refused
+unionorder	199	66	reached: unionorder: statement of a UNION and a UNION ALL: rows
+unionorder	126	42	reached: update WHERE that reads a get of one key ok, rows changed
+unionorder	20	6	reached: update that changes no row of a table with rows
+unionorder	126	42	reached: update that changes some rows of a table
+unionorder	20	6	reached: update with WHERE ok, no row found
+unionorder	126	42	reached: update with WHERE ok, rows changed

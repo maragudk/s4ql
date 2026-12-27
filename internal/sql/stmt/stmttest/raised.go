@@ -729,15 +729,23 @@ func (r *Raised) Subqueries(i int) []string {
 }
 
 // Windowed gives the operators, by their place in [Raised.Operators], that s4ql computes for every row before it gives the
-// first of a select with a window function: all but those of the result columns that are in no window function, which it
-// computes for the rows that a LIMIT keeps alone.
+// first of a select with a window function: all but those of the result columns that are in no window function and no
+// aggregate, and that no term of the ORDER BY names. It computes these for the rows that a LIMIT keeps alone.
 func (r *Raised) Windowed() []int {
 	late := map[int]bool{}
 	if s := r.outer(); s != nil {
-		for _, c := range s.Columns {
+		for at, c := range s.Columns {
+			if s.OrderBy != nil && slices.ContainsFunc(s.OrderBy.Terms, func(t *ast.OrderingTerm) bool {
+				name := r.src[t.X.Bounds().Start:t.X.Bounds().End]
+				return name == fmt.Sprint(at+1) || c.Alias.Present() && unquoted(name) == unquoted(c.Alias.Text)
+			}) {
+				continue
+			}
 			ast.Walk(c, func(n ast.Node) bool {
-				if f, ok := n.(*ast.FuncCall); ok && f.Over != nil {
-					return false
+				if f, ok := n.(*ast.FuncCall); ok {
+					if _, aggregate := aggregateOf(f); aggregate || f.Over != nil {
+						return false
+					}
 				}
 				if i, ok := r.number[n]; ok {
 					late[i] = true

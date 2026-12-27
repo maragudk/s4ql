@@ -1366,10 +1366,10 @@ func goqiteReceive(s stmt.Statement, columns []stmttest.TableColumn, runs [][]an
 	return pin && next
 }
 
-// crossed reports whether src is a statement of [stmttest.Crossed] that [pair.textOutcome] judges.
+// crossed reports whether src is a statement that [pair.textOutcome] judges.
 func (p *pair) crossed(src string) bool {
 	s, _ := stmt.Check(src)
-	return p.crosses && stmttest.CrossedForm(s) != ""
+	return p.crosses != nil && p.crosses.TextForm(s) != ""
 }
 
 // isInsert reports whether s is an insert.
@@ -1831,8 +1831,8 @@ type pair struct {
 	insertErrors bool
 	// nested is set for a sequence of [stmttest.Nested], whose statements [pair.nestedOutcome] judges.
 	nested bool
-	// crosses is set for a sequence of [stmttest.Crossed], whose statements [pair.textOutcome] judges.
-	crosses bool
+	// crosses is the profile of a sequence whose statements [pair.textOutcome] judges, or nil.
+	crosses *stmttest.Profile
 	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys], and renames for one of
 	// [stmttest.AlterRename].
 	foreigns, renames bool
@@ -8544,7 +8544,9 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.lookups = q.Profile() == stmttest.InLookups
 	p.keys = q.Profile() == stmttest.Keys || p.uniques || q.Profile() == stmttest.UniqueOrder || p.lookups
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
-	p.crosses = q.Profile() == stmttest.Crossed
+	if q.Profile().JudgedByText() {
+		p.crosses = q.Profile()
+	}
 	p.retypes = true
 	p.foreigns, p.drops = q.Profile().HasForeignKeys(), q.Profile() == stmttest.DropColumns
 	p.keyPrefix, p.refusedPrefix = q.Profile().KeyExcuseKind(), q.Profile().KeyRefusalKind()
@@ -8897,7 +8899,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Forward:
 		// Include an answer that another order of the rows changes, over each kind of body.
 		return 250
-	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.Ordered:
+	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.Ordered:
 		// Include each error, and each statement that follows a refusal.
 		return 150
 	}

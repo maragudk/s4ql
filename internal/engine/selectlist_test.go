@@ -63,15 +63,15 @@ func listedStatement(s stmt.Statement) bool {
 
 // groupTooBig reports whether the answer a to the grouped select q of the text src, with the arguments args,
 // is that a record of its groups is longer than a lowered length limit, which the model of the groups does
-// not measure: `string or blob too big`, which SQLite must give too, or, for a record that SQLite may still
-// build, a refusal. The columns that src names must then be long enough in a row of the table: each once
+// not measure: `string or blob too big`, which SQLite must give too, also where it alone sorts the groups for the ORDER BY
+// apart from the GROUP BY, or, for a record that SQLite may still build, a refusal. The columns that src names must then be long enough in a row of the table: each once
 // alone, and once for each node of the grouping terms, twice within a hex, with the text and the arguments of the
 // statement.
 func (p *pair) groupTooBig(src string, q *stmt.Select, args []any, a answer) bool {
 	t, o := p.t, p.o
 	t.Helper()
 	refused := strings.HasPrefix(a.message, "s4ql: not supported: grouping record over the length limit within SQLite lookaside")
-	if p.i.limit == 0 || computesNone(q, args) || !refused && (a.err != tooBig || !o.dueOf(t, src, args, tooBig)) {
+	if p.i.limit == 0 || computesNone(q, args) || !refused && (a.err != tooBig || !o.sortsTooBig(t, src, q, args) && !o.dueOf(t, src, args, tooBig)) {
 		return false
 	}
 	parsed, _, err := parser.Parse(src)

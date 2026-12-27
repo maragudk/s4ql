@@ -334,6 +334,8 @@ type aggregate struct {
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
 	// shownLast makes that the last row of each group.
 	firstRow, shownLast bool
+	// anyOrder makes a sum of integers fail where some order of its rows overflows, as [level.oneOrder] says.
+	anyOrder bool
 	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
 	seen *seenValues
 	// bugs planted in the engine, for the tests of this package.
@@ -671,6 +673,8 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 						reversed[i] = append(reversed[i], cloneValue(v))
 					case term.agg == stmt.AggSum && (a.bugs.sumWrap || a.bugs.sumFinalOverflow) && v.HasInteger():
 						sums[i].addWrapping(v.GetInteger(), &counts[i])
+					case term.agg == stmt.AggSum && a.anyOrder:
+						sums[i].addInAnyOrder(v)
 					default:
 						sums[i].add(v)
 					}

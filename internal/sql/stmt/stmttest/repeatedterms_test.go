@@ -19,7 +19,7 @@ func TestGroupsRepeated(t *testing.T) {
 		"select count(*)" + from + " group by s, c":                   false,
 		"select count(*)" + from + " group by s":                      false,
 		"select count(*)" + from + " group by s, p":                   false,
-		"select count(*)" + from + " group by s, r order by s, r":     false,
+		"select count(*)" + from + " group by s, r order by s, r":     true,
 		"select count(*), count(*) over ()" + from + " group by s, r": false,
 	} {
 		s, err := stmt.Check(src)
