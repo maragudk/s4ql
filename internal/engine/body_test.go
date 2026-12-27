@@ -8,7 +8,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -1008,7 +1007,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of bodies fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s) && o.sumsAsReals(t, c.Src, args, got):
+	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s) && o.sumsWhole(t, c.Src, args, got):
 		// SQLite sums groups that the LIMIT leaves out where it sorts them after it has formed them, also
 		// over a table.
 	case got.err == "" && text.err == "1/1: integer overflow" && sumsOtherwise(t, o, c.Src, args, s, got):
@@ -1354,6 +1353,27 @@ func TestJudgeText_sum(t *testing.T) {
 	}
 }
 
+// The rows before a sum that overflows are held to the sums that SQLite would give if it did not.
+func TestJudgeText_sumOverflow(t *testing.T) {
+	d := newDuo(t, 0, "create table p (k int primary key, g int, n int, r real) strict, without rowid",
+		"insert into p values (1, 1, 9007199254740993, 0.5), (2, 1, 9007199254740992, 0.25), (3, 2, -5, 1.0), (4, 3, 9223372036854775807, 1.0), (5, 3, 1, 1.0), (6, 4, 1, 1.0)")
+	const src = "select g + 0 as h, sum(n), sum(r) from p group by g + 0 order by g + 0"
+	c := stmttest.Call{Src: src, Query: true}
+	got := d.i.query(src)
+	is.Equal(t, "1/1: integer overflow", got.err)
+	is.EqualSlice(t, []string{"1,18014398509481985,real 0.75", "2,-5,real 1"}, got.before)
+	is.Equal(t, "", judgeText(t, d.o, c, stmtOf(src), got))
+	for _, before := range [][]string{
+		{"1,18014398509481984,real 0.75"},
+		{"2,-5,real 1"},
+		{got.before[0], got.before[1], "3,null,real 2"},
+		{got.before[0], got.before[1], "4,1,real 1"},
+	} {
+		got.before = before
+		is.True(t, strings.Contains(judgeText(t, d.o, c, stmtOf(src), got), "before its error"), fmt.Sprint(before))
+	}
+}
+
 // The group of a body shows a column of its GROUP BY as the row of its last min or max has it.
 func TestEngine_groupOfBody(t *testing.T) {
 	setup := []string{
@@ -1665,29 +1685,17 @@ func limitsSums(s *stmt.Select) bool {
 	return false
 }
 
-// sumsAsReals reports whether the rows got are those that SQLite gives for the text src with the arguments args where
-// it adds each sum in reals, which do not overflow, up to what a real holds of an integer.
-func (o *oracle) sumsAsReals(t testing.TB, src string, args []any, got answer) bool {
+// sumsWhole reports whether the rows got are those that SQLite gives for the text src with the arguments args where it
+// adds each sum of integers in a way that does not overflow.
+func (o *oracle) sumsWhole(t testing.TB, src string, args []any, got answer) bool {
 	t.Helper()
 	r, err := stmttest.Raise(src, 0)
 	is.NotError(t, err, src)
-	near := func(rows []string) []string {
-		var all []string
-		for _, row := range rows {
-			all = append(all, rowValue.ReplaceAllStringFunc(row, func(v string) string {
-				if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-					return fmt.Sprint(float64(n))
-				}
-				return v
-			}))
-		}
-		return slices.Sorted(slices.Values(all))
-	}
 	want := o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{}, AsPlanned: true, Totals: true}), args, false)
-	return want.err == "" && slices.Equal(near(want.rows), near(got.rows))
+	return want.err == "" && slices.Equal(slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(got.rows)))
 }
 
-func TestOracle_sumsAsReals(t *testing.T) {
+func TestOracle_sumsWhole(t *testing.T) {
 	o := newOracle(t)
 	for _, src := range []string{"create table t (k int primary key, g int, h int, r real) strict, without rowid",
 		"insert into t values (1, 1, 5, 0.5), (2, 1, 6, 0.25), (3, 2, 9223372036854775807, null), (4, 2, 1, null)"} {
@@ -1706,7 +1714,7 @@ func TestOracle_sumsAsReals(t *testing.T) {
 		{"should refuse no row", nil, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			is.Equal(t, c.want, o.sumsAsReals(t, src, []any{int64(1)}, answer{rows: c.rows}))
+			is.Equal(t, c.want, o.sumsWhole(t, src, []any{int64(1)}, answer{rows: c.rows}))
 		})
 	}
 }

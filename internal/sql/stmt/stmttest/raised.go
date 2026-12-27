@@ -604,8 +604,8 @@ type RaisedForm struct {
 	Escapes bool
 	// Sorted leaves out the LIMIT of the statement itself, as for one whose rows s4ql sorts before it gives the first.
 	Sorted bool
-	// Totals has SQLite add the values of each sum as reals, so that none overflows: a sum of integers is an integer
-	// near its value.
+	// Totals has SQLite add the integers of each sum in two halves, so that none overflows: a sum that is no integer of
+	// 64 bits is NULL.
 	Totals bool
 
 	// failing has the WHERE that is written keep the rows of [RaisedForm.Failing].
@@ -1033,11 +1033,8 @@ func (r *Raised) write(n ast.Node, f RaisedForm) string {
 		// SQLite leaves out an operand with a subquery where the other is NULL, and s4ql computes both.
 		hard = "(case when typeof(" + r.text(b.X, f) + ") is null or typeof(" + r.text(b.Y, f) + ") is null then null else " + r.splice(n, f.soft()) + " end)"
 	}
-	if call, ok := n.(*ast.FuncCall); ok && f.Totals {
-		if a, ok := aggregateOf(call); ok && a == stmt.AggSum && len(call.Args) == 1 {
-			x := r.text(call.Args[0], f)
-			return fmt.Sprintf("(case typeof(max(%[1]v)) when 'integer' then cast(total(%[1]v) as int) when 'real' then total(%[1]v) end)", x)
-		}
+	if total := r.total(n, f); total != "" {
+		return total
 	}
 	i, ok := r.number[n]
 	if !ok {
@@ -1097,6 +1094,22 @@ func (r *Raised) write(n ast.Node, f RaisedForm) string {
 		text += fmt.Sprintf(" when %v then %v", c, raise)
 	}
 	return text + " end end)"
+}
+
+// total gives the text of the node n in the form [RaisedForm.Totals], or "" for one that is no sum or in another form.
+func (r *Raised) total(n ast.Node, f RaisedForm) string {
+	call, ok := n.(*ast.FuncCall)
+	if !ok || !f.Totals {
+		return ""
+	}
+	if a, ok := aggregateOf(call); !ok || a != stmt.AggSum || len(call.Args) != 1 {
+		return ""
+	}
+	x := "(" + r.text(call.Args[0], f) + ")"
+	// The halves of a value are its upper 32 bits with its sign, and its lower ones, whose sum carries.
+	low := fmt.Sprintf("sum(%v & 4294967295)", x)
+	high := fmt.Sprintf("(sum(%v >> 32) + (%v >> 32))", x, low)
+	return fmt.Sprintf("(case typeof(max(%[1]v)) when 'integer' then case when %[2]v between -2147483648 and 2147483647 then (%[2]v << 32) | (%[3]v & 4294967295) end when 'real' then total(%[1]v) end)", x, high, low)
 }
 
 // rests reports whether s4ql tests the condition x of an ON of the statement itself after the WHERE: it names the last
@@ -1174,6 +1187,10 @@ func (r *Raised) quirk(n ast.Node, f RaisedForm) raisedQuirk {
 		q.code, q.codes = fmt.Sprintf("case when (select count(*) from %v) > 1 then %v end", q.plain, rowsCode), []int{rowsCode}
 		return q
 	case stmt.ExprAggregate:
+		if total := r.total(n, f); total != "" {
+			q.code, q.codes = fmt.Sprintf("case when %[1]v in (9e999, -9e999) or %[1]v is null and count(%[2]v) > 0 then 3 end", total, operands[0]), []int{3}
+			return q
+		}
 		// A sum or an average that is not finite has the code of a real result that is not.
 		q.code, q.codes = fmt.Sprintf("case when %v in (9e999, -9e999) then 3 end", q.plain), []int{3}
 		return q

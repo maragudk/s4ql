@@ -517,9 +517,13 @@ func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []str
 		text = r.Text(form)
 	}
 	all := o.trial(t, text, args, false)
-	if all.err != "" && summed != nil {
-		// The sum overflows on this path.
-		return ""
+	if all.err == "1/1: integer overflow" {
+		// A group has a sum that overflows, whose row s4ql can reach after others, or on this path alone.
+		form.Totals = true
+		if text, keys = r.Keyed(form); text == "" {
+			text = r.Text(form)
+		}
+		all = o.trial(t, text, args, false)
 	}
 	if all.err != "" {
 		return fmt.Sprintf("SQLite gives %v for %q", all, text)

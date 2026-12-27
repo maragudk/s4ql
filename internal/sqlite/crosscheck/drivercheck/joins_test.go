@@ -744,7 +744,7 @@ var randomLength = regexp.MustCompile(`randomblob\(([\w +]+)\)`)
 // textRows compares the rows of the run r of the call c of the select src, with the arguments args, which a model
 // has taken, with those that SQLite gives for the text on o, so that the model cannot drift from the text. Where
 // SQLite fails, by its own order of evaluation, they are those of the text with NULL for what fails, and
-// where a sum of it overflows even so, those with its sums in reals. It gives what differs, or "".
+// where a sum of it overflows even so, those with sums that do not. It gives what differs, or "".
 func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -761,7 +761,6 @@ func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) str
 			form.Totals = true
 			soft = raised.Text(form)
 			want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
-			got, want = reals(got), reals(want)
 		}
 		is.NotError(tb, err, soft)
 	}
@@ -775,22 +774,6 @@ func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) str
 		return ""
 	}
 	return fmt.Sprintf("SQLite gives the rows %q for the text", want)
-}
-
-// reals gives the rows, each of [joinTexts], with each integer as a real, up to what that holds of it.
-func reals(rows []string) []string {
-	value := regexp.MustCompile(`"([^"\\]|\\.)*"|[^,]+`)
-	var texts []string
-	for _, row := range rows {
-		texts = append(texts, value.ReplaceAllStringFunc(row, func(value string) string {
-			n, err := strconv.ParseInt(value, 10, 64)
-			if err != nil {
-				return value
-			}
-			return fmt.Sprintf("real %v", float64(n))
-		}))
-	}
-	return texts
 }
 
 // unsigned gives the rows, each of [joinTexts], with every zero positive.
