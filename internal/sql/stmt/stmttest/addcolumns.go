@@ -13,7 +13,7 @@ import (
 // statements name columns that are there, and some do not.
 type addSequence struct {
 	tables [2]*addedTable
-	// queue holds the setup, and then the calls that follow the advice of a refusal.
+	// queue holds the setup, and then the calls that follow a refusal.
 	queue []Call
 }
 
@@ -364,19 +364,18 @@ func (d addDraw) read(t *addedTable) string {
 	return "select " + c + ", count(*) from " + t.name + " group by " + c + " order by " + c
 }
 
-// refused gives a form of ALTER TABLE that s4ql refuses with advice, and puts the calls that follow it
-// in the queue where they need no rows of the table.
+// refused gives a form of ALTER TABLE that s4ql refuses, and puts the calls that follow it in the queue where they
+// need no rows of the table.
 func (s *addSequence) refused(d addDraw, t *addedTable) Call {
-	refuse := func(src, why, advice string, then ...string) Call {
+	refuse := func(src, why, form string, then ...string) Call {
 		for _, text := range then {
 			s.queue = append(s.queue, Call{Src: text, Supported: true, Follows: why})
 		}
 		c := d.call(src)
-		c.Supported, c.Refusal, c.Advice = false, why, advice
+		c.Supported, c.Refusal, c.Form = false, why, form
 		return c
 	}
 	table, c := "alter table "+t.name, d.column(t)
-	const rebuild = "; in one transaction, create a second table like it but without its foreign keys, copy the rows there with INSERT INTO ... SELECT, drop the table, create it "
 	switch d.r.IntN(9) {
 	case 0:
 		return refuse(table+" rename to s4ql_other", "choose a name that is not reserved", "reserved table name")
@@ -388,15 +387,15 @@ func (s *addSequence) refused(d addDraw, t *addedTable) Call {
 		c.Supported = false
 		return c
 	case 3:
-		return refuse(table+" alter "+c+" set not null", "make the table with NOT NULL", "ALTER TABLE ALTER COLUMN SET NOT NULL"+rebuild+"with NOT NULL")
+		return refuse(table+" alter "+c+" set not null", "make the table with NOT NULL", "ALTER TABLE ALTER COLUMN SET NOT NULL")
 	case 4:
-		return refuse(table+" alter column "+c+" drop not null", "make the table without NOT NULL", "ALTER TABLE ALTER COLUMN DROP NOT NULL"+rebuild+"without NOT NULL")
+		return refuse(table+" alter column "+c+" drop not null", "make the table without NOT NULL", "ALTER TABLE ALTER COLUMN DROP NOT NULL")
 	case 5:
-		return refuse(table+" add check ("+c+" is not null)", "check the values in the application", "ALTER TABLE ADD CHECK; check the values in the application, those of the rows that the table has and those of each later write")
+		return refuse(table+" add check ("+c+" is not null)", "check the values in the application", "ALTER TABLE ADD CHECK")
 	case 6:
-		return refuse(table+" drop constraint nope", "drop no constraint", "ALTER TABLE DROP CONSTRAINT, since no table has a constraint with a name")
+		return refuse(table+" drop constraint nope", "drop no constraint", "ALTER TABLE DROP CONSTRAINT")
 	case 7:
-		return refuse(table+" add n2 int unique", "add the column without UNIQUE", "UNIQUE on an added column; add the column without it", table+" add n2 int")
+		return refuse(table+" add n2 int unique", "add the column without UNIQUE", "UNIQUE on an added column", table+" add n2 int")
 	}
-	return refuse(table+" add n1 int -- why", "put the comment after a semicolon", "comment at the end of ALTER TABLE ADD COLUMN; put it after a semicolon", table+" add n1 int; -- why")
+	return refuse(table+" add n1 int -- why", "put the comment after a semicolon", "comment at the end of ALTER TABLE ADD COLUMN", table+" add n1 int; -- why")
 }

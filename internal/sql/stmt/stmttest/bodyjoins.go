@@ -14,7 +14,7 @@ type bodyJoinSequence struct {
 	setup []string
 	// indexes are the names of the indexes of the setup.
 	indexes []string
-	// queue holds the setup, and the calls that follow the advice of a refusal.
+	// queue holds the setup, and the calls that follow a refusal.
 	queue []Call
 }
 
@@ -741,48 +741,44 @@ func (d *bodyJoinDraw) rows(from *joinTerm, kind int) string {
 	return head
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts the one that the advice leads to in the queue.
+// refused draws a statement that s4ql refuses, and puts one that it runs in the queue.
 func (s *bodyJoinSequence) refused(r Rand) Call {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
 	where := pick("", "", " where h > 1", " where g = 1", " where s is not null")
 	g := pick("g", "p", "s")
-	refuse := func(why, src, advice, follow string, supported bool) Call {
+	refuse := func(why, src, form, follow string, supported bool) Call {
 		if follow != "" {
 			s.queue = append(s.queue, Call{Src: follow, Query: true, Supported: true, Follows: why})
 		}
-		return Call{Src: src, Query: true, Refusal: why, Advice: advice, Supported: supported}
+		return Call{Src: src, Query: true, Refusal: why, Form: form, Supported: supported}
 	}
 	grouped := "select " + g + ", count(*) as n%v from lines" + where + " group by " + g
-	const constant = ", and where none holds for every pair, a result column one of the value 1, and x.one = 1 in the ON"
-	left, needs := pick("", "left "), "needs an equality of one of its columns with a column of the outer table or a constant"+constant
-	if left != "" {
-		needs = "needs an equality in ON of one of its columns with a column of the left table or a constant" + constant
-	}
+	left := pick("", "left ")
 	switch r.IntN(8) {
 	case 0:
 		const q = "with x as (select p, h%v from lines%v) select teams.k, x.h from x join teams on teams.k = x.p order by x.h, teams.k%v limit 2"
-		return refuse("show the key of the body and order by it", fmt.Sprintf(q, "", where, ""), "; add k to the list of x, under a name of its own, and order by it too", fmt.Sprintf(q, ", k as k2", where, ", x.k2"), true)
+		return refuse("show the key of the body and order by it", fmt.Sprintf(q, "", where, ""), "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY", fmt.Sprintf(q, ", k as k2", where, ", x.k2"), true)
 	case 1:
 		const q = "with x as (%v) select teams.k, x.n from teams join x on x.%v = teams.%v order by teams.k%v limit 2"
 		body, to := fmt.Sprintf(grouped, ""), map[string]string{"g": "g", "p": "k", "s": "s"}[g]
-		return refuse("order by the groups of the body too", fmt.Sprintf(q, body, g, to, ""), "; include teams.k, x."+g, fmt.Sprintf(q, body, g, to, ", x."+g), true)
+		return refuse("order by the groups of the body too", fmt.Sprintf(q, body, g, to, ""), "LIMIT on a join without ORDER BY on all primary keys", fmt.Sprintf(q, body, g, to, ", x."+g), true)
 	case 2:
 		const q = "with x as (%v) select teams.k, x.n from teams %vjoin x on %vx.n > teams.k"
-		return refuse("join a body by a constant", fmt.Sprintf(q, fmt.Sprintf(grouped, ""), left, ""), needs, fmt.Sprintf(q, fmt.Sprintf(grouped, ", 1 as one"), left, "x.one = 1 and "), true)
+		return refuse("join a body by a constant", fmt.Sprintf(q, fmt.Sprintf(grouped, ""), left, ""), withoutLookup(left), fmt.Sprintf(q, fmt.Sprintf(grouped, ", 1 as one"), left, "x.one = 1 and "), true)
 	case 3:
 		const q = "select teams.k, n from teams %vjoin (%v)%v on %vn > teams.k"
-		return refuse("name the subquery and join it by a constant", fmt.Sprintf(q, left, fmt.Sprintf(grouped, ""), "", ""), needs+", with x as the alias of the subquery", fmt.Sprintf(q, left, fmt.Sprintf(grouped, ", 1 as one"), " as x", "x.one = 1 and "), true)
+		return refuse("name the subquery and join it by a constant", fmt.Sprintf(q, left, fmt.Sprintf(grouped, ""), "", ""), withoutLookup(left), fmt.Sprintf(q, left, fmt.Sprintf(grouped, ", 1 as one"), " as x", "x.one = 1 and "), true)
 	case 4:
 		return refuse("write a body of one row last, with ON", "with x as (select max("+g+") as m, count(*) as n from lines"+where+") select teams.k, x.m, x.n from x join teams",
-			"join without ON; where a CTE or a subquery in FROM gives at most one row, such as an aggregate without GROUP BY, write it last, with ON 1 = 1",
+			"join without ON",
 			"with x as (select max("+g+") as m, count(*) as n from lines"+where+") select teams.k, x.m, x.n from teams join x on 1 = 1", false)
 	case 5:
 		const q = "with x as (%v) select t.k, x.n from %v"
 		body, on := fmt.Sprintf(grouped, ""), "on x."+g+" = t."+map[string]string{"g": "g", "p": "k", "s": "s"}[g]
-		return refuse("swap the tables of a RIGHT join", fmt.Sprintf(q, body, "x right join teams as t "+on), "RIGHT join; swap the tables and write LEFT JOIN", fmt.Sprintf(q, body, "teams as t left join x "+on), false)
+		return refuse("swap the tables of a RIGHT join", fmt.Sprintf(q, body, "x right join teams as t "+on), "RIGHT join", fmt.Sprintf(q, body, "teams as t left join x "+on), false)
 	case 6:
 		const q = "with x as (select p, h%v from lines%v) select teams.k, row_number() over (order by x.h%v) from x join teams on teams.k = x.p"
-		return refuse("number the rows by the keys of both", fmt.Sprintf(q, "", where, ""), "; add k to the list of x, under a name of its own, and order its window by it and teams.k too", fmt.Sprintf(q, ", k as k2", where, ", x.k2, teams.k"), true)
+		return refuse("number the rows by the keys of both", fmt.Sprintf(q, "", where, ""), "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", fmt.Sprintf(q, ", k as k2", where, ", x.k2, teams.k"), true)
 	}
 	// The body names a table of the join, which it does not have in SQLite either.
 	return Call{Src: "select teams.k, x.n from teams join (select p, k as n from lines where lines.p = teams.k) as x on x.p = teams.k", Query: true, Supported: true}

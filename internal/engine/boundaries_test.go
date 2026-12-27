@@ -44,7 +44,7 @@ func TestEngine_namesAtTheEdge(t *testing.T) {
 
 	t.Run("should refuse an alias of an expression in an aggregate of ORDER BY, and give SQLite's error for one of an aggregate", func(t *testing.T) {
 		w := newSelectListTrio(t, 0)
-		w.refused("alias in an expression of ORDER BY; write the expression that it names in its place", "a)", "select i + 1 as a, count(*) from t group by i order by max(a)")
+		w.refused("alias in an expression of ORDER BY", "a)", "select i + 1 as a, count(*) from t group by i order by max(a)")
 		is.Equal(t, "1/1: misuse of aliased aggregate a", w.same(false, "select count(*) as a from t group by i order by max(a)").err)
 	})
 }
@@ -94,7 +94,7 @@ func TestEngine_joinLimit(t *testing.T) {
 		for _, join := range []string{"join", "left join"} {
 			src := "select a.k from t a " + join + " u b on a.k = b.k"
 			for _, by := range []string{"", " order by a.k", " order by b.k desc"} {
-				w.refused("LIMIT on a join without ORDER BY on both primary keys; include a.k, b.k", "1", src+by+" limit 1")
+				w.refused("LIMIT on a join without ORDER BY on all primary keys", "1", src+by+" limit 1")
 			}
 			is.Equal(t, 1, len(w.same(true, src+" order by a.k, b.k limit 1").rows), join)
 		}
@@ -102,8 +102,8 @@ func TestEngine_joinLimit(t *testing.T) {
 
 	t.Run("should name the one primary key where it refuses a LIMIT on one table that has an alias", func(t *testing.T) {
 		w := newSelectListTrio(t, 0)
-		w.refused("LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key a.k", "1", "select a.k from t a limit 1")
-		w.refused("LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key a.k", "1", "select a.k from t a order by a.i limit 1")
+		w.refused("LIMIT without ORDER BY", "1", "select a.k from t a limit 1")
+		w.refused("LIMIT under an ORDER BY that can tie", "1", "select a.k from t a order by a.i limit 1")
 		is.Equal(t, 1, len(w.same(true, "select a.k from t a order by a.k limit 1").rows))
 	})
 }

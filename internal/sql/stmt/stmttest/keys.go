@@ -587,13 +587,12 @@ func (d *keyDraw) keyed(t keyTable, name string) any {
 	return o.draw(name)
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts the calls that follow the advice in the
-// queue.
+// refused draws a statement that s4ql refuses, and puts the calls that follow it in the queue.
 func (d *keyDraw) refused() Call {
 	t := d.t
 	key := strings.Join(t.key, ", ")
-	refuse := func(why, advice, src string, supported, query bool) Call {
-		return Call{Src: src, Refusal: why, Advice: advice, Supported: supported, Query: query}
+	refuse := func(why, form, src string, supported, query bool) Call {
+		return Call{Src: src, Refusal: why, Form: form, Supported: supported, Query: query}
 	}
 	then := func(why string, query bool, src string) {
 		d.s.queue = append(d.s.queue, Call{Src: src, Follows: why, Supported: true, Query: query})
@@ -601,53 +600,53 @@ func (d *keyDraw) refused() Call {
 	// other is the table of the statements that create one, which the next calls drop.
 	other := t
 	other.name = "others"
-	create := func(why, advice, wrong string) Call {
+	create := func(why, form, wrong string) Call {
 		then(why, false, other.create(key))
 		d.s.queue = append(d.s.queue, Call{Src: "drop table if exists others", Supported: true})
-		return refuse(why, advice, wrong, false, false)
+		return refuse(why, form, wrong, false, false)
 	}
 	switch d.r.IntN(9) {
 	case 0:
 		const why = "leave DESC out of a PRIMARY KEY"
-		return create(why, "DESC in a PRIMARY KEY; leave it out", other.create(t.key[0]+" desc, "+strings.Join(t.key[1:], ", ")))
+		return create(why, "DESC in a …", other.create(t.key[0]+" desc, "+strings.Join(t.key[1:], ", ")))
 	case 1:
 		const why = "leave ASC out of a PRIMARY KEY"
-		return create(why, "ASC in a PRIMARY KEY; leave it out", other.create(key+" asc"))
+		return create(why, "ASC in a …", other.create(key+" asc"))
 	case 2:
 		const why = "name a column of a PRIMARY KEY once"
-		return create(why, "; name it once", other.create(key+", "+t.key[0]))
+		return create(why, "column named twice in a PRIMARY KEY", other.create(key+", "+t.key[0]))
 	case 3:
 		const why = "write one PRIMARY KEY"
 		wrong := strings.Replace(other.create(key), "primary key (", "primary key ("+t.key[0]+"), primary key (", 1)
-		return create(why, "; write one after the columns", wrong)
+		return create(why, "second PRIMARY KEY", wrong)
 	case 4:
 		const why = "write ON CONFLICT in the INSERT"
-		return create(why, "leave it out, and write ON CONFLICT (key) DO NOTHING in the INSERT", strings.Replace(other.create(key), ")) strict", ") on conflict ignore) strict", 1))
+		return create(why, "ON CONFLICT … in a …", strings.Replace(other.create(key), ")) strict", ") on conflict ignore) strict", 1))
 	case 5:
 		const why = "order by the whole key"
 		then(why, true, "select * from "+t.name+" order by "+key+" limit 2")
-		return refuse(why, "such as its primary key "+key, "select * from "+t.name+" limit 2", true, true)
+		return refuse(why, "LIMIT without ORDER BY", "select * from "+t.name+" limit 2", true, true)
 	case 6:
 		const why = "add the rest of the key to the ORDER BY"
 		rest := strings.Join(t.key[1:], ", ")
 		then(why, true, "select * from "+t.name+" order by "+t.key[0]+", "+rest+" limit 2")
-		return refuse(why, "; add "+rest+" to the ORDER BY, so that it holds the primary key "+key, "select * from "+t.name+" order by "+t.key[0]+" limit 2", true, true)
+		return refuse(why, "LIMIT under an ORDER BY that can tie", "select * from "+t.name+" order by "+t.key[0]+" limit 2", true, true)
 	}
 	last := t.key[1]
 	value := map[bool]string{true: "w", false: "k"}[t.isText(last)]
 	src := "select k, " + key + " from owners as p join " + t.name + " as q on q." + last + " = p." + value + " order by k, " + key
 	if d.r.IntN(2) == 0 || t.isText(last) {
-		const why = adviceIndex
+		const why = followsIndex
 		name := t.name + "_last"
 		d.s.queue = append(d.s.queue, Call{Src: "create index if not exists " + name + " on " + t.name + " (" + last + ")", Supported: true})
 		then(why, true, src)
 		d.s.queue = append(d.s.queue, Call{Src: "drop index if exists " + name, Supported: true})
-		return refuse(why, "; create an index on "+t.name+"("+last+")", src, true, true)
+		return refuse(why, withoutLookup("join"), src, true, true)
 	}
 	// The key of owners, of one column, serves the lookup.
 	const why = "write the tables in the other order"
 	then(why, true, strings.Replace(src, "owners as p join "+t.name+" as q", t.name+" as q join owners as p", 1))
-	return refuse(why, " or write the tables in the other order", src, true, true)
+	return refuse(why, "join without a lookup on …", src, true, true)
 }
 
 // KeyWrite names what the write s of a table of the columns does with its primary key of several columns, or

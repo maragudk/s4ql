@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -232,73 +231,6 @@ func (c columnTypes) column() s4qlpb.Type {
 	return expr.ColumnMixed
 }
 
-// apart says what to write in place of a column with values of the types c, of a compound that compares them, or, if
-// ordered, that sorts by them. A column for each type is exact, since values of two types are never equal, but for
-// integers and reals: 1 is equal to 1.0, and SQLite gives the one or the other. Only a CAST of the integers puts those in one
-// column, which gives other values. NULL sorts first, so the columns in the reverse of SQLite's order of the types sort as
-// the one column does.
-func (c columnTypes) apart(ordered bool) string {
-	var kinds []string
-	if c&blobs != 0 {
-		kinds = append(kinds, "blobs")
-	}
-	if c&texts != 0 {
-		kinds = append(kinds, "texts")
-	}
-	instead := "give each type a result column of its own, with NULL in the SELECTs without it"
-	if c&(integers|reals) == integers|reals {
-		instead = "no rewrite as one statement is known to give the same values; run each SELECT in a statement of its own and put the rows together in the application, or, if reals can stand for the integers and none is beyond 2^53, write CAST(a AS REAL) AS a for the integers"
-		if kinds != nil {
-			instead += ", and give each other type a result column of its own, with NULL in the SELECTs without it"
-		}
-	}
-	if c&(integers|reals) != 0 {
-		kinds = append(kinds, "numbers")
-	}
-	if ordered && len(kinds) > 1 {
-		instead += ", and in ORDER BY write the column of the " + strings.Join(kinds, " before that of the ") + ", each in the same direction"
-	}
-	return instead
-}
-
-// adviceOfArms gives the refusal err of a level over a compound, or over a body that reads one, where a column of that has
-// several types and err says to write one, with what to write for that column.
-func (l *level) adviceOfArms(err error) error {
-	what := func(err error) string {
-		if refused, ok := err.(*stmt.NotSupportedError); ok {
-			return refused.What
-		}
-		return err.Error()
-	}
-	if !errors.Is(err, stmt.ErrNotSupported) || !strings.HasSuffix(what(err), expr.OneType) {
-		return err
-	}
-	var several columnTypes
-	var read func(l *level)
-	read = func(l *level) {
-		for _, in := range l.in {
-			read(in)
-		}
-		if !l.compound() {
-			return
-		}
-		for _, c := range l.within {
-			if columnClass(c.column()).several() {
-				several |= c
-			}
-		}
-	}
-	read(l)
-	if several == 0 {
-		return err
-	}
-	advice := ", or, for a column of a compound SELECT, " + several.apart(strings.Contains(what(err), "in ORDER BY"))
-	if refused, ok := err.(*stmt.NotSupportedError); ok {
-		return &stmt.NotSupportedError{Offset: refused.Offset, What: refused.What + advice}
-	}
-	return fmt.Errorf("%w%v", err, advice)
-}
-
 // joinArms gives the compound the types of its columns, those of its arms together, and every column as what tells
 // its rows apart. SQLite turns the integers of a column in a CTE or a subquery in FROM into reals where the first arm
 // with a column of a table there has a column of reals, also beside the literal of a blob, but not where a value of the
@@ -316,7 +248,7 @@ func (l *level) joinArms() error {
 			if n == 0 || l.inStatement() || !ofReals || all&integers == 0 {
 				continue
 			}
-			// The types of every arm decide what to write.
+			// The types of every arm decide the name.
 			for _, arm := range l.in[n:] {
 				all |= arm.types[i]
 			}
@@ -324,7 +256,7 @@ func (l *level) joinArms() error {
 			if all&(texts|blobs) != 0 {
 				what = "values of several types beside reals"
 			}
-			return &stmt.NotSupportedError{Offset: l.offsetOf(n), What: fmt.Sprintf("%v in result column %v of a compound SELECT in a CTE or a subquery in FROM; %v", what, i+1, all.apart(l.query.Select.OrderBy != nil))}
+			return &stmt.NotSupportedError{Offset: l.offsetOf(n), What: fmt.Sprintf("%v in result column %v of a compound SELECT in a CTE or a subquery in FROM", what, i+1)}
 		}
 		c.SetType(all.column())
 		l.within[i] = all
@@ -357,7 +289,7 @@ func (l *level) oneTypeOfArms(d *distinct, o *Order) error {
 			return nil
 		}
 		return &stmt.NotSupportedError{Offset: offset,
-			What: fmt.Sprintf("values of several types in result column %v of a compound SELECT with %v; %v", position+1, what, l.within[position].apart(o != nil))}
+			What: fmt.Sprintf("values of several types in result column %v of a compound SELECT with %v", position+1, what)}
 	}
 	if d != nil {
 		for i := range l.from.GetColumns() {
@@ -380,19 +312,19 @@ func (l *level) oneTypeOfArms(d *distinct, o *Order) error {
 // totalCompound refuses the limit l of a compound with so many result columns unless its ORDER BY has the
 // position of every one, from 0, in by.
 func totalCompound(columns int, by []int, l *Limit) error {
-	var missing []string
+	missing := 0
 	for i := range columns {
 		if !slices.Contains(by, i) {
-			missing = append(missing, fmt.Sprint(i+1))
+			missing++
 		}
 	}
-	switch {
-	case missing == nil:
+	switch missing {
+	case 0:
 		return nil
-	case len(missing) == columns:
-		return &stmt.NotSupportedError{Offset: l.Offset, What: "LIMIT on a compound SELECT without ORDER BY; add ORDER BY " + strings.Join(missing, ", ")}
+	case columns:
+		return &stmt.NotSupportedError{Offset: l.Offset, What: "LIMIT on a compound SELECT without ORDER BY"}
 	}
-	return &stmt.NotSupportedError{Offset: l.Offset, What: "LIMIT on a compound SELECT whose rows can tie in the ORDER BY; order by " + strings.Join(missing, ", ") + " too"}
+	return &stmt.NotSupportedError{Offset: l.Offset, What: "LIMIT on a compound SELECT whose rows can tie in the ORDER BY"}
 }
 
 // arms gives the rows of each of its sources after those of the one before it.

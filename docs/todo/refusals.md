@@ -52,8 +52,13 @@ Built by the builder of the piece of work on 2026-12-01.
 
 Since 2026-12-22 the statement pass gives neither `value compared with a value` nor `value before IN`, and gives `value before IS` only for a literal and for a value after a sign. [Comparisons between values](expressions.md#comparisons-between-values) says what they mean. The engine adds one refusal, `subquery of * of more than one column beside a value`, with the other refusals of the shape of a subquery, and refuses two values of different classes with the types of the `where`, in the order of the text. Both come before anything is computed.
 
-## Rewrites in the messages
+## What a refusal says
 
-**Agreed** with Markus on 2026-12-22, built only for the forms of `insert`, `values` as a statement, and `with`, whose messages name their rewrites since 2026-12-23 ([writing.md](writing.md#refusals-that-name-a-rewrite)).
+A refusal names the form that is not supported and its offset in the text, and nothing more: `s4ql: not supported: BETWEEN (at offset 27)`. An error at run time has SQLite's message alone. Markus on 2026-12-26: "Drop all advice from the code, keep the documents on what's supported. And remember, we'll also create an agent skill, where some of this fits naturally", and, on a warning where the obvious rewrite gives other rows: "not even the obvious rewrite problem. That is for tests in the client to catch, not our sole responsibility."
 
-- Every refusal that has a rewrite names it, and a test follows each piece of advice. [The study of the refusals](../research/refusals-2026-12-22.md) found that of 444 refused forms, 274 name no rewrite although one exists, and 7 name advice that fails or changes the answer.
+- **The catalogue** is `stmt.Refusals` in [`refusals.go`](../../internal/sql/stmt/refusals.go): the name of every form that the statement pass, the engine, and the driver refuse, the clause that it belongs to, and for most a statement as an example.
+- **The page** for a reader is [dialect.md](../dialect.md). It says what runs and lists the refused forms from the catalogue.
+- **The tests of [`refusaltest`](../../internal/sql/stmt/refusaltest/scan.go)** keep both true. They read the code for the texts of its refusals, and fail for a text without an entry, an entry without a text, and a page that differs from the entries.
+- **The rewrites that were known** are notes in [agent-skill.md](agent-skill.md), for a skill that is agreed and not built. No test runs them.
+- **The generated checks still run the statement that follows a refusal,** counted as `follows a refusal: ...`. It is a plain statement of its profile, which s4ql must run and which is compared with SQLite. No message leads to it.
+- **What changed with the advice, beside the texts.** The same statements are refused as before. Where two things in one statement are not supported, two answers are others: `not exists` of a subquery that no `exists` takes names what is refused in the subquery, at its place, as `exists` does, where it was `NOT operator`; and a path of JSON with two faults names the first one. The names that changed otherwise are in the [diary](../diary/2026-12-26-no-advice.md).

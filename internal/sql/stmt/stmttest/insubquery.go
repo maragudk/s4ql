@@ -15,7 +15,7 @@ type setSequence struct {
 
 func newSetSequence(r Rand) *setSequence { return &setSequence{tables: newJoinSequence(r)} }
 
-// next call: one that follows advice, a statement with IN of a subquery, a write, or the setup.
+// next call: one that follows a refusal, a statement with IN of a subquery, a write, or the setup.
 func (s *setSequence) next(r Rand) Call {
 	if len(s.tables.queue) > 0 {
 		return s.tables.next(r)
@@ -374,14 +374,14 @@ func (d *setDraw) change() Call {
 	return d.bare(c)
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts one that follows it in the queue, or a
-// correlated IN, which it runs, and puts a join of the same rows there.
+// refused draws a statement that s4ql refuses, and puts one that follows it in the queue, or a correlated IN, which it
+// runs, and puts a join of the same rows there.
 func (d *setDraw) refused() Call {
-	refuse := func(why, advice, src string, instead ...string) Call {
+	refuse := func(why, form, src string, instead ...string) Call {
 		for _, src := range instead {
 			d.s.queue = append(d.s.queue, Call{Src: src, Query: true, Supported: true, Follows: why})
 		}
-		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
+		return Call{Src: src, Query: true, Refusal: why, Form: form}
 	}
 	// correlated is a statement that s4ql runs, beside a join of the same rows.
 	correlated := func(src, join string) Call {
@@ -394,21 +394,21 @@ func (d *setDraw) refused() Call {
 	case 1:
 		return correlated("select k from authors where h not in (select h from posts where posts.k = authors.g)", "select authors.k from authors left join posts on posts.k = authors.g and (authors.h = posts.h or authors.h is null or posts.h is null) where posts.k is null")
 	case 2:
-		return refuse("write one IN for each SELECT", "compound SELECT in a subquery of IN; write one IN for each SELECT, joined by OR",
+		return refuse("write one IN for each SELECT", "compound SELECT in a subquery of IN",
 			"select k from posts where g in (select g from authors union select h from authors)", "select k from posts where g in (select g from authors) or g in (select h from authors)")
 	case 3:
-		return refuse("write one NOT IN for each SELECT", "compound SELECT in a subquery of NOT IN; write one NOT IN for each SELECT, joined by AND",
+		return refuse("write one NOT IN for each SELECT", "compound SELECT in a subquery of IN",
 			"select k from posts where k not in (select k from authors union all select h from authors)", "select k from posts where k not in (select k from authors) and k not in (select h from authors)")
 	case 4:
-		return refuse("write the values of VALUES in the list", "IN of VALUES; write the values in the list, as in x IN (1, 2)",
+		return refuse("write the values of VALUES in the list", "IN of VALUES",
 			"select k from posts where g in (values (1), (2))", "select k from posts where g in (1, 2) or k in (select k from posts where 1 = 0)")
 	case 5:
-		return refuse("write the value in the list", "IN of a SELECT without FROM; write the value in the list, as in x IN (1)",
+		return refuse("write the value in the list", "IN of a SELECT without FROM",
 			"select k from posts where g in (select 2)", "select k from posts where g in (2) or k in (select k from posts where 1 = 0)")
 	case 6:
-		return refuse("name the column of the table", "IN of a table; write IN (SELECT ... FROM ...) with the column of the table",
+		return refuse("name the column of the table", "IN of a table",
 			"select k from posts where g in authors", "select k from posts where g in (select k from authors)")
 	}
-	return refuse("leave out an ORDER BY that decides nothing", "ORDER BY an aggregate in a subquery of IN without LIMIT; leave out ORDER BY, which decides nothing there",
+	return refuse("leave out an ORDER BY that decides nothing", "ORDER BY an aggregate in a subquery of IN without LIMIT",
 		"select k from posts where g in (select g from posts group by g order by count(*))", "select k from posts where g in (select g from posts group by g)")
 }

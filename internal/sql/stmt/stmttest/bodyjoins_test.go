@@ -1,7 +1,6 @@
 package stmttest_test
 
 import (
-	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -11,7 +10,7 @@ import (
 )
 
 func TestSequence_bodyJoins(t *testing.T) {
-	t.Run("should write joins of bodies that the statement pass takes, and each refusal with its advice", func(t *testing.T) {
+	t.Run("should write joins of bodies that the statement pass takes, and each refusal with its form", func(t *testing.T) {
 		forms, refused, followed := map[string]int{}, map[string]int{}, map[string]int{}
 		for k := range uint64(40) {
 			q, err := stmttest.NewSequence(stmttest.BodyJoins.Seed(k))
@@ -22,7 +21,7 @@ func TestSequence_bodyJoins(t *testing.T) {
 				if c.Refusal != "" {
 					refused[c.Refusal]++
 					if !c.Supported {
-						is.True(t, err != nil && strings.Contains(err.Error(), c.Advice), c.Src)
+						is.True(t, err != nil && stmttest.RefusedForm(err.Error()) == c.Form, c.Src)
 					}
 				}
 				if c.Supported {

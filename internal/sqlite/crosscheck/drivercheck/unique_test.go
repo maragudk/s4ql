@@ -1,13 +1,10 @@
 package drivercheck_test
 
 import (
-	"regexp"
-	"slices"
 	"strings"
 
 	"maragu.dev/is"
 
-	"maragu.dev/s4ql"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -141,34 +138,3 @@ func uniqueOutcome(got outcome) string {
 	}
 	return " that fails"
 }
-
-// advised reports whether err, an error of s4ql with SQLite's message and codes, may give the text of its
-// error, which is the message and after it the advice for an update whose own order of rows made it fail, the
-// foreign keys that the statement breaks and what mends them, or that for the ON CONFLICT of an insert of the rows
-// of a select, and nothing else.
-func advised(err error, e *s4ql.Error) bool {
-	if err.Error() == e.Message {
-		return true
-	}
-	if e.ExtendedCode == 787 {
-		return advisedKeys.MatchString(err.Error())
-	}
-	if err.Error() == e.Message+"; write WHERE TRUE before the ON CONFLICT of an INSERT with SELECT, since an ON after the FROM is read as that of a join" {
-		return e.ExtendedCode == 1 && strings.EqualFold(e.Message, `near "do": syntax error`)
-	}
-	if !slices.Contains([]int{1555, 2067}, e.ExtendedCode) {
-		return false
-	}
-	if advice, ok := strings.CutPrefix(err.Error(), e.Message+"; the UPDATE changes the row that has these values after this one, and a foreign key holds for them at the end of each statement; "); ok {
-		return advice == "no rewrite as one statement is known, as the table has no other primary key or unique NOT NULL column by which an INSERT with ON CONFLICT finds the row" || advisedUpsert.MatchString(advice)
-	}
-	advice, ok := strings.CutPrefix(err.Error(), e.Message+"; the UPDATE changes the row that has these values after this one; ")
-	return ok && slices.Contains([]string{
-		"write two in one transaction: where no value is negative before or after, SET n = -1 - (n + 1) in place of SET n = n + 1, and then SET n = -1 - n WHERE n < 0; otherwise give each row values that no row has, and then each row its new values, by its key",
-		"write one in a transaction that gives each row values that no row has, and then one for each row, by its key, with its new values",
-	}, advice)
-}
-
-// advisedUpsert is the advice for an update of a column of a foreign key whose own order of rows made it fail,
-// where an upsert finds the row by another key.
-var advisedUpsert = regexp.MustCompile(`(?s)^write INSERT with every column of each row and its new values, ON CONFLICT \(.+\) DO UPDATE SET .+ = excluded\..+, and put a row that gives values up before the one that takes them; where rows exchange values, put each of them first once more, with values that no row has$`)

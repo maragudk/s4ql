@@ -2,12 +2,9 @@ package engine
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"iter"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -207,142 +204,27 @@ func (l *level) combine() {
 	if l.items == nil {
 		return
 	}
-	l.within, l.unkeyed, l.shown, l.deep, l.alike, l.keys = nil, nil, nil, false, false, nil
-	first := uint32(0)
+	l.within, l.unkeyed, l.alike, l.keys = nil, false, false, nil
 	for i := range l.items {
 		it := &l.items[i]
-		t := it.table
 		if it.from != nil {
-			t = it.from
 			l.within = append(l.within, it.within...)
 		} else {
-			for _, c := range t.GetColumns() {
+			for _, c := range it.table.GetColumns() {
 				l.within = append(l.within, typesOfClass(columnClass(c.GetType())))
 			}
 		}
-		for _, k := range slices.Concat(it.shown, t.GetPrimaryKey()) {
-			l.shown = append(l.shown, first+k)
-		}
 		l.alike = l.alike || it.alike
-		for _, n := range it.unkeyed {
-			l.unkeyed, l.deep = append(l.unkeyed, n), l.deep || it.deep
-		}
-		first += uint32(it.width())
-	}
-	if l.unkeyed == nil {
-		l.shown = nil
+		l.unkeyed = l.unkeyed || it.unkeyed
 	}
 }
 
-// totalJoin refuses the limit of a level that joins a body which does not show what tells its rows apart. by are the
-// columns of its ORDER BY.
-func (l *level) totalJoin(by []core.KeyColumn, limit *Limit) error {
+// totalJoin refuses the limit of a level that joins a body which does not show what tells its rows apart.
+func (l *level) totalJoin(limit *Limit) error {
 	if limit == nil || l.bugs.bodyTiesTaken {
 		return nil
 	}
-	return l.tieJoin("LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY; ", "order by", limit.Offset,
-		func(k int) bool {
-			return slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == k })
-		})
-}
-
-// tieJoin is [level.tie] for a level that joins bodies, one of which does not show what tells its rows apart.
-func (l *level) tieJoin(what, order string, offset int, ordered func(k int) bool) error {
-	names := strings.Split(itemNames(l.table, l.items), "\x00")
-	var adds, rest []string
-	count, deep := 0, false
-	for i := range l.items {
-		it := &l.items[i]
-		if it.unkeyed == nil {
-			continue
-		}
-		var lacks []string
-		for _, n := range it.unkeyed {
-			lacks = append(lacks, n.written)
-		}
-		count, deep = count+len(lacks), deep || it.deep
-		adds = append(adds, strings.Join(lacks, ", ")+" to the list of "+identifier(names[i]))
-	}
-	for _, k := range l.shown {
-		if !ordered(int(k)) {
-			rest = append(rest, qualifiedColumn(l.table, int(k)))
-		}
-	}
-	what += "add " + strings.Join(adds, " and ")
-	if deep {
-		what += " and to that of each body inside it that lacks it"
-	}
-	it := "it"
-	if count > 1 {
-		what, it = what+", each", "them"
-	} else {
-		what += ","
-	}
-	what += " under a name of its own, and " + order + " " + it
-	if rest != nil {
-		what += " and " + strings.Join(rest, ", ")
-	}
-	return &stmt.NotSupportedError{Offset: offset, What: what + " too"}
-}
-
-// withAliases gives err, the refusal of a statement whose outermost level is l, with an alias for each subquery of a join without
-// one that it names, and says so.
-func (l *level) withAliases(err error) error {
-	refused, ok := errors.AsType[*stmt.NotSupportedError](err)
-	if !ok || !strings.Contains(refused.What, unnamed) {
-		return err
-	}
-	taken := map[string]bool{}
-	for _, l := range l.each() {
-		for i := range l.items {
-			taken[itemName(l.query.Select, i)] = true
-		}
-	}
-	// The name of a later item has that of an earlier one in it.
-	what, aliases := refused.What, []string(nil)
-	for n := 1; n <= strings.Count(refused.What, unnamed); n++ {
-		if !slices.Contains(strings.FieldsFunc(refused.What, func(r rune) bool { return r != utf8.RuneError }), strings.Repeat(unnamed, n)) {
-			continue
-		}
-		alias := "x"
-		for i := 1; taken[alias]; i++ {
-			alias = fmt.Sprint("x", i)
-		}
-		taken[alias] = true
-		aliases = append(aliases, alias)
-	}
-	n := len(aliases)
-	for i := strings.Count(refused.What, unnamed); i > 0; i-- {
-		if name := strings.Repeat(unnamed, i); strings.Contains(what, name) {
-			n--
-			what = strings.ReplaceAll(what, identifier(name), aliases[n])
-		}
-	}
-	if len(aliases) == 1 {
-		what += ", with " + aliases[0] + " as the alias of the subquery"
-	} else {
-		what += ", with " + strings.Join(aliases, " and ") + " as the aliases of the subqueries"
-	}
-	return &stmt.NotSupportedError{What: what, Offset: refused.Offset}
-}
-
-// starsBody reports whether a * of the select list of the level shows the columns of a body.
-func (l *level) starsBody() bool {
-	s := l.query.Select
-	return !l.compound() && slices.ContainsFunc(listOf(s), func(r stmt.ResultColumn) bool {
-		for i, b := range s.Bodies() {
-			if r.Star && b != nil && (r.StarTable.Raw == "" || r.StarTable.Fold() == itemName(s, i)) {
-				return true
-			}
-		}
-		return false
-	})
-}
-
-// names reports whether the level reads a column of the name, which is in lower case, or gives a result column that name.
-func (l *level) names(name string) bool {
-	return slices.ContainsFunc(l.table.GetColumns(), func(c *s4qlpb.Column) bool { return fold(displayName(c.GetName())) == name }) ||
-		slices.ContainsFunc(l.query.Select.Results, func(r stmt.ResultColumn) bool { return r.Alias.Fold() == name })
+	return &stmt.NotSupportedError{Offset: limit.Offset, What: "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY"}
 }
 
 // itemNames of the items of the table t of a join, with a NUL between them.
@@ -372,7 +254,7 @@ func (l *level) ambiguousStar(column stmt.Name) error {
 		}
 		if tables && bodies {
 			return &stmt.NotSupportedError{Offset: column.Offset,
-				What: "* over a table and a CTE or a subquery in FROM that are both named " + identifier(column.Qualifier) + "; give each an alias of its own"}
+				What: "* over a table and a CTE or a subquery in FROM that are both named " + identifier(column.Qualifier)}
 		}
 		if bodies {
 			schema = "*"
@@ -430,7 +312,7 @@ func (l *level) mergeItems(in []*level, bugs bugs) *level {
 	s := l.ofItems(l.expanded(bugs.nameBugs))
 	names := strings.Split(itemNames(l.table, l.items), "\x00")
 	out := &level{items: slices.Clone(l.items), bugs: l.bugs, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last}
-	out.within, out.unkeyed, out.shown, out.deep, out.alike, out.keys, out.sorted = l.within, l.unkeyed, l.shown, l.deep, l.alike, l.keys, l.sorted
+	out.within, out.unkeyed, out.alike, out.keys, out.sorted = l.within, l.unkeyed, l.alike, l.keys, l.sorted
 	// alone has the call that decides on the row that stands for a group, and nothing else.
 	alone := l.ofItems(l.listing([]stmt.ResultColumn{{Value: stmt.Term{Expression: l.stands}}}))
 	before, values, columns := s, map[int]*stmt.Select{}, map[int][]string{}

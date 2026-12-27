@@ -496,9 +496,9 @@ func (c *conn) checkObjects(empty bool) error {
 }
 
 // foreign is the error that wraps [ErrCacheVersion] for a cache that holds what this package does
-// not make there, with the reason that format and args give, and the advice for it.
+// not make there, with the reason that format and args give.
 func foreign(format string, args ...any) error {
-	return fmt.Errorf("%w: %v; something other than s4ql has changed the cache, so open the database with a new cache, or delete this one, with its files -wal and -shm", ErrCacheVersion, fmt.Sprintf(format, args...))
+	return fmt.Errorf("%w: %v; something other than s4ql has changed the cache", ErrCacheVersion, fmt.Sprintf(format, args...))
 }
 
 // kept is the text that SQLite keeps in sqlite_schema for sql, a statement of this package that
@@ -665,14 +665,14 @@ func (r record) check(identity string) error {
 		return err
 	}
 	if r.database != identity {
-		return fmt.Errorf("%w: it records the database %q, and this instance opens the database %q; open each database with a cache of its own, or delete the cache, with its files -wal and -shm, if the database has moved", ErrCacheDatabase, r.database, identity)
+		return fmt.Errorf("%w: it records the database %q, and this instance opens the database %q", ErrCacheDatabase, r.database, identity)
 	}
 	return nil
 }
 
 // versionError of a cache whose version this code does not read.
 func (r record) versionError() error {
-	return fmt.Errorf("%w: it has version %v, and this version of s4ql reads version %v; open the database with a new cache, or delete this one, with its files -wal and -shm", ErrCacheVersion, r.version, cacheVersion)
+	return fmt.Errorf("%w: it has version %v, and this version of s4ql reads version %v", ErrCacheVersion, r.version, cacheVersion)
 }
 
 // position that the record holds, which is [ErrCacheVersion] if it is not a name.

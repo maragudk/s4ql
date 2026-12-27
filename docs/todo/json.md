@@ -1,31 +1,30 @@
 # JSON
 
-SQL reads a value of a JSON document in a text by its path. The study before it, with what SQLite and other engines do, is [json-2026-12-25.md](../research/json-2026-12-25.md). `json_each`, the functions that change or build JSON, and every other function of JSON stay refused, each with what to write instead.
+SQL reads a value of a JSON document in a text by its path. The study before it, with what SQLite and other engines do, is [json-2026-12-25.md](../research/json-2026-12-25.md). `json_each`, the functions that change or build JSON, and every other function of JSON stay refused. The rewrites that are known are in the [notes for the agent skill](agent-skill.md#expressions-and-functions).
 
 ## `->` and `->>`, 2026-12-25
 
-`doc -> 'path'` gives the JSON text of a value, `cast(doc ->> 'path' as text)`, `as integer`, or `as real` the value itself, and `doc ->> 'path' is null` or `is not null` whether there is one. They run wherever an expression runs, but not in a `default`. What is supported is in the [roadmap](../roadmap.md#expressions-and-functions), the forms in the [README of `stmt`](../../internal/sql/stmt/README.md#json) and their refusals in its [table](../../internal/sql/stmt/README.md#names-of-the-checks), what each gives in the [evaluator's README](../../internal/expr/README.md#semantics), and the rest in the [engine's README](../../internal/engine/README.md#json).
+`doc -> 'path'` gives the JSON text of a value, `cast(doc ->> 'path' as text)`, `as integer`, or `as real` the value itself, and `doc ->> 'path' is null` or `is not null` whether there is one. They run wherever an expression runs, but not in a `default`. What is supported is in the [roadmap](../roadmap.md#expressions-and-functions), the forms in the [README of `stmt`](../../internal/sql/stmt/README.md#json) and their refusals in its [table](../../internal/sql/stmt/README.md#not-supported), what each gives in the [evaluator's README](../../internal/expr/README.md#semantics), and the rest in the [engine's README](../../internal/engine/README.md#json).
 
 ### Decisions
 
 The rule for every case was to be strict, and to refuse if in doubt.
 
-- **The path is a literal, and a full path from `$`.** SQLite finds a fault in a path only on the rows where the lookup reaches it, and the statement pass finds it before any row. The refusal of a shorthand writes out the full path: `d -> 'a b'` is told to write `'$."a b"'`.
+- **The path is a literal, and a full path from `$`.** SQLite finds a fault in a path only on the rows where the lookup reaches it, and the statement pass finds it before any row. A shorthand, `d -> 'a b'`, is refused as `JSON path without $`.
 - **The steps of a path are strict too.** A name without quotes has only ASCII letters, digits, `_`, and `$`, and starts with no digit. An index has no zeros before it and fits in 32 bits. `[#]` and `[#-0]`, the place after the last element, are refused, since no read finds a value there. A path has at most 100 steps.
 - **The document must be strict, all of it, wherever the path leads.** JSON5, a name twice in one object, an unpaired surrogate, and the character NUL in a name are errors of s4ql's own. Other engines refuse such a document or read it in another way. So whether a statement fails for a document does not depend on the path. A text that is no JSON for SQLite either gives SQLite's own `malformed JSON`, as does a document deeper than 1,000.
 - **`->` gives SQLite's text byte for byte:** the document's own, without the space between its tokens. The escapes and the spelling of the numbers stay.
 - **A `cast` takes only its type.** `integer` takes a whole number of 64 bits, written without a fraction or an exponent, and `true` and `false` as 1 and 0. `real` takes any number, and `text` a string. A JSON null is NULL. SQLite converts anything to anything, so a string in a sum would count as 0 without a word.
 - **A value that s4ql has no value for is an error:** a string with the character NUL, or with U+99999 written as an escape, which SQLite drops, and a number that is infinite as a real, such as `1e999`. `-0` as a real is 0.0, as in SQLite, and `-0.0` is -0.0.
 - **`->>` stands only in a `cast` or before `is null`.** Its type in SQLite follows the data, and the rule of exact types needs it before the statement runs.
-- **`cast(d ->> p as text) is null` is refused in `where` and `on`,** with the shorter `d ->> p is null`. It runs as a result column and in `having`.
+- **`cast(d ->> p as text) is null` is refused in `where` and `on`,** where `d ->> p is null` says it. It runs as a result column and in `having`.
 - **`->` is compared only by equality, and only with string literals that are compact JSON:** `=`, `<>`, `in`, `not in`, `case x when`, and `nullif`. Its order, a parameter, a column, another expression, another `->`, and `in (select ...)` are refused. A text of JSON has its quotes and its spelling, so `d -> '$.a' = 'x'` would be false for every row.
 - **Elsewhere `->` is an ordinary text:** in `coalesce`, `max`, `like`, `group by`, and `order by`, and behind the alias of a subquery. So `'"x"'` does not find a document that writes the `x` as `\u0078`, and `10` sorts before `9`.
-- **`cast(d -> p as blob)` runs, and as text, integer, and real is refused.** `cast(d -> '$.n' as integer)` reads the texts `true` and `null` as 0 in SQLite. The form that the message names gives 1 and NULL.
-- **A chain is refused.** Where every operator before the last is a `->`, the chain stays within one document, and the refusal writes out the one path. With a `->>` before the last, as in `d ->> '$.a' -> '$.b'`, SQLite takes the quotes off a string and reads what it holds as a document of its own. So the refusal names both forms: `cast(d ->> '$.a' as text) -> '$.b'` where the field is such a string, and one path where it is an object or an array.
-- **Neither operator is a condition alone,** in `where`, `on`, `having`, or a `case`. The refusal of `where d ->> '$.active'` says to write `cast(d ->> '$.active' as integer) <> 0`, the same as real with `<> 0.0`, or `d ->> '$.active' is not null`. That of `->` also says that SQLite reads its text as a number, which is 0 for `true`.
-- **Parentheses around either operator before `is null` in a `where` are refused** with the advice to leave them out: `(d -> '$.a') is null`, as `(d ->> '$.a') is null`.
-- **For `json_extract` of an object or an array the message names `nullif(d -> '$.a', 'null')`,** since `json_extract` gives NULL for a JSON null, and `->` gives its text.
-- **A `default` takes no JSON.** The refusal says to pass the value in each `insert`.
+- **`cast(d -> p as blob)` runs, and as text, integer, and real is refused.** `cast(d -> '$.n' as integer)` reads the texts `true` and `null` as 0 in SQLite. `cast(d ->> '$.n' as integer)` gives 1 and NULL.
+- **A chain is refused.** Where every operator before the last is a `->`, the chain stays within one document, and one path says it. With a `->>` before the last, as in `d ->> '$.a' -> '$.b'`, SQLite takes the quotes off a string and reads what it holds as a document of its own. So which of two rewrites holds depends on the field: `cast(d ->> '$.a' as text) -> '$.b'` where it is such a string, and one path where it is an object or an array.
+- **Neither operator is a condition alone,** in `where`, `on`, `having`, or a `case`. SQLite reads the text of `->` as a number there, which is 0 for `true`.
+- **Parentheses around either operator before `is null` in a `where` are refused:** `(d -> '$.a') is null`, as `(d ->> '$.a') is null`.
+- **A `default` takes no JSON.**
 - **A field serves no index.** A condition on it reads every row that the other conditions do not leave out, and [`statement.json_reads`](../../internal/engine/README.md#events) counts the operators in the conditions. An application that looks a field up often writes it to a column of its own: `insert into t (k, d, a) values (?, ?, cast(? ->> '$.a' as text))`.
 - **No new exported error.** The errors of a document and of a type match `s4ql.ErrEvaluation` alone. A number that is infinite matches `s4ql.ErrNotFinite` too, as an infinite `cast` does, and `malformed JSON` is SQLite's own error and matches neither.
 - **Own Go code reads the document,** `internal/jsondoc` over `encoding/json/jsontext`. The code that knows what JSON5 is runs only once the document is refused, so a fault in it can give the wrong error and never a wrong value.
@@ -62,7 +61,7 @@ Two errors can also differ. `update bad set k = k + 10 where d -> '$.a' = '1'` s
 
 ### The checks
 
-- **By hand:** `json_test.go` in `internal/sql/stmt`, `internal/expr`, and `internal/engine`. `TestEngine_jsonAdvice` follows the advice of the refusals and compares it with SQLite's answer to the refused form, or to what it means.
+- **By hand:** `json_test.go` in `internal/sql/stmt`, `internal/expr`, and `internal/engine`. `TestEngine_jsonRefusals` has each refusal.
 - **The reader:** `TestFind` in `internal/jsondoc` compares 40,000 generated documents with SQLite's `->`, `->>`, and `json_type`. `FuzzFind` has the same judge, in which SQLite's `json_valid` says which text is strict.
 - **The evaluator:** `TestDifferential_json` compares 8,000 cases with SQLite, whose own functions say which must be an error.
 - **The profile `json`** of `stmttest`, in slot 49, draws the operators in the four generated checks, with its kinds and their least numbers in `testdata/reached`. [Its README](../../internal/sql/stmt/stmttest/README.md#json) has the rules.
@@ -75,13 +74,13 @@ Two errors can also differ. `update bad set k = k + 10 where d -> '$.a' = '1'` s
 Of the 13 statements in [the study](../research/json-2026-12-25.md#the-sample-statement-by-statement) that read a field while the application runs:
 
 - **1 has its JSON as written:** Signal `Server.node.ts:6213`.
-- **8 run after the rewrites that the messages name:** Signal `:5700` and `:9125`, actual `api.ts:141`, `cleanup-template-notes.ts:163`, and `statements.ts:96`, navidrome `plugin_cleanup.go:39` and `:78`, and karakeep `0084`, whose rewrite is exact only if every document is valid.
+- **8 run after a known rewrite:** Signal `:5700` and `:9125`, actual `api.ts:141`, `cleanup-template-notes.ts:163`, and `statements.ts:96`, navidrome `plugin_cleanup.go:39` and `:78`, and karakeep `0084`, whose rewrite is exact only if every document is valid.
 - **4 are left for `json_each`:** Signal `:9916`, actual `cleanup-groups.ts:48`, memos `user_setting.go:90`, and crush `stats.sql.go:117`.
 
 Outside JSON, five of the nine also needed other rewrites of forms that s4ql refuses: Signal `:6213`, `:5700`, and `:9125`, and both of navidrome. The forms are named parameters, which run by now, `is` with a value, a `limit` without a total `order by` or with `offset`, and `true` and `false`.
 
 ### Open
 
-- **Fields of the elements of an array.** `json_each` has no rewrite in SQL for them. The application reads the document and walks it.
+- **Fields of the elements of an array.** No SQL that runs stands for `json_each`. The application reads the document and walks it.
 - **An index on a field.** The column of its own is the way until then.
 - **A `->>` compared with a parameter,** whose type would decide the `cast`, if anyone asks.

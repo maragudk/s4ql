@@ -72,32 +72,32 @@ func (k *choices) computedRefusals(e stmt.Expression, p choicePlace, of []choice
 		at := choicePlace{name: name}
 		switch e.Function.Argument(i) {
 		case stmt.ArgText:
-			at.takes, at.advice = typeText, "; write CAST(... AS TEXT)"
+			at.takes = typeText
 		case stmt.ArgTextOrBlob:
-			at.takes, at.advice = typeText|typeBlob, "; write CAST(... AS TEXT)"
+			at.takes = typeText | typeBlob
 		case stmt.ArgInteger:
-			at.takes, at.advice = typeInteger, "; write CAST(... AS INTEGER)"
+			at.takes = typeInteger
 		case stmt.ArgNumber:
-			at.takes, at.advice = typeNumber, "; write CAST(... AS REAL)"
+			at.takes = typeNumber
 		default:
 			at = placeOf("")
 		}
 		if set, _ := k.kinds(o); at.takes == typeInteger && (o.Function.Computes() || o.Chooses()) && set&typeReal != 0 {
 			// The evaluator refuses the value of the whole argument.
-			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: real %v%v (at offset %v)", name, at.advice, o.Span.Start))
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: real %v (at offset %v)", name, o.Span.Start))
 		}
 		of[i] = at
 	}
 	if resultTypes(e.Function) == 0 && e.Function != stmt.FuncAbs && p.takes&typeBlob == 0 {
 		if set, _ := k.kinds(e.Operands[0]); set&typeBlob != 0 {
-			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: blob %v%v (at offset %v)", p.name, p.advice, e.Span.Start))
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: blob %v (at offset %v)", p.name, e.Span.Start))
 		}
 	}
 	if e.Function == stmt.FuncInstr {
 		x, _ := k.kinds(e.Operands[0])
 		y, _ := k.kinds(e.Operands[1])
 		if x|y == typeText|typeBlob {
-			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: text and a blob in a call of instr; write CAST(... AS TEXT) for the blob (at offset %v)", e.Span.Start))
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: text and a blob in a call of instr (at offset %v)", e.Span.Start))
 		}
 	}
 	return refusals
@@ -116,7 +116,7 @@ func (k *choices) extremeRefusals(e stmt.Expression) []string {
 			if name == "" {
 				name = "values of several types"
 			}
-			return refuse("%v in a call of %v%v", name, e.Function, expr.OneType)
+			return refuse("%v in a call of %v", name, e.Function)
 		}
 		numbers := typeNumber | typeArithmetic
 		switch {
@@ -128,7 +128,7 @@ func (k *choices) extremeRefusals(e stmt.Expression) []string {
 				continue
 			}
 		default:
-			return refuse("%v compared with %v in a call of %v; write every argument with one type, such as 0.0 instead of 0 beside a real", named, name, e.Function)
+			return refuse("%v compared with %v in a call of %v", named, name, e.Function)
 		}
 		before, named = set, name
 	}

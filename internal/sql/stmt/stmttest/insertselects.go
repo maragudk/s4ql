@@ -14,7 +14,7 @@ type selectedSequence struct {
 	setup []string
 	// indexes are the names of the indexes of the setup.
 	indexes []string
-	// queue holds the setup, and the calls that follow the advice of a refusal.
+	// queue holds the setup, and the calls that follow a refusal.
 	queue []Call
 }
 
@@ -506,32 +506,31 @@ func (d *selectedDraw) compound(classes []selectedClass) joinTerm {
 	return t
 }
 
-// refused draws an insert of the rows of a select that s4ql refuses with advice, and puts the one that the advice leads to
-// in the queue.
+// refused draws an insert of the rows of a select that s4ql refuses, and puts one that it runs in the queue.
 func (s *selectedSequence) refused(r Rand) Call {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
 	where := pick("where true", "where h > 1", "where g is not null")
-	refuse := func(why, src, advice, follow string, supported bool) Call {
+	refuse := func(why, src, form, follow string, supported bool) Call {
 		s.queue = append(s.queue, Call{Src: follow, Supported: true, Follows: why})
-		return Call{Src: src, Refusal: why, Advice: advice, Supported: supported}
+		return Call{Src: src, Refusal: why, Form: form, Supported: supported}
 	}
 	switch r.IntN(6) {
 	case 0:
-		return refuse("cast a number for a column of text", "insert into copies (k, s) select k, h from posts "+where+" on conflict do nothing", "result column 2 of the SELECT, of integers, for the column copies.s of type TEXT; write CAST(x AS TEXT) for its expression x",
+		return refuse("cast a number for a column of text", "insert into copies (k, s) select k, h from posts "+where+" on conflict do nothing", "result column … of the SELECT, of …, for the column … of type …",
 			"insert into copies (k, s) select k, cast(h as text) from posts "+where+" on conflict do nothing", true)
 	case 1:
-		return refuse("cast in the list around a window function", "insert into copies (k, s) select k, row_number() over (order by k) from posts "+where+" on conflict do nothing", "name it x and read the SELECT as a subquery in FROM, with CAST(x AS TEXT) in the list around it",
+		return refuse("cast in the list around a window function", "insert into copies (k, s) select k, row_number() over (order by k) from posts "+where+" on conflict do nothing", "result column … of the SELECT, of …, for the column … of type …",
 			"insert into copies (k, s) select k, cast(x as text) from (select k, row_number() over (order by k) as x from posts "+strings.TrimPrefix(where, "where true")+") as q where 1 = 1 on conflict do nothing", true)
 	case 2:
 		return refuse("order the rows of a LIMIT", "insert into copies (k, g) select k, g from posts "+where+" limit 2 on conflict do nothing", "LIMIT without ORDER BY",
 			"insert into copies (k, g) select k, g from posts "+where+" order by k limit 2 on conflict do nothing", true)
 	case 3:
-		return refuse("write VALUES in a compound as SELECT", "insert into copies (k, h) values (3, 1) union all select k, h from posts where k > 4 on conflict do nothing", "write SELECT with the values of one row, without FROM, once for each row",
+		return refuse("write VALUES in a compound as SELECT", "insert into copies (k, h) values (3, 1) union all select k, h from posts where k > 4 on conflict do nothing", "VALUES in a compound SELECT",
 			"insert into copies (k, h) select 3, 1 union all select k, h from posts where k > 4 on conflict do nothing", false)
 	case 4:
-		return refuse("write ON CONFLICT DO NOTHING for OR IGNORE", "insert or ignore into copies (k, h) select k, h from posts "+where, "write ON CONFLICT DO NOTHING",
+		return refuse("write ON CONFLICT DO NOTHING for OR IGNORE", "insert or ignore into copies (k, h) select k, h from posts "+where, "INSERT OR IGNORE",
 			"insert into copies (k, h) select k, h from posts "+where+" on conflict do nothing", false)
 	}
-	return refuse("move the order out of the body", "insert into copies (k, h) select * from (select k, h from posts "+strings.TrimPrefix(where, "where true")+" order by h, k) as x where true on conflict do nothing", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows",
+	return refuse("move the order out of the body", "insert into copies (k, h) select * from (select k, h from posts "+strings.TrimPrefix(where, "where true")+" order by h, k) as x where true on conflict do nothing", "ORDER BY without LIMIT in a CTE or a subquery in FROM",
 		"insert into copies (k, h) select * from (select k, h from posts "+strings.TrimPrefix(where, "where true")+") as x where true order by h, k on conflict do nothing", false)
 }

@@ -1,6 +1,6 @@
 # `or`
 
-`or` between conditions, and parentheses around them, in `where`, `on`, and `having`. The [roadmap](../roadmap.md#order-of-rows-and-expressions) has the rule: what an `or` computes, when, and in which order. The [engine's README](../../internal/engine/README.md#or) says how it runs, and the [statement pass](../../internal/sql/stmt/README.md#or-and-parentheses) lists what is refused and what to write instead. The [research](../research/or-2026-12-22.md) has SQLite's behaviour, the published bugs of other engines, and the design of a union of index reads.
+`or` between conditions, and parentheses around them, in `where`, `on`, and `having`. The [roadmap](../roadmap.md#order-of-rows-and-expressions) has the rule: what an `or` computes, when, and in which order. The [engine's README](../../internal/engine/README.md#or) says how it runs, and the [statement pass](../../internal/sql/stmt/README.md#or-and-parentheses) lists what is refused. The [research](../research/or-2026-12-22.md) has SQLite's behaviour, the published bugs of other engines, and the design of a union of index reads.
 
 ## Decided with Markus
 
@@ -19,19 +19,19 @@ On 2026-12-22, from the research:
 Built on 2026-12-23. The step departs from the research in three places:
 
 - **Constants and subqueries inside an `or` wait for a row.** The research computed them before the rows, as outside an `or`. Then `k > 0 or hex(?) = ''` would fail for a long text where every row has a true first side, and a caller could not use one side to guard the next. Computed at the first row that reaches them, they follow SQLite, which also computes them there. SQLite computes a concatenation of literals and arguments alone when the statement starts, so the engine does too.
-- **`do update` takes no `or`.** The refusal names the rewrite, for each row of the `insert`: an `insert` of that row with `do nothing`, and an `update` of the row of that key, with the condition and the values for `excluded`, if no row was inserted, all in one transaction. Parentheses around conditions that `and` joins do work there.
+- **`do update` takes no `or`.** Parentheses around conditions that `and` joins do work there.
 - **`statement.ors` is new.** The research found that `full_scan` with `statement.rows_read` tells the truth, and it does. It does not tell which scans have an `or` as their cause. The count of the `or`s does, and so finds the statements that a union would help. `statement.access` keeps its values. `statement.subqueries.access` says `skipped` for a subquery that no row reached. Nothing records which side was true: that is work on each row, and answers no question of an operator.
 
 Four more decisions:
 
 - **A nested `or` is flattened.** `(a or b) or c` is one `or` of three sides, since the sides run in the same order either way.
 - **100 parentheses** may be open at once, counted with those of expressions, as before. SQLite has no such limit.
-- **The advice of a join** depends on its sides. If each side would find the rows of the inner table on its own, the refusal advises one join for each side. Otherwise it asks for a key or an index as for any join. `TestEngine_orAdvice` follows the advice.
-- **Every `not` has a rewrite of its own.** The refusal depends on what the `not` negates and where it stands. `TestEngine_orRewrites` runs each rewrite and compares it with SQLite's answer to the refused form, and `TestEngine_orRewritesOutside` does so where the application computes a part.
+- **A join whose rows only an `or` could find is refused,** as a join without a lookup. `TestEngine_orJoins` pins it. Where each side would find the rows of the inner table on its own, one join for each side is a known rewrite.
+- **The refusal of a `not` depends on where it stands.** `TestEngine_orRefusals` and `TestEngine_orValueRefusals` have each.
 
 ### Generated checks and planted bugs
 
-The profile `or` of the generator writes `or` in selects of one table, in groups with `having`, in joins, in updates and deletes, and in refused forms, whose advice the next call follows. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` run it. The [generator's README](../../internal/sql/stmt/stmttest/README.md#or) has the details.
+The profile `or` of the generator writes `or` in selects of one table, in groups with `having`, in joins, in updates and deletes, and in refused forms, each followed by a statement that runs. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` run it. The [generator's README](../../internal/sql/stmt/stmttest/README.md#or) has the details.
 
 - **The oracle** is the model of joins, which now holds a select of one table too. It writes each `or` as a `case`, so SQLite tests the sides in the engine's order, and it raises the errors that only s4ql has where a row reaches them. A write is judged by the select of its keys and of the values that it computes.
 - **Ten planted bugs** cover the access, the binding of `and`, the order of the sides, their errors, NULL, a false constant, and joins. The [engine's README](../../internal/engine/README.md#how-it-is-tested) lists them, and [its results](../../internal/engine/README.md#results) say how many of 1,000 seeds find each.

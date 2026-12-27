@@ -60,7 +60,7 @@ func (p *pair) returningDue(src string, s stmt.Statement, args []any, o runner) 
 	}
 	w.Kinds(failed, rows, p.returningReached)
 	if failed == "" && p.join.Follows != "" && p.returnings {
-		p.returningReached("advice followed: " + p.join.Follows)
+		p.returningReached("follows a refusal: " + p.join.Follows)
 	}
 	if _, ok := stmttest.EvaluationOf(failed); ok {
 		return failed, ""

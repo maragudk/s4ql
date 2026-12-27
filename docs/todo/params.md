@@ -30,18 +30,17 @@ Each message starts with `s4ql: not supported: ` and ends with the offset of the
 
 | Form | SQLite | The message |
 | --- | --- | --- |
-| `values (?, ?1)`, a mix | Both are the first argument | `parameters of two kinds, ? and ?1; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name` |
-| `values (:a, @a)`, a mix of names | Two parameters | `parameters of two kinds, :a and @a; ...`, as above |
-| `values (?0)`, `values (?32767)` | `variable number must be between ?1 and ?32766` | `parameter with a number outside 1 to 32766; number the parameters from ?1` |
-| `values (?01)` | The same as `?1`, but another term in `group by` | `parameter with a number that starts with 0; write ?1` |
-| `values (#a)` | A parameter named `#a` | `parameter that starts with #; write : in its place, before a name that no other parameter has` |
-| `values (:é)`, `values ($a::b)`, `values ($a(x))`, `values (:a$b)` | A parameter of that name | `parameter with another name than ASCII letters, digits, and _; write one such as :name, which no other parameter has` (or `$name`, `@name`) |
-| `values ($2, $1)`, a name of digits that is not its number | `$2` is the first argument, and `$1` the second | `parameter $2, which is number 1 for SQLite, since it numbers names in the order of the text; write ?1 for the first argument, ?2 for the second, and so on, in place of every parameter` |
-| More than 32,766 parameters | `too many SQL variables` | `parameter beyond SQLite's limit`, in an insert followed by the advice to split it |
+| `values (?, ?1)`, a mix | Both are the first argument | `parameters of two kinds, ? and ?1` |
+| `values (:a, @a)`, a mix of names | Two parameters | `parameters of two kinds, :a and @a` |
+| `values (?0)`, `values (?32767)` | `variable number must be between ?1 and ?32766` | `parameter with a number outside 1 to 32766` |
+| `values (?01)` | The same as `?1`, but another term in `group by` | `parameter with a number that starts with 0` |
+| `values (#a)` | A parameter named `#a` | `parameter that starts with #` |
+| `values (:é)`, `values ($a::b)`, `values ($a(x))`, `values (:a$b)` | A parameter of that name | `parameter with another name than ASCII letters, digits, and _` |
+| `values ($2, $1)`, a name of digits that is not its number | `$2` is the first argument, and `$1` the second | `parameter $2, which is number 1 for SQLite`, since it numbers names in the order of the text |
+| More than 32,766 parameters | `too many SQL variables` | `parameter beyond SQLite's limit` |
 
 `$1, $2` in the order of the text runs, since PostgreSQL and SQLite agree there.
 
-The refusal of another form can advise a statement with a `?`. Where the refused statement has numbers or names, the message also says what to write for that `?`: a number or a name that the statement does not have, such as `?3` or `:value`. For names of digits it says to write `?1`, `?2`, and so on, throughout.
 
 ### Errors of the arguments
 
@@ -50,14 +49,14 @@ Each error matches `engine.ErrArguments`, and the event has the outcome `wrong_a
 | Arguments | The message |
 | --- | --- |
 | Only `a`, for `:a` and `:b` | `s4ql: wrong arguments: no argument named "b" for the parameter :b` |
-| `a`, `b`, and `c`, for `:a` and `:b` | `s4ql: wrong arguments: the argument named "c", and no parameter of that name; the names, whose case counts, are :a, :b`, with at most ten names |
-| Only `a`, for `:a` and `:_b` | `s4ql: wrong arguments: no argument named "_b" for the parameter :_b; database/sql takes a name that begins with a letter, so rename the parameter, or pass every argument by position` |
+| `a`, `b`, and `c`, for `:a` and `:b` | `s4ql: wrong arguments: the argument named "c", and no parameter of that name`. The case of a name counts |
+| Only `a`, for `:a` and `:_b` | `s4ql: wrong arguments: no argument named "_b" for the parameter :_b`. `database/sql` takes only a name that begins with a letter |
 | `a` twice | `s4ql: wrong arguments: two arguments named "a"` |
-| `a`, and one without a name | `s4ql: wrong arguments: argument 2 has no name, and argument 1 is named "a"; pass every argument by name, or every one by position` |
-| `a`, for `?` or `?1` | `s4ql: wrong arguments: the argument named "a" for parameters without names; pass the arguments by position, or write :name for each ? of the statement` |
+| `a`, and one without a name | `s4ql: wrong arguments: argument 2 has no name, and argument 1 is named "a"` |
+| `a`, for `?` or `?1` | `s4ql: wrong arguments: the argument named "a" for parameters without names` |
 | `a`, for a statement without parameters | `s4ql: wrong arguments: the argument named "a", and no parameter` |
 | One by position, for `:a` and `:b` | `s4ql: wrong number of arguments: 1 for a statement with 2 parameters, none for :b` |
-| One by position, for `?1` and `?3` | The same form, `none for ?3`, followed by `; SQLite counts every number up to the largest, also 2, which no parameter has` |
+| One by position, for `?1` and `?3` | The same form, `none for ?3`. SQLite counts every number up to the largest, also 2, which no parameter has |
 
 In several statements, a name that no statement has, a name that two arguments have, and a mix of arguments with and without names are refused before any statement runs. The first of these needs every statement of the text to be one that s4ql supports. A parameter whose name no argument has fails its own statement, after those before it ran, as too few arguments by position do.
 
@@ -85,7 +84,7 @@ Each is an error in s4ql and never another answer.
 
 - **The numbers and names.** `TestCheck_parameters`, `TestGenerate`, and `FuzzCheck` compare them with `sqlite3_bind_parameter_count`, `sqlite3_bind_parameter_name`, and the argument that SQLite reads at each place.
 - **Every generated check with other parameters.** [`stmttest.Retype`](../../internal/sql/stmt/stmttest/README.md#other-parameters-in-every-profile) writes three texts in four of every profile with numbers or names, and the rules of the profile judge the same statement as before.
-- **The profile `params`** draws what the rewriting cannot: a parameter whose repetition decides the answer, refused mixes and names with their advice, and wrong arguments. Its statements run in the differential tests, the simulation, and the comparison with mattn's driver.
+- **The profile `params`** draws what the rewriting cannot: a parameter whose repetition decides the answer, refused mixes and names, and wrong arguments. Its statements run in the differential tests, the simulation, and the comparison with mattn's driver.
 - **Eleven planted bugs,** whose names start with `param`, in the [engine's README](../../internal/engine/README.md#how-it-is-tested).
 - **The messages.** `TestConn_ExecNamed` pins those of the arguments in the engine, and `TestConn_parameters` those that a caller of `database/sql` sees.
 

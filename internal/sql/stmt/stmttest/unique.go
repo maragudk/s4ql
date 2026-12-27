@@ -380,8 +380,7 @@ func (d *uniqueDraw) conditions() string {
 }
 
 // swap is a text of several statements that moves unique values between rows: two rows that change theirs
-// through a value that no row has, a delete and an insert of its values, a shift in two updates, as the
-// advice of an update that meets its own rows gives it, and an insert of values that a delete before it freed.
+// through a value that no row has, a delete and an insert of its values, a shift in two updates, and an insert of values that a delete before it freed.
 func (d *uniqueDraw) swap() Call {
 	t := d.t
 	var srcs []string
@@ -576,20 +575,19 @@ func (d *uniqueDraw) query() Call {
 	return ask(src)
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts the calls that follow the advice in the
-// queue.
+// refused draws a statement that s4ql refuses, and puts the calls that follow it in the queue.
 func (d *uniqueDraw) refused() Call {
 	t := d.t
-	refuse := func(why, advice, src string) Call { return Call{Src: src, Refusal: why, Advice: advice} }
+	refuse := func(why, form, src string) Call { return Call{Src: src, Refusal: why, Form: form} }
 	then := func(why, src string) {
 		d.s.queue = append(d.s.queue, Call{Src: src, Follows: why, Supported: true})
 	}
 	// create is a refused create table of others, whose statement in place of it is right.
-	create := func(why, advice, wrong, right string) Call {
+	create := func(why, form, wrong, right string) Call {
 		const head, tail = "create table if not exists others (k int primary key, a int, b int", ") strict, without rowid"
 		then(why, head+right+tail)
 		d.s.queue = append(d.s.queue, Call{Src: "drop table if exists others", Supported: true})
-		return refuse(why, advice, head+wrong+tail)
+		return refuse(why, form, head+wrong+tail)
 	}
 	row := func() string {
 		var values []string
@@ -601,33 +599,33 @@ func (d *uniqueDraw) refused() Call {
 	switch d.r.IntN(7) {
 	case 0:
 		const why = "leave UNIQUE out on the key"
-		return create(why, "leave it out, since the key is unique", ", unique (k)", "")
+		return create(why, "UNIQUE on the columns of the PRIMARY KEY", ", unique (k)", "")
 	case 1:
 		const why = "leave a second UNIQUE out"
-		return create(why, "leave it out, since it changes nothing", ", unique (a, b), unique (a, b)", ", unique (a, b)")
+		return create(why, "second UNIQUE on the same columns", ", unique (a, b), unique (a, b)", ", unique (a, b)")
 	case 2:
 		const why = "leave DESC out of a UNIQUE"
-		return create(why, "DESC in a UNIQUE; leave it out", ", unique (a desc, b)", ", unique (a, b)")
+		return create(why, "DESC in a …", ", unique (a desc, b)", ", unique (a, b)")
 	case 3:
 		const why = "leave the name of a UNIQUE out"
-		return create(why, "leave it out, since a name changes nothing", ", constraint one unique (b)", ", unique (b)")
+		return create(why, "CONSTRAINT name of a UNIQUE", ", constraint one unique (b)", ", unique (b)")
 	case 4:
 		const why = "name the target of DO UPDATE"
 		src := row()
 		then(why, src+" on conflict ("+t.keyText()+") do update set n = 1")
-		return refuse(why, "name the columns of one key or constraint of uniqueness", src+" on conflict do update set n = 1")
+		return refuse(why, "DO UPDATE without a conflict target", src+" on conflict do update set n = 1")
 	case 5:
 		const why = "write one ON CONFLICT DO NOTHING"
 		src := row()
 		then(why, src+" on conflict do nothing")
-		return refuse(why, "write one ON CONFLICT DO NOTHING if every clause does nothing", src+" on conflict ("+t.keyText()+") do nothing on conflict do nothing")
+		return refuse(why, "second ON CONFLICT clause", src+" on conflict ("+t.keyText()+") do nothing on conflict do nothing")
 	}
 	const why = "add the key to the ORDER BY of a unique column"
 	d.s.queue = append(d.s.queue, Call{Src: "select * from " + t.name + " order by a, " + t.keyText() + " limit 2", Follows: why, Supported: true, Query: true})
-	c := Call{Src: "select * from " + t.name + " order by a limit 2", Refusal: why, Advice: "such as its primary key " + t.keyText(), Supported: true, Query: true}
+	c := Call{Src: "select * from " + t.name + " order by a limit 2", Refusal: why, Form: "LIMIT under an ORDER BY that can tie", Supported: true, Query: true}
 	if slices.Contains(t.notNull, "a") && slices.ContainsFunc(t.sets, func(set []string) bool { return slices.Equal(set, []string{"a"}) }) {
 		// It runs, unless a is unique by an index that was dropped.
-		c.Refusal, c.Advice = "", ""
+		c.Refusal, c.Form = "", ""
 	}
 	return c
 }

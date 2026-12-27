@@ -781,7 +781,7 @@ func (d *foreignDraw) several() Call {
 	case 2:
 		return batch([]string{create, child, remove, create})
 	case 3:
-		// The steps of the advice of ON UPDATE CASCADE.
+		// The steps that do what ON UPDATE CASCADE does.
 		var sets, where []string
 		for i, name := range k.columns {
 			sets = append(sets, name+" = "+valueSQL(t.value(name, n+2)))
@@ -857,40 +857,39 @@ func (d *foreignDraw) schema() Call {
 	return d.call("create table if not exists extras (k int primary key, a int, c text, foreign key (" + d.pick("a", "a", "c") + ") references " + d.pick("firms", "firms", "units", "nobody") + " (" + d.pick("k", "a", "n", "c", "zz") + ")) strict, without rowid")
 }
 
-// refused draws a CREATE TABLE that s4ql refuses with advice, and puts the calls that follow the advice in the
-// queue.
+// refused draws a CREATE TABLE that s4ql refuses, and puts the calls that follow it in the queue.
 func (d *foreignDraw) refused() Call {
-	type refusal struct{ why, advice, wrong, right string }
+	type refusal struct{ why, form, wrong, right string }
 	refusals := []refusal{
-		{"write NO ACTION for RESTRICT", "write ON DELETE NO ACTION", "y int references others (k) on delete restrict", "y int references others (k) on delete no action"},
-		{"leave ON DELETE SET DEFAULT out", "ON DELETE SET DEFAULT; leave it out", "y int default 1 references others (k) on delete set default", "y int default 1 references others (k)"},
-		{"leave ON UPDATE SET NULL out", "ON UPDATE SET NULL; leave it out", "y int references others (k) on update set null", "y int references others (k)"},
-		{"leave ON UPDATE RESTRICT out", "ON UPDATE RESTRICT; leave it out", "y int references others (k) on delete cascade on update restrict", "y int references others (k) on delete cascade"},
-		{"leave DEFERRABLE INITIALLY DEFERRED out", "DEFERRABLE INITIALLY DEFERRED; leave it out", "y int references others (k) deferrable initially deferred", "y int references others (k)"},
-		{"leave MATCH out", "MATCH; leave it out", "y int references others (k) match full", "y int references others (k)"},
-		{"leave the name of a FOREIGN KEY out", "leave it out, since a name changes nothing", "y int, constraint one foreign key (y) references others (k)", "y int, foreign key (y) references others (k)"},
-		{"name the columns of the parent", "name them, as in REFERENCES p (id)", "y int references others", "y int references others (k)"},
-		{"leave SET NULL out for a NOT NULL column", "leave it out, since a row that others reference then stays too", "y int not null references others (k) on delete set null", "y int not null references others (k)"},
-		// The advice leaves ON DELETE SET NULL out, and does not hold here, where a DELETE reaches a row by both
+		{"write NO ACTION for RESTRICT", "ON DELETE RESTRICT", "y int references others (k) on delete restrict", "y int references others (k) on delete no action"},
+		{"leave ON DELETE SET DEFAULT out", "ON DELETE SET DEFAULT", "y int default 1 references others (k) on delete set default", "y int default 1 references others (k)"},
+		{"leave ON UPDATE SET NULL out", "ON UPDATE …", "y int references others (k) on update set null", "y int references others (k)"},
+		{"leave ON UPDATE RESTRICT out", "ON UPDATE …", "y int references others (k) on delete cascade on update restrict", "y int references others (k) on delete cascade"},
+		{"leave DEFERRABLE INITIALLY DEFERRED out", "DEFERRABLE INITIALLY DEFERRED", "y int references others (k) deferrable initially deferred", "y int references others (k)"},
+		{"leave MATCH out", "MATCH", "y int references others (k) match full", "y int references others (k)"},
+		{"leave the name of a FOREIGN KEY out", "CONSTRAINT name of a FOREIGN KEY", "y int, constraint one foreign key (y) references others (k)", "y int, foreign key (y) references others (k)"},
+		{"name the columns of the parent", "REFERENCES without the columns of the parent", "y int references others", "y int references others (k)"},
+		{"leave SET NULL out for a NOT NULL column", "ON DELETE SET NULL of a column that is NOT NULL or in the PRIMARY KEY", "y int not null references others (k) on delete set null", "y int not null references others (k)"},
+		// Leaving ON DELETE SET NULL out does not do the same here, where a DELETE reaches a row by both
 		// keys. So what follows leaves the other action out.
-		{"leave one of two actions on a column out", "leave ON DELETE SET NULL out", "y int references others (k) on delete set null references others (k) on delete cascade", "y int references others (k) on delete set null references others (k)"},
+		{"leave one of two actions on a column out", "ON DELETE SET NULL and another action of two FOREIGN KEYs with the same column", "y int references others (k) on delete set null references others (k) on delete cascade", "y int references others (k) on delete set null references others (k)"},
 	}
 	then := []Call{d.call("insert into others values (1, 1), (2, 1), (3, 2)"), d.call("delete from others where k = 1"), d.call("delete from others"), d.call("drop table if exists others")}
 	const tail = ") strict, without rowid"
 	head := "create table if not exists others (k int primary key, "
 	if d.s.updates {
 		refusals = []refusal{
-			{"leave ON UPDATE SET NULL out", "ON UPDATE SET NULL; leave it out", "u int unique, y int references others (u) on update set null", "u int unique, y int references others (u)"},
-			{"leave ON UPDATE SET DEFAULT out", "ON UPDATE SET DEFAULT; leave it out", "u int unique, y int references others (u) on delete cascade on update set default", "u int unique, y int references others (u) on delete cascade"},
-			{"leave ON UPDATE RESTRICT out", "ON UPDATE RESTRICT; leave it out", "u int unique, y int references others (u) on update restrict", "u int unique, y int references others (u)"},
-			{"write the last ON UPDATE alone", "second ON UPDATE of a FOREIGN KEY; write the last one alone", "u int unique, y int references others (u) on update no action on update cascade", "u int unique, y int references others (u) on update cascade"},
+			{"leave ON UPDATE SET NULL out", "ON UPDATE …", "u int unique, y int references others (u) on update set null", "u int unique, y int references others (u)"},
+			{"leave ON UPDATE SET DEFAULT out", "ON UPDATE …", "u int unique, y int references others (u) on delete cascade on update set default", "u int unique, y int references others (u) on delete cascade"},
+			{"leave ON UPDATE RESTRICT out", "ON UPDATE …", "u int unique, y int references others (u) on update restrict", "u int unique, y int references others (u)"},
+			{"write the last ON UPDATE alone", "second ON … of a FOREIGN KEY", "u int unique, y int references others (u) on update no action on update cascade", "u int unique, y int references others (u) on update cascade"},
 		}
 		then = []Call{d.call("insert into others values (1, 1, 1), (2, 2, 1), (3, 3, 2)"), d.call("update others set u = 7 where u = 1"), d.call("update others set u = u + 1, k = k + 1"),
 			d.call("update others set y = null"), d.call("update others set u = u + 10"), d.call("drop table if exists others")}
 	}
 	f := refusals[d.r.IntN(len(refusals))]
 	d.s.queue = append(d.s.queue, append([]Call{{Src: head + f.right + tail, Follows: f.why, Supported: true}}, then...)...)
-	return Call{Src: head + f.wrong + tail, Refusal: f.why, Advice: f.advice}
+	return Call{Src: head + f.wrong + tail, Refusal: f.why, Form: f.form}
 }
 
 // query of the table, of the rows that reference a row, or a join of a child and its parent, of which one gives
@@ -1078,7 +1077,7 @@ func CascadeRefusals(s stmt.Statement, db ForeignSchema) []string {
 		}) {
 			continue
 		}
-		refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery in SET that reads a table whose rows ON UPDATE CASCADE of the update changes, where SQLite sees the rows that it has changed so far, which no rewrite gives; to compute from the rows as they were before it, select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...) (at offset %v)", a.Value.Span.Start))
+		refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery in SET that reads a table whose rows ON UPDATE CASCADE of the update changes (at offset %v)", a.Value.Span.Start))
 	}
 	return refusals
 }
@@ -1126,7 +1125,7 @@ func AddKeyColumn(keys []TableKey, child, parent string, id, column, references 
 func sameName(a, b string) bool { return stmt.Name{Value: a}.Fold() == stmt.Name{Value: b}.Fold() }
 
 // KeyRefusal is s4ql's rule for a statement on the schema, on SQLite's database before it, db: a part of the message
-// that refuses it, which names the rule, and the message, as [SameRefusal] compares it, or "" for one that s4ql takes, as far as foreign keys
+// that refuses it, which names the rule, and the message, or "" for one that s4ql takes, as far as foreign keys
 // decide.
 func KeyRefusal(s stmt.Statement, db ForeignSchema) (rule, message string) {
 	refuse := func(at stmt.Name, rule, what string, args ...any) (string, string) {
@@ -1152,12 +1151,8 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) (rule, message string) {
 				of, uniques = columns, slices.Clone(sets)
 			}
 			if of == nil {
-				advice := "create both without this key and then add its column with ALTER TABLE ADD COLUMN"
-				if len(k.Columns) > 1 || slices.Contains(key, k.Columns[0].Fold()) {
-					advice = "one of the two keys must have one column that is not in the PRIMARY KEY, since only such a key can be added later, with ALTER TABLE ADD COLUMN"
-				}
-				return refuse(k.Parent, "which does not exist; create it first",
-					"FOREIGN KEY to the table %v, which does not exist; create it first, and where the two reference each other, "+advice, k.Parent.Value)
+				return refuse(k.Parent, "which does not exist",
+					"FOREIGN KEY to the table %v, which does not exist", k.Parent.Value)
 			}
 			if parent != "" {
 				for _, set := range db.UniqueSets(parent, of) {
@@ -1173,12 +1168,12 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) (rule, message string) {
 				position := ColumnOf(of, n)
 				if position < 0 {
 					rule := "which the table " + named + " does not have"
-					return refuse(n, rule, "FOREIGN KEY to the column %v, %v; name columns of its PRIMARY KEY or of a UNIQUE", n.Value, rule)
+					return refuse(n, rule, "FOREIGN KEY to the column %v, %v", n.Value, rule)
 				}
 				child := columns[ColumnOf(columns, k.Columns[i])]
 				typeOf := func(c TableColumn) string { return strings.Replace(strings.ToUpper(c.Type), "INTEGER", "INT", 1) }
 				if typeOf(child) != typeOf(of[position]) {
-					return refuse(n, "give the two the same type", "FOREIGN KEY from the column %v of the type %v to %v of the type %v; give the two the same type",
+					return refuse(n, "of the type", "FOREIGN KEY from the column %v of the type %v to %v of the type %v",
 						child.Name, strings.ToUpper(child.Type), of[position].Name, strings.ToUpper(of[position].Type))
 				}
 				names = append(names, n.Fold())
@@ -1186,7 +1181,7 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) (rule, message string) {
 			slices.Sort(names)
 			if !slices.ContainsFunc(uniques, func(set []string) bool { return slices.Equal(names, slices.Sorted(slices.Values(set))) }) {
 				return refuse(k.Parent, "that are not unique together",
-					"FOREIGN KEY to columns of the table %v that are not unique together; reference its PRIMARY KEY or all columns of a UNIQUE, or first write CREATE UNIQUE INDEX on them", named)
+					"FOREIGN KEY to columns of the table %v that are not unique together", named)
 			}
 			for _, n := range k.ParentColumns {
 				if own && slices.ContainsFunc(keys, func(other stmt.ForeignKey) bool {
@@ -1207,7 +1202,7 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) (rule, message string) {
 			}
 			named := func(of []TableColumn, column string) string { return of[ColumnOf(of, stmt.Name{Value: column})].Name }
 			const rule = "ON UPDATE CASCADE of two FOREIGN KEYs that give the column"
-			return refuse(keys[n].Parent, rule, rule+" %v the values of %v and %v of the table %v, where an UPDATE of both would leave one or the other by the order of the keys",
+			return refuse(keys[n].Parent, rule, rule+" %v the values of %v and %v of the table %v",
 				named(columns, column), named(of, theirs[1]), named(of, ours[1]), parent)
 		}
 		return "", ""
@@ -1245,20 +1240,10 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) (rule, message string) {
 		return declared(s.Table, columns, nil, s.ForeignKeys, nil)
 	case *stmt.DropTable:
 		const rule = "DROP TABLE of a table that a FOREIGN KEY references"
-		var children []string
-		for _, k := range byChild(db.Keys()) {
-			if sameName(k.Parent, s.Table.Value) && !sameName(k.Child, k.Parent) && !slices.Contains(children, k.Child) {
-				children = append(children, k.Child)
-			}
+		if slices.ContainsFunc(db.Keys(), func(k TableKey) bool { return sameName(k.Parent, s.Table.Value) && !sameName(k.Child, k.Parent) }) {
+			return refuse(s.Table, rule, rule)
 		}
-		if children == nil {
-			return "", ""
-		}
-		of := strings.Join(children, " and ")
-		if leads(db.Keys(), s.Table.Value, children) {
-			return refuse(s.Table, rule, rule+", as %v "+map[bool]string{true: "does", false: "do"}[len(children) == 1]+", while this table references that one too", of)
-		}
-		return refuse(s.Table, rule, rule+"; drop %[1]v first, and to make this table again and keep the rows, in one transaction read those of both, drop %[1]v and then this table, create this table with its indexes and then %[1]v, and insert the rows in that order", of)
+		return "", ""
 	case *stmt.DropIndex:
 		on := db.IndexTable(s.Index.Value)
 		if on == "" || strings.HasPrefix(s.Index.Fold(), "sqlite_autoindex_") {
@@ -1274,7 +1259,7 @@ func KeyRefusal(s stmt.Statement, db ForeignSchema) (rule, message string) {
 			if sameName(k.Parent, parent) && slices.ContainsFunc(sets, func(set UniqueSet) bool { return sameName(set.Index, s.Index.Value) && holds(set) }) &&
 				!slices.ContainsFunc(sets, func(set UniqueSet) bool { return !sameName(set.Index, s.Index.Value) && holds(set) }) {
 				return refuse(s.Index, "DROP INDEX of the unique index of the columns that a FOREIGN KEY",
-					"DROP INDEX of the unique index of the columns that a FOREIGN KEY of %v references; first write another CREATE UNIQUE INDEX on them, or drop %v", k.Child, k.Child)
+					"DROP INDEX of the unique index of the columns that a FOREIGN KEY of %v references", k.Child)
 			}
 		}
 	}
@@ -1287,24 +1272,6 @@ func byChild(keys []TableKey) []TableKey {
 	return slices.SortedStableFunc(slices.Values(keys), func(a, b TableKey) int {
 		return strings.Compare(stmt.Name{Value: a.Child}.Fold(), stmt.Name{Value: b.Child}.Fold())
 	})
-}
-
-// leads reports whether the keys lead from the table of the name to one of the others, over any number of tables.
-func leads(keys []TableKey, from string, others []string) bool {
-	seen := []string{from}
-	for i := 0; i < len(seen); i++ {
-		for _, k := range keys {
-			same := func(n string) bool { return sameName(n, k.Parent) }
-			if !sameName(k.Child, seen[i]) || slices.ContainsFunc(seen, same) {
-				continue
-			}
-			if slices.ContainsFunc(others, same) {
-				return true
-			}
-			seen = append(seen, k.Parent)
-		}
-	}
-	return false
 }
 
 // crossing finds the first of the keys that a statement gives the table of the name, which can have others in db, that
@@ -1338,17 +1305,8 @@ func crossing(table string, keys []stmt.ForeignKey, db ForeignSchema) (n int, co
 	return -1, "", theirs, ours
 }
 
-// SameRefusal reports whether got is the refusal want, or adds nothing to it but advice.
-func SameRefusal(got, want string) bool {
-	at := strings.LastIndex(want, " (at offset ")
-	if at < 0 {
-		at = len(want)
-	}
-	return got == want || strings.HasPrefix(got, want[:at]+"; ") && strings.HasSuffix(got, want[at:])
-}
-
 // MovesFound is the message that refuses an update of the table for whose row a cascade gives another primary key to a row
-// that the update found and has yet to change, as [SameRefusal] compares it.
+// that the update found and has yet to change.
 func MovesFound(table string) string {
-	return fmt.Sprintf("s4ql: not supported: UPDATE of several rows of the table %v where ON UPDATE CASCADE from one of them changes the primary key of another before the UPDATE comes to it, which SQLite then leaves out without an error", table)
+	return fmt.Sprintf("s4ql: not supported: UPDATE of several rows of the table %v where ON UPDATE CASCADE from one of them changes the primary key of another before the UPDATE comes to it", table)
 }

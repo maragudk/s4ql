@@ -1707,10 +1707,10 @@ func isForward(t testing.TB, o *oracle, s stmt.Statement) bool {
 // reachForms counts what the call c, whose answer of the engine is that of the last step, reaches of CASE
 // and the functions that give one of their arguments, or of the functions that compute their value from
 // all of them, for the sequences that are of either, as [stmttest.FormsOf] says, and gives what is
-// wrong with the advice of a refusal, as [judgeAdvice] says, or "".
+// wrong with a refusal, as [judgeRefusal] says, or "".
 func (p *pair) reachForms(c stmttest.Call) string {
 	p.t.Helper()
-	forms := stmttest.FormsOf(p.advice)
+	forms := stmttest.FormsOf(p.prefix)
 	if forms == nil || c.Statements > 0 {
 		return ""
 	}
@@ -1719,8 +1719,8 @@ func (p *pair) reachForms(c stmttest.Call) string {
 		// transaction that created it was rolled back.
 		return ""
 	}
-	count := func(kind string) { p.count(p.advice + kind) }
-	if failure := judgeAdvice(c, p.last, count); failure != "" {
+	count := func(kind string) { p.count(p.prefix + kind) }
+	if failure := judgeForm(c, p.last, count); failure != "" {
 		return fmt.Sprintf("%q, which gives %q: %v", c.Src, p.last.err, failure)
 	}
 	s, _ := stmt.Check(c.Src)
@@ -1728,7 +1728,7 @@ func (p *pair) reachForms(c stmttest.Call) string {
 		return ""
 	}
 	if c.Follows != "" && p.last.err == "" {
-		count("advice followed: " + c.Follows)
+		count("follows a refusal: " + c.Follows)
 	}
 	switch got := p.last; {
 	case got.eval != nil:
@@ -1815,11 +1815,11 @@ type pair struct {
 	// lastText is the text of the last call with text of ||, lower, or hex, for [pair.reachOfText].
 	lastText string
 	// joins is set for a sequence whose joins [pair.checkJoinModel] judges, as
-	// [stmttest.Profile.DrawsJoins] says, and advice is the start of the kinds of its advice.
+	// [stmttest.Profile.DrawsJoins] says, and prefix is the start of the kinds of its refusals.
 	joins bool
 	// sets is set for one of [stmttest.InSubquery].
 	sets   bool
-	advice string
+	prefix string
 	// inserting is set for one of [stmttest.InsertSelect], for the names of what it counts.
 	inserting bool
 	// repaired is whether [pair.checkInsertSelect] gave the other instance the rows of the instance, in statements of its
@@ -2044,7 +2044,7 @@ func (p *pair) stepAt(c stmttest.Call) string {
 
 // timeReached counts with count what the call c of the profile of the time reached, whose answer is a:
 // each form that reads the time in its place, the edge of the calendar at which the statement ran, a
-// default that an insert computed, the errors of an expression with the time, and the advice followed.
+// default that an insert computed, the errors of an expression with the time, and what follows a refusal.
 func timeReached(c stmttest.Call, a answer, count func(kind string)) {
 	s, _ := stmt.Check(c.Src)
 	if s == nil {
@@ -2066,7 +2066,7 @@ func timeReached(c stmttest.Call, a answer, count func(kind string)) {
 			count("statement at " + edge)
 		}
 		if c.Follows != "" {
-			count("advice followed: " + c.Follows)
+			count("follows a refusal: " + c.Follows)
 		}
 	case a.eval != nil && len(kinds) > 0:
 		count("evaluation error: " + a.eval.Kind.Error())
@@ -2077,7 +2077,7 @@ func timeReached(c stmttest.Call, a answer, count func(kind string)) {
 func (p *pair) of(profile *stmttest.Profile) {
 	p.sets, p.filters = profile == stmttest.InSubquery, filtersOf(profile)
 	p.correlated = profile == stmttest.CorrelatedSubqueries
-	p.joins, p.advice = profile.DrawsJoins(), profile.AdviceKind()
+	p.joins, p.prefix = profile.DrawsJoins(), profile.RefusalKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union || profile == stmttest.BodyAnswers, profile == stmttest.Unique
 	p.lookups, p.uniqueOrders = profile == stmttest.InLookups, profile == stmttest.UniqueOrder
@@ -2096,7 +2096,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 
 // orderedReached gives count what the answer a to the call c of [stmttest.Ordered] reached: its form with the outcome,
 // how many rows it has, also before an error, and the direction in which the engine gives those of RETURNING. A
-// refusal must be one that the call was drawn for, with its advice. It gives what is wrong, or "".
+// refusal must be one that the call was drawn for. It gives what is wrong, or "".
 func orderedReached(c stmttest.Call, a answer, count func(kind string)) string {
 	s, _ := stmt.Check(c.Src)
 	form := stmttest.OrderedForm(s)
@@ -2114,7 +2114,7 @@ func orderedReached(c stmttest.Call, a answer, count func(kind string)) string {
 	if a.err == "not supported" && c.Refusal == "" {
 		return fmt.Sprintf("%q with %#v: the engine refuses it: %v", c.Src, c.Args, a.message)
 	}
-	if failure := judgeAdvice(c, a, func(kind string) { count("ordered: " + kind) }); failure != "" || a.err == "not supported" {
+	if failure := judgeForm(c, a, func(kind string) { count("ordered: " + kind) }); failure != "" || a.err == "not supported" {
 		return failure
 	}
 	rows := func(n int) string {
@@ -2142,7 +2142,7 @@ func orderedReached(c stmttest.Call, a answer, count func(kind string)) string {
 		count("ordered: " + form + ": several rows " + map[bool]string{false: "forward", true: "backward"}[*a.backward])
 	}
 	if c.Follows != "" {
-		count("ordered: advice followed: " + c.Follows)
+		count("ordered: follows a refusal: " + c.Follows)
 	}
 	return ""
 }
@@ -2174,11 +2174,11 @@ func crossedOutcome(a answer) string {
 	return a.err
 }
 
-// adviceOf names the kind of a refusal with advice of the call c by its profile.
-func (p *pair) adviceOf(c stmttest.Call) string {
+// refusalKindOf names the kind of a refusal of the call c by its profile.
+func (p *pair) refusalKindOf(c stmttest.Call) string {
 	switch {
 	case p.uniqueOrders:
-		return p.advice
+		return p.prefix
 	case p.inserting:
 		return "insertselect: "
 	case p.forward:
@@ -2222,7 +2222,7 @@ func (p *pair) adviceOf(c stmttest.Call) string {
 	case p.renames:
 		return "renames: "
 	case p.foreigns:
-		return p.advice
+		return p.prefix
 	case p.lookups:
 		return "inlookup: "
 	case p.nested:
@@ -2367,7 +2367,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if s, err := stmt.Check(src); err == nil && stmttest.FormOf(s) != "" && !distincts(s) {
 		return p.checkFilter(c, s)
 	}
-	if s, err := stmt.Check(src); err == nil && (p.joins && (joins(s) && !distincts(s) || p.filters == "" && stmttest.FormsOf(p.advice) == nil && ordersStar(s)) || p.keys && stmttest.Keyed(s)) {
+	if s, err := stmt.Check(src); err == nil && (p.joins && (joins(s) && !distincts(s) || p.filters == "" && stmttest.FormsOf(p.prefix) == nil && ordersStar(s)) || p.keys && stmttest.Keyed(s)) {
 		return p.checkJoinModel(c, s.(*stmt.Select))
 	}
 	if s, err := stmt.Check(src); err == nil && (p.countDistinct || p.keys) && countsDistinct(s) {
@@ -2420,15 +2420,15 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	p.last = got
 	p.y.add(src, got)
 	p.reach(c, got)
-	// [pair.reachForms] judges the advice of the profiles of forms.
+	// [pair.reachForms] judges the refusals of the profiles of forms.
 	// A roll back can take a table back, whose error comes before a refusal.
-	if missing := p.uniqueOrders && strings.Contains(got.err, "no such table: "); stmttest.FormsOf(p.advice) == nil && !missing {
-		if failure := judgeAdvice(c, got, func(kind string) { p.count(c.AdviceKind(p.adviceOf(c), kind)) }); failure != "" {
+	if missing := p.uniqueOrders && strings.Contains(got.err, "no such table: "); stmttest.FormsOf(p.prefix) == nil && !missing {
+		if failure := judgeForm(c, got, func(kind string) { p.count(c.RefusalKind(p.refusalKindOf(c), kind)) }); failure != "" {
 			return fmt.Sprintf("%q: %v", src, failure)
 		}
 	}
 	if p.filters != "" && c.Follows != "" && got.err == "" {
-		p.count(p.adviceOf(c) + "advice followed: " + c.Follows)
+		p.count(p.refusalKindOf(c) + "follows a refusal: " + c.Follows)
 	}
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
 		return failure
@@ -4309,7 +4309,7 @@ func reachOrder(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 		// A LIMIT without ORDER BY, or under one that can tie, is refused, and leaves the select
 		// without an access.
 		switch rule := orderRule(t, o, s); {
-		case strings.Contains(rule, ": LIMIT without ORDER BY; "):
+		case strings.Contains(rule, ": LIMIT without ORDER BY ("):
 			count("LIMIT without ORDER BY " + outcome)
 			return
 		case rule != "":
@@ -5930,13 +5930,13 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 		// Include each form of a column on each table, by each outcome, and each refusal.
 		n *= 3
 	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries, stmttest.InsertErrors, stmttest.Nested:
-		// Include each error of a join, or each pair of errors of an insert, a lookup by two columns, and each advice of VALUES that is followed.
+		// Include each error of a join, or each pair of errors of an insert, a lookup by two columns, and each statement that follows a refusal of VALUES.
 		n *= 3
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
-		// Include each error, and each advice that is followed.
+		// Include each error, and each statement that follows a refusal.
 		n *= 2
 	case stmttest.InsertSelect:
-		// Include each form of a select under each ON CONFLICT, and each advice that is followed.
+		// Include each form of a select under each ON CONFLICT, and each statement that follows a refusal.
 		n *= 3
 	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.Ordered:
 		// Include each form of a body, and of an arm, under each form of select, and each error in each form.
@@ -5945,10 +5945,10 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 		// Include each form in each place, or each error of each statement.
 		n *= 2
 	case stmttest.Conditional, stmttest.TextFns, stmttest.JSON:
-		// Include each form in each place, and each advice that is followed.
+		// Include each form in each place, and each statement that follows a refusal.
 		n *= 3
 	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.Snapshots, stmttest.InLookups, stmttest.Params, stmttest.AlterRename, stmttest.KeyUpdates:
-		// Include each advice that is followed, and a snapshot of each form of a schema.
+		// Include each statement that follows a refusal, and a snapshot of each form of a schema.
 		n *= 3
 	}
 	return uint64(n)
@@ -7970,7 +7970,7 @@ const (
 	formRealArgument
 	formIntegerArgument
 	formNull
-	formSQL
+
 	forms
 )
 

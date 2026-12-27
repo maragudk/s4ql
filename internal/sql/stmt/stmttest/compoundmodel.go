@@ -22,7 +22,7 @@ type CompoundModel struct {
 	// forced is the access of every arm, or nil.
 	forced *Access
 	query  JoinQuery
-	// sel is the statement, arms its arms in the order of the text, and refusals the starts of the messages with one of
+	// sel is the statement, arms its arms in the order of the text, and refusals the messages with one of
 	// which s4ql refuses it: one for each select in it that is refused.
 	sel      *stmt.Select
 	arms     []*stmt.Select
@@ -323,7 +323,11 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 	if s.Limited() {
 		for i := range a.names {
 			if !slices.ContainsFunc(by, func(o compoundTerm) bool { return o.column == i }) {
-				m.refusals = append(m.refusals, "LIMIT on a compound SELECT")
+				refusal := "LIMIT on a compound SELECT without ORDER BY"
+				if s.OrderBy != nil {
+					refusal = "LIMIT on a compound SELECT whose rows can tie in the ORDER BY"
+				}
+				m.refusals = append(m.refusals, refusal)
 				break
 			}
 		}
@@ -608,8 +612,7 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the compound select after the rows %v", got.Rows), nil
 		}
-		kind, _, _ := strings.Cut(m.refusals[at], "; ")
-		count("refused by the rules: " + kind)
+		count("refused by the rules: " + m.refusals[at])
 		return "", nil
 	}
 	if m.refuses {

@@ -2027,7 +2027,7 @@ func TestOpen_identity(t *testing.T) {
 		is.Equal(t, "t1(k*0): 1 | 2", read(t, d))
 	})
 
-	t.Run("should refuse a cache that records another identity, name both and what to do, and leave the cache as it is", func(t *testing.T) {
+	t.Run("should refuse a cache that records another identity, name both, and leave the cache as it is", func(t *testing.T) {
 		w := newWorld(t)
 		path := filepath.Join(w.dir, "a.db")
 		d := w.serve(t, "a", core.Options{Identity: "one"})
@@ -2038,7 +2038,7 @@ func TestOpen_identity(t *testing.T) {
 			_, err := core.Open(t.Context(), w.host, w.client(), path, "db", core.Options{Identity: other})
 			is.Error(t, core.ErrCacheDatabase, err, other)
 			is.True(t, !errors.Is(err, core.ErrLocal), "a local I/O failure")
-			is.Equal(t, fmt.Sprintf(`open the cache: the cache belongs to another database: it records the database "one", and this instance opens the database %q; open each database with a cache of its own, or delete the cache, with its files -wal and -shm, if the database has moved`, other), err.Error())
+			is.Equal(t, fmt.Sprintf(`open the cache: the cache belongs to another database: it records the database "one", and this instance opens the database %q`, other), err.Error())
 		}
 
 		is.Equal(t, "one", cacheIdentity(t, path))
@@ -2065,7 +2065,7 @@ func TestOpen_identity(t *testing.T) {
 
 		_, err = core.Open(t.Context(), w.host, w.client(), path, "db", core.Options{Identity: "one"})
 		is.Error(t, core.ErrCacheVersion, err)
-		is.Equal(t, fmt.Sprint("open the cache: the cache is not one that this version of s4ql reads: it has version 0, and this version of s4ql reads version ", core.CacheVersion, "; open the database with a new cache, or delete this one, with its files -wal and -shm"), err.Error())
+		is.Equal(t, fmt.Sprint("open the cache: the cache is not one that this version of s4ql reads: it has version 0, and this version of s4ql reads version ", core.CacheVersion, ""), err.Error())
 		is.True(t, hasRow1(t, path), "the row is gone")
 		position, _, err := cacheDump(path)
 		is.NotError(t, err)

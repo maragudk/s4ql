@@ -34,7 +34,7 @@ func newNestedSequence(r Rand) *nestedSequence {
 	return s
 }
 
-// next call: one that follows advice, a statement of one of the forms, a write, or the setup.
+// next call: one that follows a refusal, a statement of one of the forms, a write, or the setup.
 func (s *nestedSequence) next(r Rand) Call {
 	if len(s.tables.queue) > 0 {
 		return s.tables.next(r)
@@ -368,29 +368,29 @@ func (d *nestedDraw) distinct() Call {
 	return c
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts the one that follows it in the queue.
+// refused draws a statement that s4ql refuses, and puts the one that follows it in the queue.
 func (d *nestedDraw) refused() Call {
-	refuse := func(why, advice, src, instead string) Call {
+	refuse := func(why, form, src, instead string) Call {
 		query := func(src string) bool { return strings.HasPrefix(src, "select") }
-		d.s.queue = append(d.s.queue, Call{Src: instead, Query: query(instead), Supported: true, Follows: why, Nested: "advice followed"})
-		return Call{Src: src, Query: query(src), Refusal: why, Advice: advice}
+		d.s.queue = append(d.s.queue, Call{Src: instead, Query: query(instead), Supported: true, Follows: why, Nested: "follows a refusal"})
+		return Call{Src: src, Query: query(src), Refusal: why, Form: form}
 	}
 	o, not := d.pick("authors", "posts"), d.pick("", "not ")
 	switch d.r.IntN(9) {
 	case 0:
-		return refuse("write 1 = 0 for a test for NULL of a literal", "literal before IS in HAVING; write 1 = 1 if it is true, or, if it is false, 1 = 0 in place of it and of each condition that AND joins with it",
+		return refuse("write 1 = 0 for a test for NULL of a literal", "literal before IS in HAVING",
 			"select g, count(*) from "+o+" group by g having "+d.pick("1 is null", "count(*) > 1 and 'a' is null", "-1 is null and max(k) > 2"), "select g, count(*) from "+o+" group by g having 1 = 0")
 	case 1:
-		return refuse("write 1 = 1 for a test for NULL of a literal", "literal before IS in HAVING; write 1 = 1 if it is true, or, if it is false, 1 = 0 in place of it and of each condition that AND joins with it",
+		return refuse("write 1 = 1 for a test for NULL of a literal", "literal before IS in HAVING",
 			"select g, count(*) from "+o+" group by g having "+d.pick("null is null", "2 is not null")+" and count(*) > 1", "select g, count(*) from "+o+" group by g having 1 = 1 and count(*) > 1")
 	case 2:
-		return refuse("leave out the ORDER BY of DISTINCT in IN", "outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT",
+		return refuse("leave out the ORDER BY of DISTINCT in IN", "ORDER BY outside the list of SELECT DISTINCT",
 			"select k from "+o+" where k "+not+"in (select distinct g from posts where g is not null order by "+d.pick("k", "g, h", "h desc")+")", "select k from "+o+" where k "+not+"in (select distinct g from posts where g is not null)")
 	case 3:
-		return refuse("leave out the ORDER BY of DISTINCT of a join in IN", "outside the list of SELECT DISTINCT; leave out ORDER BY, which decides nothing in a subquery without LIMIT",
+		return refuse("leave out the ORDER BY of DISTINCT of a join in IN", "ORDER BY outside the list of SELECT DISTINCT",
 			"delete from "+o+" where k > 5 and k "+not+"in (select distinct q.g from posts as q join authors as r on r.k = q.p order by q.g, "+d.pick("r.k", "r.h", "q.k")+")", "delete from "+o+" where k > 5 and k "+not+"in (select distinct q.g from posts as q join authors as r on r.k = q.p)")
 	case 4:
-		return refuse("leave out a column of the statement in ORDER BY of a join in IN", "column outside a subquery in its ORDER BY; leave it out, as it orders nothing",
+		return refuse("leave out a column of the statement in ORDER BY of a join in IN", "column outside a subquery in its ORDER BY",
 			"select k from "+o+" as x where g "+not+"in (select r.k from posts as q join authors as r on r.k = q.p order by x.h, q.k, r.k limit 2)", "select k from "+o+" as x where g "+not+"in (select r.k from posts as q join authors as r on r.k = q.p order by q.k, r.k limit 2)")
 	case 5:
 		// tags has no k, so the two terms are one, and SQLite takes them.
@@ -401,21 +401,21 @@ func (d *nestedDraw) refused() Call {
 		in := func(x, y string) string {
 			return "select k from " + o + " where k " + not + "in (select distinct 2 * " + x + " - tags.n from tags order by 2 * " + y + " - tags.n" + down + " limit 1)"
 		}
-		return refuse("write the table of a column outside the subquery in both terms", "ORDER BY outside the list of SELECT DISTINCT; if the two terms name the same columns, write each in both with its table before it, as in t.c; if not, ", in(x, y), in(o+".k", o+".k"))
+		return refuse("write the table of a column outside the subquery in both terms", "ORDER BY outside the list of SELECT DISTINCT", in(x, y), in(o+".k", o+".k"))
 	case 6:
-		// The two terms are two, which differ in the table of k. No advice makes them one.
+		// The two terms are two, which differ in the table of k.
 		x, y := o+".k", "k"
 		if d.r.IntN(2) == 0 {
 			x, y = y, x
 		}
 		return Call{Src: "select k from " + o + " where k " + not + "in (select distinct 2 * " + x + " - " + o + ".k + k from posts as q order by 2 * " + y + " - " + o + ".k + k" + d.down() + " limit 1)", Query: true,
-			Refusal: "two terms that differ in the table of a column", Advice: "ORDER BY outside the list of SELECT DISTINCT; if the two terms name the same columns, write each in both with its table before it, as in t.c; if not, read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"}
+			Refusal: "two terms that differ in the table of a column", Form: "ORDER BY outside the list of SELECT DISTINCT"}
 	case 7:
 		// The refusal comes before the errors of the missing names in and after the subquery.
 		in := " " + not + "in (select " + d.pick("max", "count") + "(" + o + ".k) from tags as q" + d.pick("", " where nada = 1", " having count(q.n) > 0", " having count(nada) > 0", " group by q.n having count(nada) > 1") + ")" + d.pick("", " and nope = 1")
-		return refuse("select an aggregate of the statement in a statement of its own", "aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application",
+		return refuse("select an aggregate of the statement in a statement of its own", "aggregate of columns outside a subquery alone",
 			d.pick("select k from "+o+" where g"+in, "delete from "+o+" where g"+in), "select max(k), count(k) from "+o)
 	}
-	return refuse("group by a condition for a column of the statement", "column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery",
+	return refuse("group by a condition for a column of the statement", "column outside a subquery in its GROUP BY",
 		"select k from "+o+" as x where g "+not+"in (select count(*) from posts as q join authors as r on r.k = q.p group by x.h)", "select k from "+o+" as x where g "+not+"in (select count(*) from posts as q join authors as r on r.k = q.p group by q.k = q.k)")
 }

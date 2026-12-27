@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -13,6 +14,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/refusaltest"
 )
 
 func TestError(t *testing.T) {
@@ -122,34 +124,60 @@ func TestError(t *testing.T) {
 		}
 
 		err = s4ql.PublicError(engine.ErrRowsOpen)
-		is.Equal(t, "a statement while the rows of a query of a transaction on its connection are open; close the rows first", notSupported(t, err))
+		is.Equal(t, "a statement while the rows of a query of a transaction on its connection are open", notSupported(t, err))
 		is.True(t, !errors.Is(err, s4ql.ErrTooLarge))
 	})
 
-	t.Run("should give SQLite's message alone in Message, and the advice after it in the text, for an update whose own order of rows meets a unique value", func(t *testing.T) {
+	t.Run("should give SQLite's message alone as the text of the error, for an update whose own order of rows meets a unique value and for a foreign key", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		exec(t, db, "create table t2 (k int primary key, n int unique) strict, without rowid", "insert into t2 values (1, 1), (2, 2)")
-		check := func(db *sql.DB, src, message, text string) {
+		check := func(db *sql.DB, src string, extended int, message string) {
 			t.Helper()
 			_, err := db.ExecContext(t.Context(), src)
 			got, ok := errors.AsType[*s4ql.Error](failed(t, err))
 			is.True(t, ok)
-			is.Equal(t, "19/2067: "+message, fmt.Sprint(got.Code, "/", got.ExtendedCode, ": ", got.Message))
-			is.Equal(t, text, err.Error())
+			is.Equal(t, fmt.Sprint("19/", extended, ": ", message), fmt.Sprint(got.Code, "/", got.ExtendedCode, ": ", got.Message))
+			is.Equal(t, message, err.Error())
 		}
 		const failed = "UNIQUE constraint failed: t2.n"
-		check(db, "insert into t2 values (3, 1)", failed, failed)
-		check(db, "update t2 set n = n + 1", failed, failed+"; the UPDATE changes the row that has these values after this one; "+
-			"write two in one transaction: where no value is negative before or after, SET n = -1 - (n + 1) in place of SET n = n + 1, and then SET n = -1 - n WHERE n < 0; otherwise give each row values that no row has, and then each row its new values, by its key")
+		check(db, "insert into t2 values (3, 1)", 2067, failed)
+		check(db, "update t2 set n = n + 1", 2067, failed)
+		exec(t, db, "create table t3 (k int primary key, n int references t2 (n)) strict, without rowid", "insert into t3 values (1, 1)")
+		check(db, "insert into t3 values (2, 9)", 787, "FOREIGN KEY constraint failed")
+		check(db, "delete from t2", 787, "FOREIGN KEY constraint failed")
 		exec(t, db, "create unique index t2k on t2 (n desc, k)")
 		is.NotError(t, db.Close())
 
 		// An instance that replays the log enforces them too.
 		b := w.serve(t, "b")
-		check(b, "insert into t2 values (3, 1)", failed, failed)
+		check(b, "insert into t2 values (3, 1)", 2067, failed)
 		is.Equal(t, "k INT, n INT: 2 2", rowsText(t, b, "select * from t2 where n = 2"))
 		exec(t, b, "insert into t2 values (3, 1), (4, 4) on conflict (n) do nothing")
 		is.Equal(t, "k INT, n INT: 1 1; 2 2; 4 4", rowsText(t, b, "select * from t2 order by k"))
+	})
+}
+
+func TestErrNotSupported(t *testing.T) {
+	t.Run("should refuse the example of each form in the catalogue with the name of the form alone, over the tables of its page", func(t *testing.T) {
+		db := newWorld(t).serve(t, "a")
+		exec(t, db, refusaltest.Tables)
+		for _, r := range stmt.Refusals {
+			if r.Example == "" {
+				continue
+			}
+			var err error
+			if r.Name == "second statement" {
+				// Exec takes several.
+				_, err = db.QueryContext(t.Context(), r.Example)
+			} else {
+				_, err = db.ExecContext(t.Context(), r.Example)
+			}
+			is.True(t, err != nil, r.Example)
+			what, _, _ := strings.Cut(notSupported(t, err), " (at offset ")
+			found := stmt.RefusalOf(what)
+			is.True(t, found != nil, r.Example, what)
+			is.Equal(t, r.Name, found.Name, r.Example, what)
+		}
 	})
 }

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"slices"
 	"strings"
@@ -49,22 +48,8 @@ type distinct struct {
 	resolved map[int]stmt.Expression
 	// spelled is the planted bug nestedSpellings, and ascending nestedAscending.
 	spelled, ascending bool
-	// starts are the indexes in items of the first item of each result column.
-	starts []int
-	// labels name the items of the select list that are expressions in an ORDER BY, and texts are what
-	// the list has for them. aliases holds the first item of each alias, by its fold.
-	labels, texts map[int]string
-	aliases       map[string]int
-	// starred is the first item after a *, or their number: an ORDER BY can name those that are columns alone.
-	starred int
-	// from is the name by which the statement can qualify the columns of its one table.
-	from string
-	// ungrouped is whether GROUP BY does not take the list as it stands: it has a *, a value without a
-	// column, a parameter, a column that an alias hides, or one in two spellings.
-	ungrouped bool
-	// limited is whether a LIMIT counts the rows, scalar whether they are those of a subquery, which has one
-	// column, and set whether that is one of IN.
-	limited, scalar, set bool
+	// limited is whether a LIMIT counts the rows.
+	limited bool
 	// union is whether the rows are those of the arms of a compound, which name no column in a message.
 	union bool
 	// tables are the keys of the tables of the rows, for the order under a LIMIT, or nil.
@@ -90,14 +75,11 @@ type distinctKey struct {
 	descending     bool
 }
 
-// newDistinct of the select list for the DISTINCT at offset, of the scan s of from, before its ORDER BY is
+// newDistinct of the select list for the DISTINCT at offset, of the scan s, before its ORDER BY is
 // known. A value without a column is the same in every row, so it is no key.
-func newDistinct(offset int, from *Scan, s *scan, list *resultList, planted bugs) *distinct {
+func newDistinct(offset int, s *scan, list *resultList, planted bugs) *distinct {
 	t := s.table
-	d := &distinct{offset: offset, table: t, items: list.items, starts: list.starts, resolved: map[int]stmt.Expression{}, labels: map[int]string{}, texts: map[int]string{}, aliases: map[string]int{}, starred: len(list.items), from: from.Table.Value, spelled: planted.nestedSpellings, ascending: planted.nestedAscending}
-	if from.Alias != (stmt.Name{}) {
-		d.from = from.Alias.Value
-	}
+	d := &distinct{offset: offset, table: t, items: list.items, resolved: map[int]stmt.Expression{}, spelled: planted.nestedSpellings, ascending: planted.nestedAscending}
 	for _, j := range s.join.loops() {
 		d.firsts = append(d.firsts, j.width())
 	}
@@ -123,72 +105,9 @@ func newDistinct(offset int, from *Scan, s *scan, list *resultList, planted bugs
 					d.sources = append(d.sources, position)
 				}
 			}
-			d.ungrouped = d.ungrouped || hasParameter(it.arithmetic.Expression)
-		default:
-			d.ungrouped = true
 		}
-	}
-	at := 0
-	for _, c := range list.results {
-		if c.Star || c.FromStar {
-			d.starred = min(d.starred, at)
-		}
-		if c.Star {
-			at += len(t.GetColumns())
-			continue
-		}
-		first := false
-		if c.Alias != (stmt.Name{}) {
-			if _, ok := d.aliases[c.Alias.Fold()]; !ok {
-				d.aliases[c.Alias.Fold()], first = at, true
-			}
-		}
-		if c.Value != nil {
-			d.labels[at], d.texts[at] = c.Text, c.Text
-			switch a, ok := c.Value.(*Arithmetic); {
-			case c.Alias != (stmt.Name{}):
-				d.texts[at] = fmt.Sprintf("result column %v", at+1)
-				if d.labels[at] = identifier(c.Alias.Value); !first {
-					// Of two equal aliases an ORDER BY names the first.
-					d.labels[at] = "a new alias of " + d.texts[at]
-				}
-			case ok && hasParameter(a.Expression):
-				// Two parameters are never the same expression.
-				d.labels[at] = "an alias of " + c.Text
-			}
-		}
-		at++
-	}
-	at = 0
-	for _, c := range list.results {
-		if c.Star || c.FromStar {
-			d.ungrouped = true
-			break
-		}
-		if c.Value == nil {
-			d.texts[at] = identifier(c.Column.Value)
-			if c.Column.Qualifier != "" {
-				d.texts[at] = identifier(c.Column.Qualifier) + "." + d.texts[at]
-			}
-			if first := slices.IndexFunc(d.items, func(it resultItem) bool { return it.position == d.items[at].position }); first < at && d.texts[first] != d.texts[at] {
-				// GROUP BY takes no column twice.
-				d.ungrouped = true
-			}
-			if c.Column.Qualifier != "" {
-				at++
-				continue
-			}
-			if other, ok := d.aliases[c.Column.Fold()]; ok && d.items[other].position != d.items[at].position {
-				d.ungrouped = true
-			}
-		}
-		at++
 	}
 	return d
-}
-
-func hasParameter(e stmt.Expression) bool {
-	return e.Kind == stmt.ExprParameter || slices.ContainsFunc(e.Operands, hasParameter)
 }
 
 // expressionPositions of the columns of e in the table whose columns are of.
@@ -287,134 +206,10 @@ func (d *distinct) outside(o *Order, position int) error {
 	of := columnPositions(d.table)
 	for _, c := range o.Columns {
 		if at, ok := of[c.Column.Fold()]; ok && at == position && c.Result == 0 {
-			return &stmt.NotSupportedError{Offset: c.Column.Offset, What: d.advice(o, position)}
+			return &stmt.NotSupportedError{Offset: c.Column.Offset, What: "ORDER BY outside the list of SELECT DISTINCT"}
 		}
 	}
 	return internalError("an ORDER BY of the column at %v without a term", position)
-}
-
-// advice for an ORDER BY o with a term on the column at position, outside the select list: the groups of
-// the list, by the least value of the term in each. Under a LIMIT they need every key in their ORDER BY.
-func (d *distinct) advice(o *Order, position int) string {
-	name := d.name(position)
-	what := "ORDER BY " + name + " outside the list of SELECT DISTINCT; "
-	switch {
-	case d.keys == nil:
-		return what + "leave out ORDER BY, which decides nothing for one row"
-	case d.scalar && !d.limited:
-		return what + "leave out ORDER BY, which decides nothing in a subquery without LIMIT"
-	case d.scalar:
-	case d.limited:
-		what += "add " + name + " to the list, leave out LIMIT, and drop the duplicates and limit the rows in the application"
-	default:
-		what += "add " + name + " to the list, and drop the duplicates in the application"
-	}
-	of := columnPositions(d.table)
-	outside := 0
-	for _, c := range o.Columns {
-		if !slices.ContainsFunc(d.keys, func(k distinctKey) bool { return d.names(c, k, of) }) {
-			outside++
-		}
-	}
-	switch {
-	case d.set:
-		// The value of the row that SQLite visits first decides, which the groups do not have.
-		return what + "read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
-	case d.scalar && outside > 1:
-		return what + "read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
-	case d.ungrouped || d.repeats(of) || outside > 1:
-		// The least values of two terms can be of two rows.
-		return what
-	case !d.scalar:
-		what += ", or "
-	}
-	// term by which the groups order by the key k: they match a column by the name that the list has for it.
-	term := func(k distinctKey) string {
-		at := slices.IndexFunc(d.items, func(it resultItem) bool { return k.position >= 0 && it.position == k.position })
-		if at < 0 {
-			return d.term(k)
-		}
-		return d.texts[at]
-	}
-	ordered := map[int]bool{}
-	var by []string
-	for _, c := range o.Columns {
-		at := slices.IndexFunc(d.keys, func(k distinctKey) bool { return d.names(c, k, of) })
-		var text string
-		if at >= 0 && ordered[at] {
-			// An alias and its expression name one key.
-			continue
-		}
-		if at >= 0 {
-			ordered[at] = true
-			text = term(d.keys[at])
-		} else {
-			text = "min(" + d.name(of[c.Column.Fold()]) + ")"
-		}
-		if c.Descending {
-			text += " desc"
-		}
-		by = append(by, text)
-	}
-	for i, k := range d.keys {
-		if d.limited && !ordered[i] {
-			by = append(by, term(k))
-		}
-	}
-	return what + "write GROUP BY in place of DISTINCT and ORDER BY " + strings.Join(by, ", ")
-}
-
-// repeats reports whether two items are one expression of the table whose columns are of. GROUP BY takes
-// none twice, such as `a + 1` and `p.a + 1`, also where a literal differs, as in `a + 1.0` and `a + 1.00`.
-func (d *distinct) repeats(of map[string]int) bool {
-	var seen []stmt.Expression
-	for _, it := range d.items {
-		if it.arithmetic == nil {
-			continue
-		}
-		e := resolvedExpression(it.arithmetic.Expression, of)
-		if slices.ContainsFunc(seen, e.Equal) {
-			return true
-		}
-		seen = append(seen, e)
-	}
-	return false
-}
-
-// names reports whether the term c of an ORDER BY orders by the key k of the table whose columns are of.
-func (d *distinct) names(c OrderColumn, k distinctKey, of map[string]int) bool {
-	position, e := -1, c.Expression
-	if !e.Present() {
-		if c.Result == 0 {
-			if at, ok := of[c.Column.Fold()]; ok {
-				position = at
-			}
-		} else if it := d.items[d.starts[c.Result-1]]; it.arithmetic != nil {
-			e = it.arithmetic.Expression
-		} else {
-			position = it.position
-		}
-	}
-	if k.position >= 0 {
-		return position == k.position
-	}
-	return e.Present() && d.resolved[k.item].Equal(d.expression(e, of))
-}
-
-// name of the column at the position of the table as an ORDER BY can write it: with its table in a join,
-// and where an alias of the select list has its name. A subquery in FROM without an alias is x.
-func (d *distinct) name(position int) string {
-	table, column, joined := strings.Cut(d.table.GetColumns()[position].GetName(), "\x00")
-	if !joined {
-		if at, ok := d.aliases[fold(table)]; ok && (at >= d.starred || d.items[at].position != position) {
-			if d.from == "" {
-				return "x." + identifier(table)
-			}
-			return identifier(d.from) + "." + identifier(table)
-		}
-		return identifier(table)
-	}
-	return identifier(table) + "." + identifier(column)
 }
 
 // orderedAsListed reports whether the terms of the ORDER BY are the items of the select list, in its
@@ -464,9 +259,9 @@ func (d *distinct) place() {
 func (d *distinct) tooMany() error {
 	if len(d.keys) > core.MaxSpoolKeys {
 		if d.union {
-			return &stmt.NotSupportedError{What: "UNION of more than 999 columns; leave out columns that the others decide", Offset: d.offset}
+			return &stmt.NotSupportedError{What: "UNION of more than 999 columns", Offset: d.offset}
 		}
-		return &stmt.NotSupportedError{What: "SELECT DISTINCT of more than 999 columns; leave out columns that the others decide", Offset: d.offset}
+		return &stmt.NotSupportedError{What: "SELECT DISTINCT of more than 999 columns", Offset: d.offset}
 	}
 	return nil
 }
@@ -515,13 +310,8 @@ func (d *distinct) total(how reading, l *Limit) error {
 		return totalCompound(len(d.items), by, l)
 	}
 	of := columnPositions(d.table)
-	var missing, moved []string
-	add := func(name string) {
-		if !slices.Contains(missing, name) {
-			missing = append(missing, name)
-		}
-	}
 	var indexes []string
+	tied := false
 	for _, k := range d.keys[d.explicit:] {
 		read := []int{k.position}
 		if k.position < 0 {
@@ -545,47 +335,19 @@ func (d *distinct) total(how reading, l *Limit) error {
 			indexes = append(indexes, by...)
 			return held
 		})
-		var primary []int
-		listed := !d.unkeyed
-		for _, position := range read {
-			listed = listed && apart(position)
-			for _, key := range d.primaryOf(position) {
-				if !d.orders(key) {
-					primary, listed = append(primary, key), listed && d.find(key) >= 0
-				}
-			}
-		}
-		switch {
-		case listed:
-			for _, key := range primary {
-				add(d.name(key))
-			}
-		case k.position < 0 && k.item >= d.starred:
-			moved = append(moved, d.texts[k.item])
-			add(d.term(k))
-		default:
-			add(d.term(k))
-		}
+		tied = tied || d.unkeyed || slices.ContainsFunc(read, func(position int) bool {
+			return !apart(position) || slices.ContainsFunc(d.primaryOf(position), func(key int) bool { return !d.orders(key) })
+		})
 	}
-	if missing == nil {
+	switch {
+	case !tied:
 		how.needs(indexes)
 		return nil
+	case len(d.terms) > 0:
+		return &stmt.NotSupportedError{What: "LIMIT on SELECT DISTINCT under an ORDER BY that can tie", Offset: l.Offset}
 	}
-	what, first, rest := "LIMIT on SELECT DISTINCT without ORDER BY; ", "", "add ORDER BY "+strings.Join(missing, ", ")
-	if len(d.terms) > 0 {
-		what, rest = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; ", "add "+strings.Join(missing, ", ")+" to the ORDER BY"
-	}
-	if moved != nil {
-		first = "write " + strings.Join(moved, ", ") + " before the *, and "
-	}
-	if d.from == "" && !d.joined() && slices.ContainsFunc(missing, func(name string) bool { return strings.HasPrefix(name, "x.") }) {
-		rest += ", with x as the alias of the subquery"
-	}
-	return &stmt.NotSupportedError{What: what + first + rest, Offset: l.Offset}
+	return &stmt.NotSupportedError{What: "LIMIT on SELECT DISTINCT without ORDER BY", Offset: l.Offset}
 }
-
-// joined reports whether the rows are those of a join, whose columns have the names of their tables before them.
-func (d *distinct) joined() bool { return strings.ContainsRune(d.table.GetColumns()[0].GetName(), 0) }
 
 // primaryOf gives the positions of the primary key of the table that has the column at position, or those of the
 // first unique index without NULL that the select list holds, if it does not hold the key.
@@ -612,14 +374,6 @@ func (d *distinct) primaryOf(position int) []int {
 		}
 	}
 	return key
-}
-
-// term by which an ORDER BY can name the key k.
-func (d *distinct) term(k distinctKey) string {
-	if k.position >= 0 {
-		return d.name(k.position)
-	}
-	return d.labels[k.item]
 }
 
 // delivers reports whether a scan in the order of the key, for a filter of the conditions, gives
@@ -872,7 +626,7 @@ func (r *distinctRows) key(row []*s4qlpb.Value, sequence int64) ([]*s4qlpb.Value
 		}
 	}
 	if max(sorterLength(grouped, nil, nil, true, sequence), sorterLength(sorted, nil, nil, true, sequence)) > int64(r.limit) {
-		return nil, &stmt.NotSupportedError{What: "SELECT DISTINCT of a row over the length limit; leave out a long column", Offset: d.offset}
+		return nil, &stmt.NotSupportedError{What: "SELECT DISTINCT of a row over the length limit", Offset: d.offset}
 	}
 	d.rows++
 	return key, nil
@@ -1022,7 +776,7 @@ func (r *resultList) orderDistinct(d *distinct, o *Order, columns []core.KeyColu
 // nameDistinct sets up the DISTINCT of a scalar subquery once its names are looked up: its one column
 // is the only key.
 func (in *inner) nameDistinct() error {
-	d := &distinct{offset: in.project.DistinctAt, table: in.s.table, limited: in.limit != nil, scalar: true}
+	d := &distinct{offset: in.project.DistinctAt, table: in.s.table, limited: in.limit != nil}
 	if in.project.Star {
 		for position := range in.s.table.GetColumns() {
 			d.add(distinctKey{position: position})

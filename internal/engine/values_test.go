@@ -327,10 +327,6 @@ func TestEngine_valuesExpressions(t *testing.T) {
 						got := insert.execValues("insert into t (k, "+column+") values (1, "+e+")", values(args))
 						message := func(a answer) string {
 							m, _, _ := strings.Cut(a.message, " (at offset ")
-							if a.err == "not supported" {
-								// VALUES names a rewrite, and SET not always.
-								m, _, _ = strings.Cut(m, "; ")
-							}
 							return a.err + " " + m
 						}
 						is.Equal(t, message(want), message(got), fmt.Sprint(e, " for ", column, " with ", argument))
@@ -784,113 +780,86 @@ func TestEngine_valuesChoices(t *testing.T) {
 	})
 }
 
-// TestValuesAdvice follows what each refusal of a value of VALUES says to write instead, and requires
-// that s4ql then leaves the rows that the refused text leaves in SQLite.
-func TestValuesAdvice(t *testing.T) {
-	const compute = "; compute the value in the application and pass it as a ?"
-	const exists = "; run it as the result column of a SELECT of its own, in the same transaction, and pass the value as a ?"
-	const separately = "; run its SELECT as a statement of its own, in the same transaction, and pass the value as a ?"
+// TestValuesRefusals has the refusal of each value of VALUES that s4ql does not take.
+func TestValuesRefusals(t *testing.T) {
 	insert := func(values string) string { return "insert into t (k, n, s) values " + values }
 	for _, c := range []struct {
 		// values are those of the refused insert, with args, and what the refusal says.
 		values string
 		args   []any
 		what   string
-		// reads is the SELECT of the advice, whose value is the last argument of instead, or "".
-		reads       string
-		instead     string
-		insteadArgs []any
 	}{
-		{"(3, sign(-3), 'x')", nil, "function that s4ql does not have" + compute, "", "(3, ?, 'x')", []any{int64(-1)}},
-		{"(3, 7 % 4, 'x')", nil, "binary operator" + compute, "", "(3, ?, 'x')", []any{int64(3)}},
-		{"(3, 1 = 1, 'x')", nil, "", "", "(3, ?, 'x')", []any{int64(1)}},
-		{"(3, 1 or 0, 'x')", nil, "OR in VALUES" + compute, "", "(3, ?, 'x')", []any{int64(1)}},
-		{"(3, 1 in (1, 2), 'x')", nil, "", "", "(3, ?, 'x')", []any{int64(1)}},
-		{"(3, null is null, 'x')", nil, "", "", "(3, ?, 'x')", []any{int64(1)}},
-		{"(3, not 1, 'x')", nil, "NOT operator; write the value that it gives, 0, 1, or NULL", "", "(3, 0, 'x')", nil},
-		{"(3, cast('5' as bigint), 'x')", nil, "type of CAST other than INTEGER, REAL, TEXT, and BLOB; write INTEGER", "", "(3, cast('5' as INTEGER), 'x')", nil},
-		{"(3, 0x10, 'x')", nil, "hex literal" + compute, "", "(3, ?, 'x')", []any{int64(16)}},
-		{"(3, 1, upper(5))", nil, "number as an argument; write CAST(... AS TEXT)", "", "(3, 1, upper(CAST(5 AS TEXT)))", nil},
-		{"(3, 1, date('now', '+1 day'))", nil, "modifier of a date and time function" + compute, "", "(3, 1, ?)", []any{standing.AddDate(0, 0, 1).Format(time.DateOnly)}},
-		{"(3, 1, 1 || 'a')", nil, "number in a concatenation" + compute, "", "(3, 1, ?)", []any{"1a"}},
-		{"(3, (4), 'x')", nil, "parentheses; leave them out, which gives the same value", "", "(3, 4, 'x')", nil},
-		{"(3, 5 * -(-4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(20)}},
-		{"(3, -(-- a\n4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(-4)}},
-		{"(3, - (-4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(4)}},
-		{"(3, - /* a */ ( /* b */ -4), 'x')", nil, "parentheses" + compute, "", "(3, ?, 'x')", []any{int64(4)}},
-		{"(3, 2 * ((1 + 1)), 'x')", nil, "parentheses; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 2 * (1 + 1), 'x')", nil},
-		{"(3, 1, lower((('A' || 'b'))))", nil, "parentheses; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 1, lower('A' || 'b'))", nil},
-		{"(3, 1, hex(randomblob(((1 + 2)) * 3)))", nil, "parentheses; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 1, hex(randomblob((1 + 2) * 3)))", nil},
-		{"(3, 1, hex(randomblob(((1 + 2) * 3))))", nil, "parentheses; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 1, hex(randomblob((1 + 2) * 3)))", nil},
-		{"(3, -- -\n(4), 'x')", nil, "parentheses; leave them out, which gives the same value", "", "(3, 4, 'x')", nil},
-		{"(3, ((4)), 'x')", nil, "parentheses; keep one pair around an operator that is not a condition or the whole argument of a function, and none around anything else, which gives the same value", "", "(3, 4, 'x')", nil},
-		{"(3, coalesce((4), 0), 'x')", nil, "parentheses; leave them out, which gives the same value", "", "(3, coalesce(4, 0), 'x')", nil},
+		{"(3, sign(-3), 'x')", nil, "function that s4ql does not have"},
+		{"(3, 7 % 4, 'x')", nil, "binary operator"},
+		{"(3, 1 = 1, 'x')", nil, "binary operator"},
+		{"(3, 1 or 0, 'x')", nil, "OR in VALUES"},
+		{"(3, 1 in (1, 2), 'x')", nil, "IN"},
+		{"(3, null is null, 'x')", nil, "IS"},
+		{"(3, not 1, 'x')", nil, "NOT operator"},
+		{"(3, cast('5' as bigint), 'x')", nil, "type of CAST other than INTEGER, REAL, TEXT, and BLOB"},
+		{"(3, 0x10, 'x')", nil, "hex literal"},
+		{"(3, 1, upper(5))", nil, "number as an argument"},
+		{"(3, 1, date('now', '+1 day'))", nil, "modifier of a date and time function"},
+		{"(3, 1, 1 || 'a')", nil, "number in a concatenation"},
+		{"(3, (4), 'x')", nil, "parentheses"},
+		{"(3, 5 * -(-4), 'x')", nil, "parentheses"},
+		{"(3, -(-- a\n4), 'x')", nil, "parentheses"},
+		{"(3, - (-4), 'x')", nil, "parentheses"},
+		{"(3, - /* a */ ( /* b */ -4), 'x')", nil, "parentheses"},
+		{"(3, 2 * ((1 + 1)), 'x')", nil, "parentheses"},
+		{"(3, 1, lower((('A' || 'b'))))", nil, "parentheses"},
+		{"(3, 1, hex(randomblob(((1 + 2)) * 3)))", nil, "parentheses"},
+		{"(3, 1, hex(randomblob(((1 + 2) * 3))))", nil, "parentheses"},
+		{"(3, -- -\n(4), 'x')", nil, "parentheses"},
+		{"(3, ((4)), 'x')", nil, "parentheses"},
+		{"(3, coalesce((4), 0), 'x')", nil, "parentheses"},
 		// Without its parentheses the OR would take the AND beside it.
-		{"(3, case when 1 = 2 and (1 = 2 or 1 = 1) then 4 else 5 end, 'x')", nil, "OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN", "", "(3, case when 1 = 2 and 1 = 2 then 4 when 1 = 2 and 1 = 1 then 4 else 5 end, 'x')", nil},
-		{"(3, case when ((1 = 1) or 1 = 2) then 4 else 5 end, 'x')", nil, "OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN", "", "(3, case when 1 = 1 then 4 when 1 = 2 then 4 else 5 end, 'x')", nil},
-		{"(3, coalesce(null, 4, 0.5), 'x')", nil, "an expression of type integer or real for the column t.n of type INT; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real", "", "(3, coalesce(null, 4, 0), 'x')", nil},
-		{"(3, coalesce((select max(n) from t), 0), 'x')", nil, "subquery in CASE or a function; run it on its own, in the same transaction, and pass its value as a ?", "select max(n) from t", "(3, coalesce(?, 0), 'x')", nil},
-		{"(3, case when 1 in (select k from t) then 4 else 5 end, 'x')", nil, "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own, in the same transaction, and write them in the list", "", "(3, case when 1 in (1, 2) then 4 else 5 end, 'x')", nil},
-		{"(3, coalesce(1 in (select k from t), 4), 'x')", nil, "IN of a subquery or a table in CASE or a function; run a SELECT of the values as a statement of its own, in the same transaction, and write them in the list, with the test as CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END", "", "(3, coalesce(case when 1 in (1, 2) then 1 when 1 not in (1, 2) then 0 end, 4), 'x')", nil},
-		{"(3, 1 in (select k from t), 'x')", nil, "IN of a subquery in VALUES" + compute, "", "(3, ?, 'x')", []any{int64(1)}},
-		{"(3, (1 in (select k from t)), 'x')", nil, "IN of a subquery in VALUES" + compute, "", "(3, ?, 'x')", []any{int64(1)}},
-		{"(3, +4, 'x')", nil, "+ sign; leave it out, which gives the same value", "", "(3, 4, 'x')", nil},
-		{"(3, true, 'x')", nil, "TRUE or FALSE; write 1 or 0", "", "(3, 1, 'x')", nil},
-		{"(?, ?1, 'x')", []any{int64(3)}, "parameters of two kinds, ? and ?1; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name", "", "(?1, ?1, 'x')", []any{int64(3)}},
-		{"(:k, @k, 'x')", []any{int64(3), int64(4)}, "parameters of two kinds, :k and @k; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name", "", "(:k, :n, 'x')", []any{int64(3), int64(4)}},
-		{"(3, (select max(n) from t), 'x')", nil, "subquery" + separately, "select max(n) from t", "(3, ?, 'x')", nil},
-		{"(3, (select n from t where k = 100), 'x')", nil, "subquery" + separately, "select n from t where k = 100", "(3, ?, 'x')", []any{nil}},
-		{"(3, exists (select k from t), 'x')", nil, "EXISTS" + exists, "select exists (select k from t)", "(3, ?, 'x')", nil},
-		{"(3, exists (select k from t where k = 100), 'x')", nil, "EXISTS" + exists, "select exists (select k from t where k = 100)", "(3, ?, 'x')", nil},
+		{"(3, case when 1 = 2 and (1 = 2 or 1 = 1) then 4 else 5 end, 'x')", nil, "OR in a condition of CASE or iif"},
+		{"(3, case when ((1 = 1) or 1 = 2) then 4 else 5 end, 'x')", nil, "OR in a condition of CASE or iif"},
+		{"(3, coalesce(null, 4, 0.5), 'x')", nil, "an expression of type integer or real for the column t.n of type INT"},
+		{"(3, coalesce((select max(n) from t), 0), 'x')", nil, "subquery in CASE or a function"},
+		{"(3, case when 1 in (select k from t) then 4 else 5 end, 'x')", nil, "IN of a subquery or a table in CASE or a function"},
+		{"(3, coalesce(1 in (select k from t), 4), 'x')", nil, "IN of a subquery or a table in CASE or a function"},
+		{"(3, 1 in (select k from t), 'x')", nil, "IN of a subquery in VALUES"},
+		{"(3, (1 in (select k from t)), 'x')", nil, "IN of a subquery in VALUES"},
+		{"(3, +4, 'x')", nil, "+ sign"},
+		{"(3, true, 'x')", nil, "TRUE or FALSE"},
+		{"(?, ?1, 'x')", []any{int64(3)}, "parameters of two kinds, ? and ?1"},
+		{"(:k, @k, 'x')", []any{int64(3), int64(4)}, "parameters of two kinds, :k and @k"},
+		{"(3, (select max(n) from t), 'x')", nil, "subquery"},
+		{"(3, (select n from t where k = 100), 'x')", nil, "subquery"},
+		{"(3, exists (select k from t), 'x')", nil, "EXISTS"},
+		{"(3, exists (select k from t where k = 100), 'x')", nil, "EXISTS"},
 	} {
-		t.Run("should follow the advice for "+c.values, func(t *testing.T) {
+		t.Run("should refuse "+c.values, func(t *testing.T) {
 			d := newDuo(t, 0, computedSetUp...)
 			before := d.i.state()
 			a := d.i.execValues(insert(c.values), values(c.args))
 			is.Equal(t, "not supported", a.err)
 			got, _, _ := strings.Cut(strings.TrimPrefix(a.message, "s4ql: not supported: "), " (at offset ")
-			if c.what != "" {
-				is.Equal(t, c.what, got)
-			}
-			is.True(t, strings.Contains(got, "; "), got)
+			is.Equal(t, c.what, got)
 			is.Equal(t, before, d.i.state())
 			is.Equal(t, "", d.o.run(t, insert(c.values), oracleArgs(c.args)...).err)
-			is.NotError(t, d.i.c.Begin(t.Context()))
-			args := values(c.insteadArgs)
-			if c.reads != "" && len(args) == 0 {
-				rows, err := d.i.c.Query(t.Context(), c.reads)
-				is.NotError(t, err)
-				for row, err := range rows.All() {
-					is.NotError(t, err)
-					args = append(args, row[0])
-				}
-			}
-			is.Equal(t, "", d.i.execValues(insert(c.instead), args).err)
-			is.NotError(t, d.i.c.Commit(t.Context()))
-			d.same()
 		})
 	}
 
-	t.Run("should follow the advice for an aggregate, which SQLite gives an error of its own", func(t *testing.T) {
+	t.Run("should refuse an aggregate, which SQLite gives an error of its own", func(t *testing.T) {
 		d := newDuo(t, 0, computedSetUp...)
 		src := insert("(3, max(5), 'x'), (4, 1, hex(randomblob(1)))")
 		a := d.i.exec(src)
-		is.True(t, strings.HasPrefix(a.message, "s4ql: not supported: aggregate in VALUES; select it from its table in a statement of its own, in the same transaction, and pass the value as a ?"), a.message)
+		is.True(t, strings.HasPrefix(a.message, "s4ql: not supported: aggregate in VALUES"), a.message)
 		is.Equal(t, "1/1: misuse of aggregate: max()", d.o.run(t, src).err)
-		is.EqualSlice(t, []string{"5"}, d.i.query("select max(5) from t").rows)
-		d.run(insert("(3, ?, 'x'), (4, 1, hex(randomblob(1)))"), int64(5)).ok()
 		d.same()
 	})
 
-	t.Run("should not advise where SQLite fails too, and where s4ql stores no such value", func(t *testing.T) {
+	t.Run("should refuse a value that s4ql stores nowhere, also where SQLite fails", func(t *testing.T) {
 		d := newDuo(t, 0, computedSetUp...)
 		for src, want := range map[string]string{
-			insert("(3, [a], 'x')"):   "name in brackets",
-			insert("(3, `a`, 'x')"):   "name in backticks",
-			insert("(3, 1e999, 'x')"): "infinite real number",
-			// SQLite finds no column in VALUES, so the messages name none to select.
-			insert("(3, 1, date(now))"): "time value other than 'now'; write 'now' in single quotes",
-			insert("(3, 1, date(k))"):   "time value other than 'now'" + compute,
+			insert("(3, [a], 'x')"):     "name in brackets",
+			insert("(3, `a`, 'x')"):     "name in backticks",
+			insert("(3, 1e999, 'x')"):   "infinite real number",
+			insert("(3, 1, date(now))"): "time value other than 'now'",
+			insert("(3, 1, date(k))"):   "time value other than 'now'",
 		} {
 			got, _, _ := strings.Cut(d.i.exec(src).message, " (at offset ")
 			is.Equal(t, "s4ql: not supported: "+want, got)
@@ -994,7 +963,7 @@ func (p *pair) checkInsertValues(c stmttest.Call, s *stmt.Insert) string {
 		if n == 0 {
 			p.last = got
 			p.y.add(c.Src, got)
-			if failure := judgeAdvice(c, got, func(what string) { p.count(c.AdviceKind(p.adviceOf(c), what)) }); failure != "" {
+			if failure := judgeForm(c, got, func(what string) { p.count(c.RefusalKind(p.refusalKindOf(c), what)) }); failure != "" {
 				return fail("%v", failure)
 			}
 		}

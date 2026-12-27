@@ -68,19 +68,15 @@ func TestNestedLoop_withoutLookup(t *testing.T) {
 	}
 	failure := errors.New("the store is on holiday")
 
-	t.Run("should give the error of the read of the indexes of the outer table, which the advice depends on", func(t *testing.T) {
-		const src = "select a.x from a join b on a.x = b.x"
-		reads, err := build(t, src, "", nil)
-		is.Error(t, stmt.ErrNotSupported, err)
-		is.EqualSlice(t, []string{"indexes b", "indexes a"}, reads)
-		_, err = build(t, src, "a", failure)
-		is.Error(t, failure, err)
-	})
-
-	t.Run("should not read the indexes of the left table of a left join, whose advice does not depend on them", func(t *testing.T) {
-		reads, err := build(t, "select a.x from a left join b on a.x = b.x", "a", failure)
-		is.Error(t, stmt.ErrNotSupported, err)
-		is.EqualSlice(t, []string{"indexes b"}, reads)
+	t.Run("should read the indexes of the table that the join looks up alone, and give the error of the read", func(t *testing.T) {
+		for _, join := range []string{"join", "left join"} {
+			src := "select a.x from a " + join + " b on a.x = b.x"
+			reads, err := build(t, src, "a", failure)
+			is.Error(t, stmt.ErrNotSupported, err)
+			is.EqualSlice(t, []string{"indexes b"}, reads)
+			_, err = build(t, src, "b", failure)
+			is.Error(t, failure, err)
+		}
 	})
 }
 

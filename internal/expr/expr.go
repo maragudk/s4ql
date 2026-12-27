@@ -154,9 +154,6 @@ const (
 	// placeArgument is less than the place of every argument, which has a [stmt.Argument] added to it, and
 	// the function in its upper byte.
 	placeArgument
-	// placeCompared is added to the place of an argument for a value of a call there that
-	// [stmt.Function.Compares].
-	placeCompared place = 1 << 15
 )
 
 // argumentPlace of the argument at i of the function f, which [stmt.Function.Computes].
@@ -177,29 +174,10 @@ func (p place) takesNull() bool {
 	return p == placeCompare || p.argument() == stmt.ArgAny
 }
 
-// advice of a refusal of a value of another type than p takes: the CAST that converts it as SQLite
-// does, or nothing.
-func (p place) advice() string {
-	advice := ""
-	switch p.argument() {
-	case stmt.ArgText, stmt.ArgTextOrBlob:
-		advice = "; write CAST(... AS TEXT)"
-	case stmt.ArgInteger:
-		advice = "; write CAST(... AS INTEGER)"
-	case stmt.ArgNumber:
-		advice = "; write CAST(... AS REAL)"
-	}
-	if advice != "" && p&placeCompared != 0 {
-		// A CAST of one value changes what it compares as.
-		advice += " around the outermost min, max, or nullif in the argument"
-	}
-	return advice
-}
-
 // String of the place, as a refusal or an internal error names it: "in arithmetic".
 func (p place) String() string {
 	if p.argument() != 0 {
-		return "in a call of " + stmt.Function(p&^placeCompared>>8).String()
+		return "in a call of " + stmt.Function(p>>8).String()
 	}
 	switch p {
 	case placeConcat:
@@ -473,14 +451,9 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 		case n.typ == 0:
 			return 0, internalError("a column of type %v", c.Type)
 		case !p.takes(n.typ):
-			what := fmt.Sprintf("column of type %v %v%v", strings.TrimPrefix(c.Type.String(), "TYPE_"), p, p.advice())
+			what := fmt.Sprintf("column of type %v %v", strings.TrimPrefix(c.Type.String(), "TYPE_"), p)
 			if n.typ == TypeMixed || n.typ == TypeNumber {
-				advice := OneType
-				if a := p.argument(); a == stmt.ArgText || a == stmt.ArgInteger || a != 0 && n.typ == TypeNumber {
-					// The CAST converts each value as SQLite does, which it does not for a blob that length takes.
-					advice = p.advice()
-				}
-				what = fmt.Sprintf("column of values of several types %v%v", p, advice)
+				what = fmt.Sprintf("column of values of several types %v", p)
 			}
 			return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
 		case c.Position < 0:
@@ -499,7 +472,7 @@ func (x *Program) addNode(e stmt.Expression, p place, chosen bool, columns map[s
 		case s.Type < TypeInteger || s.Type > TypeNumber:
 			return 0, internalError("an aggregate slot of type %v", int(s.Type))
 		case s.Type != TypeNull && !p.takes(s.Type):
-			what := fmt.Sprintf("aggregate of type %v %v%v", s.Type, p, p.advice())
+			what := fmt.Sprintf("aggregate of type %v %v", s.Type, p)
 			return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
 		case s.Position < 0:
 			return 0, internalError("an aggregate slot at position %v", s.Position)
@@ -669,18 +642,18 @@ func (x *Program) typeOfComputed(n *node, types []Type) (Type, error) {
 		if n.function.Argument(i) == stmt.ArgInteger && (t == TypeReal || t == TypeNumber) {
 			// SQLite takes the integer part of the real.
 			p := argumentPlace(n.function, i)
-			return 0, &stmt.NotSupportedError{What: fmt.Sprintf("real %v%v", p, p.advice()), Offset: x.nodes[j].span.Start}
+			return 0, &stmt.NotSupportedError{What: fmt.Sprintf("real %v", p), Offset: x.nodes[j].span.Start}
 		}
 		null = null || t == TypeNull && n.function.GivesNull(i)
 	}
 	if n.function == stmt.FuncInstr {
 		if l, r := x.sortOf(n.list[0], types), x.sortOf(n.list[1], types); !l.meets(r) {
-			return 0, &stmt.NotSupportedError{What: "text and a blob in a call of instr; write CAST(... AS TEXT) for the blob", Offset: n.span.Start}
+			return 0, &stmt.NotSupportedError{What: "text and a blob in a call of instr", Offset: n.span.Start}
 		}
 	}
 	if (n.function == stmt.FuncSubstr || n.function == stmt.FuncSubstring) && !n.place.takes(TypeBlob) {
 		if s := x.sortOf(n.list[0], types); s == sortBlob || s.several() {
-			return 0, &stmt.NotSupportedError{What: fmt.Sprintf("blob %v%v", n.place, n.place.advice()), Offset: n.span.Start}
+			return 0, &stmt.NotSupportedError{What: fmt.Sprintf("blob %v", n.place), Offset: n.span.Start}
 		}
 	}
 	switch t := typeOfResult(n.function); {
@@ -726,9 +699,6 @@ func (x *Program) addChoice(e stmt.Expression, p place, columns map[string]Colum
 		at, chosen := other, len(next) > 0 && next[0] == i
 		if chosen {
 			at, next = p, next[1:]
-			if p.argument() != 0 && e.Function.Compares() {
-				at |= placeCompared
-			}
 		}
 		// A literal and a parameter that a value is compared with are held to nothing of their own.
 		j, err := x.addNode(o, at, chosen, columns, slot)
@@ -846,7 +816,7 @@ func (x *Program) typeOf(args []*s4qlpb.Value, sets map[int]Set) (Type, sort, er
 				return 0, 0, internalError("argument %v of no kind", n.index+1)
 			}
 			if p := n.place; types[i] != TypeNull && !p.takes(types[i]) {
-				return 0, 0, &stmt.NotSupportedError{What: fmt.Sprintf("argument %v %v, which is %v%v", n.index+1, p, name, p.advice()), Offset: n.span.Start}
+				return 0, 0, &stmt.NotSupportedError{What: fmt.Sprintf("argument %v %v, which is %v", n.index+1, p, name), Offset: n.span.Start}
 			}
 		case stmt.ExprNegate:
 			types[i] = types[n.left]
@@ -907,11 +877,8 @@ func (x *Program) typeOf(args []*s4qlpb.Value, sets map[int]Set) (Type, sort, er
 				if sets[n.set].Arithmetic() {
 					r = sortNumber
 				}
-				switch {
-				case l.several() || r.several():
+				if !l.meets(r) {
 					return 0, 0, unmet(l, r, n.span.Start)
-				case !l.meets(r):
-					return 0, 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v%v", l, r, ConvertSet), Offset: n.span.Start}
 				}
 				types[i] = TypeInteger
 				continue
@@ -973,10 +940,10 @@ func (x *Program) typeOfChoice(n *node, types []Type) (Type, error) {
 		for _, j := range n.list {
 			o := x.sortOf(j, types)
 			if o.several() {
-				return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v in a call of %v%v", o, n.function, OneType), Offset: n.span.Start}
+				return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v in a call of %v", o, n.function), Offset: n.span.Start}
 			}
 			if !s.meets(o) {
-				return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v in a call of %v; write every argument with one type, such as 0.0 instead of 0 beside a real", s, o, n.function), Offset: n.span.Start}
+				return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v in a call of %v", s, o, n.function), Offset: n.span.Start}
 			}
 			s = s.join(o)
 			null = null || types[j] == TypeNull
@@ -1006,16 +973,9 @@ func (t Type) join(o Type) Type {
 	return TypeMixed
 }
 
-// OneType is what a refusal of values of several types says to write.
-const OneType = "; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real"
-
 // unmet is the refusal of a comparison of the sorts l and r at the offset.
 func unmet(l, r sort, offset int) error {
-	what := fmt.Sprintf("%v compared with %v", l, r)
-	if l.several() || r.several() {
-		what += OneType
-	}
-	return &stmt.NotSupportedError{What: what, Offset: offset}
+	return &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v", l, r), Offset: offset}
 }
 
 // sort of the values of an operand of a comparison, for the rule of exact types: the type of its
@@ -1178,10 +1138,6 @@ type Env struct {
 	// Set gives the values of the subquery of IN or NOT IN of the number, or the refusal of it.
 	Set func(number int) (Set, error)
 }
-
-// ConvertSet is what the refusal of IN of a subquery ends with where its values are of another type than
-// the side on the left: what to write instead.
-const ConvertSet = "; run the subquery as a statement of its own first, convert its values without rounding to the type of the other side in the application, for the number of a column, but not of an expression, in text to each spelling that the text has, and write them in the list"
 
 // Set is the values of a subquery of IN or NOT IN.
 type Set interface {

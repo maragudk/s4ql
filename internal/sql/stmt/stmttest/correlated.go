@@ -17,7 +17,7 @@ func newCorrelatedSequence(r Rand) *correlatedSequence {
 	return &correlatedSequence{tables: newJoinSequence(r)}
 }
 
-// next call: one that follows advice, a statement with a correlated subquery, a write, or the setup.
+// next call: one that follows a refusal, a statement with a correlated subquery, a write, or the setup.
 func (s *correlatedSequence) next(r Rand) Call {
 	if len(s.tables.queue) > 0 {
 		return s.tables.next(r)
@@ -463,56 +463,56 @@ func (d *correlatedDraw) body() Call {
 	return c
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts those that follow it in the queue.
+// refused draws a statement that s4ql refuses, and puts those that follow it in the queue.
 func (d *correlatedDraw) refused() Call {
-	refuse := func(why, advice, src string, instead ...string) Call {
+	refuse := func(why, form, src string, instead ...string) Call {
 		for _, src := range instead {
 			d.s.queue = append(d.s.queue, Call{Src: src, Query: strings.HasPrefix(src, "select"), Supported: true, Follows: why})
 		}
-		return Call{Src: src, Query: strings.HasPrefix(src, "select"), Refusal: why, Advice: advice}
+		return Call{Src: src, Query: strings.HasPrefix(src, "select"), Refusal: why, Form: form}
 	}
 	switch d.r.IntN(14) {
 	case 0:
-		return refuse("run the outer of two levels for each row", "subquery in a subquery, where s4ql runs one level; run the inner SELECT as a statement of its own first, and write what it gives as arguments, or, where it names a column outside it, read the rows of the statement first, without the subquery and any LIMIT, DISTINCT, GROUP BY, or aggregate, and run the SELECT around it for each of them in the same transaction, after any WITH of the statement, and with the columns of the row as arguments",
+		return refuse("run the outer of two levels for each row", "subquery in a subquery",
 			"select k from authors x where exists (select 1 from posts q where q.p = x.k and exists (select 1 from authors r where r.k = q.g))", "select k from authors x", "select 1 from posts q where q.p = 1 and exists (select 1 from authors r where r.k = q.g)", "select 1 from posts q where q.p = 2 and exists (select 1 from authors r where r.k = q.g)")
 	case 1:
-		return refuse("write IN for EXISTS of a join", "join in a subquery that names a table outside it; write 1 IN (SELECT 1 FROM ...) in place of EXISTS",
+		return refuse("write IN for EXISTS of a join", "join in … that names a table outside it",
 			"select k from authors x where exists (select 1 from posts q join authors r on r.k = q.g where q.p = x.k)", "select k from authors x where 1 in (select 1 from posts q join authors r on r.k = q.g where q.p = x.k)")
 	case 2:
-		return refuse("write NOT IN for NOT EXISTS of a join", "and 1 NOT IN (SELECT 1 FROM ...) in place of NOT EXISTS",
+		return refuse("write NOT IN for NOT EXISTS of a join", "join in … that names a table outside it",
 			"select k from authors x where not exists (select 1 from posts q join authors r on r.k = q.g where q.p = x.g)", "select k from authors x where 1 not in (select 1 from posts q join authors r on r.k = q.g where q.p = x.g)")
 	case 3:
-		return refuse("compute with the alias of a subquery in FROM", "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x",
+		return refuse("compute with the alias of a subquery in FROM", "subquery in an expression",
 			"select x.k, (select count(*) from posts q where q.p = x.k) + 1 from authors x", "select v.k, v.n + 1 from (select x.k as k, (select count(*) from posts q where q.p = x.k) as n from authors x) as v")
 	case 4:
-		return refuse("compute in the subquery of SET", "subquery in an expression; compute the value in the list of the subquery, as in (SELECT coalesce(max(c), 0) + 1 FROM ...), where max(c) is the c of its only row, or, if it has GROUP BY, HAVING, or LIMIT, select the primary keys and its value first, in the same transaction, compute in the application, and write the rows by their keys",
+		return refuse("compute in the subquery of SET", "subquery in an expression",
 			"update authors set g = coalesce((select max(h) from posts q where q.p = authors.k), 0)", "update authors set g = (select coalesce(max(h), 0) from posts q where q.p = authors.k and q.h < 9)")
 	case 5:
-		return refuse("write HAVING as WHERE over a subquery in FROM", "correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE x.v IN (SELECT ...)",
+		return refuse("write HAVING as WHERE over a subquery in FROM", "correlated subquery in HAVING",
 			"select g, count(*) from posts group by g having g in (select q.k from authors q where q.h > posts.g)", "select * from (select g, count(*) as n from posts group by g) as x where x.g in (select q.k from authors q where q.h > x.g)")
 	case 6:
-		return refuse("write EXISTS in HAVING as WHERE over a subquery in FROM", "EXISTS in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE EXISTS (...)",
+		return refuse("write EXISTS in HAVING as WHERE over a subquery in FROM", "EXISTS in HAVING",
 			"select g, count(*) from posts group by g having exists (select 1 from authors q where q.k = posts.g)", "select * from (select g, count(*) as n from posts group by g) as x where exists (select 1 from authors q where q.k = x.g)")
 	case 7:
-		return refuse("write the groups as a subquery in FROM", "correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it, DISTINCT, ORDER BY, and LIMIT as a subquery in FROM, with those in the SELECT around it, as in SELECT x.g, x.n, (SELECT ... = x.g) FROM (SELECT g, count(*) AS n ... GROUP BY g) AS x",
+		return refuse("write the groups as a subquery in FROM", "correlated subquery in the select list beside an aggregate or a GROUP BY",
 			"select g, count(*) as n, (select max(h) from authors q where q.k = posts.g) from posts group by g", "select x.g, x.n, (select max(h) from authors q where q.k = x.g) from (select g, count(*) as n from posts group by g) as x")
 	case 8:
-		return refuse("write DISTINCT over a subquery in FROM", "correlated subquery in the select list of a SELECT DISTINCT; write the SELECT without DISTINCT, ORDER BY, and LIMIT as a subquery in FROM, with an alias for the subquery, and those clauses in the SELECT around it, as in SELECT DISTINCT * FROM (SELECT ..., (SELECT ...) AS v FROM ...) AS x",
+		return refuse("write DISTINCT over a subquery in FROM", "correlated subquery in the select list of a SELECT DISTINCT",
 			"select distinct g, (select count(*) from posts q where q.p = authors.g) from authors", "select distinct * from (select g, (select count(*) from posts q where q.p = authors.g) as v from authors) as x")
 	case 9:
-		return refuse("select the subquery with an alias and order by it", "subquery in ORDER BY; leave out the term, or, if the subquery names a column of the statement, select it with an alias, and order by the alias",
+		return refuse("select the subquery with an alias and order by it", "subquery in ORDER BY",
 			"select k from authors x order by (select count(*) from posts q where q.p = x.k), k", "select k, (select count(*) from posts q where q.p = x.k) as n from authors x order by n, k")
 	case 10:
-		return refuse("write the expression of the alias", "alias of the select list in a subquery; write the column or the expression that it names in its place",
+		return refuse("write the expression of the alias", "alias of the select list in a subquery",
 			"select k as n from authors x where exists (select 1 from posts q where q.p = n)", "select k as n from authors x where exists (select 1 from posts q where q.p = x.k)")
 	case 11:
-		return refuse("select the values first and write CASE", "correlated subquery in SET that reads the table of the update, where SQLite sees the rows that the update has changed so far, which no rewrite gives; to compute from the rows as they were before it, select the primary keys and the values first, and write SET c = CASE k WHEN ? THEN ? ... END WHERE k IN (?, ...)",
+		return refuse("select the values first and write CASE", "correlated subquery in SET that reads the table of the update",
 			"update posts set g = (select count(*) from posts q where q.p = posts.p) where k in (1, 2)", "select k, (select count(*) from posts q where q.p = posts.p) as n from posts where k in (1, 2)", "update posts set g = case k when 1 then 3 when 2 then 1 end where k in (1, 2)")
 	case 12:
-		return refuse("leave out a column of the statement in ORDER BY", "column outside a subquery in its ORDER BY; leave it out, as it orders nothing",
+		return refuse("leave out a column of the statement in ORDER BY", "column outside a subquery in its ORDER BY",
 			"select k, (select q.h from posts q where q.p = x.k order by x.g, q.k limit 1) from authors x", "select k, (select q.h from posts q where q.p = x.k order by q.k limit 1) from authors x")
 	}
-	return refuse("write the first row for DISTINCT of a column of the statement", "DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1, or LIMIT 0 where it has that",
+	return refuse("write the first row for DISTINCT of a column of the statement", "DISTINCT of a column outside a subquery",
 		"select k, (select distinct x.h from posts q where q.p = x.k) from authors x", "select k, (select x.h from posts q where q.p = x.k order by q.k limit 1) from authors x")
 }
 

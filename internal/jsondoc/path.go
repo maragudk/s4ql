@@ -35,12 +35,10 @@ type step struct {
 // maxSteps of a [Path]. SQLite fails for a path of 1,000 steps where the document is so deep.
 const maxSteps = 100
 
-// PathError says why a text is no [Path], and what to write in its place where that is one.
+// PathError says why a text is no [Path].
 type PathError struct {
 	// Reason that the text is refused, such as "path without $".
 	Reason string
-	// Instead is the path that gives in SQLite what the text gives, or "" where there is none.
-	Instead string
 }
 
 // Error gives the reason.
@@ -52,18 +50,9 @@ func (e *PathError) Error() string { return e.Reason }
 // has the way to its fault; and which takes a text without $ for a name or an index.
 func ParsePath(s string) (Path, error) {
 	if !strings.HasPrefix(s, "$") {
-		return Path{}, &PathError{Reason: "path without $", Instead: fullPath(s)}
+		return Path{}, &PathError{Reason: "path without $"}
 	}
 	p := Path{text: s}
-	// written has the steps of s, each in a form that is taken, and whole is false once one has none.
-	written, whole := []string{"$"}, true
-	var refused *PathError
-	refuse := func(reason, instead string) {
-		if refused == nil {
-			refused = &PathError{Reason: reason}
-		}
-		written, whole = append(written, instead), whole && instead != ""
-	}
 	for i := 1; i < len(s); {
 		if len(p.steps) == maxSteps {
 			return Path{}, &PathError{Reason: "path of more than 100 steps"}
@@ -98,8 +87,7 @@ func ParsePath(s string) (Path, error) {
 			}
 			p.steps = append(p.steps, step{named: true, name: name})
 			if !isPlain(name) {
-				refuse("path with a name that needs quotes", quotedStep(name))
-				continue
+				return Path{}, &PathError{Reason: "path with a name that needs quotes"}
 			}
 		case s[i] == '[':
 			end := strings.IndexByte(s[i:], ']')
@@ -128,55 +116,13 @@ func ParsePath(s string) (Path, error) {
 			}
 			p.steps = append(p.steps, step{index: n, fromEnd: fromEnd})
 			if short != digits {
-				refuse("path with an index with zeros before it", s[start:start+1]+strings.TrimSuffix(index, digits)+short+"]")
-				continue
+				return Path{}, &PathError{Reason: "path with an index with zeros before it"}
 			}
 		default:
 			return Path{}, &PathError{Reason: "path with a step other than .name, .\"name\", [n], or [#-n]"}
 		}
-		written = append(written, s[start:i])
-	}
-	if refused != nil {
-		if whole {
-			refused.Instead = strings.Join(written, "")
-		}
-		return Path{}, refused
 	}
 	return p, nil
-}
-
-// fullPath that SQLite reads the text s without a $ as, or "" where it is none that [ParsePath] takes: s is
-// an index in brackets, or else one name, also with dots.
-func fullPath(s string) string {
-	var full string
-	switch quoted := quotedStep(s); {
-	case strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]"):
-		full = "$" + s
-	case isPlain(s):
-		full = "$." + s
-	case s != "" && quoted != "":
-		full = "$" + quoted
-	}
-	if full == "" {
-		return ""
-	}
-	if _, err := ParsePath(full); err != nil {
-		return ""
-	}
-	return full
-}
-
-// quotedStep to the member with the name, in quotes, or "" where SQLite reads a character of the name in
-// another way there.
-func quotedStep(name string) string {
-	if strings.ContainsAny(name, `"\`) {
-		return ""
-	}
-	quoted, err := jsontext.AppendQuote([]byte("."), name)
-	if err != nil {
-		return ""
-	}
-	return string(quoted)
 }
 
 // isPlain reports whether the name needs no quotes in a [Path]: ASCII letters, digits, _, and $, and no
@@ -190,12 +136,6 @@ func isPlain(name string) bool {
 		}
 	}
 	return name != ""
-}
-
-// Join the text of the path q to the text of p, both of which [ParsePath] takes: the one path to what q
-// finds in what p finds.
-func Join(p, q string) string {
-	return p + strings.TrimPrefix(q, "$")
 }
 
 // of gives the value that s leads to in the JSON value v, a strict document or a part of one, and whether

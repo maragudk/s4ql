@@ -1005,7 +1005,7 @@ func TestPair_planted(t *testing.T) {
 		last    = "no last row before the error"
 		twice   = "a row twice before the error"
 		more    = "a refusal with more text"
-		advice  = "a refusal with other advice"
+		another = "a refusal of another form"
 		row     = "a row in place of the refusal"
 		names   = "columns of other names"
 		changes = "one change more"
@@ -1076,7 +1076,7 @@ func TestPair_planted(t *testing.T) {
 		row: func(a answer) (answer, bool) {
 			return answer{columns: "k INT", rows: []string{"1"}}, a.err == "not supported"
 		},
-		advice: func(a answer) (answer, bool) {
+		another: func(a answer) (answer, bool) {
 			a.message = strings.Replace(a.message, " (at offset", " or something (at offset", 1)
 			return a, a.err == "not supported"
 		},
@@ -1090,11 +1090,11 @@ func TestPair_planted(t *testing.T) {
 		setup   []string
 		src     string
 		wrong   []string
-		// refusal and advice are those of the call, where the profile draws the statement as refused.
-		refusal, advice string
+		// refusal and form are those of the call, where the profile draws the statement as refused.
+		refusal, form string
 	}{
-		{profile: stmttest.Union, src: "select h from t intersect select g from u", wrong: []string{more, advice, row}, refusal: "group for INTERSECT", advice: "GROUP BY a HAVING count(*) = 2"},
-		{profile: stmttest.Union, src: "select k, a from t union all select k, h * 1.0 from t order by 2, 1", wrong: []string{more, advice, row}, refusal: "write one type for ORDER BY", advice: "values of several types in result column 2 of a compound SELECT with ORDER BY"},
+		{profile: stmttest.Union, src: "select h from t intersect select g from u", wrong: []string{more, another, row}, refusal: "group for INTERSECT", form: "INTERSECT"},
+		{profile: stmttest.Union, src: "select k, a from t union all select k, h * 1.0 from t order by 2, 1", wrong: []string{row}, refusal: "write one type for ORDER BY", form: "values of several types in …"},
 		{profile: stmttest.Union, src: "select k, a from t union all select k, g from u order by 1, 2", wrong: []string{order, reverse, names}},
 		{profile: stmttest.Joins, setup: []string{"create index ug on u (g)"}, src: "select t.k, u.k from t join u on u.g = t.a order by t.k, u.k", wrong: []string{order, reverse, names}},
 		{profile: stmttest.Joins, setup: []string{"create index ug on u (g)"}, src: "select t.k, u.k, 6 / (u.k - 2) as q from t join u on u.g = t.a where u.k <> 2 order by t.k, u.k", wrong: []string{names}},
@@ -1131,14 +1131,14 @@ func TestPair_planted(t *testing.T) {
 		{profile: stmttest.Aggregates, src: "select a, sum(k) + 9223372036854775807 from t group by a order by a", wrong: []string{none, long}},
 		{profile: stmttest.CorrelatedSubqueries, setup: []string{"create table r (k int primary key, a int, s text, r real) strict, without rowid", "insert into r values (1, 1, 'a', 0.5), (2, 2, 'b', 1.5), (3, 1, 'c', null), (4, 7, 'd', 2.0)"}, src: "select k, (select g from u where u.k = r.a) from r order by k", wrong: []string{order, reverse}},
 		{profile: stmttest.CorrelatedSubqueries, setup: []string{"create table r (k int primary key, a int, s text, r blob) strict, without rowid", "insert into r values (1, 1, 'a', x'01'), (2, 2, 'b', x'02'), (3, 1, 'c', null), (4, 7, 'd', x'')"}, src: "select k from r where exists (select 1 from u where u.k = r.a) order by k", wrong: []string{order, reverse}},
-		{profile: stmttest.Joins, src: "select t.k, u.k from t join u on u.g = t.a order by t.k, u.k limit 3", wrong: []string{more, advice}},
-		{profile: stmttest.ForeignKeys, setup: []string{"create table c (k int primary key, p int references t (k)) strict, without rowid"}, src: "drop table t", wrong: []string{more, advice}},
+		{profile: stmttest.Joins, src: "select t.k, u.k from t join u on u.g = t.a order by t.k, u.k limit 3", wrong: []string{more, another}},
+		{profile: stmttest.ForeignKeys, setup: []string{"create table c (k int primary key, p int references t (k)) strict, without rowid"}, src: "drop table t", wrong: []string{more, another}},
 	}
 	// both is the pair, and the others are its instances.
 	const both = "both instances"
 	where := []string{"the main instance", "the other instance", both}
 	for _, test := range tests {
-		c := stmttest.Call{Src: test.src, Refusal: test.refusal, Advice: test.advice, Query: strings.HasPrefix(test.src, "select") || strings.Contains(test.src, " returning ")}
+		c := stmttest.Call{Src: test.src, Refusal: test.refusal, Form: test.form, Query: strings.HasPrefix(test.src, "select") || strings.Contains(test.src, " returning ")}
 		if test.profile == stmttest.Mixed {
 			c.Supported = true
 		}

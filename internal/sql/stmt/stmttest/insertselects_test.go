@@ -2,7 +2,6 @@ package stmttest_test
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -12,7 +11,7 @@ import (
 )
 
 func TestSequence_insertSelects(t *testing.T) {
-	t.Run("should write inserts of the rows of a select that the statement pass takes, and each refusal with its advice", func(t *testing.T) {
+	t.Run("should write inserts of the rows of a select that the statement pass takes, and each refusal with its form", func(t *testing.T) {
 		inserts, refused, followed := map[string]int{}, map[string]int{}, map[string]int{}
 		for k := range uint64(40) {
 			q, err := stmttest.NewSequence(stmttest.InsertSelect.Seed(k))
@@ -22,7 +21,7 @@ func TestSequence_insertSelects(t *testing.T) {
 				s, err := stmt.Check(c.Src)
 				if c.Refusal != "" {
 					refused[c.Refusal]++
-					is.True(t, c.Supported || err != nil && strings.Contains(err.Error(), c.Advice), c.Src)
+					is.True(t, c.Supported || err != nil && stmttest.RefusedForm(err.Error()) == c.Form, c.Src)
 				}
 				if c.Supported {
 					is.NotError(t, err, c.Src)

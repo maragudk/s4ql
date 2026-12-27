@@ -143,8 +143,8 @@ func typeRefusals(table string, columns []TableColumn, s stmt.Statement, args []
 
 // IsCorrelatedRefusal reports whether message is one of [CorrelatedRefusals] or [OuterAggregateRefusals].
 func IsCorrelatedRefusal(message string) bool {
-	return strings.Contains(message, ": alias of the select list in a subquery; ") || strings.Contains(message, "olumn outside a subquery ") || strings.Contains(message, "olumn outside a subquery; ") ||
-		strings.Contains(message, ": aggregate of columns outside a subquery alone, ") || strings.Contains(message, " in a correlated subquery (at offset ")
+	return strings.Contains(message, ": alias of the select list in a subquery (at offset ") || strings.Contains(message, "olumn outside a subquery ") || strings.Contains(message, "olumn outside a subquery (at offset ") ||
+		strings.Contains(message, ": aggregate of columns outside a subquery alone (at offset ") || strings.Contains(message, " in a correlated subquery (at offset ")
 }
 
 // nameRefusal is what s4ql refuses a name for, and the offset of the name.
@@ -266,25 +266,25 @@ func correlatedRefusals(q *stmt.Select, columns []TableColumn, outer map[string]
 	}
 	q.WithArguments(func(n stmt.Name) int {
 		if outside(n) && ColumnOf(columns, n) < 0 && outer[n.Fold()] {
-			aliases = append(aliases, nameRefusal{"alias of the select list in a subquery; write the column or the expression that it names in its place", n.Offset})
+			aliases = append(aliases, nameRefusal{"alias of the select list in a subquery", n.Offset})
 		}
 		if own[n.Fold()] && listed[n.Fold()] && !slices.ContainsFunc(spans, func(s stmt.Span) bool { return s.Start <= n.Offset && n.Offset < s.End }) {
-			refuse("column outside a subquery that has the name of an alias in it, which it stands for; write the expression of the alias in its place, with the table before each column outside the subquery", n.Offset)
+			refuse("column outside a subquery that has the name of an alias in it", n.Offset)
 		}
 		return 0
 	})
 	for _, o := range q.OrderBy {
 		if o.Result == 0 && o.Position == 0 && outside(o.Name) {
-			refuse("column outside a subquery in its ORDER BY; leave it out, as it orders nothing", o.Name.Offset)
+			refuse("column outside a subquery in its ORDER BY", o.Name.Offset)
 		}
 	}
 	for _, g := range q.GroupBy {
 		if g.Kind == stmt.ExprColumn && outside(g.Column) {
-			refuse("column outside a subquery in its GROUP BY; leave it out there and in its ORDER BY, or, in place of a GROUP BY of nothing else, write GROUP BY c = c with a column c of the primary key of the first table of the subquery, without any ORDER BY and LIMIT above zero", g.Column.Offset)
+			refuse("column outside a subquery in its GROUP BY", g.Column.Offset)
 		}
 	}
 	if q.Distinct && len(q.Columns) == 1 && outside(q.Columns[0]) {
-		refuse("DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1, or LIMIT 0 where it has that", q.DistinctAt)
+		refuse("DISTINCT of a column outside a subquery", q.DistinctAt)
 	}
 	return aliases, others
 }
@@ -350,7 +350,7 @@ func outerAggregateRefusal(q *stmt.Select, columns []TableColumn, outer map[stri
 	if !alone {
 		return nil
 	}
-	return &nameRefusal{"aggregate of columns outside a subquery alone, which SQLite computes over the rows of the statement around it; no rewrite as one statement is known, so select the aggregate in a statement of its own, and compute the rest in the application", first}
+	return &nameRefusal{"aggregate of columns outside a subquery alone", first}
 }
 
 // NameRefusal gives the refusal of a name of the statement s, as [CorrelatedRefusals] takes it, that s4ql gives
@@ -540,7 +540,7 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 			position := ColumnOf(columns, v.Expression.Column)
 			value, valueName = ColumnClass(columns[position].Type), columnNamed(name, columns[position])
 			if !meets(value, tested) {
-				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v%v", valueName, testedName, oneType(value, tested)))
+				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v", valueName, testedName))
 			}
 			continue
 		default:
@@ -556,11 +556,7 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 			continue
 		}
 		if !meets(value, tested) || arithmetic && !numeric(value, tested) {
-			advice := oneType(value, tested)
-			if isIn(c) && advice == "" {
-				advice = expr.ConvertSet
-			}
-			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v%v", valueName, testedName, advice))
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v compared with %v", valueName, testedName))
 		}
 	}
 	return refusals
@@ -669,7 +665,7 @@ func setRefusals(name string, columns []TableColumn, set []stmt.Assignment, subs
 			value, valueName = ArgumentClass(BoundValue(v, args)), plainName(v, args)
 		}
 		if !meets(value, ColumnClass(columns[position].Type)) || arithmeticOf(a.Value.Expression, value) && !numeric(ColumnClass(columns[position].Type)) {
-			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v for %v%v", valueName, into, oneType(value)))
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v for %v", valueName, into))
 		}
 	}
 	return refusals
@@ -915,7 +911,7 @@ func ArithmeticRefusal(message string) bool {
 		return true
 	}
 	for _, part := range []string{" in arithmetic (at offset ", " in arithmetic, which is ", "s4ql: not supported: an expression of type ",
-		" compared with ", " for the column ", "s4ql: not supported: alias of the select list in a subquery; ", "s4ql: not supported: column outside a subquery in its ", "s4ql: not supported: DISTINCT of a column outside a subquery; ", ", for LIMIT, which takes an integer from 0",
+		" compared with ", " for the column ", "s4ql: not supported: alias of the select list in a subquery", "s4ql: not supported: column outside a subquery in its ", "s4ql: not supported: DISTINCT of a column outside a subquery", ", for LIMIT, which takes an integer from 0",
 		" in a concatenation (at offset ", " in a concatenation, which is ", " in a call of lower (at offset ", " in a call of lower, which is ",
 		" in a call of hex (at offset ", " in a call of hex, which is ", " in a call of strftime (at offset ", " in a call of strftime, which is ",
 		" as the length of randomblob (at offset ", " as the length of randomblob, which is ", " in a call of "} {

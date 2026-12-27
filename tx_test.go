@@ -292,7 +292,7 @@ func TestTx(t *testing.T) {
 			rows, err := tx.QueryContext(t.Context(), select1)
 			is.NotError(t, err)
 			is.True(t, rows.Next())
-			const what = "a statement while the rows of a query of a transaction on its connection are open; close the rows first"
+			const what = "a statement while the rows of a query of a transaction on its connection are open"
 			_, err = tx.ExecContext(t.Context(), "insert into t1 (v1) values (3)")
 			is.Equal(t, what, notSupported(t, err))
 			_, err = tx.QueryContext(t.Context(), select1)
@@ -619,7 +619,7 @@ func TestTx_databaseSQL(t *testing.T) {
 		is.True(t, rows.Next())
 		for _, opts := range []*sql.TxOptions{nil, readOnly} {
 			_, err = conn.BeginTx(t.Context(), opts)
-			is.Equal(t, "a transaction that begins on a connection whose rows of an earlier query are open; close the rows first", notSupported(t, err))
+			is.Equal(t, "a transaction that begins on a connection whose rows of an earlier query are open", notSupported(t, err))
 		}
 		is.NotError(t, rows.Close())
 		tx = begin(t, conn, nil)
@@ -1437,7 +1437,7 @@ func TestTx_instance(t *testing.T) {
 					switch {
 					case err == nil, closedError(err):
 						return false, nil
-					case errors.Is(err, s4ql.ErrNotSupported) && strings.Contains(err.Error(), "close the rows first"):
+					case errors.Is(err, s4ql.ErrNotSupported) && strings.Contains(err.Error(), "are open"):
 						return true, nil
 					case kind != nil && strings.Contains(err.Error(), "attempt to write a readonly database"):
 						return false, nil

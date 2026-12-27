@@ -17,7 +17,7 @@ import (
 type returningSequence struct {
 	clock timeSequence
 	setup []string
-	// queue holds the calls that follow the advice of a refusal.
+	// queue holds the calls that follow a refusal.
 	queue []Call
 	// next key of an insert of a new row.
 	key int64
@@ -63,8 +63,8 @@ func newReturningSequence(r Rand) *returningSequence {
 	return s
 }
 
-// next call: one that follows advice, a write, a refused form, a select of a whole table, or a part of the
-// setup again, since a transaction can roll it back, each at the next time.
+// next call: one that follows a refusal, a write, a refused form, a select of a whole table, or a part of the setup
+// again, since a transaction can roll it back, each at the next time.
 func (s *returningSequence) next(r Rand) Call {
 	s.clock.advance(r)
 	var c Call
@@ -514,20 +514,19 @@ func (s *returningSequence) draw(d *returningDraw) Call {
 	return d.call(s.insert(d) + d.returning())
 }
 
-// refused gives a form that s4ql refuses with advice, and puts the calls that follow the advice in the
-// queue, or a form that SQLite refuses too.
+// refused gives a form that s4ql refuses, and puts the calls that follow it in the queue, or a form that SQLite
+// refuses too.
 func (s *returningSequence) refused(d *returningDraw) Call {
 	d.table = "notes"
 	key := fmt.Sprint(1 + d.r.IntN(12))
 	write := d.pick("update notes set m = m + 1 where k = "+key, "delete from notes where k = "+key,
 		"insert into notes (k, n) values ("+key+", 4) on conflict (k) do update set n = excluded.n")
-	refuse := func(src, why, advice string, then ...string) Call {
+	refuse := func(src, why, form string, then ...string) Call {
 		for _, src := range then {
 			s.queue = append(s.queue, Call{Src: src, Supported: true, Query: strings.HasPrefix(src, "select") || strings.Contains(src, " returning "), Follows: why})
 		}
-		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
+		return Call{Src: src, Query: true, Refusal: why, Form: form}
 	}
-	const after = "subquery in RETURNING; return each column of the changed row that it names, and run it as a SELECT of its own after the statement, in the same transaction"
 	switch d.r.IntN(8) {
 	case 6, 7:
 		// A whole real, which SQLite gives as an integer here.
@@ -547,18 +546,18 @@ func (s *returningSequence) refused(d *returningDraw) Call {
 		then.Follows = why
 		s.queue = append(s.queue, then)
 		// [stmt.Check] takes it, since the type of a column is that of the table.
-		c.Refusal, c.Advice = why, "; write r * 1.0 for a column r, which gives a real"
+		c.Refusal, c.Form = why, "REAL column as a value of CASE or of a function in RETURNING"
 		return c
 	case 0, 1:
 		q := d.pick("select max(n) from notes", "select count(*) from notes", "select n from tags where name = 'a'")
-		return refuse(write+" returning "+d.pick("k, ", "")+"("+q+")", "run a subquery of RETURNING after the statement", after, write+" returning k, m + 0", q)
+		return refuse(write+" returning "+d.pick("k, ", "")+"("+q+")", "run a subquery of RETURNING after the statement", "subquery in RETURNING", write+" returning k, m + 0", q)
 	case 2:
 		q := "select k from notes where n > 0"
-		return refuse(write+" returning exists ("+q+") as more", "run an EXISTS of RETURNING after the statement", after, write+" returning k + 0", q)
+		return refuse(write+" returning exists ("+q+") as more", "run an EXISTS of RETURNING after the statement", "subquery in RETURNING", write+" returning k + 0", q)
 	case 3:
-		return refuse(write+" returning k, unixepoch('now', '-1 day')", "add seconds to the time in RETURNING", "add or subtract seconds, as in unixepoch() - 86400 for '-1 day'", write+" returning k, unixepoch() - 86400")
+		return refuse(write+" returning k, unixepoch('now', '-1 day')", "add seconds to the time in RETURNING", "modifier of a date and time function", write+" returning k, unixepoch() - 86400")
 	case 4:
-		return refuse(write+" returning "+d.pick("", "k + 1, ")+"notes.*", "write * for * of a table in RETURNING", "* of a table in RETURNING; write *", write+" returning m - 1, *")
+		return refuse(write+" returning "+d.pick("", "k + 1, ")+"notes.*", "write * for * of a table in RETURNING", "* of a table in RETURNING", write+" returning m - 1, *")
 	}
 	return Call{Src: write + " returning " + d.pick("count(*)", "max(n) + 1", "k, sum(n)", "nosuch + 1", "excluded.n + 1", "k, tags.n + 1", "lower(other)"), Query: true, Supported: true}
 }

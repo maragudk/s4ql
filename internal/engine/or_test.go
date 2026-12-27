@@ -3,9 +3,7 @@ package engine_test
 import (
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -619,340 +617,128 @@ func TestEngine_orChain(t *testing.T) {
 		}
 	})
 
-	t.Run("should find no rows by an OR in any join, and advise a join for each side only where each side finds them", func(t *testing.T) {
+	t.Run("should find no rows by an OR in any join", func(t *testing.T) {
 		d := joined(t)
-		const pin = "pin the first column of a key or index by equality with a column of an earlier table or a constant"
 		for _, c := range []struct{ q, want string }{
-			{"select a.k from a join b on b.k = a.k join a as c on c.k = a.k or c.k = b.g", "join without a lookup on a; an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once"},
-			{"select a.k from a join b on b.k = a.k left join a as c on c.k = a.k or c.k = b.g", "left join without a lookup on a; an OR does not find rows of the right table; write one JOIN for each side of the OR, take a pair that two of them give once, and select the left rows that no pair has on their own"},
-			{"select a.k from a join b on b.k = a.k join a as c on a.k = 1 or c.k = b.g", "join without a lookup on a; " + pin},
-			{"select a.k from a join b on b.k = a.k join a as c on a.k = 1 or b.k = 2", "join without a lookup on a; " + pin},
-			{"select a.k from a join b on b.x > 7 join a as c on c.k = a.k where b.k = c.k or c.v = '1'", "join without a lookup on b; pin the first column of a key or index by equality with a column of the outer table or a constant"},
-			{"select a.k from a join b on b.x > 7 join a as c on c.k = a.k where b.k = a.k or b.g = a.g and c.v = '1'", "join without a lookup on b; an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once"},
+			{"select a.k from a join b on b.k = a.k join a as c on c.k = a.k or c.k = b.g", "join without a lookup on a"},
+			{"select a.k from a join b on b.k = a.k left join a as c on c.k = a.k or c.k = b.g", "left join without a lookup on a"},
+			{"select a.k from a join b on b.k = a.k join a as c on a.k = 1 or c.k = b.g", "join without a lookup on a"},
+			{"select a.k from a join b on b.k = a.k join a as c on a.k = 1 or b.k = 2", "join without a lookup on a"},
+			{"select a.k from a join b on b.x > 7 join a as c on c.k = a.k where b.k = c.k or c.v = '1'", "join without a lookup on b"},
+			{"select a.k from a join b on b.x > 7 join a as c on c.k = a.k where b.k = a.k or b.g = a.g and c.v = '1'", "join without a lookup on b"},
 		} {
 			got := d.i.query(c.q)
 			is.Equal(t, "not supported", got.err, c.q)
 			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+" (at offset "), c.q+": "+got.message)
 		}
-		// Each side as a join of its own gives the rows of the refused join, once those of both are left out.
-		const q = "select a.k, b.k, c.k from a join b on b.k = a.k join a as c on "
-		rows := map[string]bool{}
-		for _, side := range []string{"c.k = a.k", "c.k = b.g"} {
-			got := d.i.query(q + side)
-			is.Equal(t, "", got.err, side)
-			for _, row := range got.rows {
-				rows[row] = true
-			}
-		}
-		is.EqualSlice(t, slices.Sorted(slices.Values(d.o.run(t, q+"c.k = a.k or c.k = b.g").rows)), slices.Sorted(maps.Keys(rows)))
 	})
 }
 
-// TestEngine_orAdvice follows the advice of a join whose rows only an OR could find, and requires SQLite's
-// rows of the refused statement then.
-func TestEngine_orAdvice(t *testing.T) {
+// TestEngine_orJoins has joins whose rows only an OR could find.
+func TestEngine_orJoins(t *testing.T) {
 	d := joined(t)
-	refused := func(q, want string) {
-		t.Helper()
-		got := d.i.query(q)
-		is.Equal(t, "not supported", got.err, q)
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", want, strings.Index(q, "join b ")+len("join ")), got.message)
+	for _, tc := range []struct{ join, on string }{
+		{"join", "b.k = a.k or b.g = a.g"},
+		{"join", "1 = 1 where b.k = a.k or b.g = a.g"},
+		{"join", "b.k = a.k or b.g is null"},
+		{"join", "b.k = a.k and b.x > 3 or a.v = '3' and b.k = 2 or b.g = a.g"},
+		{"join", "b.k = a.k or b.x = a.k"},
+		{"join", "b.k > a.k or b.k = 1"},
+		{"join", "a.k = 1 or a.k = 2"},
+		{"left join", "b.k = a.k or b.g = a.g"},
+		{"left join", "b.k > a.k where b.k = a.k or b.g = a.g"},
+	} {
+		q := "select a.k, b.k from a " + tc.join + " b on " + tc.on
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: %v without a lookup on b (at offset %v)", tc.join, strings.Index(q, "b on")), d.i.query(q).message)
+		is.Equal(t, "", d.o.run(t, q).err)
 	}
-	// each gives the rows of the joins of the sides, a pair that two of them give once.
-	each := func(sides ...string) []string {
-		t.Helper()
-		pairs := map[string]bool{}
-		for _, side := range sides {
-			got := d.i.query("select a.k, b.k from a join b on " + side)
-			is.Equal(t, "", got.err, side+": "+got.message)
-			for _, row := range got.rows {
-				pairs[row] = true
-			}
-		}
-		return slices.Collect(maps.Keys(pairs))
-	}
-	rows := func(q string) []string { return slices.Sorted(slices.Values(d.o.run(t, q).rows)) }
-	sorted := func(rows []string) []string { slices.Sort(rows); return rows }
-
-	const inner = "join without a lookup on b; an OR does not find rows; write one join for each side of the OR, and take a pair that two of them give once"
-	for _, q := range []string{"on b.k = a.k or b.g = a.g", "on 1 = 1 where b.k = a.k or b.g = a.g"} {
-		q = "select a.k, b.k from a join b " + q
-		refused(q, inner)
-		is.EqualSlice(t, rows(q), sorted(each("b.k = a.k", "b.g = a.g")), q)
-	}
-	q := "select a.k, b.k from a join b on b.k = a.k or b.g is null"
-	refused(q, inner)
-	is.EqualSlice(t, rows(q), sorted(each("b.k = a.k", "b.g is null")), q)
-
-	q = "select a.k, b.k from a join b on b.k = a.k and b.x > 3 or a.v = '3' and b.k = 2 or b.g = a.g"
-	refused(q, inner)
-	is.EqualSlice(t, rows(q), sorted(each("b.k = a.k and b.x > 3", "a.v = '3' and b.k = 2", "b.g = a.g")), q)
-
-	q = "select a.k, b.k from a left join b on b.k = a.k or b.g = a.g"
-	refused(q, "left join without a lookup on b; an OR does not find rows of the right table; write one JOIN for each side of the OR, take a pair that two of them give once, and select the left rows that no pair has on their own")
-	pairs := each("b.k = a.k", "b.g = a.g")
-	for _, k := range d.i.query("select k from a").rows {
-		if !slices.ContainsFunc(pairs, func(pair string) bool { return strings.HasPrefix(pair, k+",") }) {
-			pairs = append(pairs, k+",null")
-		}
-	}
-	is.EqualSlice(t, rows(q), sorted(pairs), q)
-
-	// A side that finds no rows needs a lookup beside the OR, or in the side.
-	const pin = "join without a lookup on b; pin the first column of a key or index by equality with a column of the outer table or a constant"
+	// A condition beside the OR finds the rows.
 	for _, on := range []string{"b.k = a.k or b.x = a.k", "b.k > a.k or b.k = 1", "a.k = 1 or a.k = 2"} {
-		refused("select a.k, b.k from a join b on "+on, pin)
 		q := "select a.k, b.k from a join b on (" + on + ") and b.g = a.g order by a.k, b.k"
 		checkJoin(t, d, q, q)
 	}
-	refused("select a.k, b.k from a left join b on b.k > a.k where b.k = a.k or b.g = a.g", "left "+strings.Replace(strings.Replace(pin, "equality", "equality in ON", 1), "outer", "left", 1))
 }
 
-// TestEngine_orRewrites follows the advice of each refusal of NOT and of an OR in another place, and
-// requires SQLite's rows of the refused statement of the rewrite.
-func TestEngine_orRewrites(t *testing.T) {
-	const opposite = "NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites"
-	for _, c := range []struct{ refused, want, rewrite string }{
-		{"select k from t where not a = 10", opposite, "select k from t where a <> 10"},
-		{"select k from t where n = 2 or not a < 20", opposite, "select k from t where n = 2 or a >= 20"},
-		{"select k from t where not a is null", opposite, "select k from t where a is not null"},
-		{"select k from t where not a in (10, null)", opposite, "select k from t where a not in (10, null)"},
-		{"select n from t group by n having not count(*) > 1", opposite, "select n from t group by n having count(*) <= 1"},
-		{"select k from t where not (a = 10 or s = 'y')", "NOT operator; write the opposite of each condition, with OR for AND and AND for OR", "select k from t where a <> 10 and s <> 'y'"},
-		{"select k from t where not (a = 10 and s = 'x')", "NOT operator; write the opposite of each condition, with OR for AND and AND for OR", "select k from t where a <> 10 or s <> 'x'"},
-		{"select k from t where not not (a = 10)", "NOT operator; leave out both NOTs", "select k from t where a = 10"},
-		{"select k from t where not not a or n = 0", "NOT operator; compare the value with 0, as in v <> 0", "select k from t where a <> 0 or n = 0"},
-		{"select k, not not n from t", "NOT operator; compare the value with 0, as in v <> 0", "select k, n <> 0 from t"},
-		{"select sum(a = 10 or n = 2) from t", "OR as a value; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row", "select count(*) from t where a = 10 or n = 2"},
-		{"select sum(not a = 10) from t", "NOT operator; in a statement of its own, count the rows with the condition in WHERE, which gives 0 where SUM gives NULL, and no group without a row", "select count(*) from t where a <> 10"},
-		{"select n from t group by n having (not (n = 1 or n = 2)) = 1", "NOT operator; write it as a condition of its own, or its opposite where the comparison needs it false", "select n from t group by n having n <> 1 and n <> 2"},
-		{"select n from t group by n having (not (n = 1 or n = 2)) = 0", "NOT operator; write it as a condition of its own, or its opposite where the comparison needs it false", "select n from t group by n having n = 1 or n = 2"},
-		{"select n is null, count(*) from t group by n is null having not n is null", opposite + "; add the opposite of a key to GROUP BY", "select n is null, count(*) from t group by n is null, n is not null having n is not null"},
-		{"select n is null, count(*) from t group by n is null having not n is null or count(*) > 1", opposite + "; add the opposite of a key to GROUP BY", "select n is null, count(*) from t group by n is null, n is not null having n is not null or count(*) > 1"},
-		{"select n = 1, count(*) from t group by n = 1 having not (n = 1 or count(*) > 4)", "NOT operator; write the opposite of each condition, with OR for AND and AND for OR; add the opposite of a key to GROUP BY", "select n = 1, count(*) from t group by n = 1, n <> 1 having n <> 1 and count(*) <= 4"},
-		{"select n from t group by n having (not count(*)) = 0", "NOT operator; compare the value with 0 in a condition of its own", "select n from t group by n having count(*) <> 0"},
-		{"select k from t where not n", "NOT operator; compare the value with 0, as in v = 0", "select k from t where n = 0"},
-		{"select k, not (a = 10 or n = 2) from t", "NOT operator; select each condition as a result column of its own", "select k, a = 10, n = 2 from t"},
-		{"select k, not exists (select * from u) from t", "NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1", "select k, exists (select * from u) from t"},
-		{"select k from t where (a = 10 or n = 2) = 1", "OR as an operand; write it as a condition of its own, or its opposite where the comparison needs it false", "select k from t where a = 10 or n = 2"},
-		{"select n from t group by n having not exists (select * from e)", "NOT EXISTS in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM, with those in the SELECT around it, as in SELECT * FROM (SELECT ... GROUP BY ...) AS x WHERE NOT EXISTS (...)",
-			"select * from (select n from t group by n) as x where not exists (select * from e)"},
-		{"select k, a = 10 or n = 2 from t", "OR as a value; select each condition as a result column of its own", "select k, a = 10, n = 2 from t"},
+// TestEngine_orRefusals has each refusal of NOT and of an OR in another place than a condition.
+func TestEngine_orRefusals(t *testing.T) {
+	const opposite = "NOT operator"
+	for _, c := range []struct{ refused, want string }{
+		{"select k from t where not a = 10", opposite},
+		{"select k from t where n = 2 or not a < 20", opposite},
+		{"select k from t where not a is null", opposite},
+		{"select k from t where not a in (10, null)", opposite},
+		{"select n from t group by n having not count(*) > 1", opposite},
+		{"select k from t where not (a = 10 or s = 'y')", "NOT operator"},
+		{"select k from t where not (a = 10 and s = 'x')", "NOT operator"},
+		{"select k from t where not not (a = 10)", "NOT operator"},
+		{"select k from t where not not a or n = 0", "NOT operator"},
+		{"select k, not not n from t", "NOT operator"},
+		{"select sum(a = 10 or n = 2) from t", "OR as a value"},
+		{"select sum(not a = 10) from t", "NOT operator"},
+		{"select n from t group by n having (not (n = 1 or n = 2)) = 1", "NOT operator"},
+		{"select n from t group by n having (not (n = 1 or n = 2)) = 0", "NOT operator"},
+		{"select n is null, count(*) from t group by n is null having not n is null", "NOT operator"},
+		{"select n is null, count(*) from t group by n is null having not n is null or count(*) > 1", "NOT operator"},
+		{"select n = 1, count(*) from t group by n = 1 having not (n = 1 or count(*) > 4)", "NOT operator"},
+		{"select n from t group by n having (not count(*)) = 0", "NOT operator"},
+		{"select k from t where not n", "NOT operator"},
+		{"select k, not (a = 10 or n = 2) from t", "NOT operator"},
+		{"select k, not exists (select * from u) from t", "NOT operator"},
+		{"select k from t where (a = 10 or n = 2) = 1", "OR as an operand"},
+		{"select n from t group by n having not exists (select * from e)", "NOT EXISTS in HAVING"},
+		{"select k, a = 10 or n = 2 from t", "OR as a value"},
 	} {
 		d := newDuo(t, 0, orSetUp...)
 		got := d.i.query(c.refused)
 		is.Equal(t, "not supported", got.err, c.refused)
 		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+" (at offset "), c.refused+": "+got.message)
-		want := d.o.run(t, c.refused)
-		is.Equal(t, "", want.err, c.refused)
-		rewritten := d.i.query(c.rewrite)
-		is.Equal(t, "", rewritten.err, c.rewrite)
-		rows := rewritten.rows
-		if strings.HasPrefix(c.refused, "select k, ") {
-			// The application computes the value of the refused column from those of the rewrite.
-			rows = nil
-			for _, row := range rewritten.rows {
-				v := strings.Split(row, ",")
-				if strings.Contains(c.refused, "not not") {
-					rows = append(rows, row)
-					continue
-				}
-				truth := "0"
-				switch {
-				case slices.Contains(v[1:], "1"):
-					truth = "1"
-				case slices.Contains(v[1:], "null"):
-					truth = "null"
-				}
-				if strings.Contains(c.refused, ", not ") {
-					truth = map[string]string{"0": "1", "1": "0", "null": "null"}[truth]
-				}
-				rows = append(rows, v[0]+","+truth)
-			}
-		}
-		is.EqualSlice(t, slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(rows)), c.refused)
+		is.Equal(t, "", d.o.run(t, c.refused).err, c.refused)
 	}
 
-	const (
-		each    = "; select the keys of the rows for each value first, then write one UPDATE for each value, with its keys in WHERE, in one transaction"
-		literal = "; write the value that it gives, 0, 1, or NULL"
-		upsert  = "insert into t (k, n) values (1, 7) on conflict (k) do "
-	)
+	const upsert = "insert into t (k, n) values (1, 7) on conflict (k) do "
 	for _, c := range []struct {
 		refused, want string
-		rewrite       []string
 	}{
-		{"update t set n = a = 10 or n = 2 where a is not null", "OR in SET" + each, []string{
-			"select k from t where a is not null and (a = 10 or n = 2)", "select k from t where a is not null and a <> 10 and n <> 2",
-			"update t set n = 1 where k in (KEYS)", "update t set n = 0 where k in (KEYS)",
-		}},
-		{"update t set n = not (a = 10 or n = 2) where a is not null", "NOT operator" + each, []string{
-			"select k from t where a is not null and (a = 10 or n = 2)", "select k from t where a is not null and a <> 10 and n <> 2",
-			"update t set n = 0 where k in (KEYS)", "update t set n = 1 where k in (KEYS)",
-		}},
-		{"update t set n = not n where n in (0, 1)", "NOT operator; write 1 - v for a value v of 0 or 1", []string{"update t set n = 1 - n where n in (0, 1)"}},
-		{upsert + "update set a = 5 where a = 10 or n = 9", "OR in DO UPDATE; for each row, write an INSERT of its own with DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition and with the values for excluded, all in one transaction", []string{
-			upsert + "nothing", "update t set a = 5 where k = 1 and (a = 10 or n = 9)",
-		}},
-		// Of several rows, some insert and some meet a row, so each needs statements of its own.
-		{"insert into t (k, n) values (50, 7), (1, 8) on conflict (k) do update set a = excluded.n where a = 10 or n = 9", "OR in DO UPDATE; for each row, write an INSERT of its own with DO NOTHING and, if it inserts no row, an UPDATE of the row of that key with the condition and with the values for excluded, all in one transaction", []string{
-			"insert into t (k, n) values (50, 7) on conflict (k) do nothing", "insert into t (k, n) values (1, 8) on conflict (k) do nothing", "update t set a = 8 where k = 1 and (a = 10 or n = 9)",
-		}},
-		{"create table v (k int primary key, v int default (1 = 2 or 3 = 3)) strict, without rowid", "OR in a DEFAULT" + literal, []string{
-			"create table v (k int primary key, v int default 1) strict, without rowid", "insert into v (k) values (1)",
-		}},
-		{"create table v (k int primary key, v int default (not 1 = 2)) strict, without rowid", "NOT operator" + literal, []string{
-			"create table v (k int primary key, v int default 1) strict, without rowid", "insert into v (k) values (1)",
-		}},
+		{"update t set n = a = 10 or n = 2 where a is not null", "OR in SET"},
+		{"update t set n = not (a = 10 or n = 2) where a is not null", "NOT operator"},
+		{"update t set n = not n where n in (0, 1)", "NOT operator"},
+		{upsert + "update set a = 5 where a = 10 or n = 9", "OR in DO UPDATE"},
+		{"insert into t (k, n) values (50, 7), (1, 8) on conflict (k) do update set a = excluded.n where a = 10 or n = 9", "OR in DO UPDATE"},
+		{"create table v (k int primary key, v int default (1 = 2 or 3 = 3)) strict, without rowid", "OR in a DEFAULT"},
+		{"create table v (k int primary key, v int default (not 1 = 2)) strict, without rowid", "NOT operator"},
 	} {
 		d := newDuo(t, 0, orSetUp...)
 		got := d.i.exec(c.refused)
 		is.Equal(t, "not supported", got.err, c.refused)
 		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+" (at offset "), c.refused+": "+got.message)
 		is.Equal(t, "", d.o.run(t, c.refused).err, c.refused)
-		var keys []string
-		for _, src := range c.rewrite {
-			if strings.HasPrefix(src, "select") {
-				keys = append(keys, strings.Join(d.i.query(src).rows, ", "))
-				continue
-			}
-			if strings.Contains(src, "KEYS") {
-				src, keys = strings.Replace(src, "KEYS", keys[0], 1), keys[1:]
-			}
-			is.Equal(t, "", d.i.exec(src).err, src)
-		}
-		table := "t"
-		if strings.HasPrefix(c.refused, "create") {
-			table = "v"
-			is.Equal(t, "", d.o.run(t, c.rewrite[1]).err)
-		}
-		q := "select * from " + table + " order by k"
-		is.EqualSlice(t, d.o.run(t, q).rows, d.i.query(q).rows, c.refused)
 	}
 }
 
-// TestEngine_orRewritesOutside follows the advice whose rewrite leaves a part to the application, and
-// requires SQLite's rows of the refused statement of what the application computes.
-func TestEngine_orRewritesOutside(t *testing.T) {
-	// either gives the value of an OR of two conditions by theirs, and negated that of NOT of one.
-	either := func(a, b string) string {
-		switch {
-		case a == "1" || b == "1":
-			return "1"
-		case a == "null" || b == "null":
-			return "null"
-		}
-		return "0"
-	}
-	negated := func(v string) string { return map[string]string{"0": "1", "1": "0", "null": "null"}[v] }
-	const (
-		aggregate = "; select each condition as a result column of its own, and group and aggregate the rows outside the statement"
-		group     = "; group by each condition as a key of its own, and combine the groups"
-		sort      = "; select each condition as a result column of its own, and sort by the whole value outside the statement, without LIMIT"
-	)
-	// rows of the rewrite, each cut into its values.
-	rows := func(t *testing.T, i *instance, src string) [][]string {
-		t.Helper()
-		got := i.query(src)
-		is.Equal(t, "", got.err, src)
-		var cut [][]string
-		for _, row := range got.rows {
-			cut = append(cut, strings.Split(row, ","))
-		}
-		return cut
-	}
-	// counted gives how many of the values are not NULL.
-	counted := func(values []string) string {
-		return fmt.Sprint(len(slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "null" })))
-	}
-	// combined adds the counts of the groups with one value.
-	combined := func(rows [][]string, value func(row []string) string) []string {
-		counts := map[string]int{}
-		for _, row := range rows {
-			n, err := strconv.Atoi(row[len(row)-1])
-			is.NotError(t, err)
-			counts[value(row)] += n
-		}
-		var got []string
-		for _, n := range counts {
-			got = append(got, fmt.Sprint(n))
-		}
-		return got
-	}
-	// sorted puts NULL first, and then 0 before 1, and gives the first two columns.
-	sorted := func(rows [][]string, value func(row []string) string) []string {
-		slices.SortStableFunc(rows, func(a, b []string) int {
-			rank := map[string]int{"null": 0, "0": 1, "1": 2}
-			return rank[value(a)] - rank[value(b)]
-		})
-		var got []string
-		for _, row := range rows {
-			got = append(got, row[0]+","+row[1])
-		}
-		return got
-	}
-	ofBoth := func(from int) func(row []string) string {
-		return func(row []string) string { return either(row[from], row[from+1]) }
-	}
-	ofNot := func(from int) func(row []string) string {
-		return func(row []string) string { return negated(either(row[from], row[from+1])) }
-	}
-	values := func(rows [][]string, value func(row []string) string) []string {
-		var got []string
-		for _, row := range rows {
-			got = append(got, value(row))
-		}
-		return got
-	}
+// TestEngine_orValueRefusals has each refusal of an OR and of NOT as a value.
+func TestEngine_orValueRefusals(t *testing.T) {
 	for _, c := range []struct {
-		refused, want, rewrite string
-		compute                func(rows [][]string) []string
-		ordered                bool
+		refused, want string
 	}{
-		{"select count(a = 10 or n = 2) from t", "OR as a value" + aggregate, "select a = 10, n = 2 from t",
-			func(rows [][]string) []string { return []string{counted(values(rows, ofBoth(0)))} }, false},
-		{"select count(not (a = 10 or n = 2)) from t", "NOT operator" + aggregate, "select a = 10, n = 2 from t",
-			func(rows [][]string) []string { return []string{counted(values(rows, ofNot(0)))} }, false},
-		{"select count(*) from t group by a = 10 or n = 2", "OR as a value" + group, "select a = 10, n = 2, count(*) from t group by a = 10, n = 2",
-			func(rows [][]string) []string { return combined(rows, ofBoth(0)) }, false},
-		{"select count(*) from t group by not (a = 10 or n = 2)", "NOT operator" + group, "select a = 10, n = 2, count(*) from t group by a = 10, n = 2",
-			func(rows [][]string) []string { return combined(rows, ofNot(0)) }, false},
-		{"select a, count(*) from t group by a order by a = 10 or a = 30, a", "OR as a value" + sort, "select a, count(*), a = 10, a = 30 from t group by a order by a",
-			func(rows [][]string) []string { return sorted(rows, ofBoth(2)) }, true},
-		{"select a, count(*) from t group by a order by not (a = 10 or a = 30), a", "NOT operator" + sort, "select a, count(*), a = 10, a = 30 from t group by a order by a",
-			func(rows [][]string) []string { return sorted(rows, ofNot(2)) }, true},
+		{"select count(a = 10 or n = 2) from t", "OR as a value"},
+		{"select count(not (a = 10 or n = 2)) from t", "NOT operator"},
+		{"select count(*) from t group by a = 10 or n = 2", "OR as a value"},
+		{"select count(*) from t group by not (a = 10 or n = 2)", "NOT operator"},
+		{"select a, count(*) from t group by a order by a = 10 or a = 30, a", "OR as a value"},
+		{"select a, count(*) from t group by a order by not (a = 10 or a = 30), a", "NOT operator"},
 	} {
 		d := newDuo(t, 0, orSetUp...)
 		got := d.i.query(c.refused)
 		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+" (at offset "), c.refused+": "+got.message)
-		want := d.o.run(t, c.refused)
-		is.Equal(t, "", want.err, c.refused)
-		computed := c.compute(rows(t, d.i, c.rewrite))
-		if !c.ordered {
-			slices.Sort(want.rows)
-			slices.Sort(computed)
-		}
-		is.EqualSlice(t, want.rows, computed, c.refused)
+		is.Equal(t, "", d.o.run(t, c.refused).err, c.refused)
 	}
 
-	t.Run("should set the value of DO UPDATE that a select of the row gives", func(t *testing.T) {
-		for _, c := range []struct {
-			value, want string
-			set         map[string]string
-		}{
-			{"a = 10 or n = 2", "OR in SET", map[string]string{"1": "1", "0": "0"}},
-			{"not (a = 10 or n = 2)", "NOT operator", map[string]string{"1": "0", "0": "1"}},
-		} {
-			for _, k := range []string{"1", "3", "5"} {
-				d := newDuo(t, 0, orSetUp...)
-				insert := "insert into t (k, n) values (" + k + ", 7) on conflict (k) do update set n = "
-				got := d.i.exec(insert + c.value)
-				is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+"; compute it from a SELECT of the row of that key, in the same transaction, and write the value, 0, 1, or NULL (at offset "), got.message)
-				is.Equal(t, "", d.o.run(t, insert+c.value).err)
-				row := rows(t, d.i, "select a = 10, n = 2 from t where k = "+k)[0]
-				is.Equal(t, "", d.i.exec(insert+c.set[either(row[0], row[1])]).err)
-				is.EqualSlice(t, d.o.run(t, "select * from t order by k").rows, d.i.query("select * from t order by k").rows, k)
-			}
+	t.Run("should refuse them in DO UPDATE", func(t *testing.T) {
+		d := newDuo(t, 0, orSetUp...)
+		for value, want := range map[string]string{"a = 10 or n = 2": "OR in SET", "not (a = 10 or n = 2)": "NOT operator"} {
+			src := "insert into t (k, n) values (1, 7) on conflict (k) do update set n = " + value
+			is.True(t, strings.HasPrefix(d.i.exec(src).message, "s4ql: not supported: "+want+" (at offset "), src)
+			is.Equal(t, "", d.o.run(t, src).err)
 		}
 	})
 }
@@ -1218,7 +1004,7 @@ func (p *pair) checkFilterWrite(c stmttest.Call, s stmt.Statement) string {
 			return fail("%v", failure)
 		}
 		if n == 0 && p.correlated {
-			if failure := judgeLateralAdvice(c, got, func(kind string) { p.count("correlated: " + kind) }); failure != "" {
+			if failure := judgeLateral(c, got, func(kind string) { p.count("correlated: " + kind) }); failure != "" {
 				return failure
 			}
 		}

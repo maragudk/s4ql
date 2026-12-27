@@ -14,7 +14,7 @@ type countDistinctSequence struct {
 	setup []string
 	// indexes are the names of the indexes of the setup.
 	indexes []string
-	// queue holds the setup, and the calls that follow the advice of a refusal.
+	// queue holds the setup, and the calls that follow a refusal.
 	queue []Call
 }
 
@@ -339,32 +339,30 @@ func (d *countDistinctDraw) call() Call {
 	return c
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts the one that the advice leads to in
-// the queue.
+// refused draws a statement that s4ql refuses, and puts one that it runs in the queue.
 func (s *countDistinctSequence) refused(r Rand) Call {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
 	where := pick("", "", " where h > 0", " where g = 1", " where s is not null")
-	refuse := func(why, src, advice, follow string) Call {
+	refuse := func(why, src, form, follow string) Call {
 		s.queue = append(s.queue, Call{Src: follow, Query: true, Supported: true, Follows: why})
-		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
+		return Call{Src: src, Query: true, Refusal: why, Form: form}
 	}
 	x := pick("g", "h", "s")
 	n := pick("g", "h", "k")
-	const read = "select the values with SELECT DISTINCT, beside any GROUP BY terms, and "
 	switch r.IntN(7) {
 	case 0:
-		return refuse("add the values", "select sum(distinct "+n+") from sales"+where, "DISTINCT in sum or avg; "+read, "select distinct "+n+" from sales"+where)
+		return refuse("add the values", "select sum(distinct "+n+") from sales"+where, "DISTINCT in sum or avg", "select distinct "+n+" from sales"+where)
 	case 1:
-		return refuse("average the values of a group", "select s, avg(distinct "+n+") from sales"+where+" group by s", "DISTINCT in sum or avg; "+read, "select distinct s, "+n+" from sales"+where)
+		return refuse("average the values of a group", "select s, avg(distinct "+n+") from sales"+where+" group by s", "DISTINCT in sum or avg", "select distinct s, "+n+" from sales"+where)
 	case 2:
-		return refuse("add the values of total", "select total(distinct "+n+") from sales"+where, "DISTINCT in total; "+read, "select distinct "+n+" from sales"+where)
+		return refuse("add the values of total", "select total(distinct "+n+") from sales"+where, "DISTINCT in total", "select distinct "+n+" from sales"+where)
 	case 3:
-		return refuse("join the values", "select g, group_concat(distinct s) from sales"+where+" group by g", "DISTINCT in group_concat or string_agg; "+read, "select distinct g, s from sales"+where)
+		return refuse("join the values", "select g, group_concat(distinct s) from sales"+where+" group by g", "DISTINCT in group_concat or string_agg", "select distinct g, s from sales"+where)
 	case 4:
 		f := pick("min", "max")
-		return refuse("leave out DISTINCT in min and max", fmt.Sprintf("select %v(distinct %v), count(distinct %[2]v) from sales%v", f, x, where), "DISTINCT in a call; leave out DISTINCT", fmt.Sprintf("select %v(%v), count(distinct %[2]v) from sales%v", f, x, where))
+		return refuse("leave out DISTINCT in min and max", fmt.Sprintf("select %v(distinct %v), count(distinct %[2]v) from sales%v", f, x, where), "DISTINCT in a call", fmt.Sprintf("select %v(%v), count(distinct %[2]v) from sales%v", f, x, where))
 	case 5:
-		return refuse("leave out DISTINCT before a count", "select distinct count(distinct "+x+") from sales"+where, "DISTINCT with an aggregate; leave out DISTINCT", "select count(distinct "+x+") from sales"+where)
+		return refuse("leave out DISTINCT before a count", "select distinct count(distinct "+x+") from sales"+where, "DISTINCT with an aggregate", "select count(distinct "+x+") from sales"+where)
 	}
-	return refuse("leave out DISTINCT before a count of groups", fmt.Sprintf("select distinct %v, count(distinct h) from sales%v group by %[1]v", x, where), "DISTINCT with GROUP BY; leave out DISTINCT", fmt.Sprintf("select %v, count(distinct h) from sales%v group by %[1]v", x, where))
+	return refuse("leave out DISTINCT before a count of groups", fmt.Sprintf("select distinct %v, count(distinct h) from sales%v group by %[1]v", x, where), "DISTINCT with GROUP BY", fmt.Sprintf("select %v, count(distinct h) from sales%v group by %[1]v", x, where))
 }

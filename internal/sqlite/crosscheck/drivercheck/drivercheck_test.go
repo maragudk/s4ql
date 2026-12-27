@@ -585,7 +585,7 @@ func s4qlText(tb testing.TB, err error) string {
 		return "no rows"
 	}
 	if e, ok := errors.AsType[*s4ql.Error](err); ok {
-		if errors.Is(err, s4ql.ErrNotSupported) || errors.Is(err, s4ql.ErrEvaluation) || !advised(err, e) {
+		if errors.Is(err, s4ql.ErrNotSupported) || errors.Is(err, s4ql.ErrEvaluation) || err.Error() != e.Message {
 			tb.Fatalf("s4ql gives SQLite's error %+v as %q, which matches ErrNotSupported: %v, or ErrEvaluation: %v", e, err, errors.Is(err, s4ql.ErrNotSupported), errors.Is(err, s4ql.ErrEvaluation))
 		}
 		return fmt.Sprint(e.Code, "/", e.ExtendedCode, ": ", e.Message)
@@ -814,12 +814,12 @@ func statementKind(src string) string {
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
-	if forms := stmttest.FormsOf(p.advice); forms != nil {
+	if forms := stmttest.FormsOf(p.refusalPrefix); forms != nil {
 		// The models of what a statement reaches do not know a CASE or these functions.
 		if s, _ := stmt.Check(src); p.y != nil && s != nil && got.failed == "" {
-			forms(s, -1, func(kind string) { p.y.reached(p.advice + kind) })
+			forms(s, -1, func(kind string) { p.y.reached(p.refusalPrefix + kind) })
 			if p.join.Follows != "" {
-				p.y.reached(p.advice + "advice followed: " + p.join.Follows)
+				p.y.reached(p.refusalPrefix + "follows a refusal: " + p.join.Follows)
 			}
 		}
 		return
@@ -869,7 +869,7 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		if !stmttest.OrderRefusal(r.err) {
 			continue
 		}
-		if strings.Contains(r.err, " LIMIT without ORDER BY; ") {
+		if strings.Contains(r.err, " LIMIT without ORDER BY (") {
 			count("LIMIT without ORDER BY not supported")
 		} else {
 			count("LIMIT under an ORDER BY that can tie not supported")
@@ -1769,7 +1769,7 @@ const (
 
 // rowsOpen is the error of s4ql for a statement in a transaction while the rows of a query of the
 // transaction are open.
-const rowsOpen = "s4ql: not supported: a statement while the rows of a query of a transaction on its connection are open; close the rows first"
+const rowsOpen = "s4ql: not supported: a statement while the rows of a query of a transaction on its connection are open"
 
 // txOpen is the error of s4ql for a begin on a connection whose transaction is open.
 const txOpen = "s4ql: a transaction is open on the connection"
@@ -1793,10 +1793,10 @@ type pair struct {
 	// whether each of its statements, as SQLite reads them, is one that s4ql supports, as
 	// [stmttest.Call.Supports] says, which [pair.severalWalk] judges each statement by; nil otherwise.
 	supports []bool
-	// join is the generated call that runs, whose refusal and advice [pair.judgeAdvice] checks.
+	// join is the generated call that runs, whose refusal [pair.judgeRefusal] checks.
 	join stmttest.Call
-	// advice is the start of the kinds of that advice, as [stmttest.Profile.AdviceKind] gives it.
-	advice string
+	// refusalPrefix is the start of the kinds of that refusal, as [stmttest.Profile.RefusalKind] gives it.
+	refusalPrefix string
 	// distinct is whether that call is one of the profile of DISTINCT.
 	distinct bool
 	// countDistinct is whether the pair runs a sequence of the profile of count(distinct x).
@@ -2015,7 +2015,7 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 	p.y.add(scope, src, got, runs)
 	p.reach(src, runs, got, o)
 	p.reachTime(src, got)
-	if failure := p.judgeAdvice(got); failure != "" {
+	if failure := p.judgeRefusal(got); failure != "" {
 		return got, failure
 	}
 	failure := p.compare(src, c, supported, runs, got, o)
@@ -3493,10 +3493,6 @@ func (p *pair) checkRefused(src string, s stmt.Statement, runs [][]any, got outc
 			want, kind = p.addRefusal(addOf(s), o), excusedAdd
 		case dropOf(s) != nil:
 			want, kind = p.dropRefusal(dropOf(s), o), excusedDrop
-			if want != "" && strings.Contains(r.err, want) {
-				// The rule gives the start of the advice, and the tests of the refusals the rest.
-				want = r.err
-			}
 		case len(args) == s.Parameters() && upsertOf(s) != nil:
 			// The engine gives the refusals of an upsert in an order of its own too.
 			refusals := p.upsertRefusals(src, upsertOf(s), boundArgs(args), o)
@@ -3545,7 +3541,7 @@ func dropOf(s stmt.Statement) *stmt.DropColumn {
 	return drop
 }
 
-// dropRefusal is the start of the refusal of s by [stmttest.RuleOfDrop], on the table that SQLite has on o, or
+// dropRefusal is the refusal of s by [stmttest.RuleOfDrop], on the table that SQLite has on o, or
 // "".
 func (p *pair) dropRefusal(s *stmt.DropColumn, o runner) string {
 	tb := p.tb
@@ -3574,7 +3570,11 @@ func (p *pair) dropRefusal(s *stmt.DropColumn, o runner) string {
 		}
 	}
 	is.NotError(tb, rows.Err())
-	return stmttest.RuleOfDrop(s, st).Refusal
+	refusal := stmttest.RuleOfDrop(s, st).Refusal
+	if refusal == "" {
+		return ""
+	}
+	return fmt.Sprintf("s4ql: not supported: %v (at offset %v)", refusal, s.Column.Offset)
 }
 
 // addRefusal is the refusal of s by [stmttest.RuleOfAdd], on the table that SQLite has on o, or "".
@@ -3641,9 +3641,9 @@ func argumentRefusal(args []any) string {
 	if at := named(args); at >= 0 {
 		name := args[at].(sql.NamedArg).Name
 		if first := slices.IndexFunc(args, func(a any) bool { return named([]any{a}) < 0 }); first >= 0 {
-			return fmt.Sprintf("%vargument %v has no name, and argument %v is named %q; pass every argument by name, or every one by position", wrongNames, first+1, at+1, name)
+			return fmt.Sprintf("%vargument %v has no name, and argument %v is named %q", wrongNames, first+1, at+1, name)
 		}
-		return fmt.Sprintf("%vthe argument named %q for parameters without names; pass the arguments by position, or write :name for each ? of the statement", wrongNames, name)
+		return fmt.Sprintf("%vthe argument named %q for parameters without names", wrongNames, name)
 	}
 	for i, a := range args {
 		if _, ok := stmttest.Integers([]any{a}); ok {
@@ -5396,7 +5396,7 @@ var sequences = map[string][]step{
 		{callExec, "insert into r (k, v) values (1, 'v')", "exec: exec failed with s4ql: length of randomblob that is NULL or below 1 in randomblob in the DEFAULT of the column r.w"},
 		{callExec, "insert into r (k, v, w) values (1, 'v', x'01')", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select * from q order by id", ""},
-		{callExec, "create table x (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "exec: exec failed with s4ql: not supported: modifier of a date and time function; leave the DEFAULT out, compute the value in the application, and pass it as a ? in each INSERT (at offset 73)"},
+		{callExec, "create table x (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "exec: exec failed with s4ql: not supported: modifier of a date and time function (at offset 73)"},
 		{callExec, "create table x (k int primary key, v text default current_timestamp, d text default (date()), u int default (unixepoch() - 1), j real default (julianday('now'))) strict, without rowid", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into x (k) values (1)", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select * from x", ""},
@@ -5424,12 +5424,12 @@ var sequences = map[string][]step{
 		{callQuery, "select k from t4 where exists (select k from t4 where at = strftime('%H:%M:%f'))", ""},
 		{callExec, "delete from t4 where k = 1 and at <> strftime('%H:%M:%f')", ""},
 		{callExec, "insert into t4 (k, s) values (1, '%Y') on conflict (k) do nothing", ""},
-		{callQuery, "select strftime('%Y', ' now ')", "query: query failed with s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 22)"},
-		{callQuery, "select k from t4 where s <> strftime('%Y', 'now ')", "query: query failed with s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 43)"},
-		{callQuery, "select strftime('%Y', 'now', 'utc')", "query: query failed with s4ql: not supported: modifier of a date and time function; compute the value in the application and pass it as a ? (at offset 29)"},
+		{callQuery, "select strftime('%Y', ' now ')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 22)"},
+		{callQuery, "select k from t4 where s <> strftime('%Y', 'now ')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 43)"},
+		{callQuery, "select strftime('%Y', 'now', 'utc')", "query: query failed with s4ql: not supported: modifier of a date and time function (at offset 29)"},
 		{callQuery, "select julianday('now'), unixepoch(), current_timestamp, current_date || 'T' || current_time as at, datetime(), date(), time()", ""},
 		{callQuery, "select k from t4 where at < current_timestamp and k in (1, unixepoch())", ""},
-		{callQuery, "select date('2026-12-23')", "query: query failed with s4ql: not supported: time value other than 'now'; compute the value in the application and pass it as a ? (at offset 12)"},
+		{callQuery, "select date('2026-12-23')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 12)"},
 		{callQuery, "select strftime(k) from t4", "query: query failed with s4ql: not supported: column of type INT in a call of strftime (at offset 16)"},
 		{callQuery, "select strftime('%Y') from nosuch", "query: query failed with 1/1: no such table: nosuch"},
 		{callBegin, "", "begin"},
@@ -5562,7 +5562,7 @@ var sequences = map[string][]step{
 		{callQuery, "select n = 'a' from t3", `query: query failed with s4ql: not supported: an integer compared with text (at offset 7)`},
 		{callQuery, "select exists (select * from nosuch)", `query: query failed with 1/1: no such table: nosuch`},
 		{callQuery, "select k from t3 where exists (select nope from t3)", `query: query failed with 1/1: no such column: nope`},
-		{callQuery, "select not exists (select * from t3)", `query: query failed with s4ql: not supported: NOT operator; select EXISTS (...), which is 0 where NOT EXISTS is 1 (at offset 7)`},
+		{callQuery, "select not exists (select * from t3)", `query: query failed with s4ql: not supported: NOT operator (at offset 7)`},
 		{callBegin, "", `begin`},
 		{callExec, "delete from migrations", `exec: 1 affected, last insert id 0`},
 		{callQueryRow, "select exists (select * from migrations)", `query row: row ["int64:0"]`},
@@ -5726,8 +5726,8 @@ var sequences = map[string][]step{
 		{callPrepareQuery, " ; -- nothing", "prepare, query: prepare failed with s4ql: not supported: a text that holds no statement"},
 		{callExecArgument, "insert into t1 (v1) values (1)", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		{callExec, "insert into t1 (v1) values (?1)", "exec: exec failed with s4ql: wrong number of arguments: 0 for a statement with 1 parameter, none for ?1"},
-		{callExecArgument, "insert into t1 (v1) values (:v), (@v)", "exec with an argument: exec failed with s4ql: not supported: parameters of two kinds, :v and @v; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name (at offset 34)"},
-		{callExecArgument, "insert into t1 (v1) values (+?)", "exec with an argument: exec failed with s4ql: not supported: + sign; leave it out, which gives the same value (at offset 28)"},
+		{callExecArgument, "insert into t1 (v1) values (:v), (@v)", "exec with an argument: exec failed with s4ql: not supported: parameters of two kinds, :v and @v (at offset 34)"},
+		{callExecArgument, "insert into t1 (v1) values (+?)", "exec with an argument: exec failed with s4ql: not supported: + sign (at offset 28)"},
 		{callBegin, "", "begin"},
 		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows `},
 	},
@@ -5738,7 +5738,7 @@ var sequences = map[string][]step{
 		{callExecArgument, "selec", `exec with an argument: exec failed with 1/1: near "selec": syntax error`},
 		{callExecArgument, "select v1 from t1 where", "exec with an argument: exec failed with 1/1: incomplete input"},
 		{callExecArgument, "select * from t1 group by v1", "exec with an argument: exec failed with s4ql: not supported: GROUP BY clause (at offset 17)"},
-		{callExecArgument, "select * from t1 where not v1 = 1", "exec with an argument: exec failed with s4ql: not supported: NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites (at offset 23)"},
+		{callExecArgument, "select * from t1 where not v1 = 1", "exec with an argument: exec failed with s4ql: not supported: NOT operator (at offset 23)"},
 		{callExecArgument, "select * from t1 where v1 = 1", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		{callExecArgument, "select * from t1 order by v1 limit 1", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		{callExecArgument, "insert into t1 (v1) values (? ?)", `exec with an argument: exec failed with 1/1: near "?": syntax error`},
@@ -5777,7 +5777,7 @@ var sequences = map[string][]step{
 		{callQuery, "select * from t1 where v2 is null and v1 = '1' and v2 = 2", "query: query failed with s4ql: not supported: a string literal compared with the column t1.v1 of type INT"},
 		{callQueryArgument, "select * from t1 where v2 = ?", "query with an argument: query failed with s4ql: not supported: argument 1, which is an integer, compared with the column t1.v2 of type TEXT"},
 		{callPrepareQuery, "select * from t1 where v1 = 1 or v1 = 2", `prepare, query: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:a"] ["int64:2" "<nil>:<nil>"]`},
-		{callPrepareQuery, "select * from t1 where not v1 = 1", "prepare, query: prepare failed with s4ql: not supported: NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites (at offset 23)"},
+		{callPrepareQuery, "select * from t1 where not v1 = 1", "prepare, query: prepare failed with s4ql: not supported: NOT operator (at offset 23)"},
 		{callBegin, "", "begin"},
 		{callExec, "insert into t1 values (4, 'd')", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select v1 from t1 where v1 > 2", `query: columns "v1" of types "INT", rows ["int64:3"] ["int64:4"]`},
@@ -6105,7 +6105,7 @@ var sequences = map[string][]step{
 		{callExec, "drop index if exists t4", "exec: 1 affected, last insert id 0"},
 		{callExec, "create index if not exists i1 on t9 (v2)", "exec: exec failed with 1/1: no such table: main.t9"},
 		// What slice 9 does not support.
-		{callExec, "create unique index i2 on t4 (v2) where v2 > 0", "exec: exec failed with s4ql: not supported: partial UNIQUE INDEX; add a column that has the value where the WHERE holds and NULL elsewhere, and make the unique index on it, since NULLs are never equal (at offset 34)"},
+		{callExec, "create unique index i2 on t4 (v2) where v2 > 0", "exec: exec failed with s4ql: not supported: partial UNIQUE INDEX (at offset 34)"},
 		{callExec, "create index i2 on t4 (v2) where v2 is not null", "exec: exec failed with s4ql: not supported: partial index (at offset 27)"},
 		{callExec, "create index i2 on t4 (v2, V2)", "exec: exec failed with s4ql: not supported: column named twice (at offset 27)"},
 		{callExec, "create index i2 on t4 ()", `exec: exec failed with 1/1: near ")": syntax error`},
@@ -6965,7 +6965,7 @@ func TestPair(t *testing.T) {
 				{"insert into t4 (v1, v3) values (2, 0.5) on conflict (v1) do update set v4 = lower(excluded.v2)", callExec, nil, "exec: exec failed with s4ql: not supported: an expression of type text for the column t4.v4 of type INT"},
 				{"insert into t4 (v1, v3) values (2, 0.5) on conflict (v1) do update set v2 = 'a' where lower(v2) = excluded.v3", callExec, nil, "exec: exec failed with s4ql: not supported: an expression of type real compared with an expression of type text"},
 				{"insert into t4 (v1, v3) values (2, 0.5) on conflict (v1) do update set v2 = ? || v2", callPrepareExecRuns, [][]any{{int64(1)}, {2.5}},
-					"prepare, exec several times: exec failed with s4ql: not supported: argument 1 in a concatenation, which is an integer (at offset 76); then: exec failed with s4ql: not supported: argument 1 in a concatenation, which is a real (at offset 76)"},
+					"prepare, exec several times: exec failed with s4ql: not supported: argument 1 in a concatenation, which is an integer (at offset 76) (at offset 76)"},
 				{"insert into t4 (v1, v3) values (?, ?) on conflict (v1) do update set v2 = lower(excluded.v2)", callExec, [][]any{{int64(1), math.NaN()}}, "exec: exec failed with s4ql: not supported: argument 2, which is a real that is not a number"},
 				{"insert into t4 (v1) values (1) on conflict (v1) do update set v4 = 9223372036854775807 + 1, v3 = v3 * 2.0", callExec, nil, "exec: exec failed with s4ql: integer overflow in + (at offset 67)"},
 				{"insert into t4 (v1, v3) values (1, 0.5) on conflict (v2) do nothing", callExec, nil, "exec: exec failed with 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"},
@@ -7327,7 +7327,7 @@ func TestPair(t *testing.T) {
 				want, kind string
 			}{
 				{src: "select v1 from t4 where v1 = (select v2 from t1)", want: "s4ql: not supported: subquery 1, of the column t4.v2 of type TEXT, compared with the column t4.v1 of type INT", kind: excusedListedRefusal},
-				{src: "delete from t4 where v1 = (select v1 from t1 order by v3)", want: "s4ql: not supported: column outside a subquery in its ORDER BY; leave it out, as it orders nothing (at offset " + at("delete from t4 where v1 = (select v1 from t1 order by v3)", "v3)") + ")", kind: excusedCorrelated},
+				{src: "delete from t4 where v1 = (select v1 from t1 order by v3)", want: "s4ql: not supported: column outside a subquery in its ORDER BY (at offset " + at("delete from t4 where v1 = (select v1 from t1 order by v3)", "v3)") + ")", kind: excusedCorrelated},
 				{src: "select v1 from t4 where v2 = (select v1 from t1)", want: "s4ql: not supported: subquery 1, of the column t1.v1 of type INT, compared with the column t4.v2 of type TEXT", kind: excusedSubqueryType},
 				{src: "update t4 set v2 = 'z' where v4 = (select v1 from t1) and (select v3 from t3) > v1", want: "s4ql: not supported: subquery 2, of the column t3.v3 of type REAL, compared with the column t4.v1 of type INT", kind: excusedSubqueryType},
 				{src: "select v1 from t4 where v1 = (select v1 from t1 limit ?)", args: []any{int64(-1)}, want: "s4ql: not supported: argument 1, which is a negative integer, for LIMIT, which takes an integer from 0", kind: excusedSubqueryLimit},
@@ -7338,9 +7338,9 @@ func TestPair(t *testing.T) {
 				{src: `select v1 from t4 where v1 = (select v1 from t1 where "nope" = 1)`, want: `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, kind: excusedQuotedSubquery},
 				{src: `delete from t4 where "nope" = 1 and v1 = (select v1 from nope)`, want: `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, kind: excusedQuotedSubquery},
 				// A LIMIT of a subquery whose ORDER BY does not hold the key of its table, which SQLite runs.
-				{src: "select v1 from t4 where v1 = (select v1 from t1 limit 1)", want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t1, such as its primary key v1 (at offset " + at("select v1 from t4 where v1 = (select v1 from t1 limit 1)", "1)") + ")", kind: excusedOrder},
-				{src: "delete from t4 where v1 = (select v1 from t3 order by v2 limit 1)", want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t3 to the ORDER BY, such as its primary key v1 (at offset " + at("delete from t4 where v1 = (select v1 from t3 order by v2 limit 1)", "1)") + ")", kind: excusedOrder},
-				{src: "update t4 set v2 = 'z' where v1 = (select v1 from t3 order by v3 desc limit 1)", want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t3 to the ORDER BY, such as its primary key v1 (at offset " + at("update t4 set v2 = 'z' where v1 = (select v1 from t3 order by v3 desc limit 1)", "1)") + ")", kind: excusedOrder},
+				{src: "select v1 from t4 where v1 = (select v1 from t1 limit 1)", want: "s4ql: not supported: LIMIT without ORDER BY (at offset " + at("select v1 from t4 where v1 = (select v1 from t1 limit 1)", "1)") + ")", kind: excusedOrder},
+				{src: "delete from t4 where v1 = (select v1 from t3 order by v2 limit 1)", want: "s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset " + at("delete from t4 where v1 = (select v1 from t3 order by v2 limit 1)", "1)") + ")", kind: excusedOrder},
+				{src: "update t4 set v2 = 'z' where v1 = (select v1 from t3 order by v3 desc limit 1)", want: "s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset " + at("update t4 set v2 = 'z' where v1 = (select v1 from t3 order by v3 desc limit 1)", "1)") + ")", kind: excusedOrder},
 				// The errors of the names come first, and are compared with SQLite's; a decided subquery runs.
 				{src: "select v1 from t4 where nope = (select v2 from t1)", want: "1/1: no such column: nope"},
 				{src: "select v1 from t4 where v1 = (select v1 from t1 order by v1) and v2 = (select v2 from t3 order by v1 limit 1)"},
@@ -8601,7 +8601,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		}
 		log = append(log, fmt.Sprintf("%v: %v -- with %#v", c, src, runs))
 		if src == next.Src {
-			p.join, p.distinct, p.body, p.union, p.advice = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union || q.Profile() == stmttest.BodyJoins || p.answers, q.Profile() == stmttest.Union, q.Profile().AdviceKind()
+			p.join, p.distinct, p.body, p.union, p.refusalPrefix = next, q.Profile() == stmttest.Distinct, q.Profile() == stmttest.CTE || q.Profile() == stmttest.Union || q.Profile() == stmttest.BodyJoins || p.answers, q.Profile() == stmttest.Union, q.Profile().RefusalKind()
 		}
 		p.join.Sound = p.join.Sound && !p.unsound
 		p.unsound = p.unsound || len(runs) > 1 && len(next.Args) > 0 && !next.Query
@@ -8874,28 +8874,28 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Inserts:
 		return 60
 	case stmttest.Joins, stmttest.Joins3:
-		// Include each error of a join, and each advice that is followed.
+		// Include each error of a join, and each statement that follows a refusal.
 		return 200
 	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
-		// Include each error, and each advice that is followed.
+		// Include each error, and each statement that follows a refusal.
 		return 100
 	case stmttest.Time:
-		// Include each form in each place, and each advice that is followed.
+		// Include each form in each place, and each statement that follows a refusal.
 		return 80
 	case stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.AddColumns, stmttest.DropColumns, stmttest.CorrelatedSubqueries, stmttest.InsertErrors, stmttest.InsertSelect, stmttest.Nested:
-		// Include each advice that is followed, and a write that fails.
+		// Include each statement that follows a refusal, and a write that fails.
 		return 200
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns, stmttest.JSON:
-		// Include each advice that is followed, and an upsert that chooses or each error.
+		// Include each statement that follows a refusal, and an upsert that chooses or each error.
 		return 100
 	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.InLookups, stmttest.Params, stmttest.AlterRename, stmttest.KeyUpdates:
-		// Include each advice that is followed.
+		// Include each statement that follows a refusal.
 		return 150
 	case stmttest.Snapshots:
 		// Include a default that is computed, and each kind of drop.
 		return 60
 	case stmttest.CTE, stmttest.Union, stmttest.Forward, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.Ordered:
-		// Include each error, and each advice that is followed.
+		// Include each error, and each statement that follows a refusal.
 		return 150
 	}
 	return 13

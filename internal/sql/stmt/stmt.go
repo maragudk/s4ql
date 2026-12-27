@@ -1115,12 +1115,6 @@ func (f Function) Chooses() bool {
 	return f >= FuncCoalesce && f <= FuncIf || f == FuncMin || f == FuncMax
 }
 
-// Compares reports whether the function gives one of its arguments by what they compare as: [FuncNullif],
-// [FuncMin], or [FuncMax].
-func (f Function) Compares() bool {
-	return f == FuncNullif || f == FuncMin || f == FuncMax
-}
-
 // String of the function: its name as SQL writes it, such as lower, which is cast for every
 // [Function.Cast], or "" for no function.
 func (f Function) String() string {
@@ -1299,18 +1293,6 @@ func (e Expression) Always() int {
 		return 1
 	}
 	return len(e.Operands)
-}
-
-// HasSpelledLiteral reports whether e holds a real, a blob, an integer beyond 32 bits, or 0, which GROUP BY and
-// ORDER BY match by its text, so that 1.0 and 1.00 are two, and 0 and -0.
-func (e Expression) HasSpelledLiteral() bool {
-	switch v := e.Value.(type) {
-	case Real, Blob:
-		return true
-	case Integer:
-		return v == 0 || v < -math.MaxInt32 || v > math.MaxInt32
-	}
-	return slices.ContainsFunc(e.Operands, Expression.HasSpelledLiteral)
 }
 
 // Present reports whether e is an expression, and not the zero Expression.

@@ -30,11 +30,6 @@ type WindowModel struct {
 	// total is whether the ORDER BY leaves no two rows tied.
 	total   bool
 	refusal string
-	// missing are the columns of the keys that the window at the offset refusedAt lacks, if it is refused,
-	// each after the name of its table, and beside what the message says of other unique columns, where text writes
-	// a column as in missing.
-	missing [][2]string
-	beside  func(text func(side, position int) string) string
 	// needs are the names of the unique indexes that tell the rows apart in a window or under the LIMIT, as
 	// [JoinModel.Needs].
 	needs     string
@@ -58,28 +53,6 @@ type windowTerm struct {
 	descending bool
 	// position is whether the text has the position of the result column.
 	position bool
-}
-
-// refusalNames reports whether the refusal got names the column of each key that the window lacks, in
-// their order and as a statement can write it, and stands at the window.
-func (w *WindowModel) refusalNames(got string) bool {
-	var bare, qualified []string
-	for _, m := range w.missing {
-		bare = append(bare, nameInAdvice(m[1]))
-		qualified = append(qualified, nameInAdvice(m[0])+"."+nameInAdvice(m[1]))
-	}
-	is := func(columns []string, table bool) bool {
-		beside := w.beside(func(side, position int) string {
-			name := nameInAdvice(w.visits.tables[side].Columns[position].Name)
-			if table {
-				name = nameInAdvice(w.visits.names[side]) + "." + name
-			}
-			return name
-		})
-		return asciiFold(got) == asciiFold(fmt.Sprintf("%vadd %v to the ORDER BY of its window%v (at offset %v)", refusedWindow, strings.Join(columns, ", "), beside, w.refusedAt))
-	}
-	// A select of one table can leave its columns unqualified.
-	return is(qualified, true) || len(w.visits.tables) == 1 && is(bare, false)
 }
 
 // ZerosError is the error of [PlanWindow] for a select whose GROUP BY computes a real that no min or max
@@ -402,7 +375,7 @@ func (w *WindowModel) order() error {
 	return err
 }
 
-const refusedWindow = "row_number under an ORDER BY that can tie; "
+const refusedWindow = "row_number under an ORDER BY that can tie"
 
 // WindowRefusal reports whether a refusal with the message is one that a [WindowModel] decides.
 func WindowRefusal(message string) bool {
@@ -423,26 +396,6 @@ func (w *WindowModel) refuse() {
 			continue
 		}
 		w.refusal, w.refusedAt = refusedWindow, e.Span.Start
-		var tied []int
-		for side, t := range w.visits.tables {
-			if _, ok := t.tellsApart(w.has(e.Operands, side)); ok {
-				continue
-			}
-			tied = append(tied, side)
-			for _, position := range KeyOf(t.Columns) {
-				if !w.has(e.Operands, side)(position) {
-					w.missing = append(w.missing, [2]string{w.visits.names[side], t.Columns[position].Name})
-				}
-			}
-		}
-		w.beside = func(text func(side, position int) string) string {
-			beside := ""
-			for _, side := range tied {
-				t := w.visits.tables[side]
-				beside += besideKey(t.Columns, t.uniqueSets(), w.has(e.Operands, side), func(position int) string { return text(side, position) })
-			}
-			return beside
-		}
 		return
 	}
 	m := *w.visits
@@ -451,7 +404,7 @@ func (w *WindowModel) refuse() {
 	w.refusal = m.Refusal()
 }
 
-// Refusal is the start of the message with which s4ql refuses the statement, or "".
+// Refusal is the message with which s4ql refuses the statement, or "".
 func (w *WindowModel) Refusal() string { return w.refusal }
 
 // Early reports whether the statement fails before it reads a row of its tables: as soon as it is called,
@@ -741,13 +694,12 @@ func (w *WindowModel) Judge(got JoinOutcome, count func(kind string)) (string, e
 	}
 	if w.refusal != "" || got.Refused != "" {
 		switch {
-		case w.refusal == "" || !refusedWith(got.Refused, w.refusal) || w.missing != nil && !w.refusalNames(got.Refused):
-			return fmt.Sprintf("the engine refuses the window function with %q, and the rules with %q for the columns %q", got.Refused, w.refusal, w.missing), nil
+		case w.refusal == "" || !refusedWith(got.Refused, w.refusal) || w.refusal == refusedWindow && !strings.HasSuffix(got.Refused, fmt.Sprintf(" (at offset %v)", w.refusedAt)):
+			return fmt.Sprintf("the engine refuses the window function with %q, and the rules with %q", got.Refused, w.refusal), nil
 		case len(got.Rows) > 0:
 			return fmt.Sprintf("the engine refuses the window function after the rows %v", got.Rows), nil
 		}
-		kind, _, _ := strings.Cut(w.refusal, "; ")
-		kind, _, _ = strings.Cut(kind, " on ")
+		kind, _, _ := strings.Cut(w.refusal, " on ")
 		count("refused by the rules: " + kind)
 		return "", nil
 	}

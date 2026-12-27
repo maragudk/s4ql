@@ -12,7 +12,7 @@ import (
 // deletes, and selects of what the others stored.
 type insertErrorSequence struct {
 	setup []string
-	// queue holds the setup, and then the calls that follow the advice of a refusal.
+	// queue holds the setup, and then the calls that follow a refusal.
 	queue []Call
 }
 
@@ -233,16 +233,16 @@ func (s *insertErrorSequence) draw(d *insertErrorDraw) Call {
 	return d.insert()
 }
 
-// refused gives an INSERT OR or a REPLACE beside an ON CONFLICT, which s4ql refuses with advice, and puts the
-// insert that follows it in the queue.
+// refused gives an INSERT OR or a REPLACE beside an ON CONFLICT, which s4ql refuses, and puts the insert that follows
+// it in the queue.
 func (s *insertErrorSequence) refused(d *insertErrorDraw) Call {
 	row := fmt.Sprintf("(%v, %v, 'r', null)", 1+d.r.IntN(9), d.r.IntN(5))
-	forms := []struct{ why, head, conflict, advice, follow string }{
-		{"leave OR IGNORE out for DO NOTHING without columns", "insert or ignore", " on conflict (k) do nothing", "write ON CONFLICT DO NOTHING without columns and without OR IGNORE", " on conflict do nothing"},
-		{"leave OR IGNORE out beside DO UPDATE", "insert or ignore", " on conflict (k) do update set n = excluded.n", "leave OR IGNORE out if no row has unique values that another row has", ""},
-		{"leave OR REPLACE out", "insert or replace", " on conflict (k) do update set n = excluded.n", "leave OR REPLACE out if no row has unique values that another row has", ""},
-		{"write INSERT for REPLACE", "replace", " on conflict (k) do nothing", "write INSERT if no row has unique values that another row has", ""},
-		{"leave OR FAIL out beside DO UPDATE", "insert or fail", " on conflict (k) do update set n = excluded.n", "leave OR FAIL out", ""},
+	forms := []struct{ why, head, conflict, form, follow string }{
+		{"leave OR IGNORE out for DO NOTHING without columns", "insert or ignore", " on conflict (k) do nothing", "INSERT OR IGNORE with ON CONFLICT", " on conflict do nothing"},
+		{"leave OR IGNORE out beside DO UPDATE", "insert or ignore", " on conflict (k) do update set n = excluded.n", "INSERT OR IGNORE with ON CONFLICT", ""},
+		{"leave OR REPLACE out", "insert or replace", " on conflict (k) do update set n = excluded.n", "INSERT OR REPLACE with ON CONFLICT", ""},
+		{"write INSERT for REPLACE", "replace", " on conflict (k) do nothing", "REPLACE with ON CONFLICT", ""},
+		{"leave OR FAIL out beside DO UPDATE", "insert or fail", " on conflict (k) do update set n = excluded.n", "INSERT OR FAIL with ON CONFLICT DO UPDATE", ""},
 	}
 	f := forms[d.r.IntN(len(forms))]
 	follow := f.conflict
@@ -251,7 +251,7 @@ func (s *insertErrorSequence) refused(d *insertErrorDraw) Call {
 	}
 	s.queue = append(s.queue, Call{Src: "insert into e values " + row + follow, Follows: f.why, Supported: true})
 	c := d.call(f.head + " into e values " + row + f.conflict)
-	c.Supported, c.Refusal, c.Advice = false, f.why, f.advice
+	c.Supported, c.Refusal, c.Form = false, f.why, f.form
 	return c
 }
 
@@ -273,7 +273,7 @@ func InsertErrorKinds(c Call, err string, count func(kind string)) {
 			count("an insert without an error")
 		}
 		if c.Follows != "" {
-			count("advice followed: " + c.Follows)
+			count("follows a refusal: " + c.Follows)
 		}
 		return
 	}

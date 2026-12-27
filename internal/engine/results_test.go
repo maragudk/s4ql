@@ -236,7 +236,7 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("alias in WHERE", "n > 5", "select i + 1 as n from t where k > 0 and n > 5 order by k")
 		w.refused("alias in WHERE", "n = 3", "select i + 1 as n from t where 3 = k and n = 3")
 		w.refused("alias in WHERE", "n + 1", "select i + 1 as n, i + 2 as m from t where n + 1 < m")
-		const inside = "alias of the select list in a subquery; write the column or the expression that it names in its place"
+		const inside = "alias of the select list in a subquery"
 		w.refused(inside, "n)", "select s || 'x' as n from t where s = (select x from u where x = n)")
 		w.refused(inside, "n from u", "select s || 'x' as n from t where s = (select n from u)")
 		w.refused("alias in WHERE", "n > 1", "select i + 1 as n from t where n > 1 and k = (select k from u where x = s)")
@@ -246,7 +246,7 @@ func TestEngine_selectList(t *testing.T) {
 		// refused for its ORDER BY, which the rules of the generated checks take too.
 		src := "select max(i) as n from t where i = (select k from u where x = n order by n limit 1)"
 		got := w.byKey.query(src).message
-		is.Equal(t, fmt.Sprintf("s4ql: not supported: column outside a subquery in its ORDER BY; leave it out, as it orders nothing (at offset %v)", strings.Index(src, "n limit")), got)
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: column outside a subquery in its ORDER BY (at offset %v)", strings.Index(src, "n limit")), got)
 		s, err := stmt.Check(src)
 		is.NotError(t, err)
 		rules := prepareRefusals(t, w.o, s, nil, true, "misuse of aggregate: max()")
@@ -536,13 +536,13 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("ORDER BY without FROM", "order", "select 1 as n order by n")
 		w.refused("LIMIT without FROM", "limit", "select 1 limit 1")
 		w.refused("aggregate without FROM", ";", "select count(*);")
-		w.refused("function that s4ql does not have; compute the value in the application and pass it as a ?", "quote", "select 1, quote(-1) where 1")
+		w.refused("function that s4ql does not have", "quote", "select 1, quote(-1) where 1")
 		w.refused("alias without AS", "n", "select 1 n")
 		w.same(true, "select distinct 1, 1")
-		w.refused("value of a condition in parentheses; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END in their place", "(1 = 1)", "select (1 = 1) + 1")
+		w.refused("value of a condition in parentheses", "(1 = 1)", "select (1 = 1) + 1")
 		w.refused("comparison as an operand", "1 = 1 =", "select 1 = 1 = 1")
-		w.refused("NOT operator; write the opposite operator: = and <>, < and >=, > and <=, IS NULL and IS NOT NULL, IN and NOT IN are opposites", "not", "select not null is null")
-		w.refused("parentheses; leave them out, which gives the same value", "(1)", "select (1)")
+		w.refused("NOT operator", "not", "select not null is null")
+		w.refused("parentheses", "(1)", "select (1)")
 		w.refused("SELECT without FROM", ")", "select exists (select 1)")
 		w.refused("GROUP BY clause", "group", "select 1 group by 1")
 		// The refusal names the first refused clause in the text.
@@ -550,7 +550,7 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("WINDOW clause", "window", "select 1 window w as () order by 1 limit 1")
 		w.refused("ORDER BY without FROM", "order", "select 1 order by 1 limit 1")
 		w.refused("SELECT without FROM", ")", "select * from t where k = (select k)")
-		w.refused("result column other than a column or *; write the value in place of the subquery", "1)", "select * from t where k = (select 1)")
+		w.refused("result column other than a column or *", "1)", "select * from t where k = (select 1)")
 		w.refused("TRUE or FALSE", "true", "select true")
 		w.refused("string in arithmetic", "'a'", "select 'a' + 1")
 		// SQLite's syntax error comes before any refusal.

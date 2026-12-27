@@ -74,7 +74,7 @@ func (p *pair) selectedOutcome(src string, c call, s *stmt.Insert, args, raw []a
 		if r.failed != before {
 			return fmt.Sprintf("a refusal comes at the step %q", before)
 		}
-		if why := p.join.JudgeAdvice(r.err, p.selectedReached); why != "" {
+		if why := p.join.JudgeRefusal(r.err, p.selectedReached); why != "" {
 			return why
 		}
 		p.y.excused(excusedListedRefusal)
@@ -108,7 +108,7 @@ func (p *pair) selectedOutcome(src string, c call, s *stmt.Insert, args, raw []a
 		return ""
 	}
 	if p.join.Src == src && p.join.Follows != "" && (r.failed == "" || r.err == "no rows") {
-		p.selectedReached("advice followed: " + p.join.Follows)
+		p.selectedReached("follows a refusal: " + p.join.Follows)
 	}
 	plan, err := p.selectedPlan(src, s, args, r.event, o)
 	if err != nil {

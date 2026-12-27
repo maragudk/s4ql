@@ -11,7 +11,7 @@ import (
 )
 
 func TestSequence_unions(t *testing.T) {
-	t.Run("should write compounds that the statement pass takes, and each refusal with its advice", func(t *testing.T) {
+	t.Run("should write compounds that the statement pass takes, and each refusal with its form", func(t *testing.T) {
 		compounds, refused, followed := map[string]int{}, map[string]int{}, map[string]int{}
 		for k := range uint64(40) {
 			q, err := stmttest.NewSequence(stmttest.Union.Seed(k))
@@ -22,7 +22,7 @@ func TestSequence_unions(t *testing.T) {
 				if c.Refusal != "" {
 					refused[c.Refusal]++
 					if !c.Supported {
-						is.True(t, err != nil && strings.Contains(err.Error(), c.Advice), c.Src)
+						is.True(t, err != nil && stmttest.RefusedForm(err.Error()) == c.Form, c.Src)
 					}
 				}
 				if c.Supported {

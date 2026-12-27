@@ -14,7 +14,7 @@ type cteSequence struct {
 	setup []string
 	// indexes are the names of the indexes of the setup.
 	indexes []string
-	// queue holds the setup, and the calls that follow the advice of a refusal.
+	// queue holds the setup, and the calls that follow a refusal.
 	queue []Call
 }
 
@@ -687,42 +687,41 @@ func (d *cteDraw) call() Call {
 	return c
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts the one that the advice leads to in
-// the queue.
+// refused draws a statement that s4ql refuses, and puts one that it runs in the queue.
 func (s *cteSequence) refused(r Rand) Call {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
 	where := pick("", "", " where h > 1", " where g = 1", " where s is not null")
-	refuse := func(why, src, advice, follow string) Call {
+	refuse := func(why, src, form, follow string) Call {
 		if follow != "" {
 			s.queue = append(s.queue, Call{Src: follow, Query: true, Supported: true, Follows: why})
 		}
-		return Call{Src: src, Query: true, Refusal: why, Advice: advice}
+		return Call{Src: src, Query: true, Refusal: why, Form: form}
 	}
 	// Whether a statement is refused for a LIMIT depends on its table, so its text alone is supported.
-	ties := func(why, src, advice, follow string) Call {
-		c := refuse(why, src, advice, follow)
+	ties := func(why, src, form, follow string) Call {
+		c := refuse(why, src, form, follow)
 		c.Supported = true
 		return c
 	}
 	a := pick("g", "s", "h")
 	switch r.IntN(12) {
 	case 0:
-		return ties("order by the key of the body", fmt.Sprintf("select %v from (select %[1]v, k from items%v) as x order by %[1]v limit 3", a, where), "can tie in the ORDER BY; order by k too",
+		return ties("order by the key of the body", fmt.Sprintf("select %v from (select %[1]v, k from items%v) as x order by %[1]v limit 3", a, where), "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
 			fmt.Sprintf("select %v from (select %[1]v, k from items%v) as x order by %[1]v, k limit 3", a, where))
 	case 1:
-		return ties("show the key of the body", fmt.Sprintf("with x as (select %v from items%v) select %[1]v from x order by %[1]v limit 3", a, where), "add k to its list, and order by it too",
+		return ties("show the key of the body", fmt.Sprintf("with x as (select %v from items%v) select %[1]v from x order by %[1]v limit 3", a, where), "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
 			fmt.Sprintf("with x as (select %v, k from items%v) select %[1]v from x order by %[1]v, k limit 3", a, where))
 	case 2:
-		return ties("order by the groups of the body", fmt.Sprintf("select n from (select %v, count(*) as n from items%v group by %[1]v) as x order by n desc limit 2", a, where), "order by "+a+" too",
+		return ties("order by the groups of the body", fmt.Sprintf("select n from (select %v, count(*) as n from items%v group by %[1]v) as x order by n desc limit 2", a, where), "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
 			fmt.Sprintf("select n from (select %v, count(*) as n from items%v group by %[1]v) as x order by n desc, %[1]v limit 2", a, where))
 	case 3:
-		return refuse("move the order out of the body", fmt.Sprintf("with x as (select k, %v from items%v order by %[1]v desc, k) select * from x", a, where), "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows",
+		return refuse("move the order out of the body", fmt.Sprintf("with x as (select k, %v from items%v order by %[1]v desc, k) select * from x", a, where), "ORDER BY without LIMIT in a CTE or a subquery in FROM",
 			fmt.Sprintf("with x as (select k, %v from items%v) select * from x order by %[1]v desc, k", a, where))
 	case 4:
-		return refuse("leave out RECURSIVE", fmt.Sprintf("with recursive x as (select k, %v from items%v) select %[1]v from x", a, where), "leave out RECURSIVE where no CTE reads itself",
+		return refuse("leave out RECURSIVE", fmt.Sprintf("with recursive x as (select k, %v from items%v) select %[1]v from x", a, where), "WITH RECURSIVE",
 			fmt.Sprintf("with x as (select k, %v from items%v) select %[1]v from x", a, where))
 	case 5:
-		return refuse("leave out the hint", "with x as "+pick("materialized", "not materialized")+" (select k from items"+where+") select k from x", "MATERIALIZED; leave out the hint",
+		return refuse("leave out the hint", "with x as "+pick("materialized", "not materialized")+" (select k from items"+where+") select k from x", "MATERIALIZED",
 			"with x as (select k from items"+where+") select k from x")
 	case 6:
 		return besidesCall(drawBesides(r, true))
@@ -736,10 +735,10 @@ func (s *cteSequence) refused(r Rand) Call {
 		}
 		return besidesCall(src, form)
 	case 9:
-		return refuse("leave out the CTE that nothing reads", "with x as (select k from owners order by k) select k, "+a+" from items"+where, "part of a CTE that nothing reads; leave out the CTE", "select k, "+a+" from items"+where)
+		return refuse("leave out the CTE that nothing reads", "with x as (select k from owners order by k) select k, "+a+" from items"+where, "part of a CTE that nothing reads", "select k, "+a+" from items"+where)
 	case 10:
-		return refuse("run the parts of a compound alone", "select k from owners where k = (select max(k) from items"+where+" union all select k from owners)", "compound SELECT as a value; run it in a statement of its own first", "")
+		return refuse("run the parts of a compound alone", "select k from owners where k = (select max(k) from items"+where+" union all select k from owners)", "compound SELECT as a value", "")
 	}
-	return refuse("run the subquery alone", "with x as (select k, h from items"+where+") select k from owners where k = (select max(h) from x)", "CTE in a subquery; run the subquery in a statement of its own",
+	return refuse("run the subquery alone", "with x as (select k, h from items"+where+") select k from owners where k = (select max(h) from x)", "CTE in a subquery",
 		"with x as (select k, h from items"+where+") select max(h) from x")
 }

@@ -86,7 +86,7 @@ func (s *Select) ResolveGroups(columns func(Name) int) (resolved *Select, err er
 	}
 	c.GroupBy = keys
 	if !ambiguous && !failsGroups(keys) {
-		a.r.checkGroupTerms(keys, c.Results, c.GroupOffsets, c.Having != nil)
+		a.r.checkGroupTerms(keys, c.GroupOffsets)
 		a.r.checkGroups(&c, a.groupsCheck)
 	}
 	return &c, nil
@@ -154,10 +154,10 @@ func (r *recognizer) position(x ast.Expr) (int, int, bool) {
 // is the same for every row.
 func (r *recognizer) refuseConstant(x ast.Expr) {
 	if positionInDisguise(x) {
-		r.reject("position in ORDER BY other than a decimal number; write the number alone")
+		r.reject("position in ORDER BY other than a decimal number")
 	}
 	if isConstant(x) {
-		r.reject("value in ORDER BY; leave out the term, which orders nothing")
+		r.reject("value in ORDER BY")
 	}
 }
 
@@ -240,26 +240,6 @@ func (c OrderColumn) target(results []ResultColumn) string {
 	return resultTarget(results, c.Result)
 }
 
-// listedAdvice says what to write in place of an expression in the ORDER BY of a statement.
-const listedAdvice = "add it to the select list with an alias that is no column, and order by the alias"
-
-// orderAdvice says what to write in place of an expression in an ORDER BY that takes names and positions
-// only: of the subquery of EXISTS if exists, of a scalar subquery inside another statement, or of a
-// statement.
-func (r *recognizer) orderAdvice(exists, limited bool) string {
-	switch {
-	case exists:
-		return "leave out the term, which decides nothing in EXISTS"
-	case r.inSubquery() && !limited:
-		return "leave out the term, which decides nothing in a subquery without LIMIT"
-	case r.inBody:
-		return "read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
-	case r.inner.Present():
-		return "read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
-	}
-	return listedAdvice
-}
-
 // groupPosition gives the grouping term of the result column at the position p, or a value for SQLite's
 // error if no result column is there. at is its offset.
 func groupPosition(p, at int, results []ResultColumn) Expression {
@@ -270,56 +250,29 @@ func groupPosition(p, at int, results []ResultColumn) Expression {
 }
 
 // checkGroupTerms refuses the first of the grouping terms keys, at the offsets, that [recognizer.checkGroupTerm]
-// refuses, where having is whether the select has a HAVING.
-func (r *recognizer) checkGroupTerms(keys []Expression, results []ResultColumn, offsets []int, having bool) {
+// refuses.
+func (r *recognizer) checkGroupTerms(keys []Expression, offsets []int) {
 	for i, e := range keys {
-		r.checkGroupTerm(e, keys[:i], results, len(keys), offsets[i], having)
+		r.checkGroupTerm(e, keys[:i], offsets[i])
 	}
 }
 
-// checkGroupTerm refuses the grouping term e, at the offset at, after the terms keys and out of terms, with the
-// select list results.
-func (r *recognizer) checkGroupTerm(e Expression, keys []Expression, results []ResultColumn, terms, at int, having bool) {
+// checkGroupTerm refuses the grouping term e, at the offset at, after the terms keys.
+func (r *recognizer) checkGroupTerm(e Expression, keys []Expression, at int) {
 	refuse := func(what string) {
 		panic(stop{&NotSupportedError{What: what, Offset: at}})
 	}
 	switch {
 	case e.Kind == ExprWindow:
-		refuse("window function in GROUP BY; leave out the term, since a window function sees the groups")
+		refuse("window function in GROUP BY")
 	case e.Random():
-		refuse("randomblob in GROUP BY; group the rows in the application")
+		refuse("randomblob in GROUP BY")
 	case !e.HasColumn():
-		refuse(r.groupValueRefusal(results, terms, having))
+		refuse("value in GROUP BY")
 	case slices.ContainsFunc(keys, func(key Expression) bool { return r.sameKey(e, key) }):
 		// A column in another spelling is taken here: only the tables tell whether its name is ambiguous.
-		refuse("column named twice in GROUP BY; leave out the later one")
+		refuse("column named twice in GROUP BY")
 	}
-}
-
-// groupValueRefusal of a grouping term that is one value for every row, out of terms. Alone it makes one group
-// of all rows, and none of no rows, unlike an aggregate without GROUP BY.
-func (r *recognizer) groupValueRefusal(results []ResultColumn, terms int, having bool) string {
-	const (
-		what = "value in GROUP BY; "
-		one  = "leave out GROUP BY, with any DISTINCT, ORDER BY, and LIMIT above zero, and add count(*) > 0 to HAVING"
-	)
-	switch {
-	case terms > 1:
-		return what + "leave out the term, which groups nothing"
-	case having, slices.ContainsFunc(results, func(rc ResultColumn) bool {
-		_, refusal, _ := forbiddenBesideAggregate(nil, rc, 0, func(Name) bool { return false })
-		return refusal != ""
-	}):
-		// A min or a max of any clause decides which row SQLite takes a column from, also one of HAVING.
-		return what + "read the rows of the group in a statement of their own, and compute it in the application"
-	case hasAggregate(results):
-		return what + one
-	case r.inner.Present():
-		return what + "read the value in a statement of its own, and bind it, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
-	case r.inBody:
-		return what + "read the values in a statement of its own, and write them in the list, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
-	}
-	return what + "add count(*) to the select list, " + one
 }
 
 // failsGroups reports whether SQLite gives an error for the grouping terms keys whatever the table holds: for
@@ -341,7 +294,7 @@ func (r *recognizer) checkGroups(s *Select, c groupsCheck) {
 		}
 	}
 	if s.Distinct && c.grouped {
-		r.distinctGroups(s, c.limited)
+		r.distinctGroups(s)
 	}
 }
 
@@ -363,7 +316,7 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 		}
 		if key.HasAggregate() {
 			if check.set && !check.limited {
-				panic(stop{&NotSupportedError{What: "ORDER BY an aggregate in a subquery of IN without LIMIT; leave out ORDER BY, which decides nothing there", Offset: check.order}})
+				panic(stop{&NotSupportedError{What: "ORDER BY an aggregate in a subquery of IN without LIMIT", Offset: check.order}})
 			}
 			if check.scalar && (!check.grouped || !check.limited) {
 				at := c.Name.Offset
@@ -385,32 +338,11 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 			key = Expression{Kind: ExprColumn, Column: n}
 		}
 		if !key.HasColumn() && !key.Random() {
-			panic(stop{&NotSupportedError{What: "value in ORDER BY; leave out the term, which orders nothing", Offset: at}})
+			panic(stop{&NotSupportedError{What: "value in ORDER BY", Offset: at}})
 		}
 		group := r.matchGroup(s.GroupBy, key)
 		if group == 0 {
-			what := "ORDER BY other than a GROUP BY column"
-			one := key.HasColumn() && !key.Random() && r.allOutside(key)
-			switch advice := r.spelledApart(s.GroupBy, key); {
-			case advice == "" && !one:
-				// An expression of nothing but columns that the select groups by has one value in each group. A
-				// parameter in GROUP BY and one in ORDER BY are two.
-				if _, outside := columnOutside(key, func(n Name) bool {
-					return r.matchGroup(s.GroupBy, Expression{Kind: ExprColumn, Column: n}) > 0
-				}); !outside && key.Kind != ExprColumn && key.parameters() == 0 && !key.Random() && !s.Distinct {
-					what += "; add the expression to the end of GROUP BY too, which leaves the groups as they are"
-				}
-			case !check.limited:
-				what += "; leave out ORDER BY, which decides nothing in a subquery without LIMIT"
-			case one:
-				what += "; leave out the term, which has one value for all groups, and end the ORDER BY with the GROUP BY terms that it does not have"
-			case slices.Contains([]ExpressionKind{ExprCompare, ExprIsNull, ExprIn, ExprLike}, key.Kind):
-				// The calls below take no comparison.
-				what += "; " + advice + "; if not, read the rows in a statement of its own without GROUP BY, and choose the group in the application"
-			default:
-				what += "; " + advice + "; if not, order by min() or max() of the term, which can have several values in a group, and then by the GROUP BY terms"
-			}
-			panic(stop{&NotSupportedError{What: what, Offset: at}})
+			panic(stop{&NotSupportedError{What: "ORDER BY other than a GROUP BY column", Offset: at}})
 		}
 		if earlier, ok := seen[group]; ok && r.sameKey(key, earlier) {
 			// A term in another spelling is taken here, as [recognizer.checkGroupTerm] says.
@@ -422,7 +354,7 @@ func (r *recognizer) matchOrder(s *Select, check groupsCheck) {
 }
 
 // namedTwice refuses a term of ORDER BY that orders by what an earlier one orders by.
-const namedTwice = "column named twice in ORDER BY; leave out the later one"
+const namedTwice = "column named twice in ORDER BY"
 
 // aliasedTerms of the grouping terms of g with the result columns results: the number of the result column
 // whose alias each term is, by the index of the term, unless that result column is the column of that
@@ -442,21 +374,20 @@ func aliasedTerms(g *ast.GroupBy, keys []Expression, results []ResultColumn) map
 	return aliases
 }
 
-// namesAlias reports whether a name in x, outside its subqueries, is an alias of the result columns results,
-// and whether one is that of a window function.
-func namesAlias(results []ResultColumn, x ast.Expr) (alias, window bool) {
+// namesWindow reports whether a name in x, outside its subqueries, is the alias of a window function of the result
+// columns results.
+func namesWindow(results []ResultColumn, x ast.Expr) bool {
+	window := false
 	ast.Walk(x, func(n ast.Node) bool {
 		switch c := n.(type) {
 		case *ast.ColumnRef:
-			if c.Table.Present() {
-				return true
+			if !c.Table.Present() {
+				window = window || isWindow(results, aliasOf(results, asciiLower(dequote(c.Column))))
 			}
-			k := aliasOf(results, asciiLower(dequote(c.Column)))
-			alias, window = alias || k > 0, window || isWindow(results, k)
 		case *ast.Subquery, *ast.Exists:
 			return false
 		}
 		return true
 	})
-	return alias, window
+	return window
 }

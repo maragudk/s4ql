@@ -190,7 +190,7 @@ func (r *recognizer) with(w *ast.With) {
 	r.accept(w)
 	r.take(w.With)
 	if w.Recursive.Present() {
-		r.reject("WITH RECURSIVE; leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next")
+		r.reject("WITH RECURSIVE")
 	}
 	for i, c := range w.CTEs {
 		if i > 0 {
@@ -210,13 +210,13 @@ func (r *recognizer) with(w *ast.With) {
 }
 
 // unread reads the common table expression c, which the statement does not read. Where nothing names
-// it either, all that is not supported in it has one name, since leaving it out is the rewrite for
-// each. Something can name it where the statement is not supported, such as a second table of a join.
+// it either, all that is not supported in it has one name. Something can name it where the statement
+// is not supported, such as a second table of a join.
 func (r *recognizer) unread(c *ast.CTE) {
 	defer func() {
 		if v := recover(); v != nil {
 			if st, ok := v.(stop); ok && !names(r.tree, c, nameKey(c.Name)) {
-				st.err.What = "part of a CTE that nothing reads; leave out the CTE"
+				st.err.What = "part of a CTE that nothing reads"
 			}
 			panic(v)
 		}
@@ -241,7 +241,7 @@ func (r *recognizer) cte(c *ast.CTE, body *Body) {
 	}
 	r.take(c.As)
 	if c.Not.Present() || c.Materialized.Present() {
-		r.reject("MATERIALIZED; leave out the hint, which changes no row")
+		r.reject("MATERIALIZED")
 	}
 	r.take(c.LParen)
 	r.body(c.Select, c.RParen, nameKey(c.Name), body)
@@ -255,11 +255,11 @@ func (r *recognizer) body(sel *ast.Select, end ast.Token, name string, body *Bod
 	outer := r.reading
 	r.reading = reading{bodyEnd: end}
 	if v, ok := sel.First.(*ast.Values); ok && sel.With == nil && r.isNext(v.Values) {
-		r.reject("VALUES in a CTE or a subquery in FROM; write SELECT with the values of one row, without FROM")
+		r.reject("VALUES in a CTE or a subquery in FROM")
 	}
 	if len(sel.Compounds) > 0 && name != "" && names(sel, nil, name) {
 		panic(stop{&NotSupportedError{Offset: sel.Compounds[0].Op.Offset,
-			What: "CTE that reads itself; read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next"}})
+			What: "CTE that reads itself"}})
 	}
 	body.Select = r.statementSelect(sel)
 	r.reading = outer
@@ -290,11 +290,4 @@ func names(tree ast.Node, except *ast.CTE, name string) bool {
 		return !found
 	})
 	return found
-}
-
-// aggregatesIn reports whether the select list of core has an aggregate.
-func aggregatesIn(core *ast.SimpleSelect) bool {
-	return slices.ContainsFunc(core.Columns, func(c *ast.ResultColumn) bool {
-		return c.Expr != nil && aggregateResult(c.Expr)
-	})
 }

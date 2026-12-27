@@ -314,132 +314,79 @@ func TestEngine_schemaEvent(t *testing.T) {
 }
 
 func TestEngine_schemaRefusals(t *testing.T) {
-	d := newDuo(t, 0, "create table t (a int primary key, sql int, b int unique) strict, without rowid",
-		"create table \"it's\" (a int primary key) strict, without rowid", "create index i on t (b)", "insert into t values (1, 2, 3)",
-		"create table u (k text primary key) strict, without rowid", "insert into u values ('t')")
-	// write is src with the advice of its message followed, or empty where the message holds the statement
-	// to write, or there is none. It gives the rows of sqlite, or those of src where that is empty, in SQLite.
 	for _, test := range []struct {
-		src, want, write string
-		args             []any
-		sqlite           string
+		src, want string
 	}{
-		{src: "select * from sqlite_master", want: "* of sqlite_master; write type, name, tbl_name in its place, since its columns sql and rootpage are not kept (at offset 7)",
-			write: "select type, name, tbl_name from sqlite_master", sqlite: "select type, name, tbl_name from sqlite_master"},
-		{src: "select m.* from sqlite_master m", want: "* of sqlite_master; write m.type, m.name, m.tbl_name in its place, since its columns sql and rootpage are not kept (at offset 7)",
-			write: "select m.type, m.name, m.tbl_name from sqlite_master m", sqlite: "select type, name, tbl_name from sqlite_master"},
-		{src: "select a, * from sqlite_master x join t on t.a = 1 join sqlite_master \"Y\" on x.name = y.name", want: "* of sqlite_master; write x.type, x.name, x.tbl_name, t.*, \"Y\".type, \"Y\".name, \"Y\".tbl_name in its place, since its columns sql and rootpage are not kept (at offset 10)",
-			write: "select a, x.type, x.name, x.tbl_name, t.*, \"Y\".type, \"Y\".name, \"Y\".tbl_name from sqlite_master x join t on t.a = 1 join sqlite_master \"Y\" on x.name = y.name", sqlite: "select a, x.type, x.name, x.tbl_name, t.*, \"Y\".type, \"Y\".name, \"Y\".tbl_name from sqlite_master x join t on t.a = 1 join sqlite_master \"Y\" on x.name = y.name"},
-		{src: "select m.name, i.name from sqlite_master m left join pragma_index_list(m.name) i on i.origin <> 'pk' and (i.name = 'i' or i.name = 'sqlite_autoindex_t_2') where m.type = 'table'", want: "pragma_index_list; left join sqlite_master i ON i.type = 'index' AND lower(i.tbl_name) = lower(m.name) in its place, with AND and the condition that it has now in brackets, where only the name of the index can be read, which leaves out the index of a primary key; whether an index is unique cannot be read; write the name of the table before each column of the statement (at offset 53)",
-			write: "select m.name, i.name from sqlite_master m left join sqlite_master i ON i.type = 'index' AND lower(i.tbl_name) = lower(m.name) AND (i.name = 'i' or i.name = 'sqlite_autoindex_t_2') where m.type = 'table'"},
-		{src: "select * from sqlite_master x join sqlite_master y on x.name = y.name", want: "* of sqlite_master; write x.type, x.name, x.tbl_name, y.type, y.name, y.tbl_name in its place, since its columns sql and rootpage are not kept (at offset 7)",
-			write:  "select x.type, x.name, x.tbl_name, y.type, y.name, y.tbl_name from sqlite_master x join sqlite_master y on x.name = y.name",
-			sqlite: "select x.type, x.name, x.tbl_name, y.type, y.name, y.tbl_name from sqlite_master x join sqlite_master y on x.name = y.name"},
-		{src: "select name, SQL from sqlite_master", want: "column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read; if it is a column of another table, write the name of that table before it (at offset 13)"},
-		{src: `select "sql" from sqlite_master`, want: "column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read; if it is a column of another table, write the name of that table before it (at offset 7)"},
-		{src: "select a from t where exists (select 1 from sqlite_master where sql = 2)", want: "column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read; if it is a column of another table, write the name of that table before it (at offset 64)"},
-		{src: "select m.name from t join sqlite_master m on sql = 2", want: "column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read; if it is a column of another table, write the name of that table before it (at offset 45)"},
-		{src: "select m.name, (select max(sql) from t) from sqlite_master m", want: "column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read; if it is a column of another table, write the name of that table before it (at offset 27)",
-			write: "select m.name, (select max(t.sql) from t) from sqlite_master m", sqlite: "select m.name, (select max(sql) from t) from sqlite_master m"},
-		{src: "select name from sqlite_master as m order by m.sql", want: "column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read (at offset 45)"},
-		{src: "select rootpage from sqlite_master", want: "column rootpage of sqlite_master; pages are not numbered, and type, name, and tbl_name are what can be read; if it is a column of another table, write the name of that table before it (at offset 7)"},
-		{src: "select sqlite_master.rowid from sqlite_master", want: "rowid of sqlite_master; its rows have no number, and name is their key (at offset 7)"},
-		{src: "select name from sqlite_master order by _ROWID_", want: "_rowid_ of sqlite_master; its rows have no number, and name is their key; if it is a column of another table, write the name of that table before it (at offset 40)"},
-		{src: "select sqlite_schema.name from sqlite_master", want: "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column (at offset 7)",
-			write: "select m.name from sqlite_master m"},
-		{src: "select name from sqlite_schema where type = 'table'", want: "sqlite_schema; write sqlite_master, which is the same table (at offset 17)",
-			write: "select name from sqlite_master where type = 'table'"},
-		{src: "select name from main.sqlite_master where type = 'table'", want: "schema name before sqlite_master; write sqlite_master alone (at offset 17)",
-			write: "select name from sqlite_master where type = 'table'"},
-		{src: `select name from "Main".SQLite_schema`, want: "schema name before sqlite_schema; write sqlite_master alone (at offset 17)",
-			write: "select name from sqlite_master"},
-		{src: "select name from temp.sqlite_master", want: "schema name before sqlite_master; no table is temporary, and every table and index is in sqlite_master, so read that alone (at offset 17)"},
-		{src: "select name from sqlite_temp_master", want: "sqlite_temp_master; no table is temporary, and every table and index is in sqlite_master, so read that alone (at offset 17)"},
-		{src: "select name from sqlite_temp_schema", want: "sqlite_temp_schema; no table is temporary, and every table and index is in sqlite_master, so read that alone (at offset 17)"},
-		{src: "select seq from sqlite_sequence", want: "sqlite_sequence; no table has AUTOINCREMENT, so there is no such table, and sqlite_master lists the tables that there are (at offset 16)"},
-		{src: "pragma table_list", want: "PRAGMA table_list; write SELECT name FROM sqlite_master WHERE type = 'table', which leaves out the tables of SQLite itself (at offset 0)",
-			sqlite: "select name from pragma_table_list where name not like 'sqlite!_%' escape '!'"},
-		{src: "select name from pragma_table_list", want: "pragma_table_list; write SELECT name FROM sqlite_master WHERE type = 'table', which leaves out the tables of SQLite itself (at offset 17)",
-			sqlite: "select name from pragma_table_list where name not like 'sqlite!_%' escape '!'"},
-		{src: "PRAGMA main.index_list('t')", want: "PRAGMA index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower('t'), which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 0)",
-			sqlite: "select name from pragma_index_list('t') where origin <> 'pk'"},
-		{src: "select name from pragma_index_list(?)", args: []any{"t"}, want: "pragma_index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(?), which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 17)",
-			sqlite: "select name from pragma_index_list(?) where origin <> 'pk'"},
-		{src: `pragma table_info("it's")`, want: "PRAGMA table_info; the columns of a table t are those of the result of SELECT * FROM t WHERE 1 = 0, which gives no row, and its key, NOT NULL, and defaults cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower('it''s') (at offset 0)",
-			sqlite: `select count(distinct 1) from pragma_table_info('it''s')`},
-		{src: "pragma table_xinfo = nosuch", want: "PRAGMA table_xinfo; the columns of a table t are those of the result of SELECT * FROM t WHERE 1 = 0, which gives no row, and its key, NOT NULL, and defaults cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower('nosuch') (at offset 0)",
-			sqlite: `select count(distinct 1) from pragma_table_xinfo('nosuch')`},
-		{src: "select name from t join pragma_table_info(?1)", args: []any{"t"}, want: "pragma_table_info; the columns of a table t are those of the result of SELECT * FROM t WHERE 1 = 0, which gives no row, and its key, NOT NULL, and defaults cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(?); a statement has parameters of one kind, so where this one keeps its own, write for a ? of this advice a number that it does not have, such as ?2 (at offset 24)",
-			sqlite: `select count(distinct 1) from pragma_table_info(?1)`},
-		{src: "pragma index_info(i)", want: "PRAGMA index_info; the columns of an index cannot be read; for whether the index exists, write SELECT count(*) FROM sqlite_master WHERE type = 'index' AND lower(name) = lower('i'), which leaves out the index of a primary key (at offset 0)",
-			sqlite: `select count(distinct 1) from pragma_index_info('i')`},
-		{src: "select 1 from pragma_index_xinfo('nosuch')", want: "pragma_index_xinfo; the columns of an index cannot be read; for whether the index exists, write SELECT count(*) FROM sqlite_master WHERE type = 'index' AND lower(name) = lower('nosuch'), which leaves out the index of a primary key (at offset 14)",
-			sqlite: `select count(distinct 1) from pragma_index_xinfo('nosuch')`},
-		{src: "select exists (select * from sqlite_master order by 4)", want: "* of sqlite_master; write type, name, tbl_name in its place, since its columns sql and rootpage are not kept, and count each position in ORDER BY and GROUP BY anew (at offset 22)",
-			write: "select exists (select type, name, tbl_name from sqlite_master order by 3)"},
-		{src: "select *, length(name) from sqlite_master order by 6, 2", want: "* of sqlite_master; write type, name, tbl_name in its place, since its columns sql and rootpage are not kept, and count each position in ORDER BY and GROUP BY anew (at offset 7)",
-			write: "select type, name, tbl_name, length(name) from sqlite_master order by 4, 2", sqlite: "select type, name, tbl_name, length(name) from sqlite_master order by 4, 2"},
-		{src: "select exists (select *, * from sqlite_master)", want: "* of sqlite_master; write type, name, tbl_name in its place, since its columns sql and rootpage are not kept (at offset 22)",
-			write: "select exists (select type, name, tbl_name from sqlite_master)"},
-		{src: "select name, type from sqlite_master union all select type, name from sqlite_master as sqlite_schema order by sqlite_schema.name, 2", want: "name of a column in the ORDER BY of a compound that reads sqlite_master; write the position that it has in the list, as in ORDER BY 2 (at offset 110)",
-			write: "select name, type from sqlite_master union all select type, name from sqlite_master as sqlite_schema order by 1, 2"},
-		{src: "select t.sql as v, m.name from t join sqlite_master m on m.name = 't' union all select 0, 'u' as sql order by sql", want: "name of a column in the ORDER BY of a compound that reads sqlite_master; write the position that it has in the list, as in ORDER BY 2 (at offset 110)",
-			write: "select t.sql as v, m.name from t join sqlite_master m on m.name = 't' union all select 0, 'u' as sql order by 2"},
-		{src: "select *, length(name) from sqlite_master union all select *, length(name) from sqlite_master order by 6, 2", want: "* of sqlite_master; write type, name, tbl_name in its place, since its columns sql and rootpage are not kept, and count each position in ORDER BY and GROUP BY anew (at offset 7)",
-			write: "select type, name, tbl_name, length(name) from sqlite_master union all select type, name, tbl_name, length(name) from sqlite_master order by 4, 2", sqlite: "select type, name, tbl_name, length(name) from sqlite_master union all select type, name, tbl_name, length(name) from sqlite_master order by 4, 2"},
-		{src: "select sqlite_schema.* from sqlite_master join t as sqlite_schema on sqlite_master.name = 't'", want: "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column (at offset 7)"},
-		{src: "select name from sqlite_master m where exists (select 1 from u m where m.sql is not null)", want: "column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read; if it is a column of a table in the subquery, give that table another alias (at offset 71)"},
-		{src: "select name from sqlite_master m where exists (select 1 from t m where m.sql = 2)", want: "column sql of sqlite_master; the text of a statement is not kept, and type, name, and tbl_name are what can be read; if it is a column of a table in the subquery, give that table another alias (at offset 71)",
-			write: "select name from sqlite_master m where exists (select 1 from t x where x.sql = 2)"},
-		{src: "select name from sqlite_master where exists (select 1 from u as sqlite_schema where sqlite_schema.name = 't')", want: "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column (at offset 84)",
-			write: "select name from sqlite_master m where exists (select 1 from u as s where m.name = 't')"},
-		{src: "select name from sqlite_master where exists (select 1 from u as sqlite_master where sqlite_schema.name = 't')", want: "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column (at offset 84)",
-			write: "select name from sqlite_master m where exists (select 1 from u as s where m.name = 't')"},
-		{src: "select a from t sqlite_schema where exists (select 1 from sqlite_master where sqlite_schema.a = 1)", want: "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column (at offset 78)",
-			write: "select a from t s where exists (select 1 from sqlite_master where s.a = 1)"},
-		{src: "select sqlite_schema.name from sqlite_master join sqlite_master as sqlite_schema on sqlite_master.name = sqlite_schema.name", want: "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column (at offset 7)"},
-		{src: "select sqlite_schema.a from sqlite_master m join sqlite_master on m.name = sqlite_master.name join t as sqlite_schema on sqlite_schema.a = 1", want: "sqlite_schema before a column beside sqlite_master; give each table an alias of its own, and write that before the column (at offset 7)",
-			write: "select s.a from sqlite_master m join sqlite_master on m.name = sqlite_master.name join t as s on s.a = 1"},
-		{src: "with sqlite_master as (select 'shadow' as name) select name from main.sqlite_master", want: "schema name before sqlite_master; write sqlite_master alone, and give the common table expression of that name another (at offset 65)",
-			write: "with other as (select 'shadow' as name) select name from sqlite_master"},
-		{src: "with sqlite_master as (select 'shadow' as name) select name from sqlite_schema", want: "sqlite_schema; write sqlite_master, which is the same table, and give the common table expression of that name another (at offset 65)",
-			write: "with other as (select 'shadow' as name) select name from sqlite_master"},
-		{src: "with sqlite_schema as (select 1 as a) select a from sqlite_schema", want: "reserved table name (at offset 52)",
-			write: "with s as (select 1 as a) select a from s"},
-		{src: "with pragma_table_info as (select 1 as a) select a from pragma_table_info", want: "name of a virtual table of SQLite (at offset 56)",
-			write: "with s as (select 1 as a) select a from s"},
-		{src: "pragma table_list(T)", want: "PRAGMA table_list; write SELECT name FROM sqlite_master WHERE type = 'table' AND lower(name) = lower('T'), which leaves out the tables of SQLite itself (at offset 0)",
-			sqlite: "select name from pragma_table_list('T')"},
-		{src: "select name from pragma_table_list(?)", args: []any{"nosuch"}, want: "pragma_table_list; write SELECT name FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(?), which leaves out the tables of SQLite itself (at offset 17)",
-			sqlite: "select name from pragma_table_list(?)"},
-		{src: "pragma table_info(T)", want: "PRAGMA table_info; the columns of a table t are those of the result of SELECT * FROM t WHERE 1 = 0, which gives no row, and its key, NOT NULL, and defaults cannot be read; for whether the table exists, write SELECT count(*) FROM sqlite_master WHERE type = 'table' AND lower(name) = lower('T') (at offset 0)",
-			sqlite: "select count(distinct 1) from pragma_table_info('T')"},
-		{src: "pragma index_list(T)", want: "PRAGMA index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower('T'), which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 0)",
-			sqlite: "select name from pragma_index_list('T') where origin <> 'pk'"},
-		{src: "pragma index_info(I)", want: "PRAGMA index_info; the columns of an index cannot be read; for whether the index exists, write SELECT count(*) FROM sqlite_master WHERE type = 'index' AND lower(name) = lower('I'), which leaves out the index of a primary key (at offset 0)",
-			sqlite: "select count(distinct 1) from pragma_index_info('I')"},
-		{src: "pragma temp.index_list(t)", want: "PRAGMA index_list; no table is temporary, and every table and index is in sqlite_master, so read that alone (at offset 0)"},
-		{src: "select name from pragma_index_list('t', 'temp')", want: "pragma_index_list; no table is temporary, and every table and index is in sqlite_master, so read that alone (at offset 17)"},
-		{src: "select name from pragma_index_list('t', 'main')", want: "pragma_index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower('t'), which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 17)",
-			sqlite: "select name from pragma_index_list('t') where origin <> 'pk'"},
+		{src: "select * from sqlite_master", want: "* of sqlite_master (at offset 7)"},
+		{src: "select m.* from sqlite_master m", want: "* of sqlite_master (at offset 7)"},
+		{src: "select a, * from sqlite_master x join t on t.a = 1 join sqlite_master \"Y\" on x.name = y.name", want: "* of sqlite_master (at offset 10)"},
+		{src: "select m.name, i.name from sqlite_master m left join pragma_index_list(m.name) i on i.origin <> 'pk' and (i.name = 'i' or i.name = 'sqlite_autoindex_t_2') where m.type = 'table'", want: "pragma_index_list (at offset 53)"},
+		{src: "select * from sqlite_master x join sqlite_master y on x.name = y.name", want: "* of sqlite_master (at offset 7)"},
+		{src: "select name, SQL from sqlite_master", want: "column sql of sqlite_master (at offset 13)"},
+		{src: `select "sql" from sqlite_master`, want: "column sql of sqlite_master (at offset 7)"},
+		{src: "select a from t where exists (select 1 from sqlite_master where sql = 2)", want: "column sql of sqlite_master (at offset 64)"},
+		{src: "select m.name from t join sqlite_master m on sql = 2", want: "column sql of sqlite_master (at offset 45)"},
+		{src: "select m.name, (select max(sql) from t) from sqlite_master m", want: "column sql of sqlite_master (at offset 27)"},
+		{src: "select name from sqlite_master as m order by m.sql", want: "column sql of sqlite_master (at offset 45)"},
+		{src: "select rootpage from sqlite_master", want: "column rootpage of sqlite_master (at offset 7)"},
+		{src: "select sqlite_master.rowid from sqlite_master", want: "column rowid of sqlite_master (at offset 7)"},
+		{src: "select name from sqlite_master order by _ROWID_", want: "column _rowid_ of sqlite_master (at offset 40)"},
+		{src: "select sqlite_schema.name from sqlite_master", want: "sqlite_schema before a column beside sqlite_master (at offset 7)"},
+		{src: "select name from sqlite_schema where type = 'table'", want: "sqlite_schema (at offset 17)"},
+		{src: "select name from main.sqlite_master where type = 'table'", want: "schema name before sqlite_master (at offset 17)"},
+		{src: `select name from "Main".SQLite_schema`, want: "schema name before sqlite_schema (at offset 17)"},
+		{src: "select name from temp.sqlite_master", want: "schema name before sqlite_master (at offset 17)"},
+		{src: "select name from sqlite_temp_master", want: "sqlite_temp_master (at offset 17)"},
+		{src: "select name from sqlite_temp_schema", want: "sqlite_temp_schema (at offset 17)"},
+		{src: "select seq from sqlite_sequence", want: "sqlite_sequence (at offset 16)"},
+		{src: "pragma table_list", want: "PRAGMA table_list (at offset 0)"},
+		{src: "select name from pragma_table_list", want: "pragma_table_list (at offset 17)"},
+		{src: "PRAGMA main.index_list('t')", want: "PRAGMA index_list (at offset 0)"},
+		{src: "select name from pragma_index_list(?)", want: "pragma_index_list (at offset 17)"},
+		{src: `pragma table_info("it's")`, want: "PRAGMA table_info (at offset 0)"},
+		{src: "pragma table_xinfo = nosuch", want: "PRAGMA table_xinfo (at offset 0)"},
+		{src: "select name from t join pragma_table_info(?1)", want: "pragma_table_info (at offset 24)"},
+		{src: "pragma index_info(i)", want: "PRAGMA index_info (at offset 0)"},
+		{src: "select 1 from pragma_index_xinfo('nosuch')", want: "pragma_index_xinfo (at offset 14)"},
+		{src: "select exists (select * from sqlite_master order by 4)", want: "* of sqlite_master (at offset 22)"},
+		{src: "select *, length(name) from sqlite_master order by 6, 2", want: "* of sqlite_master (at offset 7)"},
+		{src: "select exists (select *, * from sqlite_master)", want: "* of sqlite_master (at offset 22)"},
+		{src: "select name, type from sqlite_master union all select type, name from sqlite_master as sqlite_schema order by sqlite_schema.name, 2", want: "name of a column in the ORDER BY of a compound that reads sqlite_master (at offset 110)"},
+		{src: "select t.sql as v, m.name from t join sqlite_master m on m.name = 't' union all select 0, 'u' as sql order by sql", want: "name of a column in the ORDER BY of a compound that reads sqlite_master (at offset 110)"},
+		{src: "select *, length(name) from sqlite_master union all select *, length(name) from sqlite_master order by 6, 2", want: "* of sqlite_master (at offset 7)"},
+		{src: "select sqlite_schema.* from sqlite_master join t as sqlite_schema on sqlite_master.name = 't'", want: "sqlite_schema before a column beside sqlite_master (at offset 7)"},
+		{src: "select name from sqlite_master m where exists (select 1 from u m where m.sql is not null)", want: "column sql of sqlite_master (at offset 71)"},
+		{src: "select name from sqlite_master m where exists (select 1 from t m where m.sql = 2)", want: "column sql of sqlite_master (at offset 71)"},
+		{src: "select name from sqlite_master where exists (select 1 from u as sqlite_schema where sqlite_schema.name = 't')", want: "sqlite_schema before a column beside sqlite_master (at offset 84)"},
+		{src: "select name from sqlite_master where exists (select 1 from u as sqlite_master where sqlite_schema.name = 't')", want: "sqlite_schema before a column beside sqlite_master (at offset 84)"},
+		{src: "select a from t sqlite_schema where exists (select 1 from sqlite_master where sqlite_schema.a = 1)", want: "sqlite_schema before a column beside sqlite_master (at offset 78)"},
+		{src: "select sqlite_schema.name from sqlite_master join sqlite_master as sqlite_schema on sqlite_master.name = sqlite_schema.name", want: "sqlite_schema before a column beside sqlite_master (at offset 7)"},
+		{src: "select sqlite_schema.a from sqlite_master m join sqlite_master on m.name = sqlite_master.name join t as sqlite_schema on sqlite_schema.a = 1", want: "sqlite_schema before a column beside sqlite_master (at offset 7)"},
+		{src: "with sqlite_master as (select 'shadow' as name) select name from main.sqlite_master", want: "schema name before sqlite_master (at offset 65)"},
+		{src: "with sqlite_master as (select 'shadow' as name) select name from sqlite_schema", want: "sqlite_schema (at offset 65)"},
+		{src: "with sqlite_schema as (select 1 as a) select a from sqlite_schema", want: "reserved table name (at offset 52)"},
+		{src: "with pragma_table_info as (select 1 as a) select a from pragma_table_info", want: "name of a virtual table of SQLite (at offset 56)"},
+		{src: "pragma table_list(T)", want: "PRAGMA table_list (at offset 0)"},
+		{src: "select name from pragma_table_list(?)", want: "pragma_table_list (at offset 17)"},
+		{src: "pragma table_info(T)", want: "PRAGMA table_info (at offset 0)"},
+		{src: "pragma index_list(T)", want: "PRAGMA index_list (at offset 0)"},
+		{src: "pragma index_info(I)", want: "PRAGMA index_info (at offset 0)"},
+		{src: "pragma temp.index_list(t)", want: "PRAGMA index_list (at offset 0)"},
+		{src: "select name from pragma_index_list('t', 'temp')", want: "pragma_index_list (at offset 17)"},
+		{src: "select name from pragma_index_list('t', 'main')", want: "pragma_index_list (at offset 17)"},
 		{src: "select name from pragma_index_list('t', ?)", want: "table-valued function (at offset 17)"},
 		{src: "pragma other.index_list(t)", want: "PRAGMA (at offset 0)"},
-		{src: "select m.name, p.name from sqlite_master m join pragma_index_list(m.name) p where m.type = 'table' and p.origin <> 'pk'", want: "pragma_index_list; join sqlite_master p ON p.type = 'index' AND lower(p.tbl_name) = lower(m.name) in its place, which leaves out the index of a primary key; whether an index is unique cannot be read; write the name of the table before each column of the statement (at offset 48)",
-			write: "select m.name, p.name from sqlite_master m join sqlite_master p ON p.type = 'index' AND lower(p.tbl_name) = lower(m.name) where m.type = 'table'"},
-		{src: "select name, (select count(*) from pragma_index_list(m.name) where origin <> 'pk') from sqlite_master m", want: "pragma_index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(?), which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 35)",
-			write: "select name, (select count(*) from sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(m.name)) from sqlite_master m", sqlite: "select name, (select count(*) from pragma_index_list(m.name) where origin <> 'pk') from sqlite_master m where type = 'table' union all select name, 0 from sqlite_master where type = 'index'"},
-		{src: "select i.name, x.name from sqlite_master i join pragma_index_list(i.name) x where i.type = 'table' and x.origin <> 'pk'", want: "pragma_index_list; join sqlite_master x ON x.type = 'index' AND lower(x.tbl_name) = lower(i.name) in its place, which leaves out the index of a primary key; whether an index is unique cannot be read; write the name of the table before each column of the statement (at offset 48)",
-			write: "select i.name, x.name from sqlite_master i join sqlite_master x ON x.type = 'index' AND lower(x.tbl_name) = lower(i.name) where i.type = 'table'"},
-		{src: "select 1 from sqlite_master i join pragma_index_list(i.name)", want: "pragma_index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower(?), which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 35)",
-			args: []any{"t"}, sqlite: "select name from pragma_index_list(?) where origin <> 'pk'"},
-		{src: "select name from temp.pragma_index_list('t')", want: "pragma_index_list; write SELECT name FROM sqlite_master WHERE type = 'index' AND lower(tbl_name) = lower('t'), which leaves out the index of a primary key; whether an index is unique cannot be read (at offset 17)",
-			sqlite: "select name from temp.pragma_index_list('t') where origin <> 'pk'"},
-		{src: "pragma foreign_key_list(t)", want: "PRAGMA foreign_key_list; the foreign keys of a table cannot be read (at offset 0)"},
+		{src: "select m.name, p.name from sqlite_master m join pragma_index_list(m.name) p where m.type = 'table' and p.origin <> 'pk'", want: "pragma_index_list (at offset 48)"},
+		{src: "select name, (select count(*) from pragma_index_list(m.name) where origin <> 'pk') from sqlite_master m", want: "pragma_index_list (at offset 35)"},
+		{src: "select i.name, x.name from sqlite_master i join pragma_index_list(i.name) x where i.type = 'table' and x.origin <> 'pk'", want: "pragma_index_list (at offset 48)"},
+		{src: "select 1 from sqlite_master i join pragma_index_list(i.name)", want: "pragma_index_list (at offset 35)"},
+		{src: "select name from temp.pragma_index_list('t')", want: "pragma_index_list (at offset 17)"},
+		{src: "pragma foreign_key_list(t)", want: "PRAGMA foreign_key_list (at offset 0)"},
 		{src: "pragma journal_mode", want: "PRAGMA (at offset 0)"},
 		{src: "select 1 from pragma_journal_mode", want: "name of a virtual table of SQLite (at offset 14)"},
 		{src: "explain pragma table_info(t)", want: "EXPLAIN (at offset 0)"},
-		{src: "select name from [sqlite_master]", want: "name in brackets (at offset 17)", write: "select name from sqlite_master"},
-		{src: "select 1 from t where 't' in sqlite_master", want: "IN of a table; write IN (SELECT ... FROM ...) with the column of the table (at offset 22)"},
+		{src: "select name from [sqlite_master]", want: "name in brackets (at offset 17)"},
+		{src: "select 1 from t where 't' in sqlite_master", want: "IN of a table (at offset 22)"},
 		{src: "insert into sqlite_master values (1, 2, 3, 4, 5)", want: "reserved table name (at offset 12)"},
 		{src: "insert into sqlite_schema (name) values ('x')", want: "reserved table name (at offset 12)"},
 		{src: "update sqlite_master set name = 'x'", want: "reserved table name (at offset 7)"},
@@ -454,29 +401,6 @@ func TestEngine_schemaRefusals(t *testing.T) {
 			_, err := stmt.Check(test.src)
 			is.True(t, err != nil, "it is refused")
 			is.Equal(t, "s4ql: not supported: "+test.want, err.Error())
-			write := test.write
-			if _, after, ok := strings.Cut(test.want, "write SELECT"); ok && write == "" {
-				write, _, _ = strings.Cut("SELECT"+after, " (at offset")
-				write, _, _ = strings.Cut(write, ", which")
-				write, _, _ = strings.Cut(write, "; a statement has parameters")
-			}
-			if write == "" {
-				is.Equal(t, "", test.sqlite, "SQLite's side of an advice that has no statement")
-				return
-			}
-			sqlite := test.sqlite
-			if sqlite == "" {
-				sqlite = test.src
-			}
-			got, want := d.i.queryValues(write, values(test.args)), d.o.run(t, sqlite, oracleArgs(test.args)...)
-			is.Equal(t, "", got.err)
-			is.Equal(t, "", want.err)
-			// Each ORDER BY of these is total.
-			if !strings.Contains(write, " order by ") {
-				slices.Sort(got.rows)
-				slices.Sort(want.rows)
-			}
-			is.EqualSlice(t, want.rows, got.rows)
 		})
 	}
 }
@@ -605,7 +529,7 @@ func judgeSchema(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 	case count != nil:
 		count("select beyond the models")
 		if c.Follows != "" {
-			count("advice followed: " + c.Follows)
+			count("follows a refusal: " + c.Follows)
 		}
 	}
 	if count != nil && stmttest.ReadsSchema(c.Src) {

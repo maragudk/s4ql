@@ -6,9 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"maragu.dev/s4ql/internal/sql/ast"
 	"maragu.dev/s4ql/internal/sql/parser"
-	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // twoKinds is what the refusal of a mix of parameters starts with.
@@ -135,7 +133,7 @@ func (r *recognizer) number(text string) int {
 	}
 	if digits := text[1:]; text != "?" && isNumber(digits) && digits != fmt.Sprint(number) {
 		// The name says one place among the arguments, and SQLite gives it another.
-		r.reject(fmt.Sprintf("parameter %v, which is number %v for SQLite, since it numbers names in the order of the text; write ?1 for the first argument, ?2 for the second, and so on, in place of every parameter", text, number))
+		r.reject(fmt.Sprintf("parameter %v, which is number %v for SQLite", text, number))
 	}
 	r.parameters = max(r.parameters, number)
 	if text == "?" {
@@ -152,9 +150,8 @@ func (r *recognizer) number(text string) int {
 // refuseParameter of the text, the next token, that s4ql does not read, or whose kind is not that of the
 // parameters before it.
 func (r *recognizer) refuseParameter(text string) {
-	// The advice of each refusal after this one is a parameter of the kind of those before it.
 	if first := r.numbering.first; first != "" && parameterKind(first) != parameterKind(text) && !r.numbering.takes(first, text) {
-		r.reject(fmt.Sprintf(twoKinds+", %v and %v; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name", first, text))
+		r.reject(fmt.Sprintf(twoKinds+", %v and %v", first, text))
 	}
 	name := text[1:]
 	switch {
@@ -164,16 +161,16 @@ func (r *recognizer) refuseParameter(text string) {
 		}
 		if number, err := strconv.Atoi(name); err != nil || number < 1 || number > maxParameters {
 			// SQLite gives `variable number must be between ?1 and ?32766` while it parses.
-			r.reject(fmt.Sprintf("parameter with a number outside 1 to %v; number the parameters from ?1", maxParameters))
+			r.reject(fmt.Sprintf("parameter with a number outside 1 to %v", maxParameters))
 		}
 		if name[0] == '0' {
 			// SQLite takes ?1 and ?01 for one parameter, but not for one term of GROUP BY.
-			r.reject("parameter with a number that starts with 0; write ?" + strings.TrimLeft(name, "0"))
+			r.reject("parameter with a number that starts with 0")
 		}
 	case text[0] == '#':
-		r.reject("parameter that starts with #; write : in its place, before a name that no other parameter has")
+		r.reject("parameter that starts with #")
 	case strings.ContainsFunc(name, func(c rune) bool { return !isNameCharacter(c) }):
-		r.reject(fmt.Sprintf("parameter with another name than ASCII letters, digits, and _; write one such as %vname, which no other parameter has", text[:1]))
+		r.reject("parameter with another name than ASCII letters, digits, and _")
 	}
 }
 
@@ -188,80 +185,4 @@ func isNameCharacter(c rune) bool {
 
 func isNumber(s string) bool {
 	return s != "" && !strings.ContainsFunc(s, func(c rune) bool { return c < '0' || c > '9' })
-}
-
-// InKind gives err, a refusal of a statement whose parameters are names, as [Statement.ParameterNames] gives
-// them, with what to write in place of each plain ? that its advice adds to the statement, since a statement
-// has parameters of one kind. Any other error stays as it is.
-func InKind(err error, names []string) error {
-	refused, ok := err.(*NotSupportedError)
-	if !ok {
-		return err
-	}
-	return inKind(refused, names)
-}
-
-func inKind(refused *NotSupportedError, names []string) *NotSupportedError {
-	at := slices.IndexFunc(names, func(name string) bool { return name != "" && name != "?" })
-	if at < 0 || !addsParameter(refused.What) {
-		return refused
-	}
-	first := names[at]
-	if first[0] == '#' {
-		first = ":" + first[1:]
-	}
-	instead := ""
-	switch {
-	case first[0] == '?':
-		// The parameters after the refusal can be ones that s4ql refuses too.
-		has, most := make([]bool, maxParameters+1), 0
-		for _, name := range names {
-			if number, err := strconv.Atoi(strings.TrimPrefix(name, "?")); err == nil && name[0] == '?' && number >= 1 && number <= maxParameters {
-				has[number], most = true, max(most, number)
-			}
-		}
-		free := most + 1
-		if free > maxParameters {
-			// The first number that no parameter has, or none.
-			if free = 1 + slices.Index(has[1:], false); free == 0 {
-				return refused
-			}
-		}
-		instead = fmt.Sprintf("a number that it does not have, such as ?%v", free)
-	case slices.ContainsFunc(names, func(name string) bool { return name != "" && isNumber(name[1:]) }):
-		instead = "?1, ?2, and so on, also in place of every parameter of the statement"
-	default:
-		name := first[:1] + "value"
-		for i := 2; slices.Contains(names, name); i++ {
-			name = fmt.Sprintf("%cvalue%v", first[0], i)
-		}
-		instead = "a name that it does not have, such as " + name
-	}
-	return &NotSupportedError{What: refused.What + "; a statement has parameters of one kind, so where this one keeps its own, write for a ? of this advice " + instead, Offset: refused.Offset}
-}
-
-// addsParameter reports whether the advice of the refusal what has a plain ? to write. The advice for GLOB
-// has the ? of its patterns.
-func addsParameter(what string) bool {
-	_, advice, found := strings.Cut(what, "; ")
-	if !found || strings.HasPrefix(what, "GLOB") || strings.HasPrefix(what, twoKinds) {
-		return false
-	}
-	for i := 0; i < len(advice); i++ {
-		if advice[i] == '?' && (i+1 == len(advice) || advice[i+1] < '0' || advice[i+1] > '9') {
-			return true
-		}
-	}
-	return false
-}
-
-// variables are the texts of the parameters among the tokens, in their order.
-func variables(tokens []ast.Token) []string {
-	var texts []string
-	for _, t := range tokens {
-		if t.Kind == token.Variable {
-			texts = append(texts, t.Text)
-		}
-	}
-	return texts
 }

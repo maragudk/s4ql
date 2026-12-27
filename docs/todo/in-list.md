@@ -103,29 +103,27 @@ select a.k from a join b on b.k = a.k and b.g in (select max(g) from c group by 
 - **The subquery is read once, before the rows,** in the place in the text that it has among the subqueries of the statement, and in the statement's transaction. A write therefore tests its own table as it was before the write. Inside an `or`, the first row or group that reaches the condition reads it, and it is not read at all if none does.
 - **The distinct values are kept until the statement ends,** in a [set of values](../../internal/core/README.md#a-set-of-values): in Go up to 1 MiB, and in a temporary database after that. They count against `SpoolLimit`. NULL is a flag beside the set and costs nothing.
 - **The body is any select of one column that runs as a statement,** also a join, which a scalar subquery and `exists` refuse. It keeps the refusals of a statement, such as a `limit` without a total order. An `order by` without a `limit` is checked and then dropped.
-- **Types are exact, and the refusal names the rewrite.** A subquery whose column is of another type than `x` is refused with `run the subquery as a statement of its own first, convert its values without rounding to the type of the other side in the application, for the number of a column, but not of an expression, in text to each spelling that the text has, and write them in the list`. SQLite compares the number of a column with a text by the number that the text spells, so the text `01` is `in` a subquery of a column that gives 1: the list needs each spelling. The number of an expression, as in `select k + 0 from u`, equals only the text that SQLite writes for it, and only in a column. SQLite finds no text of an expression equal to a number of one, and no blob equal to either. The converted list gives the rows that the caller means there. Where the subquery gives values, no NULL, and none that converts, `x in (...)` is true for no row, and `x not in (...)` for each row whose `x` is not NULL, so write `x is not null`. A column that is NULL in every row whatever the data, as in `select null from u`, meets every type.
+- **Types are exact.** A subquery whose column is of another type than `x` is refused. A known rewrite runs the subquery first, converts its values in the application, and writes them in the list. SQLite compares the number of a column with a text by the number that the text spells, so the text `01` is `in` a subquery of a column that gives 1: the list needs each spelling. The number of an expression, as in `select k + 0 from u`, equals only the text that SQLite writes for it, and only in a column. SQLite finds no text of an expression equal to a number of one, and no blob equal to either. The converted list gives the rows that the caller means there. Where the subquery gives values, no NULL, and none that converts, `x in (...)` is true for no row, and `x not in (...)` for each row whose `x` is not NULL, so write `x is not null`. A column that is NULL in every row whatever the data, as in `select null from u`, meets every type.
 - **More than one column** gives SQLite's `sub-select returns 2 columns - expected 1`, once every name is found and before the names of `returning`.
 - **Errors come in SQLite's order:** tables, names, misused aggregates and the number of columns, lengths. Then come s4ql's refusals of types, and then evaluation. SQLite walks the names of the subquery before those of `x`.
 - **The event has two attributes for it,** `statement.in.values` and `statement.in.null`. With them an operator sees a `not in` that keeps no row because its subquery gave a NULL, and a set that fills `SpoolLimit`.
 
 ### Refusals of IN of a subquery
 
-`TestEngine_inSubqueryRefusals` follows the advice of each and compares the result with SQLite's answer to the refused statement. `t` and `u` have the key `k`.
+`TestEngine_inSubqueryRefusals` has each. `t` and `u` have the key `k`. The rewrites that are known are in the [notes for the agent skill](agent-skill.md#subqueries). For a correlated `in`, they are in [a table of their own](subqueries.md#refusals-of-correlated-subqueries).
 
-| Form | Write instead |
+| Form | Refusal |
 | --- | --- |
-| `select n, count(*) from t group by n having n in (select t from u where u.k = t.n)`, correlated in `having` | `select * from (select n, count(*) from t group by n) as x where x.n in (select u.t from u where u.k = x.n)`. A correlated `in` runs in `where` and `on`, and [its refusals](subqueries.md#refusals-of-correlated-subqueries) are in a table of their own |
-| `select k from t where a in (select distinct a from u order by k desc limit 1)` | Read the values in a statement of its own, and write them in the list. SQLite orders each value by the row that its scan visits first, so no `group by` gives the same values in every plan |
-| `a in (select a from u union select k from u)`, and `union all` | `a in (select a from u) or a in (select k from u)`; for `not in`, one `not in` for each `select`, joined by `and` |
-| `intersect` and `except` | Run each `select` first, combine the rows in the application, and write the values in the list |
-| `with c as (...) select k from t where a in (select n from c)`, and `a in (select n from (select ...) as c)` | Run the subquery first, with its CTE before it, and write its values in the list. An `in` in the body of a CTE, or over one, runs |
-| `select a in (select a from u) from t`, and in `do update` | Run the subquery first, and write its values in the list |
-| `case when a in (select a from u) then 1 end`, and in `iif`, `coalesce`, `ifnull`, and `nullif` | Run the subquery first, and write its values in the list. Where the `in` is a value there and not a condition, write `case when a in (1, 2) then 1 when a not in (1, 2) then 0 end`. If the subquery is correlated, run it for each row, and compute the `case` in the application. In `values`, the `select` goes in the same transaction |
-| `update t set n = k in (select k from u)` | Select the keys for each value first, then one `update` for each value, in one transaction |
+| `select n, count(*) from t group by n having n in (select t from u where u.k = t.n)`, correlated in `having`. A correlated `in` runs in `where` and `on` | `correlated subquery in HAVING` |
+| `select k from t where a in (select distinct a from u order by k desc limit 1)`. SQLite orders each value by the row that its scan visits first, so no `group by` gives the same values in every plan | `ORDER BY outside the list of SELECT DISTINCT` |
+| `a in (select a from u union select k from u)`, and `union all`, `intersect`, and `except` | `compound SELECT in a subquery of IN` |
+| `with c as (...) select k from t where a in (select n from c)`. An `in` in the body of a CTE, or over one, runs | `CTE in a subquery` |
+| `a in (select n from (select ...) as c)` | `subquery in FROM of a subquery` |
+| `select a in (select a from u) from t` | `IN of a subquery as a value` |
+| `case when a in (select a from u) then 1 end`, and in `iif`, `coalesce`, `ifnull`, and `nullif` | `IN of a subquery or a table in CASE or a function` |
+| `update t set n = k in (select k from u)`, and in the `set` of `do update` | `IN of a subquery in SET` |
 
-A rewrite of several statements gives the answer of the one only in one transaction, and only without `unixepoch()` and the other functions of the time, which each statement reads for itself. The refusals do not say so.
-
-The [README of the statement pass](../../internal/sql/stmt/README.md#in-of-a-subquery) has the messages, and the refusals of the other forms: a subquery inside the subquery, a row value, `in (values ...)`, `in (select 1)`, `in t`, `in f(...)`, and an `order by` or a `distinct` that decides nothing.
+The [README of the statement pass](../../internal/sql/stmt/README.md#in-of-a-subquery) has the refusals of the other forms: a subquery inside the subquery, a row value, `in (values ...)`, `in (select 1)`, `in t`, `in f(...)`, and an `order by` or a `distinct` that decides nothing.
 
 ### Known differences of IN of a subquery from SQLite
 

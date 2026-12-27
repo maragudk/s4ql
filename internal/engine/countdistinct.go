@@ -68,7 +68,7 @@ func (s *seenValues) add(ctx context.Context, i int, term aggInput, v *s4qlpb.Va
 	}
 	if sorterLength([]*s4qlpb.Value{v}, nil, nil, false, 0) > int64(s.limit) {
 		// SQLite makes a record of the value to compare it, but not where a key leaves one row.
-		return false, &stmt.NotSupportedError{What: "count(DISTINCT) of a value over the length limit; leave the value out with WHERE, and count it in the application", Offset: term.span.Start}
+		return false, &stmt.NotSupportedError{What: "count(DISTINCT) of a value over the length limit", Offset: term.span.Start}
 	}
 	switch {
 	case s.bugs.countDistinctIgnored:

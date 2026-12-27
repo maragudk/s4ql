@@ -349,15 +349,11 @@ func (d *paramDraw) wrong() Call {
 		for i := range c.Named {
 			c.Named[i] = fmt.Sprint("a", i)
 		}
-		c.Wrong, c.Fault = wrong+`the argument named "a0" for parameters without names; pass the arguments by position, or write :name for each ? of the statement`, "named arguments for numbers"
+		c.Wrong, c.Fault = wrong+`the argument named "a0" for parameters without names`, "named arguments for numbers"
 		return c
 	}
 	for _, name := range names {
 		c.Named = append(c.Named, name[1:])
-	}
-	known := strings.Join(names, ", ")
-	if len(names) > 10 {
-		known = fmt.Sprintf("%v, and %v more", strings.Join(names[:10], ", "), len(names)-10)
 	}
 	i := d.r.IntN(len(names))
 	name := c.Named[i]
@@ -365,9 +361,6 @@ func (d *paramDraw) wrong() Call {
 	case 0:
 		c.Named, c.Args = slices.Delete(c.Named, i, i+1), slices.Delete(c.Args, i, i+1)
 		c.Wrong, c.Fault = fmt.Sprintf("%vno argument named %q for the parameter %v", wrong, name, names[i]), "no argument of a name"
-		if name[0] <= '9' {
-			c.Wrong += "; database/sql takes a name that begins with a letter, so rename the parameter, or pass every argument by position"
-		}
 		if len(c.Named) == 0 {
 			// Without any argument, there is no name to go by.
 			c.Named = nil
@@ -375,13 +368,13 @@ func (d *paramDraw) wrong() Call {
 		}
 	case 1:
 		c.Named, c.Args = append(c.Named, "other"), append(c.Args, int64(1))
-		c.Wrong, c.Fault = fmt.Sprintf("%vthe argument named %q, and no parameter of that name; the names, whose case counts, are %v", wrong, "other", known), "an argument of another name"
+		c.Wrong, c.Fault = fmt.Sprintf("%vthe argument named %q, and no parameter of that name", wrong, "other"), "an argument of another name"
 	case 2:
 		c.Named, c.Args = append(c.Named, name), append(c.Args, c.Args[i])
 		c.Wrong, c.Fault = fmt.Sprintf("%vtwo arguments named %q", wrong, name), "a name twice"
 	case 3:
 		c.Named = append([]string{name}, slices.Repeat([]string{""}, len(names)-1)...)
-		c.Wrong, c.Fault = fmt.Sprintf("%vargument 2 has no name, and argument 1 is named %q; pass every argument by name, or every one by position", wrong, name), "arguments with and without names"
+		c.Wrong, c.Fault = fmt.Sprintf("%vargument 2 has no name, and argument 1 is named %q", wrong, name), "arguments with and without names"
 		if len(names) == 1 {
 			c.Named, c.Args = append(c.Named, ""), append(c.Args, int64(1))
 		}
@@ -391,7 +384,7 @@ func (d *paramDraw) wrong() Call {
 			return d.miscounted(Call{Src: c.Src, Args: c.Args, Query: query}, names)
 		}
 		c.Named[i] = other
-		c.Wrong, c.Fault = fmt.Sprintf("%vthe argument named %q, and no parameter of that name; the names, whose case counts, are %v", wrong, other, known), "a name in another case"
+		c.Wrong, c.Fault = fmt.Sprintf("%vthe argument named %q, and no parameter of that name", wrong, other), "a name in another case"
 	}
 	return c
 }
@@ -422,39 +415,35 @@ func WrongCount(n, parameters int, names []string) string {
 	for names[at] == "" {
 		at++
 	}
-	message += ", none for " + names[at]
-	if gap := slices.Index(names, ""); gap >= 0 {
-		message += fmt.Sprintf("; SQLite counts every number up to the largest, also %v, which no parameter has", gap+1)
-	}
-	return message
+	return message + ", none for " + names[at]
 }
 
-// refused gives a statement whose parameters s4ql refuses with advice, and the call that follows it.
+// refused gives a statement whose parameters s4ql refuses, and the call that follows it.
 func (d *paramDraw) refused() (Call, Call) {
 	r := d.r
 	one, two := []string{"?", "?1", ":a", "@a", "$a"}, []string{"?", "?2", ":b", "@b", "$b"}
 	src := "select k, " + "%v" + " as x from p where n >= %v order by k"
 	args := []any{int64(r.IntN(6)), int64(r.IntN(3))}
-	refuse := func(why, advice, first, second string, then ...string) (Call, Call) {
-		return Call{Src: fmt.Sprintf(src, first, second), Args: args, Query: true, Refusal: why, Advice: advice},
+	refuse := func(why, form, first, second string, then ...string) (Call, Call) {
+		return Call{Src: fmt.Sprintf(src, first, second), Args: args, Query: true, Refusal: why, Form: form},
 			Call{Src: fmt.Sprintf(src, then[0], then[1]), Args: args, Query: true, Supported: true, Ordered: true, Follows: why}
 	}
 	switch r.IntN(7) {
 	case 0:
-		return refuse("write the number without 0", "parameter with a number that starts with 0; write ?1", "?01", "?2", "?1", "?2")
+		return refuse("write the number without 0", "parameter with a number that starts with 0", "?01", "?2", "?1", "?2")
 	case 1:
-		return refuse("write : for #", "parameter that starts with #; write : in its place, before a name that no other parameter has", "#a", "#b", ":a", ":b")
+		return refuse("write : for #", "parameter that starts with #", "#a", "#b", ":a", ":b")
 	case 2:
 		name := d.pick("$a::x", ":é", "$a(1)")
-		return refuse("write a name of ASCII letters", "parameter with another name than ASCII letters, digits, and _; write one such as "+name[:1]+"name, which no other parameter has",
+		return refuse("write a name of ASCII letters", "parameter with another name than ASCII letters, digits, and _",
 			name, name[:1]+"b", name[:1]+"name", name[:1]+"b")
 	case 3:
-		return refuse("write numbers for names of digits", "write ?1 for the first argument, ?2 for the second, and so on", "$2", "$1", "?1", "?2")
+		return refuse("write numbers for names of digits", "parameter …, which is number … for SQLite", "$2", "$1", "?1", "?2")
 	}
 	i := r.IntN(len(one))
 	j := (i + 1 + r.IntN(len(one)-1)) % len(one)
 	k := 1 + r.IntN(len(one)-1)
-	return refuse("write one kind", fmt.Sprintf("parameters of two kinds, %v and %v; write every parameter of the statement as one kind, ?, ?1, :name, @name, or $name", one[i], two[j]), one[i], two[j], one[k], two[k])
+	return refuse("write one kind", "parameters of two kinds, … and …", one[i], two[j], one[k], two[k])
 }
 
 // ParamKinds counts with count what the call c of [Params] reached, whose outcome is of the kind ok, SQLite's
@@ -465,7 +454,7 @@ func ParamKinds(c Call, outcome string, count func(kind string)) {
 		count("wrong arguments: " + c.Fault)
 		return
 	case c.Follows != "" && outcome == "ok":
-		count("advice followed: " + c.Follows)
+		count("follows a refusal: " + c.Follows)
 	}
 	y := c.Typed
 	if y == nil {

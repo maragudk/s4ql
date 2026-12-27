@@ -2710,16 +2710,16 @@ type Call struct {
 	// the generator wrote that length. A call that runs an earlier text again, with other arguments,
 	// has none.
 	TextEdges []TextEdge
-	// Refusal names why s4ql refuses the statement of the call, or the form of a text of
-	// [InsertRefused], and Advice is a part of its message, or both are "". A join that the indexes of
-	// the moment serve is not refused.
-	Refusal, Advice string
+	// Refusal is the name of a statement of the generator that s4ql refuses, and Form that of the form in
+	// [stmt.Refusals] that its message names, or both are "". A join that the indexes of the moment serve is not
+	// refused.
+	Refusal, Form string
 	// Names reports whether the generator wrote the call for the names or the positions of its terms, of
 	// which [NameKinds] and [NameErrorKind] say what it reaches.
 	Names bool
-	// Follows names the advice of a refusal that the statement of the call follows, or is "".
+	// Follows is the Refusal of the call before it, whose statement this one writes in a form that s4ql runs, or "".
 	Follows string
-	// Lookup is the index that a join of the call needs, its table and columns as an advice writes them, where a
+	// Lookup is the index that a join of the call needs, as table(columns), where a
 	// failure of the statement that creates it can leave the join without it, or "".
 	Lookup string
 	// Nested names the form of a statement of [nestedSequence], or is "".
@@ -3248,7 +3248,7 @@ func (q *Sequence) next() Call {
 		// A text that the statement pass refuses for its form of an insert, or of its rows.
 		r := q.rRows
 		form := InsertRefused[r.IntN(len(InsertRefused))]
-		c := Call{Src: form.Src, Refusal: form.Form, Advice: form.Advice}
+		c := Call{Src: form.Src, Refusal: form.Form, Form: form.Form}
 		table, column := q.tables[r.IntN(len(q.tables))], q.columns[r.IntN(len(q.columns))]
 		// Sprintf would add the arguments that a form does not use to its text.
 		if strings.Contains(c.Src, "%[2]v") {

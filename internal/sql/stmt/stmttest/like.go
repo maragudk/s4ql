@@ -70,7 +70,7 @@ func newLikeSequence(r Rand) *likeSequence {
 	return &likeSequence{tables: s}
 }
 
-// next call: one that follows advice, a statement with a LIKE, a write, or the setup.
+// next call: one that follows a refusal, a statement with a LIKE, a write, or the setup.
 func (s *likeSequence) next(r Rand) Call {
 	if len(s.tables.queue) > 0 {
 		return s.tables.next(r)
@@ -436,23 +436,23 @@ func (d *likeDraw) change() Call {
 	return d.bare(c)
 }
 
-// refused draws a statement that s4ql refuses with advice, and puts one that follows it in the queue.
+// refused draws a statement that s4ql refuses, and puts one that follows it in the queue.
 func (d *likeDraw) refused() Call {
 	d.table()
 	src := "select k, s from " + d.a.table + " where "
-	f := []struct{ why, advice, text, instead string }{
-		{"write NOT LIKE", "; write NOT LIKE for LIKE, and LIKE for NOT LIKE", "not s like 'a%'", "s not like 'a%'"},
-		{"write LIKE as a condition of its own", "; write it as a condition of its own, or its opposite where the comparison needs it false", "(s like 'a%') = 1", "s like 'a%'"},
-		{"write the operator for the function", "; write the operator, as in v LIKE p for like(p, v)", `like('a\%%', s, '\')`, `s like 'a\%%' escape '\'`},
-		{"write LIKE for GLOB", "; write LIKE with % for *, and _ for ? and for a class such as [a-z]", "s glob '?*b'", "s like '_%b'"},
-		{"write the range of a prefix", ", or, for a prefix, write its range, as in v >= 'ab' AND v < 'ac'", "s glob 'ap*'", "s >= 'ap' and s < 'aq'"},
-		{"leave COLLATE out", "; leave it out, since LIKE compares the same with every collation", "s like 'A%' collate nocase", "s like 'A%'"},
-		{"give the value of a subquery as an argument", "; run it as a statement of its own first, and give its value as an argument", "s like (select max(p) from marks)", "s like ?"},
+	f := []struct{ why, form, text, instead string }{
+		{"write NOT LIKE", "NOT operator", "not s like 'a%'", "s not like 'a%'"},
+		{"write LIKE as a condition of its own", "LIKE as an operand", "(s like 'a%') = 1", "s like 'a%'"},
+		{"write the operator for the function", "function like", `like('a\%%', s, '\')`, `s like 'a\%%' escape '\'`},
+		{"write LIKE for GLOB", "GLOB", "s glob '?*b'", "s like '_%b'"},
+		{"write the range of a prefix", "GLOB", "s glob 'ap*'", "s >= 'ap' and s < 'aq'"},
+		{"leave COLLATE out", "COLLATE beside LIKE", "s like 'A%' collate nocase", "s like 'A%'"},
+		{"give the value of a subquery as an argument", "subquery beside LIKE", "s like (select max(p) from marks)", "s like ?"},
 	}[d.r.IntN(7)]
 	follow := Call{Src: src + f.instead, Query: true, Supported: true, Follows: f.why}
 	if strings.HasSuffix(f.instead, "?") {
 		follow.Args = []any{d.pick(likePatterns...)}
 	}
 	d.s.queue = append(d.s.queue, follow)
-	return Call{Src: src + f.text, Query: true, Refusal: f.why, Advice: f.advice}
+	return Call{Src: src + f.text, Query: true, Refusal: f.why, Form: f.form}
 }

@@ -49,7 +49,7 @@ func judgeNested(c stmttest.Call, got, want answer, changes int64, event map[str
 		}
 	}
 	if c.Follows != "" && want.err == "" {
-		count("nested: advice followed: " + c.Follows)
+		count("nested: follows a refusal: " + c.Follows)
 	}
 	count("nested: " + c.NestedKind(want.err, rows > 0))
 	return ""
@@ -57,7 +57,7 @@ func judgeNested(c stmttest.Call, got, want answer, changes int64, event map[str
 
 // checkNested runs the call c of [stmttest.Nested], which is not a text of several statements, on both instances of
 // the pair, one of which reads every row, and in SQLite, and compares each answer as [judgeNested] does, and the count
-// of changes. A statement that the profile draws for its refusal must be refused with its advice, and no other may be.
+// of changes. A statement that the profile draws for its refusal must be refused, and no other may be.
 func (p *pair) checkNested(c stmttest.Call) string {
 	t := p.t
 	t.Helper()
@@ -96,7 +96,7 @@ func (p *pair) checkNested(c stmttest.Call) string {
 			}
 		}
 		if c.Refusal != "" && !strings.Contains(want.err, "no such table: ") {
-			if failure := judgeAdvice(c, got, func(kind string) { count("nested: " + kind) }); failure != "" {
+			if failure := judgeForm(c, got, func(kind string) { count("nested: " + kind) }); failure != "" {
 				return fmt.Sprintf("%q: %v", c.Src, failure)
 			}
 			if event != nil && event[engine.AttrOutcome] != "not_supported" {
@@ -147,12 +147,12 @@ func (r *run) nested(o *oracle, a *attempt, s stmt.Statement, src string, args [
 		if c.Refusal == "" {
 			return fmt.Sprintf("the engine refuses it: %v", got.message)
 		}
-		r.event("nested: statements refused, checked against their advice")
-		return judgeAdvice(c, got, func(kind string) { r.event("nested: " + kind) })
+		r.event("nested: statements refused")
+		return judgeForm(c, got, func(kind string) { r.event("nested: " + kind) })
 	}
 	want := o.run(r.t, src, args...)
 	if c.Refusal != "" && !strings.Contains(want.err, "no such table: ") {
-		return judgeAdvice(c, got, nil)
+		return judgeForm(c, got, nil)
 	}
 	changes, _ := o.changes(r.t)
 	if a.partial && want.err == "" {

@@ -27,19 +27,10 @@ type Error struct {
 
 	// Message of SQLite, such as `no such table: t1`.
 	Message string
-
-	// advice is what to write instead, or empty.
-	advice string
 }
 
-// Error gives SQLite's message, and after it, for a statement that another can replace, s4ql's own
-// advice on what to write instead. [Error.Message] is SQLite's alone.
-func (e *Error) Error() string {
-	if e.advice != "" {
-		return e.Message + "; " + e.advice
-	}
-	return e.Message
-}
+// Error gives SQLite's message, which is [Error.Message].
+func (e *Error) Error() string { return e.Message }
 
 // The errors of s4ql's own, which an error of the driver matches with [errors.Is]. An error matches
 // at most one of them, but for an evaluation error, which matches [ErrEvaluation] and at most one of
@@ -171,7 +162,7 @@ func publicError(err error) error {
 		return nil
 	}
 	if se, ok := errors.AsType[*sqlerr.Error](err); ok {
-		return &Error{Code: se.Code, ExtendedCode: se.ExtendedCode, Message: se.Message, advice: se.Advice}
+		return &Error{Code: se.Code, ExtendedCode: se.ExtendedCode, Message: se.Message}
 	}
 	if ns, ok := errors.AsType[*stmt.NotSupportedError](err); ok {
 		// The message of the error itself, which starts with "s4ql: not supported: ".
@@ -208,7 +199,7 @@ func publicError(err error) error {
 		// A statement in a transaction runs on the connection of the transaction, where the rows hold
 		// a statement of the cache, as do the rows of a transaction whose end waits for a loop over
 		// them, which only the driver's own interfaces leave.
-		return &failure{is: ErrNotSupported, message: "s4ql: not supported: a statement while the rows of a query of a transaction on its connection are open; close the rows first", cause: err}
+		return &failure{is: ErrNotSupported, message: "s4ql: not supported: a statement while the rows of a query of a transaction on its connection are open", cause: err}
 	}
 	if errors.Is(err, core.ErrReaderBusy) {
 		// A connection runs one read at a time, on its one reader.

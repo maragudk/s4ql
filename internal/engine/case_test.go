@@ -247,123 +247,86 @@ func TestEngine_caseAccess(t *testing.T) {
 	is.True(t, a.access.Point == nil, fmt.Sprintf("%+v", *a.access))
 }
 
-// TestEngine_caseAdvice follows what each refusal around CASE and its functions says to write, and
-// compares the statement that it leads to with SQLite's answer to the one that was refused, where SQLite
-// has one.
-func TestEngine_caseAdvice(t *testing.T) {
-	const oneType = "; write every value that CASE or the function gives with one type, such as 0.0 instead of 0 beside a real"
+// TestEngine_caseRefusals has each refusal around CASE and its functions.
+func TestEngine_caseRefusals(t *testing.T) {
 	d := newDuo(t, 0, caseSetUp...)
 	for _, c := range []struct {
-		src, message, follows string
-		args                  []any
+		src, message string
 	}{
 		{src: "select k, coalesce(g = 1, 0) from t order by k",
-			message: "condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END (at offset 19)",
-			follows: "select k, coalesce(case when g = 1 then 1 when g <> 1 then 0 end, 0) from t order by k"},
+			message: "condition as a value of CASE or a function (at offset 19)"},
 		{src: "select k, coalesce(g = 1 or h = 20, 5) from t order by k",
-			message: "condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END (at offset 19)",
-			follows: "select k, coalesce(case when g = 1 then 1 when h = 20 then 1 when g <> 1 and h <> 20 then 0 end, 5) from t order by k"},
+			message: "condition as a value of CASE or a function (at offset 19)"},
 		{src: "select k, case when g = 1 or h = 20 then 'y' else 'n' end from t order by k",
-			message: "OR in a condition of CASE or iif; write a WHEN for each side, with the same THEN (at offset 26)",
-			follows: "select k, case when g = 1 then 'y' when h = 20 then 'y' else 'n' end from t order by k"},
+			message: "OR in a condition of CASE or iif (at offset 26)"},
 		{src: "select k, iif(not g = 1, 'y', 'n') from t order by k",
-			message: "NOT in a condition of CASE or iif; write the opposite condition, such as <> for = (at offset 14)",
-			follows: "select k, iif(g <> 1, 'y', 'n') from t order by k"},
+			message: "NOT in a condition of CASE or iif (at offset 14)"},
 		{src: "select k, iif(g between 1 and 2, 'y', 'n') from t order by k",
-			message: "BETWEEN in a condition of CASE or iif; write >= and <= with AND (at offset 14)",
-			follows: "select k, iif(g >= 1 and g <= 2, 'y', 'n') from t order by k"},
+			message: "BETWEEN in a condition of CASE or iif (at offset 14)"},
 		{src: "select k, iif(g not between null and 0, 'y', 'n') from t order by k",
-			message: "NOT BETWEEN in a condition of CASE or iif; write a WHEN with < and a WHEN with >, with the same THEN (at offset 14)",
-			follows: "select k, case when g < null then 'y' when g > 0 then 'y' else 'n' end from t order by k"},
+			message: "NOT BETWEEN in a condition of CASE or iif (at offset 14)"},
 		{src: "select k, case when g then 'y' else 'n' end from t order by k",
-			message: "condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real (at offset 20)",
-			follows: "select k, case when g <> 0 then 'y' else 'n' end from t order by k"},
+			message: "condition of CASE or iif without a comparison (at offset 20)"},
 		{src: "select k, case when g = 1 and true then 'y' when false then 'x' else 'n' end from t order by k",
-			message: "TRUE or FALSE as a condition of CASE or iif; write 1 = 1 or 1 = 0, or \"true\" <> 0 for a column of that name (at offset 30)",
-			follows: "select k, case when g = 1 and 1 = 1 then 'y' when 1 = 0 then 'x' else 'n' end from t order by k"},
+			message: "TRUE or FALSE as a condition of CASE or iif (at offset 30)"},
 		{src: "select k, case when r then 'y' else 'n' end from t order by k",
-			message: "condition of CASE or iif without a comparison; write <> 0 after an integer, or <> 0.0 after a real (at offset 20)",
-			follows: "select k, case when r <> 0.0 then 'y' else 'n' end from t order by k"},
+			message: "condition of CASE or iif without a comparison (at offset 20)"},
 		{src: "select k, case when 1 is null then 'y' when g = 1 then 'z' end from t order by k",
-			message: "literal before IS in a condition of CASE or iif; write 1 = 1 if it is true, or 1 = 0 if it is false (at offset 20)",
-			follows: "select k, case when 1 = 0 then 'y' when g = 1 then 'z' end from t order by k"},
+			message: "literal before IS in a condition of CASE or iif (at offset 20)"},
 		{src: "select k, iif(-1 is not null and g = 1, 'y', 'n') from t order by k",
-			message: "literal before IS in a condition of CASE or iif; write 1 = 1 if it is true, or 1 = 0 if it is false (at offset 14)",
-			follows: "select k, iif(1 = 1 and g = 1, 'y', 'n') from t order by k"},
+			message: "literal before IS in a condition of CASE or iif (at offset 14)"},
 		{src: "select k, case g when g > 1 then 'y' else 'n' end from t order by k",
-			message: "condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END (at offset 22)",
-			follows: "select k, case g when case when g > 1 then 1 when g <= 1 then 0 end then 'y' else 'n' end from t order by k"},
+			message: "condition as a value of CASE or a function (at offset 22)"},
 		{src: "select k, case g > 0 when 0 then 'n' when 1 then 'y' end from t order by k",
-			message: "condition as a value of CASE or a function; write CASE WHEN it is true THEN 1 WHEN its opposite is true THEN 0 END (at offset 15)",
-			follows: "select k, case case when g > 0 then 1 when g <= 0 then 0 end when 0 then 'n' when 1 then 'y' end from t order by k"},
+			message: "condition as a value of CASE or a function (at offset 15)"},
 		{src: "select k, coalesce(g, (select max(n) from u)) from t order by k",
-			message: "subquery in an expression; select it alone, with an alias, in a subquery in FROM, and compute with the alias in the SELECT around it, which also has any aggregate, GROUP BY, window function, DISTINCT, ORDER BY, and LIMIT, as in SELECT v + 1 FROM (SELECT (SELECT ...) AS v FROM ...) AS x (at offset 22)",
-			follows: "select k, coalesce(g, v) from (select k, g, (select max(n) from u) as v from t) as x order by k"},
+			message: "subquery in an expression (at offset 22)"},
 		{src: "select k from t where coalesce(r, 0) = 0.0 order by k",
-			message: "a real literal compared with an expression of type integer or real" + oneType,
-			follows: "select k from t where coalesce(r, 0.0) = 0.0 order by k"},
+			message: "a real literal compared with an expression of type integer or real"},
 		{src: "select k from t where coalesce(r, 0) = null",
-			message: "NULL compared with an expression of type integer or real" + oneType,
-			follows: "select k from t where coalesce(r, 0.0) = null"},
+			message: "NULL compared with an expression of type integer or real"},
 		{src: "select k from t where coalesce(r, 0) not in (0.5, null)",
-			message: "a real literal compared with an expression of type integer or real" + oneType,
-			follows: "select k from t where coalesce(r, 0.0) not in (0.5, null)"},
+			message: "a real literal compared with an expression of type integer or real"},
 		{src: "select k from t where null <> coalesce(s, h)",
-			message: "NULL compared with an expression of type one of several" + oneType,
-			follows: "select k from t where null <> coalesce(s, 'none')"},
+			message: "NULL compared with an expression of type one of several"},
 		{src: "select k from t where null in (coalesce(1.5, 1), 2)",
-			message: "an expression of type integer or real compared with NULL" + oneType,
-			follows: "select k from t where null in (coalesce(1.5, 1.0), 2.0)"},
+			message: "an expression of type integer or real compared with NULL"},
 		{src: "delete from t where coalesce(r, 0) = null",
-			message: "NULL compared with an expression of type integer or real" + oneType,
-			follows: "delete from t where coalesce(r, 0.0) = null"},
+			message: "NULL compared with an expression of type integer or real"},
 		{src: "select k, coalesce(r, 0) as n from t order by n, k",
-			message: "values of several types in ORDER BY" + oneType + " (at offset 10)",
-			follows: "select k, coalesce(r, 0.0) as n from t order by n, k"},
+			message: "values of several types in ORDER BY (at offset 10)"},
 		{src: "select distinct coalesce(r, 0) from t",
-			message: "values of several types in DISTINCT" + oneType + " (at offset 16)",
-			follows: "select distinct coalesce(r, 0.0) from t"},
+			message: "values of several types in DISTINCT (at offset 16)"},
 		{src: "select distinct h, coalesce(r, 0) as n from t order by n desc, h limit 3",
-			message: "values of several types in DISTINCT" + oneType + " (at offset 19)",
-			follows: "select distinct h, coalesce(r, 0.0) as n from t order by n desc, h limit 3"},
+			message: "values of several types in DISTINCT (at offset 19)"},
 		{src: "select count(*) from t group by coalesce(r, 0)",
-			message: "values of several types in GROUP BY" + oneType + " (at offset 32)",
-			follows: "select count(*) from t group by coalesce(r, 0.0)"},
+			message: "values of several types in GROUP BY (at offset 32)"},
 		{src: "select max(coalesce(r, 0)) from t",
-			message: "values of several types in max" + oneType + " (at offset 7)",
-			follows: "select max(coalesce(r, 0.0)) from t"},
+			message: "values of several types in max (at offset 7)"},
 		{src: "select min(coalesce(s, h)) from t",
-			message: "values of several types in min" + oneType + " (at offset 7)",
-			follows: "select min(coalesce(s, 'none')) from t"},
+			message: "values of several types in min (at offset 7)"},
 		{src: "select sum(coalesce(g, s)) from t",
-			message: "values of several types in sum" + oneType + " (at offset 7)",
-			follows: "select sum(coalesce(g, 0)) from t"},
+			message: "values of several types in sum (at offset 7)"},
 		{src: "update t set r = coalesce(r, 0)",
-			message: "an expression of type integer or real for the column t.r of type REAL" + oneType,
-			follows: "update t set r = coalesce(r, 0.0)"},
+			message: "an expression of type integer or real for the column t.r of type REAL"},
 	} {
 		a := d.i.execOrQuery(c.src, nil)
 		is.Equal(t, "not supported", a.err, c.src)
 		is.Equal(t, "s4ql: not supported: "+c.message, a.message, c.src)
-		follow := d.run(c.follows, c.args...)
-		follow.ok()
-		if strings.HasPrefix(c.src, "select") && !strings.Contains(c.follows, "'none'") && !strings.Contains(c.follows, "coalesce(g, 0)") && !strings.Contains(c.src, "coalesce(r, 0)") {
-			is.Equal(t, fmt.Sprint(d.o.run(t, c.src).rows), fmt.Sprint(follow.got.rows), c.src)
-		}
 	}
-	is.Equal(t, "s4ql: not supported: an expression of type integer or real compared with argument 1, which is NULL"+oneType,
+	is.Equal(t, "s4ql: not supported: an expression of type integer or real compared with argument 1, which is NULL",
 		d.i.execOrQuery("select k from t where ? = coalesce(1, 1.5)", []any{nil}).message)
 	// A value of text that is NULL for its argument is text beside the others.
 	for src, what := range map[string]string{"max(coalesce(lower(?), h))": "max", "min(ifnull(g + ?, 'a'))": "min", "sum(coalesce(lower(?), g))": "sum"} {
 		a := d.i.execOrQuery("select "+src+" from t", []any{nil})
-		is.Equal(t, "s4ql: not supported: values of several types in "+what+oneType+" (at offset 7)", a.message, src)
+		is.Equal(t, "s4ql: not supported: values of several types in "+what+" (at offset 7)", a.message, src)
 	}
 	d.run("create table d (k int primary key, r real default (case when 1 = 1.0 then 1.0 else 2.0 end)) strict, without rowid").is("not supported")
-	is.Equal(t, "s4ql: not supported: comparison of values of several types in a DEFAULT; write them with one type, such as 0.0 instead of 0 beside a real (at offset 61)",
+	is.Equal(t, "s4ql: not supported: comparison of values of several types in a DEFAULT (at offset 61)",
 		d.i.exec("create table d (k int primary key, r real default (case when 1 = 1.0 then 1.0 else 2.0 end)) strict, without rowid").message)
-	is.Equal(t, "s4ql: not supported: DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column (at offset 50)",
+	is.Equal(t, "s4ql: not supported: DEFAULT of values of several types (at offset 50)",
 		d.i.exec("create table d (k int primary key, r real default (case when 1.0 = 1.0 then 1.0 else 2 end)) strict, without rowid").message)
-	is.Equal(t, "s4ql: not supported: DEFAULT of values of several types; write every one with the type of the column, such as 0.0 instead of 0 for a REAL column (at offset 49)",
+	is.Equal(t, "s4ql: not supported: DEFAULT of values of several types (at offset 49)",
 		d.i.exec("create table d (k int primary key, r int default (coalesce(null, 0, 1.0))) strict, without rowid").message)
 	d.run("create table e (k int primary key, r int default (coalesce(null, 0, 1))) strict, without rowid").ok()
 	d.run("create table d (k int primary key, r real default (case when 1.0 = 1.0 then 1.0 else 2.0 end)) strict, without rowid").ok()

@@ -1,13 +1,9 @@
 package engine_test
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -244,225 +240,85 @@ func TestEngine_jsonEvent(t *testing.T) {
 	}
 }
 
-// TestEngine_jsonAdvice follows the advice of each refusal of JSON, and requires SQLite's rows of the refused
-// statement of the rewrite, or, where SQLite's are not what the statement looks for, those of what it means.
-func TestEngine_jsonAdvice(t *testing.T) {
+// TestEngine_jsonRefusals has each refusal of JSON.
+func TestEngine_jsonRefusals(t *testing.T) {
 	const (
-		bare  = "->> without a CAST directly around it; write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field"
-		value = "-> compared with another value than a text of JSON in the statement; write CAST(x ->> '$.a' AS TEXT) = 'x', AS INTEGER, or AS REAL, or, for an object, an array, a boolean, or null, its text, as in x -> '$.a' = '[]' or x -> '$.a' = 'true'"
-		typ   = `json_type; write x -> '$.a' = 'null', x -> '$.a' IN ('true', 'false'), or substr(x -> '$.a', 1, 1) = '[' for an array, '{' for an object, and '"' for a string`
+		bare  = "->> without a CAST directly around it"
+		value = "-> compared with another value than a text of JSON in the statement"
+		after = "-> or ->> after another"
 	)
-	const (
-		inString = "-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) -> '$.b' where the field is a string that holds a document, and one path, as in x -> '$.a.b', where it is an object or an array"
-		nonzero  = "write CAST(x ->> '$.a' AS INTEGER) <> 0 for a boolean or an integer, CAST(x ->> '$.a' AS REAL) <> 0.0 for another number, or x ->> '$.a' IS NOT NULL for whether there is a value"
-	)
-	// outside gives the rows whose text after the first comma, the string value of each, f makes another of.
-	outside := func(f func(k, v string) string) func(rows []string) []string {
-		return func(rows []string) []string {
-			var got []string
-			for _, row := range rows {
-				k, v, _ := strings.Cut(row, ",")
-				if s, err := strconv.Unquote(v); err == nil {
-					v = s
-				}
-				if g := f(k, v); g != "" {
-					got = append(got, g)
-				}
-			}
-			return got
-		}
-	}
 	for _, c := range []struct {
-		refused, want, rewrite string
-		// means is what the refused statement looks for, in SQLite, where that is not what it gives there.
-		means   string
-		args    []any
-		outside func(rows []string) []string
+		refused, want string
+		args          []any
 	}{
-		{refused: "select k, d ->> '$.a' from t", want: bare, rewrite: "select k, cast(d ->> '$.a' as text) from t"},
-		{refused: "select k from t where d ->> '$.n' = 3", want: bare, rewrite: "select k from t where cast(d ->> '$.n' as integer) = 3"},
-		{refused: "select k from t where d ->> '$.a' = ?", want: bare, rewrite: "select k from t where cast(d ->> '$.a' as text) = ?", args: []any{"x"}},
-		{refused: "select sum(d ->> '$.r') from t", want: bare, rewrite: "select sum(cast(d ->> '$.r' as real)) from t"},
-		{refused: "select k, d ->> '$.a' as a from t order by a, k", want: bare, rewrite: "select k, cast(d ->> '$.a' as text) as a from t order by a, k"},
-		{refused: "select k, cast(d ->> '$.a' as blob) from t", want: "CAST of ->> to BLOB; write CAST(CAST(x ->> '$.a' AS TEXT) AS BLOB) for a string", rewrite: "select k, cast(cast(d ->> '$.a' as text) as blob) from t"},
-		{refused: "select k, cast(d ->> '$.n' as numeric) from t", want: "type of CAST around ->> other than TEXT, INTEGER, and REAL; write TEXT for a string, INTEGER for a number without a fraction or a boolean, or REAL for any number", rewrite: "select k, cast(d ->> '$.n' as integer) from t"},
-		{refused: "select k, cast(d -> '$.l' as text) from t", want: "CAST of -> to TEXT; write CAST(x ->> '$.a' AS TEXT) for a string, or leave out the CAST for the text of JSON", rewrite: "select k, d -> '$.l' from t"},
-		{refused: "select k, cast(d -> '$.a' as text) from t", want: "CAST of -> to TEXT; ", rewrite: "select k, cast(d ->> '$.a' as text) from t", means: "select k, cast(d ->> '$.a' as text) from t"},
-		{refused: "select k, cast(d -> '$.n' as integer) from t where k < 3", want: "CAST of -> to a number; write CAST(x ->> '$.a' AS INTEGER), or AS REAL", rewrite: "select k, cast(d ->> '$.n' as integer) from t where k < 3"},
-		{refused: "select k, (d -> '$.n') + 1 from t where k < 3", want: "-> as a number, which gives the text of JSON; ", rewrite: "select k, cast(d ->> '$.n' as integer) + 1 from t where k < 3"},
-		{refused: "select k from t where cast(d ->> '$.a' as text) is null", want: "CAST of ->> tested for NULL; write x ->> '$.a' IS NULL, or IS NOT NULL", rewrite: "select k from t where d ->> '$.a' is null"},
-		{refused: "select k from t where cast(d ->> '$.a' as text) is not null", want: "CAST of ->> tested for NULL; ", rewrite: "select k from t where d ->> '$.a' is not null"},
-		{refused: "select '{\"x\":' || cast(k as text) || '}' -> '$.x' from t", want: "concatenation before -> or ->>, which reads the whole of it as the document; write parentheses around the operator and its document, or around the concatenation if it gives the document", rewrite: "select ('{\"x\":' || cast(k as text) || '}') -> '$.x' from t"},
-		{refused: "select k, d -> ? from t", want: "JSON path that is no string in the statement; write the path in its text, such as '$.a', and where the application chooses the name, a statement for each name", args: []any{"$.a"}, rewrite: "select k, d -> '$.a' from t"},
+		{refused: "select k, d ->> '$.a' from t", want: bare},
+		{refused: "select k from t where d ->> '$.n' = 3", want: bare},
+		{refused: "select k from t where d ->> '$.a' = ?", want: bare, args: []any{"x"}},
+		{refused: "select sum(d ->> '$.r') from t", want: bare},
+		{refused: "select k, d ->> '$.a' as a from t order by a, k", want: bare},
+		{refused: "select k, cast(d ->> '$.a' as blob) from t", want: "CAST of ->> to BLOB"},
+		{refused: "select k, cast(d ->> '$.n' as numeric) from t", want: "type of CAST around ->> other than TEXT, INTEGER, and REAL"},
+		{refused: "select k, cast(d -> '$.l' as text) from t", want: "CAST of -> to TEXT"},
+		{refused: "select k, cast(d -> '$.a' as text) from t", want: "CAST of -> to TEXT"},
+		{refused: "select k, cast(d -> '$.n' as integer) from t where k < 3", want: "CAST of -> to a number"},
+		{refused: "select k, (d -> '$.n') + 1 from t where k < 3", want: "-> as a number"},
+		{refused: "select k from t where cast(d ->> '$.a' as text) is null", want: "CAST of ->> tested for NULL"},
+		{refused: "select k from t where cast(d ->> '$.a' as text) is not null", want: "CAST of ->> tested for NULL"},
+		{refused: "select '{\"x\":' || cast(k as text) || '}' -> '$.x' from t", want: "concatenation before -> or ->>"},
+		{refused: "select k, d -> ? from t", want: "JSON path that is no string in the statement", args: []any{"$.a"}},
 
-		{refused: "select k, '{\"a\":\"{\\\"b\\\":[1]}\"}' ->> '$.a' -> '$.b' from t", want: inString, rewrite: "select k, cast('{\"a\":\"{\\\"b\\\":[1]}\"}' ->> '$.a' as text) -> '$.b' from t"},
-		{refused: "select k, d ->> '$.o' -> '$.p' from t", want: inString, rewrite: "select k, d -> '$.o.p' from t"},
-		{refused: "select k from t where d ->> '$.o' ->> '$.p' is null", want: "-> or ->> after ->>, which reads a string as a document of its own; write CAST(x ->> '$.a' AS TEXT) ->> '$.b' where the field is a string that holds a document, and one path, as in x ->> '$.a.b', ", rewrite: "select k from t where d ->> '$.o.p' is null"},
-		{refused: "select k from t where '{\"a\":\"{\\\"b\\\":null}\"}' ->> '$.a' ->> '$.b' is null", want: "-> or ->> after ->>, ", rewrite: "select k from t where cast('{\"a\":\"{\\\"b\\\":null}\"}' ->> '$.a' as text) ->> '$.b' is null"},
-		{refused: "select k from t where d ->> '$.r'", want: "->> as a condition; " + nonzero, rewrite: "select k from t where cast(d ->> '$.r' as real) <> 0.0"},
-		{refused: "select k from t where d ->> '$.b'", want: "->> as a condition; " + nonzero, rewrite: "select k from t where cast(d ->> '$.b' as integer) <> 0"},
-		{refused: "select k, case when d ->> '$.n' then 1 else 2 end from t", want: "->> as a condition; " + nonzero, rewrite: "select k, case when cast(d ->> '$.n' as integer) <> 0 then 1 else 2 end from t"},
-		{refused: "select k from t where d ->> '$.a'", want: "->> as a condition; " + nonzero, rewrite: "select k from t where d ->> '$.a' is not null", means: "select k from t where json_extract(d, '$.a') is not null"},
-		{refused: "select k from t where d -> '$.n'", want: "-> as a condition, whose text SQLite reads as a number, 0 also for 'true'; " + nonzero, rewrite: "select k from t where cast(d ->> '$.n' as integer) <> 0"},
-		{refused: "select k from t where d -> '$.a' = 'x'", want: value, rewrite: "select k from t where cast(d ->> '$.a' as text) = 'x'", means: "select k from t where json_extract(d, '$.a') = 'x'"},
-		{refused: "select k from t where d -> '$.n' = 3", want: value, rewrite: "select k from t where cast(d ->> '$.n' as integer) = 3", means: "select k from t where json_extract(d, '$.n') = 3"},
-		{refused: "select k from t where d -> '$.r' = 1.5", want: value, rewrite: "select k from t where cast(d ->> '$.r' as real) = 1.5", means: "select k from t where json_extract(d, '$.r') = 1.5"},
-		{refused: "select k from t where d -> '$.l' = ?", want: value, rewrite: "select k from t where d -> '$.l' = '[]'", args: []any{"[]"}},
-		{refused: "select k from t where d -> '$.b' <> true", want: value, rewrite: "select k from t where d -> '$.b' <> 'true'", means: "select k from t where json_type(d, '$.b') <> 'true'"},
-		{refused: "select k from t where d -> '$.n' > '2'", want: "-> compared by its order, which is that of the text of JSON, where '10' is below '9'; write CAST(x ->> '$.a' AS INTEGER), AS REAL, or AS TEXT", rewrite: "select k from t where cast(d ->> '$.n' as integer) > 2", means: "select k from t where json_extract(d, '$.n') > 2"},
+		{refused: "select k, '{\"a\":\"{\\\"b\\\":[1]}\"}' ->> '$.a' -> '$.b' from t", want: after},
+		{refused: "select k, d ->> '$.o' -> '$.p' from t", want: after},
+		{refused: "select k from t where d ->> '$.o' ->> '$.p' is null", want: "-> or ->> after another"},
+		{refused: "select k from t where '{\"a\":\"{\\\"b\\\":null}\"}' ->> '$.a' ->> '$.b' is null", want: "-> or ->> after another"},
+		{refused: "select k from t where d ->> '$.r'", want: "->> as a condition"},
+		{refused: "select k from t where d ->> '$.b'", want: "->> as a condition"},
+		{refused: "select k, case when d ->> '$.n' then 1 else 2 end from t", want: "->> as a condition"},
+		{refused: "select k from t where d ->> '$.a'", want: "->> as a condition"},
+		{refused: "select k from t where d -> '$.n'", want: "-> as a condition"},
+		{refused: "select k from t where d -> '$.a' = 'x'", want: value},
+		{refused: "select k from t where d -> '$.n' = 3", want: value},
+		{refused: "select k from t where d -> '$.r' = 1.5", want: value},
+		{refused: "select k from t where d -> '$.l' = ?", want: value, args: []any{"[]"}},
+		{refused: "select k from t where d -> '$.b' <> true", want: value},
+		{refused: "select k from t where d -> '$.n' > '2'", want: "-> compared by its order"},
 
-		{refused: "select k, json_extract(d, '$.a') from t", want: "json_extract; write CAST(x ->> '$.a' AS TEXT), AS INTEGER, or AS REAL, by the type of the field, nullif(x -> '$.a', 'null') for the text of an object or an array, or x ->> '$.a' IS NULL", rewrite: "select k, cast(d ->> '$.a' as text) from t"},
-		{refused: "select k, json_extract(d, '$.b') from t", want: "json_extract; ", rewrite: "select k, cast(d ->> '$.b' as integer) from t"},
-		{refused: "select k, json_extract(d, '$.l') from t", want: "json_extract; ", rewrite: "select k, nullif(d -> '$.l', 'null') from t"},
-		{refused: "select k from t where json_extract(d, '$.a') is null", want: "json_extract; ", rewrite: "select k from t where d ->> '$.a' is null"},
-		{refused: "select k, json_extract(d, '$.a', '$.n') from t where k < 3", want: "json_extract of several paths; write an expression for each of them, such as CAST(x ->> '$.a' AS TEXT)", rewrite: "select k, d -> '$.a', d -> '$.n' from t where k < 3",
-			outside: func(rows []string) []string {
-				var got []string
-				for _, row := range rows {
-					v := strings.Split(row, ",")
-					a, _ := strconv.Unquote(v[1])
-					n, _ := strconv.Unquote(v[2])
-					got = append(got, v[0]+","+strconv.Quote("["+a+","+n+"]"))
-				}
-				return got
-			}},
-		{refused: "select k, json(d) from t", want: "json; write x -> '$', which gives the document without the space between its tokens, or build a document in the application and pass it as a ?", rewrite: "select k, d -> '$' from t"},
-		{refused: "select k, json(jsonb(d)) from t", want: "json; ", rewrite: "select k, d -> '$' from t"},
-		{refused: "select k, jsonb(d) -> '$.a' from t", want: "jsonb, SQLite's own binary form of JSON; store the document as text, and read it with x -> '$.a'", rewrite: "select k, d -> '$.a' from t"},
-		{refused: "select k from t where json_type(d, '$.a') = 'null'", want: typ, rewrite: "select k from t where d -> '$.a' = 'null'"},
-		{refused: "select k from t where json_type(d, '$.b') in ('true', 'false')", want: typ, rewrite: "select k from t where d -> '$.b' in ('true', 'false')"},
-		{refused: "select k from t where json_type(d, '$.l') = 'array'", want: typ, rewrite: "select k from t where substr(d -> '$.l', 1, 1) = '['"},
-		{refused: "select k from t where json_type(d, '$.o') = 'object'", want: typ, rewrite: "select k from t where substr(d -> '$.o', 1, 1) = '{'"},
-		{refused: "select k from t where json_type(d, '$.a') = 'text'", want: typ, rewrite: "select k from t where substr(d -> '$.a', 1, 1) = '\"'"},
-		{refused: "select k from t where json_array_length(d, '$.l') = 0 and k in (1, 2, 7)", want: "json_array_length; write x -> '$.a' = '[]' for whether the array is empty, and count its elements in the application", rewrite: "select k from t where d -> '$.l' = '[]' and k in (1, 2, 7)"},
-		{refused: "select k, json_array_length(d, '$.l') from t where k in (1, 2, 7)", want: "json_array_length; ", rewrite: "select k, d -> '$.l' from t where k in (1, 2, 7)", outside: outside(func(k, v string) string {
-			var l []any
-			if err := json.Unmarshal([]byte(v), &l); err != nil {
-				return err.Error()
-			}
-			return fmt.Sprint(k, ",", len(l))
-		})},
-		{refused: "select k from bad where json_valid(d)", want: "json_valid or json_error_position, for which SQL has nothing else; check the document in the application before it is written", rewrite: "select k, d from bad where k in (1, 2, 6, 7, 8)", means: "select k from bad where json_valid(d) and k in (1, 2, 6, 7, 8)", outside: outside(func(k, v string) string {
-			if !jsontext.Value(v).IsValid() {
-				return ""
-			}
-			return k
-		})},
-		{refused: "select k, json_quote(s) from t where s is not null", want: "json_array, json_object, json_quote, or json_pretty, for which SQL has nothing else; select the values, and build the JSON in the application", rewrite: "select k, s from t where s is not null", outside: outside(func(k, v string) string {
-			b, err := json.Marshal(v)
-			return k + "," + strconv.Quote(string(b)) + fmt.Sprint(err)[5:]
-		})},
-		{refused: "select json_group_array(k) from u", want: "json_group_array or json_group_object, for which SQL has nothing else; select the rows, and build the JSON in the application", rewrite: "select k from u order by k", outside: func(rows []string) []string {
-			return []string{strconv.Quote("[" + strings.Join(rows, ",") + "]")}
-		}},
-		{refused: "select value from t, json_each(t.d, '$.l') where t.k = 1", want: "json_each or json_tree, for which SQL has nothing else; write x IN (?, ?) for a list of values that the application has, or select the document and walk it in the application", rewrite: "select k, d -> '$.l' from t where k = 1", outside: func(rows []string) []string {
-			var l []any
-			_, v, _ := strings.Cut(rows[0], ",")
-			v, _ = strconv.Unquote(v)
-			_ = json.Unmarshal([]byte(v), &l)
-			var got []string
-			for _, e := range l {
-				got = append(got, fmt.Sprint(e))
-			}
-			return got
-		}},
-		{refused: "select k from t where k in (select value from json_each('[1,5]'))", want: "json_each or json_tree, ", rewrite: "select k from t where k in (1, 5)"},
+		{refused: "select k, json_extract(d, '$.a') from t", want: "json_extract"},
+		{refused: "select k, json_extract(d, '$.b') from t", want: "json_extract"},
+		{refused: "select k, json_extract(d, '$.l') from t", want: "json_extract"},
+		{refused: "select k from t where json_extract(d, '$.a') is null", want: "json_extract"},
+		{refused: "select k, json_extract(d, '$.a', '$.n') from t where k < 3", want: "json_extract"},
+		{refused: "select k, json(d) from t", want: "json"},
+		{refused: "select k, json(jsonb(d)) from t", want: "json"},
+		{refused: "select k, jsonb(d) -> '$.a' from t", want: "jsonb"},
+		{refused: "select k from t where json_type(d, '$.a') = 'null'", want: "json_type"},
+		{refused: "select k from t where json_type(d, '$.b') in ('true', 'false')", want: "json_type"},
+		{refused: "select k from t where json_type(d, '$.l') = 'array'", want: "json_type"},
+		{refused: "select k from t where json_type(d, '$.o') = 'object'", want: "json_type"},
+		{refused: "select k from t where json_type(d, '$.a') = 'text'", want: "json_type"},
+		{refused: "select k from t where json_array_length(d, '$.l') = 0 and k in (1, 2, 7)", want: "json_array_length"},
+		{refused: "select k, json_array_length(d, '$.l') from t where k in (1, 2, 7)", want: "json_array_length"},
+		{refused: "select k from bad where json_valid(d)", want: "json_valid or json_error_position"},
+		{refused: "select k, json_quote(s) from t where s is not null", want: "json_array, json_object, json_quote, or json_pretty"},
+		{refused: "select json_group_array(k) from u", want: "json_group_array or json_group_object"},
+		{refused: "select value from t, json_each(t.d, '$.l') where t.k = 1", want: "json_each or json_tree"},
+		{refused: "select k from t where k in (select value from json_each('[1,5]'))", want: "json_each or json_tree"},
 	} {
 		d := newDuo(t, 0, jsonSetUp...)
 		got := d.i.queryValues(c.refused, values(c.args))
 		is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want), c.refused+": "+got.message)
-		src := c.refused
-		if c.means != "" {
-			src = c.means
-		}
-		args := c.args
-		want := d.o.run(t, src, oracleArgs(args)...)
-		is.Equal(t, "", want.err, src)
-		if !strings.Contains(c.rewrite, "?") {
-			args = nil
-		}
-		rewritten := d.i.queryValues(c.rewrite, values(args))
-		is.Equal(t, "", rewritten.message, c.rewrite)
-		rows := rewritten.rows
-		if c.outside != nil {
-			rows = c.outside(rows)
-		}
-		is.True(t, len(rows) > 0, c.rewrite)
-		is.EqualSlice(t, slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(rows)), c.refused)
+		is.Equal(t, "", d.o.run(t, c.refused, oracleArgs(c.args)...).err, c.refused)
 	}
 
-	t.Run("should advise a path that gives what SQLite gives for the refused one", func(t *testing.T) {
+	t.Run("should refuse a function that writes JSON, and JSON in a DEFAULT", func(t *testing.T) {
 		d := newDuo(t, 0, jsonSetUp...)
-		for _, src := range []string{
-			"select k, d -> 'a' from t", "select k, d -> 'a b' from t", "select k, d -> 'a.b' from t", "select k, d -> '$.a b' from t", "select k, (d -> '$.l') -> 0 from t",
-			"select k, d -> '$.l' -> '$[1]' from t", "select k, d -> '$.l' -> '$[#-1]' from t", "select k, (d -> '$.o') -> '$.p' from t", "select k, cast(d -> '$.o' ->> '$.p' as text) from t",
-			"select k from t where d -> '$.o' ->> '$.p' is null", "select k, d -> '$.l' -> '$[1]' -> '$.y' -> '$[0]' from t", "select k, '[1,2,3]' -> 1 from t", "select k, '[1,2,3]' -> -1 from t",
-		} {
-			want := d.o.run(t, src)
-			is.Equal(t, "", want.err, src)
-			rewrite := src
-			for range 4 {
-				got := d.i.query(rewrite)
-				if got.err != "not supported" {
-					is.Equal(t, "", got.err, rewrite)
-					is.EqualSlice(t, slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(got.rows)), rewrite)
-					rewrite = ""
-					break
-				}
-				before, path, ok := strings.Cut(got.message, "this path: ")
-				is.True(t, ok, rewrite+": "+got.message)
-				path = path[:strings.LastIndex(path, " (at offset ")]
-				from := strings.LastIndex(got.message, " (at offset ") + len(" (at offset ")
-				at, err := strconv.Atoi(strings.TrimSuffix(got.message[from:], ")"))
-				is.NotError(t, err)
-				rewrite = withPath(rewrite, at, path, strings.Contains(before, "after another"))
-			}
-			is.Equal(t, "", rewrite, src)
-		}
-	})
-
-	t.Run("should advise a write that gives what SQLite's functions write", func(t *testing.T) {
-		d := newDuo(t, 0, jsonSetUp...)
-		const refused = "update t set d = json_set(d, '$.n', 4) where k = 1"
-		is.True(t, strings.HasPrefix(d.i.exec(refused).message, "s4ql: not supported: json_set, json_insert, json_replace, json_remove, json_patch, or json_array_insert, for which SQL has nothing else; "+
-			"select the document, change it in the application, and write it whole as a ?, in one transaction (at offset "))
-		doc := d.i.query("select d from t where k = 1").rows[0]
-		doc, err := strconv.Unquote(doc)
-		is.NotError(t, err)
-		is.Equal(t, "", d.i.execValues("update t set d = ? where k = 1", values([]any{strings.Replace(doc, `"n":3`, `"n":4`, 1)})).err)
-		is.Equal(t, "", d.o.run(t, refused).err)
-		is.Equal(t, "", d.huntState())
-
+		const write = "update t set d = json_set(d, '$.n', 4) where k = 1"
+		is.True(t, strings.HasPrefix(d.i.exec(write).message, "s4ql: not supported: json_set, json_insert, json_replace, json_remove, json_patch, or json_array_insert (at offset "))
+		is.Equal(t, "", d.o.run(t, write).err)
 		const inDefault = `create table v (k int primary key, s text default ('{"a": [1]}' -> '$.a')) strict, without rowid`
-		is.True(t, strings.HasPrefix(d.i.exec(inDefault).message, "s4ql: not supported: -> or ->> in a DEFAULT; leave the DEFAULT out, read the document in the application, and pass the value as a ? in each INSERT (at offset "))
-		is.Equal(t, "", d.i.exec("create table v (k int primary key, s text) strict, without rowid").err)
-		is.Equal(t, "", d.i.execValues("insert into v values (1, ?)", values([]any{"[1]"})).err)
+		is.True(t, strings.HasPrefix(d.i.exec(inDefault).message, "s4ql: not supported: -> or ->> in a DEFAULT (at offset "))
 		is.Equal(t, "", d.o.run(t, inDefault).err)
-		is.Equal(t, "", d.o.run(t, "insert into v (k) values (1)").err)
-		is.EqualSlice(t, d.o.run(t, "select * from v").rows, d.i.query("select * from v").rows)
 	})
-}
-
-// chainOfJSON are the operators and the paths of a chain, after its document, which a parenthesis can close.
-var chainOfJSON = regexp.MustCompile(`^(?:\)? (->>?) (?:'[^']*'|-?[0-9]+))+`)
-
-// withPath gives src with the path in place of the one at the offset at, or, for a chain, in place of
-// every path after the document at the offset at, or after a parenthesis there, as a person reads it.
-func withPath(src string, at int, path string, chain bool) string {
-	if !chain {
-		return src[:at] + path + src[at+endOfPath(src[at:]):]
-	}
-	op := at + strings.Index(src[at:], " ->")
-	m := chainOfJSON.FindStringSubmatch(src[op:])
-	return src[:at] + strings.TrimPrefix(src[at:op], "(") + " " + m[1] + " " + path + src[op+len(m[0]):]
-}
-
-// endOfPath is the length of the path that s starts with: a string without a quote in it, or an integer.
-func endOfPath(s string) int {
-	if s[0] == '\'' {
-		return strings.IndexByte(s[1:], '\'') + 2
-	}
-	return strings.IndexAny(s, " )")
 }
 
 // stepJSON is [pair.step] for a call of [stmttest.JSON], whose event [judgeJSON] judges too, and whose joins

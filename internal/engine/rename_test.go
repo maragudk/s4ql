@@ -149,7 +149,7 @@ func TestConn_Exec_rename(t *testing.T) {
 
 	t.Run("should not support a new name with which a statement of the cache or of SQLite is too long, and go on", func(t *testing.T) {
 		long := func(n int) string { return strings.Repeat("n", n) }
-		const shorter = " with which a statement in the cache or one of SQLite's may be longer than the length limit; choose a shorter one"
+		const shorter = " with which a statement in the cache or one of SQLite's may be longer than the length limit"
 		const table = " for whose name a statement of SQLite's may be longer than the length limit"
 		// A child with a long name, and a table with nothing beside it.
 		child, alone := "create table "+strings.Repeat("c", 200)+" (k int primary key references t (k)"+tail, ""
@@ -233,8 +233,7 @@ func TestConn_Exec_rename(t *testing.T) {
 	})
 }
 
-// TestEngine_renameRewrites follows what a refusal around a rename says to write.
-func TestEngine_renameRewrites(t *testing.T) {
+func TestEngine_renameNames(t *testing.T) {
 	t.Run("should rename a table to another case of its name through a third name, which SQLite's error leaves to do", func(t *testing.T) {
 		p := newIndexPair(t, 0, "create table t (k int primary key) strict, without rowid", "insert into t values (1)")
 		is.Equal(t, "1/1: there is already another table or index with this name: T", p.run("alter table t rename to T").err)

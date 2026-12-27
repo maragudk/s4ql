@@ -2,7 +2,6 @@ package stmttest_test
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -12,8 +11,8 @@ import (
 )
 
 func TestSequence_ctes(t *testing.T) {
-	t.Run("should write selects over bodies that the statement pass takes, and each refusal with its advice", func(t *testing.T) {
-		bodies, refused, followed, advice := map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
+	t.Run("should write selects over bodies that the statement pass takes, and each refusal with its form", func(t *testing.T) {
+		bodies, refused, followed, forms := map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
 		for k := range uint64(40) {
 			q, err := stmttest.NewSequence(stmttest.CTE.Seed(k))
 			is.NotError(t, err)
@@ -21,11 +20,11 @@ func TestSequence_ctes(t *testing.T) {
 				c := q.Next()
 				s, err := stmt.Check(c.Src)
 				if c.Refusal != "" && !c.Supported {
-					is.True(t, err != nil && strings.Contains(err.Error(), c.Advice), c.Src)
+					is.True(t, err != nil && stmttest.RefusedForm(err.Error()) == c.Form, c.Src)
 				}
 				if c.Refusal != "" {
 					refused[c.Refusal]++
-					advice[c.Refusal+": "+c.Advice]++
+					forms[c.Refusal+": "+c.Form]++
 				}
 				if c.Follows != "" {
 					is.NotError(t, err, c.Src)
@@ -51,9 +50,8 @@ func TestSequence_ctes(t *testing.T) {
 			}
 		}
 		is.Equal(t, 9, len(refused))
-		// Three that name the column of the groups, and one for each other refusal.
-		is.Equal(t, 11, len(advice))
-		// The call that follows the advice comes next, but for each part of a compound alone.
+		is.Equal(t, 9, len(forms))
+		// The call that follows a refusal comes next, but for each part of a compound alone.
 		is.Equal(t, 8, len(followed))
 	})
 	t.Run("should name each value of a parameter in the ORDER BY of a DISTINCT with a LIMIT", func(t *testing.T) {

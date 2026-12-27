@@ -3785,12 +3785,12 @@ func (r *run) verify(ctx context.Context) {
 			}
 		}
 		if s, _ := stmt.Check(a.src); s == nil && (a.state == skipped || a.state == succeeded || a.state == sqliteFailed) {
-			// [run.model] judges the advice of a statement that the pass supports.
+			// [run.model] judges the refusal of a statement that the pass supports.
 			prefix := r.modelNames(nil).prefix
-			if p := r.q.Profile(); stmttest.FormsOf(p.AdviceKind()) != nil {
-				prefix = p.AdviceKind()
+			if p := r.q.Profile(); stmttest.FormsOf(p.RefusalKind()) != nil {
+				prefix = p.RefusalKind()
 			}
-			if failure := judgeAdvice(a.call, a.answer, func(kind string) { r.event(a.call.AdviceKind(prefix, kind)) }); failure != "" {
+			if failure := judgeForm(a.call, a.answer, func(kind string) { r.event(a.call.RefusalKind(prefix, kind)) }); failure != "" {
 				r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
 			}
 		}
@@ -4213,8 +4213,8 @@ func (r *run) verify(ctx context.Context) {
 		}
 	}
 	for _, a := range r.order {
-		if a.call.Refusal != "" && r.q.Profile() == stmttest.Params && (a.state == succeeded || a.state == sqliteFailed || a.state == skipped) && !strings.Contains(a.answer.message, a.call.Advice) {
-			r.violate(ctx, "the statement %v, %q, whose parameters the rule refuses with %q: the engine gives %v (%q)", a.id, a.src, a.call.Advice, a.answer, a.answer.message)
+		if a.call.Refusal != "" && r.q.Profile() == stmttest.Params && (a.state == succeeded || a.state == sqliteFailed || a.state == skipped) && stmttest.RefusedForm(a.answer.message) != a.call.Form {
+			r.violate(ctx, "the statement %v, %q, whose parameters the rule refuses with %q: the engine gives %v (%q)", a.id, a.src, a.call.Form, a.answer, a.answer.message)
 		}
 	}
 	nothing := r.verifyTxs(ctx, log, index, inLog)
@@ -4341,7 +4341,7 @@ func (r *run) keyRefusal(o *oracle, a *attempt, s stmt.Statement) string {
 		is.Equal(r.t, "", o.run(r.t, "release s4ql_refused").err)
 		o.setChanges(r.t, before)
 	}
-	if rule == "" || !stmttest.SameRefusal(a.answer.message, message) {
+	if rule == "" || a.answer.message != message {
 		return fmt.Sprintf("is refused with %q, and the rule of foreign keys gives %q", a.answer.message, message)
 	}
 	r.event(r.q.Profile().KeyRefusalKind() + "refused: " + rule)
@@ -5131,7 +5131,7 @@ func (r *run) modelled(s stmt.Statement) bool {
 	case stmttest.Distinct:
 		return ok && sel.Distinct
 	case stmttest.CountDistinct:
-		// Its advice leads to a SELECT DISTINCT.
+		// A SELECT DISTINCT follows its refusals.
 		return countsDistinct(s) || distincts(s)
 	case stmttest.Windows:
 		return hasWindow(s) || bodies(s)
@@ -5151,7 +5151,7 @@ func (r *run) modelled(s stmt.Statement) bool {
 	case stmttest.Forward:
 		return ok && sel.HasTable()
 	case stmttest.Union:
-		// Its advice leads to a SELECT DISTINCT with IN and to an OR.
+		// A SELECT DISTINCT with IN and an OR follow its refusals.
 		return ok && (sel.Body != nil || sel.Distinct || stmttest.FormOf(sel) != "")
 	case stmttest.BodyJoins:
 		return joinsBodies(s)
@@ -5317,7 +5317,7 @@ func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 		return ""
 	}
 	if refused && correlated {
-		if failure := judgeLateralAdvice(a.call, a.answer, func(kind string) { r.event(prefix + kind) }); failure != "" {
+		if failure := judgeLateral(a.call, a.answer, func(kind string) { r.event(prefix + kind) }); failure != "" {
 			return failure
 		}
 	}
@@ -5363,7 +5363,7 @@ func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 	}
 	is.Equal(r.t, "", o.run(r.t, "release s4ql_or").err)
 	if a != nil && r.q.Profile() == stmttest.CorrelatedSubqueries && a.call.Follows != "" {
-		r.event("correlated: advice followed: " + a.call.Follows)
+		r.event("correlated: follows a refusal: " + a.call.Follows)
 	}
 	changes, _ := o.changes(r.t)
 	switch {
@@ -5446,7 +5446,7 @@ func (r *run) returningWrite(o *oracle, a *attempt, s stmt.Statement, src string
 		if !slices.Contains(refusals, got.message) {
 			return fmt.Sprintf("the engine refuses it with %q, and the rules have %q", got.message, refusals)
 		}
-		if failure := judgeAdvice(a.call, got, func(kind string) { r.event("returning: " + kind) }); failure != "" {
+		if failure := judgeForm(a.call, got, func(kind string) { r.event("returning: " + kind) }); failure != "" {
 			return failure
 		}
 		r.event("returning: write that the types refuse")
@@ -5615,7 +5615,7 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		}
 		return modelNames{"window function", "window functions", "windows: "}
 	case stmttest.UniqueOrder:
-		prefix := r.q.Profile().AdviceKind()
+		prefix := r.q.Profile().RefusalKind()
 		switch {
 		case bodies(s):
 			return modelNames{"select over a body", "selects over a body", prefix}
@@ -5636,7 +5636,7 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		case countsDistinct(s):
 			return modelNames{"count(distinct x)", "count(distinct x)s", "countdistinct: "}
 		}
-		return modelNames{"select", "selects", r.q.Profile().AdviceKind()}
+		return modelNames{"select", "selects", r.q.Profile().RefusalKind()}
 	case stmttest.BodyJoins:
 		return modelNames{"join of a body", "joins of a body", "bodyjoins: "}
 	case stmttest.BodyAnswers:
@@ -5700,7 +5700,7 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 			}
 		}
 		if beyond && a.answer.err == "not supported" {
-			return judgeLateralAdvice(a.call, a.answer, func(kind string) { r.event("correlated: " + kind) })
+			return judgeLateral(a.call, a.answer, func(kind string) { r.event("correlated: " + kind) })
 		}
 		if a.answer.err == "not supported" {
 			if r.q.Profile() == stmttest.JSON && strings.Contains(a.answer.message, "join without a lookup on tags") && !strings.Contains(o.indexes(r.t), "tags_doc") {
@@ -5713,7 +5713,7 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 		if beyond {
 			r.event("correlated: select beyond the model")
 			if a.answer.err == "" && a.call.Follows != "" {
-				r.event("correlated: advice followed: " + a.call.Follows)
+				r.event("correlated: follows a refusal: " + a.call.Follows)
 			}
 		}
 		if r.q.Profile() == stmttest.JSON && joins(s) {
@@ -6302,13 +6302,13 @@ func tallyOf(s simulation) map[string]int {
 			counts["refused for the type"]++
 		}
 		s, _ := stmt.Check(a.src)
-		advice := r.q.Profile().AdviceKind()
-		if forms := stmttest.FormsOf(advice); s != nil && forms != nil && (a.state == succeeded || a.answer.eval != nil) {
+		prefix := r.q.Profile().RefusalKind()
+		if forms := stmttest.FormsOf(prefix); s != nil && forms != nil && (a.state == succeeded || a.answer.eval != nil) {
 			at := -1
 			if a.answer.eval != nil {
 				at = a.answer.eval.Span.Start
 			}
-			forms(s, at, func(kind string) { counts[advice+kind]++ })
+			forms(s, at, func(kind string) { counts[prefix+kind]++ })
 		}
 		var kind string
 		switch s.(type) {
@@ -7072,73 +7072,6 @@ func TestCleanRuns_distinctFailures(t *testing.T) {
 	}
 }
 
-func TestNamesOther(t *testing.T) {
-	const (
-		limit  = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by "
-		window = "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by "
-	)
-	const (
-		number = "the engine refuses the window function with "
-		rules  = `, and the rules with "row_number under an ORDER BY that can tie; " for the columns ["r.k" "p.k"]`
-	)
-	refused := func(engine string, at int, rules string, rulesAt int) string {
-		return fmt.Sprintf("the select over a body 1: the engine refuses the select with %q, and the rules with %q at offset %v", fmt.Sprintf("%v (at offset %v)", engine, at), rules, rulesAt)
-	}
-	for _, c := range []struct {
-		name, violation string
-		other           bool
-	}{
-		{"should take a refusal of a LIMIT that names fewer columns", refused(limit+"a too", 9, limit+"a, b too", 9), true},
-		{"should take a refusal of a window that names fewer columns", refused(window+"a too", 9, window+"a, b too", 9), true},
-		{"should take a refusal that names columns where the body hides the key", refused(limit+"a too", 9, strings.TrimSuffix(limit, "order by "), 9), true},
-		{"should take the refusal of a table where the body hides the key", refused("LIMIT under an ORDER BY that can tie; add k", 9, strings.TrimSuffix(limit, "order by "), 9), true},
-		{"should take a quoted name", refused(limit+"\"a b\" too", 9, limit+"\"a b\", b too", 9), true},
-		{"should not take a refusal with the same columns at another offset", refused(limit+"a too", 9, limit+"a too", 8), false},
-		{"should not take other columns at another offset", refused(limit+"a too", 9, limit+"a, b too", 8), false},
-		{"should not take a refusal for something else", refused("DISTINCT over a join", 9, limit+"a, b too", 9), false},
-		{"should not take the refusal of a window for that of a LIMIT", refused(window+"a too", 9, limit+"a, b too", 9), false},
-		{"should take the refusal of a window over a table for other columns", number + `"row_number under an ORDER BY that can tie; add r.k to the ORDER BY of its window (at offset 12)"` + rules, true},
-		{"should not take another refusal for that of a window over a table", number + `"DISTINCT over a join (at offset 12)"` + rules, false},
-		{"should take a violation of another kind as it is", `the engine refuses the select with "", and the rules with "LIMIT"`, true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			is.Equal(t, c.other, namesOther(c.violation))
-		})
-	}
-}
-
-// bodyRefusals are the two refusals in the violation of a statement over a body that the engine refuses with a
-// text and an offset, and the rules with others.
-var bodyRefusals = regexp.MustCompile(`the engine refuses the select with ("(?:[^"\\]|\\.)+"), and the rules with ("(?:[^"\\]|\\.)+") at offset (-?\d+)`)
-
-// windowRefusals are those of a window over a table or a join, where the rules name the columns apart from the text.
-var windowRefusals = regexp.MustCompile(`the engine refuses the window function with "((?:[^"\\]|\\.)+)", and the rules with "((?:[^"\\]|\\.)+)" for the columns `)
-
-// namesOther reports whether the two refusals in the violation v, if it has two, are of the same kind and at the
-// same offset, and name other columns to order by. Where a body hides the key, the rules name none, and the
-// engine can refuse the statement in another way. It is true of a violation without two of them.
-func namesOther(v string) bool {
-	if m := windowRefusals.FindStringSubmatch(v); m != nil {
-		// [stmttest.WindowModel] gives a violation only where the kind or the columns differ.
-		return strings.HasPrefix(m[1], m[2])
-	}
-	m := bodyRefusals.FindStringSubmatch(v)
-	if m == nil {
-		return true
-	}
-	engine, err := strconv.Unquote(m[1])
-	if err != nil {
-		return false
-	}
-	rules, err := strconv.Unquote(m[2])
-	if err != nil {
-		return false
-	}
-	kind, columns, _ := strings.Cut(rules, "; ")
-	engine, ok := strings.CutSuffix(engine, " (at offset "+m[3]+")")
-	return ok && engine != rules && (columns == "" || strings.HasPrefix(engine, kind+"; "))
-}
-
 // shiftOf names what is wrong with the time in the violation v of a run of [stmttest.Time] or of
 // [stmttest.ValuesExprs]: the kind of the statement that gave it, or "row" for a row of a commit, and
 // how the engine's values differ from those of SQLite, such as "update: a moment later". It reads each date, time, number, and hex of a
@@ -7334,18 +7267,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		return finds
 	}
 	// ties are the violations of a bug that takes an order for total that is not.
-	ties := []string{` with "", and the rules with "`, ` with "", and the rules with [`, ` with "", and the advice is "`, `has statement.order.unique "`,
-		// The refusal of an order that lacks more names a set that is none.
-		" do in place of ", " does in place of ", " not count, since NULL is allowed there (at offset ", " unique too, but several rows can have NULL there (at offset ",
+	ties := []string{` with "", and the rules with "`, ` with "", and the rules with [`, ` with "", and the form is "`, `has statement.order.unique "`,
 		// The write of a subquery of IN.
-		`, and the rules refuse it with "LIMIT under an ORDER BY that can tie; `}
-	// tiesBySet are those of a bug that takes a set for unique that is not, which also leaves columns out of the
-	// refusal of an order that lacks more. [namesOther] says that the two refusals name other columns.
-	tiesBySet := slices.Concat(ties, []string{
-		`, and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by `,
-		`, and the rules with "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by `,
-		`, and the rules with "row_number under an ORDER BY that can tie; " for the columns `,
-	})
+		`, and the rules refuse it with "LIMIT under an ORDER BY that can tie"`}
 	// turned are the differences that a wrong direction of the inner table causes: the same rows in
 	// another order, and so other ones before an error, or another first error. Only the LIMIT of a join in
 	// delivered order gives other rows, since a sort reads every row first. joinOuterDirection changes no
@@ -7541,10 +7465,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// the rules of a select of one table, and reordered in the model of joins too, with first its most
 	// common difference: other rows, also those before an error, or another error, and another access, index, direction, or refusal.
 	misnamed := []string{", and SQLite 1/1: ambiguous column name: ", ", and SQLite 1/1: no such column: "}
-	sortedOther := []string{"and the rules, in their order, [", "the model chooses ", ": got access ", "column named twice in ORDER BY; leave out the later one (at offset "}
+	sortedOther := []string{"and the rules, in their order, [", "the model chooses ", ": got access ", "column named twice in ORDER BY (at offset "}
 	reordered := func(first string) []string {
 		return slices.Concat([]string{first}, orFinds("with its rows in another order", "with other rows", "with other rows before its error", "with another error"), sortedOther, []string{
-			`the engine refuses the join with "LIMIT `, "not supported: LIMIT under an ORDER BY that can tie; ", `the engine refuses the join with "column named twice in ORDER BY; `,
+			`the engine refuses the join with "LIMIT `, "not supported: LIMIT under an ORDER BY that can tie", `the engine refuses the join with "column named twice in ORDER BY`,
 			`the engine refuses the join with "", and the rules with "`,
 			"the event of the join has statement.access ", "the event of the join has statement.index ", "the event of the join has statement.direction ", "the event of the join has statement.order ",
 		})
@@ -8636,7 +8560,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A body that starts and that nothing reads counts its first rows, as in seed 18396.
 		{"bodyStarts", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with another error"), bodyEvents("access", "bodies"), []string{"the event of the join has statement.rows_read "})},
 		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
-		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{`the engine refuses the statement with "", and the advice is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie; `}},
+		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{`the engine refuses the statement with "", and the form is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie`}},
 		// The bugs of the columns of a body that a select with a window function computes for every row or group, whose
 		// error comes where none is due, or is lost, and of the aggregates of randomblob over a body.
 		{"carriedLazy", defaultWorkload, "default", stmttest.BodyAnswers, append(slices.Clip(carriedFinds), bodyEvents("windows.carried")...)},
@@ -8650,7 +8574,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"carriedGroupWritten", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
 		{"carriedGroupEvery", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
 		{"carriedBeforeHaving", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
-		{"bodyRandomTwice", defaultWorkload, "default", stmttest.BodyAnswers, []string{`the engine refuses the statement with "", and the advice is "duplicate aggregate with randomblob`}},
+		{"bodyRandomTwice", defaultWorkload, "default", stmttest.BodyAnswers, []string{`the engine refuses the statement with "", and the form is "duplicate aggregate with randomblob`}},
 		{"bodyRandomWritten", defaultWorkload, "default", stmttest.BodyAnswers, []string{": the engine gives not supported, and SQLite columns "}},
 		{"bodyRandomOnce", defaultWorkload, "default", stmttest.BodyAnswers, []string{": the engine gives columns "}},
 		{"unionKeeps", defaultWorkload, "default", stmttest.Union, compoundRows},
@@ -8861,17 +8785,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			"select of one table in sorted order with its rows in another order", "select of one table in delivered order with its rows in another order"}, keyReads("with other rows", "without some rows", "with rows too many")...)},
 		// The bugs of the rule of total orders by a unique set in place of the key. The first run a statement whose rows can
 		// tie, or name its wrong set in the event.
-		{"orderNullable", defaultWorkload, "default", stmttest.UniqueOrder, tiesBySet},
-		{"orderFirstColumn", defaultWorkload, "default", stmttest.UniqueOrder, tiesBySet},
-		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, tiesBySet},
-		{"orderDropped", defaultWorkload, "default", stmttest.UniqueOrder, tiesBySet},
+		{"orderNullable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
+		{"orderFirstColumn", defaultWorkload, "default", stmttest.UniqueOrder, ties},
+		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, ties},
+		{"orderDropped", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderAnyTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderFirstTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		{"orderPartShown", defaultWorkload, "default", stmttest.UniqueOrder, slices.Concat([]string{`, and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; " at offset `,
-			`, and the rules with "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; " at offset `}, tiesBySet)},
+		{"orderPartShown", defaultWorkload, "default", stmttest.UniqueOrder, slices.Concat([]string{`, and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY" at offset `,
+			`, and the rules with "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window" at offset `}, ties)},
 		{"orderDistinctAny", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		// The next one refuses a window whose rows cannot tie, and the last one forgets an index in the event.
-		{"orderPartitionLeft", defaultWorkload, "default", stmttest.UniqueOrder, []string{"row_number under an ORDER BY that can tie; add ", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; ", `has statement.order.unique "`}},
+		{"orderPartitionLeft", defaultWorkload, "default", stmttest.UniqueOrder, []string{"row_number under an ORDER BY that can tie", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", `has statement.order.unique "`}},
 		{"orderFirstNamed", defaultWorkload, "default", stmttest.UniqueOrder, []string{`has statement.order.unique "`}},
 		// The bugs of an insert of the rows of a select.
 		{"selectedReadsOwn", defaultWorkload, "default", stmttest.InsertSelect, []string{`the event of the insert has statement.insert.`, `, the insert gives the error "`, ", the insert gives the rows [", ", the insert counts ", ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", ", and the select fails with ", `, the event of the insert has "`, "statement spool size limit exceeded", " rows in SQLite, and its caller was told "}},
@@ -9004,9 +8928,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"nestedBranchEarly", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives evaluation error (s4ql: division by zero in /", "the engine counts 0 changes, and SQLite "}},
 		// The subquery of the NOT EXISTS can be of a table that is dropped.
 		{"nestedNotGoesOn", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives\n1/1: no such column: nada", ": the engine gives\n1/1: no such table: "}},
-		{"nestedKeysMerged", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add "}},
-		{"nestedSpellings", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add ", "the engine refuses it: s4ql: not supported: ORDER BY "}},
-		{"nestedOrderDropped", defaultWorkload, "default", stmttest.Nested, []string{`the engine refuses the statement with "", and the advice is "outside the list of SELECT DISTINCT; `}},
+		{"nestedKeysMerged", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie"}},
+		{"nestedSpellings", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie", "the engine refuses it: s4ql: not supported: ORDER BY "}},
+		{"nestedOrderDropped", defaultWorkload, "default", stmttest.Nested, []string{`the engine refuses the statement with "", and the form is "ORDER BY outside the list of SELECT DISTINCT"`}},
 		{"nestedAscending", defaultWorkload, "default", stmttest.Nested, []string{" in order, and SQLite "}},
 		// The bugs of what fails, and of what SQLite cannot show, in statements that cross the forms.
 		{"conditionsTurned", defaultWorkload, "default", stmttest.Crossed, []string{invented, lost}},
@@ -9034,7 +8958,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupFailureAlone", defaultWorkload, "default", stmttest.Ordered, []string{" got [], and the rules, in their order, ["}},
 		{"joinWholeReal", defaultWorkload, "default", stmttest.Ordered, []string{" with other rows: "}},
 		{"subqueryBlobEmpty", defaultWorkload, "default", stmttest.Ordered, []string{" with other rows: "}},
-		{"refusalMore", defaultWorkload, "default", stmttest.Ordered, []string{", or leave the condition out (at offset "}},
 	}
 	// forms match the text of a violation that names what a bug of the profile conditional, textfns, or json can
 	// affect: its form in the statement, or a table that the profile writes with one.
@@ -9169,7 +9092,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"returningInsertSwaps":    "insert ",
 		"joinWholeReal":           " join ",
 		"subqueryBlobEmpty":       "(select ",
-		"refusalMore":             " join ",
 	}
 	// witness matches the statement of the violations that count as a bug's own, where the text of
 	// the violation says nothing of the statement that the bug breaks.
@@ -9342,9 +9264,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 						return false
 					}
 				}
-				if b.profile == stmttest.UniqueOrder && !namesOther(v) {
-					return false
-				}
 				if strings.HasPrefix(bug, "like") && strings.Contains(v, otherRow) {
 					// The violation of a commit names no statement.
 					return true
@@ -9455,7 +9374,7 @@ func TestRun_listed(t *testing.T) {
 		i := newMemoryInstance(t)
 		defer i.close()
 		r := &run{t: t, engines: map[string]*engine.Engine{"n/0": i.e}, events: map[string]int{}}
-		refused := answer{err: "not supported", message: "s4ql: not supported: column named twice in ORDER BY; leave out the later one (at offset %v)"}
+		refused := answer{err: "not supported", message: "s4ql: not supported: column named twice in ORDER BY (at offset %v)"}
 		for src, want := range map[string]bool{"select k as n, *, 2.0 + 0 as k from t order by n desc, k": true, "select k as n, *, 2.0 + 0 as m from t order by n desc, m": false} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err)

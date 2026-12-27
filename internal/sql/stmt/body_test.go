@@ -332,17 +332,17 @@ func TestSelect_WithError(t *testing.T) {
 
 func TestBody_refusals(t *testing.T) {
 	const (
-		recursive = "WITH RECURSIVE; leave out RECURSIVE where no CTE reads itself, and read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next"
-		recursion = "CTE that reads itself; read a tree level by level from the application, with the keys of one level in parent IN (?, ?) for the next"
-		except    = "EXCEPT; write SELECT a FROM (SELECT a, 1 AS select_no FROM ... UNION SELECT a, 2 FROM ...) GROUP BY a HAVING max(select_no) = 1, with the name of each result column in place of a, or, for one column of one type without NULL, SELECT DISTINCT a FROM ... WHERE a NOT IN (SELECT a FROM ...); where several SELECTs stand before the EXCEPT, the first of the two is all of them, in a subquery in FROM"
-		values    = "VALUES in a CTE or a subquery in FROM; write SELECT with the values of one row, without FROM"
-		hint      = "MATERIALIZED; leave out the hint, which changes no row"
-		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, and add its columns to the list of the body, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY"
-		random    = "randomblob in a CTE or a subquery in FROM; call it in the SELECT that reads the rows"
-		unread    = "part of a CTE that nothing reads; leave out the CTE"
-		inCTE     = "CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
-		inFrom    = "subquery in FROM of a subquery; run the outer subquery in a statement of its own, and give its value as an argument, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments"
-		write     = "WITH clause; run its SELECT as a statement of its own and give what it reads as arguments"
+		recursive = "WITH RECURSIVE"
+		recursion = "CTE that reads itself"
+		except    = "EXCEPT"
+		values    = "VALUES in a CTE or a subquery in FROM"
+		hint      = "MATERIALIZED"
+		order     = "ORDER BY without LIMIT in a CTE or a subquery in FROM"
+		random    = "randomblob in a CTE or a subquery in FROM"
+		unread    = "part of a CTE that nothing reads"
+		inCTE     = "CTE in a subquery"
+		inFrom    = "subquery in FROM of a subquery"
+		write     = "WITH clause"
 	)
 	for _, tc := range []struct{ sql, at, what string }{
 		{"with recursive x as (select k from t) select * from x", "recursive", recursive},
@@ -369,7 +369,7 @@ func TestBody_refusals(t *testing.T) {
 		{"with x as (select k from t order by k) select u.k from u join x on x.k = u.k", "order", order},
 		{"with x as (select k from t order by k) select k from u where k = (select max(k) from x)", "order", order},
 		{"with x as (select k from t order by k) select k from u where k in x", "order", order},
-		{"select * from (select distinct k from t order by v)", "order", "ORDER BY without LIMIT in a CTE or a subquery in FROM; move it to the SELECT that reads the rows, or leave it out where that SELECT has DISTINCT, an aggregate, or GROUP BY, and for an ORDER BY k outside the list of the DISTINCT, write GROUP BY in place of the DISTINCT, with min(k) in the list"},
+		{"select * from (select distinct k from t order by v)", "order", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
 		{"with x as (select k from t union select k from u) select k from u where exists (select 1 from X)", "X", inCTE},
 		{"with x as (values (1)) select k from u union select * from x", "values", values},
 		{"with x as (select k from t order by k), y as (select k from x) select k from u", "order", order},

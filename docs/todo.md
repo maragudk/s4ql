@@ -52,7 +52,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [subquery-rows.md](todo/subquery-rows.md): the piece of work a scalar subquery that finds more than one row, which fails, and reads forward without a drawn direction.
 - [exact-errors.md](todo/exact-errors.md): the piece of work exact errors, which judges which evaluation error a statement gives by the rules of order.
 - [refusals.md](todo/refusals.md): the piece of work a refusal before any value is computed, which no refusal of the engine comes after.
-- [review-fixes-2.md](todo/review-fixes-2.md): the writer lock that nothing gave back, the errors of an insert with a `cast`, and advice whose rewrite differs, from the review by codex.
+- [review-fixes-2.md](todo/review-fixes-2.md): the writer lock that nothing gave back and the errors of an insert with a `cast`, from the review by codex.
 - [select-list.md](todo/select-list.md): the piece of work the select list, expressions and `as` aliases as result columns, a select without `from`, and comparisons and `exists` as values.
 - [default-expressions.md](todo/default-expressions.md): the piece of work default expressions, `default (expression)` on a column of `create table`, stored as a tree in the commit format and computed by each `insert` that leaves the column out.
 - [date-functions.md](todo/date-functions.md): the piece of work date functions, `strftime`, `current_timestamp`, `date()`, and the others of the current time, read from the host's clock once for each statement.
@@ -63,16 +63,16 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [aggregates.md](todo/aggregates.md): the piece of work aggregates, `count`, `min`, `max`, `sum`, and `avg`, then `group by` with `having`, and the window functions `count(*) over ()` and `row_number()`.
 - [joins.md](todo/joins.md) covers inner and left joins of two to eight tables, the order of the loops, and the index required for the inner lookup.
 - [oracle.md](todo/oracle.md): the piece of work the oracle, what judges a statement that no model holds, the registry of the known differences from SQLite, and what its excuses still take.
-- [names.md](todo/names.md): what a name stands for: one column with its table and without, a whole `real` in `returning`, and the refusals of names, subqueries, and parentheses with their rewrites.
+- [names.md](todo/names.md): what a name stands for: one column with its table and without, a whole `real` in `returning`, and the refusals of names, subqueries, and parentheses.
 - [json.md](todo/json.md): the piece of work JSON, `->` and `->>`, which read a value of a strict JSON document by its path, their refusals, and the known differences from SQLite.
-- [agent-skill.md](todo/agent-skill.md): an agent skill for s4ql's dialect, the forms it supports and the rewrites of those it refuses, agreed and not built.
+- [agent-skill.md](todo/agent-skill.md): an agent skill for s4ql's dialect, the forms it supports and the rewrites of those it refuses, agreed and not built, with notes on the rewrites that are known.
 - [or.md](todo/or.md): the piece of work `or`, `or` and parentheses around conditions in `where`, `on`, and `having`, a filter that serves no access.
-- [distinct.md](todo/distinct.md): the piece of work `select distinct`, its refusals with their rewrites, its known differences from SQLite, and `count(distinct x)`.
+- [distinct.md](todo/distinct.md): the piece of work `select distinct`, its refusals, its known differences from SQLite, and `count(distinct x)`.
 - [cte.md](todo/cte.md): common table expressions and subqueries in `from`, alone there and as tables of a join, both built, and `with recursive` refused.
 - [answers.md](todo/answers.md): a CTE or a subquery in `from` whose columns fail beside a window function, and two aggregates of `randomblob` over one, with the known differences from SQLite.
-- [union.md](todo/union.md): the piece of work `union all` and `union`, its decisions, its known differences from SQLite, and `intersect` and `except`, refused with a rewrite.
+- [union.md](todo/union.md): the piece of work `union all` and `union`, its decisions, its known differences from SQLite, and the refusal of `intersect` and `except`.
 - [params.md](todo/params.md): the piece of work parameters, `?1`, `:name`, `@name`, and `$name` beside `?`, one kind in each statement, and arguments by position or by name.
-- [insert-select.md](todo/insert-select.md): the piece of work `insert ... select`, its decisions, its refusals with their rewrites, and its known differences from SQLite.
+- [insert-select.md](todo/insert-select.md): the piece of work `insert ... select`, its decisions, its refusals, and its known differences from SQLite.
 - [review-codex-engine.md](todo/review-codex-engine.md): the engine findings of the second review by codex, of 2026-12-25: names in subqueries, and what each fix decided.
 - [schema.md](todo/schema.md): the decisions on foreign keys, primary keys of several columns, `unique` constraints, `alter table ... add column`, `drop column`, `rename column`, and `rename to`, and on reading the schema from `sqlite_master`, all built, and what is open for each.
 - [review-fixes.md](todo/review-fixes.md): what was done about the findings of the deep reviews, their known differences from SQLite, and what is open.

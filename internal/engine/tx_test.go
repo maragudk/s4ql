@@ -582,13 +582,13 @@ func TestConn_differential(t *testing.T) {
 			// Include each error in each form.
 			times = 6
 		case stmttest.ValuesExprs, stmttest.InsertErrors:
-			// Include each error, and each advice that is followed.
+			// Include each error, and each statement that follows a refusal.
 			times = 6
 		case stmttest.Time, stmttest.ReturningExprs:
 			// Include each form in each place in both kinds of transactions, or each error of each statement.
 			times = 4
 		case stmttest.Conditional, stmttest.Keys, stmttest.TextFns, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.JSON, stmttest.Snapshots, stmttest.InLookups, stmttest.Params, stmttest.AlterRename, stmttest.KeyUpdates:
-			// Include an upsert that chooses, and each advice that is followed.
+			// Include an upsert that chooses, and each statement that follows a refusal.
 			times = 6
 		}
 		for k := range n * times {

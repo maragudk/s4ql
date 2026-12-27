@@ -1,7 +1,6 @@
 package engine_test
 
 import (
-	"cmp"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -190,20 +189,19 @@ func TestEngine_updateUnique(t *testing.T) {
 		t.Run("should give SQLite's answer, count, and rows for "+c.src, func(t *testing.T) { uniqueStep(t, c.src, c.want) })
 	}
 
-	t.Run("should change the rows in its own order, which is that of the access, and give the error and the advice that hold for it", func(t *testing.T) {
-		const advice = "; the UPDATE changes the row that has these values after this one; write two in one transaction: where no value is negative before or after, SET n = -1 - (n + 1) in place of SET n = n + 1, and then SET n = -1 - n WHERE n < 0; otherwise give each row values that no row has, and then each row its new values, by its key"
+	t.Run("should change the rows in its own order, which is that of the access, and give the error that holds for it", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key, n int, v int) strict, without rowid", "create unique index tn on t (n)", "create index tv on t (v desc)",
 			"insert into t values (1, 1, 1), (2, 2, 2), (3, 3, 3)")
 		got := d.i.exec("update t set n = n + 1")
 		is.Equal(t, "19/2067: UNIQUE constraint failed: t.n", got.err)
-		is.Equal(t, "UNIQUE constraint failed: t.n"+advice, got.message)
+		is.Equal(t, "UNIQUE constraint failed: t.n", got.message)
 		d.same()
 		// In the order of the key the first row takes the value of the second. By tv, the last comes first.
 		is.Equal(t, "", d.i.exec("update t set n = n + 1 where v > 0").err)
 		is.Equal(t, "", d.i.exec("update t set n = n - 1").err)
 		d.same()
-		is.Equal(t, "UNIQUE constraint failed: t.n"+advice, d.i.exec("update t set n = n - 1 where v > 0").message)
-		is.Equal(t, "UNIQUE constraint failed: t.k"+advice, d.i.exec("update t set k = k + 1").message)
+		is.Equal(t, "UNIQUE constraint failed: t.n", d.i.exec("update t set n = n - 1 where v > 0").message)
+		is.Equal(t, "UNIQUE constraint failed: t.k", d.i.exec("update t set k = k + 1").message)
 		// The row that has the values is one that the update has changed, or does not change.
 		is.Equal(t, "UNIQUE constraint failed: t.n", d.i.exec("update t set n = 5").message)
 		is.Equal(t, "UNIQUE constraint failed: t.n", d.i.exec("update t set n = n + 1 where k = 1").message)
@@ -211,125 +209,34 @@ func TestEngine_updateUnique(t *testing.T) {
 		d.same()
 	})
 
-	t.Run("should give no advice where no order of the rows helps, since rows get the same values", func(t *testing.T) {
-		const texts = "update t set s = s || 'b' where k < 3"
-		d := newDuo(t, 0, "create table t (k int primary key, n int unique, s text unique, x int) strict, without rowid", "insert into t values (1, 1, 'a', 7), (2, 5, 'ab', 7), (3, 6, 'c', 7)")
-		for _, src := range []string{"update t set n = 5", "update t set s = 'ab'", "update t set n = 6 where k < 4", "update t set k = 3 where k <> 2", "update t set n = 6, s = s || 'x'",
-			"update t set n = n - n + 5", "update t set n = 5, s = lower(hex(randomblob(4)))"} {
-			got := d.i.exec(src)
-			is.True(t, strings.HasPrefix(got.message, "UNIQUE constraint failed: "), src)
-			is.True(t, !strings.Contains(got.message, ";"), src+": "+got.message)
-		}
-		// The row in the way moves to NULL, which no other row has.
-		is.True(t, strings.HasPrefix(d.i.exec("update t set n = case k when 1 then 5 end").message, "UNIQUE constraint failed: t.n; the UPDATE changes "))
-		// Where the values are no integers, the advice does without arithmetic.
-		is.Equal(t, "UNIQUE constraint failed: t.s; the UPDATE changes the row that has these values after this one; "+
-			"write one in a transaction that gives each row values that no row has, and then one for each row, by its key, with its new values", d.i.exec(texts).message)
-		d.same()
-		want := newDuo(t, 0, "create table t (k int primary key, n int unique, s text, x int) strict, without rowid", "insert into t values (1, 1, 'a', 7), (2, 5, 'ab', 7), (3, 6, 'c', 7)")
-		want.run(texts).ok()
-		d.begin()
-		d.run("update t set s = 'x' || hex(s) where k < 3").ok()
-		d.run("update t set s = 'ab' where k = 1").ok()
-		d.run("update t set s = 'abb' where k = 2").ok()
-		d.end(true)
-		is.EqualSlice(t, want.o.run(t, "select * from t order by k").rows, d.i.query("select * from t order by k").rows)
-	})
-
-	t.Run("should give each row a value that no row has and then its new one, by its key, as the advice says where a value is negative", func(t *testing.T) {
-		const rows, src = "insert into t values (1, -3), (2, -2), (3, 4)", "update t set n = n + 1 where k < 3"
-		d, want := newDuo(t, 0, "create table t (k int primary key, n int unique) strict, without rowid", rows), newDuo(t, 0, "create table t (k int primary key, n int) strict, without rowid", rows)
-		want.run(src).ok()
-		is.True(t, strings.HasSuffix(d.i.exec(src).message, "otherwise give each row values that no row has, and then each row its new values, by its key"))
-		d.begin()
-		for _, src := range []string{"update t set n = 100 + k where k < 3", "update t set n = -2 where k = 1", "update t set n = -1 where k = 2"} {
-			d.run(src).ok()
-		}
-		d.end(true)
-		is.EqualSlice(t, want.o.run(t, "select * from t order by k").rows, d.i.query("select * from t order by k").rows)
-	})
-
-	t.Run("should run the two updates that the advice names, in one transaction, for the rows that the one gives without the constraint", func(t *testing.T) {
-		const rows = "insert into t values (1, 1), (2, 2), (3, 3), (4, null)"
-		for _, where := range []string{"", " where n >= 2"} {
-			d, want := newDuo(t, 0, "create table t (k int primary key, n int unique) strict, without rowid", rows), newDuo(t, 0, "create table t (k int primary key, n int) strict, without rowid", rows)
-			src := "update t set n = n + 1" + where
-			want.run(src).ok()
-			is.True(t, strings.Contains(d.i.exec(src).message, "SET n = -1 - (n + 1) in place of SET n = n + 1, and then SET n = -1 - n WHERE n < 0"))
-			d.begin()
-			d.run("update t set n = -1 - (n + 1)" + where).ok()
-			d.run("update t set n = -1 - n where n < 0").ok()
-			d.end(true)
-			is.EqualSlice(t, want.o.run(t, "select * from t order by k").rows, d.i.query("select * from t order by k").rows)
-			d.i.restart(true, engine.Options{})
-			d.same()
-		}
-	})
 }
 
 func TestEngine_updateUniqueForeignKey(t *testing.T) {
-	const (
-		tail  = ") strict, without rowid"
-		start = "UNIQUE constraint failed: p.n; the UPDATE changes the row that has these values after this one, and a foreign key holds for them at the end of each statement; "
-		write = "write INSERT with every column of each row and its new values, ON CONFLICT (k) DO UPDATE SET n = excluded.n, and put a row that gives values up before the one that takes them; where rows exchange values, put each of them first once more, with values that no row has"
-		key   = "no rewrite as one statement is known, as the table has no other primary key or unique NOT NULL column by which an INSERT with ON CONFLICT finds the row"
-	)
+	const tail = ") strict, without rowid"
 	for _, c := range []struct {
 		name         string
 		setup        []string
 		src, message string
-		rewrite      string
 	}{
 		{"a unique column that a key references", []string{"create table p (k int primary key, n int unique, v int" + tail, "create table c (k int primary key, n int references p (n)" + tail, "insert into p values (1, 1, 5), (2, 2, 6)", "insert into c values (1, 2)"},
-			"update p set n = n + 1", start + write, "insert into p values (2, 3, 6), (1, 2, 5) on conflict (k) do update set n = excluded.n"},
+			"update p set n = n + 1", "UNIQUE constraint failed: p.n"},
 		{"a unique column with a key of its own", []string{"create table q (n int primary key" + tail, "create table p (k int primary key, n int unique references q (n), v int" + tail, "insert into q values (1), (2), (3)", "insert into p values (1, 1, 5), (2, 2, 6)"},
-			"update p set n = n + 1", start + write, "insert into p values (2, 3, 6), (1, 2, 5) on conflict (k) do update set n = excluded.n"},
+			"update p set n = n + 1", "UNIQUE constraint failed: p.n"},
 		{"the primary key that a key references", []string{"create table p (n int primary key, v int" + tail, "create table c (k int primary key, n int references p (n)" + tail, "insert into p values (1, 5), (2, 6)", "insert into c values (1, 2)"},
-			"update p set n = n + 1", start + key, ""},
+			"update p set n = n + 1", "UNIQUE constraint failed: p.n"},
 		{"the primary key that a key references beside a unique column", []string{"create table p (n int primary key, v int not null unique" + tail, "create table c (k int primary key, n int references p (n)" + tail, "insert into p values (1, 5), (2, 6)", "insert into c values (1, 2)"},
-			"update p set n = n + 1", start + strings.ReplaceAll(write, "(k)", "(v)"), "insert into p values (3, 6), (2, 5) on conflict (v) do update set n = excluded.n"},
+			"update p set n = n + 1", "UNIQUE constraint failed: p.n"},
 		{"the primary key that a key references beside a unique column that can be NULL", []string{"create table p (n int primary key, v int unique" + tail, "create table c (k int primary key, n int references p (n)" + tail, "insert into p values (1, 5), (2, 6)", "insert into c values (1, 2)"},
-			"update p set n = n + 1", start + key, ""},
+			"update p set n = n + 1", "UNIQUE constraint failed: p.n"},
 	} {
-		t.Run("should give advice that keeps the foreign key of "+c.name, func(t *testing.T) {
+		t.Run("should fail as SQLite does and keep the rows of "+c.name, func(t *testing.T) {
 			d := newDuo(t, 0, c.setup...)
 			before := d.i.state()
 			is.Equal(t, c.message, d.i.exec(c.src).message)
 			is.Equal(t, before, d.i.state())
-			// What the advice without a foreign key would say breaks the key, in both.
 			d.run(strings.Replace(c.src, "n + 1", "-1 - (n + 1)", 1)).is("19/787: FOREIGN KEY constraint failed")
-			if c.rewrite == "" {
-				return
-			}
-			d.run(c.rewrite).ok()
-			d.same()
-			is.EqualSlice(t, []string{"2,5", "3,6"}, d.i.query("select n, v from p order by v").rows)
 		})
 	}
-
-	t.Run("should give that advice where another unique column that the update sets has the foreign key, and advice for rows that exchange values that runs", func(t *testing.T) {
-		d := newDuo(t, 0, "create table p (k int primary key, v int unique, n int unique"+tail, "create table c (k int primary key, v int references p (v)"+tail, "insert into p values (1, 1, 1), (2, 2, 2)", "insert into c values (1, 2)")
-		got := d.i.exec("update p set n = n + 1, v = v + 1").message
-		is.True(t, strings.Contains(got, "write INSERT with every column of each row and its new values, ON CONFLICT (k) DO UPDATE SET n = excluded.n, v = excluded.v, and put a row"), got)
-		d.run("update p set n = -1 - (n + 1), v = -1 - (v + 1)").is("19/787: FOREIGN KEY constraint failed")
-		d.run("insert into p values (2, 3, 3), (1, 2, 2) on conflict (k) do update set n = excluded.n, v = excluded.v").ok()
-		d.run("insert into p values (1, 99, 99), (2, 2, 2), (1, 3, 3) on conflict (k) do update set n = excluded.n, v = excluded.v").ok()
-		is.EqualSlice(t, []string{"1,3,3", "2,2,2"}, d.i.query("select * from p order by k").rows)
-		// Three rows that exchange the values of the two columns the other way round.
-		d.run("insert into p values (3, 1, 1), (1, 97, 97), (2, 98, 98), (3, 99, 99), (1, 2, 1), (2, 1, 3), (3, 3, 2) on conflict (k) do update set n = excluded.n, v = excluded.v").ok()
-		is.EqualSlice(t, []string{"1,2,1", "2,1,3", "3,3,2"}, d.i.query("select * from p order by k").rows)
-		d.same()
-	})
-
-	t.Run("should give the other advice where the foreign key has other columns", func(t *testing.T) {
-		d := newDuo(t, 0, "create table p (k int primary key, n int unique, v int unique"+tail, "create table c (k int primary key, v int references p (v)"+tail, "insert into p values (1, 1, 5), (2, 2, 6)", "insert into c values (1, 6)")
-		got := d.i.exec("update p set n = n + 1").message
-		is.True(t, strings.HasPrefix(got, "UNIQUE constraint failed: p.n; the UPDATE changes the row that has these values after this one; write two in one transaction: "), got)
-		d.run("update p set n = -1 - (n + 1)").ok()
-		d.run("update p set n = -1 - n where n < 0").ok()
-		is.EqualSlice(t, []string{"1,2,5", "2,3,6"}, d.i.query("select * from p order by k").rows)
-		d.same()
-	})
 }
 
 func TestEngine_upsertUnique(t *testing.T) {
@@ -410,139 +317,61 @@ func TestEngine_queryUnique(t *testing.T) {
 	})
 }
 
-// TestEngine_uniqueAdvice follows the advice of each refusal that has to do with uniqueness, and requires that s4ql
-// then has the rows that SQLite has after the refused form.
-func TestEngine_uniqueAdvice(t *testing.T) {
+// TestEngine_uniqueRefusals has each refusal that has to do with uniqueness.
+func TestEngine_uniqueRefusals(t *testing.T) {
 	const tail = ") strict, without rowid"
 	const t2 = "create table t (k int primary key, a int, b int" + tail
 	const rows = "insert into t values (1, 1, 1), (2, 2, 2), (3, null, 3)"
-	const target = "DO UPDATE without a conflict target; name the columns of one key or constraint of uniqueness, as in ON CONFLICT (email) DO UPDATE"
-	const second = "second ON CONFLICT clause; write one ON CONFLICT DO NOTHING if every clause does nothing and together they name the key and every other unique set of the table, and otherwise, for one row at a time and in one transaction, look for the row with the values of each clause, in their order, where one without a target stands for the key and every other unique set, the last declared first, but a key of one INTEGER column before the others of its table, and at the first that there is, run its change as an UPDATE, or nothing for DO NOTHING, and if there is none, the INSERT without a clause"
-	const replace = "INSERT OR REPLACE; write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, " +
-		"since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
-	const duplicate = "insert into t values (4, 1, 4)"
-	const failed = "19/2067: UNIQUE constraint failed: t.a"
+	const target = "DO UPDATE without a conflict target"
+	const second = "second ON CONFLICT clause"
 	for _, c := range []struct {
-		// message refuses the last of the statements refused, which SQLite runs, and then those of rest, where s4ql runs
-		// those of instead. The error of the last is fails on both sides.
-		message                string
-		refused, rest, instead []string
-		fails                  string
-		// query reads the rows of SQLite, and ours those of s4ql if it is not empty.
-		query, ours string
+		// message refuses the last of the statements refused, which SQLite runs.
+		message string
+		refused []string
 	}{
-		{"UNIQUE on the columns of the PRIMARY KEY; leave it out, since the key is unique", []string{"create table t (k int primary key, a int, b int, unique (k)" + tail},
-			[]string{rows, "insert into t values (1, 9, 9)"}, []string{t2, rows, "insert into t values (1, 9, 9)"}, "19/1555: UNIQUE constraint failed: t.k", "select * from t order by k", ""},
-		{"PRIMARY KEY on the columns of a UNIQUE; leave the UNIQUE out, since the key is unique", []string{"create table t (k int unique, a int, b int, primary key (k)" + tail},
-			[]string{rows, "insert into t values (1, 9, 9)"}, []string{t2, rows, "insert into t values (1, 9, 9)"}, "19/1555: UNIQUE constraint failed: t.k", "select * from t order by k", ""},
-		{"second UNIQUE on the same columns; leave it out, since it changes nothing", []string{"create table t (k int primary key, a int unique, b int, unique (a)" + tail},
-			[]string{rows, duplicate}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, duplicate}, failed, "select * from t order by k", ""},
-		{"CONSTRAINT name of a UNIQUE; leave it out, since a name changes nothing", []string{"create table t (k int primary key, a int, b int, constraint one unique (a)" + tail},
-			[]string{rows, duplicate}, []string{"create table t (k int primary key, a int, b int, unique (a)" + tail, rows, duplicate}, failed, "select * from t order by k", ""},
-		{"ON CONFLICT ABORT in a UNIQUE; leave it out, since it changes nothing", []string{"create table t (k int primary key, a int unique on conflict abort, b int" + tail},
-			[]string{rows, duplicate}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, duplicate}, failed, "select * from t order by k", ""},
-		{"ON CONFLICT IGNORE in a UNIQUE; leave it out, and write ON CONFLICT DO NOTHING in the INSERT, with the columns of the UNIQUE as its target", []string{"create table t (k int primary key, a int unique on conflict ignore, b int" + tail},
-			[]string{rows, "insert into t values (4, 1, 4), (5, 5, 5)"}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4), (5, 5, 5) on conflict (a) do nothing"}, "", "select * from t order by k", ""},
-		{"ON CONFLICT REPLACE in a UNIQUE; leave it out, and before the INSERT, for one row at a time and in the same transaction, delete the row with another key that has the values, unless it has other unique values of the new row too", []string{"create table t (k int primary key, a int unique on conflict replace, b int" + tail},
-			[]string{rows, duplicate}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "delete from t where a = 1", duplicate}, "", "select * from t order by k", ""},
-		{"ON CONFLICT REPLACE in a UNIQUE; leave it out, and before the INSERT, for one row at a time and in the same transaction, delete the row with another key that has the values, unless it has other unique values of the new row too", []string{"create table t (k int primary key, a int unique on conflict replace, b int unique" + tail},
-			[]string{rows, "insert into t values (4, 1, 1)"}, []string{"create table t (k int primary key, a int unique, b int unique" + tail, rows, "insert into t values (4, 1, 1)"}, "19/2067: UNIQUE constraint failed: t.b", "select * from t order by k", ""},
-		{"ON CONFLICT FAIL in a UNIQUE; leave it out, and if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit if it is of the UNIQUE, which keeps the rows before it, and roll back for any other error",
-			[]string{"create table t (k int primary key, a int unique on conflict fail, b int" + tail},
-			[]string{rows, "insert into t values (5, 5, 5), (4, 1, 4), (6, 6, 6)"}, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (5, 5, 5)", duplicate}, failed, "select * from t order by k", ""},
-		{"DESC in a UNIQUE; leave it out, since the same values are unique, and write CREATE UNIQUE INDEX for an index in that order", []string{"create table t (k int primary key, a int, b int, unique (a desc)" + tail},
-			[]string{rows, duplicate}, []string{t2, "create unique index ta on t (a desc)", rows, duplicate}, failed, "select * from t order by a desc, k", ""},
-		{"ASC in a UNIQUE; leave it out, since it changes nothing", []string{"create table t (k int primary key, a int, b int, unique (a asc)" + tail},
-			[]string{rows, duplicate}, []string{"create table t (k int primary key, a int, b int, unique (a)" + tail, rows, duplicate}, failed, "select * from t order by k", ""},
-		{"column named twice in a UNIQUE; name it once", []string{"create table t (k int primary key, a int, b int, unique (a, a)" + tail},
-			[]string{rows, "insert into t values (4, 4, 4)"}, []string{"create table t (k int primary key, a int, b int, unique (a)" + tail, rows, "insert into t values (4, 4, 4)"}, "", "select * from t order by k", ""},
-		{"COLLATE NOCASE in a UNIQUE; leave it out, and write lower(?) for every value of the column, with the text as written in another column if you need it", []string{"create table t (k int primary key, a text, unique (a collate nocase)" + tail},
-			[]string{"insert into t values (1, 'Ab')", "insert into t values (2, 'aB') on conflict do nothing"},
-			[]string{"create table t (k int primary key, a text, name text, unique (a)" + tail, "insert into t values (1, lower('Ab'), 'Ab')", "insert into t values (2, lower('aB'), 'aB') on conflict do nothing"}, "", "select k, a from t order by k", "select k, name from t order by k"},
-		{"partial UNIQUE INDEX; add a column that has the value where the WHERE holds and NULL elsewhere, and make the unique index on it, since NULLs are never equal", []string{t2, "create unique index ta on t (a) where b > 0"},
-			[]string{"insert into t values (1, 1, 0), (2, 1, 0), (3, 1, 1)", "insert into t values (4, 1, 2), (5, 1, 0) on conflict do nothing"},
-			[]string{"create table t (k int primary key, a int, b int, live int" + tail, "create unique index ta on t (live)", "insert into t values (1, 1, 0, null), (2, 1, 0, null), (3, 1, 1, 1)", "insert into t values (4, 1, 2, 1), (5, 1, 0, null) on conflict do nothing"},
-			"", "select k, a, b from t order by k", ""},
-		{"UNIQUE INDEX on an expression; store the value of the expression in a column of its own, and make the unique index on that", []string{t2, "create unique index ta on t (a + b)"},
-			[]string{"insert into t values (1, 1, 2)", "insert into t values (2, 2, 1), (3, 2, 2) on conflict do nothing"},
-			[]string{"create table t (k int primary key, a int, b int, total int" + tail, "create unique index ta on t (total)", "insert into t values (1, 1, 2, 1 + 2)", "insert into t values (2, 2, 1, 2 + 1), (3, 2, 2, 2 + 2) on conflict do nothing"},
-			"", "select k, a, b from t order by k", ""},
-		{"COLLATE in a UNIQUE INDEX; leave it out, and for one that ignores case store lower(?) in a column of its own, and make the unique index on that",
-			[]string{"create table t (k int primary key, a text" + tail, "create unique index ta on t (a collate nocase)"},
-			[]string{"insert into t values (1, 'Ab')", "insert into t values (2, 'aB'), (3, 'c') on conflict do nothing"},
-			[]string{"create table t (k int primary key, a text, l text" + tail, "create unique index ta on t (l)", "insert into t values (1, 'Ab', lower('Ab'))", "insert into t values (2, 'aB', lower('aB')), (3, 'c', lower('c')) on conflict do nothing"},
-			"", "select k, a from t order by k", ""},
-		{target, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4), (5, 5, 5) on conflict do update set b = excluded.b"}, nil,
-			[]string{"insert into t values (4, 1, 4), (5, 5, 5) on conflict (a) do update set b = excluded.b"}, "", "select * from t order by k", ""},
-		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4), (2, 5, 5), (6, 6, 6) on conflict (k) do nothing on conflict (a) do nothing"}, nil,
-			[]string{"insert into t values (4, 1, 4), (2, 5, 5), (6, 6, 6) on conflict do nothing"}, "", "select * from t order by k", ""},
-		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4) on conflict (k) do update set b = 7 on conflict (a) do update set b = excluded.b"}, nil,
-			[]string{"update t set b = 4 where a = 1"}, "", "select * from t order by k", ""},
-		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (1, 2, 9) on conflict (k) do update set b = 7 on conflict (a) do update set b = 8"}, nil,
-			[]string{"update t set b = 7 where k = 1"}, "", "select * from t order by k", ""},
-		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4) on conflict (k) do update set b = 7 on conflict do nothing"}, nil,
-			[]string{}, "", "select * from t order by k", ""},
-		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4) on conflict (k) do nothing on conflict do update set b = excluded.b"}, nil,
-			[]string{"update t set b = 4 where a = 1"}, "", "select * from t order by k", ""},
-		{second, []string{"create table t (k int primary key, a int unique, b int unique, c int" + tail, "insert into t values (1, 10, 20, 0), (2, 30, 40, 0)", "insert into t values (3, 10, 40, 1) on conflict (k) do nothing on conflict do update set c = 1"}, nil,
-			[]string{"update t set c = 1 where b = 40"}, "", "select * from t order by k", ""},
-		{second, []string{"create table t (k integer primary key, a int unique, b int unique, c int" + tail, "insert into t values (1, 10, 20, 0), (2, 30, 40, 0)", "insert into t values (1, 30, 99, 1) on conflict (b) do nothing on conflict do update set c = 1"}, nil,
-			[]string{"update t set c = 1 where k = 1"}, "", "select * from t order by k", ""},
-		{replace, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert or replace into t values (2, 1, 9)"}, nil,
-			[]string{"delete from t where a = 1", "insert into t values (2, 1, 9) on conflict (k) do update set a = excluded.a, b = excluded.b"}, "", "select * from t order by k", ""},
-		{"INSERT OR IGNORE; write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column",
-			[]string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert or ignore into t values (4, 1, 4), (5, 5, 5)"}, nil,
-			[]string{"insert into t values (4, 1, 4), (5, 5, 5) on conflict do nothing"}, "", "select * from t order by k", ""},
+		{"UNIQUE on the columns of the PRIMARY KEY", []string{"create table t (k int primary key, a int, b int, unique (k)" + tail}},
+		{"PRIMARY KEY on the columns of a UNIQUE", []string{"create table t (k int unique, a int, b int, primary key (k)" + tail}},
+		{"second UNIQUE on the same columns", []string{"create table t (k int primary key, a int unique, b int, unique (a)" + tail}},
+		{"CONSTRAINT name of a UNIQUE", []string{"create table t (k int primary key, a int, b int, constraint one unique (a)" + tail}},
+		{"ON CONFLICT ABORT in a UNIQUE", []string{"create table t (k int primary key, a int unique on conflict abort, b int" + tail}},
+		{"ON CONFLICT IGNORE in a UNIQUE", []string{"create table t (k int primary key, a int unique on conflict ignore, b int" + tail}},
+		{"ON CONFLICT REPLACE in a UNIQUE", []string{"create table t (k int primary key, a int unique on conflict replace, b int" + tail}},
+		{"ON CONFLICT REPLACE in a UNIQUE", []string{"create table t (k int primary key, a int unique on conflict replace, b int unique" + tail}},
+		{"ON CONFLICT FAIL in a UNIQUE",
+			[]string{"create table t (k int primary key, a int unique on conflict fail, b int" + tail}},
+		{"ON CONFLICT ROLLBACK in a UNIQUE", []string{"create table t (k int primary key, a int unique on conflict rollback" + tail}},
+		{"DESC in a UNIQUE", []string{"create table t (k int primary key, a int, b int, unique (a desc)" + tail}},
+		{"ASC in a UNIQUE", []string{"create table t (k int primary key, a int, b int, unique (a asc)" + tail}},
+		{"column named twice in a UNIQUE", []string{"create table t (k int primary key, a int, b int, unique (a, a)" + tail}},
+		{"COLLATE NOCASE in a UNIQUE", []string{"create table t (k int primary key, a text, unique (a collate nocase)" + tail}},
+		{"partial UNIQUE INDEX", []string{t2, "create unique index ta on t (a) where b > 0"}},
+		{"UNIQUE INDEX on an expression", []string{t2, "create unique index ta on t (a + b)"}},
+		{"COLLATE in a UNIQUE INDEX",
+			[]string{"create table t (k int primary key, a text" + tail, "create unique index ta on t (a collate nocase)"}},
+		{target, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4), (5, 5, 5) on conflict do update set b = excluded.b"}},
+		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4), (2, 5, 5), (6, 6, 6) on conflict (k) do nothing on conflict (a) do nothing"}},
+		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4) on conflict (k) do update set b = 7 on conflict (a) do update set b = excluded.b"}},
+		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (1, 2, 9) on conflict (k) do update set b = 7 on conflict (a) do update set b = 8"}},
+		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4) on conflict (k) do update set b = 7 on conflict do nothing"}},
+		{second, []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert into t values (4, 1, 4) on conflict (k) do nothing on conflict do update set b = excluded.b"}},
+		{second, []string{"create table t (k int primary key, a int unique, b int unique, c int" + tail, "insert into t values (1, 10, 20, 0), (2, 30, 40, 0)", "insert into t values (3, 10, 40, 1) on conflict (k) do nothing on conflict do update set c = 1"}},
+		{second, []string{"create table t (k integer primary key, a int unique, b int unique, c int" + tail, "insert into t values (1, 10, 20, 0), (2, 30, 40, 0)", "insert into t values (1, 30, 99, 1) on conflict (b) do nothing on conflict do update set c = 1"}},
+		{"INSERT OR REPLACE", []string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert or replace into t values (2, 1, 9)"}},
+		{"INSERT OR IGNORE",
+			[]string{"create table t (k int primary key, a int unique, b int" + tail, rows, "insert or ignore into t values (4, 1, 4), (5, 5, 5)"}},
 	} {
 		last := c.refused[len(c.refused)-1]
-		t.Run("should follow the advice for "+last, func(t *testing.T) {
+		t.Run("should refuse "+last, func(t *testing.T) {
 			i, o := newInstance(t, engine.Options{}), newOracle(t)
-			fresh := len(c.rest) > 0
 			for _, src := range c.refused[:len(c.refused)-1] {
 				is.Equal(t, "", o.run(t, src).err, src)
 				is.Equal(t, "", i.exec(src).err, src)
 			}
 			message, _, _ := strings.Cut(i.exec(last).message, " (at offset ")
 			is.Equal(t, "s4ql: not supported: "+c.message, message)
-			if fresh && len(c.refused) > 1 {
-				// The advice changes the table too.
-				is.Equal(t, "", i.exec("drop table t").err)
-			}
-			run := func(srcs []string, exec func(src string) string) {
-				for n, src := range srcs {
-					want := ""
-					if n == len(srcs)-1 {
-						want = c.fails
-					}
-					is.Equal(t, want, exec(src), src)
-				}
-			}
-			run(append([]string{last}, c.rest...), func(src string) string { return o.run(t, src).err })
-			run(c.instead, func(src string) string { return i.exec(src).err })
-			want, got := o.run(t, c.query), i.query(cmp.Or(c.ours, c.query))
-			is.Equal(t, "", want.err+got.err)
-			is.EqualSlice(t, want.rows, got.rows)
-			is.True(t, len(want.rows) > 0)
+			is.Equal(t, "", o.run(t, last).err)
 		})
 	}
-
-	t.Run("should roll the transaction back when an insert fails, as ON CONFLICT ROLLBACK does", func(t *testing.T) {
-		i, o := newInstance(t, engine.Options{}), newOracle(t)
-		const setup, first = "create table t (k int primary key, a int unique%v" + tail, "insert into t values (1, 1)"
-		message, _, _ := strings.Cut(i.exec(fmt.Sprintf(setup, " on conflict rollback")).message, " (at offset ")
-		is.Equal(t, "s4ql: not supported: ON CONFLICT ROLLBACK in a UNIQUE; leave it out, and roll the transaction back when an INSERT or UPDATE fails for the constraint", message)
-		for _, src := range []string{fmt.Sprintf(setup, " on conflict rollback"), first, "begin", "insert into t values (2, 2)"} {
-			is.Equal(t, "", o.run(t, src).err, src)
-		}
-		is.Equal(t, failed, o.run(t, "insert into t values (3, 1)").err)
-		is.Equal(t, "", i.exec(fmt.Sprintf(setup, "")).err)
-		is.Equal(t, "", i.exec(first).err)
-		is.NotError(t, i.c.Begin(t.Context()))
-		is.Equal(t, "", i.exec("insert into t values (2, 2)").err)
-		is.Equal(t, failed, i.exec("insert into t values (3, 1)").err)
-		is.NotError(t, i.c.Rollback(t.Context()))
-		is.EqualSlice(t, o.run(t, "select * from t").rows, i.query("select * from t").rows)
-	})
 }
 
 func TestEngine_uniqueEvents(t *testing.T) {
@@ -737,11 +566,7 @@ func (p *pair) reachUnique(s stmt.Statement, got answer) {
 	if what := p.o.uniqueWrite(p.t, s, got, p.i.changes); what != "" {
 		p.count("unique: " + what)
 	}
-	if strings.Contains(got.message, "; the UPDATE changes the row that has these values after this one; ") {
-		_, ok := s.(*stmt.Update)
-		is.True(p.t, ok, "the advice of an update for another statement: "+got.message)
-		p.count("unique: update that fails for its own order of rows, with the advice")
-	}
+
 }
 
 // uniqueWrite names what the write s, whose answer is got and which changed that number of rows if it
@@ -893,79 +718,66 @@ func TestEngine_uniqueOrder(t *testing.T) {
 		}
 	})
 
-	t.Run("should refuse an order that can tie, with the set that would do and why another does not, and run what it says", func(t *testing.T) {
+	t.Run("should refuse an order that can tie", func(t *testing.T) {
 		d := newDuo(t, 0, tables...)
 		const (
-			tied    = "LIMIT under an ORDER BY that can tie; add the columns of a unique key of u to the ORDER BY, such as its primary key k; email, which is unique and NOT NULL, does in place of k"
-			bodies  = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY; order by "
-			number  = "row_number under an ORDER BY that can tie; add "
-			join    = "LIMIT on a join without ORDER BY on both primary keys; include "
-			null    = "; n is unique too, but several rows can have NULL there"
-			tie     = "; n does not count, since NULL is allowed there"
-			email   = "email, which is unique and NOT NULL, does in place of k"
-			setOfZ  = "; y, which with s is unique and NOT NULL, does in place of "
-			columns = "LIMIT under an ORDER BY that can tie; add the columns of a unique key of "
+			tied   = "LIMIT under an ORDER BY that can tie"
+			bodies = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"
 		)
 		for _, c := range []struct {
 			src, what, at string
-			advice        []string
 		}{
-			{"select k from u order by n limit 3", tied + null, "3", []string{"select k from u order by n, k limit 3", "select k from u order by n, email limit 3", "select k from u order by email limit 3"}},
-			{"select k from u order by b, c limit 3", tied + "; b, c are unique too, but several rows can have NULL there", "3", []string{"select k from u order by b, c, k limit 3", "select k from u order by b, c, email limit 3"}},
-			{"select k from u order by a limit 3", tied, "3", []string{"select k from u order by a, k limit 3", "select k from u order by a, email limit 3"}},
-			{"select k from u order by b limit 3", tied, "3", []string{"select k from u order by b, email limit 3"}},
+			{"select k from u order by n limit 3", "LIMIT under an ORDER BY that can tie", "3"},
+			{"select k from u order by b, c limit 3", "LIMIT under an ORDER BY that can tie", "3"},
+			{"select k from u order by a limit 3", tied, "3"},
+			{"select k from u order by b limit 3", tied, "3"},
 			// The index u_c is not unique.
-			{"select k from u order by c limit 3", tied, "3", []string{"select k from u order by c, email limit 3"}},
-			{"select k from u where n = 5 order by n limit 3", tied + null, "3", []string{"select k from u where n = 5 order by n, k limit 3"}},
-			{"select k from u limit 3", "LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of u, such as its primary key k; " + email, "3", []string{"select k from u order by k limit 3", "select k from u order by email limit 3"}},
+			{"select k from u order by c limit 3", tied, "3"},
+			{"select k from u where n = 5 order by n limit 3", "LIMIT under an ORDER BY that can tie", "3"},
+			{"select k from u limit 3", "LIMIT without ORDER BY", "3"},
 			// The alias of an expression is no column, also one with the name of a column.
-			{"select lower(email) as email from u order by email limit 3", strings.Replace(tied, "; email", "; u.email", 1), "3", []string{"select lower(email) as email from u order by email, u.email limit 3"}},
-			{"select k from v order by u, w limit 3", columns + "v to the ORDER BY, such as its primary key k; code, which is unique and NOT NULL, does in place of k; u, w are unique too, but several rows can have NULL there", "3", []string{"select k from v order by u, w, code limit 3"}},
-			{"select x from z order by x limit 3", "LIMIT under an ORDER BY that can tie; add y to the ORDER BY, so that it holds the primary key x, y of z", "3", []string{"select x from z order by x, y limit 3", "select x from z order by x, y, s limit 3"}},
-			{"select x from z order by s limit 3", columns + "z to the ORDER BY, such as its primary key x, y" + setOfZ + "x, y", "3", []string{"select x from z order by s, y limit 3"}},
+			{"select lower(email) as email from u order by email limit 3", tied, "3"},
+			{"select k from v order by u, w limit 3", "LIMIT under an ORDER BY that can tie", "3"},
+			{"select x from z order by x limit 3", "LIMIT under an ORDER BY that can tie", "3"},
+			{"select x from z order by s limit 3", "LIMIT under an ORDER BY that can tie", "3"},
 			// A set of one table says nothing of the rows of another.
-			{"select v.k from u join v on v.u = u.k order by u.email limit 3", join + "v.k; v.code, which is unique and NOT NULL, does in place of v.k", "3", []string{"select v.k from u join v on v.u = u.k order by u.email, v.k limit 3", "select v.k from u join v on v.u = u.k order by u.email, v.code limit 3"}},
-			{"select v.k from u left join v on v.u = u.k order by v.code limit 3", join + "u.k; u.email, which is unique and NOT NULL, does in place of u.k", "3", []string{"select v.k from u left join v on v.u = u.k order by v.code, u.email limit 3"}},
-			{"select v.k from u join v on v.u = u.k order by v.code, u.n limit 3", join + "u.k; u.email, which is unique and NOT NULL, does in place of u.k; u.n is unique too, but several rows can have NULL there", "3", []string{"select v.k from u join v on v.u = u.k order by v.code, u.n, u.k limit 3"}},
+			{"select v.k from u join v on v.u = u.k order by u.email limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
+			{"select v.k from u left join v on v.u = u.k order by v.code limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
+			{"select v.k from u join v on v.u = u.k order by v.code, u.n limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
 			// Of a set that the order has a part of, the rest does.
-			{"select x from z order by x, s limit 3", "LIMIT under an ORDER BY that can tie; add y to the ORDER BY, so that it holds the primary key x, y of z", "3", []string{"select x from z order by x, s, y limit 3"}},
-			{"select t from z2 order by x, s limit 3", "LIMIT under an ORDER BY that can tie; add y to the ORDER BY, so that it holds the primary key x, y of z2; t, which with s is unique and NOT NULL, does in place of y", "3", []string{"select t from z2 order by x, s, y limit 3", "select t from z2 order by x, s, t limit 3"}},
-			{"select t from (select x, y, s, t from z2) order by x, s limit 3", bodies + "y too; t does in place of y", "3", []string{"select t from (select x, y, s, t from z2) order by x, s, t limit 3"}},
+			{"select x from z order by x, s limit 3", "LIMIT under an ORDER BY that can tie", "3"},
+			{"select t from z2 order by x, s limit 3", "LIMIT under an ORDER BY that can tie", "3"},
+			{"select t from (select x, y, s, t from z2) order by x, s limit 3", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "3"},
 			// A name that needs the alias of the body is the only one that asks for it.
-			{"select x as v, w as x from (select x, y, x + y as w from z) order by v limit 2", bodies + "y too", "2", []string{"select x as v, w as x from (select x, y, x + y as w from z) order by v, y limit 2"}},
-			{"select x as v, w as y from (select x, y, x + y as w from z) order by v limit 2", bodies + "x.y too, with x as the alias of the subquery", "2", []string{"select x as v, w as y from (select x, y, x + y as w from z) as x order by v, x.y limit 2"}},
+			{"select x as v, w as x from (select x, y, x + y as w from z) order by v limit 2", bodies, "2"},
+			{"select x as v, w as y from (select x, y, x + y as w from z) order by v limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "2"},
 			// Each table needs a set of its own.
-			{"select u.k from u left join v on v.u = u.k limit 3", join + "u.k, v.k; u.email, which is unique and NOT NULL, does in place of u.k; v.code, which is unique and NOT NULL, does in place of v.k", "3", []string{"select u.k from u left join v on v.u = u.k order by u.k, v.k limit 3", "select u.k from u left join v on v.u = u.k order by u.email, v.k limit 3", "select u.k from u left join v on v.u = u.k order by u.k, v.code limit 3", "select u.k from u left join v on v.u = u.k order by u.email, v.code limit 3"}},
-			{"select row_number() over (order by u.a) from u join v on v.u = u.k", number + "u.k, v.k to the ORDER BY of its window; u.email, which is unique and NOT NULL, does in place of u.k; v.code, which is unique and NOT NULL, does in place of v.k", "row", []string{"select row_number() over (order by u.a, u.email, v.k) from u join v on v.u = u.k", "select row_number() over (order by u.a, u.k, v.code) from u join v on v.u = u.k"}},
-			{"select a from (select u.a, u.k as uk, u.email as e, v.k as vk, v.code as c from u join v on v.u = u.k) order by a limit 3", bodies + "uk, vk too; e does in place of uk; c does in place of vk", "3", []string{"select a from (select u.a, u.k as uk, u.email as e, v.k as vk, v.code as c from u join v on v.u = u.k) order by a, e, vk limit 3", "select a from (select u.a, u.k as uk, u.email as e, v.k as vk, v.code as c from u join v on v.u = u.k) order by a, uk, c limit 3"}},
-			{"select k from v where u = (select k from u order by n limit 1)", tied + null, "1", []string{"select k from v where u = (select k from u order by n, k limit 1)"}},
-			{"select k from v where u in (select k from u order by n limit 1)", tied + null, "1", []string{"select k from v where u in (select k from u order by n, email limit 1)"}},
+			{"select u.k from u left join v on v.u = u.k limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
+			{"select row_number() over (order by u.a) from u join v on v.u = u.k", "row_number under an ORDER BY that can tie", "row"},
+			{"select a from (select u.a, u.k as uk, u.email as e, v.k as vk, v.code as c from u join v on v.u = u.k) order by a limit 3", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "3"},
+			{"select k from v where u = (select k from u order by n limit 1)", "LIMIT under an ORDER BY that can tie", "1"},
+			{"select k from v where u in (select k from u order by n limit 1)", "LIMIT under an ORDER BY that can tie", "1"},
 			// A correlated subquery names each column with its table.
-			{"select k from v where 2 = (select k from u where b <> v.u order by n limit 1) order by k", columns + "u to the ORDER BY, such as its primary key u.k; u.email, which is unique and NOT NULL, does in place of u.k; u.n is unique too, but several rows can have NULL there", "1", []string{"select k from v where 2 = (select k from u where b <> v.u order by n, k limit 1) order by k", "select k from v where 2 = (select k from u where b <> v.u order by n, email limit 1) order by k"}},
-			{"update u set c = 90 where k in (select k from u order by n limit 1)", tied + null, "1", []string{"update u set c = 90 where k in (select k from u order by n, k limit 1)"}},
-			{"delete from v where u = (select k from u order by a limit 1)", tied, "1", []string{"delete from v where u = (select k from u order by a, b limit 1)"}},
-			{"select distinct n, email from u order by n limit 2", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add email to the ORDER BY", "2", []string{"select distinct n, email from u order by n, email limit 2"}},
-			{"select distinct n, c from u order by n limit 2", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie; add c to the ORDER BY", "2", []string{"select distinct n, c from u order by n, c limit 2"}},
-			{"select a from (select a, n, email from u) order by n limit 2", bodies + "email too" + tie, "2", []string{"select a from (select a, n, email from u) order by n, email limit 2"}},
-			{"select a from (select a, n, k, email from u) order by n limit 2", bodies + "k too; email does in place of k" + tie, "2", []string{"select a from (select a, n, k, email from u) order by n, k limit 2", "select a from (select a, n, k, email from u) order by email limit 2"}},
-			{"select a from (select a, b from u) order by a limit 2", bodies + "b too", "2", []string{"select a from (select a, b from u) order by a, b limit 2"}},
+			{"select k from v where 2 = (select k from u where b <> v.u order by n limit 1) order by k", "LIMIT under an ORDER BY that can tie", "1"},
+			{"update u set c = 90 where k in (select k from u order by n limit 1)", "LIMIT under an ORDER BY that can tie", "1"},
+			{"delete from v where u = (select k from u order by a limit 1)", tied, "1"},
+			{"select distinct n, email from u order by n limit 2", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie", "2"},
+			{"select distinct n, c from u order by n limit 2", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie", "2"},
+			{"select a from (select a, n, email from u) order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "2"},
+			{"select a from (select a, n, k, email from u) order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "2"},
+			{"select a from (select a, b from u) order by a limit 2", bodies, "2"},
 			// The list shows one column of the set alone.
-			{"select a from (select a, c from u) order by a limit 2", strings.TrimSuffix(bodies, "order by ") + "add k to its list, and order by it too", "2", []string{"select a from (select a, c, k from u) order by a, k limit 2"}},
-			{"select n, row_number() over (order by n) from u", number + "k to the ORDER BY of its window; " + email + null, "row", []string{"select n, row_number() over (order by n, k) from u", "select n, row_number() over (order by n, email) from u"}},
-			{"select n, row_number() over (partition by c order by a) from u", number + "k to the ORDER BY of its window; " + email, "row", []string{"select n, row_number() over (partition by c order by a, email) from u"}},
-			{"select row_number() over (order by u.email) from u join v on v.u = u.k", number + "v.k to the ORDER BY of its window; v.code, which is unique and NOT NULL, does in place of v.k", "row", []string{"select row_number() over (order by u.email, v.code) from u join v on v.u = u.k"}},
-			{"select row_number() over (order by n) from (select n, email, count(*) over () as c from u)", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window; order its window by email too" + tie, "row", []string{"select row_number() over (order by n, email) from (select n, email, count(*) over () as c from u)"}},
+			{"select a from (select a, c from u) order by a limit 2", bodies, "2"},
+			{"select n, row_number() over (order by n) from u", "row_number under an ORDER BY that can tie", "row"},
+			{"select n, row_number() over (partition by c order by a) from u", "row_number under an ORDER BY that can tie", "row"},
+			{"select row_number() over (order by u.email) from u join v on v.u = u.k", "row_number under an ORDER BY that can tie", "row"},
+			{"select row_number() over (order by n) from (select n, email, count(*) over () as c from u)", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", "row"},
 			// The groups of a GROUP BY and the rows of a compound have rules of their own.
-			{"select email, count(*) from u group by email, n order by email limit 2", "LIMIT without ORDER BY on every GROUP BY column", "2", []string{"select email, count(*) from u group by email, n order by email, n limit 2"}},
+			{"select email, count(*) from u group by email, n order by email limit 2", "LIMIT without ORDER BY on every GROUP BY column", "2"},
 		} {
 			t.Run(c.src, func(t *testing.T) {
 				d.t = t
-				d.refused(c.what, c.at, c.src, c.advice...)
-				for _, a := range c.advice {
-					if strings.HasPrefix(a, "select") && !strings.HasPrefix(a, "select n, row") && !strings.HasPrefix(a, "select row") {
-						d.draws(!strings.Contains(a, "where u"), a)
-					}
-				}
+				d.refused(c.what, c.at, c.src)
 			})
 		}
 	})

@@ -108,12 +108,12 @@ func TestRuleOfDrop(t *testing.T) {
 		}
 	})
 
-	t.Run("should refuse a column that is held with the statements to write first", func(t *testing.T) {
+	t.Run("should refuse a column that is held", func(t *testing.T) {
 		for src, want := range map[string]string{
-			"create table t (k int primary key, a int unique) strict, without rowid":                                               "ALTER TABLE DROP COLUMN of the column a, which a UNIQUE of the table holds; in one transaction, read all rows, drop the table, create it without the column",
-			"create table t (k int primary key, a int, foreign key (a) references p (k)) strict, without rowid":                    "ALTER TABLE DROP COLUMN of the column a, which a FOREIGN KEY of the table holds; in one transaction, read all rows, drop the table, create it without the column",
-			"create table t (k int primary key, a int) strict, without rowid":                                                      "ALTER TABLE DROP COLUMN of the column a, which an index holds; first write DROP INDEX i and DROP INDEX j",
-			"create table t (k int primary key, a int, b int, foreign key (a) references p (k), unique (a)) strict, without rowid": "ALTER TABLE DROP COLUMN of the column a, which a UNIQUE of the table holds; in one transaction, read all rows, drop the table, create it without the column",
+			"create table t (k int primary key, a int unique) strict, without rowid":                                               "ALTER TABLE DROP COLUMN of the column a, which a UNIQUE of the table holds",
+			"create table t (k int primary key, a int, foreign key (a) references p (k)) strict, without rowid":                    "ALTER TABLE DROP COLUMN of the column a, which a FOREIGN KEY of the table holds",
+			"create table t (k int primary key, a int) strict, without rowid":                                                      "ALTER TABLE DROP COLUMN of the column a, which an index holds",
+			"create table t (k int primary key, a int, b int, foreign key (a) references p (k), unique (a)) strict, without rowid": "ALTER TABLE DROP COLUMN of the column a, which a UNIQUE of the table holds",
 		} {
 			create, err := stmt.Check(src)
 			is.NotError(t, err, src)
@@ -129,7 +129,7 @@ func TestRuleOfDrop(t *testing.T) {
 		}
 	})
 
-	t.Run("should refuse a column that a foreign key references by an index with the way to make the table again, and not in a read-only transaction", func(t *testing.T) {
+	t.Run("should refuse a column that a foreign key references by an index, and not in a read-only transaction", func(t *testing.T) {
 		check := func(src string) stmt.Statement {
 			s, err := stmt.Check(src)
 			is.NotError(t, err, src)
@@ -143,7 +143,7 @@ func TestRuleOfDrop(t *testing.T) {
 		}
 		drop := check("alter table t drop a").(*stmt.DropColumn)
 		r := stmttest.RuleOfDrop(drop, st)
-		is.Equal(t, "ALTER TABLE DROP COLUMN of the column a, which a FOREIGN KEY of D references; in one transaction, read all rows, drop the table, create it without the column", r.Refusal)
+		is.Equal(t, "ALTER TABLE DROP COLUMN of the column a, which a FOREIGN KEY of D references", r.Refusal)
 		is.Equal(t, "1: error in index u after drop column: no such column: a", r.Held)
 		st.ReadOnly = true
 		is.Equal(t, "8: attempt to write a readonly database", stmttest.RuleOfDrop(drop, st).Err)

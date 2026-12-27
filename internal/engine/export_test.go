@@ -500,7 +500,6 @@ var plantable = map[string]func(b *bugs){
 	"groupFailureAlone":     func(b *bugs) { b.groupFailureAlone = true },
 	"joinWholeReal":         func(b *bugs) { b.joinWholeReal = true },
 	"subqueryBlobEmpty":     func(b *bugs) { b.subqueryBlobEmpty = true },
-	"refusalMore":           func(b *bugs) { b.refusalMore = true },
 	"readNewest":            func(b *bugs) { b.readNewest = true },
 	"rollbackKeeps":         func(b *bugs) { b.rollbackKeeps = true },
 	"convertReal":           func(b *bugs) { b.convertReal = true },

@@ -3,7 +3,7 @@ package stmt
 import "strings"
 
 // Argument is what a function takes as one of its arguments, by the rule of exact types: SQLite
-// converts an argument of another type silently, and s4ql refuses it, with the CAST that converts it.
+// converts an argument of another type silently, and s4ql refuses it.
 type Argument uint8
 
 // The arguments of a function. The zero value is that of a function without a [Function.Argument].

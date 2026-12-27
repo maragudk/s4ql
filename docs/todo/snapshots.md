@@ -215,7 +215,7 @@ Formats still break freely, but no step needs it: every step reads the log and t
 - **A full disk costs the snapshot,** as the plan says, and any other failure of the spool file stops the instance, also a read that fails while the sink reads the part.
 - **The load does not check that the rows come in the order of their keys.** The cache holds them in that order anyway, so such a snapshot, which no writer makes, loads and is written again under another name.
 - **What the sink is given can be read once.** Step 3 sends a part again after a failure, so it needs a reader that seeks.
-- **Layout 8** adds `commits` and `log_bytes` to `s4ql_cache`. Whatever moves the position counts the commit object in the same statement. A cache of layout 7 is refused with `ErrCacheVersion`, whose message says to open with a new cache or to delete this one. The next open then walks the whole log.
+- **Layout 8** adds `commits` and `log_bytes` to `s4ql_cache`. Whatever moves the position counts the commit object in the same statement. A cache of layout 7 is refused with `ErrCacheVersion`. The next open with a new cache walks the whole log.
 - **No telemetry.** Nothing in production writes or loads a snapshot, so an event would never be sent. The events of the plan come with steps 3 and 5.
 
 ### How it is checked

@@ -59,7 +59,7 @@ func checkNames(names []string, n int, ss []stmt.Statement) error {
 			if named < 0 {
 				return argumentsErrorf("argument %v has an empty name", i+1)
 			}
-			return argumentsErrorf("argument %v has no name, and argument %v is named %q; pass every argument by name, or every one by position", i+1, named+1, names[named])
+			return argumentsErrorf("argument %v has no name, and argument %v is named %q", i+1, named+1, names[named])
 		case seen[name]:
 			return argumentsErrorf("two arguments named %q", name)
 		}
@@ -68,16 +68,13 @@ func checkNames(names []string, n int, ss []stmt.Statement) error {
 	if ss == nil || len(names) == 0 {
 		return nil
 	}
-	var known []string
-	// has holds the names, and listed the parameters, which can start with different characters in two statements.
-	has, listed := map[string]bool{}, map[string]bool{}
+	known := map[string]bool{}
 	parameters := 0
 	for _, s := range ss {
 		parameters += s.Parameters()
 		for _, p := range s.ParameterNames() {
-			if isName(p) && !listed[p] {
-				known = append(known, p)
-				has[p[1:]], listed[p] = true, true
+			if isName(p) {
+				known[p[1:]] = true
 			}
 		}
 	}
@@ -88,8 +85,8 @@ func checkNames(names []string, n int, ss []stmt.Statement) error {
 		return positionsOnly(names[0])
 	}
 	for _, name := range names {
-		if !has[name] {
-			return argumentsErrorf("the argument named %q, and no parameter of that name; the names, whose case counts, are %v", name, nameList(known))
+		if !known[name] {
+			return argumentsErrorf("the argument named %q, and no parameter of that name", name)
 		}
 	}
 	return nil
@@ -97,7 +94,7 @@ func checkNames(names []string, n int, ss []stmt.Statement) error {
 
 // positionsOnly is the error of an argument of the name for a statement whose parameters have none.
 func positionsOnly(name string) error {
-	return argumentsErrorf("the argument named %q for parameters without names; pass the arguments by position, or write :name for each ? of the statement", name)
+	return argumentsErrorf("the argument named %q for parameters without names", name)
 }
 
 // byName gives the arguments args of the names for the parameters of s, in their order. Arguments that no
@@ -121,12 +118,7 @@ func byName(s stmt.Statement, names []string, args []*s4qlpb.Value) ([]*s4qlpb.V
 	for i, p := range parameters {
 		at, ok := argument[p[1:]]
 		if !ok {
-			instead := ""
-			if first := p[1] | 0x20; first < 'a' || first > 'z' {
-				// [database/sql.Named] gives an argument no such name.
-				instead = "; database/sql takes a name that begins with a letter, so rename the parameter, or pass every argument by position"
-			}
-			return nil, argumentsErrorf("no argument named %q for the parameter %v%v", p[1:], p, instead)
+			return nil, argumentsErrorf("no argument named %q for the parameter %v", p[1:], p)
 		}
 		values[i] = args[at]
 	}
@@ -137,14 +129,6 @@ func byName(s stmt.Statement, names []string, args []*s4qlpb.Value) ([]*s4qlpb.V
 // argument can have, and not a number, or "" for none.
 func isName(parameter string) bool {
 	return parameter != "" && parameter[0] != '?'
-}
-
-// nameList of names, up to ten of them.
-func nameList(names []string) string {
-	if len(names) > 10 {
-		return fmt.Sprintf("%v, and %v more", strings.Join(names[:10], ", "), len(names)-10)
-	}
-	return strings.Join(names, ", ")
 }
 
 // countArguments: [ErrArguments] if n arguments by position are not one for each parameter of s, with both
@@ -166,11 +150,7 @@ func without(s stmt.Statement, n int) string {
 		return ""
 	}
 	at := n + slices.IndexFunc(names[n:], func(name string) bool { return name != "" })
-	text := ", none for " + names[at]
-	if gap := slices.Index(names, ""); gap >= 0 {
-		text += fmt.Sprintf("; SQLite counts every number up to the largest, also %v, which no parameter has", gap+1)
-	}
-	return text
+	return ", none for " + names[at]
 }
 
 // gaps are the numbers below the largest that no parameter has, of the names of the parameters of a statement
@@ -189,8 +169,7 @@ var argumentNumber = regexp.MustCompile(`\bargument ([0-9]+)\b`)
 
 // ofNames gives the refusal err of a statement whose parameters have the names, by their number less one, or
 // nil for plain ones: with "argument :b" for an argument that it names by the number of its parameter, which
-// is not its place among arguments by name, and with what to write for a ? of its advice, as [stmt.InKind]
-// says. Any other error stays as it is.
+// is not its place among arguments by name. Any other error stays as it is.
 func ofNames(err error, names []string) error {
 	if names == nil || !errors.Is(err, stmt.ErrNotSupported) {
 		return err
@@ -205,7 +184,7 @@ func ofNames(err error, names []string) error {
 		})
 	}
 	if refused, ok := err.(*stmt.NotSupportedError); ok {
-		return stmt.InKind(&stmt.NotSupportedError{What: rename(refused.What), Offset: refused.Offset}, names)
+		return &stmt.NotSupportedError{What: rename(refused.What), Offset: refused.Offset}
 	}
 	prefix := stmt.ErrNotSupported.Error()
 	if what, ok := strings.CutPrefix(err.Error(), prefix); ok {

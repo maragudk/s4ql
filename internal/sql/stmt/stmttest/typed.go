@@ -457,12 +457,8 @@ var (
 	typedText = regexp.MustCompile(`[?:@$][0-9A-Za-z_]+`)
 	// typedArgument names an argument by its number or by its parameter.
 	typedArgument = regexp.MustCompile(`\bargument ([0-9]+|[:@$][0-9A-Za-z_]+)\b( of type )?`)
-	// typedNote is what the refusal of a statement whose parameters are not plain says besides.
-	typedNote   = regexp.MustCompile(`; a statement has parameters of one kind, so where this one keeps its own, write for a \? of this advice (.*?)( \(at offset |$)`)
-	typedOffset = regexp.MustCompile(`\bat offset ([0-9]+)`)
-	typedNone   = regexp.MustCompile(`(s4ql: wrong number of arguments: ([0-9]+) for a (?:statement with|text whose statements up to the one at offset [0-9]+ have) ([0-9]+) parameters?)(, none for [?:@$][0-9A-Za-z_]+(; SQLite counts every number up to the largest, also [0-9]+, which no parameter has)?)?`)
-	// typedAdvice is what follows the name of a refusal, with a plain ? to write.
-	typedAdvice = regexp.MustCompile(`; .*\?([^0-9]|$)`)
+	typedOffset   = regexp.MustCompile(`\bat offset ([0-9]+)`)
+	typedNone     = regexp.MustCompile(`(s4ql: wrong number of arguments: ([0-9]+) for a (?:statement with|text whose statements up to the one at offset [0-9]+ have) ([0-9]+) parameters?)(, none for [?:@$][0-9A-Za-z_]+)?`)
 )
 
 // Text gives the text s, of an answer to the typed text, such as the name of a result column, with a plain ?
@@ -489,14 +485,13 @@ func (y *Typed) FailedIn(start, end int) {
 }
 
 // Message gives the message of an error of the typed text as that of the plain text: with the offsets and the
-// numbers of the arguments of the plain one, a plain ? for each parameter, and without what it says of the
-// kind of the parameters. What it says of them and should not, or does not say and should, stays or is added,
-// so that the message is not that of the plain text.
+// numbers of the arguments of the plain one, a plain ? for each parameter, and without the
+// parameter that a wrong number of arguments leaves out. Where it names another than it should, that is said, so that
+// the message is not that of the plain text.
 func (y Typed) Message(m string) string {
-	failed, plain := y.failed, false
+	failed := y.failed
 	if at := typedOffset.FindStringSubmatch(m); at != nil {
 		offset, _ := strconv.Atoi(at[1])
-		plain = !slices.ContainsFunc(y.statements, func(s typedStatement) bool { return s.start <= offset && offset <= s.end })
 		for i, t := range slices.Backward(y.statements) {
 			if offset <= t.end {
 				failed = i
@@ -504,18 +499,6 @@ func (y Typed) Message(m string) string {
 		}
 	}
 	s, names := y.statements[failed], y.Parameters[failed]
-	// A statement without a parameter of its own can take a plain ?.
-	// The advice for GLOB has the ? of its patterns.
-	adds := !plain && !strings.Contains(m, "GLOB") && typedAdvice.MatchString(typedNote.ReplaceAllString(m, "$2"))
-	if adds != strings.Contains(m, "write for a ? of this advice") {
-		return "a ? of the advice without what to write for it, or the other way around: " + m
-	}
-	m = typedNote.ReplaceAllStringFunc(m, func(note string) string {
-		if parts := typedNote.FindStringSubmatch(note); parts[1] == instead(names) {
-			return parts[2]
-		}
-		return note
-	})
 	m = typedNone.ReplaceAllStringFunc(m, func(wrong string) string {
 		parts := typedNone.FindStringSubmatch(wrong)
 		n, _ := strconv.Atoi(parts[2])
@@ -554,23 +537,6 @@ func (y Typed) Message(m string) string {
 		return fmt.Sprint("at offset ", y.Offset(offset))
 	})
 	return y.Text(m)
-}
-
-// instead is what the note of a refusal says to write for a plain ? in a statement whose parameters have the
-// names.
-func instead(names []string) string {
-	first := names[slices.IndexFunc(names, func(name string) bool { return name != "" })]
-	switch {
-	case first[0] == '?':
-		return fmt.Sprint("a number that it does not have, such as ?", len(names)+1)
-	case strings.ContainsAny(first[1:2], "123456789"):
-		return "?1, ?2, and so on, also in place of every parameter of the statement"
-	}
-	name := first[:1] + "value"
-	for i := 2; slices.Contains(names, name); i++ {
-		name = fmt.Sprint(first[:1], "value", i)
-	}
-	return "a name that it does not have, such as " + name
 }
 
 // PlainParameters gives the text src with a plain ? for each of its parameters.

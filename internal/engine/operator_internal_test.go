@@ -1341,8 +1341,8 @@ func TestChangeRows(t *testing.T) {
 			all:   "[table t keys t add 4 key 4 get t 4 delete t 4 insert t 50,5]"},
 		// It reads the row that has the values of the one that fails, for whether it changes that one later.
 		{src: "update t set k = 9 where k >= 3", err: "UNIQUE constraint failed: t.k", n: 1, indexes: 1,
-			byKey: "[table t indexes t keys t range t >= 3 add 3 add 4 key 3 get t 3 delete t 3 insert t 30,9 key 4 get t 4 delete t 4 insert t 40,9 get t 9]",
-			all:   "[table t keys t add 3 add 4 key 3 get t 3 delete t 3 insert t 30,9 key 4 get t 4 delete t 4 insert t 40,9 get t 9]"},
+			byKey: "[table t indexes t keys t range t >= 3 add 3 add 4 key 3 get t 3 delete t 3 insert t 30,9 key 4 get t 4 delete t 4 insert t 40,9]",
+			all:   "[table t keys t add 3 add 4 key 3 get t 3 delete t 3 insert t 30,9 key 4 get t 4 delete t 4 insert t 40,9]"},
 		{src: "update t set k = 2 where k = 2", n: 1,
 			byKey: "[table t keys t get t 2 add 2 key 2 get t 2 upsert t 20,2]",
 			all:   "[table t keys t add 2 key 2 get t 2 upsert t 20,2]"},

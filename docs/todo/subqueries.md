@@ -37,9 +37,9 @@ delete from users where k not in (select orders.user from orders where orders.da
 
 ### Refusals of correlated subqueries
 
-`TestEngine_correlatedRefusals` runs each rewrite, and compares its rows with SQLite's for the refused statement. An update that reads its own table is the exception: SQLite's answer depends on the order of the changes, and the rewrite reads the rows as they were. `t` and `u` have the key `k`.
+`TestEngine_correlatedRefusals` has each. The rewrites are known to give SQLite's rows for the refused statement. An update that reads its own table is the exception: SQLite's answer depends on the order of the changes, and the rewrite reads the rows as they were. `t` and `u` have the key `k`.
 
-| Form | Write instead |
+| Form | A known rewrite |
 | --- | --- |
 | `select k from t where exists (select 1 from u where u.t = t.n and exists (select 1 from t as o where o.a = u.a))`, a subquery in a subquery | Read `select k, n from t`, and run `select 1 from u where u.t = ? and exists (select 1 from t as o where o.a = u.a)` for each row |
 | `select k from t where exists (select 1 from u join t as o on o.a = u.a where u.t = t.n)`, a join | `select k from t where 1 in (select 1 from u join t as o on o.a = u.a where u.t = t.n)` |
@@ -63,17 +63,15 @@ delete from users where k not in (select orders.user from orders where orders.da
 | `select k from t order by (select count(*) from u where u.t = t.k), k` | Select the subquery with an alias, and order by the alias |
 | `select not exists (select 1 from u where u.t = t.k) from t` | Select `exists (...)`, and test the value in the application |
 
-An aggregate of the statement's columns alone, as in `(select max(t.a) from u)`, is one of the rows of the statement in SQLite. No rewrite as one statement is known, and the refusal says so: select the aggregate in a statement of its own, and compute the rest in the application. It says the same for one in a subquery that has another in it, where each column names its table. Where an aggregate there has columns without a table, the advice for the two levels asks for the tables first, since the pass knows no columns.
+An aggregate of the statement's columns alone, as in `(select max(t.a) from u)`, is one of the rows of the statement in SQLite. No rewrite as one statement is known: select the aggregate in a statement of its own, and compute the rest in the application. The same holds for one in a subquery that has another in it.
 
-Three places take no subquery at all, and each refusal names statements that give SQLite's rows:
+Three places take no subquery at all. These statements are known to give SQLite's rows:
 
 - **`do update`.** Write one `insert` for each row. Before each, run the subquery with the values of the row and of the row that it meets as arguments, and pass its value.
 - **`values`.** Run the subquery first, and pass its value.
 - **`returning`.** Run the subquery after the statement, with the returned columns as arguments. SQLite computes it after the change of each row, so where the subquery reads the changed table, change one row with each statement.
 
-A refusal whose rewrite puts the statement into a subquery in `from` says which clauses stay outside: a `limit` or a window function inside would give other rows. In the `on` of a left join no such rewrite holds, since a `where` around the join drops the rows without a match. The refusal there says that no rewrite as one statement is known, and to join the rows in the application. `exists` in a `case` or a function of an `update` or a `delete` asks for the keys and the value first.
-
-Advice that says to run a subquery first adds what to do for one that names a column of the statement: run it for each row, with the values of the row as arguments. The [README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks) has the messages of the pass.
+Where a rewrite puts the statement into a subquery in `from`, a `limit` and a window function stay outside, since inside they would give other rows. In the `on` of a left join no such rewrite holds, since a `where` around the join drops the rows without a match. A subquery that names a column of the statement and is run first runs for each row, with the values of the row as arguments. The [README of the statement pass](../../internal/sql/stmt/README.md#not-supported) has the messages of the pass.
 
 ### Known differences of correlated subqueries from SQLite
 
@@ -86,7 +84,7 @@ In each, s4ql gives an error where SQLite gives an answer. No row differs.
 
 ### Generated checks and planted bugs
 
-The profile `correlated` of the generator writes correlated subqueries in selects of one table, in joins, over a common table expression or a subquery in `from`, in updates and deletes, and in refused forms, whose advice the next call follows. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` run it, and `FuzzSQL` has 15 such statements among its seeds.
+The profile `correlated` of the generator writes correlated subqueries in selects of one table, in joins, over a common table expression or a subquery in `from`, in updates and deletes, and in refused forms, each followed by a statement that runs. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver's `TestGenerated` run it, and `FuzzSQL` has 15 such statements among its seeds.
 
 - **Slot 39.** Slot 38 is empty.
 - **The oracle** is the model of joins. It runs each subquery in SQLite as a statement of its own, once for each combination of the values that it names, and puts a `case` of the results in its place. So SQLite runs no correlated subquery in the model's query. The checks also compare the rows with SQLite's answer to the statement as written.
@@ -103,4 +101,4 @@ The profile `correlated` of the generator writes correlated subqueries in select
 - **Open.** A join in a scalar subquery or in `exists`. `exists` has its rewrite with `in`. A scalar subquery needs the keys of the rows from a statement before it.
 - **Open.** A subquery in `returning`, in `values`, and as an operand.
 - **Open.** A subquery in `do update`, which can name the columns of two rows. [The upserts](upserts.md) have the reason for the refusal.
-- **Open.** Advice for a missing index. A join without one is refused with the `create index` to write, and a correlated subquery scans its table for each row. Only the telemetry shows it.
+- **Open.** A join without an index is refused, and a correlated subquery scans its table for each row. Only the telemetry shows it.

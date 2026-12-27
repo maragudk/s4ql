@@ -16,7 +16,7 @@ type uniqueOrderSequence struct {
 	setup  []string
 	// indexes are the names of the indexes of the setup, and of those of the constraints.
 	indexes []string
-	// queue holds the setup, the calls that follow the advice of a refusal, and those after a DROP INDEX.
+	// queue holds the setup, the calls that follow a refusal, and those after a DROP INDEX.
 	queue []Call
 }
 
@@ -334,8 +334,7 @@ func (d *uniqueOrderDraw) call(form orderedForm, by, more []string, directions m
 	return Call{Src: form.write(terms, more), Args: form.args, Supported: true, Query: !form.exec}
 }
 
-// ordered draws the order of the form. One that can tie is refused with advice, whose call then comes next, or
-// has what it lacks.
+// ordered draws the order of the form. One that can tie is refused, whose call then comes next, or has what it lacks.
 func (d *uniqueOrderDraw) ordered(form orderedForm) Call {
 	var by []string
 	for _, f := range form.from {
@@ -378,7 +377,7 @@ func (d *uniqueOrderDraw) ordered(form orderedForm) Call {
 			continue
 		}
 		tied = true
-		// What the advice says: the key, or a set that has no NULL and that no DROP INDEX takes away.
+		// The key, or a set that has no NULL and that no DROP INDEX takes away.
 		var fix, items []string
 		for _, name := range f.table.key {
 			text := f.names[name]
@@ -799,9 +798,9 @@ func (d *uniqueOrderDraw) dropped() Call {
 	}
 	refused := Call{Src: write(by), Query: true}
 	if !f.tells(set.columns, func(index string) bool { return index == set.index }) {
-		refused.Refusal, refused.Advice = adviceDropped, "primary key"
+		refused.Refusal, refused.Form = followsDropped, "LIMIT under an ORDER BY that can tie"
 		if strings.Contains(refused.Src, "row_number") {
-			refused.Advice = "to the ORDER BY of its window"
+			refused.Form = "row_number under an ORDER BY that can tie"
 		}
 	}
 	queue(refused)
@@ -812,7 +811,7 @@ func (d *uniqueOrderDraw) dropped() Call {
 				with += ", " + name
 			}
 		}
-		queue(Call{Src: write(with), Query: true, Follows: adviceDropped})
+		queue(Call{Src: write(with), Query: true, Follows: followsDropped})
 	}
 	if again {
 		queue(drop)

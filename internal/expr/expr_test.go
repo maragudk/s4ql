@@ -896,7 +896,7 @@ func TestBound_Eval_inSubquery(t *testing.T) {
 		_, full, err := bind(t, "a in (select s from t)", of(listSet{typ: expr.TypeText}))
 		var refused *stmt.NotSupportedError
 		is.True(t, errors.As(err, &refused), "a *stmt.NotSupportedError")
-		is.Equal(t, "an integer compared with text"+expr.ConvertSet, refused.What)
+		is.Equal(t, "an integer compared with text", refused.What)
 		is.Equal(t, strings.Index(full, "a in"), refused.Offset)
 		_, _, err = bind(t, "a in (select null from t)", of(allNull))
 		is.NotError(t, err)
@@ -905,7 +905,7 @@ func TestBound_Eval_inSubquery(t *testing.T) {
 		is.NotError(t, err)
 		_, _, err = bind(t, "lower('x') in (select ? + 1 from t)", sum)
 		is.True(t, errors.As(err, &refused), "a *stmt.NotSupportedError")
-		is.Equal(t, "text compared with arithmetic of NULL"+expr.ConvertSet, refused.What)
+		is.Equal(t, "text compared with arithmetic of NULL", refused.What)
 	})
 
 	t.Run("should give the error of the values that cannot be bound, and an internal one without any", func(t *testing.T) {
@@ -1350,7 +1350,7 @@ func TestCheck_severalTypes(t *testing.T) {
 			_, err = expr.Check(e, column(expr.ColumnMixed))
 			var ns *stmt.NotSupportedError
 			is.True(t, errors.As(err, &ns), src)
-			is.Equal(t, what+expr.OneType, ns.What)
+			is.Equal(t, what, ns.What)
 		}
 	})
 }

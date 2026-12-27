@@ -22,12 +22,12 @@ What is agreed and not built about the statements that write, and what is open. 
 - **The rows of `returning` come in the order of the text or in its reverse,** drawn for each statement. That follows from [the spec](../spec.md)'s rule for rows without an `order by`, so there was no question for Markus.
 - **The statement's event has the number of rows, how many `do update` changed, and the row that failed.** SQLite's error of a constraint names no row, and in a batch that is what an operator looks for. [The table of attributes](../../internal/engine/README.md#events) has the three.
 
-### Refusals that name a rewrite
+### Refused forms of `insert`
 
-`insert or ignore`, `insert or replace`, `replace`, `insert or abort`, `insert or fail`, `insert or rollback`, `insert ... default values`, `values` as a statement, and `with` before an `insert` of `values`, an `update`, or a `delete` stay refused, and each message says what to write instead. The messages are in [the README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks). `TestInsertAdvice` follows each and compares the outcome with what SQLite gives for the refused statement. Two rewrites do not always do the same, and their messages say so. With `t (k int primary key, n int not null default 7, s text default 'z')`, which holds `(1, 10, 'a')`:
+`insert or ignore`, `insert or replace`, `replace`, `insert or abort`, `insert or fail`, `insert or rollback`, `insert ... default values`, `values` as a statement, and `with` before an `insert` of `values`, an `update`, or a `delete` stay refused. The names are in [the README of the statement pass](../../internal/sql/stmt/README.md#not-supported), and `TestInsertRefusals` has each. Two known rewrites do not always do the same. With `t (k int primary key, n int not null default 7, s text default 'z')`, which holds `(1, 10, 'a')`:
 
 - **`on conflict (k) do nothing` for `insert or ignore`** skips a row for its key only. `insert or ignore into t values (3, null, 'c'), (4, 40, 'd')` skips the first row and inserts the second in SQLite. The rewrite fails with `NOT NULL constraint failed: t.n`.
-- **`on conflict (k) do update set ...` for `insert or replace` and `replace`** keeps the old value of a column that `set` does not name. `replace into t (k, n) values (1, 11)` gives `s` its default, `'z'`, and so does the rewrite with `set n = excluded.n, s = excluded.s`; without `s = excluded.s` it keeps `'a'`. A NULL for a `not null` column with a default differs even with every column set: `replace into t values (1, null, 'b')` stores the default 7 in SQLite, and the rewrite fails with `NOT NULL constraint failed: t.n`. In a table of the key alone, the rewrite is `do nothing`, which leaves the same rows but neither counts nor returns a row that was there. Beside an `on conflict` of its own, `or ignore`, `or replace`, and `replace` still decide for that NULL in SQLite, and the messages say so too.
+- **`on conflict (k) do update set ...` for `insert or replace` and `replace`** keeps the old value of a column that `set` does not name. `replace into t (k, n) values (1, 11)` gives `s` its default, `'z'`, and so does the rewrite with `set n = excluded.n, s = excluded.s`; without `s = excluded.s` it keeps `'a'`. A NULL for a `not null` column with a default differs even with every column set: `replace into t values (1, null, 'b')` stores the default 7 in SQLite, and the rewrite fails with `NOT NULL constraint failed: t.n`. In a table of the key alone, the rewrite is `do nothing`, which leaves the same rows but neither counts nor returns a row that was there. Beside an `on conflict` of its own, `or ignore`, `or replace`, and `replace` still decide for that NULL in SQLite.
 
 ### Cost and limits
 
@@ -69,18 +69,22 @@ The first three need a value or a record near the length limit, 1,000,000,000 by
 - **No new attribute in the telemetry.** The text of the statement and `statement.rows` say what `returning` did, and `statement.insert.failed_row` now also names the row whose `returning` failed.
 - **Faults of other systems are planted as bugs.** SQLite gave a row of `returning` after a failed constraint in 2021 (its fix is a818ba2ed635b91e), PostgreSQL gave stale old values in `update ... returning` (bug #19536), and Spring Data R2DBC gave a row though the `where` of the upsert did not hold (#868). The [engine's README](../../internal/engine/README.md#how-it-is-tested) lists the thirteen bugs.
 
-### Refusals that name a rewrite
+### Refused forms of `returning`
 
-The messages are in [the README of the statement pass](../../internal/sql/stmt/README.md#names-of-the-checks). The tests and the generated checks follow the advice.
+The names are in [the README of the statement pass](../../internal/sql/stmt/README.md#not-supported), and the rewrites that are known in the [notes for the agent skill](agent-skill.md#insert-update-and-delete).
 
-| The form | What the message says to write |
+| Form | Refusal |
 | --- | --- |
-| `returning (select count(*) from u)`, `exists (...)`, `k in (select ...)` | A `select` of its own after the statement, in the same transaction, and a column of the changed row as a `?`. |
-| `returning t.*` | `*`. SQLite refuses it too. |
-| `returning n + 1 next` | `as` before the alias. |
-| `returning lower(n = 1)`, `n in (1) + 1`, `n > 1 and n < 5` | Each condition as a result column of its own, combined in the application. |
-| `returning n = 1 or n = 2`, `not n` | Each condition as a result column of its own. |
-| `returning date(created)`, `unixepoch('now', created)` | The column, with the value computed in the application. |
+| `returning (select count(*) from u)`, `exists (...)`, `k in (select ...)` | `subquery in RETURNING` |
+| `returning t.*`, which SQLite refuses too | `* of a table in RETURNING` |
+| `returning n + 1 next` | `alias without AS in RETURNING` |
+| `returning lower(n = 1)` | `comparison as an operand` |
+| `returning n in (1) + 1` | `IN as an operand` |
+| `returning n > 1 and n < 5` | `AND as a value` |
+| `returning n = 1 or n = 2` | `OR as a value` |
+| `returning not n` | `NOT operator` |
+| `returning date(created)` | `time value other than 'now'` |
+| `returning unixepoch('now', created)` | `modifier of a date and time function` |
 
 The other forms that a select list refuses are refused here with the same messages. `returning excluded.n` gives SQLite's `no such column: excluded.n`.
 
@@ -92,8 +96,8 @@ The first four need a value or a record near the length limit.
 - **A row of `returning` that is too long** is given in s4ql and refused in SQLite, as for [inserts of several rows](#known-differences-from-sqlite). With two texts of 600 bytes under a limit of 1,000, `returning s, s` is one.
 - **`in` computes every element.** `returning b in (b, randomblob(?))` with a length above the limit gives 1 in SQLite, which stops at the first equal element, and `string or blob too big` in s4ql, as in [a select](in-list.md). So does a text or a blob in the list that is within two bytes of the limit.
 - **A literal longer than the limit** fails the statement in s4ql wherever it stands. In SQLite, one inside a constant with a call or a comparison with a column fails it only once a row is written, so `delete from t where k = 99 returning lower('...')` gives no row there.
-- **A subquery run as the message says can give another value** than SQLite's own, where the statement changes several rows of the table that it reads. With two rows, `delete from t returning k, (select count(*) from t)` gives 1 and then 0 in SQLite. The `select` after the statement gives 0.
-- **A real through `coalesce` and its like is refused in `returning`.** `insert into t values (1, 2) returning coalesce(r, null)` for a column `r real`, and the same with `ifnull`, `nullif`, `iif`, `case`, or `min` and `max` of several values, gives `REAL column as a value of CASE or of a function in RETURNING`, and the message names `r + 0.0` as the way to write it. SQLite's C interface hands out the integer 2 there for a real 2.0, though `typeof` of the same expression is `real`, and gives 2.0 for `r`, for `r + 0.0`, and in a `select`. Found by a search on 2026-12-24. It is `real-in-returning` in `stmttest.Differences`.
+- **A subquery run as a `select` after the statement can give another value** than SQLite's own, where the statement changes several rows of the table that it reads. With two rows, `delete from t returning k, (select count(*) from t)` gives 1 and then 0 in SQLite. The `select` after the statement gives 0.
+- **A real through `coalesce` and its like is refused in `returning`.** `insert into t values (1, 2) returning coalesce(r, null)` for a column `r real`, and the same with `ifnull`, `nullif`, `iif`, `case`, or `min` and `max` of several values, gives `REAL column as a value of CASE or of a function in RETURNING`, and `r * 1.0` in place of `r` runs. SQLite's C interface hands out the integer 2 there for a real 2.0, though `typeof` of the same expression is `real`, and gives 2.0 for `r`, for `r * 1.0`, and in a `select`. Found by a search on 2026-12-24. It is `real-in-returning` in `stmttest.Differences`.
 - **s4ql's own errors and refusals** are those of a select list: `returning s + 1` for a text `s` is refused, and a division by zero, an integer overflow, a real that is not finite, and a length of `randomblob` below 1 fail the statement, where SQLite gives NULL, a real, an infinity, and one byte.
 
 ### Open
@@ -114,7 +118,7 @@ The first four need a value or a record near the length limit.
 - **A literal that is too long fails when the statement runs,** as in SQLite, so it sets the count of changes to 0, and a read-only transaction gives `attempt to write a readonly database` first. This was wrong for a literal on its own in `values`, `set`, and the `where` of a write, and is right there too now.
 - **The log holds the values,** by the rule of 2026-11-26: the annotation has the text of the statement, and the rows are the changes. A replay computes nothing, reads no clock, and draws nothing.
 - **Telemetry: no new attribute.** An error names the operator and the offset, and `statement.insert.failed_row` now also names the row whose expression failed. The first row of an insert with `do update` that fails while it is computed has none, as one whose default fails has none. `set` has no attribute for its expressions either.
-- **The refusals.** The messages that named "a default or a parameter" for the time are gone. What each refusal in `values` adds is in [the README of the statement pass](../../internal/sql/stmt/README.md#what-a-refusal-in-values-adds), and `TestValuesAdvice` follows each.
+- **The refusals.** The messages that named "a default or a parameter" for the time are gone. The refusals in `values` are in [the README of the statement pass](../../internal/sql/stmt/README.md#not-supported), and `TestValuesRefusals` has each.
 
 ### Known differences from SQLite
 

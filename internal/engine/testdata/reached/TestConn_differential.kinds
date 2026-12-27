@@ -447,14 +447,14 @@
 26	reached: groups: text keys differing only in case
 # Joins of two tables, of the profile joins: a third of what it reaches.
 18	reached: joins: LIMIT 0
-15	reached: joins: advice followed: compare the key with a column alone
-14	reached: joins: advice followed: create an index
-15	reached: joins: advice followed: move the equality into ON
-15	reached: joins: advice followed: order by both keys
-14	reached: joins: advice followed: pin the first column of a key
-15	reached: joins: advice followed: swap the tables and write LEFT JOIN
-15	reached: joins: advice followed: write JOIN for the same rows
-16	reached: joins: advice followed: write the tables in the other order
+15	reached: joins: follows a refusal: compare the key with a column alone
+14	reached: joins: follows a refusal: create an index
+15	reached: joins: follows a refusal: move the equality into ON
+15	reached: joins: follows a refusal: order by both keys
+14	reached: joins: follows a refusal: pin the first column of a key
+15	reached: joins: follows a refusal: swap the tables and write LEFT JOIN
+15	reached: joins: follows a refusal: write JOIN for the same rows
+16	reached: joins: follows a refusal: write the tables in the other order
 6	reached: joins: condition between values in ON that is NULL
 13	reached: joins: condition between values in ON that is false
 33	reached: joins: condition of ON on the left table alone that decides a match
@@ -533,10 +533,10 @@
 32	reached: distinct: DISTINCT that fails: s4ql: division by zero
 10	reached: distinct: DISTINCT that fails: s4ql: integer overflow
 27	reached: distinct: LIMIT 0
-6	reached: distinct: advice followed: add the key to the order
-6	reached: distinct: advice followed: add the rest to the order
-9	reached: distinct: advice followed: add the term to the list
-9	reached: distinct: advice followed: order by the whole list
+6	reached: distinct: follows a refusal: add the key to the order
+6	reached: distinct: follows a refusal: add the rest to the order
+9	reached: distinct: follows a refusal: add the term to the list
+9	reached: distinct: follows a refusal: order by the whole list
 17	reached: distinct: delivered backward
 15	reached: distinct: delivered forward
 90	reached: distinct: delivered order
@@ -571,13 +571,13 @@
 #
 # The kinds of the profile of the time of a statement, of 2026-12-23, at a third of their totals
 # that day.
-6	reached: time: advice followed: leave the column out of an insert
-10	reached: time: advice followed: leave the modifier out
-10	reached: time: advice followed: select the column
-6	reached: time: advice followed: subtract seconds
-9	reached: time: advice followed: write strftime for datetime
-11	reached: time: advice followed: write strftime for time
-7	reached: time: advice followed: write the time in place of a subquery
+6	reached: time: follows a refusal: leave the column out of an insert
+10	reached: time: follows a refusal: leave the modifier out
+10	reached: time: follows a refusal: select the column
+6	reached: time: follows a refusal: subtract seconds
+9	reached: time: follows a refusal: write strftime for datetime
+11	reached: time: follows a refusal: write strftime for time
+7	reached: time: follows a refusal: write the time in place of a subquery
 36	reached: time: date in a list of IN
 30	reached: time: date in a subquery
 72	reached: time: date in DEFAULT
@@ -643,9 +643,9 @@
 # count(distinct x), of the profile countdistinct: a third of what it reaches.
 16	reached: countdistinct: LIMIT 0
 125	reached: countdistinct: NULL that does not count
-4	reached: countdistinct: advice followed: leave out DISTINCT before a count
-4	reached: countdistinct: advice followed: leave out DISTINCT before a count of groups
-2	reached: countdistinct: advice followed: leave out DISTINCT in min and max
+4	reached: countdistinct: follows a refusal: leave out DISTINCT before a count
+4	reached: countdistinct: follows a refusal: leave out DISTINCT before a count of groups
+2	reached: countdistinct: follows a refusal: leave out DISTINCT in min and max
 64	reached: countdistinct: count(distinct x) in HAVING
 164	reached: countdistinct: count(distinct x) in a read-only transaction
 114	reached: countdistinct: count(distinct x) in a scalar subquery
@@ -685,10 +685,10 @@
 122	reached: countdistinct: several count(distinct x)
 35	reached: countdistinct: value of another count(distinct x)
 131	reached: countdistinct: value of the group before
-4	reached: distinct: advice followed: add the values
-6	reached: distinct: advice followed: add the values of total
-3	reached: distinct: advice followed: average the values of a group
-2	reached: distinct: advice followed: join the values
+4	reached: distinct: follows a refusal: add the values
+6	reached: distinct: follows a refusal: add the values of total
+3	reached: distinct: follows a refusal: average the values of a group
+2	reached: distinct: follows a refusal: join the values
 # Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
 # third of what it reaches.
 21	reached: rows: RETURNING in the order of the text
@@ -761,14 +761,14 @@
 9	reached: rows: refused: INSERT OR REPLACE
 10	reached: rows: refused: INSERT OR ROLLBACK
 9	reached: rows: refused: REPLACE
-10	reached: rows: refused: VALUES
-7	reached: rows: refused: WITH
+10	reached: rows: refused: VALUES as a statement
+7	reached: rows: refused: WITH clause
 22	reached: rows: table read back in a write transaction after a later row failed: NOT NULL constraint failed
 54	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
 # Conditions with OR, of the profile or: a third of what it reaches.
-10	reached: or: advice followed: write OR as a condition of its own
-8	reached: or: advice followed: write the opposite of each condition
-10	reached: or: advice followed: write the opposite operator
+10	reached: or: follows a refusal: write OR as a condition of its own
+8	reached: or: follows a refusal: write the opposite of each condition
+10	reached: or: follows a refusal: write the opposite operator
 667	reached: or: and in an or
 11	reached: or: delete with or
 3	reached: or: delete with or and RETURNING
@@ -830,17 +830,17 @@
 10	reached: or: update with or that computes a value
 15	reached: or: update with or that fails
 # Joins of three tables or more, of the profile joins3: a third of what it reaches.
-6	reached: joins: advice followed: chain: compare the key with a column alone
-8	reached: joins: advice followed: chain: join the first tables alone
-2	reached: joins: advice followed: chain: join the later table first
-1	reached: joins: advice followed: chain: join the later table of an inner ON first
-7	reached: joins: advice followed: chain: move the condition into WHERE
-12	reached: joins: advice followed: chain: move the equality into its own ON
-6	reached: joins: advice followed: chain: order by every key
-7	reached: joins: advice followed: chain: pin the first column of a key
-12	reached: joins: advice followed: chain: write JOIN for the same rows
-3	reached: joins: advice followed: chain: write the first two tables in the other order
-5	reached: joins: advice followed: chain: write the tables without parentheses
+6	reached: joins: follows a refusal: chain: compare the key with a column alone
+8	reached: joins: follows a refusal: chain: join the first tables alone
+2	reached: joins: follows a refusal: chain: join the later table first
+1	reached: joins: follows a refusal: chain: join the later table of an inner ON first
+7	reached: joins: follows a refusal: chain: move the condition into WHERE
+12	reached: joins: follows a refusal: chain: move the equality into its own ON
+6	reached: joins: follows a refusal: chain: order by every key
+7	reached: joins: follows a refusal: chain: pin the first column of a key
+12	reached: joins: follows a refusal: chain: write JOIN for the same rows
+3	reached: joins: follows a refusal: chain: write the first two tables in the other order
+5	reached: joins: follows a refusal: chain: write the tables without parentheses
 42	reached: joins: chain emptied by a condition
 295	reached: joins: chain of 3 tables
 82	reached: joins: chain of 4 tables
@@ -957,21 +957,21 @@
 # CASE and the functions that give one of their arguments, of the profile conditional: a third of what it reaches.
 207	reached: case: - before a choice
 29	reached: case: a term of GROUP BY in a choice
-5	reached: case: advice followed: a condition as a value
-6	reached: case: advice followed: a condition beside the operand of CASE
-7	reached: case: advice followed: a condition without a comparison
-5	reached: case: advice followed: a literal before IS in CASE
-4	reached: case: advice followed: a subquery in a function
-4	reached: case: advice followed: BETWEEN in CASE
-6	reached: case: advice followed: NOT BETWEEN in CASE
-6	reached: case: advice followed: NOT in CASE
-7	reached: case: advice followed: OR in CASE
-5	reached: case: advice followed: several types beside NULL
-7	reached: case: advice followed: several types in GROUP BY
-4	reached: case: advice followed: several types in max
-3	reached: case: advice followed: several types in ORDER BY
-6	reached: case: advice followed: several types in SET
-5	reached: case: advice followed: several types in WHERE
+5	reached: case: follows a refusal: a condition as a value
+6	reached: case: follows a refusal: a condition beside the operand of CASE
+7	reached: case: follows a refusal: a condition without a comparison
+5	reached: case: follows a refusal: a literal before IS in CASE
+4	reached: case: follows a refusal: a subquery in a function
+4	reached: case: follows a refusal: BETWEEN in CASE
+6	reached: case: follows a refusal: NOT BETWEEN in CASE
+6	reached: case: follows a refusal: NOT in CASE
+7	reached: case: follows a refusal: OR in CASE
+5	reached: case: follows a refusal: several types beside NULL
+7	reached: case: follows a refusal: several types in GROUP BY
+4	reached: case: follows a refusal: several types in max
+3	reached: case: follows a refusal: several types in ORDER BY
+6	reached: case: follows a refusal: several types in SET
+5	reached: case: follows a refusal: several types in WHERE
 5	reached: case: an operand that would fail, and that no choice takes
 80	reached: case: CASE in an aggregate
 134	reached: case: CASE in DEFAULT
@@ -1060,10 +1060,10 @@
 62	reached: returning: * beside other result columns
 34	reached: returning: SQLite's error: NOT NULL constraint failed
 28	reached: returning: SQLite's error: UNIQUE constraint failed
-7	reached: returning: advice followed: add seconds to the time in RETURNING
-21	reached: returning: advice followed: run a subquery of RETURNING after the statement
-10	reached: returning: advice followed: run an EXISTS of RETURNING after the statement
-8	reached: returning: advice followed: write * for * of a table in RETURNING
+7	reached: returning: follows a refusal: add seconds to the time in RETURNING
+21	reached: returning: follows a refusal: run a subquery of RETURNING after the statement
+10	reached: returning: follows a refusal: run an EXISTS of RETURNING after the statement
+8	reached: returning: follows a refusal: write * for * of a table in RETURNING
 232	reached: returning: alias
 32	reached: returning: call of coalesce
 6	reached: returning: call of date
@@ -1246,10 +1246,10 @@
 18	reached: values: the first row fails: evaluation error
 
 # Primary keys of several columns, of the profile keys: a third of what it reaches.
-4	reached: keys: advice followed: add the rest of the key to the ORDER BY
-5	reached: keys: advice followed: create an index
-4	reached: keys: advice followed: order by the whole key
-2	reached: keys: advice followed: write the tables in the other order
+4	reached: keys: follows a refusal: add the rest of the key to the ORDER BY
+5	reached: keys: follows a refusal: create an index
+4	reached: keys: follows a refusal: order by the whole key
+2	reached: keys: follows a refusal: write the tables in the other order
 17	reached: keys: delete that changes no row
 17	reached: keys: delete that changes rows
 13	reached: keys: delete that fails: attempt to write a readonly database
@@ -1404,13 +1404,13 @@
 199	reached: cte: a streamed body under ORDER BY and LIMIT
 62	reached: cte: a streamed body under an aggregate
 157	reached: cte: a streamed body under no clause
-11	reached: cte: advice followed: leave out RECURSIVE
-10	reached: cte: advice followed: leave out the hint
-13	reached: cte: advice followed: move the order out of the body
-10	reached: cte: advice followed: order by the groups of the body
-10	reached: cte: advice followed: order by the key of the body
-14	reached: cte: advice followed: run the subquery alone
-13	reached: cte: advice followed: show the key of the body
+11	reached: cte: follows a refusal: leave out RECURSIVE
+10	reached: cte: follows a refusal: leave out the hint
+13	reached: cte: follows a refusal: move the order out of the body
+10	reached: cte: follows a refusal: order by the groups of the body
+10	reached: cte: follows a refusal: order by the key of the body
+14	reached: cte: follows a refusal: run the subquery alone
+13	reached: cte: follows a refusal: show the key of the body
 19	reached: cte: bodies of both kinds under DISTINCT
 14	reached: cte: bodies of both kinds under DISTINCT and LIMIT
 33	reached: cte: bodies of both kinds under GROUP BY
@@ -1506,12 +1506,12 @@
 24	reached: in: a subquery with ORDER BY alone
 87	reached: in: a subquery with ORDER BY and LIMIT
 114	reached: in: a subquery with an aggregate
-13	reached: in: advice followed: leave out an ORDER BY that decides nothing
-8	reached: in: advice followed: name the column of the table
-8	reached: in: advice followed: write one IN for each SELECT
-8	reached: in: advice followed: write one NOT IN for each SELECT
-12	reached: in: advice followed: write the value in the list
-12	reached: in: advice followed: write the values of VALUES in the list
+13	reached: in: follows a refusal: leave out an ORDER BY that decides nothing
+8	reached: in: follows a refusal: name the column of the table
+8	reached: in: follows a refusal: write one IN for each SELECT
+8	reached: in: follows a refusal: write one NOT IN for each SELECT
+12	reached: in: follows a refusal: write the value in the list
+12	reached: in: follows a refusal: write the values of VALUES in the list
 21	reached: in: delete with in
 6	reached: in: delete with in and RETURNING
 1	reached: in: delete with in and RETURNING that the rules refuse
@@ -1579,13 +1579,13 @@
 4	reached: like: NULL that not like leaves out, in ON of a left join
 3	reached: like: NULL that not like leaves out, in ON of an inner join
 42	reached: like: NULL that not like leaves out, in WHERE
-4	reached: like: advice followed: give the value of a subquery as an argument
-6	reached: like: advice followed: leave COLLATE out
-6	reached: like: advice followed: write LIKE as a condition of its own
-7	reached: like: advice followed: write LIKE for GLOB
-6	reached: like: advice followed: write NOT LIKE
-5	reached: like: advice followed: write the operator for the function
-8	reached: like: advice followed: write the range of a prefix
+4	reached: like: follows a refusal: give the value of a subquery as an argument
+6	reached: like: follows a refusal: leave COLLATE out
+6	reached: like: follows a refusal: write LIKE as a condition of its own
+7	reached: like: follows a refusal: write LIKE for GLOB
+6	reached: like: follows a refusal: write NOT LIKE
+5	reached: like: follows a refusal: write the operator for the function
+8	reached: like: follows a refusal: write the range of a prefix
 7	reached: like: delete with like
 2	reached: like: delete with like and RETURNING
 47	reached: like: delete with like that changes no row
@@ -1689,12 +1689,12 @@
 20	reached: joins: chain: names: ORDER BY a grouping term in another writing for a join
 18	reached: joins: refused: a column of the other table
 23	reached: joins: refused: a term of GROUP BY twice
-15	reached: joins: advice followed: group by the column of each table
+15	reached: joins: follows a refusal: group by the column of each table
 35	reached: returning: result of LIKE
 14	reached: returning: result of NOT LIKE
 8	reached: returning: SQLite's error: ESCAPE expression must be a single character
 14	reached: returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
-14	reached: returning: advice followed: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
+14	reached: returning: follows a refusal: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
 
 # The functions of text and numbers and CAST, of the profile textfns: a third of what it reaches.
 244	reached: functions: a function in an aggregate
@@ -1709,23 +1709,23 @@
 889	reached: functions: a function in WHERE
 241	reached: functions: a function of an aggregate
 176	reached: functions: abs
-11	reached: functions: advice followed: a blob for a text
-4	reached: functions: advice followed: a column of numbers for a text
-6	reached: functions: advice followed: a column of numbers for a text in WHERE
-3	reached: functions: advice followed: a column of reals for an integer
-6	reached: functions: advice followed: a number for a text
-4	reached: functions: advice followed: a number for a text in SET
-7	reached: functions: advice followed: a text and a blob in instr
-5	reached: functions: advice followed: a text for a number
-6	reached: functions: advice followed: a text for an integer
-4	reached: functions: advice followed: another type of CAST for integers
-7	reached: functions: advice followed: another type of CAST for text
-8	reached: functions: advice followed: arithmetic of reals for an integer
-8	reached: functions: advice followed: CAST to numeric
-7	reached: functions: advice followed: char without an argument
-5	reached: functions: advice followed: NULL as the replacement
-6	reached: functions: advice followed: NULL for a text
-6	reached: functions: advice followed: several types in max
+11	reached: functions: follows a refusal: a blob for a text
+4	reached: functions: follows a refusal: a column of numbers for a text
+6	reached: functions: follows a refusal: a column of numbers for a text in WHERE
+3	reached: functions: follows a refusal: a column of reals for an integer
+6	reached: functions: follows a refusal: a number for a text
+4	reached: functions: follows a refusal: a number for a text in SET
+7	reached: functions: follows a refusal: a text and a blob in instr
+5	reached: functions: follows a refusal: a text for a number
+6	reached: functions: follows a refusal: a text for an integer
+4	reached: functions: follows a refusal: another type of CAST for integers
+7	reached: functions: follows a refusal: another type of CAST for text
+8	reached: functions: follows a refusal: arithmetic of reals for an integer
+8	reached: functions: follows a refusal: CAST to numeric
+7	reached: functions: follows a refusal: char without an argument
+5	reached: functions: follows a refusal: NULL as the replacement
+6	reached: functions: follows a refusal: NULL for a text
+6	reached: functions: follows a refusal: several types in max
 242	reached: functions: cast as BLOB
 224	reached: functions: cast as INTEGER
 157	reached: functions: cast as REAL
@@ -1775,9 +1775,9 @@
 109	addcolumn no such table
 7	addcolumn not supported
 234	addcolumn ok
-4	reached: addcolumn: advice followed: add the column without UNIQUE
-4	reached: addcolumn: advice followed: give the column a constant default
-4	reached: addcolumn: advice followed: put the comment after a semicolon
+4	reached: addcolumn: follows a refusal: add the column without UNIQUE
+4	reached: addcolumn: follows a refusal: give the column a constant default
+4	reached: addcolumn: follows a refusal: put the comment after a semicolon
 2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
 2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
@@ -1915,7 +1915,7 @@
 24	reached: addcolumn: update that names an added column: no such table
 49	reached: addcolumn: update that names an added column: ok
 # Constraints of uniqueness and unique indexes, of the profile unique: a third of what it reaches.
-4	reached: unique: advice followed: add the key to the ORDER BY of a unique column
+4	reached: unique: follows a refusal: add the key to the ORDER BY of a unique column
 117	reached: unique: create unique index
 10	reached: unique: create unique index that fails: UNIQUE constraint failed of a unique set
 6	reached: unique: create unique index that fails: already exists
@@ -2049,13 +2049,12 @@
 13	reached: unique: update of the key that changes rows
 9	reached: unique: update of the key that fails: UNIQUE constraint failed of the key
 11	reached: unique: update of the key that fails: attempt to write a readonly database
-35	reached: unique: update that fails for its own order of rows, with the advice
 7	reached: unique: update that the order of an index decides, which fails
 6	reached: unique: update that the order of an index decides, which succeeds
 # Compounds with UNION ALL and UNION, of the profile union: a third of what it reaches.
-11	reached: distinct: advice followed: write IN for INTERSECT
-13	reached: distinct: advice followed: write NOT IN for EXCEPT
-13	reached: or: advice followed: write an EXISTS for each select
+11	reached: distinct: follows a refusal: write IN for INTERSECT
+13	reached: distinct: follows a refusal: write NOT IN for EXCEPT
+13	reached: or: follows a refusal: write an EXISTS for each select
 179	reached: union: LIMIT that cuts a compound
 51	reached: union: ORDER BY of a name of a later arm
 59	reached: union: ORDER BY of a name with its table
@@ -2069,16 +2068,16 @@
 452	reached: union: UNION ALL as a statement
 308	reached: union: UNION as a body
 302	reached: union: UNION as a statement
-16	reached: union: advice followed: group for EXCEPT
-11	reached: union: advice followed: group for INTERSECT
-10	reached: union: advice followed: move the order out of the compound
-14	reached: union: advice followed: order by every column for a LIMIT
-17	reached: union: advice followed: order the compound for a LIMIT
-13	reached: union: advice followed: write a select for the row of VALUES
-7	reached: union: advice followed: write one type for ORDER BY
-10	reached: union: advice followed: write one type for UNION
-7	reached: union: advice followed: write one type in a body
-7	reached: union: advice followed: write one type in an arm of a body
+16	reached: union: follows a refusal: group for EXCEPT
+11	reached: union: follows a refusal: group for INTERSECT
+10	reached: union: follows a refusal: move the order out of the compound
+14	reached: union: follows a refusal: order by every column for a LIMIT
+17	reached: union: follows a refusal: order the compound for a LIMIT
+13	reached: union: follows a refusal: write a select for the row of VALUES
+7	reached: union: follows a refusal: write one type for ORDER BY
+10	reached: union: follows a refusal: write one type for UNION
+7	reached: union: follows a refusal: write one type in a body
+7	reached: union: follows a refusal: write one type in an arm of a body
 364	reached: union: arm with DISTINCT
 487	reached: union: arm with GROUP BY
 537	reached: union: arm with a body
@@ -2138,13 +2137,13 @@
 8	reached: bodyjoins: DISTINCT over a join of a body under a LIMIT, with several rows
 72	reached: bodyjoins: LIMIT on a join of a body
 353	reached: bodyjoins: SQLite's error of a join of a body
-19	reached: bodyjoins: advice followed: join a body by a constant
-15	reached: bodyjoins: advice followed: name the subquery and join it by a constant
-17	reached: bodyjoins: advice followed: number the rows by the keys of both
-18	reached: bodyjoins: advice followed: order by the groups of the body too
-20	reached: bodyjoins: advice followed: show the key of the body and order by it
-17	reached: bodyjoins: advice followed: swap the tables of a RIGHT join
-22	reached: bodyjoins: advice followed: write a body of one row last, with ON
+19	reached: bodyjoins: follows a refusal: join a body by a constant
+15	reached: bodyjoins: follows a refusal: name the subquery and join it by a constant
+17	reached: bodyjoins: follows a refusal: number the rows by the keys of both
+18	reached: bodyjoins: follows a refusal: order by the groups of the body too
+20	reached: bodyjoins: follows a refusal: show the key of the body and order by it
+17	reached: bodyjoins: follows a refusal: swap the tables of a RIGHT join
+22	reached: bodyjoins: follows a refusal: write a body of one row last, with ON
 63	reached: bodyjoins: body held with DISTINCT
 32	reached: bodyjoins: body held with DISTINCT on the right of a left join
 218	reached: bodyjoins: body held with GROUP BY
@@ -2226,26 +2225,26 @@
 2	reached: windows: a streamed body under a window function over GROUP BY and LIMIT
 8	reached: windows: a streamed body under an aggregate
 33	reached: windows: a streamed body under no clause
-3	reached: windows: advice followed: compute with the number around it
-2	reached: windows: advice followed: drop the duplicates around a count
-2	reached: windows: advice followed: end the ORDER BY of a LIMIT with the key
-2	reached: windows: advice followed: end the ORDER BY of a LIMIT with the rest of the key
-1	reached: windows: advice followed: end the ORDER BY of a window over a body with its key
-3	reached: windows: advice followed: end the ORDER BY of the window with every column of the keys
-1	reached: windows: advice followed: end the ORDER BY of the window with the key
-2	reached: windows: advice followed: end the ORDER BY of the window with the rest of the key
-3	reached: windows: advice followed: filter around a number
-2	reached: windows: advice followed: give the window an ORDER BY
-5	reached: windows: advice followed: leave out DISTINCT before a number
-2	reached: windows: advice followed: leave out the frame
-2	reached: windows: advice followed: leave the count out of ORDER BY
-4	reached: windows: advice followed: list the key of a body for a window over it
-2	reached: windows: advice followed: number the groups around them
-2	reached: windows: advice followed: number the groups, and compute with the number, around them
-2	reached: windows: advice followed: order by the alias of the number
-5	reached: windows: advice followed: put NULL last with a term
-2	reached: windows: advice followed: run a subquery of IN with a number first
-5	reached: windows: advice followed: write the window in OVER
+3	reached: windows: follows a refusal: compute with the number around it
+2	reached: windows: follows a refusal: drop the duplicates around a count
+2	reached: windows: follows a refusal: end the ORDER BY of a LIMIT with the key
+2	reached: windows: follows a refusal: end the ORDER BY of a LIMIT with the rest of the key
+1	reached: windows: follows a refusal: end the ORDER BY of a window over a body with its key
+3	reached: windows: follows a refusal: end the ORDER BY of the window with every column of the keys
+1	reached: windows: follows a refusal: end the ORDER BY of the window with the key
+2	reached: windows: follows a refusal: end the ORDER BY of the window with the rest of the key
+3	reached: windows: follows a refusal: filter around a number
+2	reached: windows: follows a refusal: give the window an ORDER BY
+5	reached: windows: follows a refusal: leave out DISTINCT before a number
+2	reached: windows: follows a refusal: leave out the frame
+2	reached: windows: follows a refusal: leave the count out of ORDER BY
+4	reached: windows: follows a refusal: list the key of a body for a window over it
+2	reached: windows: follows a refusal: number the groups around them
+2	reached: windows: follows a refusal: number the groups, and compute with the number, around them
+2	reached: windows: follows a refusal: order by the alias of the number
+5	reached: windows: follows a refusal: put NULL last with a term
+2	reached: windows: follows a refusal: run a subquery of IN with a number first
+5	reached: windows: follows a refusal: write the window in OVER
 10	reached: windows: body merged
 227	reached: windows: body streamed
 75	reached: windows: condition on the number of a row in its partition
@@ -2354,20 +2353,20 @@
 1	reached: correlated: NOT IN in an OR of ON of a left join
 1	reached: correlated: NOT IN in an OR of ON of an inner join
 14	reached: correlated: NOT IN in an OR of WHERE
-3	reached: correlated: advice followed: compute in the subquery of SET
-6	reached: correlated: advice followed: compute with the alias of a subquery in FROM
-5	reached: correlated: advice followed: leave out a column of the statement in ORDER BY
-19	reached: correlated: advice followed: run the outer of two levels for each row
-5	reached: correlated: advice followed: select the subquery with an alias and order by it
-8	reached: correlated: advice followed: select the values first and write CASE
-5	reached: correlated: advice followed: write DISTINCT over a subquery in FROM
-8	reached: correlated: advice followed: write EXISTS in HAVING as WHERE over a subquery in FROM
-4	reached: correlated: advice followed: write HAVING as WHERE over a subquery in FROM
-7	reached: correlated: advice followed: write IN for EXISTS of a join
-5	reached: correlated: advice followed: write NOT IN for NOT EXISTS of a join
-5	reached: correlated: advice followed: write the expression of the alias
-4	reached: correlated: advice followed: write the first row for DISTINCT of a column of the statement
-5	reached: correlated: advice followed: write the groups as a subquery in FROM
+3	reached: correlated: follows a refusal: compute in the subquery of SET
+6	reached: correlated: follows a refusal: compute with the alias of a subquery in FROM
+5	reached: correlated: follows a refusal: leave out a column of the statement in ORDER BY
+19	reached: correlated: follows a refusal: run the outer of two levels for each row
+5	reached: correlated: follows a refusal: select the subquery with an alias and order by it
+8	reached: correlated: follows a refusal: select the values first and write CASE
+5	reached: correlated: follows a refusal: write DISTINCT over a subquery in FROM
+8	reached: correlated: follows a refusal: write EXISTS in HAVING as WHERE over a subquery in FROM
+4	reached: correlated: follows a refusal: write HAVING as WHERE over a subquery in FROM
+7	reached: correlated: follows a refusal: write IN for EXISTS of a join
+5	reached: correlated: follows a refusal: write NOT IN for NOT EXISTS of a join
+5	reached: correlated: follows a refusal: write the expression of the alias
+4	reached: correlated: follows a refusal: write the first row for DISTINCT of a column of the statement
+5	reached: correlated: follows a refusal: write the groups as a subquery in FROM
 1	reached: correlated: beside an error: 1/1: integer overflow
 6	reached: correlated: beside an error: s4ql: division by zero
 5	reached: correlated: beside an error: s4ql: integer overflow
@@ -2376,10 +2375,10 @@
 7	reached: correlated: delete with a correlated subquery and RETURNING
 49	reached: correlated: delete with a correlated subquery that changes no row
 38	reached: correlated: order by the value of a correlated subquery
-5	reached: correlated: refused by the rules: DISTINCT of a column outside a subquery; leave DISTINCT out, and write ORDER BY with the primary key of the table of the subquery and LIMIT 1, or LIMIT 0 where it has that
-5	reached: correlated: refused by the rules: column outside a subquery in its ORDER BY; leave it out, as it orders nothing
-4	reached: correlated: refused by the rules: correlated subquery in HAVING; write the SELECT with its GROUP BY, without this condition, any window function, DISTINCT, ORDER BY, and LIMIT, as a subquery in FROM
-5	reached: correlated: refused by the rules: correlated subquery in the select list beside an aggregate or a GROUP BY; write the SELECT without it, DISTINCT, ORDER BY, and LIMIT as a subquery in FROM
+5	reached: correlated: refused by the rules: DISTINCT of a column outside a subquery
+5	reached: correlated: refused by the rules: column outside a subquery in its ORDER BY
+4	reached: correlated: refused by the rules: correlated subquery in HAVING
+5	reached: correlated: refused by the rules: correlated subquery in the select list beside an aggregate or a GROUP BY
 2	reached: correlated: refused by the rules: join without a lookup
 1	reached: correlated: refused by the rules: left join without a lookup
 5	reached: correlated: refused: compute in the subquery of SET
@@ -2433,14 +2432,14 @@
 2	reached: correlated: update with a correlated subquery that fails
 4	reached: correlated: update with a correlated subquery that the rules refuse
 # Foreign keys, of the profile foreignkeys: a third of what it reaches.
-4	reached: foreign keys: advice followed: leave DEFERRABLE INITIALLY DEFERRED out
-4	reached: foreign keys: advice followed: leave MATCH out
-4	reached: foreign keys: advice followed: leave ON DELETE SET DEFAULT out
-4	reached: foreign keys: advice followed: leave SET NULL out for a NOT NULL column
-7	reached: foreign keys: advice followed: leave one of two actions on a column out
-6	reached: foreign keys: advice followed: leave the name of a FOREIGN KEY out
-4	reached: foreign keys: advice followed: name the columns of the parent
-7	reached: foreign keys: advice followed: write NO ACTION for RESTRICT
+4	reached: foreign keys: follows a refusal: leave DEFERRABLE INITIALLY DEFERRED out
+4	reached: foreign keys: follows a refusal: leave MATCH out
+4	reached: foreign keys: follows a refusal: leave ON DELETE SET DEFAULT out
+4	reached: foreign keys: follows a refusal: leave SET NULL out for a NOT NULL column
+7	reached: foreign keys: follows a refusal: leave one of two actions on a column out
+6	reached: foreign keys: follows a refusal: leave the name of a FOREIGN KEY out
+4	reached: foreign keys: follows a refusal: name the columns of the parent
+7	reached: foreign keys: follows a refusal: write NO ACTION for RESTRICT
 19	reached: foreign keys: delete from a child that changes no row
 35	reached: foreign keys: delete from a child that changes rows
 11	reached: foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -2521,7 +2520,7 @@
 11	reached: foreign keys: lookup by two columns
 4	reached: foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
 10	reached: foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
-12	reached: foreign keys: refused: give the two the same type
+12	reached: foreign keys: refused: of the type
 7	reached: foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
 6	reached: foreign keys: refused: leave MATCH out
 6	reached: foreign keys: refused: leave ON DELETE SET DEFAULT out
@@ -2530,7 +2529,7 @@
 9	reached: foreign keys: refused: leave the name of a FOREIGN KEY out
 5	reached: foreign keys: refused: name the columns of the parent
 19	reached: foreign keys: refused: that are not unique together
-17	reached: foreign keys: refused: which does not exist; create it first
+17	reached: foreign keys: refused: which does not exist
 3	reached: foreign keys: refused: which the table firms does not have
 11	reached: foreign keys: refused: write NO ACTION for RESTRICT
 26	reached: foreign keys: select by 1 of 2 columns of the key
@@ -2579,18 +2578,18 @@
 31	reached: schema: a merged body under ORDER BY
 97	reached: schema: a merged body under no clause
 54	reached: schema: a plain subquery
-5	reached: schema: advice followed: another alias in a subquery
-5	reached: schema: advice followed: the columns that are kept
-7	reached: schema: advice followed: the columns that are kept, with their table
-6	reached: schema: advice followed: the indexes of a table
-2	reached: schema: advice followed: the indexes of each table
-8	reached: schema: advice followed: the name alone
-6	reached: schema: advice followed: the one name of the table
-6	reached: schema: advice followed: the position in a compound
-7	reached: schema: advice followed: the table of a column
-5	reached: schema: advice followed: the tables
-10	reached: schema: advice followed: whether a table exists
-4	reached: schema: advice followed: whether an index exists
+5	reached: schema: follows a refusal: another alias in a subquery
+5	reached: schema: follows a refusal: the columns that are kept
+7	reached: schema: follows a refusal: the columns that are kept, with their table
+6	reached: schema: follows a refusal: the indexes of a table
+2	reached: schema: follows a refusal: the indexes of each table
+8	reached: schema: follows a refusal: the name alone
+6	reached: schema: follows a refusal: the one name of the table
+6	reached: schema: follows a refusal: the position in a compound
+7	reached: schema: follows a refusal: the table of a column
+5	reached: schema: follows a refusal: the tables
+10	reached: schema: follows a refusal: whether a table exists
+4	reached: schema: follows a refusal: whether an index exists
 82	reached: schema: arm with no clause
 585	reached: schema: automatic indexes of a table: 1
 407	reached: schema: automatic indexes of a table: 1, 2
@@ -2778,33 +2777,33 @@
 548	reached: json: ->> in a cast as TEXT
 143	reached: json: ->> tested for NULL
 146	reached: json: a document within a string of another
-5	reached: json: advice followed: -> after ->
-5	reached: json: advice followed: -> after ->>
-7	reached: json: advice followed: -> as a condition
-8	reached: json: advice followed: -> compared by its order
-6	reached: json: advice followed: -> compared with a number
-7	reached: json: advice followed: -> compared with a value that is no JSON
-7	reached: json: advice followed: -> in arithmetic
-6	reached: json: advice followed: ->> after ->
-9	reached: json: advice followed: ->> as a condition
-5	reached: json: advice followed: ->> without a CAST
-3	reached: json: advice followed: ->> without a CAST in SET
-8	reached: json: advice followed: ->> without a CAST in WHERE
-10	reached: json: advice followed: a CAST of -> to INTEGER
-6	reached: json: advice followed: a CAST of -> to TEXT
-9	reached: json: advice followed: a CAST of ->> tested for NULL
-7	reached: json: advice followed: a CAST of ->> to BLOB
-5	reached: json: advice followed: a path that is a parameter
-11	reached: json: advice followed: a path that is an index
-5	reached: json: advice followed: a path with a name that needs quotes
-6	reached: json: advice followed: a path without $
-6	reached: json: advice followed: json
-6	reached: json: advice followed: json_array_length
-7	reached: json: advice followed: json_each
-6	reached: json: advice followed: json_extract
-8	reached: json: advice followed: json_extract tested for NULL
-5	reached: json: advice followed: json_set
-6	reached: json: advice followed: json_type
+5	reached: json: follows a refusal: -> after ->
+5	reached: json: follows a refusal: -> after ->>
+7	reached: json: follows a refusal: -> as a condition
+8	reached: json: follows a refusal: -> compared by its order
+6	reached: json: follows a refusal: -> compared with a number
+7	reached: json: follows a refusal: -> compared with a value that is no JSON
+7	reached: json: follows a refusal: -> in arithmetic
+6	reached: json: follows a refusal: ->> after ->
+9	reached: json: follows a refusal: ->> as a condition
+5	reached: json: follows a refusal: ->> without a CAST
+3	reached: json: follows a refusal: ->> without a CAST in SET
+8	reached: json: follows a refusal: ->> without a CAST in WHERE
+10	reached: json: follows a refusal: a CAST of -> to INTEGER
+6	reached: json: follows a refusal: a CAST of -> to TEXT
+9	reached: json: follows a refusal: a CAST of ->> tested for NULL
+7	reached: json: follows a refusal: a CAST of ->> to BLOB
+5	reached: json: follows a refusal: a path that is a parameter
+11	reached: json: follows a refusal: a path that is an index
+5	reached: json: follows a refusal: a path with a name that needs quotes
+6	reached: json: follows a refusal: a path without $
+6	reached: json: follows a refusal: json
+6	reached: json: follows a refusal: json_array_length
+7	reached: json: follows a refusal: json_each
+6	reached: json: follows a refusal: json_extract
+8	reached: json: follows a refusal: json_extract tested for NULL
+5	reached: json: follows a refusal: json_set
+6	reached: json: follows a refusal: json_type
 35	reached: json: an operator in DO UPDATE
 26	reached: json: an operator in GROUP BY
 6	reached: json: an operator in HAVING
@@ -2858,11 +2857,11 @@
 16	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
 2	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong name in RETURNING
 74	reached: insert errors: UNIQUE constraint failed, of a text without an error
-16	reached: insert errors: advice followed: leave OR FAIL out beside DO UPDATE
-16	reached: insert errors: advice followed: leave OR IGNORE out beside DO UPDATE
-14	reached: insert errors: advice followed: leave OR IGNORE out for DO NOTHING without columns
-15	reached: insert errors: advice followed: leave OR REPLACE out
-14	reached: insert errors: advice followed: write INSERT for REPLACE
+16	reached: insert errors: follows a refusal: leave OR FAIL out beside DO UPDATE
+16	reached: insert errors: follows a refusal: leave OR IGNORE out beside DO UPDATE
+14	reached: insert errors: follows a refusal: leave OR IGNORE out for DO NOTHING without columns
+15	reached: insert errors: follows a refusal: leave OR REPLACE out
+14	reached: insert errors: follows a refusal: write INSERT for REPLACE
 5	reached: insert errors: all VALUES must have the same number of terms, of a text with a name in VALUES
 10	reached: insert errors: all VALUES must have the same number of terms, of a text with a table that is not there
 24	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong column in the list
@@ -2926,7 +2925,7 @@
 13	reached: alterdrop: added again: a column of another type without a default
 8	reached: alterdrop: added again: a column of the same type with a default
 9	reached: alterdrop: added again: a column of the same type without a default
-21	reached: alterdrop: advice followed: drop the indexes that hold the column
+21	reached: alterdrop: follows a refusal: drop the indexes that hold the column
 41	reached: alterdrop: dropped: a column in the middle, on a table with rows
 22	reached: alterdrop: dropped: a column in the middle, on a table without rows
 16	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
@@ -2970,15 +2969,15 @@
 266	reached: snapshots: an index with DESC
 243	reached: snapshots: indexes in another order than their names
 # Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
-10	reached: distinct: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
-1	reached: distinct: advice followed: distinct: add the primary key after a unique column that takes NULL
-4	reached: distinct: advice followed: distinct: add the primary key to the order
+10	reached: distinct: follows a refusal: distinct: add the other columns of a SELECT DISTINCT to the order
+1	reached: distinct: follows a refusal: distinct: add the primary key after a unique column that takes NULL
+4	reached: distinct: follows a refusal: distinct: add the primary key to the order
 6	reached: distinct: an order of a DISTINCT that needs a unique index
 10	reached: distinct: refused: distinct: add the other columns of a SELECT DISTINCT to the order
 1	reached: distinct: refused: distinct: add the primary key after a unique column that takes NULL
 4	reached: distinct: refused: distinct: add the primary key to the order
-2	reached: in: advice followed: subquery: add the primary key after a unique column that takes NULL
-2	reached: in: advice followed: subquery: add the primary key to the order
+2	reached: in: follows a refusal: subquery: add the primary key after a unique column that takes NULL
+2	reached: in: follows a refusal: subquery: add the primary key to the order
 8	reached: in: an order of a select that needs a unique index
 1	reached: in: an order of a select that needs several unique indexes
 2	reached: in: refused: subquery: add the primary key after a unique column that takes NULL
@@ -2994,21 +2993,21 @@
 7	reached: uniqueorder: a streamed body under DISTINCT and LIMIT
 49	reached: uniqueorder: a streamed body under ORDER BY and LIMIT
 9	reached: uniqueorder: a streamed body under a window function
-4	reached: uniqueorder: advice followed: body: add the columns of a unique set without NULL to the order
-3	reached: uniqueorder: advice followed: body: add the other columns of a SELECT DISTINCT to the order
-8	reached: uniqueorder: advice followed: body: add the primary key after a unique column that takes NULL
-11	reached: uniqueorder: advice followed: body: add the primary key to the order
-1	reached: uniqueorder: advice followed: distinct: add the other columns of a SELECT DISTINCT to the order
-2	reached: uniqueorder: advice followed: join: add the columns of a unique set without NULL to the order
-10	reached: uniqueorder: advice followed: join: add the primary key after a unique column that takes NULL
-6	reached: uniqueorder: advice followed: join: add the primary key to the order
-10	reached: uniqueorder: advice followed: name the primary key once a unique index is dropped
-3	reached: uniqueorder: advice followed: select: add the columns of a unique set without NULL to the order
-8	reached: uniqueorder: advice followed: select: add the primary key after a unique column that takes NULL
-5	reached: uniqueorder: advice followed: select: add the primary key to the order
-2	reached: uniqueorder: advice followed: window: add the columns of a unique set without NULL to the order
-8	reached: uniqueorder: advice followed: window: add the primary key after a unique column that takes NULL
-3	reached: uniqueorder: advice followed: window: add the primary key to the order
+4	reached: uniqueorder: follows a refusal: body: add the columns of a unique set without NULL to the order
+3	reached: uniqueorder: follows a refusal: body: add the other columns of a SELECT DISTINCT to the order
+8	reached: uniqueorder: follows a refusal: body: add the primary key after a unique column that takes NULL
+11	reached: uniqueorder: follows a refusal: body: add the primary key to the order
+1	reached: uniqueorder: follows a refusal: distinct: add the other columns of a SELECT DISTINCT to the order
+2	reached: uniqueorder: follows a refusal: join: add the columns of a unique set without NULL to the order
+10	reached: uniqueorder: follows a refusal: join: add the primary key after a unique column that takes NULL
+6	reached: uniqueorder: follows a refusal: join: add the primary key to the order
+10	reached: uniqueorder: follows a refusal: name the primary key once a unique index is dropped
+3	reached: uniqueorder: follows a refusal: select: add the columns of a unique set without NULL to the order
+8	reached: uniqueorder: follows a refusal: select: add the primary key after a unique column that takes NULL
+5	reached: uniqueorder: follows a refusal: select: add the primary key to the order
+2	reached: uniqueorder: follows a refusal: window: add the columns of a unique set without NULL to the order
+8	reached: uniqueorder: follows a refusal: window: add the primary key after a unique column that takes NULL
+3	reached: uniqueorder: follows a refusal: window: add the primary key to the order
 23	reached: uniqueorder: an order of a join that needs a unique index
 8	reached: uniqueorder: an order of a join that needs several unique indexes
 29	reached: uniqueorder: an order of a select over a body that needs a unique index
@@ -3235,11 +3234,11 @@
 8	reached: inlookup: update of the column of IN by several values of the primary key that fails
 30	reached: inlookup: update of the column of IN whose IN looks nothing up
 16	reached: inlookup: update whose IN looks nothing up
-18	reached: params: advice followed: write : for #
-17	reached: params: advice followed: write a name of ASCII letters
-21	reached: params: advice followed: write numbers for names of digits
-67	reached: params: advice followed: write one kind
-21	reached: params: advice followed: write the number without 0
+18	reached: params: follows a refusal: write : for #
+17	reached: params: follows a refusal: write a name of ASCII letters
+21	reached: params: follows a refusal: write numbers for names of digits
+67	reached: params: follows a refusal: write one kind
+21	reached: params: follows a refusal: write the number without 0
 6	reached: params: delete with a number that no parameter has
 26	reached: params: delete with a parameter in two places
 5	reached: params: delete with arguments by name in another order
@@ -3317,12 +3316,12 @@
 33	reached: insertselect: a later row fails: UNIQUE constraint failed
 248	reached: insertselect: a read-only transaction
 48	reached: insertselect: a result column with the name of another column
-6	reached: insertselect: advice followed: cast a number for a column of text
-7	reached: insertselect: advice followed: cast in the list around a window function
-5	reached: insertselect: advice followed: move the order out of the body
-5	reached: insertselect: advice followed: order the rows of a LIMIT
-6	reached: insertselect: advice followed: write ON CONFLICT DO NOTHING for OR IGNORE
-5	reached: insertselect: advice followed: write VALUES in a compound as SELECT
+6	reached: insertselect: follows a refusal: cast a number for a column of text
+7	reached: insertselect: follows a refusal: cast in the list around a window function
+5	reached: insertselect: follows a refusal: move the order out of the body
+5	reached: insertselect: follows a refusal: order the rows of a LIMIT
+6	reached: insertselect: follows a refusal: write ON CONFLICT DO NOTHING for OR IGNORE
+5	reached: insertselect: follows a refusal: write VALUES in a compound as SELECT
 5	reached: insertselect: an order of the rows that the engine draws decides
 623	reached: insertselect: as SQLite does the text
 128	reached: insertselect: columns in another order
@@ -3526,15 +3525,15 @@
 2	reached: renames: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
 4	reached: renames: upsert of no column of a key of several rows that changes rows
 5	reached: renames: upsert of no column of a key that changes rows
-6	reached: foreign keys: advice followed: leave ON UPDATE RESTRICT out
-4	reached: foreign keys: advice followed: leave ON UPDATE SET NULL out
+6	reached: foreign keys: follows a refusal: leave ON UPDATE RESTRICT out
+4	reached: foreign keys: follows a refusal: leave ON UPDATE SET NULL out
 9	reached: foreign keys: refused: leave ON UPDATE RESTRICT out
 5	reached: foreign keys: refused: leave ON UPDATE SET NULL out
 # Foreign keys with ON UPDATE CASCADE, of the profile fkupdate: a third of what it reaches.
-9	reached: key updates: advice followed: leave ON UPDATE RESTRICT out
-9	reached: key updates: advice followed: leave ON UPDATE SET DEFAULT out
-9	reached: key updates: advice followed: leave ON UPDATE SET NULL out
-8	reached: key updates: advice followed: write the last ON UPDATE alone
+9	reached: key updates: follows a refusal: leave ON UPDATE RESTRICT out
+9	reached: key updates: follows a refusal: leave ON UPDATE SET DEFAULT out
+9	reached: key updates: follows a refusal: leave ON UPDATE SET NULL out
+8	reached: key updates: follows a refusal: write the last ON UPDATE alone
 41	reached: key updates: cascade into a primary key
 39	reached: key updates: cascade into the table itself
 40	reached: key updates: cascade of a key of several columns
@@ -3611,12 +3610,12 @@
 2	reached: key updates: refused where SQLite fails: changes the primary key of another before the UPDATE comes to it
 2	reached: key updates: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
 8	reached: key updates: refused: DROP TABLE of a table that a FOREIGN KEY references
-2	reached: key updates: refused: give the two the same type
+2	reached: key updates: refused: of the type
 11	reached: key updates: refused: leave ON UPDATE RESTRICT out
 11	reached: key updates: refused: leave ON UPDATE SET DEFAULT out
 15	reached: key updates: refused: leave ON UPDATE SET NULL out
 17	reached: key updates: refused: that are not unique together
-4	reached: key updates: refused: which does not exist; create it first
+4	reached: key updates: refused: which does not exist
 10	reached: key updates: refused: write the last ON UPDATE alone
 16	reached: key updates: select by 1 of 2 columns of the key
 58	reached: key updates: select by a key of one column
@@ -3929,18 +3928,18 @@
 2	reached: nested: a value with a branch that is not taken in RETURNING of an update: no rows
 2	reached: nested: a value with a branch that is not taken in RETURNING of an update: no such table
 4	reached: nested: a value with a branch that is not taken in RETURNING of an update: rows
-1	reached: nested: advice followed: attempt to write a readonly database
-5	reached: nested: advice followed: group by a condition for a column of the statement
-7	reached: nested: advice followed: leave out a column of the statement in ORDER BY of a join in IN
-7	reached: nested: advice followed: leave out the ORDER BY of DISTINCT in IN
-4	reached: nested: advice followed: leave out the ORDER BY of DISTINCT of a join in IN
-21	reached: nested: advice followed: no rows
-15	reached: nested: advice followed: no such table
-31	reached: nested: advice followed: rows
-7	reached: nested: advice followed: select an aggregate of the statement in a statement of its own
-9	reached: nested: advice followed: write 1 = 0 for a test for NULL of a literal
-7	reached: nested: advice followed: write 1 = 1 for a test for NULL of a literal
-5	reached: nested: advice followed: write the table of a column outside the subquery in both terms
+1	reached: nested: follows a refusal: attempt to write a readonly database
+5	reached: nested: follows a refusal: group by a condition for a column of the statement
+7	reached: nested: follows a refusal: leave out a column of the statement in ORDER BY of a join in IN
+7	reached: nested: follows a refusal: leave out the ORDER BY of DISTINCT in IN
+4	reached: nested: follows a refusal: leave out the ORDER BY of DISTINCT of a join in IN
+21	reached: nested: follows a refusal: no rows
+15	reached: nested: follows a refusal: no such table
+31	reached: nested: follows a refusal: rows
+7	reached: nested: follows a refusal: select an aggregate of the statement in a statement of its own
+9	reached: nested: follows a refusal: write 1 = 0 for a test for NULL of a literal
+7	reached: nested: follows a refusal: write 1 = 1 for a test for NULL of a literal
+5	reached: nested: follows a refusal: write the table of a column outside the subquery in both terms
 5	reached: nested: refused: group by a condition for a column of the statement
 7	reached: nested: refused: leave out a column of the statement in ORDER BY of a join in IN
 7	reached: nested: refused: leave out the ORDER BY of DISTINCT in IN
@@ -4033,11 +4032,11 @@
 1175	reached: answers: selects in a chain: 2
 292	reached: answers: selects in a chain: 3
 331	reached: answers: two aggregates of randomblob that SQLite computes one by one
-6	reached: ordered: advice followed: order by an order
-4	reached: ordered: advice followed: order by both primary keys
-5	reached: ordered: advice followed: order by the primary key
-7	reached: ordered: advice followed: pin the first column of a key
-7	reached: ordered: advice followed: write the tables in the other order
+6	reached: ordered: follows a refusal: order by an order
+4	reached: ordered: follows a refusal: order by both primary keys
+5	reached: ordered: follows a refusal: order by the primary key
+7	reached: ordered: follows a refusal: pin the first column of a key
+7	reached: ordered: follows a refusal: write the tables in the other order
 3	reached: ordered: delete by a value: several rows
 3	reached: ordered: delete with LIKE: several rows
 3	reached: ordered: delete with OR: no row

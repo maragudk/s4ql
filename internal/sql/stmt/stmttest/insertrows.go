@@ -185,25 +185,25 @@ func InsertShape(s *stmt.Insert) string {
 }
 
 // InsertRefused are inserts of several rows and forms beside them that the statement pass refuses and
-// SQLite takes: the name of the form, a part of the advice of its message, and its text with the name
-// of a table and that of a column.
-var InsertRefused = []struct{ Form, Advice, Src string }{
-	{"INSERT OR IGNORE", "write ON CONFLICT DO NOTHING", "insert or ignore into %[1]v (%[2]v) values (1), (2)"},
-	{"INSERT OR REPLACE", "write ON CONFLICT (key) DO UPDATE SET", "insert or replace into %[1]v (%[2]v) values (1), (2)"},
-	{"INSERT OR ABORT", "leave OR ABORT out", "insert or abort into %[1]v (%[2]v) values (1), (2)"},
-	{"INSERT OR FAIL", "insert each row in a statement of its own", "insert or fail into %[1]v (%[2]v) values (1), (2)"},
-	{"INSERT OR ROLLBACK", "leave OR ROLLBACK out", "insert or rollback into %[1]v (%[2]v) values (1), (2)"},
-	{"REPLACE", "write ON CONFLICT (key) DO UPDATE SET", "replace into %[1]v (%[2]v) values (1), (2)"},
-	{"VALUES in a compound SELECT", "with the same operator before each", "insert into %[1]v (%[2]v) values (1), (2) union all select 3"},
-	{"DEFAULT VALUES", "name one column and give its default in VALUES", "insert into %[1]v default values"},
-	{"VALUES", "write SELECT with the values of one row", "values (1), (2)"},
-	{"WITH", "run its SELECT as a statement of its own", "with w as (select 1) insert into %[1]v (%[2]v) values (1), (2)"},
+// SQLite takes: the name of the form in [stmt.Refusals], and its text with the name of a table and that of a
+// column.
+var InsertRefused = []struct{ Form, Src string }{
+	{"INSERT OR IGNORE", "insert or ignore into %[1]v (%[2]v) values (1), (2)"},
+	{"INSERT OR REPLACE", "insert or replace into %[1]v (%[2]v) values (1), (2)"},
+	{"INSERT OR ABORT", "insert or abort into %[1]v (%[2]v) values (1), (2)"},
+	{"INSERT OR FAIL", "insert or fail into %[1]v (%[2]v) values (1), (2)"},
+	{"INSERT OR ROLLBACK", "insert or rollback into %[1]v (%[2]v) values (1), (2)"},
+	{"REPLACE", "replace into %[1]v (%[2]v) values (1), (2)"},
+	{"VALUES in a compound SELECT", "insert into %[1]v (%[2]v) values (1), (2) union all select 3"},
+	{"DEFAULT VALUES", "insert into %[1]v default values"},
+	{"VALUES as a statement", "values (1), (2)"},
+	{"WITH clause", "with w as (select 1) insert into %[1]v (%[2]v) values (1), (2)"},
 }
 
-// AdviceKind is the name under which a test counts kind, what [Call.JudgeAdvice] gives for the call c:
+// RefusalKind is the name under which a test counts kind, what [Call.JudgeRefusal] gives for the call c:
 // of the inserts of several rows for a form of [InsertRefused], and with the prefix other for any
 // other call.
-func (c Call) AdviceKind(other, kind string) string {
+func (c Call) RefusalKind(other, kind string) string {
 	for _, f := range InsertRefused {
 		if c.Refusal == f.Form {
 			return "rows: " + kind

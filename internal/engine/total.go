@@ -2,10 +2,8 @@ package engine
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -46,8 +44,6 @@ type tableKeys struct {
 	// rows of the scan.
 	from, to int
 	sets     []uniqueSet
-	// nullable are the other unique sets, those with a column that takes NULL.
-	nullable []uniqueSet
 }
 
 // joinsBodies reports whether the scan s is a join with a body among its items.
@@ -77,7 +73,7 @@ func (b build) keysOf(ctx context.Context, s *scan) (rowKeys, error) {
 // keysOfItems of a join, whose columns follow each other in its rows: those of each table and of each body, or nil if a
 // body does not show what tells its rows apart.
 func (l *level) keysOfItems(ctx context.Context, r reader, bugs bugs) (rowKeys, error) {
-	if l.unkeyed != nil {
+	if l.unkeyed {
 		return nil, nil
 	}
 	var all rowKeys
@@ -113,7 +109,7 @@ func (k rowKeys) moved(columns int) rowKeys {
 	}
 	var all rowKeys
 	for _, t := range k {
-		all = append(all, tableKeys{from: t.from + columns, to: t.to + columns, sets: sets(t.sets), nullable: sets(t.nullable)})
+		all = append(all, tableKeys{from: t.from + columns, to: t.to + columns, sets: sets(t.sets)})
 	}
 	return all
 }
@@ -135,12 +131,11 @@ func keysOfTables(ctx context.Context, r reader, bugs bugs, tables ...*s4qlpb.Cr
 			nullable := slices.ContainsFunc(set.columns, func(position int) bool {
 				return t.GetColumns()[position].GetNullable() && !slices.Contains(t.GetPrimaryKey(), uint32(position))
 			})
+			if nullable && !bugs.orderNullable {
+				continue
+			}
 			for i := range set.columns {
 				set.columns[i] += at
-			}
-			if nullable && !bugs.orderNullable {
-				of.nullable = append(of.nullable, set)
-				continue
 			}
 			of.sets = append(of.sets, set)
 		}
@@ -248,89 +243,17 @@ func (t tableKeys) shownBy(at func(position int) int, width int, bugs bugs) tabl
 		}
 		return all
 	}
-	return tableKeys{to: width, sets: shown(t.sets), nullable: shown(t.nullable)}
-}
-
-// beside is what the advice for an order that can tie, which holds the columns that holds reports, says of the
-// unique columns of the table beside its primary key, whose names name gives: the first set of which the order lacks
-// other columns than missing, those of the key that it lacks, and does in place of them, and why a set that the
-// order has does not. The rows of a body can repeat or lack a unique value of a table in it, so with body it does
-// not call the columns unique.
-func (t tableKeys) beside(holds func(position int) bool, name func(position int) string, missing []int, body bool) string {
-	written := func(positions []int) (string, bool) {
-		var names []string
-		for _, position := range positions {
-			names = append(names, name(position))
-		}
-		return strings.Join(names, ", "), len(names) > 1
-	}
-	text := ""
-	for _, s := range t.sets[1:] {
-		lacks := slices.DeleteFunc(slices.Clone(s.columns), holds)
-		if !slices.ContainsFunc(missing, func(position int) bool { return !slices.Contains(lacks, position) }) {
-			continue
-		}
-		names, several := written(lacks)
-		text = "; " + names
-		if !body {
-			text += ", which "
-			if len(lacks) < len(s.columns) {
-				with, _ := written(slices.DeleteFunc(slices.Clone(s.columns), func(position int) bool { return !holds(position) }))
-				text += "with " + with + " "
-			}
-			text += map[bool]string{true: "are", false: "is"}[several] + " unique and NOT NULL,"
-		}
-		of, _ := written(missing)
-		text += map[bool]string{true: " do", false: " does"}[several] + " in place of " + of
-		break
-	}
-	if i := slices.IndexFunc(t.nullable, func(s uniqueSet) bool { return s.held(holds) }); i >= 0 {
-		names, several := written(t.nullable[i].columns)
-		if body {
-			text += "; " + names + map[bool]string{true: " do", false: " does"}[several] + " not count, since NULL is allowed there"
-		} else {
-			text += "; " + names + map[bool]string{true: " are", false: " is"}[several] + " unique too, but several rows can have NULL there"
-		}
-	}
-	return text
-}
-
-// lacking gives what the advice for an order that can tie, which holds the columns that holds reports, names: the
-// columns of the primary keys, but for those of a table whose rows a unique index tells apart, those of them that
-// the order lacks, and then what [tableKeys.beside] says, with body for the rows of a body. name gives the name of the
-// column at a position.
-func (k rowKeys) lacking(holds func(position int) bool, name func(position int) string, body bool) (key, missing []string, beside string) {
-	for _, t := range k {
-		set, ok := t.held(holds)
-		if ok && set.index != "" {
-			continue
-		}
-		var of []int
-		for _, position := range t.sets[0].columns {
-			key = append(key, name(position))
-			if !holds(position) {
-				of, missing = append(of, position), append(missing, name(position))
-			}
-		}
-		if !ok {
-			beside += t.beside(holds, name, of, body)
-		}
-	}
-	return key, missing, beside
+	return tableKeys{to: width, sets: shown(t.sets)}
 }
 
 // totalOrder refuses the LIMIT l of a query of the scan s, whose ORDER BY has the columns by, or none
 // for a query without ORDER BY, unless the order is total by the keys of the scan, as the comment above says: "not supported",
-// at the count of the LIMIT, with what to write instead. It is nil for a query without LIMIT, l nil.
-// An alias of the select list, results, can hide a column of the key, which the advice then writes with
-// its table.
-func (b build) totalOrder(ctx context.Context, s *scan, by []core.KeyColumn, l *Limit, results []ResultColumn) error {
-	t, joins := s.table, s.join.count()
+// at the count of the LIMIT. It is nil for a query without LIMIT, l nil.
+func (b build) totalOrder(ctx context.Context, s *scan, by []core.KeyColumn, l *Limit) error {
 	if l == nil {
 		return nil
 	}
-	holds := positionsIn(by)
-	indexes, ok, err := b.tells(ctx, s, holds)
+	indexes, ok, err := b.tells(ctx, s, positionsIn(by))
 	if err != nil {
 		return err
 	}
@@ -338,47 +261,14 @@ func (b build) totalOrder(ctx context.Context, s *scan, by []core.KeyColumn, l *
 		b.how.needs(indexes)
 		return nil
 	}
-	keys, err := b.keysOf(ctx, s)
-	if err != nil {
-		return err
+	what := "LIMIT under an ORDER BY that can tie"
+	switch {
+	case s.join.count() > 0:
+		what = "LIMIT on a join without ORDER BY on all primary keys"
+	case by == nil:
+		what = "LIMIT without ORDER BY"
 	}
-	name := func(position int) string {
-		// In a join and in a select that qualifies its columns, the name of the table comes first.
-		words := strings.Split(t.GetColumns()[position].GetName(), "\x00")
-		if len(words) == 1 && hides(results, words[0]) {
-			words = []string{s.name, words[0]}
-		}
-		for i, word := range words {
-			words[i] = identifier(word)
-		}
-		return strings.Join(words, ".")
-	}
-	key, missing, beside := keys.lacking(holds, name, b.joinsBodies(s))
-	named := strings.Join(key, ", ")
-	if joins > 0 {
-		which := "both"
-		if joins > 1 {
-			which = "all"
-		}
-		return &stmt.NotSupportedError{Offset: l.Offset, What: fmt.Sprintf("LIMIT on a join without ORDER BY on %v primary keys; include %v", which, named) + beside}
-	}
-	if by == nil {
-		return &stmt.NotSupportedError{Offset: l.Offset,
-			What: fmt.Sprintf("LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v", t.GetTable(), named) + beside}
-	}
-	if len(missing) < len(key) {
-		return &stmt.NotSupportedError{Offset: l.Offset,
-			What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add %v to the ORDER BY, so that it holds the primary key %v of %v", strings.Join(missing, ", "), named, t.GetTable()) + beside}
-	}
-	return &stmt.NotSupportedError{Offset: l.Offset,
-		What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v", t.GetTable(), named) + beside}
-}
-
-// hides reports whether the bare name of the column is an alias of the select list that ORDER BY does not
-// take for the column, or may not, beside a star.
-func hides(results []ResultColumn, column string) bool {
-	i := slices.IndexFunc(results, func(r ResultColumn) bool { return r.Alias.Raw != "" && r.Alias.Fold() == fold(column) })
-	return i >= 0 && (results[i].Column.Fold() != fold(column) || slices.ContainsFunc(results, func(r ResultColumn) bool { return r.Star }))
+	return &stmt.NotSupportedError{Offset: l.Offset, What: what}
 }
 
 func holdsPrimaryKey(t *s4qlpb.CreateTable, by []core.KeyColumn) bool {
@@ -415,7 +305,7 @@ func (b build) totalSubqueries(ctx context.Context) error {
 			continue
 		}
 		// An alias in its select list comes only with an aggregate, whose order this does not judge.
-		if err := b.total(ctx, in.by, in.s, in.by.columns, in.limit, nil); err != nil {
+		if err := b.total(ctx, in.by, in.s, in.by.columns, in.limit); err != nil {
 			return err
 		}
 	}
@@ -424,9 +314,9 @@ func (b build) totalSubqueries(ctx context.Context) error {
 
 // total checks a limit against just the explicit ORDER BY. The scan's
 // additional grouping columns do not make a partial order total.
-func (b build) total(ctx context.Context, o orderBy, s *scan, by []core.KeyColumn, l *Limit, results []ResultColumn) error {
+func (b build) total(ctx context.Context, o orderBy, s *scan, by []core.KeyColumn, l *Limit) error {
 	if !o.grouped {
-		return b.totalOrder(ctx, s, by, l, results)
+		return b.totalOrder(ctx, s, by, l)
 	}
 	if l != nil && o.explicit < len(o.columns) {
 		return &stmt.NotSupportedError{What: "LIMIT without ORDER BY on every GROUP BY column", Offset: l.Offset}

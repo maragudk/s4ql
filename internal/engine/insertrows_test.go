@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"maragu.dev/is"
 
@@ -298,22 +297,17 @@ func TestEngine_insertRows(t *testing.T) {
 	})
 }
 
-// TestInsertAdvice follows the advice of each refusal of a form of an insert, and requires of what s4ql
-// then does that it leaves what the refused form leaves in SQLite, and where the message names a
-// difference, that both show it.
-func TestInsertAdvice(t *testing.T) {
-	const ignore = "INSERT OR IGNORE; write ON CONFLICT DO NOTHING, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column"
-	const replace = "write ON CONFLICT (key) DO UPDATE SET, and set every column other than the key to its excluded.column, or DO NOTHING if there is no other column, and before it, for one row at a time and in the same transaction, delete every row with another key that has unique values of it, and delete the rows that reference the row ON DELETE CASCADE, and set the columns of those that do ON DELETE SET NULL to NULL, since REPLACE deletes the row and inserts a new one, which also has the default of a NOT NULL column in place of NULL"
+// TestInsertRefusals has each refusal of a form of an insert.
+func TestInsertRefusals(t *testing.T) {
+	const ignore = "INSERT OR IGNORE"
 	const notNull = "19/1299: NOT NULL constraint failed: t.n"
 	const unique = "19/1555: UNIQUE constraint failed: t.k"
 	const other = "19/2067: UNIQUE constraint failed: u.n"
-	const key = "19/787: FOREIGN KEY constraint failed"
-	const besides = " if no row has unique values that another row has in other columns than those of ON CONFLICT, nor NULL in a NOT NULL column, since "
-	const replaces = " then deletes the other row, or gives the column its default"
-	const ignoreNothing = "INSERT OR IGNORE with ON CONFLICT; write ON CONFLICT DO NOTHING without columns and without OR IGNORE, which skips a row for its key and its other unique values, while OR IGNORE also skips a row that has NULL in a NOT NULL column"
-	const ignoreUpdate = "INSERT OR IGNORE with ON CONFLICT; leave OR IGNORE out" + besides + "OR IGNORE then skips the row"
-	const fail = "INSERT OR FAIL; if no row references a later one of the INSERT, insert each row in a statement of its own, in one transaction, with each value that a row or a default computes from the current time given as an argument, all from one reading of the clock, and stop at the first error, and then commit for a NOT NULL or a UNIQUE constraint, which keeps the rows before it, and roll back for any other error, such as that of a FOREIGN KEY, for which INSERT OR FAIL keeps no row either"
-	const failUpdate = "INSERT OR FAIL with ON CONFLICT DO UPDATE; leave OR FAIL out, which gives the same rows but where a row breaks a NOT NULL or a UNIQUE constraint that ON CONFLICT does not decide for, since OR FAIL then keeps the rows before it"
+
+	const ignoreNothing = "INSERT OR IGNORE with ON CONFLICT"
+
+	const fail = "INSERT OR FAIL"
+	const failUpdate = "INSERT OR FAIL with ON CONFLICT DO UPDATE"
 	message := func(a answer) string {
 		text, _, _ := strings.Cut(a.message, " (at offset ")
 		return text
@@ -322,81 +316,43 @@ func TestInsertAdvice(t *testing.T) {
 		name string
 		// src is the refused text, message what refuses it, and fails its error in SQLite.
 		src, message, fails string
-		// instead are the statements of the advice, begin, commit, and rollback among them, and last the
-		// error of the last statement and of one after "-".
-		instead []string
-		last    string
-		// differs reports whether the rows that the two leave differ.
-		differs bool
 	}{
-		{"or ignore", "insert or ignore into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, 'd')", ignore, "",
-			[]string{"insert into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, 'd') on conflict do nothing"}, "", false},
-		{"or ignore of a row with NULL in a NOT NULL column", "insert or ignore into t values (3, null, 'c'), (4, 40, 'd')", ignore, "",
-			[]string{"insert into t values (3, null, 'c'), (4, 40, 'd') on conflict do nothing"}, notNull, true},
-		{"or replace", "insert or replace into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, null)", "INSERT OR REPLACE; " + replace, "",
-			[]string{"insert into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, null) on conflict (k) do update set n = excluded.n, s = excluded.s"}, "", false},
-		{"replace of a row without a column, set to its default", "replace into t (k, n) values (1, 11)", "REPLACE; " + replace, "",
-			[]string{"insert into t (k, n) values (1, 11) on conflict (k) do update set n = excluded.n, s = excluded.s"}, "", false},
-		{"replace in a table of the key alone", "replace into d2 values (1), (2)", "REPLACE; " + replace, "",
-			[]string{"insert into d2 values (1), (2) on conflict (k) do nothing"}, "", false},
-		{"default values of defaults that are expressions", "insert into d3 default values", "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out", "",
-			[]string{"insert into d3 (k) values ('a' || 'b')"}, "", false},
-		{"replace with ON CONFLICT", "replace into t values (1, 11, 'b'), (3, 30, 'c') on conflict (k) do nothing", "REPLACE with ON CONFLICT; write INSERT" + besides + "REPLACE" + replaces, "",
-			[]string{"insert into t values (1, 11, 'b'), (3, 30, 'c') on conflict (k) do nothing"}, "", false},
-		{"or replace with ON CONFLICT", "insert or replace into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n", "INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out" + besides + "OR REPLACE" + replaces, "",
-			[]string{"insert into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n"}, "", false},
+		{"or ignore", "insert or ignore into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, 'd')", ignore, ""},
+		{"or ignore of a row with NULL in a NOT NULL column", "insert or ignore into t values (3, null, 'c'), (4, 40, 'd')", ignore, ""},
+		{"or replace", "insert or replace into t values (1, 11, 'b'), (3, 30, 'c'), (3, 31, null)", "INSERT OR REPLACE", ""},
+		{"replace of a row without a column, set to its default", "replace into t (k, n) values (1, 11)", "REPLACE", ""},
+		{"replace in a table of the key alone", "replace into d2 values (1), (2)", "REPLACE", ""},
+		{"default values of defaults that are expressions", "insert into d3 default values", "DEFAULT VALUES", ""},
+		{"replace with ON CONFLICT", "replace into t values (1, 11, 'b'), (3, 30, 'c') on conflict (k) do nothing", "REPLACE with ON CONFLICT", ""},
+		{"or replace with ON CONFLICT", "insert or replace into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n", "INSERT OR REPLACE with ON CONFLICT", ""},
 		{"or replace with ON CONFLICT without columns, on a table with another unique column", "insert or replace into u values (2, 7), (3, 3) on conflict do nothing",
-			"INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out if no row has NULL in a NOT NULL column, since OR REPLACE then gives the column its default", "",
-			[]string{"insert into u values (2, 7), (3, 3) on conflict do nothing"}, "", false},
-		{"or ignore with ON CONFLICT", "insert or ignore into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n", ignoreUpdate, "",
-			[]string{"insert into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n"}, "", false},
-		{"or ignore with ON CONFLICT DO NOTHING, on a table with another unique column", "insert or ignore into u values (2, 7), (3, 3) on conflict (k) do nothing", ignoreNothing, "",
-			[]string{"insert into u values (2, 7), (3, 3) on conflict do nothing"}, "", false},
-		// The cases for which the messages give no rewrite, found by the review of 2026-12-25 for DO NOTHING.
-		{"replace with ON CONFLICT of a value of another unique column", "replace into u values (2, 7) on conflict (k) do nothing", "REPLACE with ON CONFLICT; write INSERT" + besides + "REPLACE" + replaces, "",
-			[]string{"insert into u values (2, 7) on conflict (k) do nothing"}, other, true},
-		{"or replace with ON CONFLICT of a value of another unique column", "insert or replace into u values (2, 7) on conflict (k) do nothing", "INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out" + besides + "OR REPLACE" + replaces, "",
-			[]string{"insert into u values (2, 7) on conflict (k) do nothing"}, other, true},
-		{"or ignore with ON CONFLICT DO UPDATE of a value of another unique column", "insert or ignore into u values (3, 3), (2, 7) on conflict (k) do update set n = 9", ignoreUpdate, "",
-			[]string{"insert into u values (3, 3), (2, 7) on conflict (k) do update set n = 9"}, other, true},
-		{"or replace with ON CONFLICT of a NULL in a NOT NULL column", "insert or replace into t values (3, null, 'b') on conflict (k) do nothing", "INSERT OR REPLACE with ON CONFLICT; leave OR REPLACE out" + besides + "OR REPLACE" + replaces, "",
-			[]string{"insert into t values (3, null, 'b') on conflict (k) do nothing"}, notNull, true},
-		{"or ignore with ON CONFLICT of a NULL in a NOT NULL column", "insert or ignore into t values (3, null, 'b'), (4, 40, 'c') on conflict (k) do nothing", ignoreNothing, "",
-			[]string{"insert into t values (3, null, 'b'), (4, 40, 'c') on conflict do nothing"}, notNull, true},
-		{"replace without every column set", "replace into t (k, n) values (1, 11)", "REPLACE; " + replace, "",
-			[]string{"insert into t (k, n) values (1, 11) on conflict (k) do update set n = excluded.n"}, "", true},
-		{"replace of a NULL in a NOT NULL column, which takes its default in SQLite", "replace into t values (1, null, 'b')", "REPLACE; " + replace, "",
-			[]string{"insert into t values (1, null, 'b') on conflict (k) do update set n = excluded.n, s = excluded.s"}, notNull, true},
-		{"or abort", "insert or abort into t values (3, 30, 'c'), (1, 11, 'b')", "INSERT OR ABORT; leave OR ABORT out, which is what INSERT does", unique,
-			[]string{"insert into t values (3, 30, 'c'), (1, 11, 'b')"}, unique, false},
-		{"or fail", "insert or fail into t values (3, 30, 'c'), (1, 11, 'b'), (4, 40, 'd')", fail, unique,
-			[]string{"begin", "insert into t values (3, 30, 'c')", "-insert into t values (1, 11, 'b')", "commit"}, unique, false},
-		{"or fail of a NULL in a NOT NULL column", "insert or fail into t values (3, 30, 'c'), (4, null, 'b')", fail, notNull,
-			[]string{"begin", "insert into t values (3, 30, 'c')", "-insert into t values (4, null, 'b')", "commit"}, notNull, false},
+			"INSERT OR REPLACE with ON CONFLICT", ""},
+		{"or ignore with ON CONFLICT", "insert or ignore into t values (1, 11, 'b') on conflict (k) do update set n = excluded.n", "INSERT OR IGNORE with ON CONFLICT", ""},
+		{"or ignore with ON CONFLICT DO NOTHING, on a table with another unique column", "insert or ignore into u values (2, 7), (3, 3) on conflict (k) do nothing", ignoreNothing, ""},
+		{"replace with ON CONFLICT of a value of another unique column", "replace into u values (2, 7) on conflict (k) do nothing", "REPLACE with ON CONFLICT", ""},
+		{"or replace with ON CONFLICT of a value of another unique column", "insert or replace into u values (2, 7) on conflict (k) do nothing", "INSERT OR REPLACE with ON CONFLICT", ""},
+		{"or ignore with ON CONFLICT DO UPDATE of a value of another unique column", "insert or ignore into u values (3, 3), (2, 7) on conflict (k) do update set n = 9", "INSERT OR IGNORE with ON CONFLICT", ""},
+		{"or replace with ON CONFLICT of a NULL in a NOT NULL column", "insert or replace into t values (3, null, 'b') on conflict (k) do nothing", "INSERT OR REPLACE with ON CONFLICT", ""},
+		{"or ignore with ON CONFLICT of a NULL in a NOT NULL column", "insert or ignore into t values (3, null, 'b'), (4, 40, 'c') on conflict (k) do nothing", ignoreNothing, ""},
+		{"replace without every column set", "replace into t (k, n) values (1, 11)", "REPLACE", ""},
+		{"replace of a NULL in a NOT NULL column, which takes its default in SQLite", "replace into t values (1, null, 'b')", "REPLACE", ""},
+		{"or abort", "insert or abort into t values (3, 30, 'c'), (1, 11, 'b')", "INSERT OR ABORT", unique},
+		{"or fail", "insert or fail into t values (3, 30, 'c'), (1, 11, 'b'), (4, 40, 'd')", fail, unique},
+		{"or fail of a NULL in a NOT NULL column", "insert or fail into t values (3, 30, 'c'), (4, null, 'b')", fail, notNull},
 		// Found by the review of 2026-12-25: SQLite keeps no row for a broken foreign key.
-		{"or fail of a broken foreign key", "insert or fail into c values (1, 1), (2, 2)", fail, key,
-			[]string{"begin", "insert into c values (1, 1)", "-insert into c values (2, 2)", "rollback"}, key, false},
-		{"or fail of rows whose default reads the time", "insert or fail into w (k) values (3), (4), (3)", fail, "19/1555: UNIQUE constraint failed: w.k",
-			[]string{"begin", "insert into w (k, at) values (3, '12:34:56')", "insert into w (k, at) values (4, '12:34:56')", "-insert into w (k, at) values (3, '12:34:56')", "commit"}, "19/1555: UNIQUE constraint failed: w.k", false},
-		{"or fail of a value of another type", "insert or fail into t values (3, 30, 'c'), (4, 'x', 'd')", fail, "19/3091: cannot store TEXT value in INT column t.n",
-			[]string{"begin", "insert into t values (3, 30, 'c')", "-insert into t values (4, 'x', 'd')", "rollback"}, "not supported", false},
-		{"or fail with ON CONFLICT DO NOTHING", "insert or fail into u values (3, 3), (1, 4), (2, 7) on conflict (k) do nothing", fail, other,
-			[]string{"begin", "insert into u values (3, 3) on conflict (k) do nothing", "insert into u values (1, 4) on conflict (k) do nothing", "-insert into u values (2, 7) on conflict (k) do nothing", "commit"}, other, false},
-		{"or fail with ON CONFLICT DO UPDATE", "insert or fail into u values (3, 3), (1, 4) on conflict (k) do update set n = excluded.n", failUpdate, "",
-			[]string{"insert into u values (3, 3), (1, 4) on conflict (k) do update set n = excluded.n"}, "", false},
-		{"or fail with ON CONFLICT DO UPDATE that breaks a constraint", "insert or fail into u values (3, 3), (1, 4) on conflict (k) do update set n = 3", failUpdate, other,
-			[]string{"insert into u values (3, 3), (1, 4) on conflict (k) do update set n = 3"}, other, false},
-		{"or fail with ON CONFLICT DO UPDATE and a value of another unique column", "insert or fail into u values (3, 3), (2, 7) on conflict (k) do update set n = 9", failUpdate, other,
-			[]string{"insert into u values (3, 3), (2, 7) on conflict (k) do update set n = 9"}, other, true},
+		{"or fail of a broken foreign key", "insert or fail into c values (1, 1), (2, 2)", fail, "19/787: FOREIGN KEY constraint failed"},
+		{"or fail of rows whose default reads the time", "insert or fail into w (k) values (3), (4), (3)", fail, "19/1555: UNIQUE constraint failed: w.k"},
+		{"or fail of a value of another type", "insert or fail into t values (3, 30, 'c'), (4, 'x', 'd')", fail, "19/3091: cannot store TEXT value in INT column t.n"},
+		{"or fail with ON CONFLICT DO NOTHING", "insert or fail into u values (3, 3), (1, 4), (2, 7) on conflict (k) do nothing", fail, other},
+		{"or fail with ON CONFLICT DO UPDATE", "insert or fail into u values (3, 3), (1, 4) on conflict (k) do update set n = excluded.n", failUpdate, ""},
+		{"or fail with ON CONFLICT DO UPDATE that breaks a constraint", "insert or fail into u values (3, 3), (1, 4) on conflict (k) do update set n = 3", failUpdate, other},
+		{"or fail with ON CONFLICT DO UPDATE and a value of another unique column", "insert or fail into u values (3, 3), (2, 7) on conflict (k) do update set n = 9", failUpdate, other},
 		{"or rollback", "insert or rollback into t values (3, 30, 'c'), (1, 11, 'b')",
-			"INSERT OR ROLLBACK; leave OR ROLLBACK out and roll the transaction back when INSERT fails", unique,
-			[]string{"insert into t values (3, 30, 'c'), (1, 11, 'b')"}, unique, false},
-		{"values in a compound", "insert into t values (11, 10, 'a') union all select k + 11, n, s from t where n > 10", "VALUES in a compound SELECT; write SELECT with the values of one row, without FROM, once for each row, with the same operator before each", "",
-			[]string{"insert into t select 11, 10, 'a' union all select k + 11, n, s from t where n > 10"}, "", false},
-		{"default values", "insert into d default values", "DEFAULT VALUES; name one column and give its default in VALUES, and leave the others out", "",
-			[]string{"insert into d (k) values (5)"}, "", false},
+			"INSERT OR ROLLBACK", unique},
+		{"values in a compound", "insert into t values (11, 10, 'a') union all select k + 11, n, s from t where n > 10", "VALUES in a compound SELECT", ""},
+		{"default values", "insert into d default values", "DEFAULT VALUES", ""},
 	} {
-		t.Run("should follow the advice for "+c.name, func(t *testing.T) {
+		t.Run("should refuse "+c.name, func(t *testing.T) {
 			i, o := newInstance(t, engine.Options{}), newOracle(t)
 			for _, src := range []string{
 				"create table t (k int primary key, n int not null default 7, s text default 'z') strict, without rowid",
@@ -418,44 +374,14 @@ func TestInsertAdvice(t *testing.T) {
 			is.Equal(t, "s4ql: not supported: "+c.message, message(a))
 			is.Equal(t, before, i.state())
 			is.Equal(t, c.fails, o.run(t, c.src).err)
-			for n, src := range c.instead {
-				// A statement of the advice runs later than the refused one.
-				i.clock.set(standing.Add(time.Duration(n+1) * time.Minute))
-				src, fails := strings.CutPrefix(src, "-")
-				switch src {
-				case "begin":
-					is.NotError(t, i.c.Begin(t.Context()))
-					continue
-				case "commit":
-					is.NotError(t, i.c.Commit(t.Context()))
-					continue
-				case "rollback":
-					is.NotError(t, i.c.Rollback(t.Context()))
-					continue
-				}
-				want := ""
-				if fails || n == len(c.instead)-1 {
-					want = c.last
-				}
-				is.Equal(t, want, i.exec(src).err, src)
-			}
-			is.Equal(t, !c.differs, o.state(t) == i.state(), "SQLite has\n"+o.state(t)+"and s4ql\n"+i.state())
 		})
 	}
 
-	t.Run("should follow the advice for VALUES and WITH as a statement", func(t *testing.T) {
+	t.Run("should refuse VALUES as a statement, and a CTE in a subquery", func(t *testing.T) {
 		d := newDuo(t, 0, "create table a (k int primary key) strict, without rowid", "insert into a values (1), (2), (3)")
-		is.Equal(t, "s4ql: not supported: VALUES as a statement; write SELECT with the values of one row, without FROM, once for each row, with UNION ALL between them", message(d.i.query("values (1, 'a'), (2, 'b')")))
-		var rows []string
-		for _, src := range []string{"select 1, 'a'", "select 2, 'b'"} {
-			rows = append(rows, d.i.query(src).rows...)
-		}
-		is.EqualSlice(t, d.o.run(t, "values (1, 'a'), (2, 'b')").rows, rows)
-
+		is.Equal(t, "s4ql: not supported: VALUES as a statement", message(d.i.query("values (1, 'a'), (2, 'b')")))
 		const with = "with m as (select max(k) as n from a) select k from a where k = (select n from m)"
-		is.Equal(t, "s4ql: not supported: CTE in a subquery; run the subquery in a statement of its own, with its CTE before it, and give its value as an argument, or, if it names a column of the statement around it, run it for each row with the values of the row as arguments", message(d.i.query(with)))
-		is.EqualSlice(t, []string{"3"}, d.i.query("with m as (select max(k) as n from a) select n from m").rows)
-		is.EqualSlice(t, d.o.run(t, with).rows, d.i.query("select k from a where k = ?", int64(3)).rows)
+		is.Equal(t, "s4ql: not supported: CTE in a subquery", message(d.i.query(with)))
 	})
 }
 

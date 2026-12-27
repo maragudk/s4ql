@@ -1,7 +1,6 @@
 package stmttest_test
 
 import (
-	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -76,7 +75,7 @@ func TestCountSchema(t *testing.T) {
 }
 
 func TestSequence_schema(t *testing.T) {
-	t.Run("should write reads that the statement pass takes, and each refusal with its advice and what follows it", func(t *testing.T) {
+	t.Run("should write reads that the statement pass takes, and each refusal with its form and what follows it", func(t *testing.T) {
 		forms, refused, followed := map[string]int{}, map[string]int{}, map[string]int{}
 		for k := range uint64(40) {
 			q, err := stmttest.NewSequence(stmttest.Schema.Seed(k))
@@ -86,7 +85,7 @@ func TestSequence_schema(t *testing.T) {
 				s, err := stmt.Check(c.Src)
 				if c.Refusal != "" {
 					refused[c.Refusal]++
-					is.True(t, err != nil && strings.Contains(err.Error(), c.Advice), c.Src)
+					is.True(t, err != nil && stmttest.RefusedForm(err.Error()) == c.Form, c.Src)
 					continue
 				}
 				if c.Follows != "" {
