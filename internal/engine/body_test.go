@@ -1153,11 +1153,18 @@ func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select
 		for _, inner := range s.Subqueries {
 			read(&inner)
 		}
+		for _, j := range s.Joins {
+			if j.Body == nil {
+				add(j.Table, j.Alias)
+				continue
+			}
+			read(j.Body.Select)
+			for _, arm := range j.Body.Arms {
+				read(arm.Select)
+			}
+		}
 		if s.Body == nil {
 			add(s.Table, s.Alias)
-			for _, j := range s.Joins {
-				add(j.Table, j.Alias)
-			}
 			return
 		}
 		if !s.Compound && !s.Body.Select.Compound {
@@ -1497,6 +1504,9 @@ func TestEngine_groupOfBody(t *testing.T) {
 		"select coalesce(r, 0.0), max(k) from t group by coalesce(r, 0.0) union select 5.0, 1",
 		"select z, max(b), min(a) from (select r as z, k as a, (select t2.a from t as t2 where t2.k = t.k) as b from t) group by z union select 5.0, 1, 1",
 		"select max(r, 0.0) as x, max(k) from t group by x union select 5.0, 1",
+		"select r * 0.0 - 0 as x, max(k) from t group by x union select 5.0, 1",
+		"select r * 0.0 - 0.0 as x, max(k) from t group by x union select 5.0, 1",
+		"select r * 0.0 - k as x, max(k) from t group by x union select 5.0, 1",
 		"select case when a > 1 then r else 0.0 end as x, max(k) from t group by x union select 5.0, 1",
 	} {
 		t.Run("should refuse "+src, func(t *testing.T) {
@@ -1535,6 +1545,8 @@ func TestEngine_groupOfBody(t *testing.T) {
 			"select total, max(latest) from (select total, latest, 'x' as kind from (select g, max(k) as latest, sum(r) as total from t group by g)) group by total",
 			"select -(r * 0.0) as x, max(k) from t group by x union select 5.0, 1",
 			"select r - 1.0 as x, max(k) from t group by x union select 5.0, 1",
+			"select r * 0.0 - 1 as x, max(k) from t group by x union select 5.0, 1",
+			"select x, min(a), max(k), min(b), x from (select k, k as a, k as b, r * 0.0 - 2 as x from t) group by x",
 			"select z, max(k) from (select z, k, 1 as one from (select g, max(k) as k, sum(r * -0.0) as z from t group by g)) group by z",
 			"select k = null, max(k) from t group by k = null union select 5, 1",
 			"select g * 2, max(k) from (select g, k, 1 as one from t) group by g * 2 union all select g + 0, min(k) from t group by g + 0",

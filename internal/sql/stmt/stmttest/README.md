@@ -1014,6 +1014,12 @@ The other profiles draw what their model holds, so where two features meet, few 
 - **Its WHERE has one to three conditions,** each an AND or an OR of others, to a depth of two (`crossedDraw.condition`). One in several fails for some row (`crossedDraw.failing`): a division, a sum, a product, a long text, `like` with a wrong ESCAPE, an IN of a list, `abs`, `case`, or `coalesce`. Others never fail, so what stands before and behind an error differs from one statement to the next. One WHERE in fourteen has a comparison that the types refuse.
 - **The columns hold what makes them fail:** many zeros and NULLs, 1e308, and now and then a text of which two are longer than `LengthLimit`.
 - **A write fails after its first rows** where one row in several has a long text and the SET adds another, and the WHERE is absent or true for most.
+- **Three statements in ten come from a second stream,** so that a change of theirs leaves the others as they are. They read `zeros` too, whose reals are often `0.0` and `-0.0`:
+  - joins of two bodies with a window function (`crossedDraw.bodies`), whose values fail for some row, so that a column that the window does not carry loses an error,
+  - joins with a `union all` (`crossedDraw.unions`), whose equal rows differ in the sign of a zero alone, under a LIMIT, a `row_number`, DISTINCT, GROUP BY, an aggregate, or a UNION,
+  - groups by a difference that can be `-0.0` or not, and by a column of a body that fails for one row of the group (`crossedDraw.groups`), beside calls of `min` and `max` of which one decides on the row,
+  - groups by two names of one value (`crossedDraw.records`), whose text SQLite's record has twice.
+- **Their refusals and answers have rules of their own:** `UnionJoinRefusals`, `ZeroKeyRefusals`, `ExtremeCallRefusals`, `ComputesGroups`, and `GroupsRepeated`.
 
 ### Rows in an order, and errors after rows
 

@@ -204,7 +204,7 @@ func (l *level) combine() {
 	if l.items == nil {
 		return
 	}
-	l.within, l.unkeyed, l.alike, l.keys = nil, false, false, nil
+	l.within, l.unkeyed, l.alike, l.armed, l.turned, l.keys = nil, false, false, false, false, nil
 	for i := range l.items {
 		it := &l.items[i]
 		if it.from != nil {
@@ -214,9 +214,116 @@ func (l *level) combine() {
 				l.within = append(l.within, typesOfClass(columnClass(c.GetType())))
 			}
 		}
+		l.armed, l.turned = l.armed || it.armed || i > 0 && it.alike, l.turned || it.turned || l.alike && it.alike
 		l.alike = l.alike || it.alike
 		l.unkeyed = l.unkeyed || it.unkeyed
 	}
+}
+
+// passes gives [bodyRead.armed] and [bodyRead.turned] of the rows that the level gives. One that is distinct or a group
+// stands in no order of the join.
+func (l *level) passes() (armed, turned bool) {
+	s := l.query.Select
+	if s.Distinct || s.HasAggregate() || s.GroupBy != nil || l.union() != nil {
+		return false, false
+	}
+	return l.armed, l.turned
+}
+
+// union gives the first arm of a compound that stands after a UNION, or nil.
+func (l *level) union() *stmt.Arm {
+	if !l.compound() {
+		return nil
+	}
+	arms := l.query.Select.Body.Arms
+	if i := slices.IndexFunc(arms, func(a stmt.Arm) bool { return a.Union }); i >= 0 {
+		return &arms[i]
+	}
+	return nil
+}
+
+// oneOrder refuses what decides by the order of a join with a UNION ALL which of two zeros the level shows. SQLite writes
+// such a join once for each arm of the UNION ALL, and gives the rows of one arm after those of the one before. The level
+// runs one loop within the other, so where the UNION ALL is no first item, its rows come in another order, on every path
+// that SQLite can take. That order decides in two places:
+//
+//   - A LIMIT and a row_number of the join itself have an order that names what tells the rows apart. Rows of one item
+//     with a UNION ALL that tie then come in one order, since they share the rows of the others. Those of two such items
+//     do not.
+//   - A DISTINCT, a GROUP BY, an aggregate, and a UNION show the first of equal rows, or add their reals up in order.
+//     SQLite does not write the join so where one of them reads it, but does in a body that it runs before them.
+func (l *level) oneOrder() error {
+	if !l.armed || l.bugs.unionsJoined {
+		return nil
+	}
+	// ties are the reals whose sign the order of rows that tie decides, and firsts those that the first of some rows does.
+	var ties, firsts []int
+	at := 0
+	mark := func(of *bodyRead) {
+		for range of.width() {
+			if l.within[at]&reals != 0 && l.computes(at) || l.bugs.unionsJoinedUnsigned {
+				if l.turned && of.alike {
+					ties = append(ties, at)
+				}
+				if of.armed {
+					firsts = append(firsts, at)
+				}
+			}
+			at++
+		}
+	}
+	if l.items == nil {
+		mark(&l.bodyRead)
+	}
+	for i := range l.items {
+		mark(&l.items[i])
+	}
+	refuse := func(offset int, what string) error {
+		return &stmt.NotSupportedError{Offset: offset, What: what + " over a join of a UNION ALL with a real that can be both 0.0 and -0.0"}
+	}
+	s := l.query.Select
+	a, _ := l.query.aggregate()
+	if ties != nil {
+		if l.list != nil {
+			for _, w := range l.list.windows {
+				if w.expression.Window.Function == stmt.WindowRowNumber {
+					return refuse(w.expression.Span.Start, "row_number")
+				}
+			}
+		}
+		if s.Limited() && !s.Distinct && a == nil {
+			return refuse(s.Limit.Span.Start, "LIMIT")
+		}
+	}
+	if firsts == nil {
+		return nil
+	}
+	if arm := l.union(); arm != nil {
+		return refuse(arm.Offset, "UNION")
+	}
+	if s.Distinct {
+		return refuse(l.query.Root.(*Project).DistinctAt, "DISTINCT")
+	}
+	if a == nil {
+		return nil
+	}
+	of := columnPositions(l.table)
+	var named func(e stmt.Expression) bool
+	named = func(e stmt.Expression) bool {
+		at, ok := of[e.Column.Fold()]
+		return e.Kind == stmt.ExprColumn && ok && slices.Contains(firsts, at) || slices.ContainsFunc(e.Operands, named)
+	}
+	for i, e := range a.GroupBy {
+		if named(e) {
+			return refuse(a.GroupOffsets[i], "GROUP BY")
+		}
+	}
+	for _, e := range aggregateCalls(s) {
+		if e.Aggregate != stmt.AggCount && e.Aggregate != stmt.AggCountDistinct && slices.ContainsFunc(e.Operands, named) {
+			return refuse(e.Span.Start, "aggregate")
+		}
+	}
+	return nil
 }
 
 // totalJoin refuses the limit of a level that joins a body which does not show what tells its rows apart.
@@ -313,6 +420,7 @@ func (l *level) mergeItems(in []*level, bugs bugs) *level {
 	names := strings.Split(itemNames(l.table, l.items), "\x00")
 	out := &level{items: slices.Clone(l.items), bugs: l.bugs, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last}
 	out.within, out.unkeyed, out.alike, out.keys, out.sorted = l.within, l.unkeyed, l.alike, l.keys, l.sorted
+	out.armed, out.turned = l.armed, l.turned
 	// alone has the call that decides on the row that stands for a group, and nothing else.
 	alone := l.ofItems(l.listing([]stmt.ResultColumn{{Value: stmt.Term{Expression: l.stands}}}))
 	before, values, columns := s, map[int]*stmt.Select{}, map[int][]string{}
@@ -340,7 +448,9 @@ func (l *level) mergeItems(in []*level, bugs bugs) *level {
 		}
 		out.items[inner.item] = bodyRead{table: inner.table}
 	}
-	s.Carried = before.CarryItems(s, values, columns)
+	if s.Carried = before.CarryItems(s, values, columns); bugs.carriedItemsLost {
+		s.Carried = nil
+	}
 	if l.stands.Present() {
 		s.GroupExtremum = alone.Results[0].Value.Expression
 	}

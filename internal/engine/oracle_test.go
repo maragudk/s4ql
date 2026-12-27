@@ -341,7 +341,25 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		if len(got.before) > 0 {
 			return fail("the engine refuses it after the rows %q", got.before)
 		}
-		if rules := ruledRefusals(t, o, s, args, readOnly); !slices.Contains(rules, got.message) {
+		columnsOf := func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }
+		// These have rules of what they can be. The others are due where they come.
+		var due []string
+		ruled := true
+		switch {
+		case strings.Contains(got.message, stmttest.UnionJoined):
+			due = stmttest.UnionJoinRefusals(s, columnsOf)
+		case strings.Contains(got.message, stmttest.MixedZeros):
+			due = stmttest.ZeroKeyRefusals(s, columnsOf)
+		case strings.Contains(got.message, stmttest.ExtremeCalls):
+			due = stmttest.ExtremeCallRefusals(s)
+		default:
+			ruled = false
+		}
+		if ruled {
+			if !slices.Contains(due, got.message) {
+				return fail("the engine refuses it with %q, and the rules with %q", got.message, due)
+			}
+		} else if rules := ruledRefusals(t, o, s, args, readOnly); !slices.Contains(rules, got.message) {
 			model := modelRefuses(t, o, c, got)
 			if model != "" {
 				return fail("the engine refuses it with %q, and the rules with %q, and %v", got.message, rules, model)
@@ -375,6 +393,20 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		return unknown
 	}
 	if got.err == "" {
+		if sel, ok := s.(*stmt.Select); ok && theirs.err == tooBig && stmttest.GroupsRepeated(sel) {
+			return fail("the engine gives %v, and SQLite's record of a row has the value of two names twice: %v", got, theirs)
+		}
+		if sel, ok := s.(*stmt.Select); ok && ofValue(want.err) && stmttest.ComputesGroups(sel) {
+			fails := true
+			for _, a := range pathAnswers(t, o, c.Src, args, sel) {
+				if fails = a.err != ""; !fails {
+					break
+				}
+			}
+			if fails {
+				return fail("the engine gives %v, and SQLite fails on every path: %v", got, want)
+			}
+		}
 		if ofValue(want.err) {
 			if c.Query {
 				want.columns = columnsOf(t, o, c.Src)
@@ -502,6 +534,14 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	}
 	if o.due(t, r, s, args, message) {
 		return given()
+	}
+	if sel, ok := s.(*stmt.Select); ok && stmttest.ComputesGroups(sel) {
+		for _, a := range pathAnswers(t, o, c.Src, args, sel) {
+			if a.err == message {
+				// Of the rows of a group that tie, another one stands for it on that path.
+				return given()
+			}
+		}
 	}
 	return fail("the engine gives %q, which no operator of the text has for a row that SQLite reaches; SQLite gives %v", message, want)
 }

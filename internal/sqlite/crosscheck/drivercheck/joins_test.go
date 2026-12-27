@@ -884,6 +884,10 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		return fmt.Sprintf("the rules refuse it with one of %q", rules)
 	}
 	if r.notSupported() {
+		columnsOf := func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }
+		rules = append(rules, stmttest.UnionJoinRefusals(leaves, columnsOf)...)
+		rules = append(rules, stmttest.ZeroKeyRefusals(leaves, columnsOf)...)
+		rules = append(rules, stmttest.ExtremeCallRefusals(leaves)...)
 		if r.failed != before || !slices.Contains(rules, r.err) {
 			return fmt.Sprintf("the rules refuse it with one of %q", rules)
 		}
@@ -906,6 +910,12 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	}
 	if (r.failed == at || r.failed == before) && r.err != "no rows" {
 		if !p.textFails(src, s, args, r.err, o) {
+			if isSelect && stmttest.ComputesGroups(sel) {
+				// Of the rows of a group that tie, one that fails can stand for it by another access than SQLite's. The
+				// checks of the engine run SQLite by its other paths for that.
+				p.y.excused(excusedEvaluation)
+				return count("failed by another row of a group")
+			}
 			return "no operator of the text has the error for a row that SQLite reaches"
 		}
 		if e, ok := stmttest.EvaluationOf(r.err); ok {

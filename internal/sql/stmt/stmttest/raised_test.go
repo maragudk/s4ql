@@ -404,6 +404,12 @@ func TestRaised_Demands(t *testing.T) {
 		{"should give nothing for the ON of a left join", "select x.k from t x left join t y on y.k = x.k and 6 / x.a > 1", 0, false},
 		{"should not fail for a condition without a column, which stands before every row", "select x.k from t x join t y on y.k = 9 where 6 / 0 > 1", 0, false},
 		{"should give nothing for a select with a LIMIT", "select 6 / a from t order by k limit 1", 0, false},
+		{"should fail for a column of a body that an expression beside a window function names and does not read", "select coalesce(x.k, x.b), count(*) over () from (select k, 6 / a as b from t) as x join t y on y.k = x.k", 1, true},
+		{"should fail for a column of the second body of a join too", "select coalesce(y.k, x.b), count(*) over () from t y join (select k, 6 / a as b from t) as x on y.k = x.k", 1, true},
+		{"should not fail for a row that the join leaves out", "select coalesce(x.k, x.b), count(*) over () from (select k, 6 / a as b from t) as x join t y on y.k = x.k + 2", 2, false},
+		{"should give nothing for such a column without a window function", "select coalesce(x.k, x.b) from (select k, 6 / a as b from t) as x join t y on y.k = x.k", 0, false},
+		{"should give nothing for such a column in a window alone", "select x.k, row_number() over (order by coalesce(x.k, x.b)) from (select k, 6 / a as b from t) as x join t y on y.k = x.k", 0, false},
+		{"should give nothing for a column that nothing names", "select x.k, count(*) over () from (select k, 6 / a as b from t) as x join t y on y.k = x.k", 0, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r, err := stmttest.Raise(test.src, 0)

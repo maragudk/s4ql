@@ -1022,6 +1022,21 @@ func Differences() []Difference {
 			Decided: "the lead, in slice 13",
 		},
 		{
+			ID: "streamed-group-record", Class: AnswerForError,
+			When:   "a value of a body that s4ql streams has more than 1,000 parts, and the columns that it is computed from pass the limit in SQLite's record of a row of a GROUP BY",
+			Record: "todo/answers.md", Words: "The record of a `group by` over a body that s4ql streams",
+			Holds: rowsForTooBig,
+			Shown: Shown{
+				Limit:  1000,
+				Setup:  []string{"create table l (k int primary key, s text, v int) strict, without rowid", "insert into l values (1, '" + longText(600) + "', 1)"},
+				Src:    "select max(n) from (select s || '' as x, length(s)" + strings.Repeat(" + 1", 600) + " as n from l) group by x",
+				Ours:   "[1200]",
+				Theirs: "18/18: string or blob too big",
+				Near:   "select max(n) from (select s || '' as x, k" + strings.Repeat(" + 1", 600) + " as n from l) group by x",
+			},
+			Open: "s4ql would have to keep the columns beside each value of the body",
+		},
+		{
 			ID: "returned-record", Class: AnswerForError,
 			When:   "a row of RETURNING is over the limit",
 			Record: "todo/slice-14.md", Words: "the lead kept as a known difference",

@@ -3,6 +3,7 @@ package stmttest
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"regexp"
 	"slices"
 	"strconv"
@@ -1427,8 +1428,9 @@ func (r *Raised) lastColumn() *ast.ResultColumn {
 
 // Demands gives texts of the statement that each fail only where s4ql must fail, whatever the order in which it reads
 // the rows and tests their conditions: one for each condition of its WHERE that can fail, for the rows for which every
-// other condition is true, one for each such condition of an ON where no join is a left one, and one for the result
-// columns of the rows that it gives or the values of its SET. A select that is limited does not read every row, and has
+// other condition is true, one for each such condition of an ON where no join is a left one, one for the result
+// columns of the rows that it gives or the values of its SET, and one for each value that a window function carries out
+// of a body in a join, as [Raised.carried] has them. A select that is limited does not read every row, and has
 // none unless f is Sorted, which leaves out the LIMIT. f is the form of the rest.
 func (r *Raised) Demands(f RaisedForm) []string {
 	f.last, f.behind = nil, ""
@@ -1502,7 +1504,65 @@ func (r *Raised) Demands(f RaisedForm) []string {
 	if len(f.Hard) > 0 {
 		texts = append(texts, r.Text(f))
 	}
+	if s := r.outer(); joined && !grouped && !s.Distinct.Present() {
+		for c, of := range r.carried(s) {
+			if f.Hard = within(of); len(f.Hard) > 0 {
+				f.behind = ", typeof(" + r.text(c, f) + ")"
+				texts = append(texts, r.Text(f))
+			}
+		}
+	}
 	return texts
+}
+
+// carried gives each column of a body that a result column of the select s names beside a window function, with the
+// value that the body has for it. SQLite computes these for every row of the join, whatever the expression around one
+// reads. The body is a subquery in the FROM of s that is written into the join, and not on the right of a left join.
+func (r *Raised) carried(s *ast.SimpleSelect) iter.Seq2[*ast.ColumnRef, ast.Expr] {
+	return func(yield func(*ast.ColumnRef, ast.Expr) bool) {
+		windowed := func(n ast.Node) bool {
+			found := false
+			ast.Walk(n, func(n ast.Node) bool {
+				call, ok := n.(*ast.FuncCall)
+				found = found || ok && call.Over != nil
+				return !found
+			})
+			return found
+		}
+		if !slices.ContainsFunc(s.Columns, func(c *ast.ResultColumn) bool { return windowed(c) }) {
+			return
+		}
+		values := map[string]ast.Expr{}
+		for _, item := range s.From.Items {
+			body, ok := item.Source.(*ast.SubquerySource)
+			if !ok || apart(body.Select) || item.Join != nil && slices.ContainsFunc(item.Join.Words, func(w ast.Token) bool { return strings.EqualFold(w.Text, "left") }) {
+				continue
+			}
+			for _, c := range body.Select.First.(*ast.SimpleSelect).Columns {
+				if c.Expr != nil && c.Alias.Present() {
+					values[unquoted(item.Alias.Text)+"."+unquoted(c.Alias.Text)] = c.Expr
+				}
+			}
+		}
+		for _, c := range s.Columns {
+			if c.Expr == nil || windowed(c) {
+				continue
+			}
+			more := true
+			ast.Walk(c, func(n ast.Node) bool {
+				if ref, ok := n.(*ast.ColumnRef); ok && more {
+					if of := values[unquoted(ref.Table.Text)+"."+unquoted(ref.Column.Text)]; of != nil {
+						more = yield(ref, of)
+					}
+				}
+				_, inner := n.(*ast.Subquery)
+				return more && !inner
+			})
+			if !more {
+				return
+			}
+		}
+	}
 }
 
 // aggregates reports whether s has one row for several, by a GROUP BY or an aggregate.

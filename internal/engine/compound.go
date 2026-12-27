@@ -265,6 +265,11 @@ func (l *level) joinArms() error {
 	l.from.SetPrimaryKey(key)
 	arms := l.query.Select.Body.Arms
 	l.alike = !arms[len(arms)-1].Union
+	l.armed, l.turned = false, false
+	for _, arm := range l.in {
+		armed, turned := arm.passes()
+		l.armed, l.turned = l.armed || armed, l.turned || turned
+	}
 	return nil
 }
 
