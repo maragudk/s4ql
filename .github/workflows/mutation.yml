@@ -52,11 +52,11 @@ on:
         description: "Time after which a shard stops and reports what it has, as a Go duration below 5h."
         default: "4h"
       baseline_time:
-        description: "Time limit for the tests of the unmodified code, as a Go duration."
-        default: "1h"
-      max_time:
-        description: "Maximum time for each stage of a mutant, as a Go duration."
+        description: "Time limit for each test process on the unmodified code, as a Go duration. The runners differ in speed by almost two times."
         default: "2h"
+      max_time:
+        description: "Maximum time for each stage of a mutant, as a Go duration, at least three times what the longest stage takes on the unmodified code."
+        default: "4h"
       plan:
         description: "Measure the tests and estimate runner-minutes without running mutants or updating the issue."
         type: boolean
@@ -169,8 +169,18 @@ jobs:
           BASE: ${{ steps.select.outputs.base }}
           SHARDS: ${{ steps.select.outputs.shards }}
         run: |
-          go run ./internal/sql/mutation -plan -baselines "$RUNNER_TEMP/baselines.json" -plan-shards "$SHARDS" -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" \
-            -baseline-time "$BASELINE_TIME" -max-time "$MAX_TIME" -j 3 -memory 3221225472 >"$RUNNER_TEMP/estimate"
+          set -o pipefail
+          if ! go run ./internal/sql/mutation -plan -baselines "$RUNNER_TEMP/baselines.json" -plan-shards "$SHARDS" -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" \
+            -baseline-time "$BASELINE_TIME" -max-time "$MAX_TIME" -j 3 -memory 3221225472 2>&1 >"$RUNNER_TEMP/estimate" | tee "$RUNNER_TEMP/plan.log"; then
+            {
+              echo "## Mutation round failed"
+              echo
+              echo "The tests could not be measured on the code as it is, so no mutant ran."
+              echo
+              grep '^mutation:' "$RUNNER_TEMP/plan.log" | sed 's/^/    /'
+            } >>"$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           sed 's/^/    /' "$RUNNER_TEMP/estimate" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7

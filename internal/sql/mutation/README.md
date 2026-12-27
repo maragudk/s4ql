@@ -233,8 +233,8 @@ The workflow [`.github/workflows/mutation.yml`](../../../.github/workflows/mutat
 | `listed` | false | Run the listed equivalent mutants too, as `-listed` does. |
 | `shards` | 20 | A ceiling for the number of shards, not the number itself, which follows from the number of mutants: see the job `plan` below. |
 | `budget` | 4h | The time after which a shard stops, as for `-budget`. |
-| `baseline_time` | 1h | The limit for each test binary on the unchanged code, as for `-baseline-time`. |
-| `max_time` | 2h | The ceiling for each mutant stage, as for `-max-time`. |
+| `baseline_time` | 2h | The limit for each test binary on the unchanged code, as for `-baseline-time`. The runners of GitHub differ in speed by almost two times. |
+| `max_time` | 4h | The ceiling for each mutant stage, as for `-max-time`. |
 | `plan` | false | Measure the baselines once, write the estimates to the run summary, and skip the shards and report. |
 | `issue` | true | Open or update the issue when the run leaves work. |
 
