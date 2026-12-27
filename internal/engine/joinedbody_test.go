@@ -352,6 +352,16 @@ func TestEngine_joinedBodyOnce(t *testing.T) {
 		is.Equal(t, "false", event["statement.bodies.spilled"])
 	})
 
+	t.Run("should count the rows of a compound that two bodies read, and not those of its arms", func(t *testing.T) {
+		d, record := joinedEvents(t)
+		const src = "with x as (select k, g + 1 as h from l where k < 4 union all select k, a + 1 from g where k < 3) select y.k, z.h from (select k, h from x where h > 2) as y join (select k, h from x where k > 1) as z on z.k = y.k"
+		d.draws(false, src)
+		event := record(src)
+		is.Equal(t, "materialized,streamed,materialized", event["statement.bodies"])
+		// The five rows of the compound, once, and the three that the second body holds of them.
+		is.Equal(t, "8", event["statement.bodies.held_rows"])
+	})
+
 	t.Run("should leave the name of a materialized subquery without an alias empty in the event", func(t *testing.T) {
 		d, record := joinedEvents(t)
 		const src = "select g.k, m from g join (select g as p, count(*) as m from l group by g) on p = g.k join (select 1 as one) on 1 = 1"

@@ -1742,3 +1742,7 @@ internal/core/cache.go conn.create condition: len(t.foreignKeys) == 0 => false
 	recordForeignKeys then deletes the rows of a table that has none, since a drop deletes them with the table, and inserts none.
 internal/engine/body.go written.leftJoins condition: slices.ContainsFunc(l.query.Select.Joins, func(j stmt.Join) bool { return j.Left }) => true
 	The answer only saves the look at an expression that no left join is in. nullRow and outer test each join for Left themselves, and an expression that small counts has at most 1,000 parts, fewer than they look at.
+
+# The survivors of the sample of 2026-12-27.
+internal/engine/join.go nestedLoop.rows remove statement: return => #13
+	The planted bug joinedUnmatchedTwice then goes on after its consumer has stopped, in the bug alone, whose tests still find it.

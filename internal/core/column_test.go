@@ -515,6 +515,18 @@ func TestTx_AddColumn_limit(t *testing.T) {
 		})
 	}
 
+	t.Run("should refuse and take a column of a table with a key of two columns, whose row it writes again by both", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", options)
+		ct := typedTable("t", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT)
+		ct.SetPrimaryKey([]uint32{0, 1})
+		transact(t, d, createWith(ct), upsert("t", 1, 2, strings.Repeat("x", 600)), upsert("t", 1, 3, "b"),
+			refuseColumn("t", textColumn("w", 500), core.ErrTooBig), addColumn("t", textColumn("w", 370)))
+		state := read(t, d)
+		is.NotError(t, d.Close(t.Context()))
+		is.Equal(t, state, read(t, w.serve(t, "b", options)))
+	})
+
 	t.Run("should refuse a column that makes a later row larger than the limit where an earlier one is as large as the limit, and replay each commit that it takes", func(t *testing.T) {
 		// Beside its two texts, the second row takes 6 bytes of header and 2 of its key.
 		const largest = 1000 - 300 - 6 - 2
