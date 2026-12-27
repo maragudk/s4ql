@@ -12,7 +12,7 @@
 - **Of equal rows, a `union` shows that of the last arm (Markus, 2026-12-25),** as SQLite does. The rule is in the [roadmap](../roadmap.md#order-of-rows-and-expressions). Only a zero of a real can tell two equal rows apart, so a row with one carries the number of its arm in the spool, and a later arm replaces it there. That takes no more memory than one row for each key.
 - **The arms run one after the other, in the order of the text,** and each starts when its first row is asked for. `union all` without an `order by` stores no row of its own. The rows of an earlier arm come before the error of a later one.
 - **A `union` is a `distinct` of the rows of its arms, and an `order by` is that of a `select` over a body.** Both use the code that was there, and their spools share the statement's `Options.SpoolLimit`. Both read every arm before the first row. A `union` of more than 999 columns is refused, as a `distinct` is.
-- **The operators group from the left, as in SQLite.** In `a union b union all c` the rows of `a` and `b` are compared, and those of `c` come after them, equal or not. In `a union all b union c` the rows of all three are compared.
+- **The operators group from the left, as in SQLite.** In `a union b union all c` the rows of `a` and `b` are compared, and those of `c` stand beside them, equal or not, [in an order of its own](#the-order-of-a-union-b-union-all-c-2026-12-27). In `a union all b union c` the rows of all three are compared.
 - **A `union` without an `order by` gives its rows sorted in a direction that is drawn.** SQLite gives them in ascending order, and does not promise it.
 - **A `limit` requires every result column in the `order by`.** No key tells the rows of two arms apart. Rows that tie in every column are equal, so it does not matter which of them the `limit` takes.
 - **What compares values needs one type in every arm.** `union` and `order by` refuse a column with an integer in one arm and a text or a real in another, and so does whatever compares the column around a compound in a body. `union all` as a statement gives each value with its type, as SQLite does. NULL alone has no type and stands beside any.
@@ -49,9 +49,36 @@ In each of these, s4ql gives an error where SQLite gives rows. `t` has the colum
 
 ### Open
 
-- **`a union b union all c` in a body has another order in SQLite 3.55.0.** It merges the rows of `c` into the sorted ones of the `union`, and s4ql gives them last, as 3.54.0 did. So a zero or an overflow that the order decides can differ, on every path: with `x` as `(select a, z from t where k < 2 union select a, z from t where k = 2 union all select a, z from t where k = 3)`, `select distinct z from x` and `select min(z) from x` can give `-0.0` where SQLite gives `0.0`, and a `sum(v)` over such a compound a sum where SQLite gives `integer overflow`. Found by a review on 2026-12-27 and not decided. `level.oneOrder` could refuse the first as it does over a join.
 - **Conditions around a compound do not reach the arms.** With `x` as `select * from t union all select * from archive`, `select * from x where k = ?` reads both tables whole. Until then, write the condition in each arm.
 - A compound inside `in (...)`, `exists`, or a scalar subquery. Each is refused.
 - `with recursive`, whose body is a compound; see [cte.md](cte.md).
 - `values` as an arm.
 - Mutation testing of the new code, in the workflow in CI.
+
+## The order of `a union b union all c`, 2026-12-27
+
+Two answers were not those of any path of SQLite's: what a body of such a compound decides by its order, and an integer `sum` over a join with a `union all`. The code is in `compound.go`, `joinedbody.go`, and `sum.go`.
+
+### Decisions
+
+- **In a body, the rows come sorted by every column, those of every arm.** SQLite 3.55.0 runs a compound that has a `union` and a `union all` as a merge of its arms, each sorted by every column, ascending and by the bytes of a text. Of equal rows, those of the earlier arm come first. It reads so in a common table expression, a subquery in `from`, and a body that it holds, whatever its planner chooses, so s4ql does too (`level.sortsArms`). With `x` as `(select a, z from t where k < 2 union select a, z from t where k = 2 union all select a, z from t where k = 3)`, the zero of `select distinct z from x`, of a `min`, and of a group is SQLite's, and so is whether a `sum` overflows.
+- **Such a body is no longer merged, and its later arms are held.** Their rows count against `Options.SpoolLimit`, where only those of the `union` did, and all are read before the first row. An error of a later arm therefore comes before every row.
+- **A statement still gives the rows of `c` last,** as they come, and holds none of them. So does the `select` of an `insert`. Without an `order by` their order is open in both, and nothing in the statement reads it. SQLite gives them sorted there too.
+- **SQLite sorts the arms as well,** and so decides which row stands for a group in an arm. `GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX` is now refused in each arm of such a compound, as in those of a `union`, and in a statement as in a body.
+- **An integer `sum` over a body with a join of a `union all` fails where any order of its rows overflows.** SQLite writes such a join once for each arm where another `select` reads it, and adds the rows of one arm before those of the next. Whether it does depends on the statement, so s4ql adds the values above 0 and those below apart (`sum.addInAnyOrder`): one of the two overflows exactly where some order of the rows does. It gives SQLite's `integer overflow`. Any other sum is the same in every order.
+- **An integer `avg` over such a join runs as before.** With 4 to 1,000 values and thousands of orders of them, SQLite gave the same bits in each.
+
+### Known differences from SQLite
+
+- **`integer overflow` where SQLite has a sum.** `select sum(v) from (select x.v from p join (select 1 as a, 5000000000000000000 as v union all select 1, -5000000000000000000 union all select 2, 5000000000000000000) as x on x.a = p.k union all select -1)`, where `p` has the keys 1 and 2, fails in s4ql and not in SQLite, whose order keeps the total small. It is the difference `joined-total` of the registry.
+
+### Checks
+
+- **By hand:** `TestEngine_compoundMixed` and `TestEngine_joinedBodySum`.
+- **The profile `unionorder`** of `stmttest`, in slot 65, draws such selects, and groups whose record is too long, in the four generated checks. [Its README](../../internal/sql/stmt/stmttest/README.md#the-order-of-a-union-beside-a-union-all) has the forms and the judge. The slots from 64 on have the seeds from 2^62 + 2^40.
+- **Four planted bugs,** found by 255 (`unionAllLast`), 96 (`armsUnsorted`), 245 (`sumsOneOrder`), and 701 (`longGroupsRefused`) of 1,000 seeds, in the [engine's README](../../internal/engine/README.md#how-it-is-tested).
+- **A search of its own, not committed:** 45,000 statements over compounds of both operators and 30,000 over joins with a `union all`, on tables with zeros of both signs and integers near the limits, against SQLite. 33,799 gave the same rows and 10,745 the same error, 277 failed in s4ql alone, all with an `integer overflow` of some order, and s4ql refused the most of the others. None gave another value. A sign that differed was on another path of SQLite's each time, and rows where SQLite fails came of another path or of the order of a `row_number()` in the body.
+
+### Open
+
+- **A `row_number` in the body orders it in SQLite.** `select sum(v) from (select v, row_number() over (order by a) as n from x)` reads the rows in the order of the window in SQLite, and in that of the table or the compound in s4ql, so an overflow can come in one alone. It is [written down](aggregates.md#window-functions-2026-12-24) for a table, and holds for every body. A sum in any order would turn it into an error.

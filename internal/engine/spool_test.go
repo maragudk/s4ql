@@ -287,9 +287,15 @@ func TestEngine_repeatedGroupTerms(t *testing.T) {
 			d := newDuo(t, 3000, setup...)
 			is.Equal(t, tooBig, d.o.run(t, src).err)
 			got := d.i.query(src)
-			is.True(t, got.err == tooBig || strings.Contains(got.message, "ORDER BY record over the length limit for some grouping orders"), got.String()+got.message)
+			is.Equal(t, tooBig, got.err, got.String()+got.message)
 		})
 	}
+	t.Run("should fail as SQLite does for some order of the groups, after the groups before", func(t *testing.T) {
+		d := newDuo(t, 2000, "create table g (k int primary key, n int not null, s text) strict, without rowid", "create index gn on g (n, s)", "insert into g values (1, 1, 'a'), (2, 2, '"+strings.Repeat("x", 1200)+"')")
+		got := d.i.query("select n, s, count(*), s, max(k) from g group by n, s order by n, s")
+		is.Equal(t, tooBig, got.err, got.message)
+		is.EqualSlice(t, []string{`1,"a",1,"a",1`}, got.before)
+	})
 	for _, src := range []string{
 		"select count(*) from (select s, s as r from t) group by s, r",
 		"select count(*) from (select s, s as r, s as q from t where k = 2) group by s, r, q",

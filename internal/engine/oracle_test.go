@@ -324,6 +324,8 @@ func newInventedPair(t *testing.T) *pair {
 //     an operator of the statement has where SQLite computes it: in the order of the text or in its own, in a select
 //     in parentheses alone, or in an expression without a column alone.
 //   - A refusal is one that the rules of s4ql give, by its whole message, as [ruledRefusals] lists them.
+//   - An integer overflow of a sum that [stmttest.SumsJoined] reports is one of some order of its rows, and is there
+//     where one is.
 //   - Every other error is SQLite's.
 //
 // SQLite's database is as it was before.
@@ -392,7 +394,13 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	if unknown := o.disagrees(t, c.Src, args, got, theirs, want); unknown != "" {
 		return unknown
 	}
+	// A sum over a join with a UNION ALL fails where some order of its rows does.
+	overflows := stmttest.SumsJoined(s, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }) &&
+		o.trial(t, stmttest.SplitSums(c.Src), args, false).err == stmttest.GivenOverflow
 	if got.err == "" {
+		if overflows {
+			return fail("the engine gives %v, and a sum of it overflows in some order of its rows", got)
+		}
 		if sel, ok := s.(*stmt.Select); ok && theirs.err == tooBig && stmttest.GroupsRepeated(sel) {
 			return fail("the engine gives %v, and SQLite's record of a row has the value of two names twice: %v", got, theirs)
 		}
@@ -535,7 +543,10 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		}
 		return fail("the engine gives %v (%v) for a LIMIT of 0, which computes expressions without a column alone", got, got.message)
 	}
-	if o.due(t, r, s, args, message) {
+	if sel, ok := s.(*stmt.Select); ok && message == tooBig && o.sortsTooBig(t, c.Src, sel, args) {
+		return given()
+	}
+	if overflows && message == stmttest.GivenOverflow || o.due(t, r, s, args, message) {
 		return given()
 	}
 	if sel, ok := s.(*stmt.Select); ok && stmttest.ComputesGroups(sel) {
@@ -547,6 +558,13 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		}
 	}
 	return fail("the engine gives %q, which no operator of the text has for a row that SQLite reaches; SQLite gives %v", message, want)
+}
+
+// sortsTooBig reports whether a record of the groups of the select s of the text src is over the length limit where SQLite
+// does not have them in the order of the ORDER BY, and sorts them.
+func (o *oracle) sortsTooBig(t testing.TB, src string, s *stmt.Select, args []any) bool {
+	t.Helper()
+	return s.GroupBy != nil && s.OrderBy != nil && o.trial(t, stmttest.SortsApart(src), args, true).err == tooBig
 }
 
 // strays is [stmttest.Strays] of the rows that the engine gave for the select of r, or before its error, against those of

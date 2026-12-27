@@ -285,9 +285,8 @@ type resultList struct {
 	inputs *groupInputs
 	// repeated is the [aggregate.repeated] of a select without inputs.
 	repeated *groupInputs
-	// repeatedTerms is the [groupResultRecord.repeated] of the groups, and offset that of their first term.
+	// repeatedTerms is the [groupResultRecord.repeated] of the groups.
 	repeatedTerms []int
-	offset        int
 	// extremum is the [aggregate.extremum] of the groups.
 	extremum int
 	record   *groupResultRecord

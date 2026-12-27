@@ -40,6 +40,19 @@ func (l *level) compound() bool {
 	return l != nil && l.query.Select != nil && l.query.Select.Compound
 }
 
+// mixed reports whether the select has arms after a UNION ALL that comes after a UNION, as in `a union b union all c`, whose
+// first arm is then the compound of those up to the last UNION.
+func mixed(s *stmt.Select) bool {
+	return s != nil && s.Compound && !s.Distinct && s.Body.Select.Compound
+}
+
+// sortsArms reports whether the rows of the compound come sorted by every column, though it has no ORDER BY: it is
+// [mixed] and a body. SQLite merges its arms, each sorted so, and of equal rows gives those of an earlier arm first. The
+// order of the rows of a statement decides nothing, so there the rows of the later arms come last, and need no spool.
+func (l *level) sortsArms() bool {
+	return l != nil && !l.last && mixed(l.query.Select) && l.query.Select.OrderBy == nil && !l.bugs.unionAllLast
+}
+
 // namedArm is the first arm of the compound in the text, whose names are those of the result columns.
 func (l *level) namedArm() *level {
 	if l.bugs.unionLastNames {

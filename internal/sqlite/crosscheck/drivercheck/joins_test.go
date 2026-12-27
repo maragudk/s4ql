@@ -14,6 +14,8 @@ import (
 
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/jsondoc/jsondoctest"
+	"maragu.dev/s4ql/internal/sql/ast"
+	"maragu.dev/s4ql/internal/sql/parser"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -864,7 +866,7 @@ func (p *pair) lateralOutcome(src string, c call, s stmt.Statement, args, raw []
 	return ""
 }
 
-// textOutcome judges the run r of the call c of src, the statement s of [stmttest.Crossed], with the arguments args as
+// textOutcome judges the run r of the call c of src, the statement s of the profile of the pair, with the arguments args as
 // SQLite binds them, and raw as the call gave them, on o, by its text alone: a refusal by the rules, an error by
 // [pair.textFails], and rows and writes by SQLite's, or, where SQLite fails in an order of its own, by those of the text
 // with NULL for what fails. Where s4ql succeeds, no text of [stmttest.Raised.Demands] fails. It gives what is wrong, or
@@ -874,7 +876,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	tb.Helper()
 	before, at := stages(c)
 	count := func(outcome string) string {
-		p.y.reached("crossed: " + stmttest.CrossedForm(s) + ": " + outcome)
+		p.y.reached(p.crosses.Name + ": " + p.crosses.TextForm(s) + ": " + outcome)
 		return ""
 	}
 	sel, isSelect := s.(*stmt.Select)
@@ -907,6 +909,18 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		if failure := p.strayRows(raised, args, r, o, stmttest.ShowsOne(sel)); failure != "" {
 			return failure
 		}
+	}
+	// A sum over a join with a UNION ALL fails where some order of its rows does.
+	overflows := stmttest.SumsJoined(leaves, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }) &&
+		p.trial(o, stmttest.SplitSums(firstStatement(src)), args) == stmttest.GivenOverflow
+	if overflows && r.failed == "" && (c != callQueryRow || r.err == "no rows") {
+		return "a sum of it overflows in some order of its rows"
+	}
+	if overflows && (r.failed == at || r.failed == before) && r.err == stmttest.GivenOverflow {
+		if p.trial(o, firstStatement(src), args) != r.err {
+			p.y.excused(excusedLike)
+		}
+		return count(r.err)
 	}
 	if (r.failed == at || r.failed == before) && r.err != "no rows" {
 		if !p.textFails(src, s, args, r.err, o) {
@@ -961,9 +975,13 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	want, err := p.joinQuery(o)(firstStatement(src), args)
 	if err != nil {
 		want, err = p.joinQuery(o)(soft, stmttest.Used(soft, args))
+		if err != nil && err.Error() == stmttest.GivenOverflow && !all {
+			// The sum of a group overflows that nobody read, and [pair.strayRows] has judged the row before it.
+			return count("ran")
+		}
 		is.NotError(tb, err, soft)
 	}
-	return p.rowsOutcome(src, c, args, raw, r, o, "crossed: "+stmttest.CrossedForm(s)+": ran", want)
+	return p.rowsOutcome(src, c, args, raw, r, o, p.crosses.Name+": "+p.crosses.TextForm(s)+": ran", want)
 }
 
 // strayRows is [stmttest.Strays] of the rows of r, those of the select of raised with the arguments args as SQLite binds
@@ -999,6 +1017,14 @@ func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runne
 		return all
 	}
 	want := run(tb, o, callQuery, text, [][]any{stmttest.Used(text, args)}, mattnText)
+	if want.err == stmttest.GivenOverflow {
+		// A group has a sum that overflows, whose row s4ql can reach after others.
+		form.Totals = true
+		if text, keys = raised.Keyed(form); text == "" {
+			text = raised.Text(form)
+		}
+		want = run(tb, o, callQuery, text, [][]any{stmttest.Used(text, args)}, mattnText)
+	}
 	if want.failed != "" {
 		return fmt.Sprintf("SQLite gives %v for %q", want, text)
 	}
@@ -1058,7 +1084,9 @@ func (p *pair) trial(o runner, text string, args []any) string {
 	tb := p.tb
 	tb.Helper()
 	args = stmttest.Used(text, args)
-	if strings.HasPrefix(strings.ToLower(text), "select") {
+	parsed, _, err := parser.Parse(text)
+	is.NotError(tb, err, text)
+	if _, ok := parsed.Cmd.(*ast.SelectCmd); ok {
 		if _, err := p.joinQuery(o)(text, args); err != nil {
 			return err.Error()
 		}

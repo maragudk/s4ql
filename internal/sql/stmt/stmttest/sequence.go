@@ -229,6 +229,8 @@ type Sequence struct {
 	json *jsonSequence
 	// answers draws the calls of [Profile.BodyAnswers], or is nil.
 	answers *answerSequence
+	// unionOrders draws the calls of [Profile.UnionOrders], or is nil.
+	unionOrders *orderSequence
 	// windows draws every call of a profile of window functions, or is nil.
 	windows *windowSequence
 	// uniqueOrders draws every call of a sequence of [Profile.UniqueOrders], or is nil.
@@ -658,6 +660,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaJSON) {
 		q.json = newJSONSequence(q.entity(areaJSON, "tables"))
+	}
+	if p.on(areaUnionOrders) {
+		q.unionOrders = newOrderSequence(q.entity(areaUnionOrders, "tables"))
 	}
 	if p.on(areaBodyAnswers) {
 		q.answers = newAnswerSequence(q.entity(areaBodyAnswers, "tables"))
@@ -3147,6 +3152,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.json != nil {
 		return q.json.next(q.stream(areaJSON))
+	}
+	if q.unionOrders != nil {
+		return q.unionOrders.next(q.stream(areaUnionOrders))
 	}
 	if q.answers != nil {
 		return q.answers.next(q.stream(areaBodyAnswers))

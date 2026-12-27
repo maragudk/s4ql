@@ -449,6 +449,77 @@ func TestEngine_compoundSurvivor(t *testing.T) {
 	})
 }
 
+func TestEngine_compoundMixed(t *testing.T) {
+	setup := []string{
+		"create table t (k int primary key, a int not null, z real not null, v int not null, s text) strict, without rowid", "create index tz on t (z desc, v)",
+		"insert into t values (1, 1, 2.0, 9223372036854775807, 'b'), (2, 1, 3.0, -5, 'a'), (3, 2, 0.0, 7, null), (4, 2, -0.0, 6, 'c'), (5, 1, 1.0, -9223372036854775807, 'a')",
+		"create table p (k int primary key, a int not null) strict, without rowid", "insert into p values (1, 2), (2, 1)",
+	}
+	// ties has the zeros of the rows 3 and 4 in another order than its arms, and sums an overflow that only the sorted rows have.
+	const (
+		ties = "select a, z, v from t where k < 3 union select a, z, v from t where k = 3 union all select a, z, v from t where k = 4"
+		sums = "select 1 as g, v from t where k = 1 union select 1, 0 union all select 1, v from t where k = 5 union all select 1, 5"
+	)
+
+	t.Run("should give the rows of a UNION and those of the arms after it sorted together, in a body", func(t *testing.T) {
+		for _, src := range []string{
+			"select distinct z from (" + ties + ")", "select min(z) from (" + ties + ")", "select max(z) from (" + ties + ") where a = 2", "select a, min(z) from (" + ties + ") group by a",
+			"select z, count(*) from (" + ties + ") group by z", "with x as (" + ties + ") select z from x union select 9.0", "with x as (" + ties + ") select z from x union all select 9.0 union select 0.5",
+			"with x as (" + ties + ") select min(x.z) from x as x join x as y on y.a = x.a", "with x as (" + ties + ") select p.k, min(x.z) from p join x on x.a = p.a group by p.k",
+			"with x as (" + ties + "), y as (select z, a from x where a = 2) select distinct z from y", "select distinct z from (select z from (" + ties + ") union all select 7.0)",
+			"select distinct z from (select z from (" + ties + ") union select 7.0 union all select 0.0)",
+			"with x as (" + sums + ") select sum(v) from x where v < 0", "select sum(v) from (" + sums + " union all select 1, 0)", "with x as (" + sums + ") select g, sum(v), count(*) from x group by g",
+			"with x as (select s, 1 as v from t union select null, 9223372036854775807 union all select 'zz', 2 union all select 'aa', -9223372036854775807) select sum(v) from x",
+			"select sum(v) from (select x'00' as b, 9223372036854775807 as v union select x'01', -9 union all select x'', 1 union all select x'02', -100)",
+			"select sum(v) from (select 5 as a, 1 as v union select 6, 2 union all select 1, 9223372036854775807 union all select 4, -100)",
+			"select sum(v), avg(v), count(*) from (" + ties + " order by 1, 2, 3 limit 3)",
+		} {
+			t.Run(src, func(t *testing.T) { newDuo(t, 0, setup...).draws(false, src) })
+		}
+	})
+
+	t.Run("should give them in the direction of the UNION where nothing takes them, and those of a statement as they come", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		const compound = "select k from t where k in (2, 4) union select 6 union all select k from t where k in (3, 5)"
+		seen := func(src string) []string {
+			var orders []string
+			for seed := range uint64(48) {
+				d.i.e.SetSeed(seed)
+				if order := strings.Join(d.i.query(src).rows, " "); !slices.Contains(orders, order) {
+					orders = append(orders, order)
+				}
+			}
+			return slices.Sorted(slices.Values(orders))
+		}
+		is.EqualSlice(t, []string{"2 3 4 5 6", "6 5 4 3 2"}, seen("select * from ("+compound+")"))
+		is.EqualSlice(t, []string{"2 4 6 3 5", "2 4 6 5 3", "6 4 2 3 5", "6 4 2 5 3"}, seen(compound))
+	})
+
+	t.Run("should refuse a zero that the order of the groups of a sorted arm decides", func(t *testing.T) {
+		const arm = "select a, z * 0.0 as z, max(k) as k from t group by a, z * 0.0"
+		for _, src := range []string{"select 1, 1.0, 1 union select 2, 2.0, 2 union all " + arm, arm + " union select 1, 1.0, 1 union all select 2, 2.0, 2"} {
+			got := newDuo(t, 0, setup...).i.query(src)
+			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), src+": "+got.message)
+		}
+	})
+
+	t.Run("should charge the statement for the rows of the arms after the UNION in a body, and not in a statement", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		i.close()
+		i.spoolLimit = 6000
+		i.open(true, engine.Options{})
+		is.Equal(t, "", i.exec("create table t (k int primary key, a int) strict, without rowid").err)
+		for k := range 300 {
+			is.Equal(t, "", i.exec(fmt.Sprintf("insert into t values (%v, 1)", k)).err)
+		}
+		const compound = "select 1, 2 union select 1, 3 union all select k, a from t"
+		_, err := givenRows(t, i, compound)
+		is.NotError(t, err)
+		_, err = givenRows(t, i, "select count(*) from ("+compound+")")
+		is.Error(t, core.ErrSpoolLimit, err)
+	})
+}
+
 func TestEngine_compoundAccess(t *testing.T) {
 	h := &events{}
 	i := newInstance(t, engine.Options{Logger: slog.New(h)})

@@ -143,16 +143,15 @@ func (e sorterEdge) same(src string) answer {
 
 // longest is the length of the longest text, from the length from up to the limit, that src takes as
 // its argument in the engine. It requires the answer of SQLite from the engine at every length, or, where
-// refused is not empty, "not supported" with that message above the length that it returns.
-func (e sorterEdge) longest(from int, src, refused string) int {
+// unsorted is true, "string or blob too big" above the length that it returns, where SQLite does not sort the groups.
+func (e sorterEdge) longest(from int, src string, unsorted bool) int {
 	e.t.Helper()
 	longest := from - 1
 	for n := from; n <= e.limit; n++ {
 		arg := []any{strings.Repeat("a", n)}
 		want, got := e.o.run(e.t, src, oracleArgs(arg)...), e.i.queryValues(src, values(arg))
-		if refused != "" && got.err == "not supported" {
+		if unsorted && got.err == "18/18: string or blob too big" {
 			is.Equal(e.t, "", want.err, src)
-			is.True(e.t, strings.Contains(got.message, refused), got.message)
 			continue
 		}
 		is.Equal(e.t, want.String(), got.String(), fmt.Sprintf("%v with a text of %v bytes", src, n))
@@ -182,7 +181,7 @@ func TestEngine_sorterRecordLimit(t *testing.T) {
 			e.exec("delete from g")
 			e.exec(fmt.Sprintf("insert into g values (1, 'b', %d)", c.value))
 			// The header holds its own length, the type of the integer, and that of the text in two bytes.
-			is.Equal(t, e.limit-4-c.bytes, e.longest(e.limit-16, "select ?, sum(i) from g group by s order by sum(i)", ""), fmt.Sprint(c.value))
+			is.Equal(t, e.limit-4-c.bytes, e.longest(e.limit-16, "select ?, sum(i) from g group by s order by sum(i)", false), fmt.Sprint(c.value))
 		}
 	})
 
@@ -194,7 +193,7 @@ func TestEngine_sorterRecordLimit(t *testing.T) {
 				header++
 			}
 			src := "select ?, sum(i)" + strings.Repeat(", null", nulls) + " from g group by s order by sum(i)"
-			is.Equal(t, e.limit-header-1, e.longest(e.limit-header-4, src, ""), fmt.Sprint(nulls))
+			is.Equal(t, e.limit-header-1, e.longest(e.limit-header-4, src, false), fmt.Sprint(nulls))
 		}
 	})
 
@@ -206,7 +205,7 @@ func TestEngine_sorterRecordLimit(t *testing.T) {
 			"select ?, i from g group by i order by i desc",
 			"select ?, k from g group by k order by k",
 		} {
-			is.Equal(t, e.limit, e.longest(e.limit-8, src, ""), src)
+			is.Equal(t, e.limit, e.longest(e.limit-8, src, false), src)
 		}
 	})
 
@@ -216,18 +215,18 @@ func TestEngine_sorterRecordLimit(t *testing.T) {
 		// and of i, and then the argument, one byte of s, and one of i; with a LIMIT also the type of
 		// the sequence, which is 0 for the first group.
 		for _, c := range []struct {
-			src     string
-			refused string
-			limited int
+			src      string
+			unsorted bool
+			limited  int
 		}{
 			{src: "select ?, s, i from g group by s, i order by i, s"},
 			{src: "select ?, s, i from g group by s, i order by i, s limit 1", limited: 1},
 			{src: "select ?, s, i from g group by s, i order by i desc, s limit 1", limited: 1},
-			// SQLite may need no sort here, so s4ql refuses what a sort would not take.
-			{src: "select ?, s, i from g group by s, i order by s, i", refused: "ORDER BY record over the length limit for some grouping orders"},
-			{src: "select ?, s, i from g group by s, i order by s, i limit 1", refused: "ORDER BY record over the length limit for some grouping orders", limited: 1},
+			// SQLite may need no sort here, and s4ql fails as a sort would.
+			{src: "select ?, s, i from g group by s, i order by s, i", unsorted: true},
+			{src: "select ?, s, i from g group by s, i order by s, i limit 1", unsorted: true, limited: 1},
 		} {
-			is.Equal(t, e.limit-7-c.limited, e.longest(e.limit-16, c.src, c.refused), c.src)
+			is.Equal(t, e.limit-7-c.limited, e.longest(e.limit-16, c.src, c.unsorted), c.src)
 		}
 	})
 
