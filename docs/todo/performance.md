@@ -11,3 +11,18 @@
   - An `order by` is not cut after the primary key, and with goqite's index and no message ready, goqite's receive reads every message of its queue, where an index on `(queue, timeout)` would read none. The rules have no statistics, so they cannot tell the two cases apart.
 
 - **A goal for later, named by Markus on 2026-11-24, not agreed as wording in the spec: speed against SQLite.** Markus: "we're obviously focusing on correctness, but later we should be at least an order of magnitude as fast as SQLite for everything that doesn't involve network. And strive towards faster where possible, maybe because of our restrictedness." Read as: for work that does not touch the network, s4ql takes at most ten times as long as SQLite takes for the same work, and less where s4ql's restrictions allow a shorter path than SQLite has. Correctness comes first. The timings above, reported as the ratio to SQLite, are how this would be measured. Not decided: which work counts, and whether the bound becomes a test.
+
+## A benchmark suite of our own (decided 2026-12-27, not built)
+
+Markus on 2026-12-27: "What's important to us isn't the exact benchmarks but having some kind of benchmarking suite we can hillclimb slowly while maintaining correctness", and on the names and terms of the established benchmarks: "Just don't mention it unless we have to? It's our internal use anyway", "I'd rather not venture into a grey area."
+
+So, decided by the lead from that:
+
+- **The suite is our own, in the repository `maragubot/s4ql-bench`** (public, MIT, may move later), not in this one. It imports s4ql as a library.
+- **Nothing is copied or adapted from an established benchmark,** and none is named in the repository, its README, or any result: no code, statements, schemas, table or column names, or data generators. The workloads are generic OLTP shapes written anew: reads and writes of single rows by key; a subscriber-style mix of many small reads and few small writes; account transfers between rows in one transaction; order entry with long write transactions, a counter per group, and ordered `limit 1` reads; range scans with a sort and a `limit`; aggregates over a key range. The research ([oltp-benchmarks](../research/oltp-benchmarks-2026-12-27.md), [benchmark-licenses](../research/benchmark-licenses-2026-12-27.md)) says which shapes the established benchmarks stress and stays as background.
+- **Correctness is part of every run:** each operation goes to s4ql and to plain SQLite with the same seed, and the run fails if a result or the final state differs, before any time is reported. A statement that s4ql refuses fails the run too: a workload holds only what s4ql runs.
+- **What a run reports:** per workload and operation, the ratio of s4ql's time to SQLite's on the same machine, latency percentiles, and the exact counts that do not depend on timing (rows read, key lookups and scans, requests and bytes to the store per commit). The store is local or faked, with its round-trips counted and reported apart, so that the engine's time shows.
+- **When it runs:** on this machine when nothing else of s4ql runs, by hand, when performance is to be assessed, and before and after a change made for speed. Never in CI. Results are kept as files in the benchmark repository, each with the commit of s4ql it measured.
+- **First use:** a baseline, then the forms it shows as slow, which the research expects to be an ordered `limit 1` under columns pinned by `=`, `min`/`max` under a pinned prefix, a sort by another column within a key range, and an `or` of ranges.
+
+The sentence above that CI records timings on every merge to `main` no longer holds.
