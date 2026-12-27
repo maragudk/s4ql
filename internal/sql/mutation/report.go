@@ -253,6 +253,6 @@ func (r *runner) writePlan(w io.Writer, ms []mutant, eq map[string]string, jobs,
 		return minutes
 	}
 	measured := time.Duration(r.baselines.Seconds * float64(time.Second))
-	_, _ = fmt.Fprintf(w, "Measuring took %v, once for every shard. The estimates exclude it, the builds of the mutants, and the setup of the jobs.\n", measured.Round(time.Second))
+	_, _ = fmt.Fprintf(w, "Measuring took %v, once for all the shards. The estimates exclude it, the builds of the mutants, and the setup of the jobs.\n", measured.Round(time.Second))
 	_, _ = fmt.Fprintf(w, "First stage only except listed equivalents: %.1f runner-minutes\nAll stages for every mutant: %.1f runner-minutes\n", estimate(false), estimate(true))
 }

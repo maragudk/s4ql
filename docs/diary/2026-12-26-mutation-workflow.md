@@ -64,3 +64,55 @@ The per-test times of one verbose run showed where the engine's time goes: 425 o
 
 `/docs/todo/mutation.md` holds what is open in the runner.
 
+## Step 2: The pilot, the review, and a slow runner
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The brief of step 1, of which this step does: "measure a few mutants' cost first in one small dispatched run, and say what a full sample costs in runner-minutes before starting it", and the review by one Claude sub-agent on Opus and one codex reviewer on `gpt-6.3-astra`.
+**Interpretation:** Run the repaired workflow on a few mutants, size the sample from their cost, and have the change reviewed.
+**Inferred intent:** Spend the compute of a sample once, on counts that are true.
+
+### What I did
+
+Run 52013431701 drew 40 mutants in 2 shards. Both shards ended with success and 38 mutants had a result. 36 of them took 58 worker-minutes together. The other 2 used up the rest of the budget, more than an hour, without a result, because a mutant that survives runs every stage. From that I took 300 mutants, 30 to a shard, and a budget of 4 h.
+
+The review found that a test with parallel subtests was measured as 0 s, which both reviewers saw independently. I gave such a test the sum of its subtests' times, at most the time of its process. The other fixes: a shard whose budget ends before any result no longer fails the merge, the summary estimates nothing from a sample with mutants pending, the estimate of `-plan` uses the seed of the run, and a negative `-budget` is refused.
+
+I went through the four mutants of the pilot that had no result or a wrong timeout. `ReadSpool.setup` is killed by the planted bug `spoolFirstTerm`. `conn.create` and `written.leftJoins` are equivalent and listed. `buildInsertSelect` passed parameters that nothing reads to a check that a check of every argument comes before, so that code is gone.
+
+### Why
+
+A wrong timeout counts as a kill, so it hides a survivor.
+
+### What worked
+
+Two reviewers of different families found the same serious fault, and the pilot's own data showed it: the recorded times of the core's tests summed to 117 s where their process took 526 s.
+
+### What didn't work
+
+The first start of the full sample, run 52028359222, failed after 63 minutes in the job `plan`:
+
+```text
+mutation: the tests of internal/engine fail on the code as it is: timeout over the time limit of 1h0m0s
+```
+
+Its runner was about 1.7 times slower than the pilot's: `TestSimulation` took 1,791 s where it had taken 1,109 s. The limits are 2 h for measuring and 4 h for a stage now, and the summary of the run says why the measuring failed. codex had reported that such a run ends without a report, and I had put it aside as unlikely.
+
+### What I learned
+
+Go prints `--- PASS: TestX (0.00s)` for a test whose work is in parallel subtests, because it leaves their time out of the parent's.
+
+### What was tricky
+
+A limit must hold on a runner that is slower than the one that measured it. The factor is 20, and the ceiling must be three times the baseline.
+
+### What warrants review
+
+`timesWriter.times` in `/internal/sql/mutation/baseline.go`, and the removal in `/internal/engine/insertselect.go`.
+
+### Future work
+
+Measuring takes 40 to 70 minutes of a round. `TestSimulation_plantedBugs` alone is 33 to 60 of them.
+

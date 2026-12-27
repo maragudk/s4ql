@@ -130,6 +130,7 @@ func TestCompound_refusals(t *testing.T) {
 		{"select k from t where exists (select k from t union all select 1)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
 		{"select k from t where exists (select k from t union all select t.k from t join u on u.k = t.k)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
 		{"select k from t where exists (select k from t union all select k from u where u.k = 1)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
+		{"select k from t where exists (select k from t union all select u.k from u where v = 1)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
 		{"select k from t where exists (select k from t union all select k as n from u)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
 		{"select k from t where exists (select k from t union all select 1 from u as x)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},
 		{"select k from t where exists (select k from t union all select u.* from u)", "union", exists + "run it in a statement of its own first, and decide in the application by whether it gives a row" + correlated},

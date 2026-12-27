@@ -112,7 +112,7 @@ func newDistinct(offset int, from *Scan, s *scan, list *resultList, planted bugs
 	for i, it := range list.items {
 		switch {
 		case it.position >= 0:
-			d.add(distinctKey{position: it.position, item: i})
+			d.add(distinctKey{position: it.position})
 		case it.arithmetic != nil && it.arithmetic.Expression.PerRow():
 			d.resolved[i] = d.expression(it.arithmetic.Expression, of)
 			if d.computed(d.resolved[i]) < 0 {
