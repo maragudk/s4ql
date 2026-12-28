@@ -58,7 +58,8 @@ func (e *Engine) CheckTexts() error {
 	e.texts.mu.Lock()
 	defer e.texts.mu.Unlock()
 	for key, p := range e.texts.byKey {
-		s, part := p.statement, stmt.Part{}
+		var s stmt.Statement
+		var part stmt.Part
 		if key.split {
 			parts, err := stmt.Split(key.src)
 			if err != nil || len(parts) != 1 {
