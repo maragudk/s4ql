@@ -192,7 +192,7 @@ type limitDraw struct {
 	// shows is the column of the statement around a correlated subquery that the subquery gives in place of one of its own,
 	// or "".
 	shows string
-	// one is whether the list has one column of integers.
+	// one is whether the list has one column, of integers unless shows is set.
 	one, distinct bool
 	// loose is whether every LIMIT does, that of an EXISTS.
 	loose bool
@@ -333,13 +333,6 @@ func (d *limitDraw) subquery() {
 		d.form, d.one, d.outer, d.tail = "correlated subquery", true, map[string]string{"g": "s.g", "d": "s.d", "h": "s.k"}, ") as x from stock as s order by s.k"
 		d.head = "select s.k, ("
 		d.refs[0].prefix = "l."
-		if n == 10 {
-			d.shows = d.pick("s.w", "s.g", "s.c")
-			if d.r.IntN(3) == 0 {
-				d.shows, d.tail = d.pick("s.w", "s.g"), ") order by s.k"
-				d.head = d.pick("select s.k, s.w from stock as s where s.k >= (", "select s.k, s.w from stock as s where s.k in (")
-			}
-		}
 	default:
 		d.form, d.outer, d.loose, d.maximum = "EXISTS", map[string]string{"g": "s.g"}, true, ""
 		d.head, d.tail = "select s.k from stock as s where "+d.pick("", "not ")+"exists (", ") order by s.k"
@@ -369,8 +362,7 @@ func (d *limitDraw) body() {
 
 // decide draws the conditions, the order, and the list of a statement whose rows do not tie or show the same.
 func (d *limitDraw) decide() {
-	// A column of the statement around it decides by the list what no key or unique set needs to.
-	byList := (d.shows != "" || d.r.IntN(5) < 2) && d.form != "window" && d.form != "number" && d.shown == nil
+	byList := d.r.IntN(5) < 2 && d.form != "window" && d.form != "number" && d.shown == nil
 	for i, ref := range d.refs {
 		var sets [][]string
 		for _, set := range ref.table.sets {
@@ -445,10 +437,6 @@ func (d *limitDraw) listOrder() {
 
 // lists draws the list: of what the order and the pins decide if fixed, or of any columns.
 func (d *limitDraw) lists(fixed bool) {
-	if d.shows != "" {
-		d.list = []limitItem{{text: d.shows, bare: true}}
-		return
-	}
 	for i := range d.refs {
 		var columns []string
 		for _, column := range d.columns(i) {
@@ -580,7 +568,7 @@ func (d *limitDraw) decided() string {
 				}
 			}
 			how = "a list"
-			if d.shows != "" && d.list[0].text == d.shows {
+			if d.shows != "" {
 				how = "a column of the statement around it"
 			}
 		}
@@ -666,7 +654,25 @@ func (d *limitDraw) call() Call {
 	refused.Refusal = d.form + ": " + why
 	c.Follows = refused.Refusal
 	d.s.queue = append(d.s.queue, c)
+	if d.form == "correlated subquery" {
+		d.s.queue = append(d.s.queue, other.showing(len(refused.Src)).written(limit))
+	}
 	return refused
+}
+
+// showing gives the correlated subquery with a column of the statement around it in place of its own list, which is
+// the same in all of its rows, so that any order decides it. n chooses the column and the place of the subquery, and
+// nothing is drawn, so that the sequence goes on as without it.
+func (d limitDraw) showing(n int) *limitDraw {
+	d.shows = []string{"s.w", "s.g", "s.c"}[n%3]
+	switch n / 3 % 4 {
+	case 0:
+		d.shows, d.head, d.tail = "s.w", "select s.k, s.w from stock as s where s.k >= (", ") order by s.k"
+	case 1:
+		d.shows, d.head, d.tail = "s.g", "select s.k, s.w from stock as s where s.k in (", ") order by s.k"
+	}
+	d.list = []limitItem{{text: d.shows, bare: true}}
+	return &d
 }
 
 // limit draws the count, as a literal or, below 0, for an argument of the number before it.

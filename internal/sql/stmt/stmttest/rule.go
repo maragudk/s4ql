@@ -2320,7 +2320,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 		return slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position })
 	}
 	if q.Distinct {
-		// A list of one column, which is the only one that the ORDER BY can name.
+		// An ORDER BY can name only the one result column, so no two rows tie in it.
 		none := func(int) bool { return false }
 		if q.OrderBy == nil {
 			if _, ok := TellsApart(columns, sets, none, m.pinned(0)); ok {

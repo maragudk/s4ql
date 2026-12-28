@@ -16294,86 +16294,87 @@ limittext	307	102	begin ok
 limittext	258	86	call begin
 limittext	22	7	call begin in a transaction
 limittext	7	2	call begin read-only in a transaction
-limittext	1568	522	call exec
+limittext	1563	521	call exec
 limittext	19	6	call exec with arguments
 limittext	643	214	call prepare, exec
-limittext	338	112	call prepare, exec several times
-limittext	6	2	call prepare, exec several times with arguments
+limittext	336	112	call prepare, exec several times
+limittext	5	1	call prepare, exec several times with arguments
 limittext	8	2	call prepare, exec with arguments
-limittext	292	97	call prepare, query
-limittext	165	55	call prepare, query with arguments
+limittext	294	98	call prepare, query
+limittext	166	55	call prepare, query with arguments
 limittext	511	170	call query
-limittext	294	98	call query row
-limittext	176	58	call query row with arguments
+limittext	295	98	call query row
+limittext	177	59	call query row with arguments
 limittext	274	91	call query with arguments
-limittext	4876	1625	compared with SQLite
+limittext	4879	1626	compared with SQLite
 limittext	7	2	createindex attempt to write a readonly database
 limittext	17	5	createindex no such table
 limittext	94	31	createindex ok
 limittext	215	71	createtable ok
 limittext	156	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-limittext	46	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+limittext	44	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
 limittext	25	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 limittext	9	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 limittext	63	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-limittext	338	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+limittext	336	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 limittext	48	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-limittext	3	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
+limittext	2	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 limittext	426	142	insert no such table
-limittext	2078	692	insert ok
-limittext	5	1	reached: LIMIT under an ORDER BY that can tie not supported
+limittext	2073	691	insert ok
+limittext	3	1	reached: LIMIT under an ORDER BY that can tie not supported
 limittext	153	51	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 limittext	1323	441	reached: NULL literal into a column that takes NULL ok
 limittext	5	1	reached: create index if not exists attempt to write a readonly database
 limittext	76	25	reached: create index if not exists did its work
 limittext	16	5	reached: create index if not exists no such table
 limittext	171	57	reached: create table if not exists did its work
-limittext	9	3	reached: delete WHERE that reads a get of one key ok, rows changed
+limittext	8	2	reached: delete WHERE that reads a get of one key ok, rows changed
 limittext	3	1	reached: delete with WHERE attempt to write a readonly database
 limittext	20	6	reached: delete with WHERE ok, no row found
-limittext	21	7	reached: delete with WHERE ok, rows changed
+limittext	20	6	reached: delete with WHERE ok, rows changed
 limittext	241	80	reached: insert into INT attempt to write a readonly database
-limittext	2078	692	reached: insert into INT ok
+limittext	2073	691	reached: insert into INT ok
 limittext	241	80	reached: insert without a list attempt to write a readonly database
-limittext	2078	692	reached: insert without a list ok
+limittext	2073	691	reached: insert without a list ok
 limittext	5	1	reached: limittext: DISTINCT over a left join
-limittext	52	17	reached: limittext: DISTINCT over a table
+limittext	51	17	reached: limittext: DISTINCT over a table
 limittext	4	1	reached: limittext: DISTINCT over a table: duplicates dropped
 limittext	13	4	reached: limittext: DISTINCT over an inner join
 limittext	3	1	reached: limittext: DISTINCT over an inner join: duplicates dropped
 limittext	12	4	reached: limittext: EXISTS: no value of a row
-limittext	28	9	reached: limittext: IN in WHERE
-limittext	14	4	reached: limittext: LIMIT 0
+limittext	36	12	reached: limittext: IN in WHERE
+limittext	13	4	reached: limittext: LIMIT 0
 limittext	3	1	reached: limittext: NULL in the ORDER BY of a window
-limittext	11	3	reached: limittext: a merged body under DISTINCT and LIMIT
-limittext	12	4	reached: limittext: a merged body under LIMIT alone
+limittext	12	4	reached: limittext: a merged body under DISTINCT and LIMIT
+limittext	11	3	reached: limittext: a merged body under LIMIT alone
 limittext	20	6	reached: limittext: a merged body under ORDER BY and LIMIT
 limittext	6	2	reached: limittext: a streamed body under DISTINCT and LIMIT
 limittext	6	2	reached: limittext: a streamed body under LIMIT alone
-limittext	8	2	reached: limittext: a streamed body under ORDER BY and LIMIT
+limittext	7	2	reached: limittext: a streamed body under ORDER BY and LIMIT
 limittext	61	20	reached: limittext: a subquery with ORDER BY and LIMIT
 limittext	43	14	reached: limittext: body merged
-limittext	20	6	reached: limittext: body streamed
+limittext	19	6	reached: limittext: body streamed
 limittext	8	2	reached: limittext: body: a pin of a key
-limittext	16	5	reached: limittext: body: a pin of a part of a key
+limittext	17	5	reached: limittext: body: a pin of a part of a key
 limittext	9	3	reached: limittext: body: a pin of a part of a unique set
-limittext	17	5	reached: limittext: body: a pin of a unique set
+limittext	16	5	reached: limittext: body: a pin of a unique set
 limittext	18	6	reached: limittext: body: an order
 limittext	12	4	reached: limittext: condition over a merged body: full scan
-limittext	12	4	reached: limittext: condition over a merged body: index
-limittext	7	2	reached: limittext: condition over a merged body: primary key
+limittext	11	3	reached: limittext: condition over a merged body: index
+limittext	8	2	reached: limittext: condition over a merged body: primary key
 limittext	5	1	reached: limittext: condition that drops rows of a streamed body with a window function
+limittext	13	4	reached: limittext: correlated subquery: a column of the statement around it
 limittext	20	6	reached: limittext: correlated subquery: a list
 limittext	5	1	reached: limittext: correlated subquery: a pin of a key
-limittext	7	2	reached: limittext: correlated subquery: a pin of a part of a key
-limittext	7	2	reached: limittext: correlated subquery: a pin of a unique set
+limittext	8	2	reached: limittext: correlated subquery: a pin of a part of a key
+limittext	8	2	reached: limittext: correlated subquery: a pin of a unique set
 limittext	16	5	reached: limittext: correlated subquery: an order
 limittext	7	2	reached: limittext: count of rows that the LIMIT leaves out
-limittext	45	15	reached: limittext: count(*) over () over a table
+limittext	44	14	reached: limittext: count(*) over () over a table
 limittext	7	2	reached: limittext: delete with in
 limittext	13	4	reached: limittext: delete with in that changes no row
 limittext	7	2	reached: limittext: delete with in that the rules refuse
-limittext	29	9	reached: limittext: distinct: a list
+limittext	28	9	reached: limittext: distinct: a list
 limittext	17	5	reached: limittext: distinct: a pin of a part of a key
 limittext	7	2	reached: limittext: distinct: a pin of a part of a unique set
 limittext	12	4	reached: limittext: distinct: a pin of a unique set
@@ -16384,28 +16385,28 @@ limittext	4	1	reached: limittext: duplicate next to its first row
 limittext	23	7	reached: limittext: first row of a DISTINCT
 limittext	78	26	reached: limittext: first row of a join
 limittext	18	6	reached: limittext: first row of a window function
-limittext	16	5	reached: limittext: first row over a body
+limittext	17	5	reached: limittext: first row over a body
 limittext	13	4	reached: limittext: follows a refusal: body: add the rest of a key or a unique set to the order
-limittext	4	1	reached: limittext: follows a refusal: body: compare with = in place of IN
+limittext	3	1	reached: limittext: follows a refusal: body: compare with = in place of IN
 limittext	10	3	reached: limittext: follows a refusal: body: pin outside of an OR
 limittext	10	3	reached: limittext: follows a refusal: correlated subquery: add the rest of a key or a unique set to the order
 limittext	3	1	reached: limittext: follows a refusal: correlated subquery: compare with = in place of IN
 limittext	19	6	reached: limittext: follows a refusal: distinct: add the rest of a key or a unique set to the order
 limittext	3	1	reached: limittext: follows a refusal: distinct: list no REAL
-limittext	4	1	reached: limittext: follows a refusal: distinct: list what the order or a condition decides
+limittext	3	1	reached: limittext: follows a refusal: distinct: list what the order or a condition decides
 limittext	5	1	reached: limittext: follows a refusal: distinct: pin outside of an OR
-limittext	26	8	reached: limittext: follows a refusal: groups: order by every group
+limittext	25	8	reached: limittext: follows a refusal: groups: order by every group
 limittext	15	5	reached: limittext: follows a refusal: join: add the rest of a key or a unique set to the order
 limittext	4	1	reached: limittext: follows a refusal: join: compare with = in place of IN
 limittext	4	1	reached: limittext: follows a refusal: join: compare with = in place of a range
 limittext	4	1	reached: limittext: follows a refusal: join: compare with a value in place of a column
-limittext	13	4	reached: limittext: follows a refusal: join: list no REAL
+limittext	12	4	reached: limittext: follows a refusal: join: list no REAL
 limittext	8	2	reached: limittext: follows a refusal: join: pin outside of an OR
-limittext	6	2	reached: limittext: follows a refusal: number: add the rest of a key or a unique set to the order
+limittext	7	2	reached: limittext: follows a refusal: number: add the rest of a key or a unique set to the order
 limittext	4	1	reached: limittext: follows a refusal: number: pin outside of an OR
 limittext	21	7	reached: limittext: follows a refusal: select: add the rest of a key or a unique set to the order
 limittext	4	1	reached: limittext: follows a refusal: select: compare with = in place of IN
-limittext	6	2	reached: limittext: follows a refusal: select: compare with a value in place of a column
+limittext	5	1	reached: limittext: follows a refusal: select: compare with a value in place of a column
 limittext	5	1	reached: limittext: follows a refusal: select: list no REAL
 limittext	10	3	reached: limittext: follows a refusal: select: list what the order or a condition decides
 limittext	7	2	reached: limittext: follows a refusal: select: pin outside of an OR
@@ -16416,21 +16417,21 @@ limittext	3	1	reached: limittext: follows a refusal: window: pin outside of an O
 limittext	28	9	reached: limittext: in in a select of one table
 limittext	9	3	reached: limittext: in in delivered order
 limittext	12	4	reached: limittext: inner join in sorted order with LIMIT
-limittext	6	2	reached: limittext: inner join that is empty before it reads
+limittext	7	2	reached: limittext: inner join that is empty before it reads
 limittext	6	2	reached: limittext: inner join that looks up by 2 of 3 columns of the key
 limittext	6	2	reached: limittext: inner join that looks up by a key of one column
-limittext	32	10	reached: limittext: inner join that looks up by an index
+limittext	33	11	reached: limittext: inner join that looks up by an index
 limittext	10	3	reached: limittext: inner join with rows
-limittext	25	8	reached: limittext: inner join without a row
-limittext	44	14	reached: limittext: join: a list
+limittext	26	8	reached: limittext: inner join without a row
+limittext	45	15	reached: limittext: join: a list
 limittext	15	5	reached: limittext: join: a pin of a key
 limittext	19	6	reached: limittext: join: a pin of a part of a key
 limittext	9	3	reached: limittext: join: a pin of a part of a unique set
 limittext	19	6	reached: limittext: join: a pin of a unique set
 limittext	10	3	reached: limittext: join: an order
-limittext	21	7	reached: limittext: left join in sorted order with LIMIT
+limittext	20	6	reached: limittext: left join in sorted order with LIMIT
 limittext	6	2	reached: limittext: left join that is empty before it reads
-limittext	18	6	reached: limittext: left join that looks up by 1 of 3 columns of the key
+limittext	17	5	reached: limittext: left join that looks up by 1 of 3 columns of the key
 limittext	11	3	reached: limittext: left join that looks up by 2 of 3 columns of the key
 limittext	23	7	reached: limittext: left join that looks up by an index
 limittext	12	4	reached: limittext: left join with rows
@@ -16439,100 +16440,100 @@ limittext	6	2	reached: limittext: number: a pin of a key
 limittext	22	7	reached: limittext: number: a pin of a part of a key
 limittext	4	1	reached: limittext: number: a pin of a part of a unique set
 limittext	11	3	reached: limittext: number: a pin of a unique set
-limittext	11	3	reached: limittext: number: an order
+limittext	12	4	reached: limittext: number: an order
 limittext	5	1	reached: limittext: or in WHERE
 limittext	10	3	reached: limittext: or in a select of one table
 limittext	6	2	reached: limittext: or in a subquery
-limittext	84	28	reached: limittext: refused by the rules: LIMIT
+limittext	82	27	reached: limittext: refused by the rules: LIMIT
 limittext	29	9	reached: limittext: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
-limittext	15	5	reached: limittext: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
+limittext	14	4	reached: limittext: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
 limittext	45	15	reached: limittext: refused by the rules: LIMIT over a body whose rows can tie
 limittext	49	16	reached: limittext: refused by the rules: LIMIT under an ORDER BY that can tie
-limittext	67	22	reached: limittext: refused by the rules: LIMIT without ORDER BY
-limittext	13	4	reached: limittext: refused by the rules: row_number under an ORDER BY that can tie
-limittext	10	3	reached: limittext: refused: body: add the rest of a key or a unique set to the order
+limittext	66	22	reached: limittext: refused by the rules: LIMIT without ORDER BY
+limittext	14	4	reached: limittext: refused by the rules: row_number under an ORDER BY that can tie
+limittext	11	3	reached: limittext: refused: body: add the rest of a key or a unique set to the order
 limittext	3	1	reached: limittext: refused: body: compare with = in place of a range
-limittext	5	1	reached: limittext: refused: body: compare with a value in place of a column
+limittext	4	1	reached: limittext: refused: body: compare with a value in place of a column
 limittext	8	2	reached: limittext: refused: body: pin outside of an OR
 limittext	14	4	reached: limittext: refused: correlated subquery: add the rest of a key or a unique set to the order
 limittext	4	1	reached: limittext: refused: correlated subquery: compare with = in place of IN
-limittext	6	2	reached: limittext: refused: correlated subquery: pin outside of an OR
+limittext	8	2	reached: limittext: refused: correlated subquery: pin outside of an OR
 limittext	18	6	reached: limittext: refused: distinct: add the rest of a key or a unique set to the order
 limittext	3	1	reached: limittext: refused: distinct: list no REAL
-limittext	5	1	reached: limittext: refused: distinct: list what the order or a condition decides
+limittext	4	1	reached: limittext: refused: distinct: list what the order or a condition decides
 limittext	5	1	reached: limittext: refused: distinct: pin outside of an OR
-limittext	25	8	reached: limittext: refused: groups: order by every group
+limittext	24	8	reached: limittext: refused: groups: order by every group
 limittext	18	6	reached: limittext: refused: join: add the rest of a key or a unique set to the order
 limittext	4	1	reached: limittext: refused: join: compare with = in place of IN
 limittext	3	1	reached: limittext: refused: join: compare with = in place of IS NULL
 limittext	5	1	reached: limittext: refused: join: compare with = in place of a range
 limittext	3	1	reached: limittext: refused: join: compare with a value in place of a column
-limittext	14	4	reached: limittext: refused: join: list no REAL
+limittext	13	4	reached: limittext: refused: join: list no REAL
 limittext	8	2	reached: limittext: refused: join: pin outside of an OR
-limittext	4	1	reached: limittext: refused: number: add the rest of a key or a unique set to the order
+limittext	5	1	reached: limittext: refused: number: add the rest of a key or a unique set to the order
 limittext	3	1	reached: limittext: refused: number: pin outside of an OR
 limittext	45	15	reached: limittext: refused: select: add the rest of a key or a unique set to the order
 limittext	8	2	reached: limittext: refused: select: compare with = in place of IN
 limittext	6	2	reached: limittext: refused: select: compare with = in place of a range
-limittext	8	2	reached: limittext: refused: select: compare with a value in place of a column
+limittext	7	2	reached: limittext: refused: select: compare with a value in place of a column
 limittext	8	2	reached: limittext: refused: select: list no REAL
 limittext	16	5	reached: limittext: refused: select: list what the order or a condition decides
 limittext	21	7	reached: limittext: refused: select: pin outside of an OR
 limittext	20	6	reached: limittext: refused: subquery of IN: add the rest of a key or a unique set to the order
 limittext	4	1	reached: limittext: refused: subquery of IN: compare with = in place of IN
 limittext	4	1	reached: limittext: refused: subquery of IN: list what the order or a condition decides
-limittext	5	1	reached: limittext: refused: subquery: add the rest of a key or a unique set to the order
-limittext	4	1	reached: limittext: refused: subquery: compare with = in place of IN
+limittext	4	1	reached: limittext: refused: subquery: add the rest of a key or a unique set to the order
+limittext	3	1	reached: limittext: refused: subquery: compare with = in place of IN
 limittext	7	2	reached: limittext: refused: window: add the rest of a key or a unique set to the order
 limittext	3	1	reached: limittext: refused: window: compare with = in place of IN
 limittext	3	1	reached: limittext: refused: window: compare with = in place of a range
 limittext	9	3	reached: limittext: row that IN beside no value leaves out
 limittext	11	3	reached: limittext: row that IN beside values leaves out
 limittext	13	4	reached: limittext: row that IN beside values lets through
-limittext	56	18	reached: limittext: row_number over a table
+limittext	57	19	reached: limittext: row_number over a table
 limittext	8	2	reached: limittext: rows that differ in the last column alone
-limittext	67	22	reached: limittext: rows without an ORDER BY
-limittext	17	5	reached: limittext: scalar subquery in the select list
-limittext	37	12	reached: limittext: select by 1 of 3 columns of the key
+limittext	68	22	reached: limittext: rows without an ORDER BY
+limittext	21	7	reached: limittext: scalar subquery in the select list
+limittext	35	11	reached: limittext: select by 1 of 3 columns of the key
 limittext	5	1	reached: limittext: select by 2 of 3 columns of the key
-limittext	53	17	reached: limittext: select by a key of one column
-limittext	27	9	reached: limittext: select by an index
+limittext	52	17	reached: limittext: select by a key of one column
+limittext	26	8	reached: limittext: select by an index
 limittext	6	2	reached: limittext: select by every column of the key
-limittext	55	18	reached: limittext: select by every row
+limittext	57	19	reached: limittext: select by every row
 limittext	35	11	reached: limittext: select in delivered order
 limittext	3	1	reached: limittext: select in delivered order backward with LIMIT
 limittext	11	3	reached: limittext: select in delivered order with LIMIT
-limittext	24	8	reached: limittext: select in sorted order with LIMIT
-limittext	19	6	reached: limittext: select of one table
+limittext	26	8	reached: limittext: select in sorted order with LIMIT
+limittext	33	11	reached: limittext: select of one table
 limittext	20	6	reached: limittext: select that is empty before it reads
-limittext	23	7	reached: limittext: select with GROUP BY
-limittext	59	19	reached: limittext: select with rows
-limittext	28	9	reached: limittext: select without a row
-limittext	67	22	reached: limittext: select: a list
-limittext	24	8	reached: limittext: select: a pin of a key
-limittext	58	19	reached: limittext: select: a pin of a part of a key
-limittext	20	6	reached: limittext: select: a pin of a part of a unique set
-limittext	28	9	reached: limittext: select: a pin of a unique set
+limittext	22	7	reached: limittext: select with GROUP BY
+limittext	57	19	reached: limittext: select with rows
+limittext	27	9	reached: limittext: select without a row
+limittext	66	22	reached: limittext: select: a list
+limittext	23	7	reached: limittext: select: a pin of a key
+limittext	57	19	reached: limittext: select: a pin of a part of a key
+limittext	19	6	reached: limittext: select: a pin of a part of a unique set
+limittext	27	9	reached: limittext: select: a pin of a unique set
 limittext	55	18	reached: limittext: select: an order
-limittext	63	21	reached: limittext: selects in a chain: 2
+limittext	62	20	reached: limittext: selects in a chain: 2
 limittext	6	2	reached: limittext: sorted order with LIMIT
 limittext	4	1	reached: limittext: streamed body that is not run
-limittext	20	6	reached: limittext: streamed body with a window function
+limittext	19	6	reached: limittext: streamed body with a window function
 limittext	17	5	reached: limittext: subquery of IN: a list
 limittext	9	3	reached: limittext: subquery of IN: a pin of a part of a key
 limittext	3	1	reached: limittext: subquery of IN: a pin of a part of a unique set
 limittext	4	1	reached: limittext: subquery of IN: a pin of a unique set
 limittext	13	4	reached: limittext: subquery of IN: an order
-limittext	12	4	reached: limittext: subquery that differs from row to row
-limittext	6	2	reached: limittext: subquery that names two columns
-limittext	19	6	reached: limittext: subquery with ORDER BY and LIMIT
+limittext	23	7	reached: limittext: subquery that differs from row to row
+limittext	10	3	reached: limittext: subquery that names two columns
+limittext	33	11	reached: limittext: subquery with ORDER BY and LIMIT
 limittext	17	5	reached: limittext: subquery with a value twice
 limittext	14	4	reached: limittext: subquery without a row
-limittext	12	4	reached: limittext: subquery without a row for a row
+limittext	16	5	reached: limittext: subquery without a row for a row
 limittext	9	3	reached: limittext: subquery: a list
 limittext	3	1	reached: limittext: subquery: a pin of a key
 limittext	5	1	reached: limittext: subquery: a pin of a part of a key
-limittext	4	1	reached: limittext: subquery: a pin of a part of a unique set
+limittext	3	1	reached: limittext: subquery: a pin of a part of a unique set
 limittext	5	1	reached: limittext: subquery: a pin of a unique set
 limittext	11	3	reached: limittext: subquery: an order
 limittext	9	3	reached: limittext: total of a body whose rows a LIMIT leaves out
@@ -16541,25 +16542,25 @@ limittext	8	2	reached: limittext: update with in that changes no row
 limittext	3	1	reached: limittext: update with in that the rules refuse
 limittext	32	10	reached: limittext: window function over no row
 limittext	42	14	reached: limittext: window function with LIMIT
-limittext	17	5	reached: limittext: window in another order than that of the scan
-limittext	18	6	reached: limittext: window whose first term ties
+limittext	18	6	reached: limittext: window in another order than that of the scan
+limittext	19	6	reached: limittext: window whose first term ties
 limittext	17	5	reached: limittext: window with a descending term
 limittext	4	1	reached: limittext: window: a pin of a key
 limittext	16	5	reached: limittext: window: a pin of a part of a key
 limittext	8	2	reached: limittext: window: a pin of a part of a unique set
-limittext	7	2	reached: limittext: window: a pin of a unique set
+limittext	6	2	reached: limittext: window: a pin of a unique set
 limittext	5	1	reached: limittext: window: an order
 limittext	8	2	reached: limittext: write in a read-only transaction
-limittext	238	79	reached: listed: SQLite's error when it prepares the text
-limittext	25	8	reached: listed: a prepared statement run again
-limittext	132	44	reached: listed: in a read-only transaction
-limittext	342	114	reached: listed: in a write transaction
+limittext	237	79	reached: listed: SQLite's error when it prepares the text
+limittext	22	7	reached: listed: a prepared statement run again
+limittext	136	45	reached: listed: in a read-only transaction
+limittext	346	115	reached: listed: in a write transaction
 limittext	98	32	reached: literal empty text
-limittext	8913	2971	reached: literal integer
+limittext	8907	2969	reached: literal integer
 limittext	1390	463	reached: literal null
-limittext	1324	441	reached: literal real
+limittext	1322	440	reached: literal real
 limittext	700	233	reached: literal real -0.0
-limittext	5308	1769	reached: literal text
+limittext	5304	1768	reached: literal text
 limittext	3	1	reached: several statements through prepare, exec not supported
 limittext	6	2	reached: several statements: 5 statements failed
 limittext	29	9	reached: several statements: 5 statements ok
@@ -16570,23 +16571,23 @@ limittext	5	1	reached: several statements: failed after a statement ran: attempt
 limittext	697	232	reached: several statements: insert that ran
 limittext	29	9	reached: several statements: ok
 limittext	35	11	reached: several statements: statements that depend on each other first
-limittext	38	12	reached: statement whose subqueries each found one row or none, judged
-limittext	18	6	reached: subquery compared by = on either side ok
-limittext	18	6	reached: subquery of another table ok
-limittext	5	1	reached: subquery that finds no row
+limittext	37	12	reached: statement whose subqueries each found one row or none, judged
+limittext	17	5	reached: subquery compared by = on either side ok
+limittext	17	5	reached: subquery of another table ok
+limittext	4	1	reached: subquery that finds no row
 limittext	10	3	reached: subquery whose first row has a value
-limittext	147	49	reached: table read back after an update or a delete
+limittext	142	47	reached: table read back after an update or a delete
 limittext	3	1	reached: update with WHERE attempt to write a readonly database
-limittext	36	12	reached: update with WHERE ok, no row found
+limittext	35	11	reached: update with WHERE ok, no row found
 limittext	7	2	reached: update with WHERE ok, rows changed
-limittext	9	3	reached: update with a subquery through exec ok
+limittext	8	2	reached: update with a subquery through exec ok
 limittext	5	1	reached: update with a subquery through prepare, exec several times ok
 limittext	8	2	reached: update with a subquery: subquery of several rows
-limittext	5	1	reached: update with a subquery: subquery that finds no row
-limittext	703	234	reached: upsert do nothing on a conflict ok
-limittext	968	322	reached: upsert do nothing without a conflict ok
+limittext	4	1	reached: update with a subquery: subquery that finds no row
+limittext	702	234	reached: upsert do nothing on a conflict ok
+limittext	967	322	reached: upsert do nothing without a conflict ok
 limittext	191	63	reached: upsert in a read-only transaction attempt to write a readonly database
-limittext	407	135	reached: upsert prepared and run again ok
+limittext	404	134	reached: upsert prepared and run again ok
 limittext	83	27	read-only transaction begin ok
 limittext	32	10	read-only transaction commit ok on a pinned connection
 limittext	32	10	read-only transaction commit ok through the pool
@@ -16597,39 +16598,39 @@ limittext	10	3	read-only transaction: call prepare outside, query in the transac
 limittext	241	80	read-only transaction: insert attempt to write a readonly database
 limittext	8	2	read-only transaction: insert no such table
 limittext	6	2	read-only transaction: reached: several statements: failed
-limittext	29	9	read-only transaction: rows left open
-limittext	22	7	read-only transaction: select ok with rows
-limittext	20	6	select no rows
-limittext	110	36	select no such table
-limittext	318	106	select ok
-limittext	196	65	select ok with rows
+limittext	30	10	read-only transaction: rows left open
+limittext	23	7	read-only transaction: select ok with rows
+limittext	19	6	select no rows
+limittext	112	37	select no such table
+limittext	326	108	select ok
+limittext	198	66	select ok with rows
 limittext	224	74	write transaction begin ok
 limittext	12	4	write transaction commit ok after a create table
-limittext	65	21	write transaction commit ok after a failed call
-limittext	79	26	write transaction commit ok after an insert
-limittext	68	22	write transaction commit ok on a pinned connection
+limittext	64	21	write transaction commit ok after a failed call
+limittext	78	26	write transaction commit ok after an insert
+limittext	67	22	write transaction commit ok on a pinned connection
 limittext	94	31	write transaction commit ok through the pool
 limittext	16	5	write transaction commit ok while rows are open
 limittext	7	2	write transaction rollback ok after a create table
-limittext	19	6	write transaction rollback ok after a failed call
+limittext	20	6	write transaction rollback ok after a failed call
 limittext	29	9	write transaction rollback ok after an insert
-limittext	31	10	write transaction rollback ok on a pinned connection
+limittext	32	10	write transaction rollback ok on a pinned connection
 limittext	31	10	write transaction rollback ok through the pool
 limittext	7	2	write transaction rollback ok while rows are open
 limittext	5	1	write transaction: call exec with arguments
-limittext	34	11	write transaction: call prepare outside, query in the transaction with arguments
-limittext	22	7	write transaction: call prepare, query with arguments
+limittext	33	11	write transaction: call prepare outside, query in the transaction with arguments
+limittext	21	7	write transaction: call prepare, query with arguments
 limittext	9	3	write transaction: call query beside the transaction
 limittext	24	8	write transaction: call query row with arguments
-limittext	31	10	write transaction: call query with arguments
-limittext	229	76	write transaction: call query, rows left open
+limittext	29	9	write transaction: call query with arguments
+limittext	230	76	write transaction: call query, rows left open
 limittext	9	3	write transaction: createtable ok
 limittext	108	36	write transaction: insert no such table
-limittext	582	194	write transaction: insert ok
+limittext	578	192	write transaction: insert ok
 limittext	11	3	write transaction: reached: several statements: ok
 limittext	70	23	write transaction: rows left open
 limittext	20	6	write transaction: select ok with rows after a write of the transaction
-limittext	19	6	write transaction: select while rows are open
+limittext	21	7	write transaction: select while rows are open
 bodychains	463	154	begin ok
 bodychains	16	5	beside a write transaction: select ok with rows
 bodychains	342	114	call begin

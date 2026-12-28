@@ -992,6 +992,9 @@ func TestOrderRule(t *testing.T) {
 		{"select k from t where a in (select distinct b + 1 from q where b = 2 limit 1)", ""},
 		{"select k from t where a in (select distinct b + s from q where b = 2 limit 1)", "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY (at offset 75)"},
 		{"delete from t where a in (select distinct t.k from q limit 1)", ""},
+		// One of EXISTS needs no order, also on a side of an OR.
+		{"select k from t where k = 1 or exists (select b from q limit 1)", ""},
+		{"select k from t where k = 1 or not exists (select distinct b from q where b > 2 limit 2)", ""},
 		// The subqueries come first, in the order of the text, and then the select.
 		{"select * from t where k = (select v from u order by v limit 1) order by a limit 1", ""},
 		{"select * from t where k > (select v from u order by v limit 1) order by a limit 1", fmt.Sprintf(ties, 80)},
