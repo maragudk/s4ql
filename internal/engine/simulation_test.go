@@ -7136,6 +7136,42 @@ func nightShares[C comparable](cells []C, most int) [][]int {
 	return shares
 }
 
+// bugProfiles are the profiles that names lists, joined by commas, or every profile for "". A name that no profile has
+// is an error, so that a typo cannot leave its bugs out.
+func bugProfiles(names string) ([]*stmttest.Profile, error) {
+	if names == "" {
+		return stmttest.Profiles, nil
+	}
+	var profiles []*stmttest.Profile
+	for name := range strings.SplitSeq(names, ",") {
+		i := slices.IndexFunc(stmttest.Profiles, func(p *stmttest.Profile) bool { return p.Name == name })
+		if i == -1 {
+			return nil, fmt.Errorf("no profile has the name %q", name)
+		}
+		profiles = append(profiles, stmttest.Profiles[i])
+	}
+	return profiles, nil
+}
+
+func TestBugProfiles(t *testing.T) {
+	t.Run("should give the profiles that the text names, and every profile for no text", func(t *testing.T) {
+		profiles, err := bugProfiles("windows,cte")
+		is.NotError(t, err)
+		is.EqualSlice(t, []*stmttest.Profile{stmttest.Windows, stmttest.CTE}, profiles)
+
+		profiles, err = bugProfiles("")
+		is.NotError(t, err)
+		is.EqualSlice(t, stmttest.Profiles, profiles)
+	})
+
+	for _, names := range []string{"window", "windows,", "windows, cte", ","} {
+		t.Run(fmt.Sprintf("should refuse %q", names), func(t *testing.T) {
+			_, err := bugProfiles(names)
+			is.True(t, err != nil)
+		})
+	}
+}
+
 func TestNightShares(t *testing.T) {
 	t.Run("should give every index to one share, whose indexes are of one cell and no more than the most", func(t *testing.T) {
 		cells := strings.Split("a b a a c a a b a a a", " ")
@@ -7342,7 +7378,8 @@ func TestShiftOf(t *testing.T) {
 // until two seeds have found the bug by its own violation. Each detecting seed runs once per
 // workload without any bug and must find nothing. With S4QL_ENGINE_SIM_SEEDS, it runs that many
 // seeds of each bug's profile and logs how many find it. With S4QL_TEST_SHARD, it runs only the
-// bugs of that shard. See [testshard].
+// bugs of that shard. See [testshard]. With S4QL_BUG_PROFILES, names of profiles joined by commas, it runs only the bugs
+// of these profiles, and with S4QL_BUG_SHARE, beside S4QL_ENGINE_SIM_SEEDS, a shard has shares of at most that many bugs.
 //
 // A seed that fails without the bug says nothing about it. The run of the bug leaves it out, unless
 // there are many, and it is reported once and not for each bug. With S4QL_ENGINE_SIM_SEEDS, the
@@ -9364,6 +9401,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			return c.Position != 0 || c.Result > 0 && s.Results[c.Result-1].Value.Expression.Window.Function == stmt.WindowRowNumber
 		})
 	}
+	profiles, err := bugProfiles(os.Getenv("S4QL_BUG_PROFILES"))
+	is.NotError(t, err)
+	kept := bugs[:0]
+	for _, b := range bugs {
+		if slices.Contains(profiles, b.profile) {
+			kept = append(kept, b)
+		}
+	}
+	bugs = kept
 	clean := cleanRuns{simulate: simulate}
 	// controls are the workloads without a bug that also leave out what those of most bugs do.
 	controls := map[*workload]*workload{}
@@ -9392,8 +9438,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	holds := make([]bool, len(bugs))
 	if night {
 		// Every shard that has a bug of a cell runs the control of the cell, which costs about as much as one bug. The bugs
-		// of the largest cell take longer than a shard has, so it is split.
-		shares := nightShares(cells, 20)
+		// of the largest cell take longer than a shard has, so it is split. A smaller share ends sooner and costs more.
+		most := 20
+		if v := os.Getenv("S4QL_BUG_SHARE"); v != "" {
+			most, err = strconv.Atoi(v)
+			is.NotError(t, err)
+			is.True(t, most >= 1, "S4QL_BUG_SHARE is a number of bugs, 1 at least")
+		}
+		shares := nightShares(cells, most)
 		weights := make([]int, len(shares))
 		for i, share := range shares {
 			weights[i] = len(share) + 1

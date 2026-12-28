@@ -1,0 +1,127 @@
+#!/bin/sh
+# long-runs.sh runs the generated checks and the planted bugs at the sizes of a night. It is the one
+# definition of these sizes, commands, and timeouts: the workflow Nightly calls it on main, and the
+# workflow Premerge on a pull request merged with main, so that a change passes before it lands what the
+# night would run after it. The two may differ in the number of shards alone.
+#
+# Usage:
+#
+#	sh long-runs.sh seeds                     print the full number of seeds of a planted bug
+#	sh long-runs.sh differential i/n          TestDifferential of the engine, in shards by profile
+#	sh long-runs.sh defaults                  TestDifferential_defaults of the engine
+#	sh long-runs.sh simulation i/n            TestSimulation of the engine, in shards by profile
+#	sh long-runs.sh simulation-core           TestSimulation of the core
+#	sh long-runs.sh bugs-core i/n             the planted bugs of the core
+#	sh long-runs.sh bugs-engine i/n           the planted bugs of the engine
+#	sh long-runs.sh counts-<run>              a recount of the files in testdata/reached, for the runs
+#	                                          differential, defaults, transactions, simulation, and driver
+#
+# SEEDS, if set, is another number of seeds for the planted bugs and for simulation-core. bugs-engine passes
+# S4QL_BUG_PROFILES and S4QL_BUG_SHARE on, by which Premerge runs the bugs of some profiles, in smaller
+# shares: see TestSimulation_plantedBugs.
+#
+# A recount fails if it changes a file: the files are then not those of the tree, as after a change of the
+# generator, or after a merge of two of them that git took for no conflict. The new files stay in place.
+# No night runs it, and CI checks a third of the numbers only.
+#
+# A run that fails adds what failed to the summary of the job, with the command that replays each seed: see
+# failures.sh. The tests are in long-runs_test.sh; run make test-changes.
+
+set -u
+
+seeds=1000
+sequences=400
+defaultseeds=4000
+simulations=100
+
+dir=$(cd "$(dirname "$0")" && pwd) || exit 1
+engine=./internal/engine/
+core=./internal/core/
+
+usage() {
+	echo "long-runs: $1; see the usage at the top of long-runs.sh" >&2
+	exit 2
+}
+
+what=${1:-}
+shard=${2:-}
+case $what in
+seeds)
+	echo $seeds
+	exit 0
+	;;
+differential | simulation | bugs-core | bugs-engine)
+	# internal/testshard refuses a shard that is not i/n, but takes none for all.
+	[ -n "$shard" ] || usage "$what needs a shard, such as 1/4"
+	;;
+defaults | simulation-core | counts-*) [ -z "$shard" ] || usage "$what has no shards" ;;
+*) usage "no run is named '$what'" ;;
+esac
+
+log=$(mktemp) || exit 1
+trap 'rm -f "$log" "$log.status"' EXIT
+summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+
+# run the command after the package $1 and the settings $2, which are set for the command, and exit with its status if
+# it fails. failures.sh names both in the command that runs a failed test again.
+run() {
+	pkg=$1
+	with=$2
+	shift 2
+	{
+		env $with "$@" 2>&1
+		echo $? >"$log.status"
+	} | tee "$log"
+	status=$(cat "$log.status")
+	[ "$status" != 0 ] || return 0
+	{
+		echo "### $what${shard:+ $shard}"
+		echo
+		sh "$dir/failures.sh" "$pkg" "${before:-}$with" <"$log"
+		echo
+	} >>"$summary"
+	exit "$status"
+}
+
+# recount the test $2 of the package $1, in the module at $3 if that is another, and fail if that changes a file.
+recount() {
+	before=${3:+cd $3 && }
+	cd "${3:-.}" || exit 1
+	reached=$1/testdata/reached
+	git ls-files --error-unmatch "$reached/$2.tsv" >/dev/null || exit 1
+	run "$1" '' env S4QL_RECOUNT=1 go test -count=1 -timeout 20m -run "^$2\$" "$1"
+	changed=$(git status --porcelain -- "$reached") || exit 1
+	[ -n "$changed" ] || exit 0
+	git --no-pager diff -- "$reached"
+	{
+		echo "### $what"
+		echo
+		echo "The files of counts are not those of this tree. Commit those of the artifact of this job, or write them again with"
+		echo "\`${before}S4QL_RECOUNT=1 go test -count=1 -run '^$2\$' $1\`."
+		echo
+		git diff --stat -- "$reached" | sed 's/^/    /'
+		echo
+	} >>"$summary"
+	echo "long-runs: the files of counts in $reached are not those of this tree" >&2
+	exit 1
+}
+
+seeds=${SEEDS:-$seeds}
+unset S4QL_TEST_SHARD
+if [ -n "$shard" ]; then
+	export S4QL_TEST_SHARD="$shard"
+fi
+case $what in
+differential) run $engine '' go test -count=1 -run '^TestDifferential$' -timeout 40m -v $engine -sequences $sequences ;;
+defaults) run $engine '' go test -count=1 -run '^TestDifferential_defaults$' -timeout 20m $engine -defaultseeds $defaultseeds ;;
+simulation) run $engine S4QL_ENGINE_SIM_SEEDS=$simulations go test -count=1 -run '^TestSimulation$' -timeout 20m -v $engine ;;
+simulation-core) run $core S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation$' -timeout 150m $core ;;
+bugs-core) run $core S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $core ;;
+bugs-engine) run $engine S4QL_ENGINE_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $engine ;;
+counts-differential) recount ./internal/engine TestDifferential ;;
+counts-defaults) recount ./internal/engine TestDifferential_defaults ;;
+counts-transactions) recount ./internal/engine TestConn_differential ;;
+counts-simulation) recount ./internal/engine TestSimulation ;;
+counts-driver) recount ./drivercheck TestGenerated internal/sqlite/crosscheck ;;
+*) usage "no run is named '$what'" ;;
+esac

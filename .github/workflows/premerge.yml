@@ -1,0 +1,303 @@
+name: Premerge
+
+# The long runs of a change, once, on the tree that will land: a pull request merged with main. It runs the generated
+# checks of the engine and of the core at the sizes of the nightly, the planted bugs of the profiles that the change
+# touches at theirs, the generated check of the driver, and a recount of the files of counts in testdata/reached. The
+# sizes and commands are those of the nightly, from .github/scripts/long-runs.sh. Start it by hand when a pull request is
+# ready to land:
+#
+#	gh workflow run premerge.yml -f pr=123
+#	gh workflow run premerge.yml -f pr=123 -f profiles=windows,cte
+#	gh workflow run premerge.yml -f pr=123 -f profiles=all
+#
+# .github/scripts/profiles.sh chooses the planted bugs, and the summary of the run says which and why. The names add core
+# for the planted bugs of the core. With the input ref instead of pr, it runs on a branch without a pull request.
+#
+# It fails at once if the change does not merge with main. Its result is the commit status premerge on the head of the
+# change, whose text names the commit of main that it was merged with: when main has moved on since, the status is of
+# another tree than the one that would land. The checks of the run itself are on the commit that the workflow was
+# started from, and not on the pull request. A run that is cancelled leaves the status pending, which is no pass. The
+# summary of the run names each failing sequence and seed with the command that replays it.
+#
+# What a run costs is in docs/todo/ci.md.
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The number of the pull request.
+      ref:
+        description: Instead of pr, a branch or a commit.
+      profiles:
+        description: Whose planted bugs run, as names joined by commas, with core for those of the core; or auto, all, or none.
+        default: auto
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.pr || inputs.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Finds the head, merges it with the newest main, and decides what runs. The other jobs make the same merge, and check
+  # that it has the tree of this one.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    outputs:
+      base: ${{ steps.base.outputs.base }}
+      head: ${{ steps.head.outputs.head }}
+      tree: ${{ steps.merge.outputs.tree }}
+      profiles: ${{ steps.profiles.outputs.profiles }}
+      share: ${{ steps.profiles.outputs.share }}
+      engine: ${{ steps.profiles.outputs.engine }}
+      core: ${{ steps.profiles.outputs.core }}
+
+    steps:
+      - name: Find the head
+        id: head
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ inputs.ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -n "$PR" ] && [ -z "$REF" ]; then
+            head=$(gh pr view "$PR" --json state,headRefOid --jq 'select(.state == "OPEN") | .headRefOid')
+            [ -n "$head" ] || { echo "::error::Pull request $PR is not open."; exit 1; }
+          elif [ -n "$REF" ] && [ -z "$PR" ]; then
+            head=$(gh api "repos/$GH_REPO/commits/$REF" --jq .sha)
+          else
+            echo "::error::Give either pr or ref."
+            exit 1
+          fi
+          echo "head=$head" >>"$GITHUB_OUTPUT"
+          gh api "repos/$GH_REPO/statuses/$head" -f context=premerge -f state=pending -f target_url="$RUN_URL" -f description="Running" >/dev/null
+
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Find the newest commit of main
+        id: base
+        run: echo "base=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+
+      - name: Merge the head into main
+        id: merge
+        env:
+          HEAD: ${{ steps.head.outputs.head }}
+        run: |
+          git fetch --quiet origin "$HEAD"
+          git -c user.name=premerge -c user.email=premerge@localhost merge --quiet --no-ff --no-edit "$HEAD" || {
+            echo "The head $HEAD does not merge with main at $(git rev-parse HEAD). Merge main into it, and start this again." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >>"$GITHUB_OUTPUT"
+
+      - name: Choose the planted bugs
+        id: profiles
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+          HEAD: ${{ steps.head.outputs.head }}
+          PROFILES: ${{ inputs.profiles }}
+        run: |
+          sh .github/scripts/profiles.sh "$BASE" HEAD "$PROFILES" >"$RUNNER_TEMP/profiles"
+          cat "$RUNNER_TEMP/profiles"
+          cat "$RUNNER_TEMP/profiles" >>"$GITHUB_OUTPUT"
+          {
+            echo "The head $HEAD, merged with main at $BASE."
+            echo
+            sed -n 's/^summary=//p' "$RUNNER_TEMP/profiles"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Say that it failed
+        if: ${{ failure() && steps.head.outputs.head != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ steps.head.outputs.head }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD" -f context=premerge -f state=failure -f target_url="$RUN_URL" -f description="It does not merge with main, or its planted bugs could not be chosen" >/dev/null
+
+  # The nightly has four shards of this, together with the simulation. The slowest profile takes the most of 11 minutes
+  # alone, so more shards than these end no sooner.
+  differential:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.base }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - &merge
+        name: Merge the head into main as the job plan did
+        env:
+          HEAD: ${{ needs.plan.outputs.head }}
+          TREE: ${{ needs.plan.outputs.tree }}
+        run: |
+          git fetch --quiet origin "$HEAD"
+          git -c user.name=premerge -c user.email=premerge@localhost merge --quiet --no-ff --no-edit "$HEAD"
+          [ "$(git rev-parse 'HEAD^{tree}')" = "$TREE" ]
+
+      - &go
+        uses: ./.github/actions/go
+        with:
+          cache: sql-engine
+
+      - name: Run the differential test of the engine on many sequences of each profile
+        run: sh .github/scripts/long-runs.sh differential ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  simulation:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    steps:
+      - *checkout
+      - *merge
+      - *go
+
+      - name: Run the simulation of the engine on many seeds of each cell
+        run: sh .github/scripts/long-runs.sh simulation ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  # The runs that have no shards, the short ones together. A recount runs the generated check that it is of as CI does,
+  # and compares the numbers that it counts with the files of the tree: CI checks the exact numbers of a third of them.
+  # counts-driver is the generated check of the driver, against mattn's.
+  whole:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - run: simulation-core
+          - run: defaults counts-defaults counts-transactions
+          - run: counts-differential
+          - run: counts-simulation
+          - run: counts-driver
+
+    steps:
+      - *checkout
+      - *merge
+
+      - uses: ./.github/actions/go
+        with:
+          cache: ${{ matrix.run == 'counts-driver' && 'crosscheck-race' || 'sql-engine' }}
+          go-version-file: ${{ matrix.run == 'counts-driver' && 'internal/sqlite/crosscheck/go.mod' || 'go.mod' }}
+
+      - name: Run
+        run: |
+          failed=0
+          for run in ${{ matrix.run }}; do
+            sh .github/scripts/long-runs.sh "$run" || failed=1
+          done
+          exit $failed
+
+      - name: Keep the files of counts of this tree
+        if: ${{ failure() && contains(matrix.run, 'counts-') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.run }}
+          path: |
+            internal/engine/testdata/reached/
+            internal/sqlite/crosscheck/drivercheck/testdata/reached/
+          retention-days: 7
+
+  bugs-core:
+    needs: plan
+    if: ${{ needs.plan.outputs.core != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.core) }}
+
+    steps:
+      - *checkout
+      - *merge
+      - *go
+
+      - name: Run the planted bugs of the core on many seeds
+        run: sh .github/scripts/long-runs.sh bugs-core ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  bugs-engine:
+    needs: plan
+    if: ${{ needs.plan.outputs.engine != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.engine) }}
+
+    steps:
+      - *checkout
+      - *merge
+      - *go
+
+      - name: Run the planted bugs of the chosen profiles of the engine on many seeds
+        env:
+          # Every profile, for all: the names are joined by commas otherwise.
+          S4QL_BUG_PROFILES: ${{ needs.plan.outputs.profiles != 'all' && needs.plan.outputs.profiles || '' }}
+          S4QL_BUG_SHARE: ${{ needs.plan.outputs.share }}
+        run: sh .github/scripts/long-runs.sh bugs-engine ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  # Sets the commit status. It is a success only if every job succeeded, but for the planted bugs of which none were chosen.
+  report:
+    needs: [plan, differential, simulation, whole, bugs-core, bugs-engine]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+
+    steps:
+      - name: Set the status of the head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          plan() { printf '%s' "$NEEDS" | jq -er ".plan.outputs.$1"; }
+          head=$(plan head)
+          base=$(plan base | cut -c 1-12)
+          bugs="planted bugs of $(plan profiles)"
+          [ "$(plan core)" = '[]' ] || bugs="$bugs and core"
+          failed=$(printf '%s' "$NEEDS" | jq -r '.plan.outputs as $plan | to_entries
+            | map(select(.value.result != "success"
+              and ((.value.result == "skipped" and ((.key == "bugs-core" and $plan.core == "[]") or (.key == "bugs-engine" and $plan.engine == "[]"))) | not))
+              | .key) | join(", ")')
+          if [ -z "$failed" ]; then
+            state=success
+            text="Passed with main at $base, $bugs"
+          else
+            state=failure
+            text="Failed with main at $base: $failed"
+            echo "$text. The summaries of these jobs have the commands that replay what failed." >>"$GITHUB_STEP_SUMMARY"
+          fi
+          # A description has at most 140 characters.
+          [ "${#text}" -le 140 ] || text="$(printf '%s' "$text" | cut -c 1-137)..."
+          echo "$state: $text"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$head" -f context=premerge -f state="$state" -f target_url="$RUN_URL" -f description="$text" >/dev/null
+          [ "$state" = success ]
