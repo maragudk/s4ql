@@ -68,3 +68,11 @@ Measuring that memory. My first test compared the heap before and after the stat
 ### Future work
 
 `/docs/todo/statement-cost.md` has it. The largest is a design question: whether a query of one row may be read to its end at the first `Next`.
+
+## Step 2: Bring the list of equivalent mutants in line
+
+CI failed `TestEquivalent`, since the list named 16 mutants of code that step 1 changed or removed. Two entries of `readRow` now name its new statement, 14 of the temporary tables went with their code, and `Tx.touch condition: err != nil => false #2` became `#3`.
+
+### What was tricky
+
+The test only finds a key that names nothing. That `#2` still named a mutant, of another statement, and two entries of `e.created` in `Tx.touch` were no longer equivalent: `TestTx_keyTables` counts the temporary tables, and fails with either. I found these by comparing the source line of every listed key before and after the branch, and by reading each reason against the changed code.
