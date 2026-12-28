@@ -16,6 +16,7 @@ select n from items order by n desc limit 1;
 - **Rule 1:** a column that a condition pins counts as if the `order by` had it. So no two rows tie where the pins and the `order by` hold a primary key or a unique set together.
 - **Rule 2:** a `limit` runs where every result column is the same in all rows that tie.
 - **A `limit` inside `exists` needs no order.**
+- **A column of the statement around a correlated subquery is one value for the run of the subquery,** as a parameter is: a condition can pin with it, by rule 1, and a subquery that shows it shows the same in every row, by rule 2. So `select k from q where g < (select q.w from p limit 1)` runs. Until 2026-12-28 the engine refused it: the plan of such a scalar subquery reads the key of `p` in place of `q.w`, and the rule judged that column. The nightly's sizes found it, in two sequences of older profiles, and `limittext` draws it since then.
 
 ### Decisions
 

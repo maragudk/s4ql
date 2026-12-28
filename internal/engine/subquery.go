@@ -118,6 +118,9 @@ type inner struct {
 	// position of its column in its table, and width, the number of columns that it gives: 1, or, for
 	// `*`, the number of columns of its table.
 	position, width int
+	// stands is set where the column at position is in place of one of the statement around the subquery, as
+	// [lateral.result] says, so that the subquery shows no column of its table.
+	stands bool
 	// conditions of its filter, its ORDER BY and LIMIT for the rules of its access, and the argument of
 	// its LIMIT and its count.
 	conditions []condition

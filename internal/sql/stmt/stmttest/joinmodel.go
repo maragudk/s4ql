@@ -259,6 +259,13 @@ func SubqueryNeeds(q *stmt.Select, table func(n stmt.Name) JoinTable) string {
 		for _, j := range sub.Joins {
 			tables = append(tables, table(j.Table))
 		}
+		if sub.Distinct && sub.Limited() && sub.OrderBy == nil && sub.GroupBy == nil && !sub.HasAggregate() {
+			// Its one column has to be the same in every row, or of a table of which the pins leave one row.
+			m := newJoinModel(&sub, tables)
+			more, _ := m.showsAlike(func(int) columnSet { return func(int) bool { return false } }, m.correlates)
+			needs = addNeeds(needs, more)
+			continue
+		}
 		needs = addNeeds(needs, orderNeeds(&sub, tables))
 	}
 	if q.Body != nil {

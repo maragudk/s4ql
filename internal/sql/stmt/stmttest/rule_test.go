@@ -981,6 +981,20 @@ func TestOrderRule(t *testing.T) {
 		{"select * from c order by y, z, x limit 1", ""},
 		{"select * from c order by y, z limit 1", "s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset 36)"},
 		{"select * from c limit 1", fmt.Sprintf(unordered, 22)},
+		// A column of the statement around a subquery is the same in each of its rows, and so is a value, also of a DISTINCT.
+		{"select k from t where a = (select t.k from q limit 1)", ""},
+		{"select k, (select t.a from q order by b limit 1) from t", ""},
+		{"select k from t where a in (select q.b from q where q.b > t.a limit 1)", fmt.Sprintf(unordered, 68)},
+		{"select k from t where a in (select t.k + 1 from q order by b limit 1)", ""},
+		{"select k from t where a in (select t.k + b from q limit 1)", fmt.Sprintf(unordered, 56)},
+		{"select k from t where a in (select distinct t.k from q limit 1)", ""},
+		{"select k from t where a in (select distinct b from q where b = t.k limit 1)", ""},
+		{"select k from t where a in (select distinct b + 1 from q where b = 2 limit 1)", ""},
+		{"select k from t where a in (select distinct b + s from q where b = 2 limit 1)", "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY (at offset 75)"},
+		{"delete from t where a in (select distinct t.k from q limit 1)", ""},
+		// One of EXISTS needs no order, also on a side of an OR.
+		{"select k from t where k = 1 or exists (select b from q limit 1)", ""},
+		{"select k from t where k = 1 or not exists (select distinct b from q where b > 2 limit 2)", ""},
 		// The subqueries come first, in the order of the text, and then the select.
 		{"select * from t where k = (select v from u order by v limit 1) order by a limit 1", ""},
 		{"select * from t where k > (select v from u order by v limit 1) order by a limit 1", fmt.Sprintf(ties, 80)},

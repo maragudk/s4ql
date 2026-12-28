@@ -5950,9 +5950,12 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries, stmttest.InsertErrors, stmttest.Nested:
 		// Include each error of a join, or each pair of errors of an insert, a lookup by two columns, and each statement that follows a refusal of VALUES.
 		n *= 3
-	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder, stmttest.LimitText:
+	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
 		// Include each error, and each statement that follows a refusal.
 		n *= 2
+	case stmttest.LimitText:
+		// Include each statement that is refused and the one that it was made from, in each place of a LIMIT.
+		n *= 3
 	case stmttest.InsertSelect:
 		// Include each form of a select under each ON CONFLICT, and each statement that follows a refusal.
 		n *= 3

@@ -4261,6 +4261,7 @@
 19	reached: limittext: condition over a merged body: index
 9	reached: limittext: condition over a merged body: primary key
 4	reached: limittext: condition that drops rows of a streamed body with a window function
+1	reached: limittext: correlated subquery: a column of the statement around it
 15	reached: limittext: correlated subquery: a list
 4	reached: limittext: correlated subquery: a pin of a key
 12	reached: limittext: correlated subquery: a pin of a part of a key

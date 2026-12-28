@@ -122,7 +122,7 @@ func selectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 }
 
 // existsOf the select, the update, or the delete s: the numbers of its subqueries that are of EXISTS,
-// in the select list or in the WHERE, in the order of the text.
+// in the select list, in the ON of a join, or in the WHERE, also on a side of an OR, in the order of the text.
 func existsOf(s stmt.Statement) []int {
 	var numbers []int
 	if sel, ok := s.(*stmt.Select); ok {
@@ -133,7 +133,10 @@ func existsOf(s stmt.Statement) []int {
 		}
 	}
 	where, _ := whereOf(s)
-	for _, c := range where {
+	if sel, ok := s.(*stmt.Select); ok {
+		where = slices.Concat(sel.On(), where)
+	}
+	for _, c := range Leaves(where) {
 		if c.Operator == stmt.OpExists {
 			numbers = append(numbers, c.Value.Subquery)
 		}
