@@ -152,6 +152,7 @@ func TestRaisedForm(t *testing.T) {
 		{"should test the conditions in the order of the text without a served column", "select k from t where a / 0 = 1 and a = 99", form, true},
 		{"should test one around two bodies first, by the column that they give", "select b from (select b from (select k as b from t where a / 0 = 1) where b > -1) where b = 99", form, false},
 		{"should test one around two bodies in the order of the text, where they give another column as a served one", "select k from (select k from (select a as k from t where a / 0 = 1) where k > -1) where k = 99", form, true},
+		{"should take a dot in the quotes of a name for a part of it", `select b from (select "x.k" as b from (select k, a as "x.k" from t where a / 0 = 1) where k > -1) where b = 99`, form, true},
 		{"should test none around a DISTINCT in a body first", "select k from (select k, a from (select distinct 1 as k, a from t where a / 0 = 1) where a > -1) where k = 99", form, true},
 		{"should test a condition between values first", "select k from t where a / 0 = 1 and 1 = 2", form, false},
 		{"should test a subquery that runs alone first", "select k from t where a / 0 = 1 and exists (select 1 from u where a = 99)", form, false},

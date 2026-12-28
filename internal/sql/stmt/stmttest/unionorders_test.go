@@ -47,6 +47,8 @@ func TestSumsJoined(t *testing.T) {
 		{"select sum(a) from (select distinct x.a from t join " + union + " on x.k = t.k)", true},
 		{"insert into t select 1, sum(a) from (select x.a from t join " + union + " on x.k = t.k)", true},
 		{"insert into t values (1, 2)", false},
+		{"select sum(a) from (select x.a from t join " + union + " on x.k = t.k union select 0)", false},
+		{"select sum(a) from (select x.a from t join " + union + " on x.k = t.k union all select 0)", true},
 		{"select sum(x.a) from t join " + union + " on x.k = t.k", false},
 		{"select avg(a) from (select x.a from t join " + union + " on x.k = t.k)", false},
 		{"select sum(a) from " + union, false},

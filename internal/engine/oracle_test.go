@@ -363,8 +363,10 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		case strings.Contains(got.message, stmttest.ExtremeCalls):
 			due = stmttest.ExtremeCallRefusals(s)
 		case inserts && strings.Contains(got.message, stmttest.BodiesTied):
-			// The model of the select judges that of a select.
-			due = stmttest.BodiesTiedRefusals(s)
+			// The model of the select judges that of a select. SQLite refuses the write of a read-only transaction first.
+			if !readOnly {
+				due = stmttest.BodiesTiedRefusals(s)
+			}
 		case stmttest.Meets(got.message):
 			if due = nil; meets != "" && strings.HasPrefix(got.message, meets) {
 				due = []string{got.message}

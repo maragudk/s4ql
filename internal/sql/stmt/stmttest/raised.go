@@ -416,6 +416,26 @@ func apart(body *ast.Select) bool {
 // unquoted gives the name of the token text in lower case.
 func unquoted(text string) string { return strings.ToLower(strings.Trim(text, "\"'`[]")) }
 
+// columnIn gives the name of the column in the reference text, with its quotes and without the table before it.
+func columnIn(text string) string {
+	start, end := 0, byte(0)
+	for i := range len(text) {
+		switch c := text[i]; {
+		case end != 0:
+			if c == end {
+				end = 0
+			}
+		case c == '[':
+			end = ']'
+		case c == '"' || c == '\'' || c == '`':
+			end = c
+		case c == '.':
+			start = i + 1
+		}
+	}
+	return text[start:]
+}
+
 // tests reports whether x is a condition, or what holds one in parentheses, whose sides s4ql computes each on
 // its own.
 func tests(x ast.Expr) bool {
@@ -1845,7 +1865,7 @@ func (r *Raised) guards(w *ast.Where, f RaisedForm) []string {
 		// A column of the next body is one of those of the bodies inside it.
 		columns := map[string]string{}
 		for name, text := range m.columns {
-			if inner, ok := f.columns[unquoted(text[strings.LastIndex(text, ".")+1:])]; ok {
+			if inner, ok := f.columns[unquoted(columnIn(text))]; ok {
 				columns[name] = inner
 			}
 		}

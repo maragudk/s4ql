@@ -201,7 +201,9 @@ func (u *unionJoins) read(q *stmt.Select) unionRows {
 		}
 	}
 	out := unionRows{alike: from.alike && !q.Distinct && !grouped, signed: map[string]bool{}}
-	if !grouped {
+	// SQLite merges the arms of a UNION in an order of its own.
+	merged := q.Compound && slices.ContainsFunc(q.Body.Arms, func(a stmt.Arm) bool { return a.Union })
+	if !grouped && !merged {
 		out.armed, out.turned = from.armed, from.turned
 	}
 	for _, c := range q.Columns {

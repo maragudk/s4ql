@@ -721,6 +721,9 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 					return fail("the engine refuses the insert with %q, and the rules with %q", got.message, refusal)
 				}
 			}
+			if strings.Contains(got.message, "ON UPDATE CASCADE") && !slices.Contains(stmttest.CascadeRefusals(s, keyed{t, o}), got.message) {
+				return fail("the engine refuses the insert with %q, and no cascade of it changes what it reads", got.message)
+			}
 			continue
 		}
 		plan, err := selectedPlan(t, o, c.Src, s, args, p.i.limit, forced, event)

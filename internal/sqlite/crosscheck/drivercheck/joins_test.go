@@ -901,7 +901,9 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		rules = append(rules, stmttest.ZeroKeyRefusals(leaves, columnsOf)...)
 		rules = append(rules, stmttest.ExtremeCallRefusals(leaves)...)
 		rules = append(rules, stmttest.GroupsUnsureRefusals(leaves)...)
-		rules = append(rules, stmttest.BodiesTiedRefusals(leaves)...)
+		if isSelect || p.tx == nil || !p.tx.readOnly {
+			rules = append(rules, stmttest.BodiesTiedRefusals(leaves)...)
+		}
 		if r.failed != before || !slices.Contains(rules, r.err) {
 			return fmt.Sprintf("the rules refuse it with one of %q", rules)
 		}
