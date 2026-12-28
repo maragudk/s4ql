@@ -916,7 +916,6 @@ var plantable = map[string]func(b *bugs){
 	"groupsKnowNothing":     func(b *bugs) { b.groupsKnowNothing = true },
 	"groupsTakeArm":         func(b *bugs) { b.groupsTakeArm = true },
 	"groupsTurnWindow":      func(b *bugs) { b.groupsTurnWindow = true },
-	"distinctOrders":        func(b *bugs) { b.distinctOrders = true },
 	"windowBodyScanned":     func(b *bugs) { b.windowBodyScanned = true },
 	"meetsTaken":            func(b *bugs) { b.meetsTaken = true },
 	"meetsInKey":            func(b *bugs) { b.meetsInKey = true },

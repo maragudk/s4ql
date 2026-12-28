@@ -311,9 +311,10 @@ func (d *bodyChainDraw) known() string {
 		i := d.from("select k, g, v, z from " + d.from(ordered).text + " union all " + d.pick("select 1, 1, 1, -0.0", "select 7, 2, 1, 0.0", "select k, g, v, z from m"))
 		return zeros(settled + i.text + " group by " + i.names(d.pick("%v"+order, "%v"+order, "%v"+order+", %vg")))
 	case 6, 15:
-		a, i := d.alias(), d.from("select k, g, v, z from m"+d.pick("", " where k < 5")+d.pick(" union all select k, g, -v, -z from m", " union all select k, g, v, z from p", " union all select 1, 1, 9223372036854775807, -0.0"))
+		// The first row of m can be in the second arm alone, so that a zero shows whether the arms come one after the other.
+		a, i := d.alias(), d.from("select k, g, v, z from m"+d.pick("", " where k < 5", " where k > 2", " where k > 2")+d.pick(" union all select k, g, -v, -z from m", " union all select k, g, v, z from p", " union all select 1, 1, 9223372036854775807, -0.0"))
 		body := "select distinct " + i.names(d.pick("%vz as z, %vv as v", "%vv as v, %vz as z", a+".g as g, %vv as v, %vz as z")+" from m as "+a+" join "+i.text+" on %vk = "+a+".k")
-		return d.pick("select sum(v) as s from ", "select sum(v) as s from ", "select min(z) as a, max(z) as b from ") + d.from(body).text
+		return d.pick("select sum(v) as s from ", "select max(v * 0.0) as a from ", "select min(v * -0.0) as a, max(v * -0.0) as b from ", "select min(z) as a, max(z) as b from ") + d.from(body).text
 	}
 	i := d.from(in)
 	return zeros("select max(z) as z, " + d.pick("count(*) over () as n", "count(*) over () as n", "count(*) over () as n", "max(g) as n") + " from " + i.text + i.names(" group by "+d.pick("%vg, %vk", "%vv, %vk", "%vk, %vv")) + d.pick(" union ", " union all ") + "select 5.0, 1 order by " + d.pick("1 desc, 2", "2 desc, 1", "1, 2 desc", "1 desc, 2 desc") + " limit 9")

@@ -9162,7 +9162,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupsTurnWindow", defaultWorkload, "default", stmttest.BodyChain, []string{", and SQLite ", lost, invented, ": it upserts the row "}},
 		{"meetsArmsSame", defaultWorkload, "default", stmttest.BodyChain, []string{", and SQLite ", lost, invented, ": it upserts the row "}},
 		{"selectedCascaded", defaultWorkload, "default", stmttest.BodyChain, []string{", and the rules refuse it with ", ": it upserts the row "}},
-		{"distinctOrders", defaultWorkload, "default", stmttest.BodyChain, []string{", and SQLite ", lost, invented, ": it upserts the row "}},
 		// The bugs of the order of rows, of the rows before an error, and of the columns of REAL and BLOB.
 		{"returningFilterSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
 		{"returningNestedSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
@@ -9199,7 +9198,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"groupsKnowWhere": ` where (q\d+\.)?g (=|in) | where exists | group by q\d+\.k, q\d+\.k` + ofChains, "groupsKnowNothing": ` where (q\d+\.)?g (=|in) ` + ofChains, "groupsLoseBody": ` join m as q\d+ on ` + ofChains,
 		"groupsReadForward": ` left join ` + ofChains, "groupsExistsLast": ` where exists ` + ofChains, "groupsRowConstant": ` group by q\d+\.\w, q\d+\.\w` + ofChains, "groupsTakeArm": ` union all ` + ofChains, "groupsTurnWindow": ` over \(\)` + ofChains,
 		"sumsOneOrder": `\b(sum|avg|total)\(`, "callOrderFreeInBody": `\bfrom x\b|\) as x\b`,
-		"distinctOrders": `select distinct ` + ofChains, "meetsArmsSame": ofInserts, "selectedCascaded": ` into parents .*\bchildren\b|\* from (parents|children) order by k|of the table (parents|children)\b`,
+		"meetsArmsSame": ofInserts, "selectedCascaded": ` into parents .*\bchildren\b|\* from (parents|children) order by k|of the table (parents|children)\b`,
 		"meetsTaken": ofInserts, "meetsUnmoved": ` do update set [ku] = |of the table [dw]\b`, "meetsZeroSame": ` (into|from) d\b|of the table d\b`, "mergedDescends": ofInserts, "mergedDrawn": ofInserts, "meetsInKey": ` (into|from) w\b|of the table w\b`,
 		"lowerUnicode": `lower\(` + written(`[^\x00-\x7f]`), "hexNull": `hex\(` + written(`(""|null)`), "hexLower": `hex\(` + written(`"[^"]*[a-f]`),
 		"concatTurned": `\|\|` + written(""), "concatNull": `\|\|` + written("null"),

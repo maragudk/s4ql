@@ -602,8 +602,6 @@ type bugs struct {
 	groupsTakeArm bool
 	// groupsTurnWindow gives the groups beside a window function in an arm of a compound the directions of its ORDER BY.
 	groupsTurnWindow bool
-	// distinctOrders takes the rows of a DISTINCT over a join with a UNION ALL for ones that come in one order.
-	distinctOrders bool
 	// windowBodyScanned gives the rows of a body with a row_number() in the order in which it reads them, and not in that of the
 	// window.
 	windowBodyScanned bool

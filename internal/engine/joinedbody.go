@@ -224,7 +224,7 @@ func (l *level) combine() {
 // rows of a DISTINCT in that in which the first of each came.
 func (l *level) passes() (armed, turned bool) {
 	s := l.query.Select
-	if s.HasAggregate() || s.GroupBy != nil || l.union() != nil || s.Distinct && l.bugs.distinctOrders {
+	if s.HasAggregate() || s.GroupBy != nil || l.union() != nil {
 		return false, false
 	}
 	return l.armed, l.turned
