@@ -647,6 +647,7 @@ var plantable = map[string]func(b *bugs){
 	"pinNullable":           func(b *bugs) { b.pinNullable = true },
 	"tiedReal":              func(b *bugs) { b.tiedReal = true },
 	"tiedExpression":        func(b *bugs) { b.tiedExpression = true },
+	"tiedStandIn":           func(b *bugs) { b.tiedStandIn = true },
 	"orderNullable":         func(b *bugs) { b.orderNullable = true },
 	"orderFirstColumn":      func(b *bugs) { b.orderFirstColumn = true },
 	"orderPlainIndex":       func(b *bugs) { b.orderPlainIndex = true },

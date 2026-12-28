@@ -8903,6 +8903,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"pinNullable", defaultWorkload, "default", stmttest.LimitText, tied},
 		{"tiedReal", defaultWorkload, "default", stmttest.LimitText, tied},
 		{"tiedExpression", defaultWorkload, "default", stmttest.LimitText, tied},
+		// The next one refuses a statement whose rows show the same.
+		{"tiedStandIn", defaultWorkload, "default", stmttest.LimitText, []string{`)", and the rules with ""`, `has statement.order.unique "`}},
 		// The bugs of an insert of the rows of a select.
 		{"selectedReadsOwn", defaultWorkload, "default", stmttest.InsertSelect, []string{`the event of the insert has statement.insert.`, `, the insert gives the error "`, ", the insert gives the rows [", ", the insert counts ", ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", ", and the select fails with ", `, the event of the insert has "`, "statement spool size limit exceeded", " rows in SQLite, and its caller was told "}},
 		{"selectedPartial", defaultWorkload, "default", stmttest.InsertSelect, []string{", and the select fails with ", "the insert is in the log, and by the rules it fails or writes other rows", ": it upserts the row "}},

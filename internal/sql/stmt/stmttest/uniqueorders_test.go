@@ -172,6 +172,10 @@ func TestModels_uniqueOrders(t *testing.T) {
 			"select k from a where k in (select k from b order by h limit 2) and h = (select k from a order by j, i limit 1)": "a_ij,b_h",
 			"select k from a where k in (select k from b order by k, h limit 2)":                                              "",
 			"select k from (select k from a where k in (select k from b order by h limit 2)) as x":                            "b_h",
+			"select k from a where k in (select distinct f from b where h = 2 limit 2)":                                       "b_h",
+			"select k from a where k in (select distinct h from b where h = 2 limit 2)":                                       "",
+			"select k from a where k in (select distinct h from b order by h limit 2)":                                        "",
+			"select k from a where k in (select distinct a.f from b where h = 2 limit 2)":                                     "",
 		} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err, src)
