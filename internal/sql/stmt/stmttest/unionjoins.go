@@ -18,31 +18,41 @@ const UnionJoined = " over a join of a UNION ALL whose order shows"
 //
 // These are all that a refusal can be, and not all of them are due: a statement that s4ql answers is judged by its rows.
 func UnionJoinRefusals(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) []string {
-	sel, ok := s.(*stmt.Select)
-	if !ok {
-		return nil
-	}
-	u := &unionJoins{columnsOf: columnsOf}
-	u.read(sel)
-	for i := range sel.Subqueries {
-		u.read(&sel.Subqueries[i])
-	}
-	return u.refusals
+	return unionJoinsOf(s, columnsOf).refusals
 }
 
 // ZeroKeyRefusals gives each message with which s4ql may refuse the statement s for the zero that a group shows, with
 // [MixedZeros]: at a term of a GROUP BY that can be -0.0 by its text. As for [UnionJoinRefusals], not all of them are due.
 func ZeroKeyRefusals(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) []string {
-	sel, ok := s.(*stmt.Select)
-	if !ok {
+	return unionJoinsOf(s, columnsOf).keys
+}
+
+// selectsOf gives the select of the statement s and its subqueries: s itself, or that of an insert.
+func selectsOf(s stmt.Statement) []*stmt.Select {
+	var sel *stmt.Select
+	switch s := s.(type) {
+	case *stmt.Select:
+		sel = s
+	case *stmt.Insert:
+		sel = s.Select
+	}
+	if sel == nil {
 		return nil
 	}
-	u := &unionJoins{columnsOf: columnsOf}
-	u.read(sel)
+	selects := []*stmt.Select{sel}
 	for i := range sel.Subqueries {
-		u.read(&sel.Subqueries[i])
+		selects = append(selects, &sel.Subqueries[i])
 	}
-	return u.keys
+	return selects
+}
+
+// unionJoinsOf reads the selects of the statement s.
+func unionJoinsOf(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) *unionJoins {
+	u := &unionJoins{columnsOf: columnsOf}
+	for _, q := range selectsOf(s) {
+		u.read(q)
+	}
+	return u
 }
 
 type unionJoins struct {
@@ -186,7 +196,7 @@ func (u *unionJoins) read(q *stmt.Select) unionRows {
 		}
 	}
 	out := unionRows{alike: from.alike && !q.Distinct && !grouped, signed: map[string]bool{}}
-	if !q.Distinct && !grouped {
+	if !grouped {
 		out.armed, out.turned = from.armed, from.turned
 	}
 	for _, c := range q.Columns {

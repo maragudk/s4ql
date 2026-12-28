@@ -1,6 +1,7 @@
 package stmttest_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -56,6 +57,24 @@ func TestCascadeRefusals(t *testing.T) {
 			if test.refused {
 				is.True(t, strings.HasSuffix(got[0], " (at offset 17)"), got[0])
 			}
+		})
+	}
+	for _, test := range []struct{ name, src, table string }{
+		{"should refuse an insert of a select of a table that a cascade of its DO UPDATE changes", "insert into p (x, k) select 1, max(k) from C where true on conflict (x) do update set k = excluded.k", "C"},
+		{"should refuse one of a body with a table that a cascade of a cascade changes", "insert into p (x, k) select 1, max(k) from (select k from d) where true on conflict (x) do update set k = excluded.k", "d"},
+		{"should take one of the table of the insert", "insert into p (x, k) select 1, max(k) from p where true on conflict (x) do update set k = excluded.k", ""},
+		{"should take one of a table whose key does not cascade", "insert into p (x, k) select 1, max(k) from u where true on conflict (x) do update set k = excluded.k", ""},
+		{"should take one whose DO UPDATE sets no column that a key references", "insert into p (k, x) select 1, max(k) from c where true on conflict (k) do update set x = excluded.x", ""},
+		{"should take one without DO UPDATE", "insert into p (x, k) select 1, max(k) from c where true on conflict do nothing", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			var want []string
+			if test.table != "" {
+				want = []string{fmt.Sprintf("s4ql: not supported: %v (at offset %v)", stmttest.SelectCascaded, strings.Index(test.src, "from "+test.table)+len("from "))}
+			}
+			is.EqualSlice(t, want, stmttest.CascadeRefusals(s, cascading{}))
 		})
 	}
 }

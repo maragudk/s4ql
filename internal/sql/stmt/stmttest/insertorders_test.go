@@ -133,6 +133,7 @@ func TestGroupsUnsureRefusals(t *testing.T) {
 		{"should refuse none under a limited ORDER BY by every term", over + "(select * from m order by k desc limit 3) where g = 1 group by g, k order by k, g limit 2)", false},
 		{"should refuse those under an ORDER BY by some of the terms", over + "(select * from m order by k desc limit 3) where g = 1 group by g, k order by g limit 2)", true},
 		{"should refuse those of the statement that SQLite can read backward", "select y.k, max(y.v) as v from d as x join (select k, v from m order by k desc limit 3) as y on y.k = x.k group by y.k order by y.k", true},
+		{"should refuse those of the statement over a join with a body that SQLite can read backward", "select g, sum(v) as s from (select x.g, y.v from (select k, v from m order by v desc, k limit 3) as y join m as x on x.k = y.k) group by g", true},
 		{"should refuse none that it cannot", "select k, max(v) as v from (select k, v from m order by k desc limit 3) group by k order by k", false},
 		{"should refuse none over a body without an order", over + "(select k + 0 as k, v, g from m) where g = 1 group by g, k)", false},
 	} {

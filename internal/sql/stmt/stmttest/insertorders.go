@@ -317,18 +317,6 @@ func refusesGroups(s *stmt.Select, got JoinOutcome) bool {
 // the statement has to raise the doubt: an equality, an IN, an IS NULL, an EXISTS, a join, a window function, or a body with a constant or
 // with one column twice. These are all that a refusal can be, and not all of them are due: a statement that s4ql answers is judged by its rows.
 func GroupsUnsureRefusals(s stmt.Statement) []string {
-	var selects []*stmt.Select
-	switch s := s.(type) {
-	case *stmt.Select:
-		selects = append(selects, s)
-		for i := range s.Subqueries {
-			selects = append(selects, &s.Subqueries[i])
-		}
-	case *stmt.Insert:
-		if s.Select != nil {
-			selects = append(selects, s.Select)
-		}
-	}
 	var refusals []string
 	doubt, repeated := false, false
 	raises := func(o stmt.Operator) bool {
@@ -343,9 +331,10 @@ func GroupsUnsureRefusals(s stmt.Statement) []string {
 			}
 		}
 	}
-	// read reports whether an ORDER BY or a compound is in a body of q. own is whether q gives the rows of the statement.
-	var read func(q *stmt.Select, own bool) bool
-	read = func(q *stmt.Select, own bool) bool {
+	// read reports whether an ORDER BY or a compound is in a body of q, and whether q or a body of it is a join. own is whether q gives the
+	// rows of the statement.
+	var read func(q *stmt.Select, own bool) (ordered, joined bool)
+	read = func(q *stmt.Select, own bool) (ordered, joined bool) {
 		says(q.Where)
 		doubt = doubt || q.Joins != nil || q.HasWindow()
 		for _, h := range q.Having {
@@ -371,20 +360,24 @@ func GroupsUnsureRefusals(s stmt.Statement) []string {
 				doubt = true
 			}
 		}
-		// SQLite can hold the rows of a body in a join, and of a common table expression, and read them backward.
-		ordered, held := false, q.Joins != nil || repeated
+		// SQLite can hold the rows of a body in a join, also in one that it writes into q, and of a common table expression, and read them
+		// backward.
+		held := repeated
+		joined = q.Joins != nil
 		for _, b := range q.Bodies() {
 			if b == nil {
 				continue
 			}
 			repeated = repeated || b.Repeated
 			ordered = ordered || b.Select.OrderBy != nil || b.Select.Compound || len(b.Arms) > 0
-			ordered = read(b.Select, false) || ordered
+			o, j := read(b.Select, false)
+			ordered, joined = ordered || o, joined || j
 			for _, a := range b.Arms {
 				read(a.Select, false)
 			}
 			held = held || repeated
 		}
+		held = held || joined
 		// The limit keeps an ORDER BY in a body, and one by every term of the GROUP BY leaves no two groups in a tie.
 		total := q.Limited()
 		for i := range q.GroupBy {
@@ -394,9 +387,9 @@ func GroupsUnsureRefusals(s stmt.Statement) []string {
 			doubt = doubt || held
 			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", GroupsUnsure, q.GroupOffsets[0]))
 		}
-		return ordered
+		return ordered, joined
 	}
-	for _, q := range selects {
+	for _, q := range selectsOf(s) {
 		read(q, true)
 	}
 	if !doubt {
