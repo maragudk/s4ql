@@ -23,8 +23,8 @@ import (
 //     order of them overflows, and is exact otherwise. With one that does, it adds them in that order, as SQLite does.
 //
 // Rows that tie add the same where the argument has one value in them. The columns of the ORDER BY in the call and of the
-// GROUP BY have, and those that a condition pins, but for a REAL, which can be 0.0 in one and -0.0 in the other. An
-// argument that is itself such a term adds the same also then: SQLite's sum starts at 0.0 with a correction of 0.0, no
+// GROUP BY have, and those that a condition pins, but for a REAL, which can be 0.0 in one and -0.0 in the other. So has a part of
+// the argument that is such a term and no real. An argument that is itself such a term adds the same also then: SQLite's sum starts at 0.0 with a correction of 0.0, no
 // step makes either of them -0.0, and a step by either zero then changes neither. 1 and 1.0 would tie too and be added in
 // two ways, but nothing orders, groups, or compares an argument that mixes integers and reals.
 //
@@ -136,6 +136,11 @@ func (b build) addsOneWay(ctx context.Context, s *scan, of map[string]int, agg *
 	}
 	reads := expressionPositions(t.Argument, of)
 	random := t.Argument.Random() || t.Argument.HasSet()
+	if !random {
+		if reads, err = b.readsBeside(s.table, of, terms, t.Argument); err != nil {
+			return nil, false, err
+		}
+	}
 	if !random && !slices.ContainsFunc(reads, func(position int) bool { return !b.fixed(s.table, position, holds) }) {
 		return nil, true, nil
 	}
@@ -149,6 +154,37 @@ func (b build) addsOneWay(ctx context.Context, s *scan, of map[string]int, agg *
 	}
 	indexes, ok = eitherNeeds(indexes, ok, shown, alike)
 	return indexes, ok, nil
+}
+
+// readsBeside gives the positions of the columns that the argument e reads outside each part of it that is one of the terms and no real,
+// which has one value in the rows that tie, bit for bit.
+func (b build) readsBeside(t *s4qlpb.CreateTable, of map[string]int, terms []stmt.Expression, e stmt.Expression) ([]int, error) {
+	whole := resolvedExpression(e, of)
+	for _, term := range terms {
+		if term.Kind == stmt.ExprColumn || !resolvedExpression(term, of).Equal(whole) {
+			continue
+		}
+		bound, err := bindExpression(t, term, b.args, b.limit, b.env)
+		if err != nil {
+			return nil, err
+		}
+		switch expressionClass(term, bound) {
+		case classInteger, classText, classBlob:
+			return nil, nil
+		}
+	}
+	if e.Kind == stmt.ExprColumn {
+		return []int{of[e.Column.Fold()]}, nil
+	}
+	var positions []int
+	for _, o := range e.Operands {
+		of, err := b.readsBeside(t, of, terms, o)
+		if err != nil {
+			return nil, err
+		}
+		positions = append(positions, of...)
+	}
+	return positions, nil
 }
 
 // canBeReal reports whether a value of the argument can be a real. The planted bug mixed takes one that can be an integer

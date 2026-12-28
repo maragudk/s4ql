@@ -144,6 +144,10 @@ func TestEngine_callOrder(t *testing.T) {
 			"select sum(r order by r), avg(r order by r desc), total(r order by r) from t",
 			"select sum(r * 2.0 order by i, r * 2.0) from t",
 			"select g, sum(r order by r desc) from t group by g",
+			// So does an argument whose columns are in a term that is no real, also where the term comes out of a body.
+			"select sum((i + 1) * 0.5 order by i + 1), sum(length(s || 'x') * 0.5 order by s || 'x') from t",
+			"select sum(v * 1.0 order by v), avg(v order by v) from (select i + 1 as v from t)",
+			"select i + 1, sum((i + 1) * 0.5) from t group by i + 1",
 			// The columns that it reads have one value where the rows tie.
 			"select sum(i * 0.1 order by i) from t",
 			"select sum(r order by n) from t where h = 1",

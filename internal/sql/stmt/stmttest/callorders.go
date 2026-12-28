@@ -27,7 +27,7 @@ type AddingCall struct {
 	// Real is whether its argument can be a real, by the types of its columns and of the arguments of the statement.
 	Real bool
 	// Settled is whether its argument is one of the terms of the ORDER BY or the GROUP BY, or a column that a condition
-	// pins, or has no column but such ones, none of them a real, so that rows that tie add the same. So is a call over one table
+	// pins, or has no column but such ones and those in a part of it that is such a term, none of them a real, so that rows that tie add the same. So is a call over one table
 	// whose primary key is in the terms.
 	Settled bool
 	// Open is whether it can add a real over a whole table without a term, so that nothing settles the order of its rows.
@@ -330,8 +330,12 @@ func (a *adding) read(q *stmt.Select, outer *addedFrom) []addedColumn {
 		argument := from.keyed(e.Operands[0])
 		c.Settled = !from.holdsOwn(e.Operands[0]) && !argument.Random() || argument.Kind == stmt.ExprColumn && slices.Contains(pinned, argument.Column.Value)
 		var ordered []string
+		var parts []stmt.Expression
 		for _, term := range slices.Concat(e.CallOrder(), groups) {
 			keyed := from.keyed(term)
+			if !real(term) && term.Kind != stmt.ExprColumn {
+				parts = append(parts, keyed)
+			}
 			c.Settled = c.Settled || !argument.Random() && keyed.Equal(argument)
 			if term.Kind != stmt.ExprColumn || slices.Contains(ordered, keyed.Column.Value) || !from.holdsOwn(term) {
 				continue
@@ -342,7 +346,7 @@ func (a *adding) read(q *stmt.Select, outer *addedFrom) []addedColumn {
 		}
 		// A pinned real can still be either zero.
 		same := slices.DeleteFunc(slices.Concat(ordered, pinned), func(key string) bool { return from.real(key) })
-		c.Settled = c.Settled || !holdsOther(argument, same)
+		c.Settled = c.Settled || !argument.Random() && !holdsOther(withoutParts(argument, parts), same)
 		if len(from.items) == 1 && q.Body == nil {
 			c.Settled = c.Settled || from.keyIn(ordered)
 			c.Open = c.Real && !c.Settled && len(q.Where) == 0 && !c.Ordered && len(groups) == 0
@@ -421,6 +425,18 @@ func holdsColumn(e stmt.Expression, column string) bool {
 		found = found || e.Kind == stmt.ExprColumn && e.Column.Value == column
 	})
 	return found
+}
+
+// withoutParts gives e with NULL for each part of it that is one of parts.
+func withoutParts(e stmt.Expression, parts []stmt.Expression) stmt.Expression {
+	if slices.ContainsFunc(parts, e.Equal) {
+		return stmt.Expression{Kind: stmt.ExprValue, Value: stmt.Null{}}
+	}
+	e.Operands = slices.Clone(e.Operands)
+	for i, o := range e.Operands {
+		e.Operands[i] = withoutParts(o, parts)
+	}
+	return e
 }
 
 // holdsOther reports whether e has a column that is none of the names, or what a text does not say the value of.
