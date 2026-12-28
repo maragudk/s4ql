@@ -3248,12 +3248,17 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `windowBodyScanned` | 152 of 1,000, 148 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
 | `bodyDistinctSorted` | 95 of 1,000, 93 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
 | `bodyGroupsAscend` | 206 of 1,000, 206 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsKnowWhere` | 164 of 1,000, 164 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsLoseBody` | 56 of 1,000, 55 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsReadForward` | 83 of 1,000, 48 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsExistsLast` | 67 of 1,000, 67 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsRowConstant` | 64 of 1,000, 64 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsKnowNothing` | 68 of 1,000, 68 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsKnowWhere` | 364 of 1,000, 364 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsLoseBody` | 207 of 1,000, 207 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsReadForward` | 298 of 1,000, 176 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsExistsLast` | 153 of 1,000, 153 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsRowConstant` | 104 of 1,000, 104 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsKnowNothing` | 195 of 1,000, 195 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsTakeArm` | 144 of 1,000, 144 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsTurnWindow` | 82 of 1,000, 82 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `distinctOrders` | 133 of 1,000, 133 of them by its own violation, ", and a sum of it overflows in some order of its rows" | none, a bug of a join with a `union all` | 0 |
+| `meetsArmsSame` | 150 of 1,000, 150 of them by its own violation, ", and SQLite " | none, a bug of inserts of a select | 0 |
+| `selectedCascaded` | 300 of 1,000, 299 of them by its own violation, ", and the rules refuse it with " | none, a bug of inserts of a select | 0 |
 | `joinedPerRow` | 820 of 1,000, 820 of them by its own violation, "the event of the join has statement.rows_read" | none, a bug of a body as a table of a join | 0 |
 | `joinedTwice` | 750 of 1,000, 728 of them by its own violation, `` the event of the select over a body has statement.bodies.held_rows " `` | none, a bug of a body as a table of a join | 0 |
 | `joinedTwoStates` | 724 of 1,000, 195 of them by its own violation, "join of a held body without some rows: the engine gives" | none, a bug of a body as a table of a join | 0 |

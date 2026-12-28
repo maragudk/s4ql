@@ -7900,3 +7900,67 @@ insertorder	66	22	reached: upsert in a read-only transaction attempt to write a 
 insertorder	31	10	reached: upsert on a conflict ok
 insertorder	221	73	reached: upsert without a conflict ok
 insertorder	51	17	update attempt to write a readonly database
+bodychains	10108	3369	compared with SQLite
+bodychains	296	98	delete attempt to write a readonly database
+bodychains	1488	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+bodychains	26	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+bodychains	148	49	reached: ORDER BY that gives rows in a write transaction after a change of rows
+bodychains	84	28	reached: arithmetic: update that sets a column from itself that changed rows
+bodychains	20	6	reached: bodychains: read: 1/1: no such table: children
+bodychains	103	34	reached: bodychains: read: 1/1: no such table: d
+bodychains	20	6	reached: bodychains: read: 1/1: no such table: parents
+bodychains	434	144	reached: bodychains: read: ran
+bodychains	645	215	reached: bodychains: read: rows
+bodychains	134	44	reached: bodychains: select over 2 bodies: 1/1: integer overflow
+bodychains	63	21	reached: bodychains: select over 2 bodies: 1/1: no such table: m
+bodychains	9	3	reached: bodychains: select over 2 bodies: 1/1: no such table: p
+bodychains	160	53	reached: bodychains: select over 2 bodies: refused
+bodychains	339	113	reached: bodychains: select over 2 bodies: rows
+bodychains	49	16	reached: bodychains: select over 3 bodies: 1/1: integer overflow
+bodychains	114	38	reached: bodychains: select over 3 bodies: 1/1: no such table: m
+bodychains	825	275	reached: bodychains: select over 3 bodies: refused
+bodychains	308	102	reached: bodychains: select over 3 bodies: rows
+bodychains	40	13	reached: bodychains: select over 4 bodies: 1/1: integer overflow
+bodychains	65	21	reached: bodychains: select over 4 bodies: 1/1: no such table: m
+bodychains	234	78	reached: bodychains: select over 4 bodies: refused
+bodychains	326	108	reached: bodychains: select over 4 bodies: rows
+bodychains	15	5	reached: bodychains: select over 5 bodies: 1/1: integer overflow
+bodychains	22	7	reached: bodychains: select over 5 bodies: 1/1: no such table: m
+bodychains	153	51	reached: bodychains: select over 5 bodies: refused
+bodychains	81	27	reached: bodychains: select over 5 bodies: rows
+bodychains	11	3	reached: bodychains: select over more bodies: 1/1: no such table: m
+bodychains	116	38	reached: bodychains: select over more bodies: refused
+bodychains	18	6	reached: bodychains: select over more bodies: rows
+bodychains	484	161	reached: changed both ways
+bodychains	139	46	reached: changed both ways in a read-only transaction
+bodychains	111	37	reached: commit of a transaction whose update or delete changed rows
+bodychains	17	5	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+bodychains	135	45	reached: create table if not exists did its work in a write transaction
+bodychains	220	73	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+bodychains	260	86	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+bodychains	100	33	reached: exact write errors: an update or a delete judged by the rules of order
+bodychains	1052	350	reached: path that delivers the order
+bodychains	2333	777	reached: path that sorts
+bodychains	59	19	reached: roll back of a transaction whose update or delete changed rows
+bodychains	89	29	reached: rows: do nothing that writes some of its rows
+bodychains	432	144	reached: rows: do nothing: ok
+bodychains	44	14	reached: rows: fails before its rows: attempt to write a readonly database
+bodychains	44	14	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+bodychains	422	140	reached: rows: insert in a write transaction: ok
+bodychains	640	213	reached: rows: insert: ok
+bodychains	1079	359	reached: select read by the access that the model chooses
+bodychains	188	62	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+bodychains	1512	504	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+bodychains	398	132	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+bodychains	110	36	reached: several statements: a text in a read-only transaction
+bodychains	140	46	reached: several statements: a text in a write transaction
+bodychains	104	34	reached: several statements: a text of 4 statements that ran to its end
+bodychains	67	22	reached: several statements: commit of a read-only transaction in which a text failed
+bodychains	7	2	reached: several statements: commit of a write transaction in which a text failed
+bodychains	27	9	reached: several statements: roll back of a read-only transaction in which a text failed
+bodychains	44	14	reached: several statements: stopped after a statement ran, in a read-only transaction
+bodychains	44	14	reached: several statements: stopped at a middle statement: SQLite's error
+bodychains	79	26	reached: several statements: stopped at the first statement: SQLite's error
+bodychains	28	9	reached: upsert on a conflict ok
+bodychains	188	62	reached: upsert without a conflict ok
+bodychains	82	27	update attempt to write a readonly database
