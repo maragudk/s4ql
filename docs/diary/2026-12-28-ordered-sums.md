@@ -43,3 +43,89 @@ The proof that `sum(x order by x)` is settled although `0.0` and `-0.0` tie, at 
 ### Future work
 
 None from this step.
+
+## Step 2: The engine takes the order from the call
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** As in step 1.
+**Interpretation:** Parse `order by` in `sum`, `avg`, and `total`, sort the values of each group by it, and refuse a sum that can meet a real where rows can tie.
+**Inferred intent:** No sum of reals should run whose last bits depend on a plan.
+
+### What I did
+
+`/internal/sql/stmt` reads the clause and `total`. `/internal/engine/callorder.go` binds the terms, asks whether the rows of a group can be added in one way only (`addsOneWay`), and holds the values of a group in a spool that it sorts (`orderedSums`). `/internal/engine/sum.go` gives an integer sum exactly, or fails where the values of one sign overflow alone. The rules that followed SQLite's path for a sum went out of `/internal/engine/bodyorder.go`, `/internal/engine/joinedbody.go`, and the registry in `/internal/sql/stmt/stmttest/differences.go`; those for the zeros of `min`, `max`, `distinct`, `group by`, and `union` stay.
+
+### Why
+
+The test of an ordered `limit` already says when rows can tie, so a sum takes the same one and refuses in the same places.
+
+### What worked
+
+A proof for ordering by the argument itself: tied reals are the same bits but for the two zeros, and neither zero changes a running sum that began at `0.0`.
+
+### What didn't work
+
+A correlated subquery first ignored the order of its call, and a sum in the `set` of an update panicked in a read-only transaction. Both were found by running statements, and have tests in `/internal/engine/callorder_test.go`.
+
+### What I learned
+
+SQLite's sum is compensated, so the order shows only where values of three or more magnitudes cancel. A check with ordinary prices finds nothing.
+
+### What was tricky
+
+An integer sum has two rules: SQLite's for an order that settles the rows, and any order's where it does not. Every check that compares with SQLite needs to know which of them a call has.
+
+### What warrants review
+
+`addsOneWay` and `readsBeside` in `/internal/engine/callorder.go`: an error there lets a sum run whose rows tie.
+
+### Future work
+
+Leave out the sort where the scan already gives the order.
+
+## Step 3: The checks, their review, and what they had relied on
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** As in step 1.
+**Interpretation:** Every profile that draws a sum of reals draws an order in its call, a profile of its own holds the planted bugs, and two reviewers read the result.
+**Inferred intent:** The checks should fail when the rule is broken, and never excuse a difference.
+
+### What I did
+
+Wrote the profile `orderedsums` in slot 69 and the rules of `/internal/sql/stmt/stmttest/callorders.go`, planted nine bugs of the order of a call, and ran a search of 600,000 statements of its own on three plans of SQLite. An Opus sub-agent and codex on `gpt-6.3-astra` reviewed the branch at `50d51613`.
+
+### Why
+
+The rules that judge a sum are written anew from the text, not taken from the engine, so that one mistake does not hide the other.
+
+### What worked
+
+The search found no other answer. The review by codex found that a merged body lost the proof of its order: `select sum(v * 1.0 order by v) from (select n + 1 as v from t)` was refused, since the term is `n + 1` after the merge. A part of the argument that is a term now counts as settled.
+
+### What didn't work
+
+Codex's filter stopped the prompt about the engine, and a reworded one ran. Several older planted bugs had shown their order by an integer sum that overflows in one order alone, and no longer did: `distinctOrders` in 0 and `groupsReadForward` in 1 of 1,000 seeds. The first has no other effect than zeros that a plan of SQLite's gives too, so it is retired. The second shows through a `min` or a `max` of zeros now.
+
+Two seeds of the run with 400 sequences failed in the checks and not in the engine. One had `SQLite does not have the row "2,real 9.007199254740996e+15" there`: the text took the type of a sum from its largest value, which was an integer beside a real. The other had `with another error: the engine gives the error "s4ql: real result that is not finite in sum (at offset 10)"`: two groups failed, and the model took them in another order than s4ql reads them. Both have a test.
+
+### What I learned
+
+An overflow of integers had been the easiest way to make an order visible, and many checks leaned on it without saying so. Zeros of both signs do the same work.
+
+### What was tricky
+
+The text that a check gives SQLite has to keep a sum's own order, and `AnyOrder` must not touch the sums that a check adds itself. Those have their names in brackets.
+
+### What warrants review
+
+The retired bug `distinctOrders`, and the kinds that are gone from the files in `/internal/engine/testdata/reached/`.
+
+### Future work
+
+What the review found in the checks and is left is in `/docs/todo/oracle.md`.

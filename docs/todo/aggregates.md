@@ -360,7 +360,7 @@ The first two take away a wrong rule and add none.
 ### Checks
 
 - **By hand:** `TestEngine_groupsOfArms`, `TestEngine_groupsBesideWindow`, and `TestEngine_joinedBodyDistinct`, against SQLite.
-- **The profile [`bodychains`](../../internal/sql/stmt/stmttest/README.md#chains-of-bodies),** in slot 68, draws chains of mostly two to five bodies over zeros of both signs, integers near the limits, and ties, in the four generated checks. It holds the planted bugs `groupsKnowWhere`, `groupsLoseBody`, `groupsReadForward`, `groupsExistsLast`, `groupsRowConstant`, `groupsKnowNothing`, `groupsTakeArm`, `groupsTurnWindow`, `meetsArmsSame`, and `selectedCascaded`. Each shows in 82 to 364 of 1,000 seeds, where `insertorder` had shown the first six in 56 to 164.
+- **The profile [`bodychains`](../../internal/sql/stmt/stmttest/README.md#chains-of-bodies),** in slot 68, draws chains of mostly two to five bodies over zeros of both signs, integers near the limits, and ties, in the four generated checks. It holds the planted bugs `groupsKnowWhere`, `groupsLoseBody`, `groupsReadForward`, `groupsExistsLast`, `groupsRowConstant`, `groupsKnowNothing`, `groupsTakeArm`, `groupsTurnWindow`, `meetsArmsSame`, and `selectedCascaded`. Each shows in 79 to 359 of 1,000 seeds, where `insertorder` had shown the first six in 56 to 164.
 - **A search of its own, not committed:** 900,000 `select`s over chains of one to four bodies, with JSON, joins, windows, and compounds, some in a transaction and some after an `alter table`, and 240,000 statements that write or read tables with a cascade, with the stored rows compared. Where the answer or the rows were not SQLite's, the statement ran again under every plan that `cross join`, `not indexed`, `indexed by`, `materialized`, and the pragmas `automatic_index` and `reverse_unordered_selects` give. The one fault that was left is mended: [rows that a zero alone tells apart](insert-select.md#a-select-that-reads-what-a-cascade-changes-2026-12-28). A last run of 540,000 of them on the final rules left none.
 - **The judge had the same blind spot** for a `distinct` over a join (`unionJoins.read`), and judged the `select` of an `insert` by none of these rules. Both are mended.
 
@@ -400,4 +400,9 @@ SQLite adds the rows in the order that the call names, under every plan: [about 
 
 ### Checks
 
-CHECKS
+- **By hand:** `TestEngine_callOrder`, against SQLite on every path, with the refusals beside it, and `TestEngine_joinedBodyDistinct`.
+- **The profile [`orderedsums`](../../internal/sql/stmt/stmttest/README.md#the-order-of-a-sum-of-reals),** in slot 69, draws sums over reals that cancel and integers near the limits, with orders that settle the rows, that tie, and none, over a table, a join, a body, and beside a window function, in the four generated checks. Every other profile that draws a sum of reals writes an order in the call.
+- **The rules are written anew from the text** in [`callorders.go`](../../internal/sql/stmt/stmttest/callorders.go), and SQLite says whether an order ties: each call with a tied order must be refused, and each with an order of the whole primary key must run.
+- **Nine planted bugs,** which show in 287 to 826 of 1,000 seeds: `callOrderIgnored`, `callOrderTied`, `callOrderMixed`, and `callOrderFreeInSubquery`, `InJoin`, `InBody`, `BesideWindow`, `InHaving`, and `InOrder`. `sumReverse` and `sumPlain`, which adds without the compensation, show in 243 and 573 of the same profile.
+- **A search of its own, not committed:** SEARCH
+- **What the review found in the checks and is left** is in [oracle.md](oracle.md).

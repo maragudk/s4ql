@@ -3296,16 +3296,16 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `windowBodyScanned` | 135 of 1,000, 135 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
 | `bodyDistinctSorted` | 88 of 1,000, 88 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
 | `bodyGroupsAscend` | 211 of 1,000, 211 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsKnowWhere` | 364 of 1,000, 364 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsLoseBody` | 207 of 1,000, 207 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsReadForward` | 1 of 1,000, 1 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsExistsLast` | 153 of 1,000, 153 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsRowConstant` | 104 of 1,000, 104 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsKnowNothing` | 215 of 1,000, 215 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsTakeArm` | 145 of 1,000, 145 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsTurnWindow` | 82 of 1,000, 82 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `meetsArmsSame` | 149 of 1,000, 149 of them by its own violation, ", and SQLite " | none, a bug of inserts of a select | 0 |
-| `selectedCascaded` | 308 of 1,000, 305 of them by its own violation, ", and the rules refuse it with " | none, a bug of inserts of a select | 0 |
+| `groupsKnowWhere` | 359 of 1,000, 359 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsLoseBody` | 200 of 1,000, 200 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsReadForward` | 299 of 1,000, 299 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsExistsLast` | 163 of 1,000, 163 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsRowConstant` | 98 of 1,000, 98 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsKnowNothing` | 201 of 1,000, 201 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsTakeArm` | 146 of 1,000, 146 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsTurnWindow` | 79 of 1,000, 79 of them by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `meetsArmsSame` | 130 of 1,000, 130 of them by its own violation, ", and SQLite " | none, a bug of inserts of a select | 0 |
+| `selectedCascaded` | 300 of 1,000, 298 of them by its own violation, ", and the rules refuse it with " | none, a bug of inserts of a select | 0 |
 | `joinedPerRow` | 820 of 1,000, 820 of them by its own violation, "the event of the join has statement.rows_read" | none, a bug of a body as a table of a join | 0 |
 | `joinedTwice` | 750 of 1,000, 728 of them by its own violation, `` the event of the select over a body has statement.bodies.held_rows " `` | none, a bug of a body as a table of a join | 0 |
 | `joinedTwoStates` | 724 of 1,000, 195 of them by its own violation, "join of a held body without some rows: the engine gives" | none, a bug of a body as a table of a join | 0 |
@@ -3399,13 +3399,13 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `zeroSignLost` | 568 of 1,000, 568 of them by its own violation, "a compound select with other rows: the engine gives" | none, a bug of the order of rows | 0 |
 | `zeroSignLost` in `distinct` | 769 of 1,000, 727 of them by its own violation, "DISTINCT over a table in sorted order with another row of a group" | none, a bug of the order of rows | 0 |
 | `zeroSignLost` in `aggregates` | 505 of 1,000, 495 of them by its own violation, "and the rules, in their order" | none, a bug of the order of rows | 0 |
-| `forwardGroup` | 829 of 1,000, 244 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
-| `forwardNumber` | 600 of 1,000, 585 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
-| `forwardFirstArm` | 643 of 1,000, 614 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
+| `forwardGroup` | 789 of 1,000, 135 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
+| `forwardNumber` | 592 of 1,000, 581 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
+| `forwardFirstArm` | 594 of 1,000, 584 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
 | `groupZerosTaken` | 132 of 1,000, 130 of them by its own violation, "a compound that is not refused, a select of which has groups with zeros of both signs:" | none, a bug of the order of rows | 0 |
 | `sumPlain` in `forward` | 360 of 1,000, 356 of them by its own violation, " with other rows: the engine gives" | none, a bug of the order of rows | 0 |
 | `sumReverse` in `forward` | 255 of 1,000, 218 of them by its own violation, " with another error: the engine gives" | none, a bug of the order of rows | 0 |
-| `unionFirstArm` | 328 of 1,000, each by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `unionFirstArm` | 292 of 1,000, 292 of them by its own violation, " with other rows: the engine gives" | none, a bug of the order of rows | 0 |
 | `keyTableOrder` | 469 of 1,000, 365 of them by its own violation, "the event of the join has statement.access" | none, a bug of keys of several columns | 0 |
 | `keyFirstFinds` | 376 of 1,000, 71 of them by its own violation, "inner join in delivered order without some rows" | none, a bug of keys of several columns | 0 |
 | `keyRangePast` | 401 of 1,000, 186 of them by its own violation, "select of one table in delivered order with rows too many" | none, a bug of keys of several columns | 0 |
