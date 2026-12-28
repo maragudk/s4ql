@@ -122,11 +122,20 @@ func (b *bugs) fault() expr.Fault {
 	return 0
 }
 
+func (b *keyBugs) checks() bool {
+	return b.likeAll
+}
+
+func plant(b bugs) {
+	b.jsonComma = false
+}
+
 func helper() {
 	next()
 }
 GO
-printf 'package engine\n\nfunc order() {\n\ta()\n\tb()\n\tc()\n\td()\n\thow.bugs.order(1)\n}\n' >"$repo/internal/engine/order.go"
+printf 'package expr\n\nfunc order() {\n\ta()\n\tc.checks()\n}\n' >"$repo/internal/expr/order.go"
+printf 'package engine\n\nfunc order() {\n\ta()\n\tb()\n\tc()\n\td()\n\thow.bugs.order(1)\n}\n\nfunc list() {\n\te()\n\tw()\n\tx()\n\ty()\n\ti.keyBugs.checks()\n}\n\nfunc plan() {\n\tf()\n\tw()\n\tx()\n\ty()\n\tplant(b)\n}\n' >"$repo/internal/engine/order.go"
 printf 'package core\n\nfunc spool() {\n\ta()\n\tb()\n\tc()\n\td()\n\tif s.bugs.skipRow {\n\t}\n}\n' >"$repo/internal/core/spool.go"
 printf 'package expr\n\nfunc comma() {\n\ta()\n\tb()\n\tc()\n\td()\n\tif f == FaultJSONComma {\n\t}\n}\n' >"$repo/internal/expr/json.go"
 printf 'package engine\n' >"$repo/internal/engine/engine_test.go"
@@ -192,6 +201,12 @@ choose 'a function with the fault of a planted bug' 'edit internal/expr/json.go 
 choose 'a function of the core with a planted bug of the engine' 'edit internal/core/spool.go "a()" "a(1)"' "${mixed%core=*}core=[1,2,3,4,5,6,7,8,9,10,11,12]"
 choose 'a condition of the test on the profile of a bug' "printf 'var _ = b.profile == stmttest.Like\n' >>$sim" "$like"
 choose 'a list of profiles in the test' "printf 'var _ = []*Profile{stmttest.Like, stmttest.JSON}\n' >>$sim" "$none" '' "\`$sim\`"
+choose 'another condition of the test on the profile of a bug' "printf 'var _ = b.profile != stmttest.Like\n' >>$sim" "$like"
+choose 'the test that judges the bugs' 'echo "var x = 1" >internal/engine/oracle_test.go' "$none" '' '`internal/engine/oracle_test.go`'
+choose 'another test of the engine' 'echo "var x = 1" >>internal/engine/engine_test.go' "$none"
+choose 'a function that calls a method of an embedded type of the bugs' 'edit internal/engine/order.go "e()" "e(1)"' "$like"
+choose 'a function that calls a function of the bugs' 'edit internal/engine/order.go "f()" "f(1)"' "$json"
+choose 'a call of the same name in another package' 'edit internal/expr/order.go "a()" "a(1)"' "$none" '' '`internal/expr/order.go`'
 choose 'a line of the test without a name' "printf 'var _ = 1\n' >>$sim" "$none" '' "\`$sim\`"
 choose 'the way that bugs are planted, without a name' 'echo "var x = 1" >internal/engine/export_test.go' "$none" '' '`internal/engine/export_test.go`'
 choose 'a symptom of a planted bug' "edit $sim '\"a\"' '\"b\"'" "$mixed"
@@ -204,7 +219,7 @@ choose 'a bug named elsewhere in the test' "printf 'var _ = \"windowLate\"\n' >>
 
 # The generators.
 choose 'the definition of a profile, on its second line' "edit $stmttest/profile.go 'Columns: 3' 'Columns: 4'" "$mixed"
-choose 'a comment of a profile' "edit $stmttest/profile.go 'is the first' 'comes first'" "$none"
+choose 'a comment of a profile' "edit $stmttest/profile.go 'is the first' 'comes first'" "$none" '' "\`$stmttest/profile.go\`"
 choose 'the file that draws the calls of a profile' "echo b >>$stmttest/likes.go" "$like"
 choose 'the file that draws the calls of most profiles' "echo b >>$stmttest/sequence.go" "$none" '' "\`$stmttest/sequence.go\`"
 choose 'the file that draws the calls of a profile, gone' "rm $stmttest/likes.go" "$like"
@@ -220,6 +235,7 @@ choose 'the counts of a profile that does not exist' "edit internal/engine/testd
 
 # The core, and other files.
 choose 'the core' 'echo b >>internal/core/core.go' 'profiles=none share=3 engine=[] core=[1,2,3,4,5,6,7,8,9,10,11,12]'
+choose 'the test data of the core' 'mkdir -p internal/format/testdata; echo b >internal/format/testdata/a.bin' 'profiles=none share=3 engine=[] core=[1,2,3,4,5,6,7,8,9,10,11,12]'
 choose 'a document of the core' 'echo b >>internal/core/README.md' "$none"
 choose 'the cross-checks' 'mkdir -p internal/sqlite/crosscheck; echo b >internal/sqlite/crosscheck/a.go' "$none"
 choose 'expressions' 'echo b >>internal/expr/expr.go' "$none" '' '`internal/expr/expr.go`'

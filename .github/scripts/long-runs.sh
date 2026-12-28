@@ -24,7 +24,7 @@
 #
 # A recount fails if it changes a file: the files are then not those of the tree, as after a change of the
 # generator, or after a merge of two of them that git took for no conflict. The new files stay in place.
-# No night runs it, and CI checks a third of the numbers only.
+# No night runs it, and CI checks most numbers against a third alone.
 #
 # A run that fails adds what failed to the summary of the job, with the command that replays each seed: see
 # failures.sh. The tests are in long-runs_test.sh; run make test-changes.
@@ -118,15 +118,17 @@ if [ -n "$shard" ]; then
 	export S4QL_TEST_SHARD="$shard"
 	parts="S4QL_TEST_SHARD=$shard ${S4QL_BUG_PROFILES:+S4QL_BUG_PROFILES=$S4QL_BUG_PROFILES }${S4QL_BUG_SHARE:+S4QL_BUG_SHARE=$S4QL_BUG_SHARE }"
 fi
-late=with_writes_that_land_long_after
+late=^TestSimulation\$/with_writes_that_land_long_after
+# simulate runs TestSimulation of the core with the options that choose its workloads.
+simulate() { run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 "$@" -timeout 150m -v $core; }
 case $what in
 differential) run $engine go test -count=1 -run '^TestDifferential$' -timeout 40m -v $engine -sequences $sequences ;;
 defaults) run $engine go test -count=1 -run '^TestDifferential_defaults$' -timeout 20m $engine -defaultseeds $defaultseeds ;;
 simulation) run $engine env S4QL_ENGINE_SIM_SEEDS=$simulations go test -count=1 -run '^TestSimulation$' -timeout 20m -v $engine ;;
-simulation-core) run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation$' -timeout 150m -v $core ;;
+simulation-core) simulate -run '^TestSimulation$' ;;
 # The two leave nothing out whatever late matches, as one skips what the other runs.
-simulation-core-late) run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 -run "^TestSimulation\$/$late" -timeout 150m -v $core ;;
-simulation-core-rest) run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation$' -skip "^TestSimulation\$/$late" -timeout 150m -v $core ;;
+simulation-core-late) simulate -run "$late" ;;
+simulation-core-rest) simulate -run '^TestSimulation$' -skip "$late" ;;
 bugs-core) run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $core ;;
 bugs-engine) run $engine env S4QL_ENGINE_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $engine ;;
 counts-differential) recount ./internal/engine TestDifferential ;;

@@ -180,7 +180,7 @@ jobs:
         run: sh .github/scripts/long-runs.sh simulation ${{ matrix.shard }}/${{ strategy.job-total }}
 
   # The runs that have no shards, the short ones together. A recount runs the generated check that it is of as CI does,
-  # and compares the numbers that it counts with the files of the tree: CI checks the exact numbers of a third of them.
+  # and compares the numbers that it counts with the files of the tree: CI checks most of them against a third alone.
   # counts-driver is the generated check of the driver, against mattn's.
   whole:
     needs: plan

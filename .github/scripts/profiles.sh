@@ -16,8 +16,8 @@
 # The rule. A profile is chosen if one of these holds:
 #
 #   - Bug: one of its planted bugs is in what the change touches. That is a function outside the tests that asks for
-#     the bug, or for a method of the engine's bugs that does, or for the fault of internal/expr that it stands for; a
-#     function of bugs.go that has it; a changed line of bugs.go, export_test.go, or simulation_test.go that names it;
+#     the bug, or for the fault of internal/expr that it stands for, or that calls a function of bugs.go or a method of
+#     the engine's bugs that does, by its name; a function of bugs.go that has it; a changed line of bugs.go, export_test.go, or simulation_test.go that names it;
 #     or its entry in TestSimulation_plantedBugs. A changed line of simulation_test.go may also compare
 #     the profile of a bug with it.
 #   - Generator: the definition of the profile in stmttest/profile.go changes, or the file that says that it
@@ -28,12 +28,12 @@
 #     statements, or run them with another outcome, whichever shared file is the reason.
 #
 # The planted bugs of the core run if a file of internal/core, internal/sim, internal/store, internal/format,
-# internal/s4qlpb, or internal/sqlite changes, but for a Markdown file and the cross-checks.
+# internal/host, internal/s4qlpb, or internal/sqlite changes, but for a Markdown file and the cross-checks.
 #
 # The summary names each changed file of the engine, the SQL front end, and the generator that chooses nothing, such as
-# one of internal/expr that no count shows. These files are no gap of a check that runs elsewhere: CI runs every
-# planted bug on up to 100 seeds on each change, Premerge runs the generated checks of every profile whatever is
-# chosen, and the night runs every bug at this size.
+# one of internal/expr that no count shows, but of the tests only those that plant and judge the bugs. These files are
+# no gap of a check that runs elsewhere: CI runs every planted bug on fewer seeds on each change, Premerge runs the
+# generated checks of every profile whatever is chosen, and the night runs every bug at this size.
 #
 # The tests are in profiles_test.sh; run make test-changes.
 
@@ -117,19 +117,19 @@ drawers() {
 	done
 }
 
-# aliases reads bugs.go, and prints what else asks for a bug: "bugs.method" for a method that asks for the bug, and
-# "FaultX" for a fault of internal/expr that the bug stands for, each with the name of the bug. The method fault, which
-# gives all of these faults, is none of its own.
+# aliases reads the files of the engine that define its bugs, and prints what else asks for a bug: "name(" for a
+# function or a method of the bugs that does, and "FaultX" for a fault of internal/expr that the bug stands for, each
+# with the name of the bug. The method fault, which gives all of these faults, is none of its own.
 aliases() {
 	awk '
-		/^func / { method = ""; if (match($0, /^func \([a-z]+ \*?bugs\) [A-Za-z0-9]+/)) { method = substr($0, RSTART, RLENGTH); sub(/.* /, "", method) } }
+		/^func / { method = $0; if (method ~ /^func \([a-z]+ \*?([a-z]+B|b)ugs\) /) sub(/^func \([^)]*\) /, "", method); else sub(/^func /, "", method); if (!match(method, /^[A-Za-z][A-Za-z0-9]*[[(]/)) method = ""; method = substr(method, 1, RLENGTH - 1) }
 		/^}/ { method = "" }
 		{
 			rest = $0
 			while (match(rest, /\.[a-z][A-Za-z0-9]*/)) {
 				last = substr(rest, RSTART + 1, RLENGTH - 1)
 				rest = substr(rest, RSTART + RLENGTH)
-				if (method != "" && method != "fault") print "bugs." method "\t" last
+				if (method != "" && method != "fault") print method "(\t" last
 			}
 			if (match($0, /return expr\.Fault[A-Za-z0-9]+/)) print substr($0, RSTART + 12, RLENGTH - 12) "\t" last
 		}'
@@ -162,11 +162,13 @@ bugs() {
 		{ touched "$1" | grep -oE '[A-Za-z][A-Za-z0-9]*'; { within - "$tmp/old"; within + "$tmp/new"; } | grep -oE '\.[a-z][A-Za-z0-9]*' | cut -c 2-; }
 		;;
 	internal/engine/export_test.go) touched "$1" | grep -oE '[a-z][A-Za-z0-9]*' ;;
-	"$sim") touched "$1" | grep -oE '"[a-z][A-Za-z0-9]*"|profile == stmttest\.[A-Z][A-Za-z0-9]*' | sed 's/.* //; s/"//g' ;;
+	"$sim") touched "$1" | grep -oE '"[a-z][A-Za-z0-9]*"|profile [!=]= stmttest\.[A-Z][A-Za-z0-9]*' | sed 's/.* //; s/"//g' ;;
 	*_test.go) ;;
 	*)
 		touched "$1" -W >"$tmp/lines"
-		grep -oE 'bugs\.[A-Za-z0-9]+|Fault[A-Z][A-Za-z0-9]*' "$tmp/lines"
+		grep -oE 'Fault[A-Z][A-Za-z0-9]*' "$tmp/lines"
+		# The name alone tells a call, so one of another method of that name counts too.
+		case $1 in internal/engine/*) grep -oE '[A-Za-z][A-Za-z0-9]*\(' "$tmp/lines" ;; esac
 		grep -oE '\.[a-z][A-Za-z0-9]*' "$tmp/lines" | cut -c 2-
 		;;
 	esac | sort -u >"$tmp/words"
@@ -198,8 +200,9 @@ owners() {
 	insertrows.go) echo Inserts ;;
 	insertselectmodel.go) echo InsertSelect InsertOrder ;;
 	insubquerymodel.go) echo InSubquery ;;
-	joinmodel.go) echo Joins Joins3 ;;
+	joinmodel.go | joins.go) echo Joins Joins3 ;;
 	jsonrule.go) echo JSON ;;
+	keys.go) echo Keys InLookups ;;
 	likemodel.go) echo Like ;;
 	limitmodel.go) echo LimitText UniqueOrder ;;
 	lookups.go) echo InLookups ;;
@@ -219,7 +222,9 @@ owners() {
 
 at "$head" $stmttest/profile.go | definitions >"$tmp/definitions"
 at "$head" $sim | entries >"$tmp/entries" || fail "the planted bugs of $sim cannot be read"
-at "$head" $faults | aliases >"$tmp/aliases"
+git grep -lE '^func \([a-z]+ \*?([a-z]+B|b)ugs\) ' "$head" -- internal/engine/ ':!*_test.go' | cut -d : -f 2 >"$tmp/methods"
+grep -qxF $faults "$tmp/methods" || fail "$faults has no method of the bugs"
+while read -r file; do at "$head" "$file"; done <"$tmp/methods" | aliases >"$tmp/aliases"
 [ -s "$tmp/definitions" ] && [ -s "$tmp/entries" ] || fail 'the tree has no profiles or no planted bugs'
 
 # The mode owners is for the tests, which check that each file and each profile of the list exists, and that each field
@@ -253,8 +258,8 @@ rule() {
 	[ ! -s "$tmp/old" ] || entries <"$tmp/old" >"$tmp/oldentries" || fail "the planted bugs of $sim before the change cannot be read"
 	sort "$tmp/entries" "$tmp/oldentries" | uniq -u | cut -f 1 | sort -u >"$tmp/listed"
 	while read -r go; do choose "$go" bug; done <"$tmp/listed"
-	at "$base" $stmttest/profile.go | definitions | sort - "$tmp/definitions" | uniq -u | cut -f 1 | sort -u >"$tmp/changed"
-	while read -r go; do choose "$go" generator; done <"$tmp/changed"
+	at "$base" $stmttest/profile.go | definitions | sort - "$tmp/definitions" | uniq -u | cut -f 1 | sort -u >"$tmp/defined"
+	while read -r go; do choose "$go" generator; done <"$tmp/defined"
 
 	# The counts: a row is an environment and a profile, what it reached, the least number, and the kind.
 	touched internal/engine/testdata/reached/TestSimulation.tsv | sed -n 's|^[-+][a-z]*/\([a-z0-9]*\)	.*|\1|p' | sort -u >"$tmp/changed"
@@ -266,8 +271,8 @@ rule() {
 	while read -r file; do
 		reason=bug
 		case $file in
-		*.md | */testdata/* | internal/sqlite/crosscheck/* | internal/sql/mutation/*) continue ;;
-		$stmttest/profile.go | $stmttest/*_test.go) continue ;;
+		*.md | internal/sqlite/crosscheck/* | internal/sql/mutation/* | $stmttest/*_test.go) continue ;;
+		$stmttest/profile.go) cp "$tmp/defined" "$tmp/found" ;;
 		$stmttest/*.go)
 			drawers "$file" >"$tmp/found"
 			reason=generator
@@ -278,9 +283,9 @@ rule() {
 		esac
 		while read -r go; do choose "$go" $reason; done <"$tmp/found"
 		case $file in
-		internal/core/* | internal/sim/* | internal/store/* | internal/format/* | internal/s4qlpb/* | internal/sqlite/*) core=true ;;
+		internal/core/* | internal/sim/* | internal/store/* | internal/format/* | internal/host/* | internal/s4qlpb/* | internal/sqlite/*) core=true ;;
 		"$sim") [ -s "$tmp/found" ] || [ -s "$tmp/listed" ] || echo "$file" >>"$tmp/unnamed" ;;
-		internal/engine/export_test.go) [ -s "$tmp/found" ] || echo "$file" >>"$tmp/unnamed" ;;
+		internal/engine/export_test.go | internal/engine/oracle_test.go) [ -s "$tmp/found" ] || echo "$file" >>"$tmp/unnamed" ;;
 		*_test.go) ;;
 		internal/engine/*.go | internal/sql/*.go | internal/expr/*.go | internal/jsondoc/*.go) [ -s "$tmp/found" ] || echo "$file" >>"$tmp/unnamed" ;;
 		esac

@@ -17,9 +17,9 @@
 #     none failed, was cancelled, was skipped, or still runs.
 #   - Every other check on the head succeeded, or was skipped, and every commit status on it is a success, such as
 #     that of Premerge.
-#   - A full run on main saved its build caches less than 7 days ago. Only a push to main saves them, and every pull
-#     request restores them. So main runs in full at least every 7 days if anything merges, whatever this script gets wrong,
-#     and whatever changes outside the tree, such as the image of the runner.
+#   - A run on main that was not skipped saved a build cache less than 7 days ago. Only a push to main saves them, and
+#     every pull request restores them. So main runs about every 7 days if anything merges, whatever this script gets
+#     wrong, and whatever changes outside the tree, such as the image of the runner.
 #
 # In every other case, also when something here cannot be read, the decision is that of changes.sh. It is made apart from
 # changes.sh, since planted-bugs.sh asks changes.sh what the night has to run, and the night runs more than CI has.
