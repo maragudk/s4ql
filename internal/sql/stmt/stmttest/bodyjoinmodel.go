@@ -26,6 +26,8 @@ type BodyJoinModel struct {
 	settled bool
 	forced  *Access
 	table   func(n stmt.Name) JoinTable
+	// forward are the common table expressions that run forward for every place that reads them.
+	forward map[*stmt.Select]bool
 	// items are those of the FROM of the join, and join is the select over them.
 	items []*joinedItem
 	join  *stmt.Select
@@ -91,7 +93,7 @@ func PlanBodyJoin(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable,
 	if q.Distinct || HasWindow(q) {
 		return nil, errors.New("DISTINCT or a window function around a join of a body")
 	}
-	b := &BodyJoinModel{statement: q, settled: q.GroupBy != nil || q.HasAggregate() || q.Limited(), args: args, query: query, forced: forced, table: table}
+	b := &BodyJoinModel{statement: q, settled: q.GroupBy != nil || q.HasAggregate() || q.Limited(), args: args, query: query, forced: forced, table: table, forward: forwardBodies(q)}
 	s := *q
 	s.Joins = slices.Clone(q.Joins)
 	joins := append([]stmt.Join{{Table: q.Table, Alias: q.Alias, Body: q.Body}}, s.Joins...)
@@ -515,7 +517,7 @@ func (b *BodyJoinModel) compute(it *joinedItem, i int, table func(n stmt.Name) J
 	if err != nil {
 		return err
 	}
-	m.inner = true
+	m.inner, m.forward = true, b.forward
 	if it.rows.answer, err = m.of(s, b.settled); err != nil {
 		return err
 	}
@@ -546,6 +548,48 @@ func (b *BodyJoinModel) compute(it *joinedItem, i int, table func(n stmt.Name) J
 	}
 	b.bodies = append(b.bodies, it.rows)
 	return nil
+}
+
+// forwardBodies gives the selects of the common table expressions of the statement q that run forward in every place that reads them,
+// since one of these places takes the rows forward: a select around it there settles, as [bodySegment.settles] says, or numbers
+// rows that can be equal. They share their rows. One that is merged into each place that reads it shares none, and is not among them.
+func forwardBodies(q *stmt.Select) map[*stmt.Select]bool {
+	forward := map[*stmt.Select]bool{}
+	var walk func(s *stmt.Select, settled bool)
+	walk = func(s *stmt.Select, settled bool) {
+		g := bodySegment{sel: s}
+		settled = settled || g.settles() || g.numbers() && (s.JoinsBody() || repeats(s))
+		for _, b := range s.Bodies() {
+			if b == nil {
+				continue
+			}
+			for _, in := range append([]*stmt.Select{b.Select}, armsOf(b)...) {
+				if b.Shared && settled && (calculates(in) || !givesOn(in)) {
+					forward[in] = true
+				}
+				walk(in, settled || forward[in])
+			}
+		}
+	}
+	for n := -1; n < len(forward); {
+		// What one place settles can settle another in a body that it reads.
+		n = len(forward)
+		walk(q, false)
+	}
+	return forward
+}
+
+// givesOn reports whether the select gives the rows that it reads on, one for each, so that a select can hold it.
+func givesOn(s *stmt.Select) bool {
+	g := bodySegment{sel: s}
+	return !s.Compound && !g.settles() && !g.windowed() && (s.HasTable() || s.Body != nil)
+}
+
+// repeats reports whether a body of the select, at any depth, can give equal rows of a UNION ALL.
+func repeats(s *stmt.Select) bool {
+	return slices.ContainsFunc(s.Bodies(), func(b *stmt.Body) bool {
+		return b != nil && (b.Arms != nil || !b.Select.Distinct && repeats(b.Select))
+	})
 }
 
 func isString(v any) bool {

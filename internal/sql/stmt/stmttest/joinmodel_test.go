@@ -299,6 +299,13 @@ func TestJoinModel_Judge(t *testing.T) {
 		is.True(t, strings.HasPrefix(got, "inner join in the drawn order with another error: "), got)
 	})
 
+	t.Run("should report rows where a scalar subquery of the select list fails before any", func(t *testing.T) {
+		m := planJoin(t, "select (select h from b) from a", nil, joinQuery(t))
+		got, err := m.Judge(stmttest.JoinOutcome{Rows: rows("0 0 0 0")}, nil)
+		is.NotError(t, err)
+		is.True(t, strings.Contains(got, `the engine gives the error "" and the rows [0 0 0 0], and SQLite the error "`+m.Failed+`" and the rows [] for `), got)
+	})
+
 	t.Run("should count the rows of NULLs that WHERE keeps and rejects, and the condition that decides a match", func(t *testing.T) {
 		var kinds []string
 		src := "select a.k, b.k from a left join b on b.g = a.g and a.h > 1 where b.k is null and a.k > 0 and b.h is null"

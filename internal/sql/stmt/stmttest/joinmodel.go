@@ -2068,7 +2068,11 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		want.Rows, want.Err = want.Rows[:1], ""
 	}
 	if got.Err != want.Err || !slices.Equal(got.Rows, want.Rows) {
-		src, _, _ := m.Query(drawn)
+		// A model that failed has no values of its subqueries, so there is no text to write with them.
+		src := "a constant or a subquery that comes before any row"
+		if m.Failed == "" {
+			src, _, _ = m.Query(drawn)
+		}
 		return fmt.Sprintf("%v: the engine gives the error %q and the rows %v, and SQLite the error %q and the rows %v for %v", m.difference(got, want), got.Err, got.Rows, want.Err, want.Rows, src), nil
 	}
 	if m.Failed != "" {

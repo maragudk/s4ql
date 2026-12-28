@@ -3017,15 +3017,41 @@ func plantJoinedBodies(l *level, bugs bugs) {
 			l.taken = new(int64(n))
 		}
 		if bugs.joinedGroupsSplit && body.GroupBy != nil && body.Joins == nil && in.in == nil {
-			body.GroupBy, body.GroupOffsets = slices.Clone(body.GroupBy), slices.Clone(body.GroupOffsets)
-			for _, k := range in.table.GetPrimaryKey() {
-				name := in.table.GetColumns()[k].GetName()
-				body.GroupBy = append(body.GroupBy, stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Value: name, Raw: identifier(name)}})
-				body.GroupOffsets = append(body.GroupOffsets, 1)
-			}
-			l.in[i] = in.replanned(&body)
+			l.in[i] = in.replanned(groupedByKey(&body, in.table))
 		}
 	}
+}
+
+// groupedByKey is the select s over the table t with the columns of its primary key after the terms of its GROUP BY. As in every plan,
+// no column stands twice among the terms, and what the select says of its terms it says of each.
+func groupedByKey(s *stmt.Select, t *s4qlpb.CreateTable) *stmt.Select {
+	out, of := *s, columnPositions(t)
+	places := len(s.GroupBy)
+	for _, n := range s.GroupRepeated {
+		places += n
+	}
+	for _, k := range t.GetPrimaryKey() {
+		if slices.ContainsFunc(s.GroupBy, func(e stmt.Expression) bool {
+			p, ok := of[e.Column.Fold()]
+			return e.Kind == stmt.ExprColumn && ok && p == int(k)
+		}) {
+			continue
+		}
+		name := t.GetColumns()[k].GetName()
+		out.GroupBy = append(slices.Clip(out.GroupBy), stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Value: name, Raw: identifier(name)}})
+		out.GroupOffsets, out.GroupResults = append(slices.Clip(out.GroupOffsets), 1), append(slices.Clip(out.GroupResults), 0)
+		if s.GroupReads != nil {
+			out.GroupReads = append(slices.Clip(out.GroupReads), stmt.GroupReadsOthers)
+		}
+		if s.GroupRepeated != nil {
+			out.GroupRepeated = append(slices.Clip(out.GroupRepeated), 0)
+		}
+		if s.GroupPlaces != nil {
+			out.GroupPlaces = append(slices.Clip(out.GroupPlaces), places)
+			places++
+		}
+	}
+	return &out
 }
 
 // taking gives the rows of src that the planted bug joinedLimitLate leaves of a join, or all without it.

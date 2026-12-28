@@ -57,6 +57,8 @@ type BodyModel struct {
 	sorted bool
 	// inner is whether another select reads the rows of the select, and settles whether one around it takes them forward.
 	inner, settles bool
+	// forward are those of [CompoundModel].
+	forward map[*stmt.Select]bool
 	// refuses is whether SQLite's way to run the statement decides which zero such a group shows, so that s4ql
 	// refuses the statement.
 	refuses bool
@@ -71,6 +73,8 @@ type BodyModel struct {
 
 // bodySegment is the selects of a chain that are merged into one, written as one over its table.
 type bodySegment struct {
+	// levels are the selects, the innermost first.
+	levels []*stmt.Select
 	// sel is the select. Its table is that of the innermost, or none for one that reads the rows of the
 	// segment before it, or that has no FROM.
 	sel    *stmt.Select
@@ -264,6 +268,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			}
 		}
 		g := b.segments[len(b.segments)-1]
+		g.levels = append(g.levels, s)
 		g.extremum = g.extremum || s.GroupExtremum.Present()
 		out, err := g.add(s, from, i == 0 && given == nil)
 		if err == nil && i > 0 && b.merged[len(b.merged)-1] {
@@ -420,10 +425,24 @@ func (g *bodySegment) numbers() bool {
 // compute. s4ql then reads them forward, whatever it draws.
 func (g *bodySegment) settles() bool { return g.grouped() || g.sel.Distinct || g.sel.Limited() }
 
-// settled reports whether the segment i reads forward, since a LIMIT is its own, or since a segment around
-// it settles.
+// settled reports whether the segment i reads forward, since a LIMIT is its own, or since [BodyModel.around] says so.
 func (b *BodyModel) settled(i int) bool {
-	return !b.drawn && (b.segments[i].sel.Limited() || slices.ContainsFunc(b.segments[i+1:], (*bodySegment).settles))
+	return !b.drawn && (b.segments[i].sel.Limited() || b.around(i))
+}
+
+// around reports whether a segment around the segment i settles, or whether the segment is part of a common table expression that
+// runs forward for another place that reads it.
+func (b *BodyModel) around(i int) bool {
+	is := func(s *stmt.Select) bool { return b.forward[s] }
+	g := b.segments[i]
+	own := g.levels
+	if g.settles() {
+		// Its last select is the one that draws. Those before it run forward for it.
+		own = own[len(own)-1:]
+	}
+	return slices.ContainsFunc(own, is) || slices.ContainsFunc(b.segments[i+1:], func(g *bodySegment) bool {
+		return g.settles() || slices.ContainsFunc(g.levels, is)
+	})
 }
 
 // isRead reports whether another select reads the rows of the segment.
@@ -433,7 +452,7 @@ func (b *BodyModel) isRead(g *bodySegment) bool { return b.inner || g != b.segme
 // around it settles, and nothing sorts them.
 func (b *BodyModel) arrives(g *bodySegment) bool {
 	i := slices.Index(b.segments, g)
-	return b.isRead(g) && !g.ordered && (!b.sorted || i != len(b.segments)-1) && (b.settles || slices.ContainsFunc(b.segments[i+1:], (*bodySegment).settles))
+	return b.isRead(g) && !g.ordered && (!b.sorted || i != len(b.segments)-1) && (b.settles || b.around(i))
 }
 
 // columnOf the name with the name of a table before it, unless that is "".
