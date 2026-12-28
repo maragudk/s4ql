@@ -76,3 +76,48 @@ What settles a reading depends on the whole statement, and not on the body: DIST
 
 With an index on `(a desc, b)`, 65 of 60,000 statements such as `where a = 1 group by k, b` gave a zero of the other sign than SQLite, which visits the rows by the index there. This looks like the known difference that `/docs/roadmap.md` has for the order that a new index gives, and was not studied further.
 
+## Step 2: One bad seed or one panic no longer takes a night down
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** As in step 1, its section "So that one bad seed or one panic does not take a night down".
+**Interpretation:** A panic is a failure of its seed, and a seed that fails without a bug is reported once, by a control whose cost is measured first.
+**Inferred intent:** One fault gives one red test, and hides nothing.
+
+### What I did
+
+- **Panics.** The simulation runs each task on a goroutine of its own, so a panic ended the process. `/internal/sim/sim.go` recovers it and fails the run with a `sim.PanicError` that holds the stack. The planted-bug tests of the engine and of the core treat it as a failure of the seed, also where another violation of that seed is on the bug's list.
+- **The control.** `TestSimulation_plantedBugs` of the engine has 87 more subtests at night, `control <profile> <workload>`. A bug leaves out a seed that fails without it, and fails only after 20 of them. In a run without the control, the test itself reports the seeds that were left out.
+- **The review.** One reviewer on Opus and one on codex with `gpt-6.3-astra` read b2fec665. Both found that the new model settled a plain `union all` that each reader merges, that a filter that names a control ran nothing, and that a shard alone can pass over a clean failure whose control is in another. The first two are fixed. The third is what reporting a seed once means, and such a shard now logs "NOT CHECKED". Codex also found a `recover` in the simulated consumer that would have hidden a panic of the engine, and it now takes only its own.
+
+### Why
+
+A night's red shards should name the fault. The control runs seeds that no bug detects, too, which nothing ran before.
+
+### What worked
+
+Two faults were planted and removed, in one run of all 730 subtests with 10 seeds each: a panic in one seed, which every `joined` bug named with its seed, workload, and stack while every other subtest ran, and a violation in one clean seed, which the two controls of `bodyjoins` reported, one for each workload, and no bug failed for.
+
+### What didn't work
+
+The first version of the model's fix passed its test, which had only a `union all` that computes, which is never merged. The case from the review failed with `join of a held body with its rows in another order: the engine gives the error "" and the rows [1 3 2 1], and the model the error "" and the rows [3 1 2 1] for the join held,held`.
+
+### What I learned
+
+The control costs 9% of the time of the seeds that `simulation-engine` ran before, by estimate 240 of 2,624 runner-minutes. The clean runs of each bug, which were there already, cost a third.
+
+### What was tricky
+
+A bug that only logs a clean failure must not lose it in a run that has no control: a default run, a filter on one bug, or a mutant that breaks every seed. The first two report through the test itself, and the last ends each bug after a few seeds.
+
+### What warrants review
+
+The condition `controlled` in `TestSimulation_plantedBugs`, and that the control in one shard and the bugs in the others agree on the seeds.
+
+### Future work
+
+- With the control, a bug needs its own clean run only for a seed whose find is not on its list. That would save about 880 runner-minutes a night.
+- The model of a join of bodies does not count the held rows of a common table expression that only bodies read. Some statements of `TestEngine_joinedBodySettled` leave the event out for it.
+- A panic with a `sync.Mutex` held makes the run hang where another task locks it, and one is lost if its instance crashes while a deferred call of the task waits.
