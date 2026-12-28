@@ -115,8 +115,8 @@ func TestEngine_body(t *testing.T) {
 			"with x as (select p.a, count(c.k) as n, max(q.k) as m from p left join c on c.p = p.k left join p as q on q.k = c.k group by p.a) select n, m from x where a = 1 or n = 0 order by a",
 			"with x as (select distinct c.v, q.a from p join c on c.p = p.k join p as q on q.k = p.k) select count(distinct a), v from x group by v order by v",
 			"with x as (select a, count(*) as n from p group by a) select * from x where n > (select n from one) and exists (select * from c)",
-			"with x as (select a, sum(r) as r, min(s) as s, max(b) as b from p group by a) select * from x where s = 'x'",
-			"with x as (select a, sum(r) as r, min(s) as s, max(b) as b from p group by a) select r, lower(s), hex(b), a from x order by r desc, a",
+			"with x as (select a, sum(r order by k) as r, min(s) as s, max(b) as b from p group by a) select * from x where s = 'x'",
+			"with x as (select a, sum(r order by k) as r, min(s) as s, max(b) as b from p group by a) select r, lower(s), hex(b), a from x order by r desc, a",
 			"with x as (select k from p order by k limit 0) select count(*), max(k) from x",
 			"with x as (select k from p order by k limit 0) select * from x",
 			"with x as (select a, count(*) as n from p group by a) select * from x where 1 = 2",
@@ -205,7 +205,7 @@ func TestEngine_bodyForms(t *testing.T) {
 		{"select k, coalesce(w, k) + 1 as z from (select k, nullif(a, 1) as w from p) as x order by z, k", true},
 		{"select w, count(*) from (select case a when 1 then 'x' else 'y' end as w from p) as x group by w", true},
 		{"select distinct w from (select iif(a = 1, k, null) as w from p) as x", true},
-		{"select sum(w) from (select coalesce(r, 0.5) as w from p) as x", true},
+		{"select sum(w order by w) from (select coalesce(r, 0.5) as w from p) as x", true},
 		{"select k from (select k, a > 1 as w from p) as x where case when w = 1 then 1 else 0 end = 1", false},
 		{"select case when w = 1 then k else 0 end from (select k, a > 1 as w from p) as x", false},
 		{"select k from (select k, coalesce(null, 1) as w from p) as x where w = 1", false},
@@ -251,10 +251,16 @@ func TestEngine_bodySeveralTypes(t *testing.T) {
 				"select n, m, k from BODY order by k", "select * from BODY order by k", "select n + 1, -n, n * k from BODY order by k", "select n + 0.5 as z, k from BODY order by z, k",
 				"select k from BODY where n is null order by k", "select k from BODY where n is not null and m is not null order by k", "select k from BODY where n is null or k = 1 order by k",
 				"select k, coalesce(n, 'none'), case when k > 2 then m else n end from BODY order by k",
-				"select sum(n), avg(n), count(n), count(m) from BODY", "select i, count(n), sum(n) from BODY group by i order by i",
+				"select sum(n order by BY), avg(n order by BY desc), count(n), count(m) from BODY", "select i, count(n), sum(n order by BY) from BODY group by i order by i",
 				"with y as (select k, n, m from BODY) select n, m from y order by k",
 			} {
-				src = strings.ReplaceAll(src, "BODY", body.src)
+				// The rows of a join are those of two keys.
+				key := "k"
+				if strings.Contains(body.src, " as y") {
+					key = "k + 0, j, k"
+				}
+				src = strings.ReplaceAll(strings.ReplaceAll(src, "BODY", body.src), "BY desc", key+" desc")
+				src = strings.ReplaceAll(src, " by BY", " by "+key)
 				r := d.run(src)
 				r.ok()
 				is.EqualSlice(t, d.o.run(t, src).rows, r.got.rows, src)
@@ -1530,12 +1536,12 @@ func TestEngine_groupOfBody(t *testing.T) {
 			"select z, m from (select r * 0.0 as z, max(k) as m from t group by r * 0.0 union all select 5.0, 1) order by m desc",
 			"select cast(a as real) as x, max(k) as k from t group by x union select r, k from t",
 			"select abs(r) as x, max(k) from t group by x union select 5.0, 1",
-			"select total, max(latest) from (select total, latest, 'x' as kind from (select g, max(k) as latest, sum(r) as total from t group by g)) group by total",
+			"select total, max(latest) from (select total, latest, 'x' as kind from (select g, max(k) as latest, sum(r order by k) as total from t group by g)) group by total",
 			"select -(r * 0.0) as x, max(k) from t group by x union select 5.0, 1",
 			"select r - 1.0 as x, max(k) from t group by x union select 5.0, 1",
 			"select r * 0.0 - 1 as x, max(k) from t group by x union select 5.0, 1",
 			"select x, min(a), max(k), min(b), x from (select k, k as a, k as b, r * 0.0 - 2 as x from t) group by x",
-			"select z, max(k) from (select z, k, 1 as one from (select g, max(k) as k, sum(r * -0.0) as z from t group by g)) group by z",
+			"select z, max(k) from (select z, k, 1 as one from (select g, max(k) as k, sum(r * -0.0 order by k) as z from t group by g)) group by z",
 			"select k = null, max(k) from t group by k = null union select 5, 1",
 			"select g * 2, max(k) from (select g, k, 1 as one from t) group by g * 2 union all select g + 0, min(k) from t group by g + 0",
 		} {

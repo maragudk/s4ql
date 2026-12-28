@@ -761,6 +761,43 @@ type bugs struct {
 	nestedBugs
 	orderBugs
 	limitBugs
+	callOrderBugs
+}
+
+// callOrderBugs are the planted bugs of the order in which a sum and an avg add their rows, in callorder.go.
+type callOrderBugs struct {
+	// callOrderIgnored adds the values in the order in which the rows come, and not in that of the call.
+	callOrderIgnored bool
+	// callOrderTied takes an ORDER BY in the call that leaves rows tied.
+	callOrderTied bool
+	// callOrderMixed takes the argument of a sum that mixes integers and reals for one of integers.
+	callOrderMixed bool
+	// sumsOneOrder has the order in which the rows come decide whether a sum of integers overflows.
+	sumsOneOrder bool
+	// callOrderFree are the places where a sum of reals needs no order.
+	callOrderFreeInSubquery, callOrderFreeInJoin, callOrderFreeInBody, callOrderFreeBesideWindow, callOrderFreeInHaving, callOrderFreeInOrder bool
+}
+
+// free reports whether the bugs leave the term t of the aggregate agg over the scan s, which list computes, without the
+// order that it needs.
+func (c callOrderBugs) free(s *scan, list *resultList, agg *Aggregate, t AggregateTerm, inSubquery bool) bool {
+	in := func(e stmt.Expression) bool { return e.Span.Start <= t.Span.Start && t.Span.End <= e.Span.End }
+	inHaving := slices.ContainsFunc(agg.Having, in)
+	inList := slices.ContainsFunc(list.results, func(r ResultColumn) bool {
+		a, ok := r.Value.(*Arithmetic)
+		return ok && in(a.Expression)
+	})
+	switch {
+	case c.callOrderTied && t.Order != nil,
+		c.callOrderFreeInSubquery && inSubquery,
+		c.callOrderFreeInJoin && s.join != nil,
+		c.callOrderFreeInBody && s.streams,
+		c.callOrderFreeBesideWindow && list.windowed(),
+		c.callOrderFreeInHaving && inHaving,
+		c.callOrderFreeInOrder && !inHaving && !inList:
+		return true
+	}
+	return false
 }
 
 // selectedBugs are the planted bugs of an insert of the rows of a select, which change nothing for another statement.
@@ -2757,8 +2794,6 @@ type bodyBugs struct {
 	bodyStarts bool
 	// unionsJoined takes what the order of equal rows decides over a join of two UNION ALL.
 	unionsJoined bool
-	// sumsOneOrder adds the integers over such a join up in the order in which they come alone.
-	sumsOneOrder bool
 	// unionsJoinedUnsigned refuses it where no real can be -0.0 too.
 	unionsJoinedUnsigned bool
 	// differenceUnsigned takes a group's term that is a difference for one that is never -0.0.

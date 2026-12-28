@@ -472,7 +472,7 @@ func TestEngine_compoundMixed(t *testing.T) {
 			"with x as (" + sums + ") select sum(v) from x where v < 0", "select sum(v) from (" + sums + " union all select 1, 0)", "with x as (" + sums + ") select g, sum(v), count(*) from x group by g",
 			"with x as (select s, 1 as v from t union select null, 9223372036854775807 union all select 'zz', 2 union all select 'aa', -9223372036854775807) select sum(v) from x",
 			"select sum(v) from (select x'00' as b, 9223372036854775807 as v union select x'01', -9 union all select x'', 1 union all select x'02', -100)",
-			"select sum(v) from (select 5 as a, 1 as v union select 6, 2 union all select 1, 9223372036854775807 union all select 4, -100)",
+			"select min(v * 0.0) from (select 5 as a, 1 as v union select 6, 2 union all select 1, 9223372036854775807 union all select 0, -100)",
 			"select sum(v), avg(v), count(*) from (" + ties + " order by 1, 2, 3 limit 3)",
 		} {
 			t.Run(src, func(t *testing.T) { newDuo(t, 0, setup...).draws(false, src) })

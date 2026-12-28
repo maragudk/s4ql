@@ -1243,6 +1243,14 @@ func aggregateArguments(e stmt.Expression, text func(stmt.Expression) string) st
 	if e.Aggregate == stmt.AggCountDistinct {
 		return "distinct " + strings.Join(args, ", ")
 	}
+	if e.Descending != nil {
+		for i, descending := range e.Descending {
+			if descending {
+				args[i+1] += " desc"
+			}
+		}
+		return args[0] + " order by " + strings.Join(args[1:], ", ")
+	}
 	return strings.Join(args, ", ")
 }
 
@@ -4290,7 +4298,7 @@ func miscountsArguments(set []stmt.Assignment, where []stmt.Condition, results [
 		all = append(all, o.Expression)
 	}
 	return slices.ContainsFunc(all, func(e stmt.Expression) bool {
-		return slices.ContainsFunc(nodesOf(e), func(n stmt.Expression) bool { return n.Kind == stmt.ExprAggregate && len(n.Operands) > 1 })
+		return slices.ContainsFunc(nodesOf(e), func(n stmt.Expression) bool { return n.Kind == stmt.ExprAggregate && len(n.Operands)-len(n.CallOrder()) > 1 })
 	})
 }
 
@@ -6671,7 +6679,8 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 			}
 			names = append(names, e.Name)
 		} else {
-			if !strings.EqualFold(e.Name.Value, e.Aggregate.String()) || len(e.Operands) != 1 && (e.Aggregate != stmt.AggCountDistinct || len(e.Operands) < 2) {
+			if !strings.EqualFold(e.Name.Value, e.Aggregate.String()) || len(e.Descending) != len(e.CallOrder()) || e.Descending != nil && !e.Aggregate.Adds() ||
+				len(e.Operands)-len(e.CallOrder()) != 1 && (e.Aggregate != stmt.AggCountDistinct || len(e.Operands) < 2) {
 				t.Fatalf("%q: the aggregate %+v", src, e)
 			}
 			x := e.Operands[0]
@@ -6686,13 +6695,33 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 				want = append(want, token.Distinct)
 			}
 			last := x
-			for _, y := range e.Operands[1:] {
-				if !oneToken(src[last.Span.End:y.Span.Start], token.Comma) {
+			for i, y := range e.Operands[1:] {
+				if e.Descending != nil {
+					between := tokenKinds(src[last.Span.End:y.Span.Start])
+					want := []token.Kind{token.Order, token.By}
+					if i > 0 {
+						want = []token.Kind{token.Comma}
+						if e.Descending[i-1] {
+							want = []token.Kind{token.Desc, token.Comma}
+						} else if len(between) == 2 {
+							want = []token.Kind{token.Asc, token.Comma}
+						}
+					}
+					if !slices.Equal(between, want) {
+						t.Fatalf("%q: the aggregate %v at %v of the terms at %v and %v", src, e.Aggregate, sp, last.Span, y.Span)
+					}
+				} else if !oneToken(src[last.Span.End:y.Span.Start], token.Comma) {
 					t.Fatalf("%q: the aggregate %v at %v of the arguments at %v and %v", src, e.Aggregate, sp, last.Span, y.Span)
 				}
 				last = y
 			}
-			if !slices.Equal(before, want) || !oneToken(src[last.Span.End:sp.End], token.RP) {
+			after := []token.Kind{token.RP}
+			if n := len(e.Descending); n > 0 && e.Descending[n-1] {
+				after = []token.Kind{token.Desc, token.RP}
+			} else if n > 0 && len(tokenKinds(src[last.Span.End:sp.End])) == 2 {
+				after = []token.Kind{token.Asc, token.RP}
+			}
+			if !slices.Equal(before, want) || !slices.Equal(tokenKinds(src[last.Span.End:sp.End]), after) {
 				t.Fatalf("%q: the aggregate %v at %v of the argument at %v", src, e.Aggregate, sp, x.Span)
 			}
 			*end = sp.Start + len(e.Name.Raw)
@@ -7404,10 +7433,10 @@ func TestExpressionKind_String(t *testing.T) {
 func TestAggregate_String(t *testing.T) {
 	t.Run("should give each aggregate by its name, and nothing for no aggregate", func(t *testing.T) {
 		var got []string
-		for a := stmt.Aggregate(0); a <= stmt.AggCountDistinct+1; a++ {
+		for a := stmt.Aggregate(0); a <= stmt.AggTotal+1; a++ {
 			got = append(got, a.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "count(*)", "count", "min", "max", "sum", "avg", "count", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "count(*)", "count", "min", "max", "sum", "avg", "count", "total", ""}), fmt.Sprint(got))
 	})
 }
 
@@ -8055,4 +8084,15 @@ func TestNamesError(t *testing.T) {
 			sqliteError(t, c.rows[len(c.rows)-20:], got, 1, "too many columns in result set")
 		}
 	})
+}
+
+// tokenKinds are the kinds of the tokens of src other than spaces and comments.
+func tokenKinds(src string) []token.Kind {
+	var kinds []token.Kind
+	for _, tk := range token.Tokens(src) {
+		if tk.Kind != token.Space && tk.Kind != token.Comment {
+			kinds = append(kinds, tk.Kind)
+		}
+	}
+	return kinds
 }

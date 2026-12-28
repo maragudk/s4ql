@@ -44,9 +44,9 @@ var AggregateRefused = []string{
 	"select min(all %[2]v) from %[1]v",                                               // ALL in a call
 	"select count(*) filter (where %[2]v is not null) from %[1]v",                    // FILTER clause
 	"select count(*) over () from %[1]v",                                             // count(*) over (), which runs
-	"select total(%[2]v) from %[1]v",                                                 // aggregate other than count, min, max, sum, or avg
-	"select group_concat(%[2]v) from %[1]v",                                          // aggregate other than count, min, max, sum, or avg
-	"select string_agg(%[2]v, ',') from %[1]v",                                       // aggregate other than count, min, max, sum, or avg
+	"select max(%[2]v order by %[2]v) from %[1]v",                                    // ORDER BY clause
+	"select group_concat(%[2]v) from %[1]v",                                          // aggregate other than count, min, max, sum, avg, or total
+	"select string_agg(%[2]v, ',') from %[1]v",                                       // aggregate other than count, min, max, sum, avg, or total
 	"select * from %[1]v where exists (select count(*) from %[1]v)",                  // aggregate in a subquery
 	"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where count(*) > 0)", // aggregate in a subquery
 	"select * from %[1]v where exists (select * from %[1]v where count(*) > 0)",      // aggregate in a subquery

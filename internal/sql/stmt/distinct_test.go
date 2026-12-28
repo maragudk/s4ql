@@ -116,7 +116,7 @@ func TestSelect_Distinct_refusals(t *testing.T) {
 		{"select distinct count(distinct a) from t", "DISTINCT with an aggregate", 7},
 		{"select sum(distinct a) from t", "DISTINCT in sum or avg", 11},
 		{"select avg(distinct a) from t", "DISTINCT in sum or avg", 11},
-		{"select total(distinct a) from t", "DISTINCT in total", 7},
+		{"select total(distinct a) from t", "DISTINCT in total", 13},
 		{"select group_concat(distinct a) from t", "DISTINCT in group_concat or string_agg", 7},
 		{"select string_agg(distinct a, ',') from t", "DISTINCT in group_concat or string_agg", 7},
 		{"select min(distinct a) from t", "DISTINCT in a call", 11},

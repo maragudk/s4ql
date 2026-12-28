@@ -331,9 +331,8 @@ func (q *Query) repeats() bool {
 // settles reports what of the query makes the order of the rows that it reads decide more than the order of
 // those that it gives:
 //
-//   - settles: an aggregate, whose sum can overflow or not, and differ in its last bits, by the order of the
-//     rows; and a DISTINCT, which a UNION is too, which gives one of the rows that are equal by their
-//     order, 0.0 or -0.0, as GROUP BY does;
+//   - settles: an aggregate, whose min or max gives one of the values that are equal by the order of the
+//     rows, 0.0 or -0.0, as GROUP BY does; and a DISTINCT, which a UNION is too;
 //   - numbers: a row_number(), which rows that are equal in every column get in the order in which they come;
 //   - limited: a LIMIT, which leaves out rows before their values are computed, or before they are read, and
 //     with them their errors. Its ORDER BY can tie rows that show the same and do not all fail.

@@ -1582,7 +1582,7 @@ var checkCases = []checkCase{
 	{name: "count with DISTINCT in EXISTS", src: "select k from t where exists (select count(distinct a) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
 	{name: "duplicate count with DISTINCT and randomblob", src: "select count(distinct randomblob(4)), count(distinct randomblob(4)) from t", err: "s4ql: not supported: duplicate aggregate with randomblob (at offset 38)"},
 	{name: "sum with DISTINCT", src: "select sum(distinct a) from t", err: "s4ql: not supported: DISTINCT in sum or avg (at offset 11)"},
-	{name: "total with DISTINCT", src: "select total(distinct a) from t", err: "s4ql: not supported: DISTINCT in total (at offset 7)"},
+	{name: "total with DISTINCT", src: "select total(distinct a) from t", err: "s4ql: not supported: DISTINCT in total (at offset 13)"},
 	{name: "group_concat with DISTINCT", src: "select group_concat(distinct a) from t", err: "s4ql: not supported: DISTINCT in group_concat or string_agg (at offset 7)"},
 	{name: "string_agg with DISTINCT", src: "select String_Agg(distinct a, ',') from t", err: "s4ql: not supported: DISTINCT in group_concat or string_agg (at offset 7)"},
 	{name: "count with ALL", src: "select count(all a) from t", err: "s4ql: not supported: ALL in a call (at offset 13)"},
@@ -1620,13 +1620,32 @@ var checkCases = []checkCase{
 	{name: "sum star", src: "select sum(*) from t", err: "s4ql: not supported: wrong number of arguments (at offset 11)"},
 	{name: "avg star in a concatenation", src: "select avg(*) || 'a' from t", err: "s4ql: not supported: wrong number of arguments (at offset 11)"},
 	{name: "avg empty", src: "select avg() from t", err: "s4ql: not supported: wrong number of arguments (at offset 11)"},
-	{name: "ordered sum", src: "select sum(a order by k) from t", err: "s4ql: not supported: ORDER BY clause (at offset 13)"},
+	{name: "ordered sum", src: "select sum(a order by k, -b desc) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 40}, Table: name("t", "t", 39), Results: []stmt.ResultColumn{
+			{Value: ex(ordered(eagg(stmt.AggSum, name("sum", "sum", 7), 7, 33, ec("a", 11)), []stmt.Expression{ec("k", 22), eneg(25, 27, ec("b", 26))}, false, true), 7, 33), Text: "sum(a order by k, -b desc)"}}}},
+	{name: "ordered avg and total", src: "select avg(a order by a asc), TOTAL(a) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 45}, Table: name("t", "t", 44), Results: []stmt.ResultColumn{
+			{Value: ex(ordered(eagg(stmt.AggAvg, name("avg", "avg", 7), 7, 28, ec("a", 11)), []stmt.Expression{ec("a", 22)}, false), 7, 28), Text: "avg(a order by a asc)"},
+			{Value: ex(eagg(stmt.AggTotal, name("TOTAL", "TOTAL", 30), 30, 38, ec("a", 36)), 30, 38), Text: "TOTAL(a)"}}}},
+	{name: "ordered count", src: "select count(a order by k) from t", err: "s4ql: not supported: ORDER BY clause (at offset 15)"},
+	{name: "ordered count(distinct)", src: "select count(distinct a order by k) from t", err: "s4ql: not supported: ORDER BY clause (at offset 24)"},
+	{name: "ordered min", src: "select min(a order by k) from t", err: "s4ql: not supported: ORDER BY clause (at offset 13)"},
+	{name: "ordered sum with DISTINCT", src: "select sum(distinct a order by a) from t", err: "s4ql: not supported: DISTINCT in sum or avg (at offset 11)"},
+	{name: "ordered sum by a constant", src: "select sum(a order by k, 1) from t", err: "s4ql: not supported: constant in the ORDER BY of a call (at offset 25)"},
+	{name: "ordered sum by a parameter", src: "select sum(a order by ? + 1) from t", err: "s4ql: not supported: constant in the ORDER BY of a call (at offset 22)"},
+	{name: "ordered sum by randomblob", src: "select sum(a order by randomblob(k)) from t", err: "s4ql: not supported: randomblob in the ORDER BY of a call (at offset 22)"},
+	{name: "ordered sum with NULLS LAST", src: "select sum(a order by k desc nulls last) from t", err: "s4ql: not supported: NULLS FIRST or NULLS LAST in the ORDER BY of a call (at offset 29)"},
+	{name: "ordered sum by a column in parentheses", src: "select sum(a order by (k)) from t", err: "s4ql: not supported: parentheses in ORDER BY (at offset 22)"},
+	{name: "ordered sum by a subquery", src: "select sum(a order by (select max(k) from u)) from t", err: "s4ql: not supported: subquery in an expression (at offset 22)"},
+	{name: "ordered sum with COLLATE", src: "select sum(a order by k collate nocase) from t", err: "s4ql: not supported: COLLATE (at offset 22)"},
+	{name: "ordered sum with FILTER", src: "select sum(a order by k) filter (where k > 1) from t", err: "s4ql: not supported: FILTER clause (at offset 25)"},
+	{name: "ordered sum over a window", src: "select sum(a order by k) over () from t", err: "s4ql: not supported: aggregate over a window (at offset 7)"},
+	{name: "ordered sum by a window", src: "select sum(a order by row_number() over (order by k)) from t", err: "s4ql: not supported: window function outside the select list (at offset 22)"},
 	{name: "min of zero arguments is not an aggregate", src: "select min() from t", err: "s4ql: not supported: wrong number of arguments (at offset 11)"},
 	{name: "max of zero arguments is not an aggregate", src: "select max() from t", err: "s4ql: not supported: wrong number of arguments (at offset 11)"},
 	{name: "min with star is not an aggregate", src: "select min(*) from t", err: "s4ql: not supported: * as an argument (at offset 11)"},
-	{name: "total", src: "select total(a) from t", err: "s4ql: not supported: aggregate other than count, min, max, sum, or avg (at offset 7)"},
-	{name: "group_concat", src: "select group_concat(a) from t", err: "s4ql: not supported: aggregate other than count, min, max, sum, or avg (at offset 7)"},
-	{name: "string_agg", src: "select string_agg(a, ',') from t", err: "s4ql: not supported: aggregate other than count, min, max, sum, or avg (at offset 7)"},
+	{name: "group_concat", src: "select group_concat(a) from t", err: "s4ql: not supported: aggregate other than count, min, max, sum, avg, or total (at offset 7)"},
+	{name: "string_agg", src: "select string_agg(a, ',') from t", err: "s4ql: not supported: aggregate other than count, min, max, sum, avg, or total (at offset 7)"},
 	{name: "count in brackets", src: "select [count](*) from t", err: "s4ql: not supported: name in brackets (at offset 7)"},
 	{name: "count in backticks", src: "select `count`(*) from t", err: "s4ql: not supported: name in backticks (at offset 7)"},
 	// Refusals: static type mismatches on aggregate results and unsupported positions.
@@ -4278,6 +4297,12 @@ func ecount(n stmt.Name, start, end int) stmt.Expression {
 // eagg is a 1-argument aggregate a, with the function name n and argument arg, at [start, end).
 func eagg(a stmt.Aggregate, n stmt.Name, start, end int, arg stmt.Expression) stmt.Expression {
 	return stmt.Expression{Kind: stmt.ExprAggregate, Aggregate: a, Name: n, Operands: []stmt.Expression{arg}, Span: stmt.Span{Start: start, End: end}}
+}
+
+// ordered gives the aggregate e the terms of an ORDER BY in its call, with whether each says DESC.
+func ordered(e stmt.Expression, terms []stmt.Expression, descending ...bool) stmt.Expression {
+	e.Operands, e.Descending = append(e.Operands, terms...), descending
+	return e
 }
 
 // keyOf is the case of a CREATE TABLE of n columns whose primary key holds all of them, from the last to

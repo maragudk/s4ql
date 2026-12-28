@@ -344,18 +344,21 @@ type Aggregate struct {
 }
 
 // AggregateTerm is one distinct aggregate computed by an [Aggregate] node: count(*), count(x), count(distinct x),
-// min(x), max(x), sum(x), or avg(x), with Argument holding x for the 1-argument forms and the zero
+// min(x), max(x), sum(x), avg(x), or total(x), with Argument holding x for the 1-argument forms and the zero
 // [stmt.Expression] for [stmt.AggCountStar]. Span covers the term's first
 // occurrence in the statement text and is ignored when comparing terms for equality.
 type AggregateTerm struct {
 	Aggregate stmt.Aggregate
 	Argument  stmt.Expression
 	Span      stmt.Span
+	// Order holds the terms of the ORDER BY in the call, and Descending whether each says DESC, or both are nil.
+	Order      []stmt.Expression
+	Descending []bool
 	// Windowed is set for the place of count(*) over (), which counts the groups.
 	Windowed bool
 }
 
-// String of the aggregate term as [Format] prints it: count(*), count(x), count(distinct x), min(x), max(x), sum(x), or avg(x).
+// String of the aggregate term as [Format] prints it: count(*), count(x), count(distinct x), min(x), max(x), sum(x), avg(x), or total(x).
 func (a AggregateTerm) String() string {
 	switch {
 	case a.Windowed:
@@ -363,7 +366,28 @@ func (a AggregateTerm) String() string {
 	case a.Aggregate == stmt.AggCountStar:
 		return "count(*)"
 	}
-	return a.Aggregate.Call(formatArithmetic(a.Argument))
+	return a.Aggregate.Call(formatArithmetic(a.Argument) + formatCallOrder(a.Order, a.Descending))
+}
+
+// formatCallOrder prints the ORDER BY in the call of an aggregate, with the space before it, or nothing without one.
+func formatCallOrder(terms []stmt.Expression, descending []bool) string {
+	if len(terms) == 0 {
+		return ""
+	}
+	return " order by " + formatTerms(terms, descending)
+}
+
+// formatTerms prints the terms of an ORDER BY.
+func formatTerms(terms []stmt.Expression, descending []bool) string {
+	var all []string
+	for i, e := range terms {
+		term := formatArithmetic(e)
+		if descending[i] {
+			term += " desc"
+		}
+		all = append(all, term)
+	}
+	return strings.Join(all, ", ")
 }
 
 // Condition of a [Filter]: the column of the name, as the statement writes it, or the arithmetic of
@@ -818,6 +842,9 @@ func aggregateTermOf(e stmt.Expression) AggregateTerm {
 		// A count(distinct x, y) fails before its plan runs.
 		t.Argument = e.Operands[0]
 	}
+	if order := e.CallOrder(); order != nil {
+		t.Order, t.Descending = order, e.Descending
+	}
 	return t
 }
 
@@ -839,7 +866,7 @@ func sameAggregateTerm(a, b AggregateTerm) bool {
 	if a.Aggregate == stmt.AggCountStar {
 		return true
 	}
-	return a.Argument.Equal(b.Argument)
+	return a.Argument.Equal(b.Argument) && slices.EqualFunc(a.Order, b.Order, stmt.Expression.Equal) && slices.Equal(a.Descending, b.Descending)
 }
 
 // subqueriesOf a statement whose subqueries are ss: the [*Query] of each, in their order, or nil if
@@ -1457,7 +1484,7 @@ func formatArithmetic(e stmt.Expression) string {
 			}
 			return fmt.Sprint(e.Name.Raw, "(distinct ", strings.Join(args, ", "), ")")
 		}
-		return fmt.Sprint(e.Name.Raw, "(", formatArithmetic(e.Operands[0]), ")")
+		return fmt.Sprint(e.Name.Raw, "(", formatArithmetic(e.Operands[0]), formatCallOrder(e.CallOrder(), e.Descending), ")")
 	case stmt.ExprWindow:
 		if e.Window.Function == stmt.WindowCount {
 			return e.Window.Function.String()
@@ -1466,16 +1493,7 @@ func formatArithmetic(e stmt.Expression) string {
 		if by := e.PartitionBy(); len(by) > 0 {
 			over = "partition by " + list(by, ", ") + " " + over
 		}
-		for i, o := range e.OrderBy() {
-			if i > 0 {
-				over += ", "
-			}
-			over += formatArithmetic(o)
-			if e.Window.Descending[i] {
-				over += " desc"
-			}
-		}
-		return fmt.Sprint(e.Window.Function, "() over (", over, ")")
+		return fmt.Sprint(e.Window.Function, "() over (", over+formatTerms(e.OrderBy(), e.Window.Descending), ")")
 	case stmt.ExprCompare:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprIsNull:

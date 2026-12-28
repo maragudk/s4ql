@@ -634,7 +634,7 @@ select u.id, u.name, count(p.id) as posts from users as u left join posts as p o
 - DISTINCT in group\_concat or string\_agg: `select group_concat(distinct tag) as v from tags`
 - HAVING other than a condition: `select user_id from posts group by user_id having count(*)`
 - HAVING clause: `select 1 having 1 = 1`
-- aggregate other than count, min, max, sum, or avg: `select user_id, group_concat(title) from posts group by user_id`
+- aggregate other than count, min, max, sum, avg, or total: `select user_id, group_concat(title) from posts group by user_id`
 - FILTER clause: `select count(*) filter (where active = 1) as n from users`
 - column beside an aggregate: `select id, max(views) from posts`
 - column outside GROUP BY: `select user_id, count(*) as n from posts group by user_id having n > 1`
@@ -642,11 +642,21 @@ select u.id, u.name, count(p.id) as posts from users as u left join posts as p o
 - count without \*: `select count() as n from users`
 - value in GROUP BY: `select count(*) as n from users group by 'x'`
 - ORDER BY clause: `select max(views order by id) as n from posts`
+- sum of a REAL without ORDER BY in the call: `select sum(rating) as n from posts`
+- avg of a REAL without ORDER BY in the call: `select user_id, avg(rating) as n from posts group by user_id`
+- total of a REAL without ORDER BY in the call: `select total(rating) as n from posts`
+- sum of a REAL under an ORDER BY in the call that can tie: `select sum(rating order by views) as n from posts`
+- avg of a REAL under an ORDER BY in the call that can tie: `select avg(rating order by views) as n from posts`
+- total of a REAL under an ORDER BY in the call that can tie: `select total(rating order by views) as n from posts`
+- constant in the ORDER BY of a call: `select sum(views order by 1) as n from posts`
+- randomblob in the ORDER BY of a call: `select sum(views order by randomblob(8)) as n from posts`
+- NULLS FIRST or NULLS LAST in the ORDER BY of a call: `select sum(views order by parent nulls last) as n from posts`
 - literal before IS in HAVING: `select user_id from posts group by user_id having 1 is null`
 - ALL in a call
 - second aggregate in WHERE
 - second aggregate in WHERE and ON
 - duplicate aggregate with randomblob
+- more than 999 terms in the ORDER BY of a call
 - duplicate aggregate with randomblob, over a CTE or a subquery in FROM that gives one value two names
 - min or max of two values that differ only in the join that they come from, with an expression in GROUP BY and a window function
 - min or max of a column written with its table and of one without, in a subquery with GROUP BY
@@ -994,6 +1004,7 @@ select title || ': ' || cast(views as text) as label, views + 0.5 as mixed from 
 - … for the column … of type …: `update posts set rating = 5 where id = 1`
 - … in sum: `select sum(title) from posts`
 - … in avg: `select avg(title) from posts`
+- … in total: `select total(title) from posts`
 - … as an argument: `select lower(5) as v`
 - values of several types beside …
 - integers and reals in …

@@ -134,10 +134,12 @@ func TestJoinGroup(t *testing.T) {
 	d.run("update b set x=9223372036854775807 where k=1").ok()
 	d.run("update b set x=1 where k=3").ok()
 	for _, draw := range joinDraws {
-		for _, list := range []string{"sum(x)", "avg(x)"} {
+		for _, call := range []string{"sum", "avg", "total"} {
 			d.i.e.SetSeed(draw.seed)
 			q := " from a join b on a.g=b.g where a.k=1"
-			checkJoin(t, d, "select "+list+q, "select "+list+" from (select x"+q+" order by a.k,b.k limit -1)")
+			d.run("select " + call + "(x order by b.k)" + q)
+			d.run("select " + call + "(x order by b.k desc)" + q)
+			is.Equal(t, "1/1: integer overflow", d.i.query("select "+call+"(x)"+q).err)
 		}
 	}
 }
@@ -763,17 +765,20 @@ func TestLeftJoinSums(t *testing.T) {
 	d.run("update b set x=9223372036854775807 where k=1").ok()
 	d.run("update b set x=1 where k=2").ok()
 	d.run("insert into b values(6,1,-1,null)").ok()
+	const from = " from a left join b on b.g=a.g where "
 	for _, by := range []string{"a.k,b.k", "a.k,b.k desc"} {
-		q := "select sum(b.x) from (select b.x from a left join b on b.g=a.g where a.k<3 order by " + by + " limit -1) b"
+		q := "select sum(b.x order by " + by + ")" + from + "a.k<3"
 		is.Equal(t, by == "a.k,b.k", d.o.runAsWritten(t, q).err != "", q)
 	}
 	for _, draw := range joinDraws {
-		for _, list := range []string{"sum(b.x)", "avg(b.x)", "count(b.x)"} {
+		for _, list := range []string{"sum(b.x order by a.k,b.k)", "sum(b.x order by a.k,b.k desc)", "avg(b.x order by b.k,a.k)", "total(b.x order by b.k desc,a.k)", "count(b.x)"} {
 			for _, where := range []string{"a.k<3", "a.k>1", "a.k=2", "a.k<3 and b.k is null"} {
 				d.i.e.SetSeed(draw.seed)
-				const from = " from a left join b on b.g=a.g where "
-				checkJoin(t, d, "select "+list+from+where, "select "+list+" from (select b.x"+from+where+" order by a.k,b.k limit -1) b")
+				d.run("select " + list + from + where)
 			}
+		}
+		for _, call := range []string{"sum(b.x)", "avg(b.x)", "total(b.x order by a.k)"} {
+			is.Equal(t, "1/1: integer overflow", d.i.query("select "+call+from+"a.k<3").err, call)
 		}
 	}
 }

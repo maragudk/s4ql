@@ -427,7 +427,7 @@ func TestEngine_orHaving(t *testing.T) {
 		{"1 = 2 or 2 = 2", nil},
 		{"1 = 2 or n = 2", nil},
 		{"1 = 1 or count(*) = 7", nil},
-		{"max(s) = 'y' or lower(max(s)) = 'y' or sum(r) > 5.0", nil},
+		{"max(s) = 'y' or lower(max(s)) = 'y' or sum(r order by k) > 5.0", nil},
 	} {
 		d.run("select n, count(*) from t group by n having "+c.having+" order by n", c.args...).ok()
 		d.run("select n, count(*) from t where a = 10 or n = 0 group by n having "+c.having+" order by count(*), n limit 2", c.args...).ok()

@@ -654,9 +654,9 @@ func TestEngine_joinedBodySum(t *testing.T) {
 		is.Equal(t, "1/1: integer overflow", d.i.exec("insert into one select sum(v) from ("+join+" union all select 1, 1)").err)
 	})
 
-	t.Run("should give a sum that no order overflows, and the average of any", func(t *testing.T) {
+	t.Run("should give a sum and an average that no order overflows", func(t *testing.T) {
 		for _, src := range []string{
-			"select sum(v / 4), sum(-v / 4), count(v) from (JOIN union all select 1, 1)", "select avg(v), min(v), max(v) from (JOIN union all select 1, 1)", "select sum(a), sum(null) from (JOIN union all select 1, 1)",
+			"select sum(v / 4), sum(-v / 4), count(v) from (JOIN union all select 1, 1)", "select avg(v / 4), min(v), max(v) from (JOIN union all select 1, 1)", "select sum(a), sum(null) from (JOIN union all select 1, 1)",
 			"select sum(v) from (JOIN union all select 1, 1) where v < 0 and v > 1",
 		} {
 			newDuo(t, 0, setup...).draws(false, strings.ReplaceAll(src, "JOIN", join))
@@ -695,8 +695,8 @@ func TestEngine_joinedBodyDistinct(t *testing.T) {
 		d := newDuo(t, 0, setup...)
 		const of = " over a join of a UNION ALL whose order shows"
 		for _, c := range []struct{ what, at, src string }{
-			{"aggregate" + of, "sum(r)", "select sum(r) as s from (select distinct r + 0.0 as r from (" + reals + "))"},
-			{"aggregate" + of, "avg(r)", "select avg(r) as s from (select distinct r + 0.0 as r from (" + reals + "))"},
+			{"sum of a REAL without ORDER BY in the call", "sum(r)", "select sum(r) as s from (select distinct r + 0.0 as r from (" + reals + "))"},
+			{"avg of a REAL without ORDER BY in the call", "avg(r)", "select avg(r) as s from (select distinct r + 0.0 as r from (" + reals + "))"},
 			{"aggregate" + of, "min(r", "select min(r * 0.0) as z from (select distinct r + 0.0 as r from (" + reals + "))"},
 			{"DISTINCT" + of, "distinct r * 0.0", "select distinct r * 0.0 as z from (select distinct r + 0.0 as r from (" + reals + "))"},
 			{"UNION" + of, "union select 7.0", "select r * 0.0 as z from (select distinct r + 0.0 as r from (" + reals + ")) union select 7.0"},
@@ -709,7 +709,10 @@ func TestEngine_joinedBodyDistinct(t *testing.T) {
 			"select min(v), max(v), avg(v / 4), sum(v / 4) from (select distinct v from (" + ints + "))",
 			"select distinct v from (select distinct v from (" + ints + "))",
 			// The groups of a DISTINCT come in an order of their own.
-			"select sum(r) from (select r, count(*) as n from (select distinct r + 0.0 as r from (" + reals + ")) group by r)",
+			"select sum(r order by r) from (select r, count(*) as n from (select distinct r + 0.0 as r from (" + reals + ")) group by r)",
+			// The order of a sum is that of its call.
+			"select sum(r order by r), avg(r order by r desc) from (select distinct r + 0.0 as r from (" + reals + "))",
+			"select sum(r order by r desc), total(r * 0.0 order by r * 0.0) from (" + reals + ")",
 		} {
 			d.draws(false, src)
 		}
@@ -882,7 +885,6 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			{"DISTINCT", "distinct", "select distinct y" + body("zeros", u)},
 			{"GROUP BY", "a, y", "select a, y, count(*)" + body("zeros", u) + " group by a, y"},
 			{"aggregate", "min", "select min(y)" + body("zeros", u)},
-			{"aggregate", "sum", "select sum(y)" + body("zeros", u)},
 			{"UNION", "union select", "select p.a, x.z from zeros as p join " + u + " as x on x.a = p.a union select k, z from zeros"},
 		} {
 			at := tc.at
@@ -909,14 +911,14 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			{"LIMIT", "2", "select b.z from (" + join + ") as b order by b.z limit 2"},
 			{"row_number", "row_number", "select b.z, row_number() over (order by b.z) as n from (" + join + ") as b order by n limit 2"},
 			{"LIMIT", "1", "select k * 0.0 as a from " + q + " as q union all select 2.0 order by 1 limit 1"},
-			// A sum of reals depends on its order without a zero, and an expression over integers gives either zero.
-			{"aggregate", "sum", "select count(*) from " + q + " as q having sum(z) > 0.0"},
+			// An expression over integers gives either zero.
+			{"aggregate", "min", "select count(*) from " + q + " as q having min(z * 0.0) > 0.0"},
 			{"aggregate", "min", "select min(k * 0.0) from " + q + " as q"},
 			{"DISTINCT", "distinct", "select distinct k * 0.0 from " + q + " as q"},
 			{"GROUP BY", "k * 0.0", "select max(k) from " + q + " as q group by k * 0.0"},
 			// A subquery gives the zero, and a function without a column a real.
 			{"LIMIT", "1", "select (select b.z from o where k = 1) as a from (select k * 0.0 as z from " + q + " as q union all select 2.0) as b order by b.z limit 1"},
-			{"aggregate", "sum", "select sum(v * julianday()) from " + q + " as q"},
+			{"aggregate", "max", "select max(v * julianday()) from " + q + " as q"},
 			// The rows of the next item come in the order of the body.
 			{"aggregate", "min", "select min(b.a) from " + q + " as q cross join (select k, a from s union select k, a from s) as b on b.k = q.k"},
 			// The row that stands for a group computes a column.

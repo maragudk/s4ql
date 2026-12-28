@@ -1,0 +1,256 @@
+package engine_test
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/engine"
+)
+
+// addingDuo has tables whose reals cancel in part, so that each order in which they are added gives another sum: t with a
+// group g, a unique set (h, n), a unique column u that takes NULL, and w, whose rows join those of t.
+func addingDuo(t *testing.T) *duo {
+	t.Helper()
+	d := newDuo(t, 0,
+		"create table t (k int primary key, g int, h int not null, n int not null, u int, r real, i int not null, s text) strict, without rowid",
+		"create unique index t_hn on t (h, n)",
+		"create unique index t_u on t (u)",
+		"create index t_r on t (r desc)",
+		"create table w (id int primary key, t int not null, f real not null) strict, without rowid",
+		"create index w_t on w (t, f)",
+	)
+	reals := []any{1e100, 1.0, -1e100, 3.0, 1e60, math.Copysign(0, -1), -1e60, 0.0, nil, 0.1, 1e100, -1e100}
+	for k, r := range reals {
+		var u, g any = int64((k*7)%12) + 1, int64(k % 2)
+		if k%5 == 4 {
+			u = nil
+		}
+		if k > 9 {
+			g = nil
+		}
+		d.run("insert into t values (?, ?, ?, ?, ?, ?, ?, ?)", int64(k), g, int64(k%2), int64((k*5)%12), u, r, int64(k%3), fmt.Sprint("s", (k*11)%12)).ok()
+		d.run("insert into w values (?, ?, ?)", int64(k), int64((k*5)%12), reals[(k*5+1)%8]).ok()
+		d.run("insert into w values (?, ?, ?)", int64(k+20), int64(k/2), reals[(k*3+2)%8]).ok()
+	}
+	return d
+}
+
+func TestEngine_callOrder(t *testing.T) {
+	t.Run("should add the values in the order of the call, whatever way the rows are read", func(t *testing.T) {
+		d := addingDuo(t)
+		// The first two differ, so that the order shows.
+		is.True(t, d.run("select sum(r order by k) from t").got.String() != d.run("select sum(r order by k desc) from t").got.String())
+		for _, src := range []string{
+			"select sum(r order by k), avg(r order by k), total(r order by k) from t",
+			"select sum(r order by n, h), sum(r order by h desc, n desc), sum(r order by k), sum(r), count(r), min(r), max(k) from t where k = 3",
+			"select sum(r order by k), sum(r order by k desc), sum(r order by i, k), sum(r order by i desc, k desc), min(k), count(*) from t",
+			"select g, sum(r order by k desc) from t group by g",
+			"select h, sum(r order by n), avg(r order by n desc) from t group by h order by h desc",
+			"select sum(r order by n) from t where h = 1",
+			"select sum(r order by n desc) from t where h = 0",
+			"select sum(r order by s, k), total(r * 3.0 order by -k, k) from t",
+			"select sum(r + i order by length(s), i * k, k) from t",
+			"select sum(case when i = 1 then r else i end order by k desc) from t",
+			"select sum(coalesce(r, i) order by i, k desc) from t",
+			"select sum(r order by k desc) from t where r is not null and k > 2",
+			"select i from t group by i having sum(r order by k desc) > 0.5 order by sum(r order by k), i",
+			"select k from t where r < (select sum(r order by k desc) from t) order by k",
+			"select (select sum(r order by n) from t where h = 1) as a, (select avg(r order by k desc) from t) as b",
+			"select sum(t.r order by w.id, t.k), sum(w.f + t.r order by t.k desc, w.id desc) from t join w on w.t = t.k",
+			"select t.g, sum(w.f order by t.k, w.id) from t left join w on w.t = t.k group by t.g",
+			"select t.k, sum(w.f order by w.id desc) from t left join w on w.t = t.k group by t.k order by t.k",
+			"select sum(r order by k desc) from (select k, r from t where k > 1)",
+			"select sum(r order by k desc) from (select k, r from t order by r, k limit 9)",
+			"select sum(z order by g) from (select g, sum(r order by k) as z from t where g is not null group by g)",
+			"with x as (select k, r from t) select sum(r order by k desc) from x",
+			"select count(*) over () as n, i, sum(r order by k desc) from t group by i",
+			"select sum(r order by k) from t where k < 0",
+			"select total(r order by k), sum(r order by k), avg(r order by k) from t where r is null",
+			"select total(i), total(k), sum(i), avg(i) from t",
+			"select sum(i order by k), avg(i order by r), total(i order by r desc) from t",
+			"select sum(r order by k) as v from t order by v",
+		} {
+			for _, path := range []engine.Path{{}, {Full: true}, {Full: true, Backward: true}} {
+				d.i.e.SetPath(path)
+				d.run(src).ok()
+			}
+			d.i.e.SetPath(engine.Path{})
+		}
+		for _, src := range []string{"select sum(r + ? order by k + ?, k) from t", "select sum(r + ? order by k * ?, k desc) from t"} {
+			d.run(src, 0.5, int64(-1)).ok()
+			d.run(src, 1e99, int64(2)).ok()
+		}
+	})
+
+	t.Run("should add the values of a write in the order of the call", func(t *testing.T) {
+		d := addingDuo(t)
+		for _, src := range []string{
+			"delete from t where r > (select sum(r order by k) from t)",
+			"update t set i = 7 where r < (select avg(r order by k desc) from t)",
+			"insert into w select k + 100, k, total(r order by n) from t where k < 5 group by k",
+			"insert into w select h + 200, h, sum(r order by n desc) from t group by h",
+			"insert into w select 300, 1, sum(r order by k desc) from t",
+		} {
+			d.run(src).ok()
+			d.same()
+		}
+	})
+
+	t.Run("should take a sum of reals whose rows can be added in one way only", func(t *testing.T) {
+		d := addingDuo(t)
+		for _, src := range []string{
+			// Every row adds the same.
+			"select sum(1.5), avg(1.5), total(0.1) from t",
+			"select g, sum(0.1) from t group by g",
+			// One row.
+			"select sum(r), avg(r) from t where k = 4",
+			"select k, sum(r) from t group by k",
+			"select sum(r) from t where h = 1 and n = 5",
+			// One value in a group.
+			"select r, sum(r) from t group by r",
+			"select i * 0.5, sum(i * 0.5) from t group by i * 0.5",
+			"select sum(r) from t where r = 1e100",
+			// The value itself decides, also among the zeros and the NULLs.
+			"select sum(r order by r), avg(r order by r desc), total(r order by r) from t",
+			"select sum(r * 2.0 order by i, r * 2.0) from t",
+			"select g, sum(r order by r desc) from t group by g",
+			// The columns that it reads have one value where the rows tie.
+			"select sum(i * 0.1 order by i) from t",
+			"select sum(r order by n) from t where h = 1",
+			"select sum(t.r order by t.k desc) from t join w on w.t = t.k where w.f > t.r",
+		} {
+			for _, path := range []engine.Path{{}, {Full: true}, {Full: true, Backward: true}} {
+				d.i.e.SetPath(path)
+				d.run(src).ok()
+			}
+			d.i.e.SetPath(engine.Path{})
+		}
+		d.run("select sum(?), avg(?) from t", 0.1, 0.1).ok()
+	})
+
+	t.Run("should refuse a sum of reals whose rows can be added in several ways", func(t *testing.T) {
+		d := addingDuo(t)
+		const without, tied = " of a REAL without ORDER BY in the call", " of a REAL under an ORDER BY in the call that can tie"
+		for _, c := range []struct{ what, at, src string }{
+			{"sum" + without, "sum", "select sum(r) from t"},
+			{"avg" + without, "avg", "select avg(r) from t"},
+			{"total" + without, "total", "select total(r) from t"},
+			{"sum" + without, "sum", "select k + 1, sum(r) from t group by k + 1"},
+			{"sum" + without, "sum", "select sum(i * 0.5) from t"},
+			{"sum" + without, "sum", "select sum(cast(i as real)) from t"},
+			{"sum" + without, "sum", "select sum(case when i = 1 then r else i end) from t"},
+			{"sum" + without, "sum", "select sum(case when i = 1 then 0.5 else 1 end) from t"},
+			{"sum" + without, "sum", "select sum(r) from (select r from t order by k limit 5)"},
+			{"sum" + without, "sum", "select sum(r) from (select k, r from t)"},
+			{"sum" + without, "sum", "select k from t where r < (select sum(r) from t)"},
+			{"sum" + without, "sum", "select (select sum(r) from t) as v"},
+			{"sum" + without, "sum", "select t.k from t where t.r < (select sum(f) from w where w.t = t.k)"},
+			{"sum" + without, "sum", "select k from t where r in (select sum(f) from w group by t)"},
+			{"sum" + without, "sum", "select sum(w.f) from t join w on w.t = t.k"},
+			{"sum" + without, "sum", "select sum(w.f) from t left join w on w.t = t.k"},
+			{"sum" + without, "sum", "select g from t group by g having sum(r) > 0.5"},
+			{"sum" + without, "sum", "select g from t group by g order by sum(r), g"},
+			{"sum" + without, "sum", "select g, count(*) over () as n, sum(r) from t group by g"},
+			{"sum" + without, "sum", "select 1.5 as v union all select sum(r) from t"},
+			{"sum" + without, "sum", "select sum(v) from (select 1.5 as v union all select r from t)"},
+			{"sum" + without, "sum", "insert into w select g, g, sum(r) from t where g is not null group by g"},
+			{"sum" + without, "sum", "delete from t where r > (select sum(r) from t)"},
+			{"sum" + without, "sum", "update t set r = (select sum(f) from w)"},
+			{"sum" + without, "sum", "select sum(r) from t where r = 0.0 or k = 1"},
+			{"sum" + tied, "sum", "select sum(r order by i) from t"},
+			{"avg" + tied, "avg", "select avg(r order by g) from t"},
+			{"total" + tied, "total", "select g, total(r order by i desc) from t group by g"},
+			{"sum" + tied, "sum", "select sum(r order by n) from t"},
+			// g and u take NULL.
+			{"sum" + tied, "sum", "select g, sum(r order by u) from t group by g"},
+			{"sum" + tied, "sum", "select sum(r order by u) from t"},
+			{"sum" + tied, "sum", "select sum(w.f order by t.k) from t join w on w.t = t.k"},
+			{"sum" + tied, "sum", "select sum(r order by k + 1) from t"},
+			// 1 and 1.0 are equal, and SQLite adds them in two ways.
+			{"values of several types in GROUP BY", "coalesce", "select sum(coalesce(r, i)) from t group by coalesce(r, i)"},
+			{"values of several types in ORDER BY", "coalesce", "select sum(coalesce(r, i) order by coalesce(r, i)) from t"},
+		} {
+			d.i.e.SetPath(engine.Path{})
+			d.refused(c.what, c.at, c.src)
+		}
+	})
+
+	t.Run("should give a sum of integers exactly, and an integer overflow where some order of its rows overflows", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, g int not null, i integer not null) strict, without rowid")
+		for k, i := range []int64{-4, math.MaxInt64, -1, 5} {
+			d.run("insert into t values (?, ?, ?)", int64(k), int64(k%2), i).ok()
+		}
+		for _, call := range []string{"sum(i)", "avg(i)", "total(i)", "sum(i order by g)", "avg(i order by g desc)"} {
+			for _, from := range []string{" from t", " from (select i, g from t)", " from (select i, g from t order by k limit 4)", " from t join t as u on u.k = t.k"} {
+				src := "select " + strings.ReplaceAll(call, "(i", "(t.i") + from
+				if !strings.Contains(from, "join") {
+					src = "select " + call + from
+				} else {
+					src = strings.ReplaceAll(src, "by g", "by t.g")
+				}
+				is.Equal(t, "1/1: integer overflow", d.i.query(src).err, src)
+			}
+		}
+		// An order in the call that settles the rows decides alone.
+		d.run("select sum(i order by k) from t").ok()
+		d.run("select avg(i order by k), total(i order by k) from t").ok()
+		d.run("select sum(i order by i) from t").ok()
+		d.run("select sum(i order by i desc) from t").is("1/1: integer overflow")
+		d.run("select avg(i order by i desc), total(i order by i desc) from t").ok()
+		d.run("select g, sum(i), avg(i), total(i) from t where k < 3 group by g").ok()
+	})
+
+	t.Run("should give the errors of SQLite for the names in the order of the call", func(t *testing.T) {
+		d := addingDuo(t)
+		for _, c := range []struct{ src, err string }{
+			{"select sum(nope order by k) from t", "no such column: nope"},
+			{"select sum(r order by nope) from t", "no such column: nope"},
+			{"select sum(nope order by nope2, nope3) from t", "no such column: nope2"},
+			{"select sum(max(r) order by k) from t", "misuse of aggregate function max()"},
+			{"select sum(r order by max(k)) from t", "misuse of aggregate function max()"},
+			{"select k from t where sum(r order by nope) > 1", "misuse of aggregate function sum()"},
+			{"select sum(r) as v from t order by sum(r order by v)", "misuse of aliased aggregate v"},
+			{"select sum(r order by v) as v from t", "no such column: v"},
+		} {
+			got := d.run(c.src).got
+			is.True(t, strings.Contains(got.err, c.err), fmt.Sprintf("%v: %v", c.src, got.err))
+		}
+	})
+
+	t.Run("should give string or blob too big for a row that SQLite cannot sort, with the terms computed before the argument", func(t *testing.T) {
+		d := newDuo(t, 1000, "create table t (k int primary key, r real not null, s text not null) strict, without rowid")
+		for k, n := range []int{900, 980, 990, 970} {
+			d.run("insert into t values (?, 1.0, ?)", int64(k), strings.Repeat("x", n)).ok()
+		}
+		for n := range 30 {
+			d.run("select sum(r order by s || ?, k) from t where k = 1", strings.Repeat("y", n))
+			d.run("select sum(k order by s || ?) from t where k = 1", strings.Repeat("y", n))
+		}
+		d.run("select sum(1 / (k - 3) order by s || '0123456789') from t where k = 2")
+	})
+
+	t.Run("should add the values of many rows in the order of the call where they do not fit in memory, for each group", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, g int not null, r real not null, s text not null) strict, without rowid")
+		rng := rand.New(rand.NewPCG(7, 8))
+		d.begin()
+		for k := range 3000 {
+			r := []float64{1e100, -1e100, 1e60, -1e60, 1, 3, 0.1}[rng.IntN(7)]
+			d.run("insert into t values (?, ?, ?, ?)", int64(k), int64(k%3), r, strings.Repeat("x", 20+rng.IntN(50))).ok()
+		}
+		d.end(true)
+		for _, spool := range []int64{0, 1 << 10, 1 << 30} {
+			d.i.e.SetSortBuffer(spool)
+			for _, src := range []string{
+				"select sum(r order by s, k), avg(r order by k desc) from t",
+				"select g, sum(r order by s desc, k), total(r order by k) from t group by g",
+			} {
+				d.run(src).ok()
+			}
+		}
+	})
+}

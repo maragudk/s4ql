@@ -4275,15 +4275,15 @@ func isAggregateName(name string, args int) bool {
 func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expression, int) {
 	r.noWindow(c)
 	lower := asciiLower(dequote(c.Name))
-	numeric := lower == "sum" || lower == "avg"
+	numeric := lower == "sum" || lower == "avg" || lower == "total"
 	if !numeric && lower != "count" && lower != "min" && lower != "max" {
 		if c.Distinct.Kind == token.Distinct {
 			r.reject(distinctInCall(c.Distinct, lower))
 		}
-		r.reject("aggregate other than count, min, max, sum, or avg")
+		r.reject("aggregate other than count, min, max, sum, avg, or total")
 	}
 	distinct := lower == "count" && c.Distinct.Kind == token.Distinct && len(c.Args) > 0
-	plain := (!c.Distinct.Present() || distinct) && c.OrderBy == nil && c.Filter == nil && c.Over == nil && (lower == "count" && c.Star.Present() || len(c.Args) == 1 || distinct)
+	plain := (!c.Distinct.Present() || distinct) && (c.OrderBy == nil || numeric) && c.Filter == nil && c.Over == nil && (lower == "count" && c.Star.Present() || len(c.Args) == 1 || distinct)
 	if plain {
 		if r.inner.Present() && !r.scalarAggregate {
 			r.reject("aggregate in a subquery")
@@ -4360,6 +4360,13 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 		operand, h := r.expression(x, deep, anywhere)
 		operands, height = append(operands, operand), max(height, h)
 	}
+	var descending []bool
+	if c.OrderBy != nil && numeric {
+		var h int
+		var terms []Expression
+		terms, descending, h = r.callOrder(c.OrderBy)
+		operands, height = append(operands, terms...), max(height, h)
+	}
 	r.inAgg = inAgg
 	r.parentheses--
 	r.take(c.RParen)
@@ -4379,6 +4386,8 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 		agg = AggSum
 	case "avg":
 		agg = AggAvg
+	case "total":
+		agg = AggTotal
 	}
 	if distinct {
 		agg = AggCountDistinct
@@ -4388,7 +4397,46 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 			panic(stop{&NotSupportedError{What: what, Offset: c.Name.Offset}})
 		}
 	}
-	return Expression{Kind: ExprAggregate, Aggregate: agg, Name: name, Operands: operands, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
+	return Expression{Kind: ExprAggregate, Aggregate: agg, Name: name, Operands: operands, Descending: descending, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
+}
+
+// maxCallOrder is the most terms of an ORDER BY in the call of an aggregate, as many as a sort of the engine takes.
+const maxCallOrder = 999
+
+// callOrder reads the ORDER BY o in the call of a sum, an avg, or a total: its terms, whether each says DESC, and the height of the
+// highest. SQLite takes them all as they are, also an integer, which is a constant there and not the position of a result
+// column.
+func (r *recognizer) callOrder(o *ast.OrderBy) (terms []Expression, descending []bool, height int) {
+	r.accept(o)
+	r.take(o.Order)
+	r.take(o.By)
+	sort, result := r.inSort, r.inResult
+	for i, term := range o.Terms {
+		if i > 0 {
+			r.take(o.Commas[i-1])
+		}
+		r.accept(term)
+		start := r.at()
+		if i == maxCallOrder {
+			r.reject("more than 999 terms in the ORDER BY of a call")
+		}
+		e, h := r.sortExpression(term.X)
+		r.inSort, r.inResult = sort, result
+		switch {
+		case e.Random():
+			panic(stop{&NotSupportedError{What: "randomblob in the ORDER BY of a call", Offset: start}})
+		case !e.HasColumn():
+			panic(stop{&NotSupportedError{What: "constant in the ORDER BY of a call", Offset: start}})
+		}
+		if term.Order.Present() {
+			r.take(term.Order)
+		}
+		if term.Nulls.Present() && r.isNext(term.Nulls) {
+			r.reject("NULLS FIRST or NULLS LAST in the ORDER BY of a call")
+		}
+		terms, descending, height = append(terms, e), append(descending, term.Order.Kind == token.Desc), max(height, h)
+	}
+	return terms, descending, height
 }
 
 // aggregatePlaceRefusal gives the refusal name when min(arg) or max(arg) stands at the place p, or

@@ -106,6 +106,12 @@ func (b build) decided(ctx context.Context, s *scan, holds func(position int) bo
 	if !ok {
 		return nil, false, nil
 	}
+	return b.alike(ctx, s, reads, holds)
+}
+
+// alike reports whether rows of the scan s that tie have the same values in the columns at the positions reads, as
+// [build.decided] says.
+func (b build) alike(ctx context.Context, s *scan, reads []int, holds func(position int) bool) (indexes []string, ok bool, err error) {
 	keys, err := b.keysOf(ctx, s)
 	if err != nil {
 		return nil, false, err

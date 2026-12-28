@@ -133,8 +133,8 @@ func TestEngine_case(t *testing.T) {
 			{"select g, sum(case when h >= 20 then 1 else 0 end), sum(iif(h >= 20, h, 0)), count(nullif(h, 10)), count(case when r > 0.0 then 1 end) from t group by g order by g", nil},
 			{"select g, count(*) from t group by g having coalesce(max(r), 0.0) > 0.2 order by g", nil},
 			{"select g, case when count(*) > 1 then 'many' else 'one' end as n from t group by g having case when g is null then 1 else 0 end = 0 order by g", nil},
-			{"select coalesce(sum(g), 0), coalesce(max(s), 'none'), ifnull(avg(r), 0.0), nullif(count(*), 0) from t where k > 100", nil},
-			{"select sum(case when g = 1 then 1 else 0 end), min(coalesce(g, 5)), max(nullif(s, 'c')), avg(iif(g = 1, h, null)), sum(coalesce(r, 1)), sum(coalesce(g, 0.5)) from t", nil},
+			{"select coalesce(sum(g), 0), coalesce(max(s), 'none'), ifnull(avg(r order by k), 0.0), nullif(count(*), 0) from t where k > 100", nil},
+			{"select sum(case when g = 1 then 1 else 0 end), min(coalesce(g, 5)), max(nullif(s, 'c')), avg(iif(g = 1, h, null)), sum(coalesce(r, 1) order by k), sum(coalesce(g, 0.5) order by k desc) from t", nil},
 			{"select a.k, b.k, coalesce(b.n, -1), case when b.k is null then 'none' else 'some' end from t as a left join u as b on b.t = a.k order by a.k, b.k", nil},
 			{"select a.k, b.k from t as a left join u as b on b.t = a.k and coalesce(b.n, 5) = 5 order by a.k, b.k", nil},
 			{"select a.k, b.k from t as a left join u as b on b.t = a.k and b.k = coalesce(a.g, 0) order by a.k, b.k", nil},
@@ -143,9 +143,9 @@ func TestEngine_case(t *testing.T) {
 			{"select k from t where h = (select coalesce(max(n), 0) * 10 - 40 from u)", nil},
 			{"select k from t where exists (select * from u where coalesce(n, 0) = 0) order by k", nil},
 			// A sum of integers and reals inside another expression.
-			{"select sum(coalesce(r, 0)) + 1, -sum(coalesce(r, g)), coalesce(sum(coalesce(r, 0)), 0), sum(coalesce(r, 0)) is null, nullif(1, 2) from t", nil},
-			{"select g, count(*) from t group by g having sum(coalesce(r, 0)) is not null order by g", nil},
-			{"select case when sum(coalesce(r, 0)) is null then 'none' else 'some' end from t where k > 100", nil},
+			{"select sum(coalesce(r, 0) order by k) + 1, -sum(coalesce(r, g) order by k), coalesce(sum(coalesce(r, 0) order by k), 0), sum(coalesce(r, 0) order by k) is null, nullif(1, 2) from t", nil},
+			{"select g, count(*) from t group by g having sum(coalesce(r, 0) order by k) is not null order by g", nil},
+			{"select case when sum(coalesce(r, 0) order by k) is null then 'none' else 'some' end from t where k > 100", nil},
 			// A condition that is grouped by, again inside a CASE.
 			{"select case when g is null then 'none' else 'some' end, count(*) from t group by g is null order by g is null", nil},
 			{"select g > 0, iif(g > 0 and count(*) > 1, 1, 0), count(*) from t group by g > 0 having case when g > 0 then 1 else 0 end = 1", nil},

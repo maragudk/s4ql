@@ -129,7 +129,7 @@ func TestHunt(t *testing.T) {
 			huntStep{ordered: true, src: "select u.team, count(distinct p.title), count(*), sum(p.views) from u left join p on p.owner = u.id and (p.views > 1 or p.title is null) " +
 				"left join t on t.post = p.id group by u.team having case when count(*) > 1 then 1 else 0 end = 1 order by count(*) desc, u.team limit 2"},
 			huntStep{ordered: true, src: "select u.team, count(distinct t.tag) as c from u left join p on p.owner = u.id left join t on t.post = p.id and (t.n = 1 or t.tag = 'y') group by u.team order by c desc, u.team"},
-			huntStep{src: "select nullif(u.team, p.views), sum(coalesce(t.n, 0)), avg(p.rate), min(t.tag), max(u.name) from u left join p on p.owner = u.id left join t on t.post = p.id group by nullif(u.team, p.views)"},
+			huntStep{src: "select nullif(u.team, p.views), sum(coalesce(t.n, 0)), avg(p.rate order by p.id, t.id, u.id), min(t.tag), max(u.name) from u left join p on p.owner = u.id left join t on t.post = p.id group by nullif(u.team, p.views)"},
 		)},
 		{name: "distinct over a left join of three tables with expressions of the side of NULLs", steps: hunted(
 			huntStep{src: "select distinct coalesce(p.title, u.name, 'none'), t.tag from u left join p on p.owner = u.id left join t on t.post = p.id"},
@@ -181,8 +181,8 @@ func TestHunt(t *testing.T) {
 			{src: "select count(distinct coalesce(i, k)) from m"},
 			{src: "select count(distinct coalesce(i, k)) from m where id in (3, 4, 10)"},
 			{src: "select count(distinct coalesce(i, k)) from m where id = 5 or id = 6"},
-			{src: "select sum(coalesce(i, k)), avg(coalesce(i, k)) from m where id in (1, 2, 9)"},
-			{src: "select sum(iif(id = 1, 1, 0.5)), sum(iif(id = 100, 0.5, 1)) from m"},
+			{src: "select sum(coalesce(i, k) order by id), avg(coalesce(i, k) order by id desc) from m where id in (1, 2, 9)"},
+			{src: "select sum(iif(id = 1, 1, 0.5) order by id), sum(iif(id = 100, 0.5, 1) order by id desc) from m"},
 			{src: "select coalesce(i, k) + 1, coalesce(i, k) / 2, coalesce(i, k) * 1.0, -coalesce(i, k) from m where id < 5"},
 		}},
 		{name: "zeros of both signs, and reals at the ends", steps: []huntStep{
@@ -507,7 +507,7 @@ func TestHunt(t *testing.T) {
 			huntStep{ordered: true, src: "select upper(substr(title, 1, 1)) as c, max(length(title)), max(max(views), 2), count(distinct cast(rate as text)) from p group by c having max(length(title)) > 0 order by c desc"},
 			huntStep{ordered: true, src: "select u.id, coalesce(length(p.title), -1), typeof(p.rate) from u left join p on p.owner = u.id and p.title like '%' || cast(p.views as text) || '%' order by u.id, p.id"},
 			huntStep{ordered: true, src: "with q as (select replace(trim(name), 'a', 'é') as n, length(name) as l from u) select n, l, octet_length(n), instr(n, 'é') from q where l in (select length(title) from p) or unicode(n) > 100 order by n, l"},
-			huntStep{ordered: true, src: "select typeof(team) as ty, round(avg(cast(id as real)), 1), cast(sum(id) as text) || '!' from u group by 1 order by ty"},
+			huntStep{ordered: true, src: "select typeof(team) as ty, round(avg(cast(id as real) order by id), 1), cast(sum(id) as text) || '!' from u group by 1 order by ty"},
 			huntStep{src: "update p set title = substr(title || cast(rate as text), -4), views = max(coalesce(views, 0), cast(title as int)) where typeof(rate) = 'real' returning id, title, views"},
 		)},
 		{name: "arms that are groups, joins, distinct, and in of a subquery, whose order by takes a name of a later arm, a name with its table, or a position", steps: hunted(

@@ -489,7 +489,7 @@ func TestEngine_windowBody(t *testing.T) {
 				"select min(z) from (select x.z from (select z, "+n+" from q) as x join q on q.k = x.n where q.v < 9)",
 			)
 			d.i.e.SetSeed(1)
-			for _, src := range []string{"select sum(v) from (select v, " + n + " from q)", "select sum(v) from (select v, " + n + " from q) where n > 1"} {
+			for _, src := range []string{"select min(v * 0.0) from (select v, " + n + " from q)", "select min(v * 0.0) from (select v, " + n + " from q) where n > 1"} {
 				got, want := d.i.query(src), d.o.runAsWritten(t, src)
 				is.Equal(t, want.String(), got.String(), src)
 			}

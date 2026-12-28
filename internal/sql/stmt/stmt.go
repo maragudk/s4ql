@@ -417,7 +417,7 @@ func (e Expression) types() types {
 		switch e.Aggregate {
 		case AggCountStar, AggCount, AggCountDistinct:
 			return hasInteger
-		case AggAvg:
+		case AggAvg, AggTotal:
 			return hasReal
 		case AggMin, AggMax:
 			return e.Operands[0].types()
@@ -863,7 +863,8 @@ type Expression struct {
 	// Operands of an operator or a call, in the order of the text: one for [ExprNegate] and
 	// [ExprIsNull], two, the left and the right, for [ExprAdd], [ExprSubtract], [ExprMultiply],
 	// [ExprDivide], [ExprConcat], and [ExprCompare], the one argument for [ExprCall] and for
-	// [ExprAggregate] of one argument, two or more for a count(distinct x, y), which SQLite refuses only
+	// [ExprAggregate] of one argument, and after it the terms of the ORDER BY in its call, as Descending says, two or
+	// more for a count(distinct x, y), which SQLite refuses only
 	// after a name that it does not find, and for [ExprIn] the operand before IN and then the elements of
 	// its list, one or more, or none for IN of a subquery. For [ExprLike] the operand before LIKE, the pattern,
 	// and the escape character if it has one. Two or more for [ExprOr] and [ExprAnd], and for a
@@ -876,6 +877,10 @@ type Expression struct {
 	Operands []Expression
 	// Window of [ExprWindow], and the zero Window for every other kind.
 	Window Window
+	// Descending reports for each term of the ORDER BY in the call of an aggregate that [Aggregate.Adds] whether it says
+	// DESC, as in sum(x order by y desc). The terms are the operands after the argument, each a deterministic
+	// expression with a column. Nil without an ORDER BY, and for every other kind.
+	Descending []bool
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
 	// around the node itself and with those around its operands. That of a literal holds its sign.
 	Span Span
@@ -1197,6 +1202,14 @@ func (f Function) String() string {
 	return ""
 }
 
+// CallOrder gives the terms of the ORDER BY in the call of the [ExprAggregate] e, or none.
+func (e Expression) CallOrder() []Expression {
+	if e.Descending == nil {
+		return nil
+	}
+	return e.Operands[1:]
+}
+
 // Aggregate of an [ExprAggregate]. The zero value is no aggregate.
 type Aggregate int
 
@@ -1216,6 +1229,8 @@ const (
 	AggAvg
 	// AggCountDistinct is count(distinct x), the number of different non-NULL values of x.
 	AggCountDistinct
+	// AggTotal is total(x), the sum of non-NULL numbers as a real, or 0.0 if none.
+	AggTotal
 )
 
 // Call of the aggregate with the text arg of its argument as SQL writes it, such as count(distinct a).
@@ -1246,8 +1261,15 @@ func (a Aggregate) String() string {
 		return "sum"
 	case AggAvg:
 		return "avg"
+	case AggTotal:
+		return "total"
 	}
 	return ""
+}
+
+// Adds reports whether a adds numbers up: whether it is a sum, an avg, or a total.
+func (a Aggregate) Adds() bool {
+	return a == AggSum || a == AggAvg || a == AggTotal
 }
 
 // Chooses reports whether e gives the value of one of its operands, or NULL: whether it is a CASE or a
@@ -1373,7 +1395,7 @@ func (e Expression) HasSet() bool {
 func (e Expression) Equal(other Expression) bool {
 	if e.Kind != other.Kind || e.Parameter != other.Parameter || e.Function != other.Function ||
 		e.Aggregate != other.Aggregate || e.Operator != other.Operator || e.Subquery != other.Subquery ||
-		len(e.Operands) != len(other.Operands) || !e.Window.equal(other.Window) {
+		len(e.Operands) != len(other.Operands) || !e.Window.equal(other.Window) || !slices.Equal(e.Descending, other.Descending) {
 		return false
 	}
 	switch e.Kind {

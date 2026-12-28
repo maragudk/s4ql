@@ -361,6 +361,9 @@ func (b build) totalSubqueries(ctx context.Context) error {
 			continue
 		}
 		b.list, b.pins, b.shown = in.list, b.how.bugs.pinsOf(in.conditions), []int{in.position}
+		if err := b.orderSums(ctx, in.s, in.list, in.agg, true); err != nil {
+			return err
+		}
 		if d := in.by.distinct; d != nil {
 			if err := b.totalDistinct(ctx, in.s, d, in.limit); err != nil {
 				return err

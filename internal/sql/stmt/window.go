@@ -120,7 +120,7 @@ func windowForm(c *ast.FuncCall, core *ast.SimpleSelect) string {
 	name := asciiLower(dequote(c.Name))
 	aggregate := isAggregateName(name, len(c.Args))
 	// supported is an aggregate that a statement of its own takes.
-	supported := slices.Contains([]string{"count", "min", "max", "sum", "avg"}, name)
+	supported := slices.Contains([]string{"count", "min", "max", "sum", "avg", "total"}, name)
 	grouped := core != nil && core.GroupBy != nil
 	other := func() string {
 		switch {
