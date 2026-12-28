@@ -6233,6 +6233,12 @@ func (s simulation) violations() []string {
 	return v
 }
 
+// panicked reports whether a task of the simulation panicked, which its violations show with the stack.
+func (s simulation) panicked() bool {
+	var p *sim.PanicError
+	return errors.As(s.err, &p)
+}
+
 // simSeeds is n, or the number in the environment variable S4QL_ENGINE_SIM_SEEDS, which is 1 at
 // least.
 func simSeeds(t *testing.T, n int) uint64 {
@@ -7030,6 +7036,25 @@ func (c *cleanRuns) violations(t *testing.T, seed uint64, w *workload) []string 
 	return result.violations
 }
 
+// failures of the first n seeds of the profile p in the workload w without a bug, one for each seed that has any.
+func (c *cleanRuns) failures(t *testing.T, w *workload, replay string, p *stmttest.Profile, n uint64) []string {
+	t.Helper()
+	var failures []string
+	for k := range n {
+		seed := p.Seed(k)
+		if v := c.violations(t, seed, w); len(v) > 0 {
+			failures = append(failures, cleanFailure(seed, v, replay, w.once))
+		}
+	}
+	return failures
+}
+
+// cleanFailure says what the seed finds without a bug in the workload that the flag -workload calls replay, with or without what the
+// flag -once leaves out.
+func cleanFailure(seed uint64, violations []string, replay string, once bool) string {
+	return fmt.Sprintf("seed %v fails without a planted bug: %v\nreplay it with: %v", seed, strings.Join(violations, "\n"), replayCommand(seed, "-workload", replay, fmt.Sprint("-once=", once)))
+}
+
 func TestCleanRuns(t *testing.T) {
 	clean := cleanRuns{simulate: simulate}
 	for _, seed := range []uint64{9619, 7027, 19} {
@@ -7069,6 +7094,41 @@ func TestCleanRuns_distinctFailures(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestCleanRuns_failures(t *testing.T) {
+	t.Run("should name each seed that fails once, with its violations or its panic, and go on after it", func(t *testing.T) {
+		p := stmttest.BodyJoins
+		var ran []uint64
+		clean := cleanRuns{simulate: func(t *testing.T, seed uint64, w workload) simulation {
+			t.Helper()
+			ran = append(ran, seed)
+			var s simulation
+			synctest.Test(t, func(t *testing.T) {
+				world := sim.New(seed, sim.Options{})
+				s.err = world.Run(func(ctx context.Context) {
+					world.Go(ctx, "worker", func(context.Context) {
+						if seed == p.Seed(1) {
+							panic("the engine has a fault")
+						}
+					})
+				})
+			})
+			is.Equal(t, seed == p.Seed(1), s.panicked())
+			if seed == p.Seed(2) {
+				s.r = &run{violations: []string{"first", "second"}}
+			}
+			return s
+		}}
+		for range 2 {
+			failures := clean.failures(t, defaultWorkload, "default", p, 4)
+			is.Equal(t, 2, len(failures))
+			is.True(t, strings.HasPrefix(failures[0], fmt.Sprintf("seed %v fails without a planted bug: scheduler: task worker panicked: the engine has a fault\n", p.Seed(1))), failures[0])
+			is.True(t, strings.Contains(failures[0], "TestCleanRuns_failures"), failures[0])
+			is.Equal(t, fmt.Sprintf("seed %v fails without a planted bug: first\nsecond\nreplay it with: %v", p.Seed(2), replayCommand(p.Seed(2), "-workload", "default", "-once=false")), failures[1])
+		}
+		is.EqualSlice(t, []uint64{p.Seed(0), p.Seed(1), p.Seed(2), p.Seed(3)}, ran)
+	})
 }
 
 // shiftOf names what is wrong with the time in the violation v of a run of [stmttest.Time] or of
@@ -7234,8 +7294,16 @@ func TestShiftOf(t *testing.T) {
 // workload without any bug and must find nothing. With S4QL_ENGINE_SIM_SEEDS, it runs that many
 // seeds of each bug's profile and logs how many find it. With S4QL_TEST_SHARD, it runs only the
 // bugs of that shard. See [testshard].
+//
+// A seed that fails without the bug says nothing about it. The run of the bug leaves it out, unless
+// there are many, and it is reported once and not for each bug. With S4QL_ENGINE_SIM_SEEDS, the control does that: a subtest
+// for each profile and workload that bugs run on, which runs all of their seeds without a bug, in one
+// of the shards. In a run without the control, for which every seed would take too long, or whose -run
+// chooses subtests, the test itself reports the seeds that its bugs left out.
 func TestSimulation_plantedBugs(t *testing.T) {
 	limit := simSeeds(t, 100)
+	night := os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""
+	controlled := night && !strings.Contains(flag.Lookup("test.run").Value.String(), "/")
 	// sortedFinds are the violations of a bug of the sort by an alias, and existsFinds those of a bug of
 	// EXISTS that fails where the rules do not.
 	sortedFinds := []string{"and the rules, in their order", "before its failure, and the rules", "by the rules of order the first failure is", "by the rules of order the select fails nowhere"}
@@ -9224,14 +9292,61 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	clean := cleanRuns{simulate: simulate}
 	// controls are the workloads without a bug that also leave out what those of most bugs do.
 	controls := map[*workload]*workload{}
-	for _, b := range bugs {
-		if controls[b.w] == nil {
-			w := *b.w
-			w.once = true
-			controls[b.w] = &w
+	controlOf := func(w *workload, finds []string) *workload {
+		if slices.Contains(finds, drawn) {
+			return w
 		}
+		if controls[w] == nil {
+			once := *w
+			once.once = true
+			controls[w] = &once
+		}
+		return controls[w]
+	}
+	// cells are the workloads and profiles that the bugs run on, each with the most seeds of one of its bugs.
+	type cell struct {
+		w       *workload
+		profile *stmttest.Profile
+		replay  string
+	}
+	var cells []cell
+	seedsOf := map[cell]uint64{}
+	for _, b := range bugs {
+		bug, _, _ := strings.Cut(b.name, " of ")
+		c := cell{controlOf(b.w, b.finds), b.profile, b.replay}
+		if seedsOf[c] == 0 {
+			cells = append(cells, c)
+		}
+		seedsOf[c] = max(seedsOf[c], limit, wider[bug])
+	}
+	// leftOut are the seeds that bugs left out, as the control would report them.
+	var leftOut sync.Map
+	if !controlled {
+		t.Cleanup(func() {
+			leftOut.Range(func(failure, _ any) bool {
+				t.Error(failure)
+				return true
+			})
+		})
 	}
 	shard := testshard.Get(t)
+	for i, c := range cells {
+		if !controlled || !shard.Holds(len(bugs)+i) {
+			continue
+		}
+		name := "control " + c.profile.Name + " " + c.replay
+		if !c.w.once {
+			name += " in both directions"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			failures := clean.failures(t, c.w, c.replay, c.profile, seedsOf[c])
+			for _, failure := range failures {
+				t.Error(failure)
+			}
+			t.Logf("%v of %v seeds of the profile %v fail without a bug", len(failures), seedsOf[c], c.profile.Name)
+		})
+	}
 	for i, b := range bugs {
 		if !shard.Holds(i) {
 			continue
@@ -9239,17 +9354,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A bug that runs on another profile too has the name of that behind its own.
 		bug, _, _ := strings.Cut(b.name, " of ")
 		t.Run(b.name, func(t *testing.T) {
-			if os.Getenv("S4QL_ENGINE_SIM_SEEDS") != "" {
+			if night {
 				// A simulation runs on one core, and a night's seeds of each bug take minutes.
 				t.Parallel()
 			}
 			w := *b.w
 			w.bugs = []string{bug}
-			w.once = !slices.Contains(b.finds, drawn)
-			control := b.w
-			if w.once {
-				control = controls[b.w]
-			}
+			control := controlOf(b.w, b.finds)
+			w.once = control.once
 			scope := must[bug]
 			form := regexp.MustCompile(forms[bug])
 			tables := map[*stmttest.Profile]string{stmttest.Conditional: "goods|parts", stmttest.TextFns: "texts|words|marks", stmttest.JSON: "docs|tags"}[b.profile]
@@ -9371,11 +9483,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			}
 			// own is the number of seeds that find the bug by its own violation.
 			found, own, namedAgg, seeds := 0, 0, 0, uint64(0)
-			odd := 0
+			odd, without := 0, 0
 			// strange fails the test, and ends it after a few, so that one run shows more than the first, and a night's
 			// run nearly all.
 			most := 4
-			if os.Getenv("S4QL_ENGINE_SIM_SEEDS") != "" {
+			if night {
 				most = 20
 			}
 			strange := func(format string, args ...any) {
@@ -9385,17 +9497,27 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				}
 			}
 			limit := max(limit, wider[bug])
-			for k := uint64(0); k < limit && (own < 2 || b.profile == stmttest.Aggregates && !uncharged && namedAgg < 2 || os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""); k++ {
+			for k := uint64(0); k < limit && (own < 2 || b.profile == stmttest.Aggregates && !uncharged && namedAgg < 2 || night); k++ {
 				seed := b.profile.Seed(k)
 				seeds++
-				if v := simulate(t, seed, w).violations(); len(v) > 0 {
+				s := simulate(t, seed, w)
+				if v := s.violations(); len(v) > 0 {
 					if b.profile == stmttest.Time || strings.HasPrefix(bug, "valuesTime") {
 						for i := range v {
 							v[i] += "\n" + shiftOf(v[i])
 						}
 					}
 					if v := clean.violations(t, seed, control); len(v) > 0 {
-						strange("seed %v finds something without the bug: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay))
+						t.Logf("seed %v fails without the bug (see the control), so it says nothing about the bug", seed)
+						leftOut.Store(cleanFailure(seed, v, b.replay, control.once), nil)
+						if without++; without == most {
+							t.Fatalf("%v seeds fail without the bug, too many to judge it", without)
+						}
+						continue
+					}
+					if s.panicked() {
+						// A panic is never what a bug is planted to cause, whatever else the seed finds.
+						strange("seed %v panics with the bug %v on the workload %v: %v\nreplay it with: %v", seed, bug, b.replay, strings.Join(v, "\n"), replayCommand(seed, "-workload", b.replay, "-bug", bug, fmt.Sprint("-once=", w.once)))
 						continue
 					}
 					matches := func(v string) bool {
@@ -9425,7 +9547,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				}
 			}
 			t.Logf("%v of %v seeds of the profile %v find the bug, %v of them by %q", found, seeds, b.profile.Name, own, b.finds[0])
-			is.True(t, own >= 2, fmt.Sprintf("the bug is found by %q too rarely", b.finds[0]))
+			is.True(t, own >= 2, fmt.Sprintf("the bug is found by %q too rarely, with %v seeds left out that fail without it", b.finds[0], without))
 			if b.profile == stmttest.Aggregates && !uncharged {
 				what := "an aggregate"
 				if grouped {

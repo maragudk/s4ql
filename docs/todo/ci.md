@@ -1,5 +1,13 @@
 # CI
 
+## One bad seed or one panic no longer takes a night of the planted bugs down, 2026-12-28
+
+- **Fixed: twelve shards of the nightly's `simulation-engine` failed for three causes** in [run 52209539740](https://github.com/maragudk/s4ql/actions/runs/52209539740), none of them a wrong answer of s4ql. One seed that failed without any bug was reported by the 11 bugs that drew it, and two panics each ended a shard and hid the bugs after it.
+- **A panic is a failure of its seed now,** with its stack and the command that replays it, and the shard goes on.
+- **A seed that fails without a bug is reported once,** by a control: 87 subtests of `TestSimulation_plantedBugs`, one for each profile and workload that bugs run on, over the same 28 shards.
+- **The control costs about a tenth of `simulation-engine`, by estimate 240 of 2,600 runner-minutes.** It is 9% of the time of the seeds that the shards ran before, by the time of 12 clean seeds of each profile and workload on the Mac Mini and the finds that the logs of that run count.
+- **Open: let the control replace the clean runs of each bug.** A bug runs each seed that finds it again without the bug, and by the same estimate that is a third of `simulation-engine`, 880 runner-minutes. With the control, that run is needed only for a seed whose find is not on the bug's list, since a night whose control fails does not count as passed.
+
 ## The benchmark suite in the job `crosscheck`, 2026-12-28
 
 - **`crosscheck` also builds, tests, and lints `bench/`,** whose tests run each workload of the benchmark suite once at the smallest size against mattn's SQLite, and pin the counts that do not depend on time. No time is measured in CI. The tests take about 5 s on the Mac Mini, and 23 s for two rounds under the race detector, which CI does not use for them.
