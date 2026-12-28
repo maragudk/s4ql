@@ -130,6 +130,8 @@ The five overlays of the oracle, an engine without rule 1, one without rule 2, a
 - The first full run of `/internal/engine` failed in `TestDifferential_plantedBugs/constantsServeNothing`: `pinsOf` read the flag of that bug, which is of the access, and refused a `limit` that the text decides. `TestEngine_joinedBodyRefusals` there and `TestPair` in `/internal/sqlite/crosscheck/drivercheck` expected what the old rule gave, for `select g.k ... order by g.k, o.u limit 1` and for a `limit` under `where v1 = (select ...)`. The targeted runs before had missed all three.
 - The generator named the unique indexes of `lines` by the wrong numbers, so an index path that it forced did not exist.
 
+- `main` moved during the last runs, with the profile `bodychains` in slot 68 at the same places as `limittext`. The conflicts were in the lists of profiles and in the counts, and the four recounts ran again on the merged tree.
+
 ### What I learned
 
 SQLite's own answer for equal rows with both zeros depends on the index that it reads by. s4ql has shown another zero there since before this branch, for a `distinct`, a `group by`, or a `union all` that reads by another index than SQLite.
