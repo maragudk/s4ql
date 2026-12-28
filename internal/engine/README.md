@@ -3387,25 +3387,25 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `schemaStale` | 528 of 1,000, 138 of them by its own violation, "select of one table in the drawn order with other rows: the engine gives" | none, a bug of reading the schema | 0 |
 | `schemaBoundOpen` | 108 of 1,000, 26 of them by its own violation, "select of one table in the drawn order without some rows" | none, a bug of reading the schema | 0 |
 | `schemaOrderFirst` | 404 of 1,000, 299 of them by its own violation, "select of one table in sorted order with its rows in another order" | none, a bug of reading the schema | 0 |
-| `forwardAggregate` | 950 of 1,000, 435 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
-| `forwardDistinct` | 687 of 1,000, 476 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
-| `forwardLimit` | 844 of 1,000, 701 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
-| `forwardOneLevel` | 917 of 1,000, 266 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
-| `forwardInner` | 140 of 1,000, 136 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
-| `forwardSubquery` | 217 of 1,000, 204 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
-| `forwardBackward` | 730 of 1,000, 596 of them by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
-| `groupColumnFirst` | 206 of 1,000, 201 of them by its own violation, "with other rows: the engine gives" | none, a bug of the order of rows | 0 |
-| `unionArmDrawn` | 845 of 1,000, 826 of them by its own violation, "the answer depends on the draw of a direction:" | none, a bug of the order of rows | 0 |
+| `forwardAggregate` | 944 of 1,000, 298 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
+| `forwardDistinct` | 690 of 1,000, 467 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
+| `forwardLimit` | 837 of 1,000, 693 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
+| `forwardOneLevel` | 898 of 1,000, 77 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
+| `forwardInner` | 127 of 1,000, 125 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
+| `forwardSubquery` | 113 of 1,000, 112 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
+| `forwardBackward` | 679 of 1,000, 590 of them by its own violation, " with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `groupColumnFirst` | 216 of 1,000, 211 of them by its own violation, " with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `unionArmDrawn` | 821 of 1,000, 801 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
 | `zeroSignLost` | 568 of 1,000, 568 of them by its own violation, "a compound select with other rows: the engine gives" | none, a bug of the order of rows | 0 |
 | `zeroSignLost` in `distinct` | 769 of 1,000, 727 of them by its own violation, "DISTINCT over a table in sorted order with another row of a group" | none, a bug of the order of rows | 0 |
 | `zeroSignLost` in `aggregates` | 505 of 1,000, 495 of them by its own violation, "and the rules, in their order" | none, a bug of the order of rows | 0 |
-| `forwardGroup` | 789 of 1,000, 135 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
-| `forwardNumber` | 592 of 1,000, 581 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
-| `forwardFirstArm` | 594 of 1,000, 584 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
-| `groupZerosTaken` | 132 of 1,000, 130 of them by its own violation, "a compound that is not refused, a select of which has groups with zeros of both signs:" | none, a bug of the order of rows | 0 |
-| `sumPlain` in `forward` | 360 of 1,000, 356 of them by its own violation, " with other rows: the engine gives" | none, a bug of the order of rows | 0 |
-| `sumReverse` in `forward` | 255 of 1,000, 218 of them by its own violation, " with another error: the engine gives" | none, a bug of the order of rows | 0 |
-| `unionFirstArm` | 292 of 1,000, 292 of them by its own violation, " with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `forwardGroup` | 794 of 1,000, 147 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
+| `forwardNumber` | 596 of 1,000, 583 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
+| `forwardFirstArm` | 586 of 1,000, 572 of them by its own violation, "the answer depends on the draw of a direction: " | none, a bug of the order of rows | 0 |
+| `groupZerosTaken` | 149 of 1,000, 149 of them by its own violation, "a compound that is not refused, a select of which has groups with zeros of both signs: " | none, a bug of the order of rows | 0 |
+| `sumPlain` in `forward` | 412 of 1,000, 406 of them by its own violation, " with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `sumReverse` in `forward` | 279 of 1,000, 231 of them by its own violation, " with another error: the engine gives" | none, a bug of the order of rows | 0 |
+| `unionFirstArm` | 320 of 1,000, 320 of them by its own violation, " with other rows: the engine gives" | none, a bug of the order of rows | 0 |
 | `keyTableOrder` | 469 of 1,000, 365 of them by its own violation, "the event of the join has statement.access" | none, a bug of keys of several columns | 0 |
 | `keyFirstFinds` | 376 of 1,000, 71 of them by its own violation, "inner join in delivered order without some rows" | none, a bug of keys of several columns | 0 |
 | `keyRangePast` | 401 of 1,000, 186 of them by its own violation, "select of one table in delivered order with rows too many" | none, a bug of keys of several columns | 0 |
