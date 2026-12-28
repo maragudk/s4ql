@@ -19,8 +19,9 @@ import (
 // which [JoinModel] judges. A body whose directions the engine draws gives its rows in one of several orders, and the
 // answer must be that for one of them. The model shares nothing with [stmt.Select.MergeItem].
 type BodyJoinModel struct {
-	args  []any
-	query JoinQuery
+	statement *stmt.Select
+	args      []any
+	query     JoinQuery
 	// settled is whether the join takes the rows of its bodies forward, since their order can decide more than that of its own.
 	settled bool
 	forced  *Access
@@ -90,7 +91,7 @@ func PlanBodyJoin(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable,
 	if q.Distinct || HasWindow(q) {
 		return nil, errors.New("DISTINCT or a window function around a join of a body")
 	}
-	b := &BodyJoinModel{settled: q.GroupBy != nil || q.HasAggregate() || q.Limited(), args: args, query: query, forced: forced, table: table}
+	b := &BodyJoinModel{statement: q, settled: q.GroupBy != nil || q.HasAggregate() || q.Limited(), args: args, query: query, forced: forced, table: table}
 	s := *q
 	s.Joins = slices.Clone(q.Joins)
 	joins := append([]stmt.Join{{Table: q.Table, Alias: q.Alias, Body: q.Body}}, s.Joins...)
@@ -514,6 +515,7 @@ func (b *BodyJoinModel) compute(it *joinedItem, i int, table func(n stmt.Name) J
 	if err != nil {
 		return err
 	}
+	m.inner = true
 	if it.rows.answer, err = m.of(s, b.settled); err != nil {
 		return err
 	}
@@ -708,6 +710,10 @@ func (b *BodyJoinModel) refused(m *JoinModel) []string {
 func (b *BodyJoinModel) Judge(got JoinOutcome, count func(kind string)) (string, error) {
 	if count == nil {
 		count = func(string) {}
+	}
+	if refusesGroups(b.statement, got) {
+		count("refused: " + GroupsUnsure)
+		return "", nil
 	}
 	choices, err := b.choices()
 	if err != nil {

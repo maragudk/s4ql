@@ -635,7 +635,7 @@ func judgeCompound(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 		default:
 			kind := ""
 			if o.reals {
-				kind = ordersOtherwise(t, o, c.Src, args, s, got, text)
+				kind = ordersOtherwise(t, o, c.Src, args, s, got)
 			}
 			if kind == "" {
 				return fail("%v", againstText(got, text))

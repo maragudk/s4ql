@@ -172,6 +172,8 @@ type Conflict struct {
 	Action stmt.ConflictAction
 	Set    []Assignment
 	Where  []Condition
+	// Offset of ON CONFLICT in the text.
+	Offset int
 }
 
 // Update sets the columns of Set in each row of Source, a [*Scan] of the table, or a [*Filter] of
@@ -330,10 +332,10 @@ type Aggregate struct {
 	GroupResults []int
 	// GroupReads are what the terms of GroupBy read of a body, as [stmt.Select.GroupReads] says.
 	GroupReads []stmt.GroupRead
-	// GroupRepeated is the [stmt.Select.GroupRepeated] of the terms.
-	GroupRepeated []int
-	Extremum      int // one-based aggregate selecting the representative row
-	Having        []stmt.Expression
+	// GroupRepeated and GroupPlaces are the [stmt.Select.GroupRepeated] and the [stmt.Select.GroupPlaces] of the terms.
+	GroupRepeated, GroupPlaces []int
+	Extremum                   int // one-based aggregate selecting the representative row
+	Having                     []stmt.Expression
 	// InvalidHaving records HAVING on a non-aggregate query for name resolution.
 	InvalidHaving bool
 	// Refused is what is not supported in the grouping terms, of which one is an alias, or nil. It comes
@@ -624,7 +626,7 @@ func NewPlan(s stmt.Statement) Plan {
 	case *stmt.Insert:
 		p := &Insert{Table: s.Table, Columns: s.Columns, Returning: returningOf(s.Returning), Unread: gaps(s.ParameterNames())}
 		if c := s.Conflict; c.Present() {
-			p.Conflict = &Conflict{Target: c.Target, Action: c.Action, Set: assignmentsOf(c.Set), Where: conditionsOf(c.Where)}
+			p.Conflict = &Conflict{Target: c.Target, Action: c.Action, Set: assignmentsOf(c.Set), Where: conditionsOf(c.Where), Offset: c.Span.Start}
 		}
 		if s.Select != nil {
 			p.Query, p.ParseError = selectedOf(s.Select), s.RowsError()
@@ -721,7 +723,7 @@ func rootOf(s *stmt.Select) Node {
 		if i := slices.IndexFunc(s.Results, isWindow); i >= 0 {
 			terms = append(terms, AggregateTerm{Aggregate: stmt.AggCountStar, Span: s.Results[i].Value.Span, Windowed: true})
 		}
-		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, GroupReads: s.GroupReads, GroupRepeated: s.GroupRepeated, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
+		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, GroupReads: s.GroupReads, GroupRepeated: s.GroupRepeated, GroupPlaces: s.GroupPlaces, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}

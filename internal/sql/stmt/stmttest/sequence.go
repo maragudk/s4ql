@@ -231,6 +231,8 @@ type Sequence struct {
 	answers *answerSequence
 	// unionOrders draws the calls of [Profile.UnionOrders], or is nil.
 	unionOrders *orderSequence
+	// insertOrders draws the calls of [Profile.InsertOrders], or is nil.
+	insertOrders *insertOrderSequence
 	// windows draws every call of a profile of window functions, or is nil.
 	windows *windowSequence
 	// uniqueOrders draws every call of a sequence of [Profile.UniqueOrders], or is nil.
@@ -666,6 +668,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaUnionOrders) {
 		q.unionOrders = newOrderSequence(q.entity(areaUnionOrders, "tables"))
+	}
+	if p.on(areaInsertOrders) {
+		q.insertOrders = newInsertOrderSequence(q.entity(areaInsertOrders, "tables"))
 	}
 	if p.on(areaBodyAnswers) {
 		q.answers = newAnswerSequence(q.entity(areaBodyAnswers, "tables"))
@@ -3158,6 +3163,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.unionOrders != nil {
 		return q.unionOrders.next(q.stream(areaUnionOrders))
+	}
+	if q.insertOrders != nil {
+		return q.insertOrders.next(q.stream(areaInsertOrders))
 	}
 	if q.answers != nil {
 		return q.answers.next(q.stream(areaBodyAnswers))

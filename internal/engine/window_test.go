@@ -465,6 +465,37 @@ func TestEngine_windowBody(t *testing.T) {
 		)
 	})
 
+	t.Run("should read a body with a row_number in the order of its window, which the first in the list decides, as SQLite does", func(t *testing.T) {
+		d := newDuo(t, 0,
+			"create table q (k int primary key, g int not null, z real not null, v int not null) strict, without rowid",
+			"create index q_g on q (g, k desc)",
+			"insert into q values (1, 1, 0.0, 9223372036854775807), (2, 2, -0.0, 1), (3, 1, -0.0, -5), (4, 2, 0.0, 3), (5, 1, 0.0, -1)")
+		for _, order := range []string{"k desc", "k", "g, k desc", "g desc, k", "z, k", "v, k"} {
+			n := "row_number() over (order by " + order + ") as n"
+			ordersAs(t, d,
+				"select min(z), max(z), count(*) from (select z, "+n+" from q)",
+				"select min(z), max(n) from (select z, "+n+" from q)",
+				"select g, min(z), max(z) from (select g, z, "+n+" from q) group by g order by g",
+				"select distinct z from (select z, "+n+" from q) order by z",
+				"select z, count(*) from (select z, "+n+" from q) group by z order by z",
+				"select z from (select z, "+n+" from q) union select z from (select z, "+n+" from q where k > 2) order by z",
+				"select min(z) from (select z, "+n+", row_number() over (order by k) as m from q)",
+				"select min(z) from (select z, row_number() over (order by k) as m, "+n+" from q)",
+				"select min(z) from (select z, count(*) over () as c, "+n+" from q)",
+				"select min(z) from (select z, row_number() over (partition by g order by "+order+strings.Repeat(", k", 1-strings.Count(order, "k"))+") as n from q)",
+				"select min(z) from (select z + 0.0 as y, z, "+n+" from q) where n > 1",
+				"select min(z) from (select a.z, row_number() over (order by "+strings.NewReplacer("k", "a.k", "g", "a.g", "z", "a.z", "v", "a.v").Replace(order)+", b.k desc) as n from q as a join q as b on b.k = a.g)",
+				"select min(z) from (select z, row_number() over (order by z, k desc) as n from (select k, z, "+strings.Replace(n, " as n", " as m", 1)+" from q))",
+				"select min(z) from (select x.z from (select z, "+n+" from q) as x join q on q.k = x.n where q.v < 9)",
+			)
+			d.i.e.SetSeed(1)
+			for _, src := range []string{"select sum(v) from (select v, " + n + " from q)", "select sum(v) from (select v, " + n + " from q) where n > 1"} {
+				got, want := d.i.query(src), d.o.runAsWritten(t, src)
+				is.Equal(t, want.String(), got.String(), src)
+			}
+		}
+	})
+
 	t.Run("should run in the arms of UNION ALL and UNION, each over the rows of its own arm", func(t *testing.T) {
 		const latest = "row_number() over (partition by g order by n desc, k)"
 		ordered(t,
@@ -1335,7 +1366,7 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 	if want = p.o.unlimited(t, c.Src, args...); got.err != "" || want.err != "" || !c.Query {
 		return ""
 	}
-	if !slices.Equal(rows(got), rows(want)) && (zeros.Results == nil || !sameButZeros(zeros.Results, ordered, got.rows, want.rows) || !otherZero(t, p.o, c.Src, args, s, got, want)) && ordersOtherwise(t, p.o, c.Src, args, s, got, want) == "" {
+	if !slices.Equal(rows(got), rows(want)) && (zeros.Results == nil || !sameButZeros(zeros.Results, ordered, got.rows, want.rows) || !otherZero(t, p.o, c.Src, args, s, got, want)) && ordersOtherwise(t, p.o, c.Src, args, s, got) == "" {
 		return fmt.Sprintf("%q with %#v: the engine gives %v %q, and SQLite %v %q", c.Src, c.Args, got, got.rows, want, want.rows)
 	}
 	return ""

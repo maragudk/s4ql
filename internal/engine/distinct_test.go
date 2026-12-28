@@ -186,13 +186,13 @@ func TestEngine_distinct(t *testing.T) {
 		is.True(t, strings.Contains(d.i.query("select distinct a from p order by k, q").err, "no such column: q"))
 	})
 
-	t.Run("should refuse a row that some plan of SQLite finds longer than the length limit", func(t *testing.T) {
+	t.Run("should give the error of SQLite for a row that some plan of it finds longer than the length limit", func(t *testing.T) {
 		d := distinctDuo(t, 1000)
 		long, longer := strings.Repeat("a", 400), strings.Repeat("a", 600)
 		for _, tc := range []struct {
-			src     string
-			args    []any
-			refused bool
+			src    string
+			args   []any
+			tooBig bool
 		}{
 			{"select distinct ?, ? from p", []any{long, long}, false},
 			{"select distinct ?, ? from p", []any{long, longer}, true},
@@ -201,13 +201,12 @@ func TestEngine_distinct(t *testing.T) {
 			{"select distinct ?, ?", []any{longer, longer}, false},
 			{"select distinct ? || s from p where s = 'x'", []any{long}, false},
 		} {
-			if tc.refused {
-				is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, tc.src, tc.args...).err, tc.src)
-				got := d.i.queryValues(tc.src, values(tc.args))
-				is.Equal(t, "s4ql: not supported: SELECT DISTINCT of a row over the length limit (at offset 7)", got.message, tc.src)
+			a := d.run(tc.src, tc.args...)
+			if tc.tooBig {
+				a.is("18/18: string or blob too big")
 				continue
 			}
-			d.run(tc.src, tc.args...).ok()
+			a.ok()
 		}
 		// SQLite keeps the columns that an expression reads beside its value only where it groups.
 		d.run("insert into p values (8, 1, 1.5, ?, null)", longer).ok()
@@ -217,8 +216,26 @@ func TestEngine_distinct(t *testing.T) {
 		d.run("select distinct p.a as x, p.s = c.v as y from p join c on c.p = p.k order by y, x").ok()
 		for _, tc := range []string{"p.a as x, p.s = c.v as y", "7 as x, p.s = c.v as y", "p.s = c.v as y, s = v as x", "p.s = c.v as z, 7 as y, 7 as x", "p.s = c.v as z, 0 as y, 1 is null as x"} {
 			src := "select distinct " + tc + " from p join c on c.p = p.k order by " + map[bool]string{true: "z, "}[strings.Contains(tc, " z")] + "x, y"
-			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src).err, src)
-			is.True(t, strings.Contains(d.i.query(src).message, "over the length limit"), src)
+			d.run(src).is("18/18: string or blob too big")
+		}
+	})
+
+	t.Run("should give the error of SQLite for a long row after the rows before it, and no refusal, also in a later arm", func(t *testing.T) {
+		d := newDuo(t, 1000,
+			"create table w (k int primary key, s text not null) strict, without rowid",
+			"insert into w values (1, 'a'), (2, '"+strings.Repeat("b", 600)+"')")
+		for _, src := range []string{"select distinct k, s, s || '' as q from w", "select 0 as k, '' as s, '' as q union all select distinct k, s, s || '' as q from w"} {
+			for seed := range uint64(8) {
+				d.i.e.SetSeed(seed)
+				got := d.i.query(src)
+				is.Equal(t, "18/18: string or blob too big", got.err, src+" "+got.message)
+				if strings.Contains(src, "union") {
+					is.Equal(t, `0,"",""`, got.before[0], src)
+				}
+				is.True(t, len(got.before) <= strings.Count(src, "select"), src)
+				is.True(t, len(got.before) == 0 || slices.Contains([]string{`0,"",""`, `1,"a","a"`}, got.before[len(got.before)-1]), src)
+			}
+			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src+" order by 2, 1, 3").err, src)
 		}
 	})
 

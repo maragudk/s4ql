@@ -2658,6 +2658,9 @@ type build struct {
 	// columns is the number of the first parameter that stands for a column of the statement around the subquery
 	// that is built, as [resolver.columns] says, or 0.
 	columns int
+	// merged is whether a compound that is the statement comes in the order in which SQLite merges its arms, as
+	// [level.orderCompound] says.
+	merged bool
 }
 
 // node: the source of the rows of the node n of a query.
@@ -3055,6 +3058,15 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 	}
+	if b.level != nil && b.level.stage == stageChecks {
+		if err := b.decides(ctx, s, d, o, total); err != nil {
+			return nil, err
+		}
+		if b.order.grouped {
+			_, certain := b.groupsOf(s, conditions)
+			b.level.unsure, b.level.backward = !certain, b.level.readsBackward(b.agg)
+		}
+	}
 	if b.level != nil && b.level.around != nil && b.level.stage == stageChecks && b.agg == nil && !s.streams {
 		// What tells the rows of the level apart, for the level around it.
 		var err error
@@ -3091,6 +3103,12 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 
+	var groups groupOrder
+	if b.order.grouped && b.how.settled {
+		if groups, _ = b.groupsOf(s, conditions); b.list.inputs != nil {
+			b.list.inputs.groups = groups
+		}
+	}
 	var src source = s
 	if s.join != nil {
 		var err error
@@ -3109,6 +3127,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err := b.reach(ctx, s, conditions); err != nil {
 			return nil, err
 		}
+		s.access.orderGroups(b.order, groups)
 	}
 	if f != nil && s.join == nil && !s.streams {
 		src = &filter{src: s, conditions: b.how.bugs.eagerly(b.how.bugs.unserved(s, b.how.bugs.unread(s, conditions))), limit: b.limit, bugs: b.how.bugs.ofRepeated(), crossed: b.how.bugs.crossedBugs}

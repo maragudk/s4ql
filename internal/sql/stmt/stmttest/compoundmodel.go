@@ -33,6 +33,8 @@ type CompoundModel struct {
 	// drawn is whether every select runs in every direction, also where s4ql reads forward: see
 	// [CompoundModel.depends].
 	drawn bool
+	// inner is whether another select reads the rows of sel.
+	inner bool
 	// reals is whether a table is one of [JoinTable.Reals].
 	reals bool
 	// refuses and loose are those of [BodyModel], and mixes whether [BodyModel.mixes] holds, of any select that ran.
@@ -61,11 +63,14 @@ type compoundAnswer struct {
 	hidden, alike bool
 }
 
+// uncounted stands for the number of rows of an arm that fails, whose groups the model gives in no certain order.
+const uncounted = -2
+
 // compoundRows are the rows of a select up to its error.
 type compoundRows struct {
 	rows []string
 	err  string
-	// given is the number of rows of each arm in the select, or -1 where the model does not know it, and compared the
+	// given is the number of rows of each arm in the select, or -1 where the model does not know that of any arm, or [uncounted], and compared the
 	// number of rows of which the UNION that the select is drops the duplicates.
 	given    []int
 	compared int
@@ -229,7 +234,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 	if c := CompoundOf(s); c != nil {
 		b.turns = !c.Distinct && c.OrderBy == nil && !c.Limited()
 	}
-	b.drawn, b.sorted = m.drawn, m.sorted[s]
+	b.drawn, b.sorted, b.inner, b.settles = m.drawn, m.sorted[s], m.inner || s != m.sel, settled
 	loops := len(b.segments[0].tables) - 1
 	bits := len(b.segments) + loops
 	if settled {
@@ -266,6 +271,10 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 			}
 			o.none = none
 		}
+		if names == nil && settled && out.Err != "" && slices.ContainsFunc(b.segments, func(g *bodySegment) bool { return g.sel.GroupBy != nil }) {
+			// How many groups come before the one that fails is a matter of SQLite's order of the groups.
+			o.given = []int{uncounted}
+		}
 		a.add(o)
 	}
 	return a, nil
@@ -280,7 +289,7 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 	}
 	// SQLite merges the rows of the arms after a UNION into those of the UNION, each sorted by every column, and a body gives
 	// its rows so. The order of those of a statement is open.
-	merges := mixes(s) && s.OrderBy == nil && s != m.sel
+	merges := mixes(s) && s.OrderBy == nil && (m.inner || s != m.sel)
 	sorted := s.Distinct || s.OrderBy != nil || merges
 	for i, arm := range arms {
 		next, err := m.of(arm, settled || s.Distinct || s.Limited())
@@ -604,6 +613,10 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 	if err != nil {
 		return "", err
 	}
+	if refusesGroups(m.sel, got) {
+		count("refused: " + GroupsUnsure)
+		return "", nil
+	}
 	if strings.HasPrefix(got.Refused, MixedZeros) {
 		// A select that the rules refuse for another reason too has not run.
 		if mixes := m.mixes || m.refusals != nil && groupsExtremum(m.sel); !mixes || len(got.Rows) > 0 {
@@ -720,7 +733,12 @@ func (m *CompoundModel) judgeEvent(got JoinOutcome, o compoundRows) string {
 	}
 	if !got.First && !slices.Contains(o.given, -1) {
 		var rows []string
-		for _, n := range o.given {
+		counted := strings.Split(got.Event["statement.arms.rows"], ",")
+		for i, n := range o.given {
+			if n == uncounted && i < len(counted) {
+				rows = append(rows, counted[i])
+				continue
+			}
 			rows = append(rows, fmt.Sprint(n))
 		}
 		want["statement.arms.rows"] = strings.Join(rows, ",")

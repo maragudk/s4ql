@@ -1751,23 +1751,27 @@ func TestEngine_forward(t *testing.T) {
 		})
 	}
 
-	// The running total passes the largest integer in the order of the primary key, as in SQLite, and does not where
-	// a spool sorts the rows of the body by i. ordered is the text that gives SQLite that order, or that of the key.
-	for _, tc := range []struct{ body, ordered string }{
-		{"select k, i, count(*) over () as n from f", "select i from f order by k limit 100"},
-		{"select i, row_number() over (order by k desc) as n from f", "select i from f order by k limit 100"},
-		{"select distinct i from f", "select i from f order by i limit 100"},
-		{"select i from f union select i from f", "select i from f order by i limit 100"},
-		{"select i, count(*) as n from f group by i", "select i from f order by i limit 100"},
-		{"select a.i, count(*) over () as n from f a join f b on b.k = a.k", "select i from f order by k limit 100"},
-		{"select distinct a.i from f a join f b on b.k = a.k", "select i from f order by i limit 100"},
-		{"select a.i from f a join f b on b.k = a.k union select i from f", "select i from f order by i limit 100"},
-		{"select a.i, count(*) as n from f a join f b on b.k = a.k group by a.i", "select i from f order by i limit 100"},
+	// The running total passes the largest integer in the order of the primary key, and not in that of i or the reverse. The
+	// order of the rows of the body is that of SQLite.
+	for _, tc := range []struct {
+		body      string
+		overflows bool
+	}{
+		{"select k, i, count(*) over () as n from f", true},
+		{"select i, row_number() over (order by k desc) as n from f", false},
+		{"select distinct i from f", true},
+		{"select i from f union select i from f", false},
+		{"select i, count(*) as n from f group by i", false},
+		{"select a.i, count(*) over () as n from f a join f b on b.k = a.k", true},
+		{"select distinct a.i from f a join f b on b.k = a.k", true},
+		{"select a.i from f a join f b on b.k = a.k union select i from f", false},
+		{"select a.i, count(*) as n from f a join f b on b.k = a.k group by a.i", false},
 	} {
 		t.Run("should give an integer overflow in the sum of "+tc.body+" on every run or on none", func(t *testing.T) {
 			d := newDuo(t, 0, "create table f (k int primary key, i int, r real) strict, without rowid",
 				"insert into f values (1, 9223372036854775807, 0.0), (2, 1, -0.0), (3, -1, 1.0)")
-			want := d.o.run(t, "select sum(i) from ("+tc.ordered+")")
+			want := d.o.run(t, "select sum(i) from ("+tc.body+")")
+			is.Equal(t, tc.overflows, want.err != "")
 			for _, src := range []string{"select sum(i) from (" + tc.body + ") as x", "with x as (" + tc.body + ") select sum(i) from x"} {
 				for seed := range uint64(40) {
 					d.i.e.SetSeed(seed)

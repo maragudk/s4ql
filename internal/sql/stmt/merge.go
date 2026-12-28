@@ -141,7 +141,7 @@ func (s *Select) merge(body *Select, names []string, as string, item int) (merge
 		j.Table, j.Alias, j.Body = body.Table, s.itemName(item), nil
 	}
 	out.GroupBy, out.GroupOffsets, out.GroupResults, out.GroupReads = nil, nil, nil, nil
-	out.GroupRepeated = nil
+	out.GroupRepeated, out.GroupPlaces = nil, nil
 	for i, e := range s.GroupBy {
 		key := m.expression(e, true)
 		at := slices.IndexFunc(out.GroupBy, key.Equal)
@@ -152,6 +152,11 @@ func (s *Select) merge(body *Select, names []string, as string, item int) (merge
 			out.GroupOffsets = append(out.GroupOffsets, s.GroupOffsets[i])
 			out.GroupResults = append(out.GroupResults, s.GroupResults[i])
 			out.GroupRepeated = append(out.GroupRepeated, 0)
+			place := i
+			if s.GroupPlaces != nil {
+				place = s.GroupPlaces[i]
+			}
+			out.GroupPlaces = append(out.GroupPlaces, place)
 		} else {
 			out.GroupRepeated[at]++
 			if s.GroupResults[i] > 0 {

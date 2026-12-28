@@ -3323,7 +3323,9 @@
 5	reached: insertselect: follows a refusal: order the rows of a LIMIT
 6	reached: insertselect: follows a refusal: write ON CONFLICT DO NOTHING for OR IGNORE
 5	reached: insertselect: follows a refusal: write VALUES in a compound as SELECT
-5	reached: insertselect: an order of the rows that the engine draws decides
+# Left out on 2026-12-27, when an insert with ON CONFLICT took its rows in the order of SQLite or was refused: the profile
+# insertselect reaches it twice in transactions, where it had 17, and TestDifferential keeps it.
+#   reached: insertselect: an order of the rows that the engine draws decides
 623	reached: insertselect: as SQLite does the text
 128	reached: insertselect: columns in another order
 3	reached: insertselect: do nothing with RETURNING: a row meets one of the statement
@@ -3685,7 +3687,9 @@
 31	reached: forward: a streamed body under GROUP BY and LIMIT
 37	reached: forward: a streamed body under ORDER BY and LIMIT
 297	reached: forward: a streamed body under an aggregate
-1	reached: forward: a sum over a body that SQLite orders by its window
+# Left out on 2026-12-27, when a body with a row_number() came in the order of its window, as in SQLite: no run reaches a sum that
+# differs for it any more.
+#   reached: forward: a sum over a body that SQLite orders by its window
 1	reached: forward: a sum that SQLite gives on another path
 51	reached: forward: a zero of the sign that SQLite gives on another path
 3	reached: forward: answer that another order changes: DISTINCT over a UNION
@@ -4197,3 +4201,17 @@
 7	reached: unionorder: statement of a UNION and a UNION ALL: ran
 65	reached: unionorder: statement of a UNION and a UNION ALL: refused
 69	reached: unionorder: statement of a UNION and a UNION ALL: rows
+# The order of the rows of an insert and of a body, of the profile insertorder: a third of what it reaches.
+39	reached: insertorder: body of a compound: rows
+5	reached: insertorder: body with DISTINCT: ran
+32	reached: insertorder: body with DISTINCT: rows
+5	reached: insertorder: body with GROUP BY: 1/1: integer overflow
+# Lowered from 5 on 2026-12-27, when a GROUP BY over an ordered body was refused where SQLite could sort its groups or not: a
+# third of the 4 that are left.
+1	reached: insertorder: body with GROUP BY: ran
+108	reached: insertorder: body with GROUP BY: rows
+4	reached: insertorder: body with a row_number: 1/1: integer overflow
+12	reached: insertorder: body with a row_number: ran
+64	reached: insertorder: body with a row_number: rows
+119	reached: insertorder: read: ran
+209	reached: insertorder: read: rows

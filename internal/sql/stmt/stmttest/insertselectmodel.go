@@ -17,7 +17,8 @@ import (
 // The rule of an insert of the rows of a select, as s4ql's documents give it: every refusal comes before anything is
 // computed; the defaults of the first row and the parts of DO UPDATE without a column are computed; the select then gives every row,
 // from the state before the statement, or its error, before the first of them is written; and the statement does what the insert
-// of those rows as VALUES does, in the order in which the select gives them. So the select is judged by the models of
+// of those rows as VALUES does, in the order in which the select gives them. With ON CONFLICT that order is SQLite's wherever two
+// rows can meet, or the insert is refused, as [SelectedPlan.meets] says. So the select is judged by the models of
 // selects, which give its rows in the order of the directions that the event names, and the insert by [ValuesPlan] as
 // one of arguments.
 
@@ -32,6 +33,9 @@ type SelectedPlan struct {
 	// Outcomes are what the insert can do: one where the directions of its select are known, and otherwise one for each set of
 	// them that gives another.
 	Outcomes []SelectedOutcome
+	// Unsure is the start of the message of a refusal that s4ql can give too, where the model does not say whether
+	// it does, or "".
+	Unsure string
 
 	s       *stmt.Insert
 	columns []TableColumn
@@ -100,7 +104,21 @@ func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name
 			p.Refusals = append(p.Refusals, "s4ql: not supported: WHERE TRUE beside a result column named true")
 		}
 	}
-	outcomes, refusals, err := selectOutcomes(s.Select, args, table, forced, event, rows)
+	sel := s.Select
+	if s.Conflict.Present() {
+		refusal, sure := p.meets(positions, args, table, query)
+		if sure && refusal != "" {
+			p.Refusals = append(p.Refusals, refusal)
+		} else {
+			p.Unsure = refusal
+		}
+		if sel.Compound && (sel.Distinct || mixes(sel)) && !sel.Limited() {
+			if sel, err = ascending(sel, len(positions), args, table, query); err != nil {
+				return nil, err
+			}
+		}
+	}
+	outcomes, refusals, err := selectOutcomes(sel, args, table, forced, event, rows)
 	if err != nil {
 		return nil, err
 	}
@@ -137,6 +155,289 @@ func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name
 		p.Outcomes = append(p.Outcomes, is)
 	}
 	return p, nil
+}
+
+// The refusals of an insert whose rows can meet in an order that SQLite's planner decides.
+const (
+	meetsUnordered = "s4ql: not supported: ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet"
+	meetsTied      = "s4ql: not supported: ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY"
+)
+
+// ascending is the compound s with the result columns that its ORDER BY does not have after its terms, as SQLite merges
+// one with a UNION.
+func ascending(s *stmt.Select, width int, args []any, table func(n stmt.Name) JoinTable, query JoinQuery) (*stmt.Select, error) {
+	m, err := PlanCompound(s, args, table, nil, query)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrSelectNotHeld, err)
+	}
+	by, err := m.order(s, make([]string, width))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrSelectNotHeld, err)
+	}
+	full := *s
+	full.OrderBy = nil
+	for _, o := range by {
+		full.OrderBy = append(full.OrderBy, stmt.OrderColumn{Position: o.column + 1, Descending: o.descending})
+	}
+	for i := range width {
+		if !slices.ContainsFunc(by, func(o compoundTerm) bool { return o.column == i }) {
+			full.OrderBy = append(full.OrderBy, stmt.OrderColumn{Position: i + 1})
+		}
+	}
+	return &full, nil
+}
+
+// randomBytes is a call of randomblob with its length.
+var randomBytes = regexp.MustCompile(`(?i)randomblob\((\d+)\)`)
+
+// meets is the message with which s4ql refuses the insert because of its ON CONFLICT, at the offset of that, and whether the model is
+// sure of it, or "": two rows of the select can have the same values in a unique set of the table, and nothing in the text decides which of them
+// SQLite writes first. The model asks the rule of a LIMIT: rows that do not meet, or are in an order, are those that
+// a LIMIT 1 of the select would take with the columns of the set at the end of its ORDER BY.
+func (p *SelectedPlan) meets(positions []int, args []any, table func(n stmt.Name) JoinTable, query JoinQuery) (string, bool) {
+	refusal := meetsUnordered
+	if p.s.Select.OrderBy != nil {
+		refusal = meetsTied
+	}
+	refusal = fmt.Sprintf("%v (at offset %v)", refusal, p.s.Conflict.Span.Start)
+	sets := [][]int{KeyOf(p.columns)}
+	for _, ix := range table(p.s.Table).Indexes {
+		if ix.Unique {
+			var set []int
+			for _, c := range ix.Columns {
+				set = append(set, c.Position)
+			}
+			sets = append(sets, set)
+		}
+	}
+	moves := slices.ContainsFunc(p.s.Conflict.Set, func(a stmt.Assignment) bool {
+		return slices.ContainsFunc(sets, func(set []int) bool { return slices.Contains(set, ColumnOf(p.columns, a.Column)) })
+	})
+	if moves {
+		sets = [][]int{nil}
+	}
+	sure := true
+	for _, set := range sets {
+		var given []int
+		apart := false
+		for _, position := range set {
+			if k := slices.Index(positions, position); k >= 0 {
+				given = append(given, k)
+				continue
+			}
+			c := p.columns[position]
+			apart = apart || defaultIsNull(c)
+			if e, _ := DefaultExpression(c.Type, c.Default); e.Random() && !apart {
+				// SQLite says whether two values of the random blob give two values of the default.
+				bytes := func(blob string) string { return randomBytes.ReplaceAllString(c.Default, blob) }
+				got, err := query("select ("+bytes("zeroblob($1)")+"\n) = ("+bytes("cast(substr(hex(zeroblob($1)), 1, $1) as blob)")+"\n)", nil)
+				if err != nil || !randomBytes.MatchString(c.Default) {
+					return refusal, false
+				}
+				apart = slices.Equal(got, []string{"0"})
+			}
+		}
+		if apart {
+			continue
+		}
+		reals := func(k int) bool { return ColumnClass(p.columns[positions[k]].Type) == "real" }
+		switch decided, held := decides(p.s.Select, given, len(positions), reals, args, table, query); {
+		case !held:
+			sure = false
+		case !decided:
+			return refusal, true
+		}
+	}
+	if !sure {
+		return refusal, false
+	}
+	return "", true
+}
+
+// decides reports whether every two rows of the select s, of so many result columns, that have the same values in those of the set come
+// in an order that the text decides, or are the same, and whether the model knows. reals reports whether a result column can hold a zero of
+// either sign.
+func decides(s *stmt.Select, set []int, width int, reals func(k int) bool, args []any, table func(n stmt.Name) JoinTable, query JoinQuery) (decided, held bool) {
+	if s.Compound {
+		if s.OrderBy == nil && !s.Limited() && !s.Distinct && !mixes(s) {
+			held = true
+			arms := []*stmt.Select{s.Body.Select}
+			for _, a := range s.Body.Arms {
+				arms = append(arms, a.Select)
+			}
+			for _, arm := range arms {
+				d, h := decides(arm, set, width, reals, args, table, query)
+				if h && !d {
+					return false, true
+				}
+				held = held && h
+			}
+			return held, held
+		}
+		m, err := PlanCompound(s, args, table, nil, query)
+		if err != nil {
+			return false, false
+		}
+		by, err := m.order(s, make([]string, width))
+		if err != nil {
+			return false, false
+		}
+		zero := false
+		for k := range width {
+			merged := (s.Distinct || mixes(s)) && !s.Limited()
+			if !merged && !slices.Contains(set, k) && !slices.ContainsFunc(by, func(o compoundTerm) bool { return o.column == k }) {
+				return false, true
+			}
+			zero = zero || reals(k)
+		}
+		// The model does not follow the sign of a zero.
+		return !zero || s.Distinct, !zero || s.Distinct
+	}
+	if givesOne(s) {
+		return true, true
+	}
+	if Compounds(s) || s.JoinsBody() {
+		return false, false
+	}
+	var tables []JoinTable
+	if s.Body == nil {
+		tables = append(tables, table(s.Table))
+		for _, j := range s.Joins {
+			tables = append(tables, table(j.Table))
+		}
+	}
+	q := *s
+	q.OrderBy = slices.Clone(s.OrderBy)
+	for _, k := range set {
+		if e := s.Results; k < len(e) && !starBefore(e) && e[k].Value.Expression.Kind == stmt.ExprWindow && e[k].Value.Expression.Window.Function == stmt.WindowCount {
+			// It has one value for the rows of a partition, and no term of ORDER BY is one.
+			continue
+		}
+		term := stmt.OrderColumn{Position: k + 1, Name: stmt.Name{Raw: fmt.Sprint(k + 1), Value: fmt.Sprint(k + 1)}}
+		if s.Results == nil && k < len(s.Columns) {
+			term = stmt.OrderColumn{Name: s.Columns[k]}
+		} else if e := s.Results; k < len(e) && !starBefore(e) && slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool {
+			return e[k].Column != (stmt.Name{}) && o.Result == 0 && !o.Expression.Present() && o.Name.Fold() == e[k].Column.Fold() && asciiFold(o.Name.Qualifier) == asciiFold(e[k].Column.Qualifier)
+		}) {
+			// The ORDER BY has the column.
+			continue
+		}
+		q.OrderBy = append(q.OrderBy, term)
+	}
+	q = *Named(&q, ColumnsOf(tables)...)
+	if !q.Limited() {
+		q.Limit = stmt.Term{Value: stmt.Integer(1)}
+	}
+	var terms []stmt.OrderColumn
+	for _, o := range q.OrderBy {
+		if !slices.ContainsFunc(terms, func(p stmt.OrderColumn) bool {
+			return p.Result == o.Result && p.Position == o.Position && p.Name.Fold() == o.Name.Fold() && p.Expression.Equal(o.Expression)
+		}) {
+			terms = append(terms, o)
+		}
+	}
+	q.OrderBy = terms
+	if same, zero, unsure := sameWhereTied(&q, set, width, reals); same && (!zero || unsure || s.Distinct) {
+		// The rows of a DISTINCT are not equal, also but for a zero.
+		return !zero || s.Distinct, !zero || s.Distinct
+	}
+	if q.GroupBy != nil && !s.Distinct {
+		for g := range q.GroupBy {
+			if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == g+1 }) {
+				return false, true
+			}
+		}
+		return true, true
+	}
+	refusal := ""
+	if s.Body == nil && !s.Distinct && !HasWindow(s) {
+		m, err := PlanJoin(&q, args, tables, nil, query)
+		if err != nil {
+			return false, false
+		}
+		refusal = m.Refusal()
+	} else if s.Body == nil && s.Distinct && !HasWindow(s) && !s.HasAggregate() && s.GroupBy == nil {
+		m, err := PlanDistinct(&q, args, tables, nil, query)
+		if err != nil {
+			return false, false
+		}
+		refusal = m.Refusal()
+	} else {
+		m, err := PlanBody(&q, args, table, nil, query)
+		if err != nil {
+			return false, false
+		}
+		refusal = m.Refusal()
+	}
+	limits := strings.Contains(refusal, "LIMIT")
+	return !limits, limits || refusal == ""
+}
+
+// givesOne reports whether the select s, which is no compound, gives one row at the most, whatever the tables hold.
+func givesOne(s *stmt.Select) bool {
+	switch n, ok := s.Limit.Value.(stmt.Integer); {
+	case s.Compound:
+		return false
+	case !s.HasTable() && s.Body == nil, s.GroupBy == nil && s.HasAggregate(), ok && n <= 1:
+		return true
+	}
+	return s.Body != nil && s.Joins == nil && givesOne(s.Body.Select)
+}
+
+// sameWhereTied reports whether two rows of the select q that tie in its ORDER BY, which has the result columns of the set, have the
+// same values in every result column, and whether one of those can be a zero of either sign, or whether the model is unsure of that.
+func sameWhereTied(q *stmt.Select, set []int, width int, reals func(k int) bool) (same, zero, unsure bool) {
+	if q.Results == nil && q.Columns == nil || q.Results != nil && len(q.Results) != width || starBefore(q.Results) {
+		return false, false, false
+	}
+	column := func(k int) stmt.Name {
+		if q.Results == nil {
+			return q.Columns[k]
+		}
+		return q.Results[k].Column
+	}
+	for k := range width {
+		c := column(k)
+		if c == (stmt.Name{}) && !variesByRow(q.Results[k].Value) {
+			continue
+		}
+		held := slices.Contains(set, k) || slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool {
+			if o.Expression.Present() {
+				return false
+			}
+			name := o.Name
+			if o.Result > 0 {
+				if name = column(o.Result - 1); o.Result == k+1 {
+					return true
+				}
+			}
+			return c != (stmt.Name{}) && name.Fold() == c.Fold() && asciiFold(name.Qualifier) == asciiFold(c.Qualifier)
+		}) || c != (stmt.Name{}) && slices.ContainsFunc(set, func(s int) bool {
+			return column(s).Fold() == c.Fold() && asciiFold(column(s).Qualifier) == asciiFold(c.Qualifier)
+		})
+		if !held {
+			return false, false, false
+		}
+		zero = zero || reals(k)
+		// Whether a body or an expression can give -0.0 is not decided here.
+		unsure = unsure || reals(k) && (c == (stmt.Name{}) || q.Body != nil)
+	}
+	return true, zero, unsure
+}
+
+// starBefore reports whether one of the results is a *.
+func starBefore(results []stmt.ResultColumn) bool {
+	return slices.ContainsFunc(results, func(r stmt.ResultColumn) bool { return r.Star })
+}
+
+// variesByRow reports whether the value of a result column can be another for each row: whether it has more than literals and
+// parameters, and calls of them.
+func variesByRow(v stmt.Term) bool {
+	var varies func(e stmt.Expression) bool
+	varies = func(e stmt.Expression) bool {
+		return e.Kind == stmt.ExprSubquery || e.Kind == stmt.ExprExists || e.Kind == stmt.ExprAggregate || e.PerRow() || e.HasSet() || slices.ContainsFunc(e.Operands, varies)
+	}
+	return v.Subquery > 0 || varies(v.Expression)
 }
 
 // computesOnce reports whether the expression e of RETURNING is or holds one with operands and without a column. The insert can compute
@@ -430,6 +731,9 @@ type SelectedAnswer struct {
 // rules give has neither.
 func (p *SelectedPlan) Judge(got SelectedAnswer) (*SelectedOutcome, string) {
 	refused := strings.Contains(got.Err, "s4ql: not supported: ")
+	if p.Unsure != "" && refusedWith(got.Err, p.Unsure) {
+		return nil, ""
+	}
 	if len(p.Refusals) > 0 || refused {
 		if !slices.ContainsFunc(p.Refusals, func(start string) bool { return refusedWith(got.Err, start) }) {
 			return nil, fmt.Sprintf("the insert gives %q, and the rules refuse it with %q", got.Err, p.Refusals)

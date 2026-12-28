@@ -44,6 +44,8 @@ type DistinctModel struct {
 	// from is what the statement reads in place of its table, with the arguments of it, or "".
 	from     string
 	fromArgs []any
+	// arrives is whether the rows come in the order in which the first of each came.
+	arrives bool
 }
 
 // distinctColumn is a result column: that of the table side at position, or a value for a side of -1.
@@ -552,6 +554,9 @@ func (d *DistinctModel) Outcome(drawn bool) (o JoinOutcome, compared, kept int, 
 		by := slices.Clone(d.by)
 		for _, at := range d.rest() {
 			by = append(by, distinctTerm{at, drawn})
+		}
+		if d.arrives {
+			by = nil
 		}
 		slices.SortStableFunc(rows, func(a, b distinctRow) int {
 			for _, t := range by {

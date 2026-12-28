@@ -454,7 +454,8 @@ func (d *selectedDraw) selects(classes []selectedClass) (with, sel joinTerm, ope
 			sel.text += " having count(*) > 1"
 		}
 	}
-	if d.one(2) {
+	// Rows that meet need an order that decides between them.
+	if d.one(2) || d.conflict.text != "" && d.one(2) {
 		open = false
 		if kind >= 7 && d.one(3) {
 			first := d.pick(s.ints[0], s.texts[0], s.ints[1])

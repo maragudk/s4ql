@@ -882,6 +882,15 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	sel, isSelect := s.(*stmt.Select)
 	leaves := stmttest.WithLeaves(s)
 	rules := append(p.listedRefusals(src, leaves, args, o), stmttest.MergedRefusals(leaves, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })...)
+	if insert, ok := s.(*stmt.Insert); ok && insert.Select != nil && (p.tx == nil || !p.tx.readOnly) {
+		meets, sure := stmttest.MeetRefusal(insert, args, func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }, p.joinQuery(o))
+		switch {
+		case r.notSupported() && meets != "" && stmttest.Meets(r.err) && strings.HasPrefix(r.err, meets):
+			rules = append(rules, r.err)
+		case meets != "" && sure:
+			rules = append(rules, meets)
+		}
+	}
 	if len(rules) > 0 && !r.notSupported() {
 		return fmt.Sprintf("the rules refuse it with one of %q", rules)
 	}
@@ -890,6 +899,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		rules = append(rules, stmttest.UnionJoinRefusals(leaves, columnsOf)...)
 		rules = append(rules, stmttest.ZeroKeyRefusals(leaves, columnsOf)...)
 		rules = append(rules, stmttest.ExtremeCallRefusals(leaves)...)
+		rules = append(rules, stmttest.GroupsUnsureRefusals(leaves)...)
 		if r.failed != before || !slices.Contains(rules, r.err) {
 			return fmt.Sprintf("the rules refuse it with one of %q", rules)
 		}
@@ -906,7 +916,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	is.NotError(tb, err, src)
 	if isSelect {
 		// The rows without an error, or those before it.
-		if failure := p.strayRows(raised, args, r, o, sel); failure != "" {
+		if failure := p.strayRows(src, raised, args, r, o, sel); failure != "" {
 			return failure
 		}
 	}
@@ -919,6 +929,12 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	if overflows && (r.failed == at || r.failed == before) && r.err == stmttest.GivenOverflow {
 		if p.trial(o, firstStatement(src), args) != r.err {
 			p.y.excused(excusedLike)
+		}
+		return count(r.err)
+	}
+	if !isSelect && strings.HasPrefix(r.err, "19/") {
+		if failure := p.writeOutcome(src, c, s, raw, r, o, nil); failure != "" {
+			return failure
 		}
 		return count(r.err)
 	}
@@ -958,7 +974,12 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	if all || isSelect && stmttest.HasWindow(sel) {
 		form := stmttest.RaisedForm{Sorted: true, Windowed: !all, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
 		for _, text := range raised.Demands(form) {
-			if failure := p.trial(o, text, args); failure != "" {
+			failure := p.trial(o, text, args)
+			if failure == stmttest.GivenOverflow && raised.Raised(failure) == "" && isSelect && sel.Body != nil && p.trial(o, firstStatement(src), args) == "" {
+				// A body can give its rows in another order in this text than in the statement, whose sum does not overflow.
+				continue
+			}
+			if failure != "" {
 				return fmt.Sprintf("a value of the text has the error %q", cmp.Or(raised.Raised(failure), failure))
 			}
 		}
@@ -984,10 +1005,10 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	return p.rowsOutcome(src, c, args, raw, r, o, p.crosses.Name+": "+p.crosses.TextForm(s)+": ran", want)
 }
 
-// strayRows is [stmttest.Strays] of the rows of r, those of the select sel of raised with the arguments args as SQLite
+// strayRows is [stmttest.Strays] of the rows of r, those of the select sel of the text src and of raised with the arguments args as SQLite
 // binds them, or those before its error, against those of o with NULL for what fails. The sign of a zero can differ where
 // [stmttest.ShowsOne] says so.
-func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runner, sel *stmt.Select) string {
+func (p *pair) strayRows(src string, raised *stmttest.Raised, args []any, r outcome, o runner, sel *stmt.Select) string {
 	tb := p.tb
 	tb.Helper()
 	if len(r.before) == 0 && len(r.rows) == 0 {
@@ -1017,8 +1038,13 @@ func (p *pair) strayRows(raised *stmttest.Raised, args []any, r outcome, o runne
 		return all
 	}
 	want := run(tb, o, callQuery, text, [][]any{stmttest.Used(text, args)}, mattnText)
-	if want.err == stmttest.GivenOverflow && sel.GroupBy != nil {
-		// A group has a sum that overflows, whose row s4ql can reach after others.
+	if want.err == stmttest.GivenOverflow && sel != nil && sel.Body != nil && stmttest.AddsUpAll(sel) && len(r.before) == 0 && p.trial(o, firstStatement(src), args) == "" {
+		// The body gives its rows in another order in the text than in the statement, whose sum does not overflow. SQLite's own row is
+		// what the one of s4ql is compared with next.
+		return ""
+	}
+	if want.err == stmttest.GivenOverflow && sel != nil && !stmttest.AddsUpAll(sel) {
+		// A group or an arm has a sum that overflows, whose row s4ql can reach after others.
 		form.Totals = true
 		if text, keys = raised.Keyed(form); text == "" {
 			text = raised.Text(form)
@@ -1096,7 +1122,7 @@ func (p *pair) trial(o runner, text string, args []any) string {
 	switch {
 	case p.tx != nil && p.tx.readOnly:
 		// SQLite refuses a write there before it changes a row, and the begin of a transaction too.
-	case ok:
+	case ok && p.tx == nil:
 		tx, err := db.BeginTx(tb.Context(), nil)
 		is.NotError(tb, err)
 		defer func() { is.NotError(tb, tx.Rollback()) }()
