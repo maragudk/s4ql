@@ -145,7 +145,7 @@ func bufferedReadSpools(t *testing.T, bug string) []string {
 				row, err := s.Next(t.Context())
 				var b strings.Builder
 				for _, v := range row {
-					fmt.Fprintf(&b, "%v %v %x,", v.WhichKind(), v.GetInteger(), math.Float64bits(v.GetReal()))
+					fmt.Fprintf(&b, "%v %v %x %q %x,", v.WhichKind(), v.GetInteger(), math.Float64bits(v.GetReal()), v.GetText(), v.GetBlob())
 				}
 				return fmt.Sprint(b.String(), row == nil, err)
 			})

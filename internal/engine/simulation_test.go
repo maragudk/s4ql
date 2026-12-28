@@ -7389,8 +7389,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The write of a subquery of IN.
 		`, and the rules refuse it with "LIMIT under an ORDER BY that can tie"`, ", and the rules refuse it with s4ql: not supported: LIMIT under an ORDER BY that can tie",
 		`the rule for the type of a value "s4ql: not supported: LIMIT under an ORDER BY that can tie`}
-	// undrawn is the event of a statement that draws no direction, where the rules draw one.
-	const undrawn = ` has statement.direction "", and the model "forward or backward"`
+	// undrawn is the event of a window function that draws no direction, where the rules draw one.
+	const undrawn = `the event of the window function has statement.direction "", and the model "forward or backward"`
 	// tied has the LIMIT of a subquery too, which the rules of the statement refuse before a model does.
 	tied := slices.Concat(ties, []string{"the engine runs it, and the rules refuse it with s4ql: not supported: LIMIT ", `and the rule for the type of a value "s4ql: not supported: LIMIT `, `and the rules refuse it with "LIMIT `})
 	// turned are the differences that a wrong direction of the inner table causes: the same rows in
@@ -7966,8 +7966,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A value kept from the last run of a statement of the same plan, which the profile's texts run
 		// again: 738 seeds (721), all by their own violation.
 		{"keepValue", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
-		// No row taken for a value that every row matches, found by the rows of a select: 964 seeds
-		// (967), 932 (934) of them by their own violation. An update whose commit has no answer tells its caller no
+		// No row taken for a value that every row matches, found by the rows of a select: 972 seeds
+		// (967), 940 (934) of them by their own violation. An update whose commit has no answer tells its caller no
 		// count, so the row that it changed shows in the commit alone.
 		{"noRowMatches", hammerWorkload, "hammer", stmttest.Subquery, append(subqueryFinds(", and in SQLite"), otherRow)},
 		// A subquery of a write in a transaction that reads the newest committed state: 723 seeds (740),
@@ -8368,8 +8368,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupRankLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"scalar last ranked group"}},
 		// The read spool also retains the earlier of two fully tied candidates.
 		// Ranked groups have a total order, so TestReadSpoolCandidates checks that case.
-		// All rows of a RETURNING tie, so the bug reverses them too, once they are
-		// in a database, as in seed 30643.
+		// All rows of a RETURNING tie, so the bug reverses them too, as in seed 30643.
 		{"spoolReverseTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed inputs within computed groups", ", matches rows reversed", ": the engine gives the rows\n"}},
 		// One seed also exposes a lost DESC in the spool of the scalar alone. In seed 10771 it also loses that
 		// of an alias sort in a database.
@@ -8925,10 +8924,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of the rule of total orders by a unique set in place of the key. The first run a statement whose rows can
 		// tie, or name its wrong set in the event.
 		{"orderNullable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		// These two take columns that can tie for a unique set, so an order that only a pinned column makes total needs no
-		// pin, and the engine draws no direction.
+		// These two take columns that can tie for a unique set, so the order of a window function that only a pinned column
+		// makes total needs no pin, and the engine draws no direction. The window function can read a body.
 		{"orderFirstColumn", defaultWorkload, "default", stmttest.UniqueOrder, append(slices.Clone(ties), undrawn)},
-		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, append(slices.Clone(ties), undrawn)},
+		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, append(slices.Clone(ties), undrawn, strings.Replace(undrawn, "window function", "select over a body", 1))},
 		{"orderDropped", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderAnyTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderFirstTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -226,7 +227,7 @@ func TestEngine_texts(t *testing.T) {
 // connection, and the temporary tables of the writer.
 func TestEngine_keptState(t *testing.T) {
 	const seeds, steps = 40, 150
-	// Each makes the table t1 from what the others can leave, or fails.
+	// Each changes the schema that the others can leave, or fails.
 	schema := []string{
 		"create table t1 (v1 int primary key, v2 int, v3 int) strict, without rowid",
 		"create table t1 (v3 int, v2 int not null, v1 int, primary key (v1, v2)) strict, without rowid",
@@ -267,7 +268,7 @@ func TestEngine_keptState(t *testing.T) {
 	}
 	reached := map[string]int{}
 	for seed := range uint64(seeds) {
-		i := newInstance(t, engine.Options{})
+		i := newInstanceDirected(t, engine.Options{}, 0, seed+1)
 		i.asWritten = true
 		// inside is SQLite with the statements of the transaction that is open, and outside without them.
 		inside, outside := newOracle(t), newOracle(t)
@@ -322,7 +323,7 @@ func TestEngine_keptState(t *testing.T) {
 				src = reads[r.IntN(len(reads))]
 				log = append(log, fmt.Sprint(src, args))
 				got, expected := i.query(src, args...), o.run(t, src, values...)
-				if got.String() != expected.String() {
+				if got.String() != expected.String() || strings.HasSuffix(src, " order by v2, v1") && !slices.Equal(got.rows, expected.rows) {
 					t.Fatalf("seed %v: %v: got %v (%v), and SQLite gives %v, after:\n%v", seed, src, got, got.message, expected, strings.Join(log, "\n"))
 				}
 				if got.err == "" && len(got.rows) > 0 {
@@ -336,11 +337,23 @@ func TestEngine_keptState(t *testing.T) {
 				log = append(log, fmt.Sprint(src, args, " ended early by ", how))
 				ctx, cancel := context.WithCancel(t.Context())
 				rows, err := c.Query(ctx, src, integers(args)...)
+				expected := o.run(t, src, values...)
+				is.Equal(t, expected.err != "", err != nil, fmt.Sprint("seed ", seed, ": ", src, ": ", err))
 				if err == nil {
-					for _, err := range rows.All() {
-						if err != nil {
+					first := true
+					for row, err := range rows.All() {
+						if !first {
+							// The end that the last turn of the loop asked for.
+							is.True(t, how > 0 && err != nil, fmt.Sprint("seed ", seed, ": ", src, ": ", err))
 							continue
 						}
+						first = false
+						is.NotError(t, err)
+						var got []string
+						for _, v := range row {
+							got = append(got, valueText(t, v))
+						}
+						is.True(t, slices.Contains(expected.rows, strings.Join(got, ",")), fmt.Sprint("seed ", seed, ": ", src, ": ", got))
 						reached["read ended early"]++
 						if how == 0 {
 							break
@@ -379,10 +392,10 @@ func TestEngine_keptState(t *testing.T) {
 				got = i.errAnswer(src, err)
 			}
 			expected := inside.run(t, src, values...)
-			// The engine refuses with an error of its own to drop a column that an index holds, and which of
+			// The engine refuses with an error of its own to drop a column that an index or a constraint holds, and which of
 			// several rows breaks a constraint first is up to the order in which a statement reads them.
-			refused := args == nil && got.err == "not supported" && expected.err != ""
-			broken := strings.HasPrefix(got.err, "19/") && strings.HasPrefix(expected.err, "19/")
+			refused := strings.Contains(src, " drop column ") && got.err == "not supported" && (strings.HasPrefix(expected.err, "1/1: error in index i1 ") || strings.HasPrefix(expected.err, "1/1: cannot drop "))
+			broken := strings.Contains(src, " select ") && strings.HasPrefix(got.err, "19/") && strings.HasPrefix(expected.err, "19/")
 			if got.err != expected.err && !refused && !broken {
 				t.Fatalf("seed %v: %v: got %q, and SQLite gives %q, after:\n%v", seed, src, got.err, expected.err, strings.Join(log, "\n"))
 			}
@@ -396,6 +409,10 @@ func TestEngine_keptState(t *testing.T) {
 			if got.err != "" {
 				reached[what+" that fails"]++
 				continue
+			}
+			if args != nil {
+				changes, _ := inside.changes(t)
+				is.Equal(t, changes, i.changes, fmt.Sprint("seed ", seed, ": ", src))
 			}
 			reached[what]++
 			if in != nil {

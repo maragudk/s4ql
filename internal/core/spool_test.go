@@ -291,16 +291,16 @@ func TestDB_newSpool(t *testing.T) {
 
 	t.Run("should commit the same from memory, from a file, and from memory that moves to a file", func(t *testing.T) {
 		var first string
-		files := 0
-		for draw := range uint64(3) {
+		// files is whether the spool of each draw has a file after a write of 150 bytes, and after another.
+		for draw, files := range [][]bool{{false, false}, {true, true}, {false, true}} {
 			w := newWorld(t)
-			d := w.serve(t, "a", coretest.SpoolMemoryOf(core.Options{}, draw))
+			d := w.serve(t, "a", coretest.SpoolMemoryOf(core.Options{}, uint64(draw)))
 			sp, err := d.NewSpool("commit")
 			is.NotError(t, err)
-			_, err = sp.Write(make([]byte, 1000))
-			is.NotError(t, err)
-			if sp.HasFile() {
-				files++
+			for _, file := range files {
+				_, err = sp.Write(make([]byte, 150))
+				is.NotError(t, err)
+				is.Equal(t, file, sp.HasFile())
 			}
 			sp.Close()
 
@@ -315,6 +315,5 @@ func TestDB_newSpool(t *testing.T) {
 			}
 			is.Equal(t, first, got)
 		}
-		is.Equal(t, 2, files)
 	})
 }
