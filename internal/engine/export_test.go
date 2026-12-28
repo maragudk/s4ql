@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
 	"sync"
 	"time"
+	"unsafe"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
@@ -43,6 +45,70 @@ func (e *Engine) TextsKept() (int, int) {
 	e.texts.mu.Lock()
 	defer e.texts.mu.Unlock()
 	return len(e.texts.byKey), e.texts.bytes
+}
+
+// TextsSize is the number of bytes that what the engine keeps of its texts takes, each allocation once.
+func (e *Engine) TextsSize() int {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	return sizeOf(map[unsafe.Pointer]bool{}, reflect.ValueOf(slices.Collect(maps.Values(e.texts.byKey))))
+}
+
+// ForgetTexts gives up what the engine keeps of its texts, for a test that holds many closed engines.
+func (e *Engine) ForgetTexts() {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	e.texts.byKey, e.texts.bytes = nil, 0
+}
+
+// sizeOf what v reaches, each allocation once.
+func sizeOf(seen map[unsafe.Pointer]bool, v reflect.Value) int {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() || seen[v.UnsafePointer()] {
+			return 0
+		}
+		seen[v.UnsafePointer()] = true
+		return int(v.Type().Elem().Size()) + sizeOf(seen, v.Elem())
+	case reflect.Interface:
+		if v.IsNil() {
+			return 0
+		}
+		e := v.Elem()
+		if e.Kind() == reflect.Pointer {
+			return sizeOf(seen, e)
+		}
+		return int(e.Type().Size()) + sizeOf(seen, e)
+	case reflect.Slice:
+		if v.IsNil() || v.Cap() == 0 || seen[v.UnsafePointer()] {
+			return 0
+		}
+		seen[v.UnsafePointer()] = true
+		n := v.Cap() * int(v.Type().Elem().Size())
+		for i := range v.Len() {
+			n += sizeOf(seen, v.Index(i))
+		}
+		return n
+	case reflect.Struct:
+		n := 0
+		for i := range v.NumField() {
+			n += sizeOf(seen, v.Field(i))
+		}
+		return n
+	case reflect.Array:
+		n := 0
+		for i := range v.Len() {
+			n += sizeOf(seen, v.Index(i))
+		}
+		return n
+	case reflect.Map:
+		n := v.Len() * int(v.Type().Key().Size()+v.Type().Elem().Size())
+		for i := v.MapRange(); i.Next(); {
+			n += sizeOf(seen, i.Key()) + sizeOf(seen, i.Value())
+		}
+		return n
+	}
+	return 0
 }
 
 // MaxTexts, MaxText, and MaxTextsBytes bound what an engine keeps.

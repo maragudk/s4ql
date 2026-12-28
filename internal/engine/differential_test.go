@@ -1093,6 +1093,9 @@ func (i *instance) coreOptions() core.Options {
 func (i *instance) close() {
 	if i.e != nil {
 		is.NotError(i.t, i.e.CheckTexts())
+		// The test holds the engine to its end, and a generated one closes thousands.
+		i.e.ForgetTexts()
+
 	}
 	if i.d == nil {
 		return

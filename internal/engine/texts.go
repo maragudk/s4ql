@@ -1,18 +1,23 @@
 package engine
 
 import (
+	"reflect"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// The most texts that an [Engine] keeps the plans of, the longest one, and the bytes of all of them. They
-// bound the memory of the plans, which grows with the texts.
+// The most texts that an [Engine] keeps the plans of, the longest one, the most bytes of one with its
+// statement and its plan, and the most of all of them. A plan is not bounded by its text: a usual one takes a
+// hundred times the bytes of its text, and one whose CTEs read each other, or with a parameter of a large
+// number, takes thousands.
 const (
 	maxTexts      = 256
 	maxText       = 8 << 10
-	maxTextsBytes = 256 << 10
+	maxPlanBytes  = 128 << 10
+	maxTextsBytes = 4 << 20
 )
 
 // planned is a text of one select, insert, update, or delete that passed [stmt.Check] or [stmt.Split], with
@@ -29,6 +34,63 @@ type planned struct {
 	part stmt.Part
 	// used is the value of [plannedTexts.uses] at the last use.
 	used uint64
+	// bytes that the value takes with all that it holds, as [bytesLeft] counts them.
+	bytes int
+}
+
+// bytesLeft of the bytes left after those that v points to or holds beside its own, or a negative number if
+// they are not enough, or if v holds something that has no size, such as a function. What v points to twice
+// counts once, by seen, since the bodies of CTEs point to each other.
+func bytesLeft(v reflect.Value, left int, seen map[unsafe.Pointer]struct{}) int {
+	if left < 0 {
+		return left
+	}
+	switch v.Kind() {
+	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
+	case reflect.String:
+		return left - v.Len()
+	case reflect.Pointer:
+		if v.IsNil() {
+			return left
+		}
+		if _, ok := seen[v.UnsafePointer()]; !ok {
+			seen[v.UnsafePointer()] = struct{}{}
+			return bytesLeft(v.Elem(), left-int(v.Type().Elem().Size()), seen)
+		}
+	case reflect.Interface:
+		if !v.IsNil() {
+			return bytesLeft(v.Elem(), left-int(v.Elem().Type().Size()), seen)
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			left = bytesLeft(v.Field(i), left, seen)
+		}
+	case reflect.Array, reflect.Slice:
+		if v.Kind() == reflect.Slice {
+			left -= v.Cap() * int(v.Type().Elem().Size())
+		}
+		if k := v.Type().Elem().Kind(); reflect.Bool <= k && k <= reflect.Float64 {
+			return left
+		}
+		for i := range v.Len() {
+			if left < 0 {
+				return left
+			}
+			left = bytesLeft(v.Index(i), left, seen)
+		}
+	case reflect.Map:
+		// A map has room for more than its entries, at most about twice as many, and a byte beside each.
+		left -= 2 * v.Len() * int(1+v.Type().Key().Size()+v.Type().Elem().Size())
+		for i := v.MapRange(); left >= 0 && i.Next(); {
+			left = bytesLeft(i.Value(), bytesLeft(i.Key(), left, seen), seen)
+		}
+	default:
+		if !v.IsZero() {
+			return -1
+		}
+	}
+	return left
 }
 
 // plannedKey of a planned text. The two ways to read a text refuse different ones.
@@ -44,6 +106,7 @@ type plannedTexts struct {
 	mu    sync.Mutex
 	byKey map[plannedKey]*planned
 	uses  uint64
+	// bytes is the sum of [planned.bytes].
 	bytes int
 	// read counts the texts that were not here, and were read.
 	read uint64
@@ -63,7 +126,7 @@ func (t *plannedTexts) get(key plannedKey) *planned {
 	return p
 }
 
-// keep p for the text, unless it is too long, its statement changes the schema, or a run changes its
+// keep p for the text, unless it or its plan is too long, its statement changes the schema, or a run changes its
 // statement, as [stmt.Statement.Shared] says, in place of the texts that were used least recently.
 func (t *plannedTexts) keep(key plannedKey, p *planned) {
 	switch p.plan.(type) {
@@ -74,12 +137,17 @@ func (t *plannedTexts) keep(key plannedKey, p *planned) {
 	if len(key.src) > maxText || !p.statement.Shared() {
 		return
 	}
+	left := bytesLeft(reflect.ValueOf(p), maxPlanBytes-len(key.src), map[unsafe.Pointer]struct{}{})
+	if left < 0 {
+		return
+	}
+	p.bytes = maxPlanBytes - left
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.byKey[key] != nil {
 		return
 	}
-	for len(t.byKey) >= maxTexts || t.bytes+len(key.src) > maxTextsBytes {
+	for len(t.byKey) >= maxTexts || t.bytes+p.bytes > maxTextsBytes {
 		var oldest plannedKey
 		var least *planned
 		for key, p := range t.byKey {
@@ -88,7 +156,7 @@ func (t *plannedTexts) keep(key plannedKey, p *planned) {
 			}
 		}
 		delete(t.byKey, oldest)
-		t.bytes -= len(oldest.src)
+		t.bytes -= least.bytes
 	}
 	if t.byKey == nil {
 		t.byKey = map[plannedKey]*planned{}
@@ -96,7 +164,7 @@ func (t *plannedTexts) keep(key plannedKey, p *planned) {
 	t.uses++
 	p.used = t.uses
 	t.byKey[key] = p
-	t.bytes += len(key.src)
+	t.bytes += p.bytes
 }
 
 // keepsTexts reports whether an engine with the planted bugs b keeps the plans of texts. With a planted bug

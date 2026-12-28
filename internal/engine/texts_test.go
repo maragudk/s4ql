@@ -105,6 +105,44 @@ func TestEngine_texts(t *testing.T) {
 		}
 	})
 
+	t.Run("should keep plans of a bounded number of bytes, also of texts whose plans are far longer than they are", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		is.Equal(t, "", i.exec(table).err)
+		chain := func(n, length int) string {
+			var b strings.Builder
+			fmt.Fprintf(&b, "with c0 as (select v1 from t1 where v1 = %v)", n)
+			for c := range length {
+				fmt.Fprintf(&b, ", c%v as (select a.v1 from c%v as a join c%v as b on a.v1 = b.v1)", c+1, c, c)
+			}
+			fmt.Fprintf(&b, " select v1 from c%v", length)
+			return b.String()
+		}
+		for _, test := range []struct {
+			name string
+			text func(n int) string
+			// kept is whether the engine keeps any.
+			kept bool
+		}{
+			{"a chain of CTEs that each read the last one twice", func(n int) string { return chain(n, 8) }, false},
+			{"a shorter chain", func(n int) string { return chain(n, 4) }, true},
+			{"many conditions", func(n int) string {
+				return fmt.Sprint("select v1 from t1 where v1 = ", n, strings.Repeat(" or v2 = 1", 40))
+			}, true},
+			{"a parameter of a large number", func(n int) string { return fmt.Sprint("select v2 from t1 where v1 = ?", 32766-n) }, false},
+		} {
+			i.e.ForgetTexts()
+			for n := range 60 {
+				// One of these has no argument for its parameter, and fails after their text was read.
+				i.query(test.text(n))
+				_, _ = i.execAll(test.text(n))
+			}
+			kept, bytes := i.e.TextsKept()
+			is.Equal(t, test.kept, kept > 0, test.name)
+			size := i.e.TextsSize()
+			is.True(t, bytes <= engine.MaxTextsBytes && size <= engine.MaxTextsBytes, fmt.Sprintf("%v: %v bytes, counted as %v", test.name, size, bytes))
+		}
+	})
+
 	t.Run("should keep a text, and the name of a table, without the longer text that they are a part of", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec(table).err)
