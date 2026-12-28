@@ -16,6 +16,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
 // sortBuffers are limits of a sort in Go with which it holds every row and none.
@@ -307,6 +308,47 @@ func TestEngine_repeatedGroupTerms(t *testing.T) {
 		t.Run("should give the groups of "+src, func(t *testing.T) {
 			d := newDuo(t, 3000, setup...)
 			d.draws(false, src)
+		})
+	}
+}
+
+func TestEngine_groupedMemory(t *testing.T) {
+	const rows, length = 128, 1 << 16
+	i := newInstance(t, engine.Options{})
+	i.e.SetSortBuffer(math.MaxInt64)
+	is.Equal(t, "", i.exec("create table t1 (v1 int primary key, v2 int not null, v3 text not null) strict, without rowid").err)
+	for n := range int64(rows) {
+		text := fmt.Sprintf("%04d", n) + strings.Repeat("a", length)
+		is.Equal(t, "", i.execValues("insert into t1 (v1, v2, v3) values (?1, ?1, ?2)", []*s4qlpb.Value{
+			s4qlpb.Value_builder{Integer: new(n)}.Build(), s4qlpb.Value_builder{Text: new(text)}.Build(),
+		}).err)
+	}
+	held := func() int64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	for _, sql := range []string{
+		"select v2 + 1, sum(v1) from t1 group by v2 + 1",
+		"select substr(v3, 1, 4), sum(v1) from t1 group by substr(v3, 1, 4)",
+		"select v2, sum(v1) from t1 group by v2 order by sum(v1)",
+		"select substr(max(v3), 1, 4), sum(v1) from t1 group by v2 order by sum(v1)",
+	} {
+		t.Run("should hold what it sorts, and not the rows that those values are from: "+sql, func(t *testing.T) {
+			got, err := i.c.Query(t.Context(), sql)
+			is.NotError(t, err)
+			var during int64
+			for _, err := range got.All() {
+				is.NotError(t, err)
+				if during == 0 {
+					// Every row is sorted by now, and all but one are still to come.
+					during = held()
+				}
+			}
+			more := during - held()
+			is.True(t, more < rows*length/4, fmt.Sprintf("%v bytes", more))
 		})
 	}
 }

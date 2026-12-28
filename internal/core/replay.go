@@ -96,7 +96,8 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 	}()
 	if err := c.c.Exec("begin immediate"); err != nil {
 		return done, err
-	} // Another instance on the same cache can have changed its schema.
+	}
+	// Another instance on the same cache can have changed its schema.
 	c.forget()
 
 	defer func() {

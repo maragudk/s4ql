@@ -50,7 +50,7 @@ type Tx struct {
 	// [Tx.pruneSchema] says.
 	schema []schemaChange
 	// free is [conn.free] as it was when the transaction began, which a rollback brings back.
-	free map[string][]string
+	free []freeKeys
 	// notes holds the annotations, which a commit object holds after all its changes.
 	notes       *spool
 	annotations int
@@ -103,7 +103,7 @@ type savepoint struct {
 	tables []txTable
 	schema []schemaChange
 	// free is [conn.free] at the savepoint.
-	free        map[string][]string
+	free        []freeKeys
 	annotations int
 	// droppedIndexes and createdIndexes are copies of those of the transaction.
 	droppedIndexes []string
@@ -834,9 +834,11 @@ func (c *conn) takeKeys(t *table, by []KeyColumn) (name, shape string, err error
 		return "", "", err
 	}
 	shape = first + "\x00" + sorted
-	if free := c.free[shape]; len(free) > 0 {
-		c.free[shape] = free[:len(free)-1]
-		return free[len(free)-1], shape, nil
+	for i, k := range slices.Backward(c.free) {
+		if k.shape == shape {
+			c.free = slices.Delete(c.free, i, i+1)
+			return k.name, shape, nil
+		}
 	}
 	c.keyTables++
 	name = fmt.Sprint("s4ql_keys_", c.keyTables)
@@ -852,52 +854,50 @@ func (c *conn) takeKeys(t *table, by []KeyColumn) (name, shape string, err error
 	return name, shape, nil
 }
 
+// freeKeys is a temporary table that [conn.giveKeys] keeps, by its name and its shape.
+type freeKeys struct {
+	name, shape string
+}
+
+// tables are the names of the table and of the one beside it, if the shape has one.
+func (k freeKeys) tables() []string {
+	if strings.HasSuffix(k.shape, "\x00") {
+		return []string{k.name}
+	}
+	return []string{k.name, k.name + sortedSuffix}
+}
+
 // giveKeys empties the temporary table of [conn.takeKeys], and keeps it for the next one that takes the
-// shape, or drops it if the connection keeps enough of them.
+// shape, in place of the one that was given back first if the connection keeps enough of them.
 func (c *conn) giveKeys(name, shape string) error {
-	names := []string{name}
-	if !strings.HasSuffix(shape, "\x00") {
-		names = append(names, name+sortedSuffix)
-	}
-	var free int
-	for _, names := range c.free {
-		free += len(names)
-	}
-	for _, name := range names {
-		if free >= maxFreeKeys {
-			if err := c.c.Exec("drop table temp." + quote(name)); err != nil {
-				return err
-			}
-			continue
-		}
+	given := freeKeys{name: name, shape: shape}
+	for _, name := range given.tables() {
 		if c.bugs.keysLeft {
 			// The planted bug.
-			continue
+			break
 		}
 		if err := c.exec("delete from temp." + quote(name)); err != nil {
 			return err
 		}
 	}
-	if free < maxFreeKeys {
-		if c.free == nil {
-			c.free = map[string][]string{}
+	if len(c.free) >= maxFreeKeys {
+		first := c.free[0]
+		c.free = slices.Delete(c.free, 0, 1)
+		for _, name := range first.tables() {
+			if err := c.c.Exec("drop table temp." + quote(name)); err != nil {
+				return err
+			}
 		}
-		c.free[shape] = append(c.free[shape], name)
 	}
+	c.free = append(c.free, given)
 	return nil
 }
 
 // savedKeys is a copy of [conn.free]. The temporary tables are part of the transaction, so a rollback
 // undoes each create, drop, and delete since the copy was made, and the copy says again which are there and
 // empty.
-func (c *conn) savedKeys() map[string][]string {
-	saved := make(map[string][]string, len(c.free))
-	for shape, names := range c.free {
-		if len(names) > 0 {
-			saved[shape] = slices.Clone(names)
-		}
-	}
-	return saved
+func (c *conn) savedKeys() []freeKeys {
+	return slices.Clone(c.free)
 }
 
 // sortedSuffix ends the name of the second table of a set of [Tx.KeysBy].
@@ -1613,7 +1613,7 @@ func (tx *Tx) end(ctx context.Context) {
 	d.writerLock.Release(ctx)
 }
 
-// spooled is the commit object of a transaction in its spool file.
+// spooled is the commit object of a transaction in its spool.
 type spooled struct {
 	spool *spool
 	name  format.Name
@@ -1622,7 +1622,7 @@ type spooled struct {
 	changes int
 }
 
-// spoolCommit writes the commit object of the transaction to a spool file: what the transaction did,
+// spoolCommit writes the commit object of the transaction to a spool: what the transaction did,
 // and then its annotations.
 //
 // First come the drops of the indexes that were there when the transaction began
@@ -2159,7 +2159,7 @@ func (r *commitReport) attrs(outcome string, attempts int, total slog.Attr, err 
 	return append(attrs, slog.String(attrOutcome, outcome), slog.Int(attrAttempts, attempts), total, errAttr(err))
 }
 
-// spoolReader reads the spool file of an object, and keeps the first error of the file, so that a
+// spoolReader reads the spool of an object, and keeps the first error of its file, so that a
 // failure of the file is told from a failure of what the bytes go to, such as an upload.
 type spoolReader struct {
 	s   *spool
@@ -2250,8 +2250,8 @@ func (tx *Tx) upload(ctx context.Context, out *spooled, attempts *int) error {
 }
 
 // uploaded reports whether the object at the key of the commit object out is that commit object:
-// whether its content has the length of the spool file and the checksum that is the name. It reads
-// at most one byte more than the spool file holds.
+// whether its content has the length of the spool and the checksum that is the name. It reads
+// at most one byte more than the spool holds.
 func (tx *Tx) uploaded(ctx context.Context, out *spooled) (bool, error) {
 	var same bool
 	err := tx.d.fetchOnce(ctx, out.name, func(body io.Reader) error {

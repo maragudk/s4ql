@@ -71,7 +71,8 @@ type numberedName struct {
 }
 
 // parameterNames of a statement, for [Statement.ParameterNames]: those that are not plain, and the largest
-// number, and what else every statement has. A text of many statements such as `select ?32766` so holds no list of every number for each.
+// number. A text of many statements such as `select ?32766` so holds no list of every number for each. It
+// also has what [Statement.Shared] gives, since every statement has one.
 type parameterNames struct {
 	names  []numberedName
 	number int

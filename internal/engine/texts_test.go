@@ -3,11 +3,13 @@ package engine_test
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
 func TestEngine_texts(t *testing.T) {
@@ -100,5 +102,50 @@ func TestEngine_texts(t *testing.T) {
 			_, bytes = i.e.TextsKept()
 			is.True(t, bytes <= engine.MaxTextsBytes, fmt.Sprint(bytes))
 		}
+	})
+
+	t.Run("should give each of several connections its own answer to a text that they run at the same time, also for the race detector", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		is.Equal(t, "", i.exec(table).err)
+		is.Equal(t, "", i.exec("insert into t1 (v1, v2) values (1, 10), (2, 10), (3, 20), (4, 20), (5, 30)").err)
+		texts := []string{
+			"select v2 from t1 where v1 = ?1",
+			"select t1.v2 from t1 join t1 as t2 on t1.v1 = t2.v1 where t2.v1 = ?1 order by t1.v1",
+			"select v2 from t1 where v1 = ?1 group by v2 having count(*) = 1 order by sum(v1)",
+			"select distinct v2 from t1 where v1 in (select v1 from t1 where v1 = ?1)",
+			"select v2 from t1 where v1 = ?1 union all select v2 from t1 where v1 = ?1 + 5",
+			"with t2 as (select v1, v2, row_number() over (order by v1) as v3 from t1) select v2 from t2 where v3 = ?1",
+		}
+		var wg sync.WaitGroup
+		for g := range 8 {
+			c := i.e.Conn()
+			wg.Go(func() {
+				defer func() {
+					if err := c.Close(t.Context()); err != nil {
+						t.Error(err)
+					}
+				}()
+				for n := range 60 {
+					src, v1 := texts[n%len(texts)], int64((g+n)%5+1)
+					rows, err := c.Query(t.Context(), src, s4qlpb.Value_builder{Integer: new(v1)}.Build())
+					if err != nil {
+						t.Errorf("%v: %v", src, err)
+						return
+					}
+					var got []int64
+					for row, err := range rows.All() {
+						if err != nil {
+							t.Errorf("%v: %v", src, err)
+							return
+						}
+						got = append(got, row[0].GetInteger())
+					}
+					if expected := (v1 + 1) / 2 * 10; len(got) != 1 || got[0] != expected {
+						t.Errorf("%v of %v: got %v, expected %v", src, v1, got, expected)
+					}
+				}
+			})
+		}
+		wg.Wait()
 	})
 }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -55,9 +56,9 @@ type conn struct {
 	tables map[string]*table
 	// schema is the version of the schema of the cache for which tables holds, or unknownSchema.
 	schema int64
-	// free are the names of the temporary tables of keys that are there and empty, by their shape, and
+	// free are the names of the temporary tables of keys that are there and empty, those given back first first, and
 	// keyTables counts those that were made: see [conn.takeKeys].
-	free      map[string][]string
+	free      []freeKeys
 	keyTables int
 	// limit is SQLite's limit on the connection for the length of a text, a blob, and a row.
 	limit int
@@ -213,14 +214,11 @@ func (c *conn) settle() {
 			drop(sql)
 		}
 	}
-	for len(c.stmts) > maxResting {
-		var first string
-		for sql, s := range c.stmts {
-			if first == "" || s.at < c.stmts[first].at {
-				first = sql
-			}
+	if over := len(c.stmts) - maxResting; over > 0 {
+		first := slices.SortedFunc(maps.Keys(c.stmts), func(a, b string) int { return cmp.Compare(c.stmts[a].at, c.stmts[b].at) })
+		for _, sql := range first[:over] {
+			drop(sql)
 		}
-		drop(first)
 	}
 	if len(c.tables) > maxTables {
 		clear(c.tables)

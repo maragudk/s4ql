@@ -285,7 +285,8 @@ func loadSnapshot(ctx context.Context, c *conn, name format.Name, get getObject)
 	}()
 	if err := c.c.Exec("begin immediate"); err != nil {
 		return err
-	} // Another instance on the same cache can have changed its schema.
+	}
+	// Another instance on the same cache can have changed its schema.
 	c.forget()
 
 	defer func() {

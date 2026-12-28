@@ -388,7 +388,8 @@ func readSpool(ctx context.Context, src source, engine *Engine, usage *core.Spoo
 }
 
 // readBuffered is [readSpool] with the rows in Go up to the limit of [Engine.sortBuffer], for a put that does
-// not look for a key that the spool holds.
+// not look for a key that the spool holds. The spool counts the bytes of the values that put gives it, so they
+// must hold no more than that, as those of [cloneValues] do: a value of a row can hold the whole row.
 func readBuffered(ctx context.Context, src source, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) iter.Seq2[[]*s4qlpb.Value, error] {
 	return readSpoolFrom(ctx, src, func() (*core.ReadSpool, error) {
 		if engine == nil || engine.newBufferedSpool == nil {
@@ -570,7 +571,7 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			return &stepError{err: tooBig()}
 		}
 	}
-	return s.Put(ctx, key, out)
+	return s.Put(ctx, cloneValues(key), cloneValues(out))
 }
 
 func (it *resultItem) groupValue(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
@@ -977,6 +978,7 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 	if g.computed != nil {
 		g.longest = max(g.longest, g.columnsLength(row))
 	}
+	body = cloneValues(body)
 	key := make([]*s4qlpb.Value, len(g.order))
 	for i, c := range g.order {
 		key[i] = body[c.Position-g.width]

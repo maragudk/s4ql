@@ -26,7 +26,7 @@ import (
 // What a transaction spools stays in memory up to [spoolMemory] bytes, and has no file until it is more,
 // since creating a file takes longer than the rest of a small write.
 type spool struct {
-	// d and kind are those of [DB.openSpool], which creates the file.
+	// d and kind are those of [spool.open], which creates the file.
 	d    *DB
 	kind string
 	// memory is what was written while the spool has no file, and r reads it again.

@@ -4817,4 +4817,24 @@ func TestTx_keyTables(t *testing.T) {
 		is.NotError(t, nest(core.MaxFreeKeys+1))
 		is.Equal(t, core.MaxFreeKeys+4, tx.KeyTables())
 	})
+
+	t.Run("should keep the temporary tables that were used last, also after as many of other shapes as a connection keeps", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		tx := begin(t, d)
+		// A key of each number of columns has a shape of its own.
+		const shapes = core.MaxFreeKeys + 3
+		var columns []string
+		for n := range shapes {
+			columns = append(columns, fmt.Sprint("c", n))
+			create(fmt.Sprint("s", n), n+1, columns...)(t, tx)
+		}
+		for n := range shapes {
+			for range 3 {
+				is.NotError(t, tx.Keys(t.Context(), fmt.Sprint("s", n), func(k *core.KeySet) error {
+					return k.Add(t.Context(), row(slices.Repeat([]any{1}, n+1)...))
+				}))
+			}
+			is.Equal(t, n+1, tx.KeyTables())
+		}
+	})
 }
