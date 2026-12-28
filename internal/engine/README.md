@@ -2908,7 +2908,7 @@ A value on the left of a comparison, on 2026-11-21, with one comparison in three
 
 The workload profiles, on 2026-11-21, with the profile `order` of slice 13 among them: `TestDifferential` runs 800 sequences of 48 statements and compares 34,042 calls with SQLite, where its 300 sequences before the profiles compared 12,108. `TestConn_differential` runs 300 sequences of 60 statements and compares 16,317 calls, where its 60 sequences compared 2,998. Each test fails if it compares fewer calls than before the profiles. `TestSimulation` runs 276 seeds in its three environments. No run found a difference from SQLite or a violation.
 
-The planted bugs, each on the first 200 seeds of its profile, in its environment, and those of slice 15, of the error of a second row, of arithmetic, of several statements, of upserts, of the select list, of the defaults and `randomblob`, of aggregates, of joins, of DISTINCT, of the time, of `count(distinct x)`, of IN of a subquery, of correlated subqueries, of window functions, of lease transfers, of parameters, and of snapshots on the first 1,000:
+The planted bugs, each on the first 200 seeds of its profile, in its environment, and those of slice 15, of the error of a second row, of arithmetic, of several statements, of upserts, of the select list, of the defaults and `randomblob`, of aggregates, of joins, of DISTINCT, of the time, of `count(distinct x)`, of IN of a subquery, of correlated subqueries, of window functions, of lease transfers, of parameters, of limits that the text decides, and of snapshots on the first 1,000:
 
 | Bug | Seeds that found it | Before the profiles | Seeds that found anything without the bug |
 | --- | --- | --- | --- |
@@ -3427,6 +3427,16 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `orderDistinctAny` | 108 of 1,000, each by its own violation, "with "", and the rules with \" | none, a bug of the rule of total orders | 0 |
 | `orderPartitionLeft` | 131 of 1,000, 72 of them by its own violation, "row_number under an ORDER BY that can tie" | none, a bug of the rule of total orders | 0 |
 | `orderFirstNamed` | 173 of 1,000, each by its own violation, "has statement.order.unique \" | none, a bug of the rule of total orders | 0 |
+| `pinInOr` | 615 of 1,000, 533 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinLeftOn` | 328 of 1,000, 324 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinIsNull` | 144 of 1,000, 101 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinIn` | 352 of 1,000, 264 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinRange` | 285 of 1,000, 228 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinPaired` | 326 of 1,000, 280 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinPart` | 721 of 1,000, 661 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinNullable` | 221 of 1,000, 173 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `tiedReal` | 465 of 1,000, 416 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `tiedExpression` | 424 of 1,000, 341 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
 | `deletesLast` | 395 of 1,000, each by its own violation, ": the log is broken: it deletes a row of the table" | none, a bug of uniqueness | 0 |
 | `swapRefused` | 209 of 1,000, each by its own violation, ": the log is broken: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
 | `uniqueForgotten` | 897 of 1,000, 894 of them by its own violation, "the replay of the log holds" | none, a bug of uniqueness | 0 |

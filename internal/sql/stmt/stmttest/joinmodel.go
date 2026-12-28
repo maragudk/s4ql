@@ -2042,6 +2042,10 @@ func (m *JoinModel) Refusal() string {
 func tieOf(q *stmt.Select, t JoinTable) string {
 	rule := orderRuleOf(q.Table.Value, t.Columns, Named(q, t.Columns), func(string, []TableColumn) []UniqueSet { return t.uniqueSets() }, func(int) bool { return true })
 	rule, _, _ = strings.Cut(strings.TrimPrefix(rule, "s4ql: not supported: "), " (at offset ")
+	if rule == "" {
+		// The rule reads what the conditions pin, and [JoinTable.Pinned] can say that it does not count.
+		rule = map[bool]string{true: refusedTie, false: refusedUnordered}[len(q.OrderBy) > 0]
+	}
 	return rule
 }
 

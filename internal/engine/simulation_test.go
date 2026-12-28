@@ -8824,7 +8824,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"pinIn", defaultWorkload, "default", stmttest.LimitText, tied},
 		{"pinRange", defaultWorkload, "default", stmttest.LimitText, tied},
 		{"pinPaired", defaultWorkload, "default", stmttest.LimitText, tied},
-		{"pinPart", defaultWorkload, "default", stmttest.LimitText, tied},
+		// A window function whose order one pinned column makes total draws no direction.
+		{"pinPart", defaultWorkload, "default", stmttest.LimitText, append(slices.Clone(tied), `the event of the window function has statement.direction "", and the model "forward or backward"`)},
 		{"pinNullable", defaultWorkload, "default", stmttest.LimitText, tied},
 		{"tiedReal", defaultWorkload, "default", stmttest.LimitText, tied},
 		{"tiedExpression", defaultWorkload, "default", stmttest.LimitText, tied},

@@ -3171,6 +3171,8 @@
 3	snapshots: crash, then a cache that a snapshot is loaded into
 120	snapshots: indexes in another order than their names
 # Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
+# "reached: in: an order of a select that needs several unique indexes" and "uniqueorder: an order of a select that needs several unique
+# indexes" went on 2026-12-28: a select of one table needs a second index through a subquery alone, whose list decides its LIMIT since.
 7	uniqueorder: DISTINCT over a left join
 41	uniqueorder: DISTINCT over a table
 4	uniqueorder: DISTINCT over a table: duplicates dropped
@@ -3216,7 +3218,6 @@
 47	uniqueorder: an order of a select over a body that needs a unique index
 2	uniqueorder: an order of a select over a body that needs several unique indexes
 86	uniqueorder: an order of a select that needs a unique index
-1	uniqueorder: an order of a select that needs several unique indexes
 43	uniqueorder: an order of a window function that needs a unique index
 2	uniqueorder: an order of a window function that needs several unique indexes
 70	uniqueorder: arm with a body
@@ -4366,7 +4367,6 @@
 3	limittext: follows a refusal: body: pin around the body in place of in it
 6	limittext: follows a refusal: body: pin outside of an OR
 5	limittext: follows a refusal: correlated subquery: add the rest of a key or a unique set to the order
-1	limittext: follows a refusal: correlated subquery: compare with = in place of a range
 3	limittext: follows a refusal: correlated subquery: pin outside of an OR
 14	limittext: follows a refusal: distinct: add the rest of a key or a unique set to the order
 2	limittext: follows a refusal: distinct: compare with = in place of IN
@@ -4390,7 +4390,6 @@
 3	limittext: follows a refusal: number: pin outside of an OR
 40	limittext: follows a refusal: select: add the rest of a key or a unique set to the order
 4	limittext: follows a refusal: select: compare with = in place of IN
-1	limittext: follows a refusal: select: compare with = in place of IS NULL
 5	limittext: follows a refusal: select: compare with = in place of a range
 2	limittext: follows a refusal: select: compare with a value in place of a column
 11	limittext: follows a refusal: select: list no REAL
@@ -4401,8 +4400,6 @@
 3	limittext: follows a refusal: subquery: add the rest of a key or a unique set to the order
 1	limittext: follows a refusal: subquery: pin outside of an OR
 5	limittext: follows a refusal: window: add the rest of a key or a unique set to the order
-1	limittext: follows a refusal: window: compare with = in place of IN
-1	limittext: follows a refusal: window: compare with a value in place of a column
 6	limittext: follows a refusal: window: pin outside of an OR
 1	limittext: in beside or
 21	limittext: in in a select of one table
@@ -4435,7 +4432,6 @@
 6	limittext: number: a pin of a unique set
 10	limittext: number: an order
 4	limittext: or beside the access full_scan
-1	limittext: or beside the access index
 5	limittext: or in WHERE
 2	limittext: or in a select of an inner join
 6	limittext: or in a select of one table
@@ -4458,7 +4454,6 @@
 9	limittext: refused: body: pin outside of an OR
 8	limittext: refused: correlated subquery: add the rest of a key or a unique set to the order
 1	limittext: refused: correlated subquery: compare with = in place of IN
-1	limittext: refused: correlated subquery: compare with = in place of a range
 1	limittext: refused: correlated subquery: list what the order or a condition decides
 4	limittext: refused: correlated subquery: pin outside of an OR
 17	limittext: refused: distinct: add the rest of a key or a unique set to the order
@@ -4500,7 +4495,6 @@
 1	limittext: refused: window: compare with = in place of a range
 1	limittext: refused: window: compare with a value in place of a column
 8	limittext: refused: window: pin outside of an OR
-1	limittext: row that IN beside a NULL leaves out
 4	limittext: row that IN beside no value leaves out
 12	limittext: row that IN beside values leaves out
 9	limittext: row that IN beside values lets through

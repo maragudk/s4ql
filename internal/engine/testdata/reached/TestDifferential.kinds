@@ -3721,6 +3721,8 @@
 201	reached: snapshots: indexes in another order than their names
 50	reached: snapshots: restart from a snapshot
 # Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
+# "reached: in: an order of a select that needs several unique indexes" and "uniqueorder: an order of a select that needs several unique
+# indexes" went on 2026-12-28: a select of one table needs a second index through a subquery alone, whose list decides its LIMIT since.
 1	reached: distinct: follows a refusal: distinct: add the columns of a unique set without NULL to the order
 5	reached: distinct: follows a refusal: distinct: add the other columns of a SELECT DISTINCT to the order
 1	reached: distinct: follows a refusal: distinct: add the primary key after a unique column that takes NULL

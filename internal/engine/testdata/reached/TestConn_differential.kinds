@@ -2970,6 +2970,8 @@
 266	reached: snapshots: an index with DESC
 243	reached: snapshots: indexes in another order than their names
 # Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
+# "reached: in: an order of a select that needs several unique indexes" and "uniqueorder: an order of a select that needs several unique
+# indexes" went on 2026-12-28: a select of one table needs a second index through a subquery alone, whose list decides its LIMIT since.
 10	reached: distinct: follows a refusal: distinct: add the other columns of a SELECT DISTINCT to the order
 1	reached: distinct: follows a refusal: distinct: add the primary key after a unique column that takes NULL
 4	reached: distinct: follows a refusal: distinct: add the primary key to the order
@@ -2980,7 +2982,6 @@
 2	reached: in: follows a refusal: subquery: add the primary key after a unique column that takes NULL
 2	reached: in: follows a refusal: subquery: add the primary key to the order
 8	reached: in: an order of a select that needs a unique index
-1	reached: in: an order of a select that needs several unique indexes
 2	reached: in: refused: subquery: add the primary key after a unique column that takes NULL
 2	reached: in: refused: subquery: add the primary key to the order
 8	reached: uniqueorder: LIMIT 0

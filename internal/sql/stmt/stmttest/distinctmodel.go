@@ -312,8 +312,9 @@ func (d *DistinctModel) refuse() {
 		t := d.visits.tables[side]
 		return !strings.EqualFold(t.Columns[position].Type, "REAL") && !slices.Contains(t.Signed, position)
 	}
+	given := slices.ContainsFunc(d.visits.tables, func(t JoinTable) bool { return t.Pinned != nil })
 	more, open := d.ties(pinned, fixed, d.rest())
-	if _, zeros := d.ties(pinned, one, all); !open && !zeros {
+	if _, zeros := d.ties(pinned, one, all); !given && !open && !zeros {
 		if !tied {
 			more = bothNeed(needs, more)
 		}
