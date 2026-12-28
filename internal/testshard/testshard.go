@@ -1,6 +1,6 @@
 // Package testshard splits the subtests of a long test, such as the planted bugs of a simulation,
-// across jobs of CI that run at the same time. Each job sets S4QL_TEST_SHARD to i/n, and runs the
-// subtests whose index in the test's list, from 0, is i-1 modulo n:
+// across jobs of CI that run at the same time. Each job sets S4QL_TEST_SHARD to i/n, and runs its
+// share of the subtests, usually those whose index in the test's list, from 0, is i-1 modulo n:
 //
 //	shard := testshard.Get(t)
 //	for i, bug := range plantedBugs {
@@ -34,7 +34,7 @@ import (
 // Shard i of n, from 1. The zero Shard is the shard 1/1.
 type Shard struct {
 	i, n int
-	// held is set by Holds when it holds a subtest, for the check of [Get].
+	// held is set by Holds and HoldsByWeight when they hold a subtest, for the check of [Get].
 	held *atomic.Bool
 }
 
@@ -63,7 +63,7 @@ func Get(t testing.TB) Shard {
 		t.Fatalf("S4QL_TEST_SHARD: %v", err)
 	}
 	if value != "" {
-		t.Logf("S4QL_TEST_SHARD is %v: this run holds the subtests whose index is %v modulo %v, and the other shards the others", s, s.i-1, s.n)
+		t.Logf("S4QL_TEST_SHARD is %v: this run holds its share of the subtests, and the other shards the others", s)
 		s.held = new(atomic.Bool)
 		t.Cleanup(func() {
 			if !s.held.Load() {
@@ -86,9 +86,9 @@ func (s Shard) Holds(index int) bool {
 	return holds
 }
 
-// HoldsByWeight reports which of the subtests with the weights, such as groups of bugs with the
-// number of their bugs, are in the shard. The heaviest is given out first, and each to the shard that
-// has the least weight so far, so every shard comes to the same result, and a subtest is in exactly one.
+// HoldsByWeight reports for each of the weights, one for each subtest, whether the subtest is in the
+// shard. The heaviest is given out first, and each to the shard that has the least weight so far, so
+// every shard comes to the same result from the same weights, and a subtest is in exactly one.
 func (s Shard) HoldsByWeight(weights []int) []bool {
 	order := make([]int, len(weights))
 	for i := range order {
