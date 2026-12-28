@@ -8311,7 +8311,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A truncated average or a divisor including NULL changes a real result.
 		// In one seed truncating the divisor to zero makes 1.0 / avg(x) fail.
 		{"avgInteger", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real ", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
-		{"avgCountsNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real "}},
+		// In seed 18707 the average of -1e308 and six NULLs is small enough for its product with 10.0 to be finite.
+		{"avgCountsNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real ",
+			`(""), and by the rules of order the first failure is s4ql: real result that is not finite in * (at offset N)`}},
 		// The zero also makes division by an empty sum fail. In seed 19475 the select has a correlated subquery,
 		// so its rows are judged as those of a join are.
 		{"sumEmptyZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [null]", `gives evaluation error ("s4ql: division by zero in / (at offset `,
