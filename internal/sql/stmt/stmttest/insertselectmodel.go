@@ -299,6 +299,13 @@ func decides(s *stmt.Select, set []int, width int, reals func(k int) bool, args 
 	if Compounds(s) || s.JoinsBody() {
 		return false, false
 	}
+	// The columns of the set and of the ORDER BY decide it alone.
+	whole := table
+	table = func(n stmt.Name) JoinTable {
+		t := whole(n)
+		t.Pinned = func(int) bool { return false }
+		return t
+	}
 	var tables []JoinTable
 	if s.Body == nil {
 		tables = append(tables, table(s.Table))

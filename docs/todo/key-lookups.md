@@ -2,17 +2,57 @@
 
 The design is in [key-lookups-2026-12-25.md](../research/key-lookups-2026-12-25.md). The rules of what is built are under [Order of rows and expressions](../roadmap.md#order-of-rows-and-expressions) in the roadmap.
 
-## Agreed, not built: a `limit` runs where tied rows cannot be told apart
+## A `limit` runs where tied rows cannot be told apart
 
-Markus on 2026-12-25, asked whether a `limit` should also run where rows can tie but every tied row gives the same result row: "yes". The rule agreed as a trial was that a `limit` is refused unless its `order by` leaves no two rows tied; its purpose, the same answer on every run, is kept.
+Built on 2026-12-28 on branch `limit-text`, in the engine (`internal/engine/pins.go`). Agreed with Markus on 2026-12-25, asked whether a `limit` should also run where rows can tie but every tied row gives the same result row: "yes". The rule agreed as a trial was that a `limit` is refused unless its `order by` leaves no two rows tied; its purpose, the same answer on every run, is kept.
 
-- **Rule 1, the lead's detail:** no two rows tie where the `where` pins columns by `=` and the `order by` holds the rest of a primary key or of a unique set without NULLs.
-- **Rule 2, agreed above:** a `limit` runs where every result column depends only on the columns of the `order by` and on pinned columns, such as `select 1 from t where g = ? limit 1` and `select n from t order by n limit 1`. Not over a body that is not merged, since a computed real can be `-0.0`.
-- A `limit` inside `exists` needs no order.
-- **Check:** every such statement gives the same answer, bit for bit, with its rows read in both directions.
-- **Measured:** 40 of 132 refused `limit` statements of real applications are decided this way, 17 of them by rule 2.
-- **Ready to build:** the two pieces of work that it waited for, [orders by a unique set](schema.md#orders-by-a-unique-set) and [aggregates that read forward](aggregates.md#read-forward-at-every-level-2026-12-25), are merged.
-- **To settle before rule 2 is built:** SQLite keeps `-0.0` in a `real` column, so a stored column can hold both zeros, which tie and differ in their bits. Rule 2 then holds for a `real` column only if the engine shows that it cannot be told apart, or leaves `real` columns out.
+```sql
+select * from items where org = ? order by id limit 10;        -- the key is (org, id)
+select name from users where email = ? limit 1;                -- email is unique, and may take null
+select 1 from items where org = ? and state = 'new' limit 1;
+select n from items order by n desc limit 1;
+```
+
+- **Rule 1:** a column that a condition pins counts as if the `order by` had it. So no two rows tie where the pins and the `order by` hold a primary key or a unique set together.
+- **Rule 2:** a `limit` runs where every result column is the same in all rows that tie.
+- **A `limit` inside `exists` needs no order.**
+
+### Decisions
+
+- **A pin is `=` between a column and a value that is one for the run of the statement:** a literal, a parameter, an expression without a column and without `randomblob`, a scalar subquery that is not correlated, and, inside a correlated subquery, a column of the statement around it. It stands alone or is joined by `and`. The types are exact and text compares by its bytes, so every row that passes has that value there, for every type but `real`, where it has one that is equal to it.
+- **What pins nothing:** `is null`, since several rows can have `null` in a unique column; `in`, also of a list with one element, since the length of a list decides nothing in s4ql; a side of an `or`, also where every side has the same `=`; two bounds that leave one value; `=` between two columns, or with an expression on the column.
+- **A pinned column of a unique set may take `null`,** since `=` leaves no row with `null` there. One that only the `order by` has may not. So `where a = ? and b = ?` pins `unique (a, b)` with both nullable, and `where a = ? order by b` does only with `b` not null.
+- **Joins:** both rules, for each table. The `on` of an inner join pins as the `where` does. The `on` of a left join pins nothing, as it leaves out no row of the left table and gives rows of `null` for the right one. A `=` in the `where` on a column of the right table pins it.
+- **Rule 2 and `real`:** `0.0` and `-0.0` are equal and both are stored, so a `real` of the `order by` or one that a condition pins is not fixed, also inside an expression. It is where the rows of its table are told apart by rule 1.
+- **Rule 2 by table:** in a join, a result column is also fixed where the pins and the order tell the rows of its own table apart. So `select u.name from posts as p join users as u on u.id = p.user_id where u.id = ? limit 1` runs, whichever of the posts it reads.
+- **`distinct`:** rule 1 for each table that the list reads, and rule 2, over tables. A pinned column needs no place in the list. Where the statement needs either rule, a listed `real` has to be of a table whose rows are told apart: of the equal rows `0.0` and `-0.0` a `distinct` gives the first that it reads, so another index could show the other. `select distinct r, h from t where h = 1 order by r limit 1` is refused for it, and `order by r, h`, which ran before, still runs.
+- **Windows:** rule 1, for the `limit` and for the order of a `row_number()`: `row_number() over (order by d, k)` runs under `where g = ?` with the key `(g, d, k)`. Not rule 2, since the numbers and the count are not columns that the order decides.
+- **Bodies:** rule 1, with the pins of the `where` of the `select` that has the `limit`, on the columns that the body shows. A body whose rows only their own values tell apart, of a `distinct`, a `group by`, a `union`, or a `union all`, takes no pin where one of these values can be a `real`, for the same reason: the equal rows of a `union all` can hold both zeros.
+- **Which of the tied rows is read can still decide whether the statement fails,** as `select 1 from t where 10 / a > 1 limit 1` shows. Every query with a `limit` reads forward, so it fails on every run or on none.
+- **An `insert ... select` with an `on conflict`** decides by its order as before: pins do not count there.
+- **The event names only the unique indexes that the statement cannot lose,** in `statement.order.unique`. Where the order has a unique set and the list would do without it, no index is named. A body that shows one unique set without `null` needs its index also where a pinned one that takes `null` tells the rows apart.
+- **The messages of the refusals did not change.**
+
+### Access
+
+Nothing was built for it, and nothing was needed for the common forms. The choice of an access already leaves pinned columns out of the `order by`, so an index or a key that starts with the pinned columns and goes on with the order delivers it, and the scan stops at the `limit`: `where g = ? order by d desc, k desc limit 2` with the key `(g, d, k)` reads two rows, and `where h = ? limit 1` with an index on `h` reads one. `TestEngine_limitDecidedByText` pins the rows read of such statements.
+
+- **A `limit` under rule 2 with no index on its order** reads the range of its access and sorts it, as any `order by` does.
+
+### Known differences
+
+None in the rows. A `distinct`, a `group by`, or a `union all` over a stored `real` with both zeros shows one of them by the order in which its rows are read, which is older than this and holds without a `limit` too ([sqlite-pin.md](sqlite-pin.md)); no statement that the two rules let run adds to it. Each statement that is refused here and runs in SQLite is one entry of the catalogue, `limit-that-can-tie`.
+
+### Refused, and open
+
+- **Equal columns of a join do not pin each other.** In `select p.title, u.name from posts as p join users as u on u.id = p.user_id order by p.id limit 10`, the key `p.id` decides the row of `p`, that row decides `p.user_id`, and `=` in the `on` decides the row of `u`. The proof is short and follows from the text and the schema: a table whose key or unique set is compared by `=` with columns of tables that are told apart is told apart too. It is neither of the two agreed rules, so it is refused, and `, u.id` makes it run. It is the shape that the most statements would gain from.
+- **`group by`** with a pinned term that the `order by` leaves out: `where g = ? group by g, d order by d limit 5`.
+- **A compound,** where each arm pins the same column to the same value. No proof covers two arms.
+- **Pins inside a body** do not count outside it: `select ... from (select d, k, t from p where g = 1) order by d, k limit 2`.
+- **Rule 2 over a body** or beside a window function. A body that is merged could have it: its columns are those of its table, and which bodies merge is a choice of the engine that no refusal should depend on.
+- **A pin on a unique set with `null` over a body that shows no other set:** `select t from (select e, t from p) where e = 'x' limit 1`.
+- **An alias of an expression in the `order by`:** `select lower(s) as l from t order by l limit 1`. Tied rows show the same text, unless the expression is a `real`, whose type is not known from the text everywhere.
+- **`is ?` and `in (?)`** as pins, by the decision above.
 
 ## `in` of a list
 

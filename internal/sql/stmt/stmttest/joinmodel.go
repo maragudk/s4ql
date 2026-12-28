@@ -35,6 +35,12 @@ type JoinTable struct {
 	Others func(name stmt.Name) JoinTable
 	// Reals makes the models hold its columns of type REAL, and the sums of them, as those of [Forward] do.
 	Reals bool
+	// Signed are the positions of the columns of type REAL whose type Columns gives as another one, for a model that holds
+	// none: values of theirs that are equal can still show as two.
+	Signed []int
+	// Pinned, if it is not nil, are the columns that a condition pins, in place of those that the conditions of the select
+	// do. Rows that tie are then not taken for what they show.
+	Pinned func(position int) bool
 	// Body are the rows of a common table expression or a subquery in FROM that the join reads as they are, or nil for a
 	// table.
 	Body *JoinBody
@@ -49,6 +55,9 @@ type JoinBody struct {
 	// body with no such column that is not hidden has one row at the most.
 	Key    []int
 	Hidden bool
+	// Zeros is whether one of these can be a REAL that is a value of the body, and not a column of a table, so that no pin
+	// counts for them.
+	Zeros bool
 	// Alike is whether two of its rows can have the same key, where it hides none of it.
 	Alike bool
 	// One is whether it has one row at the most, whatever its Key.
@@ -140,7 +149,9 @@ type JoinModel struct {
 	refusals []string
 	// laterals are the correlated subqueries, by their number from 0, or nil for one that is not, and
 	// correlated is set where there is one.
-	laterals   []*joinLateral
+	laterals []*joinLateral
+	// outside, if it is not nil, says which are correlated in place of laterals.
+	outside    func(subquery int) bool
 	correlated bool
 	// used reports for each subquery whether the select has it: that of a write has the conditions alone.
 	used []bool
@@ -165,8 +176,19 @@ func (t JoinTable) uniqueSets() []UniqueSet {
 }
 
 // tellsApart is [TellsApart] for the table.
-func (t JoinTable) tellsApart(has func(position int) bool) (index string, ok bool) {
-	return TellsApart(t.Columns, t.uniqueSets(), has)
+func (t JoinTable) tellsApart(has, pinned columnSet) (index string, ok bool) {
+	return TellsApart(t.Columns, t.uniqueSets(), has, pinned)
+}
+
+// bothNeed gives the indexes that a and b both have, of two ways that a statement is decided, each with those that it needs.
+func bothNeed(a, b string) string {
+	needs := ""
+	for index := range strings.SplitSeq(a, ",") {
+		if slices.Contains(strings.Split(b, ","), index) {
+			needs = addNeed(needs, index)
+		}
+	}
+	return needs
 }
 
 // addNeed adds the name of an index to needs, sorted names joined by commas, unless it is there or is "".
@@ -201,6 +223,20 @@ func orderNeeds(q *stmt.Select, tables []JoinTable) string {
 		return ""
 	}
 	needs := w.needs
+	if q.Limited() {
+		by := func(side int) columnSet {
+			return func(position int) bool {
+				return slices.ContainsFunc(w.by, func(t windowTerm) bool { return w.column(t.expression) == w.at(side, position) })
+			}
+		}
+		alike, ok := w.visits.showsAlike(by, w.visits.correlates)
+		switch {
+		case ok && w.total:
+			needs = bothNeed(needs, alike)
+		case !w.total:
+			needs = alike
+		}
+	}
 	for _, r := range q.Results {
 		if e := r.Value.Expression; e.Window.Function == stmt.WindowRowNumber {
 			more, _ := w.keyed(e.Operands)
@@ -211,11 +247,12 @@ func orderNeeds(q *stmt.Select, tables []JoinTable) string {
 }
 
 // SubqueryNeeds gives the unique indexes that the subqueries of the select q and of its bodies need to tie no two rows,
-// joined by commas, where table gives a table by its name.
+// joined by commas, where table gives a table by its name. One of EXISTS needs none.
 func SubqueryNeeds(q *stmt.Select, table func(n stmt.Name) JoinTable) string {
 	needs := ""
-	for _, sub := range q.Subqueries {
-		if sub.Body != nil {
+	exists := existsOf(q)
+	for i, sub := range q.Subqueries {
+		if sub.Body != nil || slices.Contains(exists, i+1) {
 			continue
 		}
 		tables := []JoinTable{table(sub.Table)}
@@ -802,19 +839,30 @@ func (m *JoinModel) order() error {
 		}
 	}
 	m.Keyed = true
-	for side, t := range m.tables {
-		if m.limit < 0 {
-			break
+	if m.limit < 0 {
+		return nil
+	}
+	ordered := func(side int) columnSet {
+		return func(position int) bool { return named[joinColumn{side, position}] }
+	}
+	defer func() {
+		if needs, ok := m.showsAlike(ordered, m.correlates); ok {
+			if m.Keyed {
+				needs = bothNeed(m.Needs, needs)
+			}
+			m.Keyed, m.Needs = true, needs
 		}
-		has := func(position int) bool { return named[joinColumn{side, position}] }
+	}()
+	for side, t := range m.tables {
+		has, pinned := ordered(side), m.pinned(side)
 		if t.Body != nil {
 			m.Keyed = m.Keyed && !t.Body.Hidden
 			for _, position := range t.Body.Key {
-				m.Keyed = m.Keyed && has(position)
+				m.Keyed = m.Keyed && (has(position) || !t.Body.Zeros && pinned(position))
 			}
 			continue
 		}
-		index, ok := t.tellsApart(has)
+		index, ok := t.tellsApart(has, pinned)
 		m.Keyed = m.Keyed && ok
 		m.Needs = addNeed(m.Needs, index)
 	}
@@ -1992,8 +2040,12 @@ func (m *JoinModel) Refusal() string {
 
 // tieOf the select q of the table t with a LIMIT, whose rows can tie, is its refusal without the offset.
 func tieOf(q *stmt.Select, t JoinTable) string {
-	rule := orderRuleOf(q.Table.Value, t.Columns, Named(q, t.Columns), func(string, []TableColumn) []UniqueSet { return t.uniqueSets() })
+	rule := orderRuleOf(q.Table.Value, t.Columns, Named(q, t.Columns), func(string, []TableColumn) []UniqueSet { return t.uniqueSets() }, func(int) bool { return true })
 	rule, _, _ = strings.Cut(strings.TrimPrefix(rule, "s4ql: not supported: "), " (at offset ")
+	if rule == "" {
+		// The rule reads what the conditions pin, and [JoinTable.Pinned] can say that it does not count.
+		rule = map[bool]string{true: refusedTie, false: refusedUnordered}[len(q.OrderBy) > 0]
+	}
 	return rule
 }
 

@@ -274,10 +274,10 @@ Each line has what draws, what takes the rows, and whether their order can chang
 | The key that delivers a `distinct` | `operator.go:3924` | The `distinct`. | No: rows that are equal have the same bits there, since the last row of each group that a turned scan visits is shown, which is the first of the key. |
 | The scan of each table of a join | `join.go:1007`, `join.go:1010` | The rows of the join. An aggregate, a `distinct`, and a window function return before these lines. | No. |
 | The order of groups | `operator.go:3920`, `spool.go:723`, `spool.go:345` | The groups as they are given. Within a group the rows stay forward, so its representative row does too. | No, but for which of two errors comes first. |
-| The rows of a sort that tie | `spool.go:47` | The rows as they are given. | No: a `limit` needs a total order. |
+| The rows of a sort that tie | `spool.go:47` | The rows as they are given. | No: rows that tie under a `limit` [show the same](key-lookups.md#a-limit-runs-where-tied-rows-cannot-be-told-apart). |
 | The columns that the `order by` of a `distinct` or a `union` leaves out | `distinct.go:616` | The rows as they are given. | No: the spool has the rows by then. |
 | The rows of `returning` | `engine.go:909`, `returning.go:438` | The caller. | No: each row is computed as it is changed, forward. |
-| A scalar subquery, `exists`, and `in` of a subquery | `access.go:592` | The condition or the value around it. | Yes, so nothing is drawn, and a `limit` in one needs a total order. |
+| A scalar subquery, `exists`, and `in` of a subquery | `access.go:592` | The condition or the value around it. | Yes, so nothing is drawn, and rows that tie under a `limit` in one show the same. |
 | An `update` and a `delete` | `engine.go:765`, `tx.go:473` | The change. | Yes, the error of an update, so nothing is drawn. |
 
 ### Decisions

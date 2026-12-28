@@ -1879,7 +1879,7 @@ type pair struct {
 	windows bool
 	// schemas is set for a sequence of [stmttest.Schema], for [pair.checkSchema].
 	schemas bool
-	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder], with keys and windows.
+	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder] or [stmttest.LimitText], with keys and windows.
 	uniqueOrders bool
 	// forward is set for a sequence of [stmttest.Forward], every select of which [pair.checkBodyModel] judges, but for
 	// those with a correlated subquery.
@@ -2080,7 +2080,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.joins, p.prefix = profile.DrawsJoins(), profile.RefusalKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union || profile == stmttest.BodyAnswers, profile == stmttest.Unique
-	p.lookups, p.uniqueOrders = profile == stmttest.InLookups, profile == stmttest.UniqueOrder
+	p.lookups, p.uniqueOrders = profile == stmttest.InLookups, profile == stmttest.UniqueOrder || profile == stmttest.LimitText
 	// The text judges the writes of chains of bodies.
 	p.foreigns, p.renames = profile.HasForeignKeys() && !profile.BodyChains, profile == stmttest.AlterRename
 	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile.OfForeignKeys() || p.renames || p.uniqueOrders
@@ -2094,7 +2094,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.json, p.answers = profile == stmttest.JSON, profile == stmttest.BodyAnswers
 	p.insertErrors = profile == stmttest.InsertErrors
 	p.forward = profile == stmttest.Forward
-	p.o.reals = p.forward
+	p.o.reals = p.forward || profile == stmttest.LimitText
 }
 
 // orderedReached gives count what the answer a to the call c of [stmttest.Ordered] reached: its form with the outcome,
@@ -2429,6 +2429,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		if failure := judgeForm(c, got, func(kind string) { p.count(c.RefusalKind(p.refusalKindOf(c), kind)) }); failure != "" {
 			return fmt.Sprintf("%q: %v", src, failure)
 		}
+	}
+	if c.Decided != "" && got.err == "" {
+		p.count(p.prefix + c.Decided)
 	}
 	if p.filters != "" && c.Follows != "" && got.err == "" {
 		p.count(p.refusalKindOf(c) + "follows a refusal: " + c.Follows)
@@ -5935,7 +5938,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries, stmttest.InsertErrors, stmttest.Nested:
 		// Include each error of a join, or each pair of errors of an insert, a lookup by two columns, and each statement that follows a refusal of VALUES.
 		n *= 3
-	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
+	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder, stmttest.LimitText:
 		// Include each error, and each statement that follows a refusal.
 		n *= 2
 	case stmttest.InsertSelect:
@@ -6714,7 +6717,7 @@ func TestPair_orderBy(t *testing.T) {
 		{Src: "select k from u where r = ? limit ?", Args: []any{int64(1), int64(2)}, Query: true},
 		// A LIMIT without ORDER BY, and one whose ORDER BY can tie, after the errors above.
 		{Src: "select k from u limit 3", Query: true},
-		{Src: "select k from u where k = 1 limit ?", Args: []any{int64(0)}, Query: true},
+		{Src: "select k from u where k <= 1 limit ?", Args: []any{int64(0)}, Query: true},
 		{Src: "select k from u order by s limit 2"},
 		{Src: "select * from u where i = ? order by r desc, s limit ?", Args: []any{int64(1), int64(2)}, Query: true},
 	}

@@ -1184,8 +1184,8 @@ func TestLeftJoinRefusals(t *testing.T) {
 	for _, q := range []string{
 		"select * from a left join b on b.k=a.v",
 		"select a.k from a left join b on b.g=a.g limit 1",
-		"select a.k from a left join b on b.g=a.g order by a.k limit 1",
-		"select a.k from a left join b on b.k=a.k order by a.k limit 1",
+		"select a.k, b.k from a left join b on b.g=a.g order by a.k limit 1",
+		"select a.k, b.k from a left join b on b.k=a.k order by a.k limit 1",
 		"select a.k from a left join b on b.g=a.g order by b.k limit 1",
 	} {
 		got := d.i.query(q)
@@ -1334,12 +1334,16 @@ func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
 	}
 	table, columns := o.columns(t, n.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
+	var signed []int
 	for i, c := range columns {
 		if o.asIntegers && (c.Type == "REAL" || c.Type == "BLOB") {
+			if c.Type == "REAL" {
+				signed = append(signed, i)
+			}
 			columns[i].Type = "INTEGER"
 		}
 	}
-	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Reals: o.reals, Others: func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }}
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Reals: o.reals, Signed: signed, Others: func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }}
 }
 
 // joinTables gives those of the tables of the join s, in the order of the text.
@@ -1550,6 +1554,9 @@ func (p *pair) checkModel(c stmttest.Call, prefix, what string, judge func(got a
 			got = i.queryValues(c.Src, values(c.Args))
 		} else {
 			got = i.execValues(c.Src, values(c.Args))
+		}
+		if n == 0 && c.Decided != "" && got.err == "" {
+			p.count(p.prefix + c.Decided)
 		}
 		var event map[string]string
 		if i.events != nil {
@@ -2044,7 +2051,7 @@ func TestJoinChainRefusals(t *testing.T) {
 		{"join b on b.g=a.g join c on c.k=a.k+b.k", "join without a lookup on c"},
 		{"left join b on b.x>0 join c on c.k=a.k where b.k=a.k", "left join without a lookup on b"},
 		{"left join b on b.x>0 join c on c.k=a.k and b.k=a.k", "left join without a lookup on b"},
-		{"join b on b.g=a.g left join c on c.k=b.h order by a.k,b.k limit 3", "LIMIT on a join without ORDER BY on all primary keys"},
+		{"join b on b.g=a.g left join c on c.k=b.h order by a.k,c.k limit 3", "LIMIT on a join without ORDER BY on all primary keys"},
 		{"join b on b.k=a.k join c on c.k=b.k limit 3", "LIMIT on a join without ORDER BY on all primary keys"},
 	} {
 		t.Run(tc.joins, func(t *testing.T) {

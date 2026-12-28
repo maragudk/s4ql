@@ -16,7 +16,7 @@ Made with ✨sparkles✨ by [maragu](https://www.maragu.dev/): independent softw
 
 ## Status
 
-As of 2026-12-27:
+As of 2026-12-28:
 
 - **Works now,** through `database/sql`, with the package `maragu.dev/s4ql` as the driver:
   - `create table` and `drop table` of a strict table with a primary key of one or more columns, and a `default` on a column that is a literal or an expression in parentheses, computed for each row: literals, arithmetic, the functions of text and numbers, `cast`, the current time, and `randomblob`.
@@ -32,7 +32,7 @@ As of 2026-12-27:
   - A common table expression or a subquery in the `from` of a top-level `select`, alone or as a table of a join, several in one `with` too. It is not recursive, and a list of names is optional.
   - `union` and `union all` between up to 500 `select`s, also in a common table expression and in a subquery in `from`, with an `order by` and a `limit` of the whole. A column that is compared has one type in every `select`.
   - `count(*) over ()`, the number of rows before the `limit`, and `row_number() over ([partition by ...] order by ...)`, each as a result column of its own, also in a common table expression or a subquery in `from`. So `where rn = 1` around a numbered `select` gives the latest row of each group.
-  - `order by` of one or more columns or aliases, each ascending or descending, and `limit` with a number or `?`, on `select`. A `limit` needs an `order by` that holds the primary key, or unique columns that are `not null`, so that it gives the same rows every time.
+  - `order by` of one or more columns or aliases, each ascending or descending, and `limit` with a number or `?`, on `select`. A `limit` must give the same result every time: the columns of the `order by`, with those pinned by `=` in the `where` or an inner join's `on`, hold the primary key or a unique set (without null, unless pinned), or the rows that tie give the same result row.
   - Scalar subqueries, `exists`, and `in (select ...)` in the `where` of a `select`, an `update`, and a `delete`, and in the `on` of a join. A scalar subquery may also be a whole result column or a whole value in `set`, and fails when it finds more than one row. A subquery may be correlated, one level deep, and then runs once for each row that reaches it.
   - Arithmetic: `+`, `-`, `*`, `/`, and a unary `-` on integers and reals, in `values`, in the `set` of an `update`, in a `where`, and in `returning`. An overflow, a division by zero, and an infinite result are errors. A column may be compared with a column of the same type.
   - Text: `||`, `lower`, `upper`, `hex`, `length`, `octet_length`, `substr`, `replace`, `trim`, `ltrim`, `rtrim`, `instr`, `unicode`, and `char`, where arithmetic runs. There too: `abs`, `round`, `typeof`, `min` and `max` of two values or more, and `cast` to `int`, `integer`, `real`, `text`, or `blob`. A function takes only the types of its arguments.

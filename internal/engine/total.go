@@ -13,7 +13,8 @@ import (
 // The order under a LIMIT must be total, a trial agreed on 2026-11-30: a LIMIT, of a select or of a
 // scalar subquery, is refused unless its ORDER BY leaves no two rows tied, so that the rows that it
 // gives are the same on every run and on every instance, whichever way the engine reads them. A
-// LIMIT without ORDER BY is refused, as an order that ties every row.
+// LIMIT without ORDER BY is an order that ties every row. The conditions can complete an order, and rows
+// can tie that show the same: those are the two rules in pins.go.
 //
 // The rule is decided from the text and the schema, never from the rows: an ORDER BY is total if its
 // columns hold, for each table, every column of the primary key, or every column of one constraint of
@@ -21,7 +22,7 @@ import (
 // Rows with NULL in a unique column are distinct, so a unique column that takes NULL can tie, and the
 // columns of the key must follow it. The indexes are those of the transaction of the statement, so the
 // statement is refused once a unique index that it needs is dropped.
-// A condition that pins the key to one row does not make an order total, and neither does LIMIT 0.
+// LIMIT 0 needs an order as any other.
 // A term of an ORDER BY is a column or the alias of a result column: the alias of a plain column counts as
 // that column, and the alias of an expression counts as no column, so an expression never makes an order total,
 // but for the number of a row_number over the rows of the statement; see [resultList.numbersRows].
@@ -44,6 +45,15 @@ type tableKeys struct {
 	// rows of the scan.
 	from, to int
 	sets     []uniqueSet
+	// nullable are the unique sets of which a column takes NULL, by the positions of those columns. Such a set
+	// tells apart the rows alone in which none of them is NULL, as in those of a condition that pins them.
+	nullable []nullableSet
+}
+
+// nullableSet is a set of [tableKeys] with columns that take NULL, at the positions of nulls.
+type nullableSet struct {
+	uniqueSet
+	nulls []int
 }
 
 // joinsBodies reports whether the scan s is a join with a body among its items.
@@ -87,7 +97,7 @@ func (l *level) keysOfItems(ctx context.Context, r reader, bugs bugs) (rowKeys, 
 				return nil, err
 			}
 		} else if keys == nil {
-			keys = rowKeys{{to: it.width(), sets: []uniqueSet{{columns: primaryKey(it.from)}}}}
+			keys = rowKeys{{to: it.width(), sets: []uniqueSet{it.given(primaryKey(it.from))}}}
 		}
 		all, first = append(all, keys.moved(first)...), first+it.width()
 	}
@@ -99,7 +109,7 @@ func (k rowKeys) moved(columns int) rowKeys {
 	sets := func(sets []uniqueSet) []uniqueSet {
 		var all []uniqueSet
 		for _, s := range sets {
-			to := uniqueSet{index: s.index}
+			to := uniqueSet{index: s.index, zeros: s.zeros}
 			for _, position := range s.columns {
 				to.columns = append(to.columns, position+columns)
 			}
@@ -109,7 +119,12 @@ func (k rowKeys) moved(columns int) rowKeys {
 	}
 	var all rowKeys
 	for _, t := range k {
-		all = append(all, tableKeys{from: t.from + columns, to: t.to + columns, sets: sets(t.sets)})
+		of := tableKeys{from: t.from + columns, to: t.to + columns, sets: sets(t.sets)}
+		for _, s := range t.nullable {
+			nulls := sets([]uniqueSet{{columns: s.nulls}})[0].columns
+			of.nullable = append(of.nullable, nullableSet{uniqueSet: sets([]uniqueSet{s.uniqueSet})[0], nulls: nulls})
+		}
+		all = append(all, of)
 	}
 	return all
 }
@@ -128,14 +143,16 @@ func keysOfTables(ctx context.Context, r reader, bugs bugs, tables ...*s4qlpb.Cr
 		}
 		of := tableKeys{from: at, to: at + len(t.GetColumns())}
 		for _, set := range sets {
-			nullable := slices.ContainsFunc(set.columns, func(position int) bool {
-				return t.GetColumns()[position].GetNullable() && !slices.Contains(t.GetPrimaryKey(), uint32(position))
-			})
-			if nullable && !bugs.orderNullable {
-				continue
-			}
-			for i := range set.columns {
+			var nulls []int
+			for i, position := range set.columns {
+				if t.GetColumns()[position].GetNullable() && !slices.Contains(t.GetPrimaryKey(), uint32(position)) {
+					nulls = append(nulls, position+at)
+				}
 				set.columns[i] += at
+			}
+			if nulls != nil && !bugs.orderNullable {
+				of.nullable = append(of.nullable, nullableSet{uniqueSet: set, nulls: nulls})
+				continue
 			}
 			of.sets = append(of.sets, set)
 		}
@@ -145,16 +162,26 @@ func keysOfTables(ctx context.Context, r reader, bugs bugs, tables ...*s4qlpb.Cr
 }
 
 // apart reports whether columns tell the rows of every table apart, where holds reports whether the column at a
-// position is one of them, and gives the names of the unique indexes that it needs for that: not one of a table
-// of which they have another set too.
-func (k rowKeys) apart(holds func(position int) bool) (indexes []string, ok bool) {
+// position is one of them, and pins are those that conditions pin, which count too. It gives the names of the unique
+// indexes that it needs for that: not one of a table of which they have another set too.
+func (k rowKeys) apart(holds func(position int) bool, pins pins) (indexes []string, ok bool) {
 	for _, t := range k {
-		held := slices.DeleteFunc(slices.Clone(t.sets), func(s uniqueSet) bool { return !s.held(holds) })
+		held := slices.DeleteFunc(slices.Clone(t.sets), func(s uniqueSet) bool { return !pins.hold(s, holds) })
+		for _, s := range t.nullable {
+			// Two rows can have NULL in a column that the order alone has, and none has it in one that a condition pins.
+			if pins.hold(s.uniqueSet, holds) && (pins.bugs.pinNullable || !slices.ContainsFunc(s.nulls, func(position int) bool { return !pins.has(position) })) {
+				held = append(held, s.uniqueSet)
+			}
+		}
 		if len(held) == 0 {
 			return nil, false
 		}
 		if len(held) == 1 && held[0].index != "" {
 			indexes = append(indexes, held[0].index)
+		}
+		if len(t.sets) == 1 && t.sets[0].index != "" && (len(held) > 1 || held[0].index != t.sets[0].index) {
+			// A body that shows this set without NULL alone tells its rows apart by another only as long as it is there.
+			indexes = append(indexes, t.sets[0].index)
 		}
 	}
 	return indexes, len(k) > 0
@@ -176,6 +203,18 @@ func (r reading) needs(indexes []string) {
 	}
 }
 
+// eitherNeeds gives the indexes that a statement needs that one of two ways decides, each with those that it needs itself:
+// without an index that both need, neither does.
+func eitherNeeds(a []string, aOK bool, b []string, bOK bool) (indexes []string, ok bool) {
+	switch {
+	case !aOK:
+		return b, bOK
+	case !bOK:
+		return a, true
+	}
+	return slices.DeleteFunc(slices.Clone(a), func(index string) bool { return !slices.Contains(b, index) }), true
+}
+
 // at gives the keys of the table whose rows decide the column at the position. In a body that is a join, each
 // table can.
 func (k rowKeys) at(position int) rowKeys {
@@ -183,16 +222,19 @@ func (k rowKeys) at(position int) rowKeys {
 }
 
 // tells reports whether columns tell the rows of the scan apart, where holds reports whether the column at a
-// position is one of them, and gives the names of the unique indexes that it needs for that.
+// position is one of them, beside those that the conditions pin, and gives the names of the unique indexes that it
+// needs for that.
 func (b build) tells(ctx context.Context, s *scan, holds func(position int) bool) (indexes []string, ok bool, err error) {
 	if s.streams {
-		indexes, ok = b.level.apart(holds)
+		indexes, ok = b.level.apart(holds, b.pins)
 		return indexes, ok, nil
 	}
 	if b.joinsBodies(s) && b.level.unkeyed {
 		return nil, false, nil
 	}
-	key := (uniqueSet{columns: primaryKey(s.table)}).held(holds)
+	all := uniqueSet{columns: primaryKey(s.table)}
+	all.zeros = b.joinsBodies(s) && slices.ContainsFunc(all.columns, func(position int) bool { return !oneSpelling(s.table.GetColumns()[position].GetType()) })
+	key := b.pins.hold(all, holds)
 	if key && !b.joinsBodies(s) {
 		return nil, true, nil
 	}
@@ -201,7 +243,7 @@ func (b build) tells(ctx context.Context, s *scan, holds func(position int) bool
 	if err != nil {
 		return nil, false, err
 	}
-	indexes, ok = b.how.bugs.apartAny(keys, holds)
+	indexes, ok = b.how.bugs.apartAny(keys, holds, b.pins)
 	return indexes, ok || key, nil
 }
 
@@ -236,7 +278,7 @@ func (t tableKeys) shownBy(at func(position int) int, width int, bugs bugs) tabl
 			if !some && !s.held(func(position int) bool { return at(position) >= 0 }) {
 				continue
 			}
-			in := uniqueSet{index: s.index}
+			in := uniqueSet{index: s.index, zeros: s.zeros}
 			for _, position := range s.columns {
 				if at(position) >= 0 {
 					in.columns = append(in.columns, at(position))
@@ -246,7 +288,17 @@ func (t tableKeys) shownBy(at func(position int) int, width int, bugs bugs) tabl
 		}
 		return all
 	}
-	return tableKeys{to: width, sets: shown(t.sets)}
+	of := tableKeys{to: width, sets: shown(t.sets)}
+	for _, s := range t.nullable {
+		if in := shown([]uniqueSet{s.uniqueSet}); in != nil {
+			set := nullableSet{uniqueSet: in[0]}
+			for _, position := range s.nulls {
+				set.nulls = append(set.nulls, at(position))
+			}
+			of.nullable = append(of.nullable, set)
+		}
+	}
+	return of
 }
 
 // totalOrder refuses the LIMIT l of a query of the scan s, whose ORDER BY has the columns by, or none
@@ -259,6 +311,13 @@ func (b build) totalOrder(ctx context.Context, s *scan, by []core.KeyColumn, l *
 	indexes, ok, err := b.tells(ctx, s, positionsIn(by))
 	if err != nil {
 		return err
+	}
+	if !ok || len(indexes) > 0 {
+		shown, alike, err := b.decided(ctx, s, positionsIn(by))
+		if err != nil {
+			return err
+		}
+		indexes, ok = eitherNeeds(indexes, ok, shown, alike)
 	}
 	if ok {
 		b.how.needs(indexes)
@@ -291,20 +350,21 @@ func (b build) totalSubqueries(ctx context.Context) error {
 			// The build of the subquery of IN has checked it.
 			continue
 		}
+		if in.exists {
+			// A LIMIT of 1 or more leaves a row wherever there is one, and one of 0 leaves none, whatever the order.
+			continue
+		}
 		if in.lateral != nil {
 			if err := in.lateral.checked.totalSubqueries(ctx); err != nil {
 				return err
 			}
 			continue
 		}
+		b.list, b.pins, b.shown = in.list, b.how.bugs.pinsOf(in.conditions), []int{in.position}
 		if d := in.by.distinct; d != nil {
 			if err := b.totalDistinct(ctx, in.s, d, in.limit); err != nil {
 				return err
 			}
-			continue
-		}
-		if in.exists && in.project.Distinct {
-			// No order decides whether there is a row.
 			continue
 		}
 		// An alias in its select list comes only with an aggregate, whose order this does not judge.

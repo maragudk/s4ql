@@ -233,8 +233,12 @@ type orderedForm struct {
 	// kind names it.
 	kind string
 	from []orderedFrom
-	// has are the texts that tell rows apart beside those of the order, those of a PARTITION BY.
+	// has are the texts that tell rows apart beside those of the order, those of a PARTITION BY and of the columns that a
+	// condition pins.
 	has []string
+	// list are the texts of the columns that the list of a select of tables has, or nil for others. A LIMIT also runs
+	// where the order or a condition has each.
+	list []string
 	// distinct is whether only the columns of a SELECT DISTINCT, which the rows show, have to be ordered.
 	distinct bool
 	// write gives the text with the terms of the order, and with more items in the list of its body.
@@ -376,6 +380,11 @@ func (d *uniqueOrderDraw) ordered(form orderedForm) Call {
 		if f.tells(held(), nil) || form.distinct && missing == nil {
 			continue
 		}
+		if form.list != nil && !slices.ContainsFunc(form.list, func(text string) bool {
+			return slices.Contains(slices.Collect(maps.Values(f.names)), text) && !slices.Contains(held(), text)
+		}) {
+			continue
+		}
 		tied = true
 		// The key, or a set that has no NULL and that no DROP INDEX takes away.
 		var fix, items []string
@@ -461,16 +470,28 @@ func (d *uniqueOrderDraw) limit(args *[]any) string {
 	return " limit " + d.pick("1", "2", "2", "3", "3", "5", "50", "0")
 }
 
-// where draws a condition on people with the prefix before the names of its columns, or none.
-func (d *uniqueOrderDraw) where(prefix string, args *[]any) string {
+// where draws a condition on people with the prefix before the names of its columns, or none, and gives the text of the
+// column that it pins, or "".
+func (d *uniqueOrderDraw) where(prefix string, args *[]any) (where, pin string) {
 	switch d.r.IntN(6) {
 	case 0:
 		*args = append(*args, int64(1+d.r.IntN(4)))
-		return " where " + prefix + "a >= ?"
+		return " where " + prefix + "a >= ?", ""
 	case 1:
-		return " where " + prefix + d.pick("n is null", "c is null", "a = 2", "k > 4", "e > 'a'", "o = 3")
+		where = " where " + prefix + d.pick("n is null", "c is null", "a = 2", "k > 4", "e > 'a'", "o = 3")
+		if column, _, ok := strings.Cut(where, " = "); ok {
+			pin = strings.TrimPrefix(column, " where ")
+		}
 	}
-	return ""
+	return where, pin
+}
+
+// shows gives the texts of the columns of a list, or nil for that of every column.
+func shows(list string) []string {
+	if list == "*" {
+		return nil
+	}
+	return strings.Split(list, ", ")
 }
 
 // list draws a select list of the columns, some of them in another order, with the prefix before each.
@@ -487,7 +508,7 @@ func (s *uniqueOrderSequence) plain(d *uniqueOrderDraw) orderedForm {
 	if d.r.IntN(5) == 0 {
 		t := s.tables[1]
 		list, limit := d.pick("*", d.list(t.columns, "")), d.limit(&form.args)
-		form.from = []orderedFrom{t.all("")}
+		form.from, form.list = []orderedFrom{t.all("")}, shows(list)
 		form.write = func(by, _ []string) string { return "select " + list + " from rooms" + orderBy(by) + limit }
 		return form
 	}
@@ -502,7 +523,10 @@ func (s *uniqueOrderSequence) plain(d *uniqueOrderDraw) orderedForm {
 		form.from = []orderedFrom{t.all("", hidden)}
 		hiding := form
 		hiding.args = nil
-		where := d.where("", &hiding.args)
+		where, pin := d.where("", &hiding.args)
+		if pin != "" {
+			where = ""
+		}
 		limit := d.limit(&hiding.args)
 		hiding.write = func(by, _ []string) string {
 			return "select " + list + " from people" + where + orderBy(append([]string{hidden}, by...)) + limit
@@ -512,7 +536,8 @@ func (s *uniqueOrderSequence) plain(d *uniqueOrderDraw) orderedForm {
 		list, from, prefix = d.list(t.columns, "x."), "people as x", "x."
 		form.from = []orderedFrom{t.all(prefix)}
 	}
-	where := d.where(prefix, &form.args)
+	where, pin := d.where(prefix, &form.args)
+	form.has, form.list = []string{pin}, shows(list)
 	limit := d.limit(&form.args)
 	form.write = func(by, _ []string) string { return "select " + list + " from " + from + where + orderBy(by) + limit }
 	return form
@@ -536,7 +561,8 @@ func (s *uniqueOrderSequence) join(d *uniqueOrderDraw) orderedForm {
 	from, tables := s.joined(d)
 	form.from = tables
 	list := "p.k, r.k, " + d.pick("p.e", "p.n, p.a", "p.a, p.b, p.c")
-	where := d.where("p.", &form.args)
+	where, pin := d.where("p.", &form.args)
+	form.has, form.list = []string{pin}, shows(list)
 	limit := d.limit(&form.args)
 	form.write = func(by, _ []string) string { return "select " + list + " from " + from + where + orderBy(by) + limit }
 	return form
@@ -559,7 +585,8 @@ func (s *uniqueOrderSequence) subquery(d *uniqueOrderDraw) orderedForm {
 		column = "p."
 		from, form.from = s.joined(d)
 	}
-	where := d.where(column, &form.args)
+	where, pin := d.where(column, &form.args)
+	form.has, form.list = []string{pin}, []string{column + "k"}
 	if in == " in " {
 		limit = d.limit(&form.args)
 	}
@@ -608,7 +635,7 @@ func (s *uniqueOrderSequence) inner(d *uniqueOrderDraw, form *orderedForm) (writ
 	}
 	where, inside := "", ""
 	if len(tables) == 1 {
-		where = d.where("", args)
+		where, _ = d.where("", args)
 	}
 	if total == "" && !form.distinct && d.r.IntN(2) == 0 {
 		// The body has the first rows by its keys, or by unique sets that no DROP INDEX takes away.
@@ -655,17 +682,14 @@ func (s *uniqueOrderSequence) body(d *uniqueOrderDraw) orderedForm {
 // window draws a select with a row_number over a table, a join, or a body.
 func (s *uniqueOrderSequence) window(d *uniqueOrderDraw) orderedForm {
 	form := orderedForm{kind: "window"}
+	partition := ""
 	part := func(term string) {
 		if d.r.IntN(2) == 0 {
-			form.has = []string{term}
+			partition, form.has = "partition by "+term, []string{term}
 		}
 	}
 	number := func(by []string) string {
-		over := orderBy(by)
-		if form.has != nil {
-			over = "partition by " + form.has[0] + over
-		}
-		return "row_number() over (" + strings.TrimSpace(over) + ") as rn"
+		return "row_number() over (" + strings.TrimSpace(partition+orderBy(by)) + ") as rn"
 	}
 	switch d.r.IntN(5) {
 	case 0:
@@ -685,7 +709,9 @@ func (s *uniqueOrderSequence) window(d *uniqueOrderDraw) orderedForm {
 	t := s.tables[0]
 	form.from = []orderedFrom{t.all("")}
 	part(d.pick("a", "a", "b", "b", "c", "n", "o"))
-	list, where := d.list(t.columns, ""), d.where("", &form.args)
+	list := d.list(t.columns, "")
+	where, pin := d.where("", &form.args)
+	form.has = append(form.has, pin)
 	tail := d.pick("", "", " order by k limit 3")
 	if len(t.key) > 1 {
 		tail = ""
@@ -700,7 +726,7 @@ func (s *uniqueOrderSequence) window(d *uniqueOrderDraw) orderedForm {
 func (s *uniqueOrderSequence) distinct(d *uniqueOrderDraw) orderedForm {
 	form := orderedForm{kind: "distinct"}
 	from, rows := "people", []orderedFrom{s.tables[0].all("")}
-	where, test := "", false
+	where, pin, test := "", "", false
 	var write func(list, tail string, more []string) string
 	switch d.r.IntN(6) {
 	case 0, 5:
@@ -712,7 +738,8 @@ func (s *uniqueOrderSequence) distinct(d *uniqueOrderDraw) orderedForm {
 		// All columns of a DISTINCT tell its rows apart, also for the test of one of them.
 		test = form.distinct && d.r.IntN(2) == 0
 	default:
-		where = d.where("", &form.args)
+		where, pin = d.where("", &form.args)
+		form.has = []string{pin}
 	}
 	for i := range rows {
 		if test {
@@ -727,6 +754,10 @@ func (s *uniqueOrderSequence) distinct(d *uniqueOrderDraw) orderedForm {
 	form.from = rows
 	columns := shownNames(rows)
 	shuffle(d.r, columns)
+	if pin != "" && !slices.Contains(columns, pin) {
+		// A column that the list lacks could complete a set, which the form does not see.
+		where, form.has = "", nil
+	}
 	form.distinct = true
 	limit := d.limit(&form.args)
 	form.write = func(by, _ []string) string {

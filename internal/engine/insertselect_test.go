@@ -1113,6 +1113,9 @@ func TestEngine_insertSelectOnConflict(t *testing.T) {
 			{none, "insert into d (k, v) select g, v from s where true on conflict do nothing"},
 			{none, "insert into d (k, v) select distinct g, v from s where true" + update},
 			{none, "insert into d (k, v) select distinct s.k, j.v from s join j on j.a = s.g where true" + update},
+			// A list that a pinned column or another listed one decides says nothing here.
+			{none, "insert into d (k, v) select distinct g, g + 1 from s where true" + update},
+			{none, "insert into d (k, v) select distinct g, v from s where v = 7" + update},
 			{none, "insert into d (k, v) select g, max(v) from s group by g, x" + update},
 			{none, "insert into d (k, v) select s.k, j.v from s join j on j.a = s.g where true" + update},
 			{none, "insert into d (k, v) select k + 1, v from s where true" + update},

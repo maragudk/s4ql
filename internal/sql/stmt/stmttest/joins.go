@@ -420,6 +420,8 @@ func (c Call) JudgeRefusal(refused string, count func(kind string)) string {
 	switch {
 	case c.Unserved(refused):
 		return ""
+	case c.Decided != "" && refused != "":
+		return fmt.Sprintf("the engine refuses the statement, which %v decides, with %q", c.Decided, refused)
 	case c.Follows != "" && c.Follows != followsIndex && refused != "":
 		return fmt.Sprintf("the engine refuses the statement that follows the refusal %q with %q", c.Follows, refused)
 	case c.Refusal == "", c.Refusal == followsDropped && refused == "":

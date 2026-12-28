@@ -760,6 +760,7 @@ type bugs struct {
 	jsonBugs
 	nestedBugs
 	orderBugs
+	limitBugs
 }
 
 // selectedBugs are the planted bugs of an insert of the rows of a select, which change nothing for another statement.
@@ -986,18 +987,42 @@ func (b orderBugs) plantSets(ctx context.Context, r reader, t *s4qlpb.CreateTabl
 }
 
 // apartAny is [rowKeys.apart] with a planted bug of [orderBugs] for the tables of a join.
-func (b orderBugs) apartAny(k rowKeys, holds func(position int) bool) (indexes []string, ok bool) {
+func (b orderBugs) apartAny(k rowKeys, holds func(position int) bool, pins pins) (indexes []string, ok bool) {
 	if b.orderFirstTable && len(k) > 1 {
-		return k[:1].apart(holds)
+		return k[:1].apart(holds, pins)
 	}
 	if b.orderAnyTable {
 		for i := range k {
-			if indexes, ok := k[i : i+1].apart(holds); ok && indexes != nil {
+			if indexes, ok := k[i:i+1].apart(holds, pins); ok && indexes != nil {
 				return indexes, true
 			}
 		}
 	}
-	return k.apart(holds)
+	return k.apart(holds, pins)
+}
+
+// limitBugs are the planted bugs of the two rules of a LIMIT whose ORDER BY can tie, in [pins] and [build.decided].
+type limitBugs struct {
+	// pinInOr takes a column for pinned by a side of an OR.
+	pinInOr bool
+	// pinLeftOn takes a column for pinned by the ON of a left join.
+	pinLeftOn bool
+	// pinIsNull takes a column for pinned by IS NULL.
+	pinIsNull bool
+	// pinIn takes a column for pinned by IN of a list, whatever its length.
+	pinIn bool
+	// pinRange takes a column for pinned by >=.
+	pinRange bool
+	// pinPaired takes a column for pinned by = with another column.
+	pinPaired bool
+	// pinPart takes a primary key or a unique set for held once one column of it is pinned.
+	pinPart bool
+	// pinNullable takes a unique set also where the ORDER BY alone has a column of it that takes NULL.
+	pinNullable bool
+	// tiedReal takes a REAL that is ordered or pinned for the same in all rows that tie.
+	tiedReal bool
+	// tiedExpression takes every result column that is an expression for the same in all rows that tie.
+	tiedExpression bool
 }
 
 // nestedBugs are the planted bugs of the names of a subquery, and of a value, a condition, or a DISTINCT in a

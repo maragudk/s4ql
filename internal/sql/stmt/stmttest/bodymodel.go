@@ -69,6 +69,8 @@ type BodyModel struct {
 	out           []bodyColumn
 	key           []int
 	hidden, alike bool
+	// zeros is that of the [bodySet] of the key.
+	zeros bool
 }
 
 // bodySegment is the selects of a chain that are merged into one, written as one over its table.
@@ -123,6 +125,8 @@ type bodyColumn struct {
 	constant, test bool
 	// at is the position of the column of its own select that it is alone, or -1.
 	at int
+	// real is whether a value of it can be a REAL.
+	real bool
 }
 
 // bodyRows are the rows that a segment gives, up to its error.
@@ -157,12 +161,12 @@ type bodyRows struct {
 // PlanBody models the select q, which has a body, with the arguments args, as [PlanJoin] models a join.
 // The function table gives a table by its name. An error is a statement that it does not model.
 func PlanBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery) (*BodyModel, error) {
-	return planBody(q, args, table, forced, query, nil, nil)
+	return planBody(q, args, table, forced, query, nil, nil, nil)
 }
 
 // planBody is [PlanBody] for a select whose innermost body can be a compound with the rows given, whose
-// columns have the names.
-func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery, given *bodyRows, names []string) (*BodyModel, error) {
+// columns have the names, and of which reals says which can have a REAL.
+func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery, given *bodyRows, names []string, reals []bool) (*BodyModel, error) {
 	b := &BodyModel{statement: q, args: args, query: query, forced: forced, given: given}
 	levels := []*stmt.Select{q}
 	for s := q; s.Body != nil && !s.Body.Select.Compound; s = s.Body.Select {
@@ -195,9 +199,9 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 					}
 					name = s.Body.Columns[c].Value
 				}
-				from = append(from, bodyColumn{name: name, value: columnOf("", fmt.Sprint("c", c))})
+				from = append(from, bodyColumn{name: name, value: columnOf("", fmt.Sprint("c", c)), real: reals[c]})
 				// No column of a compound tells its rows apart but all of them together.
-				key.tables = append(key.tables, []bodySet{{UniqueSet: UniqueSet{Columns: []int{c}}}})
+				key.tables = append(key.tables, []bodySet{{UniqueSet: UniqueSet{Columns: []int{c}}, zeros: slices.Contains(reals, true)}})
 			}
 			b.segments = append(b.segments, g)
 		case i == 0:
@@ -270,7 +274,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 		g := b.segments[len(b.segments)-1]
 		g.levels = append(g.levels, s)
 		g.extremum = g.extremum || s.GroupExtremum.Present()
-		out, err := g.add(s, from, i == 0 && given == nil)
+		out, err := g.add(s, from, i == 0 && given == nil, args)
 		if err == nil && i > 0 && b.merged[len(b.merged)-1] {
 			g.paired = g.paired || len(g.sel.GroupBy) < len(s.GroupBy)
 			g.fewer = g.fewer || g.paired || len(extrema(g.sel)) < len(extrema(s))
@@ -306,7 +310,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 					})
 				})
 			})
-			needs, apart := key.apart(ordered)
+			needs, apart := key.apart(ordered, b.pinnedAt(s, from))
 			switch {
 			case numbered:
 			case !hidden && apart:
@@ -321,7 +325,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			case i == 0 && given == nil:
 				needs, ok = distinctNeeds(s, b.segments[0].tables)
 			case b.refusal == "" && !s.HasAggregate() && s.GroupBy == nil && !HasWindow(s):
-				needs, ok = distinctApart(s, from, key)
+				needs, ok = b.distinctApart(s, from, key)
 				if b.segments[len(b.segments)-1].apart = ok; !ok {
 					b.refusal, b.refusedAt = "LIMIT on SELECT DISTINCT without ORDER BY", s.Limit.Span.Start
 					if s.OrderBy != nil {
@@ -357,7 +361,8 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 	for _, c := range columns {
 		b.columns = append(b.columns, c.name)
 	}
-	b.out, b.key, b.hidden, b.alike = columns, key.first(), hidden, alike
+	b.out, b.hidden, b.alike = columns, hidden, alike
+	b.key, b.zeros = key.first()
 	for _, g := range b.segments {
 		g.whole = new(bool)
 	}
@@ -403,7 +408,7 @@ func (b *BodyModel) windowTies(s *stmt.Select, i int, from []bodyColumn, key bod
 		has := func(at int) bool {
 			return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return o.Kind == stmt.ExprColumn && columnAt(from, o.Column) == at })
 		}
-		needs, ok := key.apart(has)
+		needs, ok := key.apart(has, b.pinnedAt(s, from))
 		if b.needs = addNeeds(b.needs, needs); hidden || !ok {
 			b.refusal, b.refusedAt = "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", e.Span.Start
 			return
@@ -470,12 +475,12 @@ func (g *bodySegment) columns() []bodyColumn {
 	var columns []bodyColumn
 	m := newJoinModel(g.sel, g.tables)
 	for side, t := range g.tables {
-		for _, c := range t.Columns {
+		for position, c := range t.Columns {
 			qualifier := ""
 			if g.joined() {
 				qualifier = m.names[side]
 			}
-			columns = append(columns, bodyColumn{name: c.Name, value: columnOf(qualifier, c.Name)})
+			columns = append(columns, bodyColumn{name: c.Name, value: columnOf(qualifier, c.Name), real: strings.EqualFold(c.Type, "REAL") || slices.Contains(t.Signed, position)})
 		}
 	}
 	return columns
@@ -507,12 +512,16 @@ func (g *bodySegment) place(c int) (side, position int) {
 type bodyKeys struct {
 	tables [][]bodySet
 	all    []int
+	// zeros is that of a [bodySet], for all.
+	zeros bool
 }
 
-// bodySet is a unique set of [bodyKeys], and whether one of its columns takes NULL.
+// bodySet is a unique set of [bodyKeys], and those of its columns that take NULL. zeros is whether the set is of what a
+// body gives as values, and not of a table, and one of them can be a REAL: no pin counts then, as 0.0 and -0.0 are equal.
 type bodySet struct {
 	UniqueSet
-	null bool
+	nulls []int
+	zeros bool
 }
 
 // keysOf the rows of the tables, whose columns follow each other.
@@ -522,9 +531,11 @@ func keysOf(tables []JoinTable) bodyKeys {
 	for _, t := range tables {
 		var sets []bodySet
 		for _, set := range append([]UniqueSet{{Columns: KeyOf(t.Columns)}}, t.uniqueSets()...) {
-			_, ok := TellsApart(t.Columns, []UniqueSet{set}, func(position int) bool { return slices.Contains(set.Columns, position) })
-			at := bodySet{UniqueSet: UniqueSet{Index: set.Index}, null: !ok}
+			at := bodySet{UniqueSet: UniqueSet{Index: set.Index}}
 			for _, position := range set.Columns {
+				if takesNull(t.Columns[position]) {
+					at.nulls = append(at.nulls, before+position)
+				}
 				at.Columns = append(at.Columns, before+position)
 			}
 			sets = append(sets, at)
@@ -534,38 +545,87 @@ func keysOf(tables []JoinTable) bodyKeys {
 	return keys
 }
 
-// apart reports whether the columns at the places of which has is true tell the rows apart, and gives the unique
-// indexes that they need for it, as [JoinModel.Needs].
-func (k bodyKeys) apart(has func(at int) bool) (needs string, ok bool) {
-	if k.all != nil && !slices.ContainsFunc(k.all, func(at int) bool { return !has(at) }) {
+// apart reports whether the columns at the places that ordered or pinned has tell the rows apart, and gives the unique
+// indexes that they need for it, as [JoinModel.Needs]. One that is pinned has one value in every row, and not NULL.
+func (k bodyKeys) apart(ordered, pinned columnSet) (needs string, ok bool) {
+	has := func(zeros bool) columnSet {
+		if zeros {
+			return ordered
+		}
+		return ordered.or(pinned)
+	}
+	if k.all != nil && !slices.ContainsFunc(k.all, func(at int) bool { return !has(k.zeros)(at) }) {
 		return "", true
 	}
 	for _, sets := range k.tables {
-		held := slices.DeleteFunc(slices.Clone(sets), func(s bodySet) bool { return s.null || !s.held(has) })
+		held := slices.DeleteFunc(slices.Clone(sets), func(s bodySet) bool {
+			return !s.held(has(s.zeros)) || slices.ContainsFunc(s.nulls, func(at int) bool { return !pinned(at) })
+		})
 		if len(held) == 0 {
 			return "", false
 		}
 		if len(held) == 1 {
 			needs = addNeed(needs, held[0].Index)
 		}
+		// Without the only set of a body that takes no NULL, nothing says that its rows differ.
+		whole := slices.DeleteFunc(slices.Clone(sets), func(s bodySet) bool { return s.nulls != nil })
+		if len(whole) == 1 {
+			needs = addNeed(needs, whole[0].Index)
+		}
 	}
 	return needs, true
 }
 
 // first gives the columns of the first set of each table that takes no NULL.
-func (k bodyKeys) first() []int {
-	var all []int
+func (k bodyKeys) first() (all []int, zeros bool) {
 	for _, sets := range k.tables {
-		if i := slices.IndexFunc(sets, func(s bodySet) bool { return !s.null }); i >= 0 {
-			all = append(all, sets[i].Columns...)
+		if i := slices.IndexFunc(sets, func(s bodySet) bool { return s.nulls == nil }); i >= 0 {
+			all, zeros = append(all, sets[i].Columns...), zeros || sets[i].zeros
 		}
 	}
-	return all
+	return all, zeros
+}
+
+// values marks the sets as those of what a body gives in its columns out.
+func (k bodyKeys) values(out []bodyColumn) {
+	zeros := slices.ContainsFunc(k.tables, func(sets []bodySet) bool {
+		return slices.ContainsFunc(sets[0].Columns, func(at int) bool { return at >= 0 && out[at].real })
+	})
+	for _, sets := range k.tables {
+		sets[0].zeros = zeros
+	}
+}
+
+// canBeReal reports whether a value of the expression e can be a REAL, where column says it of a column.
+func canBeReal(e stmt.Expression, args []any, column func(n stmt.Name) bool) bool {
+	operand := func(o stmt.Expression) bool { return canBeReal(o, args, column) }
+	switch e.Kind {
+	case stmt.ExprValue:
+		_, ok := e.Value.(stmt.Real)
+		return ok
+	case stmt.ExprParameter:
+		_, ok := args[e.Parameter-1].(float64)
+		return ok
+	case stmt.ExprColumn:
+		return column(e.Column)
+	case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprCase:
+		return slices.ContainsFunc(e.Operands, operand)
+	case stmt.ExprAggregate:
+		return e.Aggregate == stmt.AggAvg || !slices.Contains([]stmt.Aggregate{stmt.AggCount, stmt.AggCountStar, stmt.AggCountDistinct}, e.Aggregate) && slices.ContainsFunc(e.Operands, operand)
+	case stmt.ExprCall:
+		switch e.Function {
+		case stmt.FuncCastReal, stmt.FuncRound, stmt.FuncJulianday:
+			return true
+		case stmt.FuncAbs, stmt.FuncCoalesce, stmt.FuncIfnull, stmt.FuncNullif, stmt.FuncIif, stmt.FuncIf, stmt.FuncMin, stmt.FuncMax:
+			return slices.ContainsFunc(e.Operands, operand)
+		}
+	}
+	return false
 }
 
 // distinctApart reports whether the ORDER BY of the SELECT DISTINCT s, of a body with the columns from and the keys
 // key, leaves no two of its rows tied, and gives the unique indexes that it needs for it.
-func distinctApart(s *stmt.Select, from []bodyColumn, key bodyKeys) (needs string, ok bool) {
+func (b *BodyModel) distinctApart(s *stmt.Select, from []bodyColumn, key bodyKeys) (needs string, ok bool) {
 	ordered := func(at int) bool {
 		return slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool {
 			n := o.Name
@@ -599,7 +659,13 @@ func distinctApart(s *stmt.Select, from []bodyColumn, key bodyKeys) (needs strin
 	if !left {
 		return "", true
 	}
-	return key.apart(ordered)
+	if slices.ContainsFunc(key.tables, func(sets []bodySet) bool {
+		return !slices.ContainsFunc(sets, func(s bodySet) bool { return s.nulls == nil })
+	}) {
+		// A set that takes NULL counts beside one alone that tells all rows of the body apart.
+		return "", false
+	}
+	return key.apart(ordered, b.pinnedAt(s, from))
 }
 
 // held reports whether has is true of every column of the set.
@@ -634,32 +700,36 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 				return at >= 0 && c.at == at || at < 0 && r.Value.Expression.Equal(e)
 			})
 		}
+		shown.values(out)
 		return shown, hidden, false
 	}
 	for _, sets := range key.tables {
 		var left []bodySet
 		for _, set := range sets {
-			to := bodySet{UniqueSet: UniqueSet{Index: set.Index}, null: set.null}
+			to := bodySet{UniqueSet: UniqueSet{Index: set.Index}, zeros: set.zeros}
 			for _, k := range set.Columns {
-				to.Columns = append(to.Columns, slices.IndexFunc(out, func(c bodyColumn) bool { return c.at == k }))
+				at := slices.IndexFunc(out, func(c bodyColumn) bool { return c.at == k })
+				if to.Columns = append(to.Columns, at); slices.Contains(set.nulls, k) {
+					to.nulls = append(to.nulls, at)
+				}
 			}
 			if !slices.Contains(to.Columns, -1) {
 				left = append(left, to)
 			}
 		}
-		hidden = hidden || !slices.ContainsFunc(left, func(s bodySet) bool { return !s.null })
+		hidden = hidden || !slices.ContainsFunc(left, func(s bodySet) bool { return s.nulls == nil })
 		shown.tables = append(shown.tables, left)
 	}
 	if key.all != nil {
-		shown.all = []int{}
+		shown.all, shown.zeros = []int{}, key.zeros
 		for _, k := range key.all {
 			shown.all = append(shown.all, slices.IndexFunc(out, func(c bodyColumn) bool { return c.at == k }))
 		}
 	}
 	if s.Distinct && (shown.all == nil || slices.Contains(shown.all, -1)) {
 		shown.all = nil
-		for i := range out {
-			shown.all = append(shown.all, i)
+		for i, c := range out {
+			shown.all, shown.zeros = append(shown.all, i), shown.zeros || c.real
 		}
 	}
 	if hidden && s.Distinct {
@@ -667,6 +737,7 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 		for i := range out {
 			shown.tables = append(shown.tables, []bodySet{{UniqueSet: UniqueSet{Columns: []int{i}}}})
 		}
+		shown.values(out)
 	} else if alike {
 		for i, c := range out {
 			if c.at < 0 && c.value.Window.Function == stmt.WindowRowNumber {
@@ -733,8 +804,8 @@ func mergesBody(body, s *stmt.Select, from []bodyColumn) bool {
 }
 
 // add the select s, whose names are those of the columns from, to the segment, whose select it is around.
-// It gives the columns of s.
-func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]bodyColumn, error) {
+// It gives the columns of s, with the arguments args.
+func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool, args []any) ([]bodyColumn, error) {
 	var failed error
 	lookup := func(n stmt.Name) int {
 		at := -1
@@ -888,7 +959,8 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool) ([]
 				}
 			}
 			out = append(out, bodyColumn{name: r.Text, value: write(e), constant: !e.HasColumn() && !e.HasAggregate() && e.Kind != stmt.ExprWindow, at: -1,
-				test: slices.Contains([]stmt.ExpressionKind{stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprLike}, e.Kind)})
+				test: slices.Contains([]stmt.ExpressionKind{stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn, stmt.ExprLike}, e.Kind),
+				real: canBeReal(e, args, func(n stmt.Name) bool { return from[lookup(n)].real })})
 		}
 		if r.Alias.Raw != "" {
 			out[len(out)-1].name = r.Alias.Value
