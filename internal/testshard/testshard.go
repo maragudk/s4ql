@@ -1,6 +1,6 @@
 // Package testshard splits the subtests of a long test, such as the planted bugs of a simulation,
-// across jobs of CI that run at the same time. Each job sets S4QL_TEST_SHARD to i/n, and runs the
-// subtests whose index in the test's list, from 0, is i-1 modulo n:
+// across jobs of CI that run at the same time. Each job sets S4QL_TEST_SHARD to i/n, and runs its
+// share of the subtests, usually those whose index in the test's list, from 0, is i-1 modulo n:
 //
 //	shard := testshard.Get(t)
 //	for i, bug := range plantedBugs {
@@ -12,15 +12,19 @@
 //
 // The shard is chosen by the index, not by a list of names, so that a subtest added to the list
 // falls into exactly one shard by itself, and the n shards together run every subtest once, which
-// the tests of this package show for every n up to 16. Without S4QL_TEST_SHARD, a run is the one
-// shard 1/1, which holds every subtest, so a run on a developer's machine runs them all. A value
-// that is not i/n, with 1 <= i <= n, fails the test, so that a typo cannot run nothing, and so does
-// a shard that holds no subtest, as one does when there are more shards than subtests.
+// the tests of this package show for every n up to 16. Where the subtests take very different times,
+// [Shard.HoldsByWeight] gives them out by a weight of each, with the same promise. Without
+// S4QL_TEST_SHARD, a run is the one shard 1/1, which holds every subtest, so a run on a developer's
+// machine runs them all. A value that is not i/n, with 1 <= i <= n, fails the test, so that a typo
+// cannot run nothing, and so does a shard that holds no subtest, as one does when there are more
+// shards than subtests.
 package testshard
 
 import (
+	"cmp"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -30,7 +34,7 @@ import (
 // Shard i of n, from 1. The zero Shard is the shard 1/1.
 type Shard struct {
 	i, n int
-	// held is set by Holds when it holds a subtest, for the check of [Get].
+	// held is set by Holds and HoldsByWeight when they hold a subtest, for the check of [Get].
 	held *atomic.Bool
 }
 
@@ -59,7 +63,7 @@ func Get(t testing.TB) Shard {
 		t.Fatalf("S4QL_TEST_SHARD: %v", err)
 	}
 	if value != "" {
-		t.Logf("S4QL_TEST_SHARD is %v: this run holds the subtests whose index is %v modulo %v, and the other shards the others", s, s.i-1, s.n)
+		t.Logf("S4QL_TEST_SHARD is %v: this run holds its share of the subtests, and the other shards the others", s)
 		s.held = new(atomic.Bool)
 		t.Cleanup(func() {
 			if !s.held.Load() {
@@ -78,6 +82,28 @@ func (s Shard) Holds(index int) bool {
 	holds := index%s.n == s.i-1
 	if holds && s.held != nil {
 		s.held.Store(true)
+	}
+	return holds
+}
+
+// HoldsByWeight reports for each of the weights, one for each subtest, whether the subtest is in the
+// shard. The heaviest is given out first, and each to the shard that has the least weight so far, so
+// every shard comes to the same result from the same weights, and a subtest is in exactly one.
+func (s Shard) HoldsByWeight(weights []int) []bool {
+	order := make([]int, len(weights))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(weights[b], weights[a]) })
+	loads := make([]int, max(s.n, 1))
+	holds := make([]bool, len(weights))
+	for _, i := range order {
+		lightest := slices.Index(loads, slices.Min(loads))
+		loads[lightest] += weights[i]
+		holds[i] = lightest == max(s.i, 1)-1
+		if holds[i] && s.held != nil {
+			s.held.Store(true)
+		}
 	}
 	return holds
 }

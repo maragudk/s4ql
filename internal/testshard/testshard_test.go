@@ -2,6 +2,7 @@ package testshard_test
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -73,6 +74,62 @@ func TestShard_Holds(t *testing.T) {
 				}
 				is.True(t, most-least <= 1, fmt.Sprintf("%v subtests in %v shards: from %v to %v in a shard", count, n, least, most))
 			}
+		}
+	})
+}
+
+func TestShard_HoldsByWeight(t *testing.T) {
+	t.Run("should put every subtest in exactly one of the n shards, whose weights differ by the heaviest subtest at most", func(t *testing.T) {
+		r := rand.New(rand.NewPCG(1, 2))
+		for n := 1; n <= 40; n++ {
+			for count := range 100 {
+				weights := make([]int, count)
+				for i := range weights {
+					weights[i] = 1 + r.IntN(20)
+				}
+				held := make([]int, count)
+				var loads []int
+				for i := 1; i <= n; i++ {
+					s, err := testshard.Parse(fmt.Sprintf("%v/%v", i, n))
+					is.NotError(t, err)
+					var load int
+					for index, holds := range s.HoldsByWeight(weights) {
+						if holds {
+							held[index]++
+							load += weights[index]
+						}
+					}
+					loads = append(loads, load)
+				}
+				for index, times := range held {
+					is.Equal(t, 1, times, fmt.Sprintf("subtest %v of %v in %v shards", index, count, n))
+				}
+				if count > 0 {
+					is.True(t, slices.Max(loads)-slices.Min(loads) <= slices.Max(weights), fmt.Sprintf("%v subtests in %v shards of the weights %v", count, n, loads))
+				}
+			}
+		}
+	})
+
+	t.Run("should give the heaviest subtests out first, each to the lightest shard", func(t *testing.T) {
+		for i, expected := range [][]bool{{false, true, false, false}, {true, false, true, true}} {
+			s, err := testshard.Parse(fmt.Sprintf("%v/2", i+1))
+			is.NotError(t, err)
+			is.EqualSlice(t, expected, s.HoldsByWeight([]int{2, 7, 2, 3}))
+		}
+	})
+
+	t.Run("should hold every subtest in the zero shard", func(t *testing.T) {
+		is.EqualSlice(t, []bool{true, true}, testshard.Shard{}.HoldsByWeight([]int{1, 2}))
+	})
+
+	t.Run("should fail the test only if the shard held no subtest by its end", func(t *testing.T) {
+		for i, expected := range []int{0, 0, 1} {
+			t.Setenv("S4QL_TEST_SHARD", fmt.Sprintf("%v/3", i+1))
+			r := &recorder{TB: t}
+			_ = testshard.Get(r).HoldsByWeight([]int{1, 2})
+			r.cleanUp()
+			is.Equal(t, expected, len(r.errors))
 		}
 	})
 }
