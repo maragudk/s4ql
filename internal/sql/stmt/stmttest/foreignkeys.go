@@ -1059,8 +1059,17 @@ func meet(a, b []int) bool {
 }
 
 // CascadeRefusals of the statement s on db: what s4ql refuses an update for whose SET has a correlated subquery of
-// another table whose rows its cascades change.
+// another table whose rows its cascades change, and an insert for whose select reads one that those of its DO UPDATE change.
 func CascadeRefusals(s stmt.Statement, db ForeignSchema) []string {
+	if insert, ok := s.(*stmt.Insert); ok && insert.Select != nil && insert.Conflict.Set != nil {
+		table, columns := db.Columns(insert.Table.Value)
+		cascades := cascadesOf(insert.Conflict.Set, table, columns, db.Keys())
+		for _, n := range insert.Select.Tables() {
+			if !sameName(n.Value, table) && slices.ContainsFunc(cascades, func(k TableKey) bool { return sameName(k.Child, n.Value) }) {
+				return []string{fmt.Sprintf("s4ql: not supported: INSERT of a SELECT that reads a table whose rows ON UPDATE CASCADE of its DO UPDATE changes (at offset %v)", n.Offset)}
+			}
+		}
+	}
 	u, ok := s.(*stmt.Update)
 	if !ok {
 		return nil

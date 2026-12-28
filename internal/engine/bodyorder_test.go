@@ -356,3 +356,66 @@ func TestEngine_bodyArrival(t *testing.T) {
 		}
 	})
 }
+
+// TestEngine_groupsOfArms pins that SQLite sorts the groups over the rows of a UNION ALL, whatever order its arms have.
+func TestEngine_groupsOfArms(t *testing.T) {
+	const (
+		first  = "(select k, v, z from (select k, v, z from t order by k desc limit 9) union all select 5, 0, 2.0)"
+		second = "(select 5 as k, 0 as v, 2.0 as z union all select k, v, z from (select k, v, z from t order by k desc limit 9))"
+	)
+	for _, src := range []string{
+		"select sum(n) as s from (select k, max(v) as n from FROM group by k)",
+		"select n, count(*) as c from (select k, max(z) as n from FROM group by k) group by n",
+		"select distinct n from (select k, max(z) as n from FROM where k < 9 group by k)",
+		"with x as (select k, max(v) as n from FROM group by k) select sum(n), count(*) from x",
+		"select sum(n) from (select max(v) as n from FROM group by k, v)",
+		"select max(z) from (select max(z) as z from FROM where z <= 0.0 group by k union select -1.0 order by 1 desc limit 9)",
+		"select max(z) from (select z, count(*) over () as n from (select max(z) as z from FROM where z <= 0.0 group by k))",
+		// A body that gives on the rows of the UNION ALL.
+		"select sum(n) from (select k, max(v) as n from (select k, v from FROM where v <> 7) group by k)",
+		// One arm of three, and an arm in an arm.
+		"select sum(n) from (select k, max(v) as n from (select k, v, z from FROM union all select 6, 0, 1.0) group by k)",
+		"select sum(n) from (select x.k, max(x.v) as n from FROM as x group by x.k)",
+	} {
+		for _, from := range []string{first, second} {
+			src := strings.ReplaceAll(src, "FROM", from)
+			t.Run("should give the answer of SQLite to "+src, func(t *testing.T) {
+				d := newDuo(t, 0, "create table t (k int primary key, v int not null, z real not null) strict, without rowid",
+					"insert into t values (1, 9223372036854775807, 0.0), (2, 1, 1.0), (3, -1, -0.0)",
+					"create table d (k int primary key, v int, z real) strict, without rowid")
+				d.draws(false, src)
+			})
+		}
+	}
+
+	t.Run("should store no row where the sum of such groups overflows in SQLite", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, v int not null, z real not null) strict, without rowid",
+			"insert into t values (1, 9223372036854775807, 0.0), (2, 1, 1.0), (3, -1, -0.0)",
+			"create table d (k int primary key, v int) strict, without rowid")
+		d.run("insert into d select 1, sum(n) from (select k, max(v) as n from " + first + " group by k)").is("1/1: integer overflow")
+		d.same()
+	})
+}
+
+// TestEngine_groupsBesideWindow pins that the groups beside a window function come ascending, whatever ORDER BY the compound around them has.
+func TestEngine_groupsBesideWindow(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table w (k int primary key, v int not null) strict, without rowid",
+		"insert into w values (1, -1), (2, 1)")
+	for _, from := range []string{"(select k, v from w order by k desc limit 9)", "(select k, v from w order by k limit 9)", "w"} {
+		for _, over := range []string{", count(*) over () as n", ", 1 as n"} {
+			for _, by := range []string{"1 desc, 2", "1, 2", "2 desc, 1 desc"} {
+				for _, compound := range []string{"union", "union all"} {
+					src := fmt.Sprintf("select min(z) from (select v * 0.0 as z%v from %v group by v, k %v select 2.0, 1 order by %v limit 9)", over, from, compound, by)
+					t.Run("should give the answer of SQLite to "+src, func(t *testing.T) {
+						d.draws(false, src)
+					})
+				}
+			}
+		}
+	}
+
+	t.Run("should give the zero of the first group in a UNION itself", func(t *testing.T) {
+		d.draws(false, "select v * 0.0 as z, count(*) over () as n from w group by v, k union select 2.0, 1 order by 1 desc, 2")
+	})
+}

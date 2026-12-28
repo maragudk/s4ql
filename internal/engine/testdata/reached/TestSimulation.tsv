@@ -3,8 +3,8 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-default	20648	6882	NULL values in the log
-default	76961	25653	SQLite's error
+default	20655	6885	NULL values in the log
+default	78444	26148	SQLite's error
 default	8	2	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 default	3	1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
 default	16	5	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
@@ -302,6 +302,48 @@ default	166	55	answers: refused: two aggregates of randomblob that SQLite comput
 default	1546	515	answers: selects in a chain: 2
 default	382	127	answers: selects in a chain: 3
 default	398	132	answers: two aggregates of randomblob that SQLite computes one by one
+default	45	15	bodychains: insert of the parents: 1/1: no such table: parents
+default	18	6	bodychains: insert of the parents: ran
+default	23	7	bodychains: insert of the parents: refused
+default	102	34	bodychains: insert over 2 bodies: 1/1: no such table: d
+default	18	6	bodychains: insert over 2 bodies: 8/8: attempt to write a readonly database
+default	27	9	bodychains: insert over 2 bodies: ran
+default	97	32	bodychains: insert over 2 bodies: refused
+default	30	10	bodychains: insert over 3 bodies: 1/1: no such table: d
+default	10	3	bodychains: insert over 3 bodies: 8/8: attempt to write a readonly database
+default	24	8	bodychains: insert over 3 bodies: ran
+default	34	11	bodychains: insert over 3 bodies: refused
+default	17	5	bodychains: insert over 4 bodies: 1/1: no such table: d
+default	14	4	bodychains: insert over 4 bodies: ran
+default	20	6	bodychains: insert over 4 bodies: refused
+default	47	15	bodychains: read: 1/1: no such table: children
+default	166	55	bodychains: read: 1/1: no such table: d
+default	45	15	bodychains: read: 1/1: no such table: parents
+default	197	65	bodychains: read: ran
+default	143	47	bodychains: read: rows
+default	30	10	bodychains: select over 2 bodies: 1/1: integer overflow
+default	100	33	bodychains: select over 2 bodies: 1/1: no such table: m
+default	16	5	bodychains: select over 2 bodies: 1/1: no such table: p
+default	28	9	bodychains: select over 2 bodies: ran
+default	66	22	bodychains: select over 2 bodies: refused
+default	96	32	bodychains: select over 2 bodies: rows
+default	9	3	bodychains: select over 3 bodies: 1/1: integer overflow
+default	198	66	bodychains: select over 3 bodies: 1/1: no such table: m
+default	17	5	bodychains: select over 3 bodies: 1/1: no such table: p
+default	15	5	bodychains: select over 3 bodies: ran
+default	288	96	bodychains: select over 3 bodies: refused
+default	94	31	bodychains: select over 3 bodies: rows
+default	107	35	bodychains: select over 4 bodies: 1/1: no such table: m
+default	20	6	bodychains: select over 4 bodies: 1/1: no such table: p
+default	31	10	bodychains: select over 4 bodies: ran
+default	95	31	bodychains: select over 4 bodies: refused
+default	107	35	bodychains: select over 4 bodies: rows
+default	49	16	bodychains: select over 5 bodies: 1/1: no such table: m
+default	78	26	bodychains: select over 5 bodies: refused
+default	29	9	bodychains: select over 5 bodies: rows
+default	27	9	bodychains: select over more bodies: 1/1: no such table: m
+default	49	16	bodychains: select over more bodies: refused
+default	12	4	bodychains: select over more bodies: rows
 default	5	1	bodyjoins: DISTINCT over a join of a body under a LIMIT, with several rows
 default	55	18	bodyjoins: LIMIT on a join of a body
 default	803	267	bodyjoins: SQLite's error of a join of a body
@@ -544,17 +586,17 @@ default	3	1	case: refused: a condition beside the operand of CASE
 default	16	5	case: refused: a condition without a comparison
 default	12	4	case: refused: a literal before IS in CASE
 default	8	2	case: refused: a subquery in a function
-default	2510	836	close and open
+default	2555	851	close and open
 default	184	61	columns dropped in a read-only transaction, judged by the rules
 default	566	188	columns dropped in a write transaction, judged by the rules
 default	75	25	columns dropped of its own that changes nothing, judged by the rules
 default	28	9	columns dropped of its own that fails, judged by the rules
 default	60	20	columns dropped of the log, judged by the rules
-default	24962	8320	commits
+default	25393	8464	commits
 default	1331	443	commits of an insert that computed a default expression
-default	5053	1684	commits of more than one statement
+default	5115	1705	commits of more than one statement
 default	6999	2333	commits with a parameter
-default	60627	20209	committed writes
+default	61552	20517	committed writes
 default	363	121	compound selects in a read-only transaction compared with SQLite
 default	966	322	compound selects in a write transaction compared with SQLite
 default	911	303	compound selects of their own compared with SQLite
@@ -697,8 +739,8 @@ default	16	5	countdistinct: rows before the error of a count(distinct x)
 default	203	67	countdistinct: several count(distinct x)
 default	48	16	countdistinct: value of another count(distinct x)
 default	252	84	countdistinct: value of the group before
-default	993	331	crash, then a copy of the cache
-default	913	304	crash, then an empty cache
+default	1015	338	crash, then a copy of the cache
+default	931	310	crash, then an empty cache
 default	441	147	crash, then an empty cache, of a log with an index
 default	340	113	create index: 1/1: index … already exists
 default	182	60	create index: 1/1: no such column: …
@@ -936,22 +978,22 @@ default	800	266	drop index: 1/1: no such index: …
 default	77	25	drop index: 8/8: attempt to write a readonly database
 default	1828	609	drop index: ok
 default	189	63	evaluation errors that SQLite's result of their operator justifies
-default	6447	2149	failed: no lease
-default	331	110	failed: stopped
-default	2535	845	failed: timeout
-default	1964	654	fault: broken read
-default	623	207	fault: conflict
-default	881	293	fault: cut-off
-default	3496	1165	fault: lost request
-default	3299	1099	fault: lost response
-default	2956	985	fault: no answer
-default	350	116	fault: outage
-default	7198	2399	fault: slow way
-default	260	86	fault: write applied after a crash
-default	757	252	fault: write applied after its caller gave up
-default	2136	712	fault: write stuck in the network
-default	95	31	foreign keys: delete from a child that changes no row
-default	94	31	foreign keys: delete from a child that changes rows
+default	6588	2196	failed: no lease
+default	333	111	failed: stopped
+default	2577	859	failed: timeout
+default	2004	668	fault: broken read
+default	629	209	fault: conflict
+default	902	300	fault: cut-off
+default	3565	1188	fault: lost request
+default	3360	1120	fault: lost response
+default	3015	1005	fault: no answer
+default	356	118	fault: outage
+default	7349	2449	fault: slow way
+default	264	88	fault: write applied after a crash
+default	770	256	fault: write applied after its caller gave up
+default	2180	726	fault: write stuck in the network
+default	167	55	foreign keys: delete from a child that changes no row
+default	167	55	foreign keys: delete from a child that changes rows
 default	30	10	foreign keys: delete from a parent, with cascade and set null that changes no row
 default	31	10	foreign keys: delete from a parent, with cascade and set null that changes rows
 default	16	5	foreign keys: delete from a parent, with cascade and set null that fails: 19/787: FOREIGN KEY constraint failed
@@ -963,8 +1005,8 @@ default	50	16	foreign keys: delete from a parent, with cascade that changes rows
 default	33	11	foreign keys: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
 default	63	21	foreign keys: delete from a parent, with cascade whose actions delete rows
 default	5	1	foreign keys: delete from a parent, with cascade whose actions delete rows and set others to NULL
-default	50	16	foreign keys: delete from a parent, with no action that changes no row
-default	105	35	foreign keys: delete from a parent, with no action that changes rows
+default	107	35	foreign keys: delete from a parent, with no action that changes no row
+default	190	63	foreign keys: delete from a parent, with no action that changes rows
 default	74	24	foreign keys: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
 default	58	19	foreign keys: delete from a parent, with set null that changes no row
 default	56	18	foreign keys: delete from a parent, with set null that changes rows
@@ -1003,13 +1045,13 @@ default	66	22	foreign keys: insert into a child and parent that changes rows
 default	14	4	foreign keys: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
 default	5	1	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of a unique set
 default	16	5	foreign keys: insert into a child and parent that fails: UNIQUE constraint failed of the key
-default	17	5	foreign keys: insert into a child of several rows that changes rows
+default	148	49	foreign keys: insert into a child of several rows that changes rows
 default	16	5	foreign keys: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
 default	17	5	foreign keys: insert into a child of several rows that fails: UNIQUE constraint failed of the key
 default	62	20	foreign keys: insert into a child that changes rows
 default	13	4	foreign keys: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
 default	13	4	foreign keys: insert into a child that fails: UNIQUE constraint failed of the key
-default	6	2	foreign keys: insert into a parent of several rows that changes rows
+default	144	48	foreign keys: insert into a parent of several rows that changes rows
 default	8	2	foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
 default	33	11	foreign keys: insert into a parent that changes rows
 default	3	1	foreign keys: insert into a parent that fails: UNIQUE constraint failed of a unique set
@@ -1691,10 +1733,10 @@ default	32	10	insertselect: select: a window function: ok
 default	3	1	insertselect: select: no table: fails
 default	41	13	insertselect: select: no table: ok
 default	3	1	insertselect: the select fails after a row
-default	1906	=	integrity checks after a crash
+default	1946	=	integrity checks after a crash
 default	38	=	integrity checks after a load of a snapshot
-default	1906	=	integrity checks after the replay
-default	3812	=	integrity checks at the end
+default	1946	=	integrity checks after the replay
+default	3892	=	integrity checks at the end
 default	1383	461	joins in a read-only transaction compared with SQLite
 default	4216	1405	joins in a write transaction compared with SQLite
 default	3689	1229	joins of their own compared with SQLite
@@ -2376,7 +2418,7 @@ default	112	37	nested: write: attempt to write a readonly database
 default	1339	446	nested: write: no rows
 default	514	171	nested: write: no such table
 default	819	273	nested: write: rows
-default	21237	7079	not run
+default	21962	7320	not run
 default	639	213	or: and in an or
 default	124	41	or: delete with or
 default	27	9	or: delete with or and RETURNING
@@ -2620,10 +2662,10 @@ default	18	6	params: wrong arguments: named arguments for numbers
 default	13	4	params: wrong arguments: no argument of a name
 default	26	8	params: wrong arguments: one argument too many
 default	74	24	params: wrong arguments: too few arguments
-default	2474	824	pending
-default	12440	4146	query not read to its end
-default	8059	2686	read-only transactions
-default	5691	1897	refused for the type
+default	2524	841	pending
+default	12664	4221	query not read to its end
+default	8207	2735	read-only transactions
+default	6450	2150	refused for the type
 default	225	75	renames in a read-only transaction, judged by the rules
 default	811	270	renames in a write transaction, judged by the rules
 default	137	45	renames of its own that changes nothing, judged by the rules
@@ -2796,7 +2838,7 @@ default	845	281	returning: write of its own that changes nothing
 default	61	20	returning: write of its own that fails
 default	776	258	returning: write of the log
 default	4387	1462	returning: write of the log before a transaction
-default	35525	11841	rows of several columns
+default	36458	12152	rows of several columns
 default	75	25	rows: RETURNING in the order of the text
 default	65	21	rows: RETURNING in the reverse of the order of the text
 default	51	17	rows: a default with randomblob for each row
@@ -3074,8 +3116,8 @@ default	4415	1471	selects read by an index
 default	202	67	selects refused for a LIMIT whose ORDER BY can tie
 default	53	17	selects with LIMIT and without ORDER BY with SQLite's error
 default	7241	2413	selects with LIMIT that succeeded
-default	6171	2057	selects with ORDER BY that gave rows
-default	10566	3522	selects with ORDER BY with SQLite's error
+default	6296	2098	selects with ORDER BY that gave rows
+default	10881	3627	selects with ORDER BY with SQLite's error
 default	4651	1550	selects with WHERE in a transaction compared with SQLite
 default	648	216	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default	1111	370	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
@@ -3096,7 +3138,7 @@ default	833	277	selects with subqueries that succeeded of their own
 default	255	85	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	131	43	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 default	1724	574	selects with subqueries with SQLite's error
-default	15633	5211	skipped
+default	16392	5464	skipped
 default	410	136	snapshots: UNIQUE after the key
 default	194	64	snapshots: UNIQUE before the key
 default	52	17	snapshots: a commit whose snapshot two caches gave
@@ -3120,10 +3162,10 @@ default	377	125	snapshots: an index that is not unique
 default	350	116	snapshots: an index with DESC
 default	11	3	snapshots: crash, then a cache that a snapshot is loaded into
 default	263	87	snapshots: indexes in another order than their names
-default	156257	52085	statements in a transaction
-default	14682	4894	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	10509	3503	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	3260	1086	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	159220	53073	statements in a transaction
+default	14916	4972	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	10713	3571	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	3268	1089	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default	256	85	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	17	5	statements of the select list judged by the rules, listed: EXISTS failed before any row
 default	117	39	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -3144,8 +3186,8 @@ default	281	93	statements of the select list of their own refused or failed, che
 default	646	215	statements of the select list refused or failed in a transaction, checked by the rules
 default	31150	10383	statements on an engine that forces an index path
 default	1276	425	statements read by the index that their engine forces
-default	9225	3075	statements that do nothing in a transaction, compared with SQLite
-default	5103	1701	statements that do nothing, compared with SQLite
+default	9391	3130	statements that do nothing in a transaction, compared with SQLite
+default	5171	1723	statements that do nothing, compared with SQLite
 default	15281	5093	statements with RETURNING
 default	1123	374	statements with RETURNING in a transaction whose rows are compared with SQLite
 default	916	305	statements with RETURNING of their own that gave rows
@@ -3160,7 +3202,7 @@ default	3235	1078	statements with a value on the left
 default	485	161	statements with a value on the left read by a key or an index
 default	392	130	statements with a value on the left that found rows
 default	1310	436	statements with a value on the left with SQLite's error
-default	21977	7325	statements with arithmetic
+default	22050	7350	statements with arithmetic
 default	337	112	statements with arithmetic refused by the rules of its types
 default	478	159	statements with arithmetic refused for its types in a transaction
 default	295	98	statements with arithmetic refused for its types of their own
@@ -3171,7 +3213,7 @@ default	96	32	statements with arithmetic that failed: s4ql: integer overflow in 
 default	66	22	statements with arithmetic that failed: s4ql: integer overflow of their own
 default	40	13	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 default	15	5	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	8211	2737	statements with arithmetic with SQLite's error
+default	8237	2745	statements with arithmetic with SQLite's error
 default	21	7	statements with randomblob in SET refused for the type
 default	4	1	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 default	42	14	statements with randomblob in SET that found no row
@@ -3197,23 +3239,23 @@ default	57	19	subqueries of the log: subquery whose value was that of its one ro
 default	9	3	subqueries of their own: subquery that gave ErrSubqueryRows
 default	75	25	subqueries of their own: subquery whose value was NULL
 default	44	14	subqueries of their own: subquery whose value was that of its one row
-default	133372	44457	succeeded
-default	4787	1595	texts of several statements in a transaction
-default	2733	911	texts of several statements of their own
+default	135687	45229	succeeded
+default	4908	1636	texts of several statements in a transaction
+default	2836	945	texts of several statements of their own
 default	143	47	texts of several statements refused before any statement ran
-default	850	283	texts of several statements that failed after a statement succeeded in a transaction
-default	945	315	texts of several statements that failed after a statement succeeded of their own
-default	878	292	texts of several statements that failed after a statement succeeded, as SQLite's error
-default	490	163	texts of several statements that failed after a statement succeeded, as failed
+default	860	286	texts of several statements that failed after a statement succeeded in a transaction
+default	983	327	texts of several statements that failed after a statement succeeded of their own
+default	888	296	texts of several statements that failed after a statement succeeded, as SQLite's error
+default	510	170	texts of several statements that failed after a statement succeeded, as failed
 default	141	47	texts of several statements that failed after a statement succeeded, as skipped
-default	286	95	texts of several statements that failed after a statement succeeded, as unknown
-default	1355	451	texts of several statements that failed at their first statement in a transaction
-default	765	255	texts of several statements that failed at their first statement of their own
-default	2495	831	texts of several statements that ran to their end in a transaction
-default	873	291	texts of several statements that ran to their end of their own
+default	304	101	texts of several statements that failed after a statement succeeded, as unknown
+default	1398	466	texts of several statements that failed at their first statement in a transaction
+default	811	270	texts of several statements that failed at their first statement of their own
+default	2563	854	texts of several statements that ran to their end in a transaction
+default	890	296	texts of several statements that ran to their end of their own
 default	35	11	texts of several statements whose call did not return after a statement succeeded
-default	942	314	texts of several statements with a commit of each of two statements or more
-default	387	129	texts of several statements with one commit
+default	988	329	texts of several statements with a commit of each of two statements or more
+default	395	131	texts of several statements with one commit
 default	294	98	texts with aggregate that s4ql does not support
 default	209	69	time: date in DEFAULT
 default	29	9	time: date in DO UPDATE SET
@@ -3281,10 +3323,10 @@ default	39	13	time: unixepoch in a subquery
 default	42	14	time: unixepoch in the WHERE of DO UPDATE
 default	96	32	time: unixepoch in the argument of an aggregate
 default	110	36	time: unixepoch in the select list
-default	20565	6855	transactions committed
-default	628	209	transactions not committed
-default	7253	2417	transactions rolled back
-default	473	157	transactions unknown
+default	20946	6982	transactions committed
+default	634	211	transactions not committed
+default	7389	2463	transactions rolled back
+default	483	161	transactions unknown
 default	126	42	union: LIMIT that cuts a compound
 default	33	11	union: ORDER BY of a name of a later arm
 default	58	19	union: ORDER BY of a name with its table
@@ -3650,18 +3692,18 @@ default	16	5	uniqueorder: write in a write transaction
 default	5	1	uniqueorder: write of its own that changes nothing
 default	5	1	uniqueorder: write of the log
 default	22	7	uniqueorder: write of the log before a transaction
-default	1210	403	unknown
-default	33465	11155	updates and deletes
-default	7584	2528	updates and deletes in a transaction whose count of changes is compared with SQLite
-default	2059	686	updates and deletes of their own whose count of changes is compared with SQLite
-default	2774	924	updates and deletes that change no row, compared with SQLite
-default	7169	2389	updates and deletes that succeeded and changed rows
-default	13393	4464	updates and deletes with SQLite's error
+default	1238	412	unknown
+default	34620	11540	updates and deletes
+default	7904	2634	updates and deletes in a transaction whose count of changes is compared with SQLite
+default	2167	722	updates and deletes of their own whose count of changes is compared with SQLite
+default	2906	968	updates and deletes that change no row, compared with SQLite
+default	7437	2479	updates and deletes that succeeded and changed rows
+default	13750	4583	updates and deletes with SQLite's error
 default	1105	368	updates read by an index
-default	1600	533	updates with arithmetic that changed rows in a transaction
-default	821	273	updates with arithmetic that changed rows of their own
-default	2529	843	updates with arithmetic that succeeded in a transaction
-default	1510	503	updates with arithmetic that succeeded of their own
+default	1610	536	updates with arithmetic that changed rows in a transaction
+default	834	278	updates with arithmetic that changed rows of their own
+default	2548	849	updates with arithmetic that succeeded in a transaction
+default	1535	511	updates with arithmetic that succeeded of their own
 default	29	9	updates with subqueries and RETURNING that gave rows
 default	72	24	updates with subqueries that changed rows in a transaction
 default	58	19	updates with subqueries that changed rows of their own
@@ -3672,19 +3714,19 @@ default	165	55	updates with subqueries that succeeded of their own
 default	96	32	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	62	20	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 default	490	163	updates with subqueries with SQLite's error
-default	79059	26353	upserts
-default	24985	8328	upserts in a transaction whose count of changes is compared with SQLite
+default	79882	26627	upserts
+default	25120	8373	upserts in a transaction whose count of changes is compared with SQLite
 default	115	38	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	23	7	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default	6050	2016	upserts of their own in the log, checked by the rules
-default	5851	1950	upserts of their own whose count of changes is compared with SQLite
-default	414	138	upserts refused by s4ql's rules
-default	7548	2516	upserts that change no row, compared with SQLite
-default	19071	6357	upserts with DO NOTHING that succeeded and changed a row
-default	19967	6655	upserts with DO NOTHING that succeeded and changed no row
-default	2310	770	upserts with DO UPDATE that succeeded and changed a row
-default	214	71	upserts with DO UPDATE that succeeded and changed no row
-default	19079	6359	upserts with SQLite's error
+default	6097	2032	upserts of their own in the log, checked by the rules
+default	5894	1964	upserts of their own whose count of changes is compared with SQLite
+default	569	189	upserts refused by s4ql's rules
+default	7565	2521	upserts that change no row, compared with SQLite
+default	19233	6411	upserts with DO NOTHING that succeeded and changed a row
+default	20010	6670	upserts with DO NOTHING that succeeded and changed no row
+default	2361	787	upserts with DO UPDATE that succeeded and changed a row
+default	216	72	upserts with DO UPDATE that succeeded and changed no row
+default	19294	6431	upserts with SQLite's error
 default	172	57	upserts with an evaluation error
 default	4230	1410	values of a default in the log
 default	171	57	values: NULL of an expression for a column with a default
@@ -3890,7 +3932,7 @@ default	176	58	windows: window function with LIMIT
 default	385	128	windows: window in another order than that of the scan
 default	299	99	windows: window whose first term ties
 default	321	107	windows: window with a descending term
-default	1910	636	writes with arithmetic in the log
+default	1933	644	writes with arithmetic in the log
 default/mixed	43	14	NULL values in the log
 default/mixed	1564	521	SQLite's error
 default/mixed	46	15	close and open
@@ -13936,6 +13978,135 @@ default/insertorder	119	39	upserts with DO UPDATE that succeeded and changed a r
 default/insertorder	31	10	upserts with DO UPDATE that succeeded and changed no row
 default/insertorder	548	182	upserts with SQLite's error
 default/insertorder	22	7	writes with arithmetic in the log
+default/bodychains	7	2	NULL values in the log
+default/bodychains	1483	494	SQLite's error
+default/bodychains	45	15	bodychains: insert of the parents: 1/1: no such table: parents
+default/bodychains	18	6	bodychains: insert of the parents: ran
+default/bodychains	23	7	bodychains: insert of the parents: refused
+default/bodychains	102	34	bodychains: insert over 2 bodies: 1/1: no such table: d
+default/bodychains	18	6	bodychains: insert over 2 bodies: 8/8: attempt to write a readonly database
+default/bodychains	27	9	bodychains: insert over 2 bodies: ran
+default/bodychains	97	32	bodychains: insert over 2 bodies: refused
+default/bodychains	30	10	bodychains: insert over 3 bodies: 1/1: no such table: d
+default/bodychains	10	3	bodychains: insert over 3 bodies: 8/8: attempt to write a readonly database
+default/bodychains	24	8	bodychains: insert over 3 bodies: ran
+default/bodychains	34	11	bodychains: insert over 3 bodies: refused
+default/bodychains	17	5	bodychains: insert over 4 bodies: 1/1: no such table: d
+default/bodychains	14	4	bodychains: insert over 4 bodies: ran
+default/bodychains	20	6	bodychains: insert over 4 bodies: refused
+default/bodychains	47	15	bodychains: read: 1/1: no such table: children
+default/bodychains	166	55	bodychains: read: 1/1: no such table: d
+default/bodychains	45	15	bodychains: read: 1/1: no such table: parents
+default/bodychains	197	65	bodychains: read: ran
+default/bodychains	143	47	bodychains: read: rows
+default/bodychains	30	10	bodychains: select over 2 bodies: 1/1: integer overflow
+default/bodychains	100	33	bodychains: select over 2 bodies: 1/1: no such table: m
+default/bodychains	16	5	bodychains: select over 2 bodies: 1/1: no such table: p
+default/bodychains	28	9	bodychains: select over 2 bodies: ran
+default/bodychains	66	22	bodychains: select over 2 bodies: refused
+default/bodychains	96	32	bodychains: select over 2 bodies: rows
+default/bodychains	9	3	bodychains: select over 3 bodies: 1/1: integer overflow
+default/bodychains	198	66	bodychains: select over 3 bodies: 1/1: no such table: m
+default/bodychains	17	5	bodychains: select over 3 bodies: 1/1: no such table: p
+default/bodychains	15	5	bodychains: select over 3 bodies: ran
+default/bodychains	288	96	bodychains: select over 3 bodies: refused
+default/bodychains	94	31	bodychains: select over 3 bodies: rows
+default/bodychains	107	35	bodychains: select over 4 bodies: 1/1: no such table: m
+default/bodychains	20	6	bodychains: select over 4 bodies: 1/1: no such table: p
+default/bodychains	31	10	bodychains: select over 4 bodies: ran
+default/bodychains	95	31	bodychains: select over 4 bodies: refused
+default/bodychains	107	35	bodychains: select over 4 bodies: rows
+default/bodychains	49	16	bodychains: select over 5 bodies: 1/1: no such table: m
+default/bodychains	78	26	bodychains: select over 5 bodies: refused
+default/bodychains	29	9	bodychains: select over 5 bodies: rows
+default/bodychains	27	9	bodychains: select over more bodies: 1/1: no such table: m
+default/bodychains	49	16	bodychains: select over more bodies: refused
+default/bodychains	12	4	bodychains: select over more bodies: rows
+default/bodychains	45	15	close and open
+default/bodychains	431	143	commits
+default/bodychains	62	20	commits of more than one statement
+default/bodychains	925	308	committed writes
+default/bodychains	22	7	crash, then a copy of the cache
+default/bodychains	18	6	crash, then an empty cache
+default/bodychains	141	47	failed: no lease
+default/bodychains	42	14	failed: timeout
+default/bodychains	40	13	fault: broken read
+default/bodychains	6	2	fault: conflict
+default/bodychains	21	7	fault: cut-off
+default/bodychains	69	23	fault: lost request
+default/bodychains	61	20	fault: lost response
+default/bodychains	59	19	fault: no answer
+default/bodychains	6	2	fault: outage
+default/bodychains	151	50	fault: slow way
+default/bodychains	4	1	fault: write applied after a crash
+default/bodychains	13	4	fault: write applied after its caller gave up
+default/bodychains	44	14	fault: write stuck in the network
+default/bodychains	72	24	foreign keys: delete from a child that changes no row
+default/bodychains	73	24	foreign keys: delete from a child that changes rows
+default/bodychains	57	19	foreign keys: delete from a parent, with no action that changes no row
+default/bodychains	85	28	foreign keys: delete from a parent, with no action that changes rows
+default/bodychains	131	43	foreign keys: insert into a child of several rows that changes rows
+default/bodychains	138	46	foreign keys: insert into a parent of several rows that changes rows
+default/bodychains	40	=	integrity checks after a crash
+default/bodychains	40	=	integrity checks after the replay
+default/bodychains	80	=	integrity checks at the end
+default/bodychains	725	241	not run
+default/bodychains	50	16	pending
+default/bodychains	224	74	query not read to its end
+default/bodychains	148	49	read-only transactions
+default/bodychains	759	253	refused for the type
+default/bodychains	933	311	rows of several columns
+default/bodychains	125	41	selects with ORDER BY that gave rows
+default/bodychains	315	105	selects with ORDER BY with SQLite's error
+default/bodychains	759	253	skipped
+default/bodychains	2963	987	statements in a transaction
+default/bodychains	234	78	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/bodychains	204	68	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/bodychains	8	2	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/bodychains	166	55	statements that do nothing in a transaction, compared with SQLite
+default/bodychains	68	22	statements that do nothing, compared with SQLite
+default/bodychains	73	24	statements with arithmetic
+default/bodychains	26	8	statements with arithmetic with SQLite's error
+default/bodychains	2315	771	succeeded
+default/bodychains	121	40	texts of several statements in a transaction
+default/bodychains	103	34	texts of several statements of their own
+default/bodychains	10	3	texts of several statements that failed after a statement succeeded in a transaction
+default/bodychains	38	12	texts of several statements that failed after a statement succeeded of their own
+default/bodychains	10	3	texts of several statements that failed after a statement succeeded, as SQLite's error
+default/bodychains	20	6	texts of several statements that failed after a statement succeeded, as failed
+default/bodychains	18	6	texts of several statements that failed after a statement succeeded, as unknown
+default/bodychains	43	14	texts of several statements that failed at their first statement in a transaction
+default/bodychains	46	15	texts of several statements that failed at their first statement of their own
+default/bodychains	68	22	texts of several statements that ran to their end in a transaction
+default/bodychains	17	5	texts of several statements that ran to their end of their own
+default/bodychains	46	15	texts of several statements with a commit of each of two statements or more
+default/bodychains	8	2	texts of several statements with one commit
+default/bodychains	381	127	transactions committed
+default/bodychains	6	2	transactions not committed
+default/bodychains	136	45	transactions rolled back
+default/bodychains	10	3	transactions unknown
+default/bodychains	28	9	unknown
+default/bodychains	1155	385	updates and deletes
+default/bodychains	320	106	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/bodychains	108	36	updates and deletes of their own whose count of changes is compared with SQLite
+default/bodychains	132	44	updates and deletes that change no row, compared with SQLite
+default/bodychains	268	89	updates and deletes that succeeded and changed rows
+default/bodychains	357	119	updates and deletes with SQLite's error
+default/bodychains	10	3	updates with arithmetic that changed rows in a transaction
+default/bodychains	13	4	updates with arithmetic that changed rows of their own
+default/bodychains	19	6	updates with arithmetic that succeeded in a transaction
+default/bodychains	25	8	updates with arithmetic that succeeded of their own
+default/bodychains	823	274	upserts
+default/bodychains	135	45	upserts in a transaction whose count of changes is compared with SQLite
+default/bodychains	47	15	upserts of their own in the log, checked by the rules
+default/bodychains	43	14	upserts of their own whose count of changes is compared with SQLite
+default/bodychains	155	51	upserts refused by s4ql's rules
+default/bodychains	17	5	upserts that change no row, compared with SQLite
+default/bodychains	162	54	upserts with DO NOTHING that succeeded and changed a row
+default/bodychains	43	14	upserts with DO NOTHING that succeeded and changed no row
+default/bodychains	51	17	upserts with DO UPDATE that succeeded and changed a row
+default/bodychains	215	71	upserts with SQLite's error
+default/bodychains	23	7	writes with arithmetic in the log
 default/ordered	1002	334	NULL values in the log
 default/ordered	1515	505	SQLite's error
 default/ordered	56	18	close and open

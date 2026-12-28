@@ -598,6 +598,12 @@ type bugs struct {
 	groupsExistsLast bool
 	// groupsKnowNothing leaves out what such a WHERE decides.
 	groupsKnowNothing bool
+	// groupsTakeArm takes the order of the first arm of a UNION ALL for that of all of its rows.
+	groupsTakeArm bool
+	// groupsTurnWindow gives the groups beside a window function in an arm of a compound the directions of its ORDER BY.
+	groupsTurnWindow bool
+	// distinctOrders takes the rows of a DISTINCT over a join with a UNION ALL for ones that come in one order.
+	distinctOrders bool
 	// windowBodyScanned gives the rows of a body with a row_number() in the order in which it reads them, and not in that of the
 	// window.
 	windowBodyScanned bool
@@ -609,6 +615,9 @@ type bugs struct {
 	meetsUnmoved bool
 	// meetsZeroSame takes two rows that differ in the sign of a zero for the same row, so that their order decides nothing.
 	meetsZeroSame bool
+	// meetsArmsSame takes two rows of a UNION ALL that its columns do not tell apart for the same row, also where they differ in the sign
+	// of a zero.
+	meetsArmsSame bool
 	// mergedDrawn inserts the rows of a UNION with ON CONFLICT in the direction that the engine draws, and not ascending.
 	mergedDrawn bool
 	// mergedDescends inserts them descending by the columns that the ORDER BY does not have.
@@ -1341,6 +1350,9 @@ type foreignKeyBugs struct {
 	updateDeletes bool
 	// updateCounted counts the rows that a cascade changed among the changes of the statement.
 	updateCounted bool
+
+	// selectedCascaded runs an insert of a select that reads a table which its DO UPDATE changes by ON UPDATE CASCADE.
+	selectedCascaded bool
 }
 
 // cascadedOf the sink s of a statement, or nil: the rows that its cascades changed.

@@ -416,6 +416,26 @@ func apart(body *ast.Select) bool {
 // unquoted gives the name of the token text in lower case.
 func unquoted(text string) string { return strings.ToLower(strings.Trim(text, "\"'`[]")) }
 
+// columnIn gives the name of the column in the reference text, with its quotes and without the table before it.
+func columnIn(text string) string {
+	start, end := 0, byte(0)
+	for i := range len(text) {
+		switch c := text[i]; {
+		case end != 0:
+			if c == end {
+				end = 0
+			}
+		case c == '[':
+			end = ']'
+		case c == '"' || c == '\'' || c == '`':
+			end = c
+		case c == '.':
+			start = i + 1
+		}
+	}
+	return text[start:]
+}
+
 // tests reports whether x is a condition, or what holds one in parentheses, whose sides s4ql computes each on
 // its own.
 func tests(x ast.Expr) bool {
@@ -1818,25 +1838,40 @@ func always(x ast.Node) []ast.Node {
 // guards gives the conditions around the body of the WHERE w that are tested before those of w, as f says: those that
 // have one value for the statement, and, where s4ql merges the body, those that can choose the rows that are read.
 func (r *Raised) guards(w *ast.Where, f RaisedForm) []string {
-	m, ok := r.around[w]
-	if !ok || f.Once == nil {
+	if f.Once == nil {
 		return nil
 	}
 	f = f.soft()
-	f.columns = m.columns
 	var texts []string
-	for _, x := range split(m.where.X) {
-		if m.streamed {
-			// The body runs unless a condition without a column and without a subquery is not true.
-			if varies(x) {
+	streamed := false
+	m, ok := r.around[w]
+	f.columns = m.columns
+	for ok {
+		streamed = streamed || m.streamed
+		for _, x := range split(m.where.X) {
+			if streamed {
+				// The body runs unless a condition without a column and without a subquery is not true.
+				if varies(x) {
+					continue
+				}
+			} else if r.rank(x, false, f) == 2 {
 				continue
 			}
-		} else if r.rank(x, false, f) == 2 {
-			continue
+			texts = append(texts, "("+r.text(x, f)+")")
 		}
-		texts = append(texts, "("+r.text(x, f)+")")
+		if m, ok = r.around[m.where]; !ok {
+			break
+		}
+		// A column of the next body is one of those of the bodies inside it.
+		columns := map[string]string{}
+		for name, text := range m.columns {
+			if inner, ok := f.columns[unquoted(columnIn(text))]; ok {
+				columns[name] = inner
+			}
+		}
+		f.columns = columns
 	}
-	return append(texts, r.guards(m.where, f)...)
+	return texts
 }
 
 // fails reports whether an operator in x raises its error in the form f.

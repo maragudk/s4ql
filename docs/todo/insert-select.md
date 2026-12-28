@@ -8,7 +8,7 @@
 
 ### Decisions
 
-- **The `select` runs whole before the first row is written,** also where it does not read the table of the `insert`. SQLite holds the rows only where it reads that table or has a `returning`. One rule for every statement means that no statement reads its own rows, and that an error of the `select` always comes before the first write.
+- **The `select` runs whole before the first row is written,** also where it does not read the table of the `insert`. SQLite holds the rows only where it reads that table or has a `returning`. One rule for every statement means that no statement reads its own rows, and that an error of the `select` always comes before the first write. Where that could give another state than SQLite's, the statement is [refused](#a-select-that-reads-what-a-cascade-changes-2026-12-28).
 - **The rows count against `Options.SpoolLimit`,** together with what the `select` itself holds. Above it the statement fails with `ErrSpoolLimit` and writes nothing. Copy a larger table in several statements, each with a range of the key.
 - **The rows are inserted in the order in which the `select` gives them,** drawn where it has no `order by`. With an `on conflict` that is SQLite's order, or the statement is refused: see [below](#the-order-of-the-rows-under-on-conflict-2026-12-27).
 - **Types are checked before anything runs,** from the type of each result column, as for `values`. SQLite would convert some values and refuse others row by row.
@@ -76,3 +76,25 @@ It writes each row as its `select` gives it, so the order is that of the `select
 - **By hand:** `TestEngine_insertSelectOnConflict`, against SQLite.
 - **The profile `insertorder`** of `stmttest`, in slot 66, draws such inserts, and selects over [a body whose order shows](aggregates.md#the-order-of-a-body-2026-12-27), in the four generated checks. [Its README](../../internal/sql/stmt/stmttest/README.md#the-order-of-the-rows-of-an-insert-and-of-a-body) has the forms and the judge.
 - **Six planted bugs:** `meetsTaken`, `meetsInKey`, `meetsUnmoved`, `meetsZeroSame`, `mergedDrawn`, and `mergedDescends`.
+
+## A `select` that reads what a cascade changes, 2026-12-28
+
+`insert into p (k, u) select k, max(ref) + 20 from s ... on conflict (k) do update set u = excluded.u`, where `s.ref` references `p (u)` with `on update cascade`, changes the rows that its own `select` reads. SQLite writes each row before it computes the next one, so a later row can show what an earlier one changed. s4ql computes every row first, and left another table.
+
+### Decisions
+
+- **Such an `insert` is refused** before it runs: `INSERT of a SELECT that reads a table whose rows ON UPDATE CASCADE of its DO UPDATE changes`, with the offset of the table in the `select` (`readsCascaded` in `insertselect.go`). It is refused if the `do update` sets a column that a cascade follows, over any number of keys, and the `select` names a table that the cascade reaches, at any depth: in a body, an arm, or a subquery.
+- **A `select` that reads the target of the `insert` runs.** SQLite computes all its rows first, as s4ql does. That holds also where the table references itself.
+- **No other action comes into it.** An `insert` deletes no row and `do update` neither, so `on delete cascade` and `on delete set null` do not fire.
+- **A statement of `update` or `delete` has no body** in it: `with` before one, a CTE in a subquery, and a subquery in the `from` of a subquery are refused. The form of the cascade in an `update` was refused [before](schema.md#decisions-of-the-builder-of-on-update-cascade).
+
+**Rows of a `union all` that a zero alone tells apart.** `insert into d select k, v, z from (select 1 as k, v, z from m union all select 8, 1, 1.0) where true order by k, v, z on conflict (k) do nothing` stored the zero of another sign than SQLite. Rows that tie in every column may come in any order only if they are the same, and `0.0` and `-0.0` tie. The rule looked at the keys of a table, which the rows of a `union all` do not have. Such an `insert` is refused as one whose rows can meet and tie.
+
+### Known differences from SQLite
+
+- **More is refused than has to be.** A `select` that gives one row, or whose cascade reaches no row that it reads, is refused too, since s4ql reads the text and the schema alone.
+
+### Checks
+
+- **By hand:** `TestEngine_insertSelectCascaded` and `TestEngine_insertSelectOfArms`, against SQLite.
+- **The profile `bodychains`** draws both, and `stmttest.CascadeRefusals` and `stmttest.MeetRefusal` judge them. The planted bugs are `selectedCascaded` and `meetsArmsSame`.
