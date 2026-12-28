@@ -144,6 +144,19 @@ func AddingCalls(src string, s stmt.Statement, args []any, columnsOf func(name s
 		e.done = slices.Clone(done)
 		e.constant(core, a.calls[i].from)
 		text := with + "select " + e.text(n.Args[0].Bounds()) + " " + e.text(from)
+		// A part that is a term is as good as a constant, of the class that the text takes there.
+		constants := slices.Clone(e.done)
+		for _, constant := range []string{"abs(0)", "abs(0) + 0", "lower('')"} {
+			for _, part := range a.calls[i].parts {
+				e.replace(ast.Span{Start: part.Start, End: part.End}, constant)
+			}
+			constantly := with + "select " + e.text(n.Args[0].Bounds()) + " " + e.text(from)
+			e.done = slices.Clone(constants)
+			if _, err := stmt.Check(constantly); err == nil && len(a.calls[i].parts) > 0 {
+				text = constantly
+				break
+			}
+		}
 		e.done = done
 		if by := a.calls[i].by; by != nil {
 			text += " order by " + strings.Join(by, ", ")
@@ -162,6 +175,8 @@ type addedCall struct {
 	AddingCall
 	by   []string
 	from *addedFrom
+	// parts are the places in the text of the parts of the argument that are terms and no reals.
+	parts []stmt.Span
 }
 
 // adding reads the selects of a statement for their [AddingCall]s.
@@ -344,6 +359,7 @@ func (a *adding) read(q *stmt.Select, outer *addedFrom) []addedColumn {
 			c.Signed = c.Signed || real(term) && holdsColumn(argument, keyed.Column.Value)
 			c.by = append(c.by, quotedName(term.Column))
 		}
+		c.parts = from.partsOf(e.Operands[0], parts)
 		// A pinned real can still be either zero.
 		same := slices.DeleteFunc(slices.Concat(ordered, pinned), func(key string) bool { return from.real(key) })
 		c.Settled = c.Settled || !argument.Random() && !holdsOther(withoutParts(argument, parts), same)
@@ -437,6 +453,18 @@ func withoutParts(e stmt.Expression, parts []stmt.Expression) stmt.Expression {
 		e.Operands[i] = withoutParts(o, parts)
 	}
 	return e
+}
+
+// partsOf gives the places of the largest parts of e that are one of parts, as [addedFrom.keyed] gives them, but for a column alone.
+func (f *addedFrom) partsOf(e stmt.Expression, parts []stmt.Expression) []stmt.Span {
+	if slices.ContainsFunc(parts, f.keyed(e).Equal) {
+		return []stmt.Span{e.Span}
+	}
+	var spans []stmt.Span
+	for _, o := range e.Operands {
+		spans = append(spans, f.partsOf(o, parts)...)
+	}
+	return spans
 }
 
 // holdsOther reports whether e has a column that is none of the names, or what a text does not say the value of.
