@@ -81,6 +81,8 @@ func (c condition) pins(b limitBugs) bool {
 	if c.position < 0 || c.match && !b.pinLeftOn {
 		return false
 	}
+	// The planted bug constantsServeNothing is of the access alone.
+	c.unserved = false
 	switch c.op {
 	case stmt.OpEqual:
 		return !c.perRow() || c.paired && b.pinPaired
