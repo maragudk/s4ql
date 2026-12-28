@@ -60,13 +60,16 @@ Bisecting over built test binaries of each merge (`git archive` and `go test -c`
 
 At 1,000 seeds the four bugs of the spool are back: `spoolFirstTerm` 178, `spoolEvictBest` 452, and `spoolFirstDirection` 246, exactly their old counts, and `spoolReverseTies` 413 where it had 385, since it also reverses the rows of a RETURNING in Go. `noRowMatches` is found by 972, `orderFirstColumn` by 604, `orderPlainIndex` by 242, and `pinPart` by 727.
 
-10,000 seeds of 150 steps of `TestEngine_keptState` found no fault in 53 s. Three faults put in by hand each fail its 40 seeds: a `conn.refresh` that trusts the last schema, a rolled back transaction whose version of the schema stays, and a roll back that leaves `conn.free`.
+On a loaded machine, with the review's findings fixed: the 1,000 seeds of the control of `selectlist` with `hammer` passed in 2 min 38 s, `TestSimulation` with 100 seeds in 22 min 51 s, `TestDifferential -sequences 400` in 62 min 54 s, and the whole package of the engine in 60 min.
+
+10,000 seeds of 150 steps of the first form of `TestEngine_keptState` found no fault in 53 s, and 5,000 of its last, which compares more, in 61 s. Three faults put in by hand each fail its 40 seeds: a `conn.refresh` that trusts the last schema, a rolled back transaction whose version of the schema stays, and a roll back that leaves `conn.free`.
 
 ### What didn't work
 
 - The first 30,000-seed run of the search held 16 GB, since each seed's instance and its two databases of SQLite lived to the end of the test. Each seed closes its own now.
 - The search first reported differences that were its own: SQLite prepares on a stale schema after an `alter table` that failed and a `rollback`, and gave `no such column: "v4"` for a table that was gone. The oracle now steps a read of `sqlite_schema` after each end of a transaction. s4ql reads the version of the schema at each start of a transaction and looks up every table with a step, so it does not meet this.
 - `RollbackTo` without its restore of `conn.free` passes `TestEngine_keptState`: a temporary table is then lost to later statements, and nothing else happens. `TestTx_keyTables` holds that rule.
+- `go test -count=1 ./internal/engine/` ended at Go's 10 minutes for a package on the loaded machine (`FAIL maragu.dev/s4ql/internal/engine 600.320s`). It passed with `-timeout 2h`.
 
 ### What I learned
 
