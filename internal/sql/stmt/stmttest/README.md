@@ -1070,7 +1070,7 @@ The other profiles draw what their model holds, so where two features meet, few 
 
 `bodychains` draws the compositions that a rule for one body does not see. `bodyChainSequence` in `bodychains.go` writes each call as text, over a table `m` with a zero of each sign and integers whose sum overflows in some order, and a table `p` with a key of two columns.
 
-- **A chain** (`bodyChainDraw.chain`) has mostly two to five bodies, some longer. Each reads the one before it, or a table, and is a selection, a DISTINCT, a GROUP BY, a window function, a join, a compound, or an ORDER BY with a LIMIT. It is a CTE or a subquery in FROM. The select around it shows the order of the rows in a `min`, a `max`, a sum, a DISTINCT, or a group.
+- **A chain** (`bodyChainDraw.chain`) has mostly two to five bodies, some longer. Each reads the one before it, or a table, and is a selection, a DISTINCT, a GROUP BY, a window function, a join, a compound, or an ORDER BY with a LIMIT. It is a CTE or a subquery in FROM. The select around it shows the order of the rows in a `min`, a `max`, a DISTINCT, or a group, or adds them.
 - **Two selects of five are over groups** (`bodyChainDraw.known`) whose order SQLite takes from what stands around or in them, or cannot: over an ordered body behind another or behind a join, beside a condition or an EXISTS, over the arms of a UNION ALL, and beside a window function in an arm. Each planted bug of that order has a draw of its own.
 - **An insert** writes the rows of such a select into `d`, some of them with ON CONFLICT and with rows that a zero alone tells apart.
 - **An upsert of `parents`** (`bodyChainDraw.cascading`) sets the column that `children` references with ON UPDATE CASCADE, from a select that reads `children` or not.

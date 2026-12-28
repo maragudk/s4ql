@@ -129,3 +129,47 @@ The retired bug `distinctOrders`, and the kinds that are gone from the files in 
 ### Future work
 
 What the review found in the checks and is left is in `/docs/todo/oracle.md`.
+
+## Step 4: Counts, the merge with `main`, and the last runs
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** As in step 1.
+**Interpretation:** Count again what the checks reach, give a reason for every floor that falls, merge `origin/main`, and run the checks of the change on the final tree.
+**Inferred intent:** A kind that no longer comes up should be gone on purpose.
+
+### What I did
+
+Counted with `S4QL_RECOUNT=1` in `/internal/engine` and `/internal/sqlite/crosscheck/drivercheck`, took out the kinds that a sum had shown, and wrote the reason and the date beside each. Merged `main` with its new rule for a `limit` beside a subquery, and counted again.
+
+### Why
+
+The floors are what tells a later reader that a check still does its work.
+
+### What worked
+
+The recount showed a loss that no test had: the profile `forward` reached `UNION ALL and UNION as a body` 26 times where it had been 62. A statement there has several sums, and each had left its order open one time in seven or more, so many statements were refused. With fewer open orders the profile reaches what it did.
+
+### What didn't work
+
+Seventeen sequences of the profile `aggregates` failed with `an argument of type float32 for SQLite`: the new rules passed the arguments on as Go has them, not as SQLite binds them.
+
+`TestErrNotSupported` failed with `Expected "GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain", but got "… compared with …"`: the example of that refusal was a sum of integers, which no order changes any more. The example reads a zero now.
+
+### What I learned
+
+A refusal that a change makes unnecessary can still be the example of a form in `/docs/dialect.md`.
+
+### What was tricky
+
+`total.go` had a change on both sides in the same place. The order of the sums of a subquery is asked first, and then the column around the subquery stands in for its rows.
+
+### What warrants review
+
+The notes "Left out on 2026-12-28" in the four `.kinds` files.
+
+### Future work
+
+None beyond `/docs/todo/aggregates.md` and `/docs/todo/oracle.md`.
