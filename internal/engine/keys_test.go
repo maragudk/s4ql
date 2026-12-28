@@ -659,8 +659,8 @@ func TestEngine_limitWithKeyOfSeveralColumns(t *testing.T) {
 		d.refused(ties, "2", "select * from t order by v limit 2")
 		d.refused(ties, "2", "select * from t order by a limit 2")
 		d.refused(ties, "2", `select * from t order by v, "order" limit 2`)
-		// A condition that pins a column does not take its place in the ORDER BY.
-		d.refused(ties, "2", `select * from t where a = 1 order by "order" limit 2`)
+		// A condition that pins a column takes its place in the ORDER BY.
+		d.draws(true, `select * from t where a = 1 order by "order" limit 2`)
 		access, ok := engine.PathAccessOf(`select * from t where a = 1 order by "order", a limit 2`, d.table("t"), nil, nil, engine.Path{})
 		is.True(t, ok && access.Delivered, "the column that the condition pins costs no sort")
 		// The name of the table before a column makes no join.

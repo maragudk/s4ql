@@ -46,6 +46,10 @@ func TestMeetRefusal(t *testing.T) {
 		{"should take a UNION ALL of one row for each arm, over a compound of another width", "insert into d select max(k), count(*), 0.0 from (select k from m union all select k from m) union all select 9, 3, 0.5 on conflict (k) do nothing", ""},
 		{"should refuse rows with a random default that is the same in each", "insert into r (v) select k from m where true on conflict (id) do nothing", unordered},
 		{"should take rows with a random default that differs", "insert into b (v) select g from m where true on conflict (id) do nothing", ""},
+		{"should refuse rows of a pinned column, which decides nothing here", "insert into d select g, v, 0.0 from m where v = 7 on conflict do nothing", unordered},
+		{"should refuse rows whose other columns are computed from the one that meets", "insert into d select g, g + 1, 0.0 from m where true on conflict do nothing", unordered},
+		{"should refuse the rows of a DISTINCT with a pinned column", "insert into d select distinct g, v, 0.0 from m where v = 7 on conflict do nothing", unordered},
+		{"should refuse the rows of a DISTINCT that are computed from the column that meets", "insert into d select distinct g, g + 1, 0.0 from m where true on conflict do nothing", unordered},
 		{"should take rows without ON CONFLICT", "insert into d select g, v, z from m", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {

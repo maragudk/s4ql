@@ -2642,6 +2642,10 @@ type build struct {
 	assigned []assigned
 	// list is the select list of a query of [Project.Results], once its names are resolved, or nil.
 	list *resultList
+	// shown are the positions of the columns that the query gives, where list is nil, and pins the columns that its
+	// conditions pin.
+	shown []int
+	pins  pins
 	// agg is the [Aggregate] node of an aggregate query, whose WHERE resolves names with
 	// aggregates allowed before failing with `misuse of aggregate`, or nil.
 	agg *Aggregate
@@ -2829,6 +2833,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			}
 		}
 		b.typed(src.(*scan).table, nil, p.positions)
+		b.shown = p.positions
 		if p.src, err = b.ordered(ctx, src.(*scan), f, o, l); err != nil {
 			return nil, err
 		}
@@ -3015,6 +3020,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := b.types(f, s, conditions); err != nil {
 		return nil, err
 	}
+	b.pins = b.how.bugs.pinsOf(conditions)
 	var n int64
 	if l != nil {
 		var err error
@@ -3033,7 +3039,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		return nil, err
 	} else if numbered := b.list.numbersRows(s.table, o, total); s.streams && !b.order.grouped {
 		if !numbered {
-			if err := b.level.total(b.how, total, l); err != nil {
+			if err := b.level.total(b.how, total, l, b.pins); err != nil {
 				return nil, err
 			}
 		}

@@ -1002,7 +1002,8 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		d.run("create table o (k int primary key, u int not null) strict, without rowid").ok()
 		d.run("create unique index o_u on o (u)").ok()
 		is.Equal(t, "o_u", run("select x.u, g.k from (select u, count(*) over () as c from o) as x join g on g.k = x.u order by x.u, g.k limit 1")["statement.order.unique"])
-		is.Equal(t, "o_u", run("select g.k from g join o on o.k = g.k order by g.k, o.u limit 1")["statement.order.unique"])
+		is.Equal(t, "o_u", run("select g.k, o.k from g join o on o.k = g.k order by g.k, o.u limit 1")["statement.order.unique"])
+		is.Equal(t, "", run("select g.k from g join o on o.k = g.k order by g.k, o.u limit 1")["statement.order.unique"])
 		is.Equal(t, "", run("select g.k from g join o on o.k = g.k order by g.k, o.k limit 1")["statement.order.unique"])
 	})
 

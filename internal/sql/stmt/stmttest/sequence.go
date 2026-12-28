@@ -239,6 +239,8 @@ type Sequence struct {
 	windows *windowSequence
 	// uniqueOrders draws every call of a sequence of [Profile.UniqueOrders], or is nil.
 	uniqueOrders *uniqueOrderSequence
+	// limitTexts draws every call of a sequence of [Profile.LimitTexts], or is nil.
+	limitTexts *limitTextSequence
 	// forward draws the calls of [Profile.Forward], or is nil.
 	forward *forwardSequence
 	// live are the folds of the names of the tables for which the sequence wrote a create table, and
@@ -317,6 +319,9 @@ func (q *Sequence) IndexNames() []string {
 	}
 	if q.uniqueOrders != nil {
 		names = append(names, q.uniqueOrders.indexes...)
+	}
+	if q.limitTexts != nil {
+		names = append(names, q.limitTexts.indexes...)
 	}
 	if q.cte != nil {
 		names = append(names, q.cte.indexes...)
@@ -685,6 +690,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaUniqueOrders) {
 		q.uniqueOrders = newUniqueOrderSequence(q.entity(areaUniqueOrders, "tables"))
+	}
+	if p.on(areaLimitTexts) {
+		q.limitTexts = newLimitTextSequence(q.entity(areaLimitTexts, "tables"))
 	}
 	if p.on(areaForward) {
 		q.forward = newForwardSequence(q.entity(areaForward, "tables"))
@@ -2742,6 +2750,9 @@ type Call struct {
 	Lookup string
 	// Nested names the form of a statement of [nestedSequence], or is "".
 	Nested string
+	// Decided says what decides the LIMIT or the row_number of a statement of [limitTextSequence], after its form, or is
+	// "". s4ql does not refuse a call that has it.
+	Decided string
 	// Errors names the errors that the text of an insert of [Profile.InsertErrors] has, of which SQLite gives one.
 	Errors []string
 	// Typed is Src with its parameters as numbers or names, or nil for a call that [Retype] can write anew.
@@ -2840,6 +2851,9 @@ func (q *Sequence) OpeningLen() int {
 	}
 	if q.uniqueOrders != nil {
 		return len(q.uniqueOrders.queue)
+	}
+	if q.limitTexts != nil {
+		return len(q.limitTexts.queue)
 	}
 	if q.cte != nil {
 		return len(q.cte.queue)
@@ -3108,6 +3122,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.uniqueOrders != nil {
 		return q.uniqueOrders.next(q.stream(areaUniqueOrders))
+	}
+	if q.limitTexts != nil {
+		return q.limitTexts.next(q.stream(areaLimitTexts))
 	}
 	if q.joins != nil && q.joins.chained {
 		return q.joins.next(q.stream(areaChains))

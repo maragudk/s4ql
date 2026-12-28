@@ -148,7 +148,7 @@ func TestSelectedPlan_Judge(t *testing.T) {
 	})
 
 	t.Run("should ask for the refusal of the select", func(t *testing.T) {
-		plan, err := planSelected(t, forward, "insert into b (k, h) select h, h from a where k < 9 order by h limit 2")
+		plan, err := planSelected(t, forward, "insert into b (k, h) select k, h from a where k < 9 order by h limit 2")
 		is.NotError(t, err)
 		is.Equal(t, 1, len(plan.Refusals))
 		_, failure := plan.Judge(stmttest.SelectedAnswer{})

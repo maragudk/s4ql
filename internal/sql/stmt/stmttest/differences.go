@@ -345,7 +345,7 @@ func Differences() []Difference {
 		},
 		{
 			ID: "limit-that-can-tie", Class: ErrorForAnswer,
-			When:   "a LIMIT stands without an ORDER BY that holds a unique key",
+			When:   "a LIMIT stands where rows can tie: its ORDER BY and the columns that the WHERE pins by = hold no unique key, and the list can show which of the tied rows it is",
 			Record: "todo/limit-order.md", Words: "LIMIT without ORDER BY",
 			Excuses: []string{
 				"a refusal, judged by the model of the statement or by the rules, where SQLite answers",

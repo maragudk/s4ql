@@ -460,14 +460,14 @@ func TestEngine_orderBy(t *testing.T) {
 			{src: "select k from t limit 1", want: fmt.Sprintf(unordered, 22)},
 			{src: "select * from t limit 0", want: fmt.Sprintf(unordered, 22)},
 			{src: "select k from t limit ?", args: []any{int64(3)}, want: fmt.Sprintf(unordered, 22)},
-			// A condition that pins the key to one row does not make the order total.
-			{src: "select k from t where k = 1 limit 1", want: fmt.Sprintf(unordered, 34)},
+			// A condition that leaves one row by two bounds of the key does not make the order total.
+			{src: "select k from t where k >= 1 and k <= 1 limit 1", want: fmt.Sprintf(unordered, 46)},
 			{src: "select k from t where a = 1 and b is null limit 5", want: fmt.Sprintf(unordered, 48)},
 			{src: "select k from t order by a limit 1", want: fmt.Sprintf(ties, 33)},
 			{src: "select k from t order by a desc, b limit 0", want: fmt.Sprintf(ties, 41)},
 			// An order that an index delivers ties too, where it does not hold the key.
 			{src: "select k from t where a = 1 order by c desc limit 2", want: fmt.Sprintf(ties, 50)},
-			{src: "select k from t where k = 5 order by b limit ?", args: []any{int64(1)}, want: fmt.Sprintf(ties, 45)},
+			{src: "select k from t where k > 5 order by b limit ?", args: []any{int64(1)}, want: fmt.Sprintf(ties, 45)},
 		} {
 			got := i.queryValues(test.src, values(test.args))
 			is.Equal(t, "not supported", got.err, test.src)

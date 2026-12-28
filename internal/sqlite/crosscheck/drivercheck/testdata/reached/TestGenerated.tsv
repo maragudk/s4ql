@@ -19,7 +19,7 @@ mixed	666	222	call query
 mixed	361	120	call query row
 mixed	121	40	call query row with arguments
 mixed	234	78	call query with arguments
-mixed	4211	1403	compared with SQLite
+mixed	4213	1404	compared with SQLite
 mixed	54	18	createindex already exists
 mixed	14	4	createindex attempt to write a readonly database
 mixed	17	5	createindex no such column
@@ -36,7 +36,7 @@ mixed	62	20	dropindex ok
 mixed	84	28	droptable no such table
 mixed	109	36	droptable ok
 mixed	853	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-mixed	6	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+mixed	5	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
 mixed	31	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 mixed	57	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
 mixed	42	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
@@ -51,7 +51,7 @@ mixed	3	1	excused: an evaluation error of arithmetic, which SQLite's result of i
 mixed	6	=	excused: an insert that computes a default, checked against s4ql's rule
 mixed	45	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 mixed	13	=	excused: an upsert refused by the rules of its types, checked against s4ql's rules
-mixed	65	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
+mixed	64	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 mixed	12	=	excused: mattn's result of the statement before a last statement with RETURNING, where s4ql gives SQLite's count
 mixed	5	=	excused: spaces that mattn trims and SQLite does not take for spaces
 mixed	11	=	excused: the wrong number of arguments of a text of several statements, checked against s4ql's rule
@@ -73,7 +73,7 @@ mixed	32	10	other syntax error
 mixed	3	1	reached: != on the key ok
 mixed	16	5	reached: < on the key ok
 mixed	11	3	reached: <= on the key ok
-mixed	5	1	reached: = on another column ok
+mixed	6	2	reached: = on another column ok
 mixed	17	5	reached: = on the key ok
 mixed	4	1	reached: > on another column ok
 mixed	10	3	reached: > on the key ok
@@ -83,7 +83,7 @@ mixed	10	3	reached: LIMIT by an argument ok
 mixed	5	1	reached: LIMIT with an argument that is a negative integer not supported
 mixed	5	1	reached: LIMIT with an argument that is a real not supported
 mixed	5	1	reached: LIMIT with an argument that is text not supported
-mixed	5	1	reached: LIMIT without ORDER BY not supported
+mixed	4	1	reached: LIMIT without ORDER BY not supported
 mixed	5	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
 mixed	4	1	reached: NULL argument into a column that takes NULL ok
 mixed	4	1	reached: NULL argument into the key NOT NULL constraint failed
@@ -105,13 +105,13 @@ mixed	13	4	reached: SET of the key ok, rows changed
 mixed	15	5	reached: SET with a value of another type a value of another type
 mixed	5	1	reached: SET with argument nil ok, no row found
 mixed	3	1	reached: WHERE that gives every row of a table with rows
-mixed	17	5	reached: WHERE that gives no row of a table with rows
+mixed	18	6	reached: WHERE that gives no row of a table with rows
 mixed	6	2	reached: WHERE that gives some rows of a table
 mixed	13	4	reached: WHERE that reads a get of one key ok
 mixed	7	2	reached: WHERE that reads a scan between two bounds ok
 mixed	8	2	reached: WHERE that reads a scan to an upper bound ok
 mixed	6	2	reached: WHERE that reads no row ok
-mixed	22	7	reached: WHERE that tests a column more than once ok
+mixed	23	7	reached: WHERE that tests a column more than once ok
 mixed	11	3	reached: WHERE with a column in double quotes that the table does not have no such column
 mixed	6	2	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
 mixed	4	1	reached: WHERE with a column that the table does not have in a comparison, alone no such column
@@ -150,9 +150,9 @@ mixed	11	3	reached: argument string that is not valid UTF-8
 mixed	14	4	reached: argument string with NUL
 mixed	9	3	reached: argument uint64
 mixed	4	1	reached: argument uint64 above int64
-mixed	6	2	reached: comparison with a subquery ok
+mixed	7	2	reached: comparison with a subquery ok
 mixed	3	1	reached: comparison with argument []uint8 ok
-mixed	10	3	reached: comparison with argument int64 ok
+mixed	11	3	reached: comparison with argument int64 ok
 mixed	6	2	reached: comparison with argument string ok
 mixed	6	2	reached: comparison with literal blob ok
 mixed	22	7	reached: comparison with literal integer ok
@@ -276,13 +276,13 @@ mixed	6	2	reached: rows: through exec: fails
 mixed	4	1	reached: rows: through prepare, exec several times: fails
 mixed	3	1	reached: rows: through prepare, query: fails
 mixed	4	1	reached: rows: through query: fails
-mixed	33	11	reached: select * of 1 columns ok
+mixed	34	11	reached: select * of 1 columns ok
 mixed	43	14	reached: select * of 2 columns ok
 mixed	37	12	reached: select * of 3 columns ok
 mixed	11	3	reached: select * with NULL ok
 mixed	33	11	reached: select of a name that the table does not have no such column
-mixed	93	31	reached: select of names ok
-mixed	3	1	reached: select with a subquery through prepare, query ok
+mixed	94	31	reached: select of names ok
+mixed	4	1	reached: select with a subquery through prepare, query ok
 mixed	11	3	reached: several statements through prepare, exec not supported
 mixed	5	1	reached: several statements through prepare, exec several times not supported
 mixed	5	1	reached: several statements through prepare, query not supported
@@ -329,15 +329,15 @@ mixed	11	3	reached: several statements: update that ran
 mixed	4	1	reached: several statements: update with a parameter that ran
 mixed	49	16	reached: several statements: with arguments failed
 mixed	4	1	reached: several statements: with arguments ok
-mixed	24	8	reached: statement whose subqueries each found one row or none, judged
-mixed	6	2	reached: subquery compared by != on either side ok
-mixed	14	4	reached: subquery compared by = on either side ok
-mixed	6	2	reached: subquery compared by = with its value on the left ok
+mixed	26	8	reached: statement whose subqueries each found one row or none, judged
+mixed	7	2	reached: subquery compared by != on either side ok
+mixed	15	5	reached: subquery compared by = on either side ok
+mixed	7	2	reached: subquery compared by = with its value on the left ok
 mixed	3	1	reached: subquery compared by > on either side ok
 mixed	5	1	reached: subquery of LIMIT 0
 mixed	3	1	reached: subquery of another table ok
-mixed	22	7	reached: subquery of the table of its statement ok
-mixed	17	5	reached: subquery that finds no row
+mixed	24	8	reached: subquery of the table of its statement ok
+mixed	19	6	reached: subquery that finds no row
 mixed	12	4	reached: subquery whose first row has a value
 mixed	792	264	reached: table read back after an update or a delete
 mixed	5	1	reached: update WHERE that reads a get of one key ok, rows changed
@@ -388,10 +388,10 @@ mixed	7	2	reached: value on the left of <= no such column
 mixed	13	4	reached: value on the left of <= not supported
 mixed	5	1	reached: value on the left of <= wrong number of arguments
 mixed	7	2	reached: value on the left of = a value of another type
-mixed	32	10	reached: value on the left of = finds no row
+mixed	33	11	reached: value on the left of = finds no row
 mixed	5	1	reached: value on the left of = finds rows
 mixed	15	5	reached: value on the left of = no such column
-mixed	21	7	reached: value on the left of = not supported
+mixed	20	6	reached: value on the left of = not supported
 mixed	11	3	reached: value on the left of = wrong number of arguments
 mixed	12	4	reached: value on the left of > a value of another type
 mixed	17	5	reached: value on the left of > finds no row
@@ -421,7 +421,7 @@ mixed	4	1	read-only transaction: rows left open
 mixed	6	2	read-only transaction: select ok with rows
 mixed	12	4	select no rows
 mixed	260	86	select no such table
-mixed	156	52	select ok
+mixed	157	52	select ok
 mixed	50	16	select ok with rows
 mixed	26	8	select wrong number of arguments
 mixed	249	83	write transaction begin ok
@@ -2359,7 +2359,7 @@ order	331	110	call query
 order	152	50	call query row
 order	54	18	call query row with arguments
 order	129	43	call query with arguments
-order	1925	641	compared with SQLite
+order	1927	642	compared with SQLite
 order	141	47	createindex already exists
 order	4	1	createindex attempt to write a readonly database
 order	13	4	createindex no such column
@@ -2376,7 +2376,7 @@ order	29	9	dropindex ok
 order	28	9	droptable no such table
 order	30	10	droptable ok
 order	187	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-order	15	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+order	13	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
 order	3	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 order	36	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
 order	16	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
@@ -2395,11 +2395,11 @@ order	365	121	insert with a parameter ok
 order	12	4	reached: != on another column ok
 order	13	4	reached: != on the key ok
 order	22	7	reached: < on another column ok
-order	35	11	reached: < on the key ok
+order	36	12	reached: < on the key ok
 order	24	8	reached: <= on another column ok
 order	28	9	reached: <= on the key ok
-order	146	48	reached: = on another column ok
-order	35	11	reached: = on the key ok
+order	147	49	reached: = on another column ok
+order	36	12	reached: = on the key ok
 order	17	5	reached: > on another column ok
 order	29	9	reached: > on the key ok
 order	20	6	reached: >= on another column ok
@@ -2408,15 +2408,15 @@ order	9	3	reached: IS NOT NULL on another column ok
 order	6	2	reached: IS NOT NULL on the key ok
 order	58	19	reached: IS NULL on another column ok
 order	7	2	reached: IS NULL on the key ok
-order	27	9	reached: LIMIT by an argument ok
+order	28	9	reached: LIMIT by an argument ok
 order	11	3	reached: LIMIT that cuts
-order	7	2	reached: LIMIT under an ORDER BY that can tie not supported
+order	6	2	reached: LIMIT under an ORDER BY that can tie not supported
 order	7	2	reached: LIMIT with an argument that is NULL not supported
 order	8	2	reached: LIMIT with an argument that is a blob not supported
 order	22	7	reached: LIMIT with an argument that is a negative integer not supported
 order	9	3	reached: LIMIT with an argument that is a real not supported
 order	13	4	reached: LIMIT with an argument that is text not supported
-order	8	2	reached: LIMIT without ORDER BY not supported
+order	7	2	reached: LIMIT without ORDER BY not supported
 order	5	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
 order	11	3	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 order	39	13	reached: NULL argument into a column that takes NULL ok
@@ -2433,16 +2433,16 @@ order	3	1	reached: SET of the key NOT NULL constraint failed
 order	6	2	reached: SET of the key UNIQUE constraint failed
 order	3	1	reached: SET of the key ok, rows changed
 order	8	2	reached: WHERE that gives every row of a table with rows
-order	79	26	reached: WHERE that gives no row of a table with rows
+order	80	26	reached: WHERE that gives no row of a table with rows
 order	34	11	reached: WHERE that gives some rows of a table
-order	29	9	reached: WHERE that reads a get of one key ok
+order	30	10	reached: WHERE that reads a get of one key ok
 order	10	3	reached: WHERE that reads a scan between two bounds ok
 order	13	4	reached: WHERE that reads a scan between two bounds that hold no key ok
 order	20	6	reached: WHERE that reads a scan from a lower bound ok
-order	136	45	reached: WHERE that reads a scan of every row ok
+order	137	45	reached: WHERE that reads a scan of every row ok
 order	27	9	reached: WHERE that reads a scan to an upper bound ok
 order	12	4	reached: WHERE that reads no row ok
-order	79	26	reached: WHERE that tests a column more than once ok
+order	80	26	reached: WHERE that tests a column more than once ok
 order	5	1	reached: WHERE with a column in double quotes that the table does not have no such column
 order	6	2	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
 order	5	1	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
@@ -2474,7 +2474,7 @@ order	29	9	reached: comparison with argument string ok
 order	35	11	reached: comparison with literal blob ok
 order	5	1	reached: comparison with literal empty blob ok
 order	14	4	reached: comparison with literal empty text ok
-order	129	43	reached: comparison with literal integer ok
+order	132	44	reached: comparison with literal integer ok
 order	4	1	reached: comparison with literal null ok
 order	8	2	reached: comparison with literal real -0.0 ok
 order	45	15	reached: comparison with literal real ok
@@ -2529,10 +2529,10 @@ order	104	34	reached: literal null
 order	250	83	reached: literal real
 order	8	2	reached: literal real -0.0
 order	211	70	reached: literal text
-order	217	72	reached: select * of 3 columns ok
+order	218	72	reached: select * of 3 columns ok
 order	56	18	reached: select * with NULL ok
 order	13	4	reached: select of a name that the table does not have no such column
-order	234	78	reached: select of names ok
+order	235	78	reached: select of names ok
 order	34	11	reached: select of names with NULL ok
 order	98	32	reached: table read back after an update or a delete
 order	6	2	reached: update WHERE that reads a get of one key ok, rows changed
@@ -2558,7 +2558,7 @@ order	3	1	read-only transaction: rows left open
 order	10	3	read-only transaction: select ok with rows
 order	23	7	select no rows
 order	74	24	select no such table
-order	330	110	select ok
+order	331	110	select ok
 order	138	46	select ok with rows
 order	98	32	write transaction begin ok
 order	5	1	write transaction commit ok after a create table
@@ -2886,7 +2886,7 @@ subquery	453	151	call query
 subquery	268	89	call query row
 subquery	190	63	call query row with arguments
 subquery	322	107	call query with arguments
-subquery	2181	727	compared with SQLite
+subquery	2205	735	compared with SQLite
 subquery	60	20	createindex already exists
 subquery	8	2	createindex attempt to write a readonly database
 subquery	5	1	createindex no such column
@@ -2902,7 +2902,7 @@ subquery	14	4	dropindex ok
 subquery	20	6	droptable no such table
 subquery	14	4	droptable ok
 subquery	250	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-subquery	52	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+subquery	25	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
 subquery	10	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 subquery	3	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
 subquery	17	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
@@ -2910,7 +2910,7 @@ subquery	16	=	excused: a statement while the rows of the transaction are open, c
 subquery	3	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 subquery	18	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
 subquery	30	=	excused: a subquery of a column of another type than the column that it is compared with, checked against s4ql's rule
-subquery	19	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
+subquery	22	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
 subquery	88	=	excused: a value of another type than its column, checked against s4ql's rule
 subquery	31	=	excused: an argument of the LIMIT of a subquery that is no integer from 0, checked against s4ql's rule
 subquery	29	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
@@ -2923,25 +2923,25 @@ subquery	5	1	insert with a parameter argument of a type not supported
 subquery	101	33	insert with a parameter no such table
 subquery	188	62	insert with a parameter ok
 subquery	3	1	reached: != on another column ok
-subquery	6	2	reached: != on the key ok
+subquery	9	3	reached: != on the key ok
 subquery	12	4	reached: < on another column ok
 subquery	18	6	reached: < on the key ok
-subquery	20	6	reached: <= on another column ok
-subquery	17	5	reached: <= on the key ok
-subquery	107	35	reached: = on another column ok
-subquery	108	36	reached: = on the key ok
-subquery	7	2	reached: > on another column ok
-subquery	17	5	reached: > on the key ok
+subquery	21	7	reached: <= on another column ok
+subquery	18	6	reached: <= on the key ok
+subquery	111	37	reached: = on another column ok
+subquery	133	44	reached: = on the key ok
+subquery	8	2	reached: > on another column ok
+subquery	22	7	reached: > on the key ok
 subquery	10	3	reached: >= on another column ok
-subquery	19	6	reached: >= on the key ok
+subquery	21	7	reached: >= on the key ok
 subquery	4	1	reached: IS NOT NULL on another column ok
 subquery	9	3	reached: IS NOT NULL on the key ok
 subquery	13	4	reached: IS NULL on another column ok
 subquery	16	5	reached: IS NULL on the key ok
-subquery	66	22	reached: LIMIT by an argument ok
+subquery	68	22	reached: LIMIT by an argument ok
 subquery	7	2	reached: LIMIT that cuts
-subquery	28	9	reached: LIMIT under an ORDER BY that can tie not supported
-subquery	33	11	reached: LIMIT without ORDER BY not supported
+subquery	19	6	reached: LIMIT under an ORDER BY that can tie not supported
+subquery	11	3	reached: LIMIT without ORDER BY not supported
 subquery	5	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 subquery	13	4	reached: NULL argument into a column that takes NULL ok
 subquery	5	1	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
@@ -2954,13 +2954,13 @@ subquery	8	2	reached: SET of a column in double quotes that the table does not h
 subquery	9	3	reached: SET of a column that the table does not have no such column
 subquery	3	1	reached: SET of the key NOT NULL constraint failed
 subquery	3	1	reached: SET of the key UNIQUE constraint failed
-subquery	9	3	reached: SET of the key ok, rows changed
+subquery	8	2	reached: SET of the key ok, rows changed
 subquery	29	9	reached: SET with a value of another type a value of another type
 subquery	8	2	reached: SET with argument nil ok, no row found
 subquery	4	1	reached: WHERE that gives every row of a table with rows
-subquery	63	21	reached: WHERE that gives no row of a table with rows
-subquery	18	6	reached: WHERE that gives some rows of a table
-subquery	63	21	reached: WHERE that tests a column more than once ok
+subquery	68	22	reached: WHERE that gives no row of a table with rows
+subquery	21	7	reached: WHERE that gives some rows of a table
+subquery	73	24	reached: WHERE that tests a column more than once ok
 subquery	6	2	reached: WHERE with a column in double quotes that the table does not have no such column
 subquery	15	5	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
 subquery	8	2	reached: WHERE with a value of another type a value of another type
@@ -2979,16 +2979,16 @@ subquery	113	37	reached: argument float64
 subquery	198	66	reached: argument int64
 subquery	6	2	reached: argument nil
 subquery	123	41	reached: argument string
-subquery	217	72	reached: comparison with a subquery ok
+subquery	245	81	reached: comparison with a subquery ok
 subquery	4	1	reached: comparison with argument []uint8 ok
-subquery	11	3	reached: comparison with argument float64 ok
-subquery	20	6	reached: comparison with argument int64 ok
-subquery	6	2	reached: comparison with argument string ok
+subquery	14	4	reached: comparison with argument float64 ok
+subquery	23	7	reached: comparison with argument int64 ok
+subquery	7	2	reached: comparison with argument string ok
 subquery	13	4	reached: comparison with literal blob ok
 subquery	3	1	reached: comparison with literal empty text ok
-subquery	43	14	reached: comparison with literal integer ok
+subquery	45	15	reached: comparison with literal integer ok
 subquery	4	1	reached: comparison with literal null ok
-subquery	7	2	reached: comparison with literal real ok
+subquery	10	3	reached: comparison with literal real ok
 subquery	12	4	reached: comparison with literal text ok
 subquery	5	1	reached: correlated: select beyond the model
 subquery	16	5	reached: delete WHERE with a column in double quotes that the table does not have no such column
@@ -3004,8 +3004,8 @@ subquery	10	3	reached: delete with RETURNING through query, rows left open ok
 subquery	29	9	reached: delete with RETURNING with a subquery through query ok
 subquery	30	10	reached: delete with WHERE attempt to write a readonly database
 subquery	151	50	reached: delete with WHERE ok, no row found
-subquery	7	2	reached: delete with WHERE ok, rows changed
-subquery	40	13	reached: delete with a subquery through exec ok
+subquery	8	2	reached: delete with WHERE ok, rows changed
+subquery	41	13	reached: delete with a subquery through exec ok
 subquery	23	7	reached: delete with a subquery through prepare, exec several times ok
 subquery	8	2	reached: delete with a subquery with two subqueries ok
 subquery	11	3	reached: delete with a subquery: subquery of several rows
@@ -3059,69 +3059,69 @@ subquery	60	20	reached: literal null
 subquery	203	67	reached: literal real
 subquery	7	2	reached: literal real -0.0
 subquery	192	64	reached: literal text
-subquery	106	35	reached: select * of 3 columns ok
+subquery	114	38	reached: select * of 3 columns ok
 subquery	6	2	reached: select * with NULL ok
-subquery	87	29	reached: select of names ok
-subquery	10	3	reached: select whose subquery gave ErrSubqueryRows
-subquery	6	2	reached: select with a subquery through prepare, exec several times ok
-subquery	49	16	reached: select with a subquery through prepare, query ok
-subquery	68	22	reached: select with a subquery through query ok
-subquery	17	5	reached: select with a subquery through query row no rows
-subquery	27	9	reached: select with a subquery through query, rows left open ok
-subquery	24	8	reached: select with a subquery with two subqueries ok
-subquery	61	20	reached: select with a subquery: subquery of several rows
-subquery	652	217	reached: statement whose subqueries each found one row or none, judged
+subquery	101	33	reached: select of names ok
+subquery	3	1	reached: select of names with NULL ok
+subquery	11	3	reached: select whose subquery gave ErrSubqueryRows
+subquery	10	3	reached: select with a subquery through prepare, exec several times ok
+subquery	50	16	reached: select with a subquery through prepare, query ok
+subquery	75	25	reached: select with a subquery through query ok
+subquery	18	6	reached: select with a subquery through query row no rows
+subquery	29	9	reached: select with a subquery through query, rows left open ok
+subquery	30	10	reached: select with a subquery with two subqueries ok
+subquery	64	21	reached: select with a subquery: subquery of several rows
+subquery	679	226	reached: statement whose subqueries each found one row or none, judged
 subquery	26	8	reached: subquery compared by != on either side ok
 subquery	29	9	reached: subquery compared by < on either side ok
 subquery	35	11	reached: subquery compared by <= on either side ok
-subquery	513	171	reached: subquery compared by = on either side ok
-subquery	135	45	reached: subquery compared by = with its value on the left ok
-subquery	29	9	reached: subquery compared by > on either side ok
-subquery	36	12	reached: subquery compared by >= on either side ok
+subquery	541	180	reached: subquery compared by = on either side ok
+subquery	148	49	reached: subquery compared by = with its value on the left ok
+subquery	30	10	reached: subquery compared by > on either side ok
+subquery	37	12	reached: subquery compared by >= on either side ok
 subquery	70	23	reached: subquery of LIMIT 0
 subquery	46	15	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
 subquery	66	22	reached: subquery of another table ok
-subquery	602	200	reached: subquery of the table of its statement ok
-subquery	494	164	reached: subquery that finds no row
-subquery	19	6	reached: subquery that gave ErrSubqueryRows
-subquery	39	13	reached: subquery whose first row has NULL
-subquery	281	93	reached: subquery whose first row has a value
+subquery	632	210	reached: subquery of the table of its statement ok
+subquery	513	171	reached: subquery that finds no row
+subquery	22	7	reached: subquery that gave ErrSubqueryRows
+subquery	45	15	reached: subquery whose first row has NULL
+subquery	287	95	reached: subquery whose first row has a value
 subquery	6	2	reached: table read back after an evaluation error of an update or a delete, in a transaction
-subquery	3	1	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+subquery	5	1	reached: table read back after an evaluation error of an update or a delete, outside a transaction
 subquery	980	326	reached: table read back after an update or a delete
 subquery	8	2	reached: update WHERE with a value of another type a value of another type
-subquery	4	1	reached: update whose subquery gave ErrSubqueryRows
+subquery	6	2	reached: update whose subquery gave ErrSubqueryRows
 subquery	60	20	reached: update with RETURNING * ok
-subquery	83	27	reached: update with RETURNING of a name twice ok
+subquery	82	27	reached: update with RETURNING of a name twice ok
 subquery	97	32	reached: update with RETURNING that gives no row
-subquery	11	3	reached: update with RETURNING through exec ok
+subquery	12	4	reached: update with RETURNING through exec ok
 subquery	41	13	reached: update with RETURNING through prepare, query ok
 subquery	66	22	reached: update with RETURNING through query ok
-subquery	5	1	reached: update with RETURNING through query row ok
+subquery	4	1	reached: update with RETURNING through query row ok
 subquery	21	7	reached: update with RETURNING through query, rows left open ok
 subquery	17	5	reached: update with RETURNING with a subquery through prepare, exec several times ok
 subquery	41	13	reached: update with RETURNING with a subquery through prepare, query ok
 subquery	66	22	reached: update with RETURNING with a subquery through query ok
-subquery	49	16	reached: update with RETURNING with a subquery: subquery of several rows
+subquery	51	17	reached: update with RETURNING with a subquery: subquery of several rows
 subquery	62	20	reached: update with WHERE attempt to write a readonly database
-subquery	202	67	reached: update with WHERE ok, no row found
-subquery	43	14	reached: update with WHERE ok, rows changed
+subquery	205	68	reached: update with WHERE ok, no row found
+subquery	42	14	reached: update with WHERE ok, rows changed
 subquery	7	2	reached: update with a subquery through exec attempt to write a readonly database
 subquery	27	9	reached: update with a subquery through exec ok
-subquery	27	9	reached: update with a subquery through prepare, exec several times ok
+subquery	29	9	reached: update with a subquery through prepare, exec several times ok
 subquery	10	3	reached: update with a subquery with two subqueries ok
 subquery	15	5	reached: update with a subquery: subquery of several rows
 subquery	48	16	reached: update with a subquery: subquery that finds no row
 subquery	3	1	reached: value on the left of != finds no row
 subquery	9	3	reached: value on the left of < finds no row
 subquery	5	1	reached: value on the left of <= finds no row
-subquery	3	1	reached: value on the left of <= not supported
 subquery	19	6	reached: value on the left of = a value of another type
 subquery	13	4	reached: value on the left of = attempt to write a readonly database
-subquery	90	30	reached: value on the left of = finds no row
+subquery	93	31	reached: value on the left of = finds no row
 subquery	13	4	reached: value on the left of = finds rows
 subquery	9	3	reached: value on the left of = no such column
-subquery	25	8	reached: value on the left of = not supported
+subquery	9	3	reached: value on the left of = not supported
 subquery	8	2	reached: value on the left of > finds no row
 subquery	15	5	reached: value on the left of >= finds no row
 subquery	82	27	read-only transaction begin ok
@@ -3138,10 +3138,11 @@ subquery	20	6	read-only transaction: insert attempt to write a readonly database
 subquery	13	4	read-only transaction: insert no such table
 subquery	58	19	read-only transaction: insert with a parameter attempt to write a readonly database
 subquery	3	1	read-only transaction: rows left open
-subquery	3	1	select no rows
+subquery	3	1	read-only transaction: select ok with rows
+subquery	4	1	select no rows
 subquery	36	12	select no such table
-subquery	56	18	select ok
-subquery	8	2	select ok with rows
+subquery	65	21	select ok
+subquery	10	3	select ok with rows
 subquery	138	46	write transaction begin ok
 subquery	12	4	write transaction commit ok after a create table
 subquery	59	19	write transaction commit ok after a failed call
@@ -3151,7 +3152,7 @@ subquery	38	12	write transaction commit ok on a pinned connection
 subquery	47	15	write transaction commit ok through the pool
 subquery	7	2	write transaction rollback ok after a create table
 subquery	34	11	write transaction rollback ok after a failed call
-subquery	21	7	write transaction rollback ok after a statement with RETURNING
+subquery	20	6	write transaction rollback ok after a statement with RETURNING
 subquery	17	5	write transaction rollback ok after an insert
 subquery	23	7	write transaction rollback ok on a pinned connection
 subquery	30	10	write transaction rollback ok through the pool
@@ -3189,7 +3190,7 @@ arithmetic	226	75	call query
 arithmetic	145	48	call query row
 arithmetic	87	29	call query row with arguments
 arithmetic	109	36	call query with arguments
-arithmetic	1329	443	compared with SQLite
+arithmetic	1333	444	compared with SQLite
 arithmetic	28	9	createindex already exists
 arithmetic	15	5	createindex attempt to write a readonly database
 arithmetic	29	9	createindex no such table
@@ -3202,7 +3203,7 @@ arithmetic	11	3	dropindex ok
 arithmetic	10	3	droptable no such table
 arithmetic	26	8	droptable ok
 arithmetic	136	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-arithmetic	7	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+arithmetic	5	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
 arithmetic	6	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 arithmetic	3	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
 arithmetic	11	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
@@ -3212,7 +3213,7 @@ arithmetic	4	=	excused: a subquery that found a second row, which s4ql fails, ch
 arithmetic	51	=	excused: a value of another type than its column, checked against s4ql's rule
 arithmetic	35	11	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 arithmetic	17	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-arithmetic	107	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
+arithmetic	105	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 arithmetic	24	8	insert UNIQUE constraint failed
 arithmetic	39	13	insert no such table
 arithmetic	70	23	insert ok
@@ -3239,8 +3240,7 @@ arithmetic	5	1	reached: IS NULL on another column ok
 arithmetic	6	2	reached: IS NULL on the key ok
 arithmetic	27	9	reached: LIMIT by an argument ok
 arithmetic	7	2	reached: LIMIT that cuts
-arithmetic	5	1	reached: LIMIT under an ORDER BY that can tie not supported
-arithmetic	12	4	reached: LIMIT without ORDER BY not supported
+arithmetic	11	3	reached: LIMIT without ORDER BY not supported
 arithmetic	4	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
 arithmetic	17	5	reached: NULL argument into a column that takes NULL ok
 arithmetic	10	3	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
@@ -3304,10 +3304,11 @@ arithmetic	8	2	reached: delete with RETURNING that gives no row
 arithmetic	6	2	reached: delete with RETURNING through query ok
 arithmetic	3	1	reached: delete with RETURNING through query, rows left open ok
 arithmetic	21	7	reached: delete with WHERE attempt to write a readonly database
-arithmetic	44	14	reached: delete with WHERE ok, no row found
+arithmetic	46	15	reached: delete with WHERE ok, no row found
 arithmetic	11	3	reached: delete with WHERE ok, rows changed
-arithmetic	3	1	reached: delete with a subquery through exec ok
+arithmetic	4	1	reached: delete with a subquery through exec ok
 arithmetic	3	1	reached: delete with a subquery through prepare, exec several times ok
+arithmetic	3	1	reached: delete with a subquery: subquery that finds no row
 arithmetic	9	3	reached: delete without WHERE ok, no row found
 arithmetic	9	3	reached: delete without WHERE ok, rows changed
 arithmetic	12	4	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
@@ -3365,7 +3366,7 @@ arithmetic	63	21	reached: literal null
 arithmetic	61	20	reached: literal real
 arithmetic	12	4	reached: literal real -0.0
 arithmetic	150	50	reached: literal text
-arithmetic	87	29	reached: select * of 3 columns ok
+arithmetic	88	29	reached: select * of 3 columns ok
 arithmetic	6	2	reached: select * with NULL ok
 arithmetic	97	32	reached: select of names ok
 arithmetic	8	2	reached: select of names with NULL ok
@@ -3373,20 +3374,20 @@ arithmetic	3	1	reached: select whose subquery gave ErrSubqueryRows
 arithmetic	5	1	reached: select with a subquery through prepare, query ok
 arithmetic	7	2	reached: select with a subquery through query ok
 arithmetic	6	2	reached: select with a subquery: subquery of several rows
-arithmetic	46	15	reached: statement whose subqueries each found one row or none, judged
+arithmetic	48	16	reached: statement whose subqueries each found one row or none, judged
 arithmetic	6	2	reached: subquery compared by != on either side ok
 arithmetic	6	2	reached: subquery compared by < on either side ok
-arithmetic	3	1	reached: subquery compared by <= on either side ok
-arithmetic	33	11	reached: subquery compared by = on either side ok
+arithmetic	4	1	reached: subquery compared by <= on either side ok
+arithmetic	34	11	reached: subquery compared by = on either side ok
 arithmetic	6	2	reached: subquery compared by = with its value on the left ok
 arithmetic	5	1	reached: subquery compared by > on either side ok
 arithmetic	6	2	reached: subquery compared by >= on either side ok
-arithmetic	7	2	reached: subquery of LIMIT 0
+arithmetic	8	2	reached: subquery of LIMIT 0
 arithmetic	6	2	reached: subquery of another table ok
-arithmetic	53	17	reached: subquery of the table of its statement ok
-arithmetic	32	10	reached: subquery that finds no row
+arithmetic	55	18	reached: subquery of the table of its statement ok
+arithmetic	33	11	reached: subquery that finds no row
 arithmetic	5	1	reached: subquery that gave ErrSubqueryRows
-arithmetic	5	1	reached: subquery whose first row has NULL
+arithmetic	7	2	reached: subquery whose first row has NULL
 arithmetic	22	7	reached: subquery whose first row has a value
 arithmetic	7	2	reached: table read back after an evaluation error of an update or a delete, in a transaction
 arithmetic	14	4	reached: table read back after an evaluation error of an update or a delete, outside a transaction
@@ -3400,7 +3401,8 @@ arithmetic	3	1	reached: update with RETURNING through exec ok
 arithmetic	8	2	reached: update with RETURNING through prepare, query ok
 arithmetic	6	2	reached: update with RETURNING through query ok
 arithmetic	8	2	reached: update with RETURNING through query, rows left open ok
-arithmetic	20	6	reached: update with WHERE attempt to write a readonly database
+arithmetic	3	1	reached: update with RETURNING with a subquery: subquery of several rows
+arithmetic	21	7	reached: update with WHERE attempt to write a readonly database
 arithmetic	74	24	reached: update with WHERE ok, no row found
 arithmetic	33	11	reached: update with WHERE ok, rows changed
 arithmetic	8	2	reached: update with a subquery through exec ok
@@ -3411,9 +3413,9 @@ arithmetic	22	7	reached: update without WHERE ok, no row found
 arithmetic	26	8	reached: update without WHERE ok, rows changed
 arithmetic	4	1	reached: value on the left of = a value of another type
 arithmetic	4	1	reached: value on the left of = finds no row
-arithmetic	7	2	reached: value on the left of = not supported
+arithmetic	5	1	reached: value on the left of = not supported
 arithmetic	3	1	reached: value on the left of > finds no row
-arithmetic	3	1	reached: value on the left of >= not supported
+arithmetic	3	1	reached: value on the left of >= finds no row
 arithmetic	47	15	read-only transaction begin ok
 arithmetic	7	2	read-only transaction commit ok on a pinned connection
 arithmetic	20	6	read-only transaction commit ok through the pool
@@ -3830,7 +3832,7 @@ textfunctions	81	27	call query
 textfunctions	35	11	call query row
 textfunctions	15	5	call query row with arguments
 textfunctions	41	13	call query with arguments
-textfunctions	427	142	compared with SQLite
+textfunctions	428	142	compared with SQLite
 textfunctions	15	5	createindex already exists
 textfunctions	9	3	createindex no such table
 textfunctions	16	5	createindex ok
@@ -3851,7 +3853,7 @@ textfunctions	1	=	excused: a subquery that found a second row, which s4ql fails,
 textfunctions	6	=	excused: a value of another type than its column, checked against s4ql's rule
 textfunctions	3	1	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 textfunctions	7	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-textfunctions	55	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
+textfunctions	54	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 textfunctions	3	1	insert UNIQUE constraint failed
 textfunctions	13	4	insert no such table
 textfunctions	19	6	insert ok
@@ -3864,7 +3866,7 @@ textfunctions	9	3	reached: LIMIT by an argument ok
 textfunctions	5	1	reached: ORDER BY that gives two rows or more
 textfunctions	4	1	reached: SET with a value of another type a value of another type
 textfunctions	4	1	reached: WHERE that gives every row of a table with rows
-textfunctions	17	5	reached: WHERE that gives no row of a table with rows
+textfunctions	18	6	reached: WHERE that gives no row of a table with rows
 textfunctions	7	2	reached: WHERE that reads a scan of every row ok
 textfunctions	13	4	reached: argument []uint8
 textfunctions	7	2	reached: argument empty []byte
@@ -3902,7 +3904,7 @@ textfunctions	8	2	reached: literal null
 textfunctions	10	3	reached: literal real
 textfunctions	106	35	reached: literal text
 textfunctions	36	12	reached: select * of 3 columns ok
-textfunctions	34	11	reached: select of names ok
+textfunctions	35	11	reached: select of names ok
 textfunctions	3	1	reached: select of names with NULL ok
 textfunctions	3	1	reached: select with a subquery through prepare, query ok
 textfunctions	19	6	reached: statement whose subqueries each found one row or none, judged
@@ -4306,7 +4308,7 @@ selectlist	595	198	call query
 selectlist	323	107	call query row
 selectlist	151	50	call query row with arguments
 selectlist	254	84	call query with arguments
-selectlist	5462	1820	compared with SQLite
+selectlist	5468	1822	compared with SQLite
 selectlist	38	12	createindex already exists
 selectlist	16	5	createindex attempt to write a readonly database
 selectlist	38	12	createindex no such table
@@ -4322,12 +4324,12 @@ selectlist	9	3	dropindex ok
 selectlist	39	13	droptable no such table
 selectlist	43	14	droptable ok
 selectlist	284	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-selectlist	17	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+selectlist	11	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
 selectlist	23	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 selectlist	4	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
 selectlist	27	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 selectlist	59	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-selectlist	192	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+selectlist	157	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 selectlist	1	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
 selectlist	1	=	excused: a subquery of a column of another type than the column that it is compared with, checked against s4ql's rule
 selectlist	65	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
@@ -4344,26 +4346,26 @@ selectlist	20	6	insert with a parameter argument of a type not supported
 selectlist	190	63	insert with a parameter no such table
 selectlist	333	111	insert with a parameter ok
 selectlist	225	75	other not supported
-selectlist	5	1	reached: != on another column ok
+selectlist	6	2	reached: != on another column ok
 selectlist	7	2	reached: != on the key ok
-selectlist	6	2	reached: < on another column ok
-selectlist	33	11	reached: < on the key ok
+selectlist	7	2	reached: < on another column ok
+selectlist	34	11	reached: < on the key ok
 selectlist	9	3	reached: <= on another column ok
-selectlist	21	7	reached: <= on the key ok
-selectlist	36	12	reached: = on another column ok
-selectlist	35	11	reached: = on the key ok
-selectlist	12	4	reached: > on another column ok
-selectlist	89	29	reached: > on the key ok
-selectlist	64	21	reached: >= on another column ok
-selectlist	27	9	reached: >= on the key ok
-selectlist	4	1	reached: IS NOT NULL on another column ok
+selectlist	24	8	reached: <= on the key ok
+selectlist	38	12	reached: = on another column ok
+selectlist	42	14	reached: = on the key ok
+selectlist	15	5	reached: > on another column ok
+selectlist	90	30	reached: > on the key ok
+selectlist	65	21	reached: >= on another column ok
+selectlist	28	9	reached: >= on the key ok
+selectlist	5	1	reached: IS NOT NULL on another column ok
 selectlist	4	1	reached: IS NOT NULL on the key ok
 selectlist	7	2	reached: IS NULL on another column ok
-selectlist	10	3	reached: IS NULL on the key ok
-selectlist	41	13	reached: LIMIT by an argument ok
+selectlist	11	3	reached: IS NULL on the key ok
+selectlist	43	14	reached: LIMIT by an argument ok
 selectlist	5	1	reached: LIMIT that cuts
-selectlist	12	4	reached: LIMIT under an ORDER BY that can tie not supported
-selectlist	15	5	reached: LIMIT without ORDER BY not supported
+selectlist	6	2	reached: LIMIT under an ORDER BY that can tie not supported
+selectlist	12	4	reached: LIMIT without ORDER BY not supported
 selectlist	8	2	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
 selectlist	4	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 selectlist	28	9	reached: NULL argument into a column that takes NULL ok
@@ -4381,20 +4383,20 @@ selectlist	12	4	reached: SET of the key UNIQUE constraint failed
 selectlist	3	1	reached: SET of the key ok, rows changed
 selectlist	3	1	reached: SET with a value of another type a value of another type
 selectlist	86	28	reached: WHERE that gives every row of a table with rows
-selectlist	27	9	reached: WHERE that gives no row of a table with rows
-selectlist	9	3	reached: WHERE that gives some rows of a table
+selectlist	28	9	reached: WHERE that gives no row of a table with rows
+selectlist	10	3	reached: WHERE that gives some rows of a table
 selectlist	10	3	reached: WHERE that reads a get of one key ok
 selectlist	7	2	reached: WHERE that reads a scan between two bounds ok
 selectlist	8	2	reached: WHERE that reads a scan between two bounds that hold no key ok
 selectlist	5	1	reached: WHERE that reads a scan from a lower bound ok
 selectlist	17	5	reached: WHERE that reads a scan of every row ok
-selectlist	9	3	reached: WHERE that reads a scan to an upper bound ok
+selectlist	10	3	reached: WHERE that reads a scan to an upper bound ok
 selectlist	4	1	reached: WHERE that reads no row ok
-selectlist	50	16	reached: WHERE that tests a column more than once ok
+selectlist	54	18	reached: WHERE that tests a column more than once ok
 selectlist	3	1	reached: WHERE with a column in double quotes that the table does not have no such column
 selectlist	7	2	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
 selectlist	9	3	reached: WHERE with a value of another type a value of another type
-selectlist	7	2	reached: WHERE with contradicting conditions ok
+selectlist	8	2	reached: WHERE with contradicting conditions ok
 selectlist	4	1	reached: argument NULL as *[]uint8
 selectlist	10	3	reached: argument NULL as *float64
 selectlist	12	4	reached: argument NULL as *int64
@@ -4412,21 +4414,21 @@ selectlist	24	8	reached: argument float64 -0.0
 selectlist	348	116	reached: argument int64
 selectlist	10	3	reached: argument nil
 selectlist	190	63	reached: argument string
-selectlist	56	18	reached: comparison with a subquery ok
-selectlist	5	1	reached: comparison with argument []uint8 ok
+selectlist	65	21	reached: comparison with a subquery ok
+selectlist	6	2	reached: comparison with argument []uint8 ok
 selectlist	3	1	reached: comparison with argument empty []byte ok
 selectlist	3	1	reached: comparison with argument empty string ok
 selectlist	5	1	reached: comparison with argument float64 ok
-selectlist	14	4	reached: comparison with argument int64 ok
-selectlist	17	5	reached: comparison with argument string ok
-selectlist	15	5	reached: comparison with literal blob ok
-selectlist	4	1	reached: comparison with literal empty blob ok
+selectlist	17	5	reached: comparison with argument int64 ok
+selectlist	18	6	reached: comparison with argument string ok
+selectlist	16	5	reached: comparison with literal blob ok
+selectlist	5	1	reached: comparison with literal empty blob ok
 selectlist	4	1	reached: comparison with literal empty text ok
-selectlist	164	54	reached: comparison with literal integer ok
+selectlist	167	55	reached: comparison with literal integer ok
 selectlist	5	1	reached: comparison with literal null ok
 selectlist	6	2	reached: comparison with literal real -0.0 ok
 selectlist	18	6	reached: comparison with literal real ok
-selectlist	23	7	reached: comparison with literal text ok
+selectlist	25	8	reached: comparison with literal text ok
 selectlist	55	18	reached: create table if not exists did its work
 selectlist	8	2	reached: delete WHERE that reads a get of one key ok, rows changed
 selectlist	4	1	reached: delete WHERE with a column in double quotes that the table does not have no such column
@@ -4504,26 +4506,26 @@ selectlist	34	11	reached: insert without a list UNIQUE constraint failed
 selectlist	51	17	reached: insert without a list attempt to write a readonly database
 selectlist	539	179	reached: insert without a list ok
 selectlist	14	4	reached: joins: refused: a term of GROUP BY twice
-selectlist	20	6	reached: listed: EXISTS failed before any row
-selectlist	357	119	reached: listed: EXISTS gave 0
-selectlist	276	92	reached: listed: EXISTS gave 1
+selectlist	22	7	reached: listed: EXISTS failed before any row
+selectlist	388	129	reached: listed: EXISTS gave 0
+selectlist	289	96	reached: listed: EXISTS gave 1
 selectlist	568	189	reached: listed: SQLite's error when it prepares the text
 selectlist	11	3	reached: listed: a failure at a later row
 selectlist	38	12	reached: listed: a failure at the first row
 selectlist	7	2	reached: listed: a key of the sort failed
 selectlist	125	41	reached: listed: a prepared statement run again
-selectlist	3	1	reached: listed: a scalar subquery failed before any row
-selectlist	25	8	reached: listed: a select of LIMIT 0
+selectlist	4	1	reached: listed: a scalar subquery failed before any row
+selectlist	26	8	reached: listed: a select of LIMIT 0
 selectlist	267	89	reached: listed: a select sorted by an alias of an expression
-selectlist	46	15	reached: listed: a select through Exec
-selectlist	76	25	reached: listed: a select without FROM
-selectlist	259	86	reached: listed: a write as SQLite runs it
-selectlist	35	11	reached: listed: a write in a read-only transaction
+selectlist	50	16	reached: listed: a select through Exec
+selectlist	77	25	reached: listed: a select without FROM
+selectlist	269	89	reached: listed: a write as SQLite runs it
+selectlist	38	12	reached: listed: a write in a read-only transaction
 selectlist	268	89	reached: listed: in a read-only transaction
 selectlist	481	160	reached: listed: in a write transaction
-selectlist	202	67	reached: listed: no row
-selectlist	191	63	reached: listed: refused by the rules
-selectlist	291	97	reached: listed: rows
+selectlist	217	72	reached: listed: no row
+selectlist	156	52	reached: listed: refused by the rules
+selectlist	293	97	reached: listed: rows
 selectlist	258	86	reached: literal blob
 selectlist	47	15	reached: literal empty blob
 selectlist	44	14	reached: literal empty text
@@ -4541,18 +4543,18 @@ selectlist	12	4	reached: names: ORDER BY a position
 selectlist	15	5	reached: names: ORDER BY a position of an expression
 selectlist	80	26	reached: names: an error of SQLite
 selectlist	56	18	reached: names: the select list a grouping term in another writing for one table
-selectlist	285	95	reached: select * of 3 columns ok
+selectlist	290	96	reached: select * of 3 columns ok
 selectlist	21	7	reached: select * with NULL ok
-selectlist	64	21	reached: select of names ok
+selectlist	67	22	reached: select of names ok
 selectlist	3	1	reached: select of names with NULL ok
 selectlist	25	8	reached: select whose subquery gave ErrSubqueryRows
 selectlist	4	1	reached: select with a subquery through prepare, exec several times ok
 selectlist	13	4	reached: select with a subquery through prepare, query ok
-selectlist	19	6	reached: select with a subquery through query ok
+selectlist	22	7	reached: select with a subquery through query ok
 selectlist	6	2	reached: select with a subquery through query row no rows
-selectlist	8	2	reached: select with a subquery through query, rows left open ok
-selectlist	11	3	reached: select with a subquery with two subqueries ok
-selectlist	60	20	reached: select with a subquery: subquery of several rows
+selectlist	11	3	reached: select with a subquery through query, rows left open ok
+selectlist	13	4	reached: select with a subquery with two subqueries ok
+selectlist	63	21	reached: select with a subquery: subquery of several rows
 selectlist	17	5	reached: several statements through prepare, exec not supported
 selectlist	11	3	reached: several statements through prepare, exec several times not supported
 selectlist	34	11	reached: several statements: 5 statements failed
@@ -4563,21 +4565,22 @@ selectlist	29	9	reached: several statements: failed after a statement ran: attem
 selectlist	924	308	reached: several statements: insert that ran
 selectlist	154	51	reached: several statements: ok
 selectlist	188	62	reached: several statements: statements that depend on each other first
-selectlist	78	26	reached: statement whose subqueries each found one row or none, judged
+selectlist	82	27	reached: statement whose subqueries each found one row or none, judged
 selectlist	10	3	reached: subquery compared by != on either side ok
 selectlist	10	3	reached: subquery compared by < on either side ok
 selectlist	11	3	reached: subquery compared by <= on either side ok
-selectlist	65	21	reached: subquery compared by = on either side ok
-selectlist	18	6	reached: subquery compared by = with its value on the left ok
-selectlist	7	2	reached: subquery compared by > on either side ok
-selectlist	8	2	reached: subquery compared by >= on either side ok
-selectlist	15	5	reached: subquery of LIMIT 0
+selectlist	72	24	reached: subquery compared by = on either side ok
+selectlist	22	7	reached: subquery compared by = with its value on the left ok
+selectlist	8	2	reached: subquery compared by > on either side ok
+selectlist	9	3	reached: subquery compared by >= on either side ok
+selectlist	16	5	reached: subquery of LIMIT 0
 selectlist	5	1	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
-selectlist	109	36	reached: subquery of the table of its statement ok
-selectlist	62	20	reached: subquery that finds no row
+selectlist	3	1	reached: subquery of another table ok
+selectlist	117	39	reached: subquery of the table of its statement ok
+selectlist	66	22	reached: subquery that finds no row
 selectlist	73	24	reached: subquery that gave ErrSubqueryRows
-selectlist	11	3	reached: subquery whose first row has NULL
-selectlist	178	59	reached: subquery whose first row has a value
+selectlist	12	4	reached: subquery whose first row has NULL
+selectlist	183	61	reached: subquery whose first row has a value
 selectlist	25	8	reached: table read back after an evaluation error of an update or a delete, in a transaction
 selectlist	54	18	reached: table read back after an evaluation error of an update or a delete, outside a transaction
 selectlist	843	281	reached: table read back after an update or a delete
@@ -4598,8 +4601,7 @@ selectlist	10	3	reached: update without WHERE ok, rows changed
 selectlist	269	89	reached: upsert do update without a conflict ok
 selectlist	15	5	reached: upsert in a read-only transaction attempt to write a readonly database
 selectlist	91	30	reached: upsert prepared and run again ok
-selectlist	15	5	reached: value on the left of = finds no row
-selectlist	6	2	reached: value on the left of = not supported
+selectlist	18	6	reached: value on the left of = finds no row
 selectlist	4	1	reached: value on the left of >= finds no row
 selectlist	163	54	read-only transaction begin ok
 selectlist	49	16	read-only transaction commit ok on a pinned connection
@@ -4619,14 +4621,14 @@ selectlist	3	1	read-only transaction: insert with a parameter while rows are ope
 selectlist	34	11	read-only transaction: reached: several statements: failed
 selectlist	30	10	read-only transaction: rows left open
 selectlist	35	11	read-only transaction: select ok with rows
-selectlist	38	12	select no rows
+selectlist	39	13	select no rows
 selectlist	190	63	select no such table
-selectlist	478	159	select ok
+selectlist	482	160	select ok
 selectlist	283	94	select ok with rows
 selectlist	287	95	write transaction begin ok
 selectlist	39	13	write transaction commit ok after a create table
 selectlist	9	3	write transaction commit ok after a drop table
-selectlist	129	43	write transaction commit ok after a failed call
+selectlist	128	42	write transaction commit ok after a failed call
 selectlist	77	25	write transaction commit ok after an insert
 selectlist	99	33	write transaction commit ok on a pinned connection
 selectlist	100	33	write transaction commit ok through the pool
@@ -11676,47 +11678,47 @@ bodyjoins	137	45	write transaction: rows left open
 bodyjoins	71	23	write transaction: select ok with rows after a write of the transaction
 bodyjoins	68	22	write transaction: select while rows are open
 uniqueorder	284	94	begin ok
-uniqueorder	4	1	beside a write transaction: select ok with rows
-uniqueorder	202	67	call begin
+uniqueorder	5	1	beside a write transaction: select ok with rows
+uniqueorder	204	68	call begin
 uniqueorder	8	2	call begin in a transaction
 uniqueorder	4	1	call begin read-only in a transaction
 uniqueorder	1682	560	call exec
 uniqueorder	16	5	call exec with arguments
 uniqueorder	706	235	call prepare, exec
-uniqueorder	335	111	call prepare, exec several times
+uniqueorder	338	112	call prepare, exec several times
 uniqueorder	12	4	call prepare, exec with arguments
-uniqueorder	271	90	call prepare, query
-uniqueorder	76	25	call prepare, query with arguments
-uniqueorder	531	177	call query
-uniqueorder	280	93	call query row
-uniqueorder	87	29	call query row with arguments
-uniqueorder	145	48	call query with arguments
-uniqueorder	4774	1591	compared with SQLite
+uniqueorder	273	91	call prepare, query
+uniqueorder	75	25	call prepare, query with arguments
+uniqueorder	534	178	call query
+uniqueorder	276	92	call query row
+uniqueorder	88	29	call query row with arguments
+uniqueorder	144	48	call query with arguments
+uniqueorder	4826	1608	compared with SQLite
 uniqueorder	11	3	createindex attempt to write a readonly database
-uniqueorder	31	10	createindex no such table
-uniqueorder	400	133	createindex ok
+uniqueorder	27	9	createindex no such table
+uniqueorder	402	134	createindex ok
 uniqueorder	218	72	createtable ok
-uniqueorder	6	2	dropindex attempt to write a readonly database
-uniqueorder	57	19	dropindex ok
+uniqueorder	5	1	dropindex attempt to write a readonly database
+uniqueorder	62	20	dropindex ok
 uniqueorder	100	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-uniqueorder	59	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+uniqueorder	56	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
 uniqueorder	10	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 uniqueorder	8	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-uniqueorder	80	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+uniqueorder	79	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 uniqueorder	227	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 uniqueorder	30	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 uniqueorder	12	4	insert UNIQUE constraint failed
-uniqueorder	245	81	insert no such table
-uniqueorder	1916	638	insert ok
+uniqueorder	246	82	insert no such table
+uniqueorder	1918	639	insert ok
 uniqueorder	3	1	reached: LIMIT under an ORDER BY that can tie not supported
 uniqueorder	15	5	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 uniqueorder	471	157	reached: NULL literal into a column that takes NULL attempt to write a readonly database
-uniqueorder	2670	890	reached: NULL literal into a column that takes NULL ok
-uniqueorder	30	10	reached: SET with literal null ok, rows changed
+uniqueorder	2672	890	reached: NULL literal into a column that takes NULL ok
+uniqueorder	32	10	reached: SET with literal null ok, rows changed
 uniqueorder	9	3	reached: create index if not exists attempt to write a readonly database
-uniqueorder	309	103	reached: create index if not exists did its work
+uniqueorder	311	103	reached: create index if not exists did its work
 uniqueorder	11	3	reached: create index if not exists did nothing: an index of the name exists
-uniqueorder	26	8	reached: create index if not exists no such table
+uniqueorder	25	8	reached: create index if not exists no such table
 uniqueorder	180	60	reached: create table if not exists did its work
 uniqueorder	15	5	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
 uniqueorder	34	11	reached: delete with WHERE ok, no row found
@@ -11724,32 +11726,30 @@ uniqueorder	21	7	reached: delete with WHERE ok, rows changed
 uniqueorder	5	1	reached: delete with a subquery through exec ok
 uniqueorder	3	1	reached: delete with a subquery through prepare, exec several times ok
 uniqueorder	5	1	reached: delete with a subquery: subquery of several rows
-uniqueorder	39	13	reached: drop index if exists did its work
+uniqueorder	41	13	reached: drop index if exists did its work
 uniqueorder	8	2	reached: drop index if exists did nothing: no index of the name exists
 uniqueorder	12	4	reached: insert into INT UNIQUE constraint failed
 uniqueorder	349	116	reached: insert into INT attempt to write a readonly database
-uniqueorder	1916	638	reached: insert into INT ok
+uniqueorder	1918	639	reached: insert into INT ok
 uniqueorder	12	4	reached: insert without a list UNIQUE constraint failed
 uniqueorder	349	116	reached: insert without a list attempt to write a readonly database
-uniqueorder	1916	638	reached: insert without a list ok
-uniqueorder	135	45	reached: listed: SQLite's error when it prepares the text
+uniqueorder	1918	639	reached: insert without a list ok
+uniqueorder	134	44	reached: listed: SQLite's error when it prepares the text
 uniqueorder	8	2	reached: listed: a prepared statement run again
-uniqueorder	129	43	reached: listed: in a read-only transaction
-uniqueorder	203	67	reached: listed: in a write transaction
+uniqueorder	123	41	reached: listed: in a read-only transaction
+uniqueorder	206	68	reached: listed: in a write transaction
 uniqueorder	140	46	reached: literal empty text
-uniqueorder	7753	2584	reached: literal integer
-uniqueorder	2758	919	reached: literal null
-uniqueorder	1737	579	reached: literal text
-uniqueorder	14	4	reached: several statements: 5 statements failed
-uniqueorder	23	7	reached: several statements: 5 statements ok
-uniqueorder	96	32	reached: several statements: createindex that ran
-uniqueorder	68	22	reached: several statements: createtable that ran
-uniqueorder	14	4	reached: several statements: failed
-uniqueorder	3	1	reached: several statements: failed after a statement ran: UNIQUE constraint failed
-uniqueorder	10	3	reached: several statements: failed after a statement ran: attempt to write a readonly database
-uniqueorder	3	1	reached: several statements: failed before the last statement: UNIQUE constraint failed
-uniqueorder	500	166	reached: several statements: insert that ran
-uniqueorder	23	7	reached: several statements: ok
+uniqueorder	7760	2586	reached: literal integer
+uniqueorder	2761	920	reached: literal null
+uniqueorder	1739	579	reached: literal text
+uniqueorder	12	4	reached: several statements: 5 statements failed
+uniqueorder	25	8	reached: several statements: 5 statements ok
+uniqueorder	99	33	reached: several statements: createindex that ran
+uniqueorder	69	23	reached: several statements: createtable that ran
+uniqueorder	12	4	reached: several statements: failed
+uniqueorder	9	3	reached: several statements: failed after a statement ran: attempt to write a readonly database
+uniqueorder	544	181	reached: several statements: insert that ran
+uniqueorder	25	8	reached: several statements: ok
 uniqueorder	37	12	reached: several statements: statements that depend on each other first
 uniqueorder	33	11	reached: statement whose subqueries each found one row or none, judged
 uniqueorder	16	5	reached: subquery compared by = on either side ok
@@ -11758,7 +11758,7 @@ uniqueorder	3	1	reached: subquery that finds no row
 uniqueorder	13	4	reached: subquery whose first row has a value
 uniqueorder	143	47	reached: table read back after an update or a delete
 uniqueorder	10	3	reached: uniqueorder: DISTINCT over a left join
-uniqueorder	53	17	reached: uniqueorder: DISTINCT over a table
+uniqueorder	52	17	reached: uniqueorder: DISTINCT over a table
 uniqueorder	12	4	reached: uniqueorder: DISTINCT over a table: duplicates dropped
 uniqueorder	14	4	reached: uniqueorder: DISTINCT over an inner join
 uniqueorder	21	7	reached: uniqueorder: IN in WHERE
@@ -11766,17 +11766,17 @@ uniqueorder	20	6	reached: uniqueorder: LIMIT 0
 uniqueorder	39	13	reached: uniqueorder: NULL in the ORDER BY of a window
 uniqueorder	21	7	reached: uniqueorder: UNION ALL as a statement
 uniqueorder	26	8	reached: uniqueorder: UNION as a statement
-uniqueorder	66	22	reached: uniqueorder: a merged body under ORDER BY and LIMIT
+uniqueorder	65	21	reached: uniqueorder: a merged body under ORDER BY and LIMIT
 uniqueorder	8	2	reached: uniqueorder: a merged body under a window function
 uniqueorder	12	4	reached: uniqueorder: a streamed body under DISTINCT and LIMIT
-uniqueorder	85	28	reached: uniqueorder: a streamed body under ORDER BY and LIMIT
+uniqueorder	89	29	reached: uniqueorder: a streamed body under ORDER BY and LIMIT
 uniqueorder	22	7	reached: uniqueorder: a streamed body under a window function
 uniqueorder	8	2	reached: uniqueorder: a subquery of a left join
-uniqueorder	6	2	reached: uniqueorder: a subquery of an inner join
-uniqueorder	51	17	reached: uniqueorder: a subquery with ORDER BY and LIMIT
+uniqueorder	5	1	reached: uniqueorder: a subquery of an inner join
+uniqueorder	52	17	reached: uniqueorder: a subquery with ORDER BY and LIMIT
 uniqueorder	94	31	reached: uniqueorder: arm with a body
-uniqueorder	77	25	reached: uniqueorder: body merged
-uniqueorder	119	39	reached: uniqueorder: body streamed
+uniqueorder	76	25	reached: uniqueorder: body merged
+uniqueorder	123	41	reached: uniqueorder: body streamed
 uniqueorder	47	15	reached: uniqueorder: compound of 2 arms
 uniqueorder	6	2	reached: uniqueorder: compound whose rows can come in several orders
 uniqueorder	15	5	reached: uniqueorder: compound with ORDER BY
@@ -11794,23 +11794,23 @@ uniqueorder	10	3	reached: uniqueorder: duplicates that a UNION drops: none
 uniqueorder	10	3	reached: uniqueorder: duplicates that a UNION drops: within an arm, with NULL
 uniqueorder	18	6	reached: uniqueorder: first row of a DISTINCT
 uniqueorder	35	11	reached: uniqueorder: first row of a join
-uniqueorder	29	9	reached: uniqueorder: first row of a window function
-uniqueorder	41	13	reached: uniqueorder: first row over a body
+uniqueorder	27	9	reached: uniqueorder: first row of a window function
+uniqueorder	40	13	reached: uniqueorder: first row over a body
 uniqueorder	10	3	reached: uniqueorder: first row over a compound
 uniqueorder	6	2	reached: uniqueorder: follows a refusal: body: add the columns of a unique set without NULL to the order
-uniqueorder	5	1	reached: uniqueorder: follows a refusal: body: add the other columns of a SELECT DISTINCT to the order
+uniqueorder	6	2	reached: uniqueorder: follows a refusal: body: add the other columns of a SELECT DISTINCT to the order
 uniqueorder	9	3	reached: uniqueorder: follows a refusal: body: add the primary key after a unique column that takes NULL
-uniqueorder	24	8	reached: uniqueorder: follows a refusal: body: add the primary key to the order
+uniqueorder	25	8	reached: uniqueorder: follows a refusal: body: add the primary key to the order
 uniqueorder	4	1	reached: uniqueorder: follows a refusal: distinct: add the columns of a unique set without NULL to the order
-uniqueorder	25	8	reached: uniqueorder: follows a refusal: distinct: add the other columns of a SELECT DISTINCT to the order
+uniqueorder	23	7	reached: uniqueorder: follows a refusal: distinct: add the other columns of a SELECT DISTINCT to the order
 uniqueorder	3	1	reached: uniqueorder: follows a refusal: distinct: add the primary key after a unique column that takes NULL
 uniqueorder	9	3	reached: uniqueorder: follows a refusal: distinct: add the primary key to the order
 uniqueorder	8	2	reached: uniqueorder: follows a refusal: join: add the columns of a unique set without NULL to the order
 uniqueorder	25	8	reached: uniqueorder: follows a refusal: join: add the primary key after a unique column that takes NULL
-uniqueorder	14	4	reached: uniqueorder: follows a refusal: join: add the primary key to the order
+uniqueorder	13	4	reached: uniqueorder: follows a refusal: join: add the primary key to the order
 uniqueorder	9	3	reached: uniqueorder: follows a refusal: name the primary key once a unique index is dropped
-uniqueorder	8	2	reached: uniqueorder: follows a refusal: subquery: add the primary key after a unique column that takes NULL
-uniqueorder	5	1	reached: uniqueorder: follows a refusal: subquery: add the primary key to the order
+uniqueorder	7	2	reached: uniqueorder: follows a refusal: subquery: add the primary key after a unique column that takes NULL
+uniqueorder	3	1	reached: uniqueorder: follows a refusal: subquery: add the primary key to the order
 uniqueorder	10	3	reached: uniqueorder: follows a refusal: window: add the columns of a unique set without NULL to the order
 uniqueorder	21	7	reached: uniqueorder: follows a refusal: window: add the primary key after a unique column that takes NULL
 uniqueorder	11	3	reached: uniqueorder: follows a refusal: window: add the primary key to the order
@@ -11818,19 +11818,19 @@ uniqueorder	34	11	reached: uniqueorder: in in a select of one table
 uniqueorder	7	2	reached: uniqueorder: in in delivered order
 uniqueorder	61	20	reached: uniqueorder: inner join
 uniqueorder	8	2	reached: uniqueorder: inner join in sorted order with LIMIT
-uniqueorder	16	5	reached: uniqueorder: inner join of a table with itself
+uniqueorder	17	5	reached: uniqueorder: inner join of a table with itself
 uniqueorder	6	2	reached: uniqueorder: inner join that looks up by 1 of 2 columns of the key
-uniqueorder	9	3	reached: uniqueorder: inner join that looks up by an index
-uniqueorder	5	1	reached: uniqueorder: inner join without a row
-uniqueorder	14	4	reached: uniqueorder: inner join: a NULL that supplies the lookup
-uniqueorder	32	10	reached: uniqueorder: inner join: lookup by an index
-uniqueorder	29	9	reached: uniqueorder: inner join: lookup by the primary key
+uniqueorder	10	3	reached: uniqueorder: inner join that looks up by an index
+uniqueorder	6	2	reached: uniqueorder: inner join without a row
+uniqueorder	15	5	reached: uniqueorder: inner join: a NULL that supplies the lookup
+uniqueorder	31	10	reached: uniqueorder: inner join: lookup by an index
+uniqueorder	30	10	reached: uniqueorder: inner join: lookup by the primary key
 uniqueorder	9	3	reached: uniqueorder: inner join: several matches of one row
 uniqueorder	41	13	reached: uniqueorder: left join
-uniqueorder	9	3	reached: uniqueorder: left join in sorted order with LIMIT
+uniqueorder	8	2	reached: uniqueorder: left join in sorted order with LIMIT
 uniqueorder	14	4	reached: uniqueorder: left join of a table with itself
 uniqueorder	7	2	reached: uniqueorder: left join that looks up by 1 of 2 columns of the key
-uniqueorder	11	3	reached: uniqueorder: left join that looks up by an index
+uniqueorder	10	3	reached: uniqueorder: left join that looks up by an index
 uniqueorder	8	2	reached: uniqueorder: left join with rows
 uniqueorder	10	3	reached: uniqueorder: left join: a NULL that supplies the lookup
 uniqueorder	15	5	reached: uniqueorder: left join: lookup by an index
@@ -11838,93 +11838,93 @@ uniqueorder	26	8	reached: uniqueorder: left join: lookup by the primary key
 uniqueorder	7	2	reached: uniqueorder: left join: several matches of one row
 uniqueorder	27	9	reached: uniqueorder: left row with a match
 uniqueorder	37	12	reached: uniqueorder: left row without a match
-uniqueorder	20	6	reached: uniqueorder: partition of NULL with several rows
-uniqueorder	35	11	reached: uniqueorder: partitions of several rows
-uniqueorder	61	20	reached: uniqueorder: refused by the rules: LIMIT
-uniqueorder	34	11	reached: uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
-uniqueorder	50	16	reached: uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
+uniqueorder	21	7	reached: uniqueorder: partition of NULL with several rows
+uniqueorder	36	12	reached: uniqueorder: partitions of several rows
+uniqueorder	60	20	reached: uniqueorder: refused by the rules: LIMIT
+uniqueorder	33	11	reached: uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+uniqueorder	52	17	reached: uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
 uniqueorder	7	2	reached: uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
 uniqueorder	8	2	reached: uniqueorder: refused by the rules: row_number over a body whose rows can tie
-uniqueorder	45	15	reached: uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
+uniqueorder	46	15	reached: uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
 uniqueorder	4	1	reached: uniqueorder: refused: body: add the columns of a unique set without NULL to the order
-uniqueorder	5	1	reached: uniqueorder: refused: body: add the other columns of a SELECT DISTINCT to the order
+uniqueorder	6	2	reached: uniqueorder: refused: body: add the other columns of a SELECT DISTINCT to the order
 uniqueorder	13	4	reached: uniqueorder: refused: body: add the primary key after a unique column that takes NULL
-uniqueorder	23	7	reached: uniqueorder: refused: body: add the primary key to the order
-uniqueorder	25	8	reached: uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
+uniqueorder	24	8	reached: uniqueorder: refused: body: add the primary key to the order
+uniqueorder	24	8	reached: uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
 uniqueorder	7	2	reached: uniqueorder: refused: distinct: add the primary key to the order
 uniqueorder	10	3	reached: uniqueorder: refused: join: add the columns of a unique set without NULL to the order
 uniqueorder	22	7	reached: uniqueorder: refused: join: add the primary key after a unique column that takes NULL
-uniqueorder	14	4	reached: uniqueorder: refused: join: add the primary key to the order
-uniqueorder	26	8	reached: uniqueorder: refused: name the primary key once a unique index is dropped
+uniqueorder	13	4	reached: uniqueorder: refused: join: add the primary key to the order
+uniqueorder	27	9	reached: uniqueorder: refused: name the primary key once a unique index is dropped
 uniqueorder	5	1	reached: uniqueorder: refused: select: add the columns of a unique set without NULL to the order
-uniqueorder	13	4	reached: uniqueorder: refused: select: add the primary key after a unique column that takes NULL
-uniqueorder	16	5	reached: uniqueorder: refused: select: add the primary key to the order
-uniqueorder	10	3	reached: uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
-uniqueorder	17	5	reached: uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
-uniqueorder	15	5	reached: uniqueorder: refused: subquery: add the primary key to the order
+uniqueorder	12	4	reached: uniqueorder: refused: select: add the primary key after a unique column that takes NULL
+uniqueorder	14	4	reached: uniqueorder: refused: select: add the primary key to the order
+uniqueorder	12	4	reached: uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
+uniqueorder	15	5	reached: uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
+uniqueorder	13	4	reached: uniqueorder: refused: subquery: add the primary key to the order
 uniqueorder	11	3	reached: uniqueorder: refused: window: add the columns of a unique set without NULL to the order
 uniqueorder	15	5	reached: uniqueorder: refused: window: add the primary key after a unique column that takes NULL
 uniqueorder	8	2	reached: uniqueorder: refused: window: add the primary key to the order
 uniqueorder	6	2	reached: uniqueorder: row that IN beside no value leaves out
-uniqueorder	12	4	reached: uniqueorder: row that IN beside values leaves out
-uniqueorder	7	2	reached: uniqueorder: row that IN beside values lets through
+uniqueorder	13	4	reached: uniqueorder: row that IN beside values leaves out
+uniqueorder	8	2	reached: uniqueorder: row that IN beside values lets through
 uniqueorder	13	4	reached: uniqueorder: row_number over a left join
-uniqueorder	112	37	reached: uniqueorder: row_number over a table
+uniqueorder	114	38	reached: uniqueorder: row_number over a table
 uniqueorder	24	8	reached: uniqueorder: rows that differ in the last column alone
 uniqueorder	107	35	reached: uniqueorder: rows without an ORDER BY
 uniqueorder	13	4	reached: uniqueorder: select by a key of one column
-uniqueorder	7	2	reached: uniqueorder: select by every row
-uniqueorder	18	6	reached: uniqueorder: select in sorted order with LIMIT
-uniqueorder	6	2	reached: uniqueorder: select with rows
-uniqueorder	196	65	reached: uniqueorder: selects in a chain: 2
+uniqueorder	8	2	reached: uniqueorder: select by every row
+uniqueorder	19	6	reached: uniqueorder: select in sorted order with LIMIT
+uniqueorder	5	1	reached: uniqueorder: select with rows
+uniqueorder	199	66	reached: uniqueorder: selects in a chain: 2
 uniqueorder	67	22	reached: uniqueorder: sorted order with LIMIT
 uniqueorder	11	3	reached: uniqueorder: streamed body in a drawn direction
 uniqueorder	11	3	reached: uniqueorder: streamed body that is not run
-uniqueorder	47	15	reached: uniqueorder: streamed body with DISTINCT
-uniqueorder	44	14	reached: uniqueorder: streamed body with ORDER BY and LIMIT
-uniqueorder	25	8	reached: uniqueorder: streamed body with a window function
-uniqueorder	16	5	reached: uniqueorder: subquery without a row
+uniqueorder	49	16	reached: uniqueorder: streamed body with DISTINCT
+uniqueorder	45	15	reached: uniqueorder: streamed body with ORDER BY and LIMIT
+uniqueorder	26	8	reached: uniqueorder: streamed body with a window function
+uniqueorder	15	5	reached: uniqueorder: subquery without a row
 uniqueorder	10	3	reached: uniqueorder: total of a body whose rows a LIMIT leaves out
 uniqueorder	6	2	reached: uniqueorder: update with in
 uniqueorder	8	2	reached: uniqueorder: update with in that changes no row
 uniqueorder	8	2	reached: uniqueorder: update with in that the rules refuse
 uniqueorder	6	2	reached: uniqueorder: window function over no row
-uniqueorder	23	7	reached: uniqueorder: window function with LIMIT
-uniqueorder	108	36	reached: uniqueorder: window in another order than that of the scan
-uniqueorder	72	24	reached: uniqueorder: window whose first term ties
+uniqueorder	24	8	reached: uniqueorder: window function with LIMIT
+uniqueorder	110	36	reached: uniqueorder: window in another order than that of the scan
+uniqueorder	73	24	reached: uniqueorder: window whose first term ties
 uniqueorder	53	17	reached: uniqueorder: window with a descending term
 uniqueorder	6	2	reached: uniqueorder: write in a read-only transaction
 uniqueorder	4	1	reached: update with WHERE attempt to write a readonly database
 uniqueorder	6	2	reached: update with WHERE ok, no row found
-uniqueorder	30	10	reached: update with WHERE ok, rows changed
+uniqueorder	32	10	reached: update with WHERE ok, rows changed
 uniqueorder	3	1	reached: update with a subquery through exec ok
 uniqueorder	5	1	reached: update with a subquery: subquery of several rows
-uniqueorder	380	126	reached: upsert do nothing on a conflict ok
-uniqueorder	1141	380	reached: upsert do nothing without a conflict ok
+uniqueorder	381	127	reached: upsert do nothing on a conflict ok
+uniqueorder	1140	380	reached: upsert do nothing without a conflict ok
 uniqueorder	271	90	reached: upsert in a read-only transaction attempt to write a readonly database
-uniqueorder	379	126	reached: upsert prepared and run again ok
-uniqueorder	100	33	read-only transaction begin ok
-uniqueorder	31	10	read-only transaction commit ok on a pinned connection
+uniqueorder	380	126	reached: upsert prepared and run again ok
+uniqueorder	98	32	read-only transaction begin ok
+uniqueorder	29	9	read-only transaction commit ok on a pinned connection
 uniqueorder	38	12	read-only transaction commit ok through the pool
-uniqueorder	17	5	read-only transaction rollback ok on a pinned connection
-uniqueorder	14	4	read-only transaction rollback ok through the pool
+uniqueorder	18	6	read-only transaction rollback ok on a pinned connection
+uniqueorder	13	4	read-only transaction rollback ok through the pool
 uniqueorder	43	14	read-only transaction: call prepare outside, exec in the transaction
-uniqueorder	19	6	read-only transaction: call prepare outside, query in the transaction
+uniqueorder	17	5	read-only transaction: call prepare outside, query in the transaction
 uniqueorder	349	116	read-only transaction: insert attempt to write a readonly database
 uniqueorder	5	1	read-only transaction: insert no such table
-uniqueorder	11	3	read-only transaction: reached: several statements: failed
-uniqueorder	36	12	read-only transaction: rows left open
-uniqueorder	48	16	read-only transaction: select ok with rows
-uniqueorder	26	8	select no rows
-uniqueorder	109	36	select no such table
-uniqueorder	647	215	select ok
-uniqueorder	442	147	select ok with rows
-uniqueorder	184	61	write transaction begin ok
-uniqueorder	6	2	write transaction commit ok after a create table
+uniqueorder	10	3	read-only transaction: reached: several statements: failed
+uniqueorder	34	11	read-only transaction: rows left open
+uniqueorder	45	15	read-only transaction: select ok with rows
+uniqueorder	24	8	select no rows
+uniqueorder	111	37	select no such table
+uniqueorder	650	216	select ok
+uniqueorder	448	149	select ok with rows
+uniqueorder	186	62	write transaction begin ok
+uniqueorder	5	1	write transaction commit ok after a create table
 uniqueorder	36	12	write transaction commit ok after a failed call
 uniqueorder	52	17	write transaction commit ok after an insert
-uniqueorder	52	17	write transaction commit ok on a pinned connection
-uniqueorder	71	23	write transaction commit ok through the pool
+uniqueorder	53	17	write transaction commit ok on a pinned connection
+uniqueorder	72	24	write transaction commit ok through the pool
 uniqueorder	9	3	write transaction commit ok while rows are open
 uniqueorder	4	1	write transaction rollback ok after a create table
 uniqueorder	20	6	write transaction rollback ok after a failed call
@@ -11932,20 +11932,18 @@ uniqueorder	27	9	write transaction rollback ok after an insert
 uniqueorder	32	10	write transaction rollback ok on a pinned connection
 uniqueorder	29	9	write transaction rollback ok through the pool
 uniqueorder	9	3	write transaction rollback ok while rows are open
-uniqueorder	7	2	write transaction: call prepare outside, query in the transaction with arguments
-uniqueorder	8	2	write transaction: call prepare, query with arguments
+uniqueorder	8	2	write transaction: call prepare outside, query in the transaction with arguments
+uniqueorder	9	3	write transaction: call prepare, query with arguments
 uniqueorder	19	6	write transaction: call query beside the transaction
 uniqueorder	8	2	write transaction: call query row with arguments
 uniqueorder	13	4	write transaction: call query with arguments
-uniqueorder	149	49	write transaction: call query, rows left open
+uniqueorder	150	50	write transaction: call query, rows left open
 uniqueorder	7	2	write transaction: createtable ok
 uniqueorder	69	23	write transaction: insert no such table
 uniqueorder	403	134	write transaction: insert ok
 uniqueorder	5	1	write transaction: insert while rows are open
-uniqueorder	3	1	write transaction: reached: several statements: failed
-uniqueorder	3	1	write transaction: reached: several statements: failed after a statement ran: UNIQUE constraint failed
 uniqueorder	79	26	write transaction: rows left open
-uniqueorder	28	9	write transaction: select ok with rows after a write of the transaction
+uniqueorder	27	9	write transaction: select ok with rows after a write of the transaction
 uniqueorder	32	10	write transaction: select while rows are open
 params	384	128	begin ok
 params	301	100	call begin
@@ -16292,6 +16290,346 @@ insertorder	100	33	write transaction: rows left open
 insertorder	34	11	write transaction: rows of RETURNING left open
 insertorder	98	32	write transaction: select ok with rows after a write of the transaction
 insertorder	31	10	write transaction: select while rows are open
+limittext	307	102	begin ok
+limittext	258	86	call begin
+limittext	22	7	call begin in a transaction
+limittext	7	2	call begin read-only in a transaction
+limittext	1568	522	call exec
+limittext	19	6	call exec with arguments
+limittext	643	214	call prepare, exec
+limittext	338	112	call prepare, exec several times
+limittext	6	2	call prepare, exec several times with arguments
+limittext	8	2	call prepare, exec with arguments
+limittext	292	97	call prepare, query
+limittext	165	55	call prepare, query with arguments
+limittext	511	170	call query
+limittext	294	98	call query row
+limittext	176	58	call query row with arguments
+limittext	274	91	call query with arguments
+limittext	4876	1625	compared with SQLite
+limittext	7	2	createindex attempt to write a readonly database
+limittext	17	5	createindex no such table
+limittext	94	31	createindex ok
+limittext	215	71	createtable ok
+limittext	156	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+limittext	46	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+limittext	25	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+limittext	9	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+limittext	63	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+limittext	338	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+limittext	48	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+limittext	3	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
+limittext	426	142	insert no such table
+limittext	2078	692	insert ok
+limittext	5	1	reached: LIMIT under an ORDER BY that can tie not supported
+limittext	153	51	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+limittext	1323	441	reached: NULL literal into a column that takes NULL ok
+limittext	5	1	reached: create index if not exists attempt to write a readonly database
+limittext	76	25	reached: create index if not exists did its work
+limittext	16	5	reached: create index if not exists no such table
+limittext	171	57	reached: create table if not exists did its work
+limittext	9	3	reached: delete WHERE that reads a get of one key ok, rows changed
+limittext	3	1	reached: delete with WHERE attempt to write a readonly database
+limittext	20	6	reached: delete with WHERE ok, no row found
+limittext	21	7	reached: delete with WHERE ok, rows changed
+limittext	241	80	reached: insert into INT attempt to write a readonly database
+limittext	2078	692	reached: insert into INT ok
+limittext	241	80	reached: insert without a list attempt to write a readonly database
+limittext	2078	692	reached: insert without a list ok
+limittext	5	1	reached: limittext: DISTINCT over a left join
+limittext	52	17	reached: limittext: DISTINCT over a table
+limittext	4	1	reached: limittext: DISTINCT over a table: duplicates dropped
+limittext	13	4	reached: limittext: DISTINCT over an inner join
+limittext	3	1	reached: limittext: DISTINCT over an inner join: duplicates dropped
+limittext	12	4	reached: limittext: EXISTS: no value of a row
+limittext	28	9	reached: limittext: IN in WHERE
+limittext	14	4	reached: limittext: LIMIT 0
+limittext	3	1	reached: limittext: NULL in the ORDER BY of a window
+limittext	11	3	reached: limittext: a merged body under DISTINCT and LIMIT
+limittext	12	4	reached: limittext: a merged body under LIMIT alone
+limittext	20	6	reached: limittext: a merged body under ORDER BY and LIMIT
+limittext	6	2	reached: limittext: a streamed body under DISTINCT and LIMIT
+limittext	6	2	reached: limittext: a streamed body under LIMIT alone
+limittext	8	2	reached: limittext: a streamed body under ORDER BY and LIMIT
+limittext	61	20	reached: limittext: a subquery with ORDER BY and LIMIT
+limittext	43	14	reached: limittext: body merged
+limittext	20	6	reached: limittext: body streamed
+limittext	8	2	reached: limittext: body: a pin of a key
+limittext	16	5	reached: limittext: body: a pin of a part of a key
+limittext	9	3	reached: limittext: body: a pin of a part of a unique set
+limittext	17	5	reached: limittext: body: a pin of a unique set
+limittext	18	6	reached: limittext: body: an order
+limittext	12	4	reached: limittext: condition over a merged body: full scan
+limittext	12	4	reached: limittext: condition over a merged body: index
+limittext	7	2	reached: limittext: condition over a merged body: primary key
+limittext	5	1	reached: limittext: condition that drops rows of a streamed body with a window function
+limittext	20	6	reached: limittext: correlated subquery: a list
+limittext	5	1	reached: limittext: correlated subquery: a pin of a key
+limittext	7	2	reached: limittext: correlated subquery: a pin of a part of a key
+limittext	7	2	reached: limittext: correlated subquery: a pin of a unique set
+limittext	16	5	reached: limittext: correlated subquery: an order
+limittext	7	2	reached: limittext: count of rows that the LIMIT leaves out
+limittext	45	15	reached: limittext: count(*) over () over a table
+limittext	7	2	reached: limittext: delete with in
+limittext	13	4	reached: limittext: delete with in that changes no row
+limittext	7	2	reached: limittext: delete with in that the rules refuse
+limittext	29	9	reached: limittext: distinct: a list
+limittext	17	5	reached: limittext: distinct: a pin of a part of a key
+limittext	7	2	reached: limittext: distinct: a pin of a part of a unique set
+limittext	12	4	reached: limittext: distinct: a pin of a unique set
+limittext	18	6	reached: limittext: distinct: an order
+limittext	5	1	reached: limittext: duplicate apart from its first row
+limittext	4	1	reached: limittext: duplicate in sorted order after as many rows as the LIMIT
+limittext	4	1	reached: limittext: duplicate next to its first row
+limittext	23	7	reached: limittext: first row of a DISTINCT
+limittext	78	26	reached: limittext: first row of a join
+limittext	18	6	reached: limittext: first row of a window function
+limittext	16	5	reached: limittext: first row over a body
+limittext	13	4	reached: limittext: follows a refusal: body: add the rest of a key or a unique set to the order
+limittext	4	1	reached: limittext: follows a refusal: body: compare with = in place of IN
+limittext	10	3	reached: limittext: follows a refusal: body: pin outside of an OR
+limittext	10	3	reached: limittext: follows a refusal: correlated subquery: add the rest of a key or a unique set to the order
+limittext	3	1	reached: limittext: follows a refusal: correlated subquery: compare with = in place of IN
+limittext	19	6	reached: limittext: follows a refusal: distinct: add the rest of a key or a unique set to the order
+limittext	3	1	reached: limittext: follows a refusal: distinct: list no REAL
+limittext	4	1	reached: limittext: follows a refusal: distinct: list what the order or a condition decides
+limittext	5	1	reached: limittext: follows a refusal: distinct: pin outside of an OR
+limittext	26	8	reached: limittext: follows a refusal: groups: order by every group
+limittext	15	5	reached: limittext: follows a refusal: join: add the rest of a key or a unique set to the order
+limittext	4	1	reached: limittext: follows a refusal: join: compare with = in place of IN
+limittext	4	1	reached: limittext: follows a refusal: join: compare with = in place of a range
+limittext	4	1	reached: limittext: follows a refusal: join: compare with a value in place of a column
+limittext	13	4	reached: limittext: follows a refusal: join: list no REAL
+limittext	8	2	reached: limittext: follows a refusal: join: pin outside of an OR
+limittext	6	2	reached: limittext: follows a refusal: number: add the rest of a key or a unique set to the order
+limittext	4	1	reached: limittext: follows a refusal: number: pin outside of an OR
+limittext	21	7	reached: limittext: follows a refusal: select: add the rest of a key or a unique set to the order
+limittext	4	1	reached: limittext: follows a refusal: select: compare with = in place of IN
+limittext	6	2	reached: limittext: follows a refusal: select: compare with a value in place of a column
+limittext	5	1	reached: limittext: follows a refusal: select: list no REAL
+limittext	10	3	reached: limittext: follows a refusal: select: list what the order or a condition decides
+limittext	7	2	reached: limittext: follows a refusal: select: pin outside of an OR
+limittext	6	2	reached: limittext: follows a refusal: subquery of IN: add the rest of a key or a unique set to the order
+limittext	7	2	reached: limittext: follows a refusal: window: add the rest of a key or a unique set to the order
+limittext	4	1	reached: limittext: follows a refusal: window: compare with = in place of IN
+limittext	3	1	reached: limittext: follows a refusal: window: pin outside of an OR
+limittext	28	9	reached: limittext: in in a select of one table
+limittext	9	3	reached: limittext: in in delivered order
+limittext	12	4	reached: limittext: inner join in sorted order with LIMIT
+limittext	6	2	reached: limittext: inner join that is empty before it reads
+limittext	6	2	reached: limittext: inner join that looks up by 2 of 3 columns of the key
+limittext	6	2	reached: limittext: inner join that looks up by a key of one column
+limittext	32	10	reached: limittext: inner join that looks up by an index
+limittext	10	3	reached: limittext: inner join with rows
+limittext	25	8	reached: limittext: inner join without a row
+limittext	44	14	reached: limittext: join: a list
+limittext	15	5	reached: limittext: join: a pin of a key
+limittext	19	6	reached: limittext: join: a pin of a part of a key
+limittext	9	3	reached: limittext: join: a pin of a part of a unique set
+limittext	19	6	reached: limittext: join: a pin of a unique set
+limittext	10	3	reached: limittext: join: an order
+limittext	21	7	reached: limittext: left join in sorted order with LIMIT
+limittext	6	2	reached: limittext: left join that is empty before it reads
+limittext	18	6	reached: limittext: left join that looks up by 1 of 3 columns of the key
+limittext	11	3	reached: limittext: left join that looks up by 2 of 3 columns of the key
+limittext	23	7	reached: limittext: left join that looks up by an index
+limittext	12	4	reached: limittext: left join with rows
+limittext	20	6	reached: limittext: left join without a row
+limittext	6	2	reached: limittext: number: a pin of a key
+limittext	22	7	reached: limittext: number: a pin of a part of a key
+limittext	4	1	reached: limittext: number: a pin of a part of a unique set
+limittext	11	3	reached: limittext: number: a pin of a unique set
+limittext	11	3	reached: limittext: number: an order
+limittext	5	1	reached: limittext: or in WHERE
+limittext	10	3	reached: limittext: or in a select of one table
+limittext	6	2	reached: limittext: or in a subquery
+limittext	84	28	reached: limittext: refused by the rules: LIMIT
+limittext	29	9	reached: limittext: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+limittext	15	5	reached: limittext: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
+limittext	45	15	reached: limittext: refused by the rules: LIMIT over a body whose rows can tie
+limittext	49	16	reached: limittext: refused by the rules: LIMIT under an ORDER BY that can tie
+limittext	67	22	reached: limittext: refused by the rules: LIMIT without ORDER BY
+limittext	13	4	reached: limittext: refused by the rules: row_number under an ORDER BY that can tie
+limittext	10	3	reached: limittext: refused: body: add the rest of a key or a unique set to the order
+limittext	3	1	reached: limittext: refused: body: compare with = in place of a range
+limittext	5	1	reached: limittext: refused: body: compare with a value in place of a column
+limittext	8	2	reached: limittext: refused: body: pin outside of an OR
+limittext	14	4	reached: limittext: refused: correlated subquery: add the rest of a key or a unique set to the order
+limittext	4	1	reached: limittext: refused: correlated subquery: compare with = in place of IN
+limittext	6	2	reached: limittext: refused: correlated subquery: pin outside of an OR
+limittext	18	6	reached: limittext: refused: distinct: add the rest of a key or a unique set to the order
+limittext	3	1	reached: limittext: refused: distinct: list no REAL
+limittext	5	1	reached: limittext: refused: distinct: list what the order or a condition decides
+limittext	5	1	reached: limittext: refused: distinct: pin outside of an OR
+limittext	25	8	reached: limittext: refused: groups: order by every group
+limittext	18	6	reached: limittext: refused: join: add the rest of a key or a unique set to the order
+limittext	4	1	reached: limittext: refused: join: compare with = in place of IN
+limittext	3	1	reached: limittext: refused: join: compare with = in place of IS NULL
+limittext	5	1	reached: limittext: refused: join: compare with = in place of a range
+limittext	3	1	reached: limittext: refused: join: compare with a value in place of a column
+limittext	14	4	reached: limittext: refused: join: list no REAL
+limittext	8	2	reached: limittext: refused: join: pin outside of an OR
+limittext	4	1	reached: limittext: refused: number: add the rest of a key or a unique set to the order
+limittext	3	1	reached: limittext: refused: number: pin outside of an OR
+limittext	45	15	reached: limittext: refused: select: add the rest of a key or a unique set to the order
+limittext	8	2	reached: limittext: refused: select: compare with = in place of IN
+limittext	6	2	reached: limittext: refused: select: compare with = in place of a range
+limittext	8	2	reached: limittext: refused: select: compare with a value in place of a column
+limittext	8	2	reached: limittext: refused: select: list no REAL
+limittext	16	5	reached: limittext: refused: select: list what the order or a condition decides
+limittext	21	7	reached: limittext: refused: select: pin outside of an OR
+limittext	20	6	reached: limittext: refused: subquery of IN: add the rest of a key or a unique set to the order
+limittext	4	1	reached: limittext: refused: subquery of IN: compare with = in place of IN
+limittext	4	1	reached: limittext: refused: subquery of IN: list what the order or a condition decides
+limittext	5	1	reached: limittext: refused: subquery: add the rest of a key or a unique set to the order
+limittext	4	1	reached: limittext: refused: subquery: compare with = in place of IN
+limittext	7	2	reached: limittext: refused: window: add the rest of a key or a unique set to the order
+limittext	3	1	reached: limittext: refused: window: compare with = in place of IN
+limittext	3	1	reached: limittext: refused: window: compare with = in place of a range
+limittext	9	3	reached: limittext: row that IN beside no value leaves out
+limittext	11	3	reached: limittext: row that IN beside values leaves out
+limittext	13	4	reached: limittext: row that IN beside values lets through
+limittext	56	18	reached: limittext: row_number over a table
+limittext	8	2	reached: limittext: rows that differ in the last column alone
+limittext	67	22	reached: limittext: rows without an ORDER BY
+limittext	17	5	reached: limittext: scalar subquery in the select list
+limittext	37	12	reached: limittext: select by 1 of 3 columns of the key
+limittext	5	1	reached: limittext: select by 2 of 3 columns of the key
+limittext	53	17	reached: limittext: select by a key of one column
+limittext	27	9	reached: limittext: select by an index
+limittext	6	2	reached: limittext: select by every column of the key
+limittext	55	18	reached: limittext: select by every row
+limittext	35	11	reached: limittext: select in delivered order
+limittext	3	1	reached: limittext: select in delivered order backward with LIMIT
+limittext	11	3	reached: limittext: select in delivered order with LIMIT
+limittext	24	8	reached: limittext: select in sorted order with LIMIT
+limittext	19	6	reached: limittext: select of one table
+limittext	20	6	reached: limittext: select that is empty before it reads
+limittext	23	7	reached: limittext: select with GROUP BY
+limittext	59	19	reached: limittext: select with rows
+limittext	28	9	reached: limittext: select without a row
+limittext	67	22	reached: limittext: select: a list
+limittext	24	8	reached: limittext: select: a pin of a key
+limittext	58	19	reached: limittext: select: a pin of a part of a key
+limittext	20	6	reached: limittext: select: a pin of a part of a unique set
+limittext	28	9	reached: limittext: select: a pin of a unique set
+limittext	55	18	reached: limittext: select: an order
+limittext	63	21	reached: limittext: selects in a chain: 2
+limittext	6	2	reached: limittext: sorted order with LIMIT
+limittext	4	1	reached: limittext: streamed body that is not run
+limittext	20	6	reached: limittext: streamed body with a window function
+limittext	17	5	reached: limittext: subquery of IN: a list
+limittext	9	3	reached: limittext: subquery of IN: a pin of a part of a key
+limittext	3	1	reached: limittext: subquery of IN: a pin of a part of a unique set
+limittext	4	1	reached: limittext: subquery of IN: a pin of a unique set
+limittext	13	4	reached: limittext: subquery of IN: an order
+limittext	12	4	reached: limittext: subquery that differs from row to row
+limittext	6	2	reached: limittext: subquery that names two columns
+limittext	19	6	reached: limittext: subquery with ORDER BY and LIMIT
+limittext	17	5	reached: limittext: subquery with a value twice
+limittext	14	4	reached: limittext: subquery without a row
+limittext	12	4	reached: limittext: subquery without a row for a row
+limittext	9	3	reached: limittext: subquery: a list
+limittext	3	1	reached: limittext: subquery: a pin of a key
+limittext	5	1	reached: limittext: subquery: a pin of a part of a key
+limittext	4	1	reached: limittext: subquery: a pin of a part of a unique set
+limittext	5	1	reached: limittext: subquery: a pin of a unique set
+limittext	11	3	reached: limittext: subquery: an order
+limittext	9	3	reached: limittext: total of a body whose rows a LIMIT leaves out
+limittext	5	1	reached: limittext: update with in
+limittext	8	2	reached: limittext: update with in that changes no row
+limittext	3	1	reached: limittext: update with in that the rules refuse
+limittext	32	10	reached: limittext: window function over no row
+limittext	42	14	reached: limittext: window function with LIMIT
+limittext	17	5	reached: limittext: window in another order than that of the scan
+limittext	18	6	reached: limittext: window whose first term ties
+limittext	17	5	reached: limittext: window with a descending term
+limittext	4	1	reached: limittext: window: a pin of a key
+limittext	16	5	reached: limittext: window: a pin of a part of a key
+limittext	8	2	reached: limittext: window: a pin of a part of a unique set
+limittext	7	2	reached: limittext: window: a pin of a unique set
+limittext	5	1	reached: limittext: window: an order
+limittext	8	2	reached: limittext: write in a read-only transaction
+limittext	238	79	reached: listed: SQLite's error when it prepares the text
+limittext	25	8	reached: listed: a prepared statement run again
+limittext	132	44	reached: listed: in a read-only transaction
+limittext	342	114	reached: listed: in a write transaction
+limittext	98	32	reached: literal empty text
+limittext	8913	2971	reached: literal integer
+limittext	1390	463	reached: literal null
+limittext	1324	441	reached: literal real
+limittext	700	233	reached: literal real -0.0
+limittext	5308	1769	reached: literal text
+limittext	3	1	reached: several statements through prepare, exec not supported
+limittext	6	2	reached: several statements: 5 statements failed
+limittext	29	9	reached: several statements: 5 statements ok
+limittext	39	13	reached: several statements: createindex that ran
+limittext	68	22	reached: several statements: createtable that ran
+limittext	6	2	reached: several statements: failed
+limittext	5	1	reached: several statements: failed after a statement ran: attempt to write a readonly database
+limittext	697	232	reached: several statements: insert that ran
+limittext	29	9	reached: several statements: ok
+limittext	35	11	reached: several statements: statements that depend on each other first
+limittext	38	12	reached: statement whose subqueries each found one row or none, judged
+limittext	18	6	reached: subquery compared by = on either side ok
+limittext	18	6	reached: subquery of another table ok
+limittext	5	1	reached: subquery that finds no row
+limittext	10	3	reached: subquery whose first row has a value
+limittext	147	49	reached: table read back after an update or a delete
+limittext	3	1	reached: update with WHERE attempt to write a readonly database
+limittext	36	12	reached: update with WHERE ok, no row found
+limittext	7	2	reached: update with WHERE ok, rows changed
+limittext	9	3	reached: update with a subquery through exec ok
+limittext	5	1	reached: update with a subquery through prepare, exec several times ok
+limittext	8	2	reached: update with a subquery: subquery of several rows
+limittext	5	1	reached: update with a subquery: subquery that finds no row
+limittext	703	234	reached: upsert do nothing on a conflict ok
+limittext	968	322	reached: upsert do nothing without a conflict ok
+limittext	191	63	reached: upsert in a read-only transaction attempt to write a readonly database
+limittext	407	135	reached: upsert prepared and run again ok
+limittext	83	27	read-only transaction begin ok
+limittext	32	10	read-only transaction commit ok on a pinned connection
+limittext	32	10	read-only transaction commit ok through the pool
+limittext	10	3	read-only transaction rollback ok on a pinned connection
+limittext	9	3	read-only transaction rollback ok through the pool
+limittext	26	8	read-only transaction: call prepare outside, exec in the transaction
+limittext	10	3	read-only transaction: call prepare outside, query in the transaction
+limittext	241	80	read-only transaction: insert attempt to write a readonly database
+limittext	8	2	read-only transaction: insert no such table
+limittext	6	2	read-only transaction: reached: several statements: failed
+limittext	29	9	read-only transaction: rows left open
+limittext	22	7	read-only transaction: select ok with rows
+limittext	20	6	select no rows
+limittext	110	36	select no such table
+limittext	318	106	select ok
+limittext	196	65	select ok with rows
+limittext	224	74	write transaction begin ok
+limittext	12	4	write transaction commit ok after a create table
+limittext	65	21	write transaction commit ok after a failed call
+limittext	79	26	write transaction commit ok after an insert
+limittext	68	22	write transaction commit ok on a pinned connection
+limittext	94	31	write transaction commit ok through the pool
+limittext	16	5	write transaction commit ok while rows are open
+limittext	7	2	write transaction rollback ok after a create table
+limittext	19	6	write transaction rollback ok after a failed call
+limittext	29	9	write transaction rollback ok after an insert
+limittext	31	10	write transaction rollback ok on a pinned connection
+limittext	31	10	write transaction rollback ok through the pool
+limittext	7	2	write transaction rollback ok while rows are open
+limittext	5	1	write transaction: call exec with arguments
+limittext	34	11	write transaction: call prepare outside, query in the transaction with arguments
+limittext	22	7	write transaction: call prepare, query with arguments
+limittext	9	3	write transaction: call query beside the transaction
+limittext	24	8	write transaction: call query row with arguments
+limittext	31	10	write transaction: call query with arguments
+limittext	229	76	write transaction: call query, rows left open
+limittext	9	3	write transaction: createtable ok
+limittext	108	36	write transaction: insert no such table
+limittext	582	194	write transaction: insert ok
+limittext	11	3	write transaction: reached: several statements: ok
+limittext	70	23	write transaction: rows left open
+limittext	20	6	write transaction: select ok with rows after a write of the transaction
+limittext	19	6	write transaction: select while rows are open
 bodychains	463	154	begin ok
 bodychains	16	5	beside a write transaction: select ok with rows
 bodychains	342	114	call begin

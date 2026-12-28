@@ -3171,6 +3171,8 @@
 3	snapshots: crash, then a cache that a snapshot is loaded into
 120	snapshots: indexes in another order than their names
 # Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
+# "reached: in: an order of a select that needs several unique indexes" and "uniqueorder: an order of a select that needs several unique
+# indexes" went on 2026-12-28: a select of one table needs a second index through a subquery alone, whose list decides its LIMIT since.
 7	uniqueorder: DISTINCT over a left join
 41	uniqueorder: DISTINCT over a table
 4	uniqueorder: DISTINCT over a table: duplicates dropped
@@ -3216,7 +3218,6 @@
 47	uniqueorder: an order of a select over a body that needs a unique index
 2	uniqueorder: an order of a select over a body that needs several unique indexes
 86	uniqueorder: an order of a select that needs a unique index
-1	uniqueorder: an order of a select that needs several unique indexes
 43	uniqueorder: an order of a window function that needs a unique index
 2	uniqueorder: an order of a window function that needs several unique indexes
 70	uniqueorder: arm with a body
@@ -4300,6 +4301,274 @@
 3	insertorder: insert of a table: rows
 102	insertorder: read: ran
 57	insertorder: read: rows
+# Limits that the text decides, of the profile limittext: a third of what it reaches.
+7	limittext: DISTINCT over a left join
+2	limittext: DISTINCT over a left join: duplicates dropped
+57	limittext: DISTINCT over a table
+8	limittext: DISTINCT over a table: duplicates dropped
+7	limittext: DISTINCT over an inner join
+2	limittext: EXISTS in WHERE
+19	limittext: EXISTS: no value of a row
+21	limittext: IN in WHERE
+10	limittext: LIMIT 0
+2	limittext: NOT EXISTS in WHERE
+9	limittext: a merged body under DISTINCT and LIMIT
+11	limittext: a merged body under LIMIT alone
+22	limittext: a merged body under ORDER BY and LIMIT
+7	limittext: a streamed body under DISTINCT and LIMIT
+7	limittext: a streamed body under LIMIT alone
+17	limittext: a streamed body under ORDER BY and LIMIT
+103	limittext: a subquery with ORDER BY and LIMIT
+13	limittext: an order of a DISTINCT that needs a unique index
+23	limittext: an order of a join that needs a unique index
+4	limittext: an order of a join that needs several unique indexes
+40	limittext: an order of a select over a body that needs a unique index
+4	limittext: an order of a select over a body that needs several unique indexes
+67	limittext: an order of a select that needs a unique index
+19	limittext: an order of a window function that needs a unique index
+43	limittext: body merged
+32	limittext: body streamed
+7	limittext: body: a pin of a key
+21	limittext: body: a pin of a part of a key
+14	limittext: body: a pin of a part of a unique set
+26	limittext: body: a pin of a unique set
+28	limittext: body: an order
+9	limittext: condition over a merged body: full scan
+15	limittext: condition over a merged body: index
+9	limittext: condition over a merged body: primary key
+5	limittext: condition that drops rows of a streamed body with a window function
+22	limittext: correlated subquery: a list
+3	limittext: correlated subquery: a pin of a key
+12	limittext: correlated subquery: a pin of a part of a key
+3	limittext: correlated subquery: a pin of a part of a unique set
+9	limittext: correlated subquery: a pin of a unique set
+13	limittext: correlated subquery: an order
+6	limittext: count of rows that the LIMIT leaves out
+32	limittext: count(*) over () over a table
+26	limittext: delete with in
+16	limittext: delete with in that changes no row
+4	limittext: delete with in that the rules refuse
+1	limittext: delivered order with LIMIT
+35	limittext: distinct: a list
+9	limittext: distinct: a pin of a key
+20	limittext: distinct: a pin of a part of a key
+4	limittext: distinct: a pin of a part of a unique set
+12	limittext: distinct: a pin of a unique set
+15	limittext: distinct: an order
+6	limittext: duplicate apart from its first row
+5	limittext: duplicate in sorted order after as many rows as the LIMIT
+6	limittext: duplicate next to its first row
+2	limittext: duplicate with a NULL
+1	limittext: duplicate with a NULL beside a value
+2	limittext: duplicate with a zero of the other sign
+13	limittext: follows a refusal: body: add the rest of a key or a unique set to the order
+2	limittext: follows a refusal: body: compare with = in place of IN
+3	limittext: follows a refusal: body: compare with = in place of a range
+3	limittext: follows a refusal: body: pin around the body in place of in it
+6	limittext: follows a refusal: body: pin outside of an OR
+5	limittext: follows a refusal: correlated subquery: add the rest of a key or a unique set to the order
+3	limittext: follows a refusal: correlated subquery: pin outside of an OR
+14	limittext: follows a refusal: distinct: add the rest of a key or a unique set to the order
+2	limittext: follows a refusal: distinct: compare with = in place of IN
+1	limittext: follows a refusal: distinct: compare with a value in place of a column
+2	limittext: follows a refusal: distinct: list no REAL
+2	limittext: follows a refusal: distinct: list what the order or a condition decides
+3	limittext: follows a refusal: distinct: pin outside of an OR
+26	limittext: follows a refusal: groups: order by every group
+10	limittext: follows a refusal: join: add the rest of a key or a unique set to the order
+4	limittext: follows a refusal: join: compare with = in place of IN
+1	limittext: follows a refusal: join: compare with = in place of IS NULL
+2	limittext: follows a refusal: join: compare with = in place of a range
+2	limittext: follows a refusal: join: compare with a value in place of a column
+7	limittext: follows a refusal: join: list no REAL
+2	limittext: follows a refusal: join: list what the order or a condition decides
+1	limittext: follows a refusal: join: pin in WHERE in place of the ON of a left join
+5	limittext: follows a refusal: join: pin outside of an OR
+2	limittext: follows a refusal: number: add the rest of a key or a unique set to the order
+2	limittext: follows a refusal: number: compare with = in place of a range
+2	limittext: follows a refusal: number: compare with a value in place of a column
+3	limittext: follows a refusal: number: pin outside of an OR
+40	limittext: follows a refusal: select: add the rest of a key or a unique set to the order
+4	limittext: follows a refusal: select: compare with = in place of IN
+5	limittext: follows a refusal: select: compare with = in place of a range
+2	limittext: follows a refusal: select: compare with a value in place of a column
+11	limittext: follows a refusal: select: list no REAL
+8	limittext: follows a refusal: select: list what the order or a condition decides
+15	limittext: follows a refusal: select: pin outside of an OR
+2	limittext: follows a refusal: subquery of IN: add the rest of a key or a unique set to the order
+2	limittext: follows a refusal: subquery of IN: pin outside of an OR
+3	limittext: follows a refusal: subquery: add the rest of a key or a unique set to the order
+1	limittext: follows a refusal: subquery: pin outside of an OR
+5	limittext: follows a refusal: window: add the rest of a key or a unique set to the order
+6	limittext: follows a refusal: window: pin outside of an OR
+1	limittext: in beside or
+21	limittext: in in a select of one table
+4	limittext: in in delivered order
+11	limittext: inner join in sorted order with LIMIT
+8	limittext: inner join that is empty before it reads
+9	limittext: inner join that looks up by 1 of 3 columns of the key
+12	limittext: inner join that looks up by 2 of 3 columns of the key
+5	limittext: inner join that looks up by a key of one column
+19	limittext: inner join that looks up by an index
+6	limittext: inner join that looks up by every column of the key
+6	limittext: inner join with rows
+34	limittext: inner join without a row
+57	limittext: join: a list
+22	limittext: join: a pin of a key
+19	limittext: join: a pin of a part of a key
+7	limittext: join: a pin of a part of a unique set
+16	limittext: join: a pin of a unique set
+13	limittext: join: an order
+5	limittext: left join in sorted order with LIMIT
+4	limittext: left join that is empty before it reads
+9	limittext: left join that looks up by 1 of 3 columns of the key
+7	limittext: left join that looks up by 2 of 3 columns of the key
+15	limittext: left join that looks up by an index
+7	limittext: left join with rows
+19	limittext: left join without a row
+5	limittext: number: a pin of a key
+19	limittext: number: a pin of a part of a key
+4	limittext: number: a pin of a part of a unique set
+6	limittext: number: a pin of a unique set
+10	limittext: number: an order
+4	limittext: or beside the access full_scan
+5	limittext: or in WHERE
+2	limittext: or in a select of an inner join
+6	limittext: or in a select of one table
+4	limittext: or in a subquery
+1	limittext: or in sorted order
+1	limittext: or with a LIMIT that ends it
+75	limittext: refused by the rules: LIMIT
+37	limittext: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+15	limittext: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
+61	limittext: refused by the rules: LIMIT over a body whose rows can tie
+92	limittext: refused by the rules: LIMIT under an ORDER BY that can tie
+83	limittext: refused by the rules: LIMIT without ORDER BY
+15	limittext: refused by the rules: row_number under an ORDER BY that can tie
+17	limittext: refused: body: add the rest of a key or a unique set to the order
+3	limittext: refused: body: compare with = in place of IN
+1	limittext: refused: body: compare with = in place of IS NULL
+3	limittext: refused: body: compare with = in place of a range
+1	limittext: refused: body: compare with a value in place of a column
+3	limittext: refused: body: pin around the body in place of in it
+9	limittext: refused: body: pin outside of an OR
+8	limittext: refused: correlated subquery: add the rest of a key or a unique set to the order
+1	limittext: refused: correlated subquery: compare with = in place of IN
+1	limittext: refused: correlated subquery: list what the order or a condition decides
+4	limittext: refused: correlated subquery: pin outside of an OR
+17	limittext: refused: distinct: add the rest of a key or a unique set to the order
+3	limittext: refused: distinct: compare with = in place of IN
+1	limittext: refused: distinct: compare with = in place of IS NULL
+1	limittext: refused: distinct: compare with = in place of a range
+2	limittext: refused: distinct: compare with a value in place of a column
+3	limittext: refused: distinct: list no REAL
+4	limittext: refused: distinct: list what the order or a condition decides
+6	limittext: refused: distinct: pin outside of an OR
+33	limittext: refused: groups: order by every group
+15	limittext: refused: join: add the rest of a key or a unique set to the order
+5	limittext: refused: join: compare with = in place of IN
+1	limittext: refused: join: compare with = in place of IS NULL
+3	limittext: refused: join: compare with = in place of a range
+3	limittext: refused: join: compare with a value in place of a column
+9	limittext: refused: join: list no REAL
+2	limittext: refused: join: list what the order or a condition decides
+2	limittext: refused: join: pin in WHERE in place of the ON of a left join
+9	limittext: refused: join: pin outside of an OR
+5	limittext: refused: number: add the rest of a key or a unique set to the order
+3	limittext: refused: number: compare with = in place of a range
+2	limittext: refused: number: compare with a value in place of a column
+4	limittext: refused: number: pin outside of an OR
+52	limittext: refused: select: add the rest of a key or a unique set to the order
+7	limittext: refused: select: compare with = in place of IN
+1	limittext: refused: select: compare with = in place of IS NULL
+8	limittext: refused: select: compare with = in place of a range
+4	limittext: refused: select: compare with a value in place of a column
+15	limittext: refused: select: list no REAL
+11	limittext: refused: select: list what the order or a condition decides
+21	limittext: refused: select: pin outside of an OR
+4	limittext: refused: subquery of IN: add the rest of a key or a unique set to the order
+3	limittext: refused: subquery of IN: pin outside of an OR
+4	limittext: refused: subquery: add the rest of a key or a unique set to the order
+3	limittext: refused: subquery: pin outside of an OR
+7	limittext: refused: window: add the rest of a key or a unique set to the order
+1	limittext: refused: window: compare with = in place of IN
+1	limittext: refused: window: compare with = in place of a range
+1	limittext: refused: window: compare with a value in place of a column
+8	limittext: refused: window: pin outside of an OR
+4	limittext: row that IN beside no value leaves out
+12	limittext: row that IN beside values leaves out
+9	limittext: row that IN beside values lets through
+3	limittext: row that a correlated subquery leaves out
+33	limittext: row_number over a table
+5	limittext: rows that differ in the last column alone
+39	limittext: rows without an ORDER BY
+14	limittext: scalar subquery in the select list
+41	limittext: select by 1 of 3 columns of the key
+4	limittext: select by 2 of 3 columns of the key
+71	limittext: select by a key of one column
+65	limittext: select by an index
+10	limittext: select by every column of the key
+88	limittext: select by every row
+8	limittext: select by no row
+32	limittext: select in delivered order
+4	limittext: select in delivered order backward with LIMIT
+13	limittext: select in delivered order with LIMIT
+1	limittext: select in sorted order
+39	limittext: select in sorted order with LIMIT
+18	limittext: select of one table
+30	limittext: select that is empty before it reads
+26	limittext: select with GROUP BY
+75	limittext: select with rows
+99	limittext: select without a row
+91	limittext: select: a list
+27	limittext: select: a pin of a key
+60	limittext: select: a pin of a part of a key
+21	limittext: select: a pin of a part of a unique set
+49	limittext: select: a pin of a unique set
+63	limittext: select: an order
+75	limittext: selects in a chain: 2
+10	limittext: sorted order with LIMIT
+2	limittext: streamed body that is not run
+32	limittext: streamed body with a window function
+22	limittext: subquery of IN: a list
+3	limittext: subquery of IN: a pin of a key
+11	limittext: subquery of IN: a pin of a part of a key
+4	limittext: subquery of IN: a pin of a part of a unique set
+4	limittext: subquery of IN: a pin of a unique set
+7	limittext: subquery of IN: an order
+8	limittext: subquery that differs from row to row
+2	limittext: subquery that names two columns
+18	limittext: subquery with ORDER BY and LIMIT
+7	limittext: subquery with a NULL
+18	limittext: subquery with a value twice
+18	limittext: subquery without a row
+11	limittext: subquery without a row for a row
+15	limittext: subquery: a list
+3	limittext: subquery: a pin of a key
+10	limittext: subquery: a pin of a part of a key
+1	limittext: subquery: a pin of a part of a unique set
+4	limittext: subquery: a pin of a unique set
+8	limittext: subquery: an order
+15	limittext: total of a body whose rows a LIMIT leaves out
+31	limittext: update with in
+7	limittext: update with in that changes no row
+6	limittext: update with in that the rules refuse
+27	limittext: window function over no row
+29	limittext: window function with LIMIT
+5	limittext: window in another order than that of the scan
+5	limittext: window whose first term ties
+5	limittext: window with a descending term
+4	limittext: window: a pin of a key
+22	limittext: window: a pin of a part of a key
+5	limittext: window: a pin of a part of a unique set
+5	limittext: window: a pin of a unique set
+10	limittext: window: an order
+2	limittext: write in a read-only transaction
+18	limittext: write in a write transaction
+8	limittext: write of its own that changes nothing
+5	limittext: write of its own that fails
+7	limittext: write of the log
+52	limittext: write of the log before a transaction
 # Chains of bodies, of the profile bodychains: a third of what it reaches.
 15	bodychains: insert of the parents: 1/1: no such table: parents
 6	bodychains: insert of the parents: ran

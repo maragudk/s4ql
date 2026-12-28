@@ -31,7 +31,7 @@ import (
 // sees the rows as they were before it.
 //
 // Its operators are built as a query's are, by the rules of [chooseAccess] for its conditions, and for
-// its ORDER BY where it has a LIMIT, which then needs a total order. It reads forward, without a draw
+// its ORDER BY where it has a LIMIT, which then decides its rows, as [build.totalOrder] says. It reads forward, without a draw
 // of the direction, and stops at its second result row. An aggregate reads all
 // passing rows and gives exactly one result row. See [build.value].
 //
@@ -1194,8 +1194,7 @@ func (p subqueryPlace) set(v *s4qlpb.Value) {
 // a row before that one fails the statement, and one of a row after it does not come. Its select
 // list is not computed, and its ORDER BY is looked up and checked, and not built: SQLite drops the
 // ORDER BY of EXISTS, and so does s4ql, since a LIMIT of 1 or more keeps the first row that passes
-// whatever the order. Such a LIMIT is still under an order that cannot tie, as [build.totalOrder] asks of
-// every LIMIT.
+// whatever the order, which can thus tie.
 func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRead, error) {
 	if in.limit != nil && in.n == 0 {
 		return truth(false), subqueryRead{access: "none"}, nil
@@ -1270,7 +1269,7 @@ func truth(b bool) *s4qlpb.Value {
 // its single result, NULL without a row, and a [subqueryRowsError] once it finds
 // a second row, which it stops at, unless its LIMIT is 1, which stops it at its first. Its rows come
 // forward by its access, as [reading.inner] says, and in the order of its ORDER BY where it has a
-// LIMIT, which needs a total order. Without a LIMIT, the order of its rows decides nothing but which
+// LIMIT, which then decides them. Without a LIMIT, the order of its rows decides nothing but which
 // error it gives, so its access is that of its conditions alone, and it sorts nothing: an ORDER BY
 // without LIMIT is looked up and checked, and not built. So a statement whose subquery fails gives
 // the same error on every run: the evaluation error of a row before its second, in that order, or

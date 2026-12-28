@@ -3235,7 +3235,7 @@ func TestOrderBy(t *testing.T) {
 		}{
 			{src: "select k from o limit 1", want: fmt.Sprintf(unordered, 22)},
 			{src: "select k from o limit 0", want: fmt.Sprintf(unordered, 22)},
-			{src: "select k from o where k = ? limit ?", args: []any{int64(1), int64(1)}, want: fmt.Sprintf(unordered, 34)},
+			{src: "select k from o where k >= ? limit ?", args: []any{int64(1), int64(1)}, want: fmt.Sprintf(unordered, 35)},
 			{src: "select k from o order by n limit 2", want: fmt.Sprintf(ties, 33)},
 			{src: "select k from o order by n desc, s limit ?", args: []any{int64(2)}, want: fmt.Sprintf(ties, 41)},
 			{src: "select k from o where k = (select k from o order by n limit 1)", want: fmt.Sprintf(ties, 60)},

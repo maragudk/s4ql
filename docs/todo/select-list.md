@@ -222,7 +222,7 @@ Each with s4ql's `not supported` error, at the first token of the refused form u
 - An `exists` of the select list whose height and that of its select together pass SQLite's limit of 1000: "expression deeper than SQLite's limit", at `exists`. The statement pass counts the select list of `exists` in the height of its select, as SQLite does, and SQLite gives `Expression tree is too large (maximum depth 1000)` once it resolves the names. `select exists (select 1 + 1 + ... from u)` takes 499 ones and refuses 500. An `exists` of a `where` counts the same way, and is "WHERE deeper than SQLite's limit".
 - Two types compared, such as `select i = 'x' from t`: "an integer compared with text". An integer with a real is refused too ("a real compared with an integer"), as in a `where`. An argument of another type is refused when the statement runs ("text compared with an integer"). A literal `null` meets every type. The refusal comes before any value is computed, the select list's before the `where`'s. In the `where` of the subquery of `exists`, the messages of a `where` hold, such as "an integer literal compared with the column u.x of type TEXT".
 - A correlated name in `exists`, in its select list, its `where`, or its `order by`: "correlated subquery". Since [correlated subqueries](subqueries.md#correlated-subqueries-2026-12-24), only the `order by` is refused. An alias of the outer select list is a correlated name inside an `exists` of the `where`, as for a scalar subquery, and is refused.
-- A `limit` in `exists` without an `order by` that leaves no two rows tied, as every `limit` (`totalOrder`, unchanged).
+- Until 2026-12-28, a `limit` in `exists` without an `order by` that leaves no two rows tied, as every `limit`. It [runs since](key-lookups.md#a-limit-runs-where-tied-rows-cannot-be-told-apart).
 - Aggregates and `distinct`, as in step 1.
 
 ### The rules decided
@@ -291,7 +291,6 @@ Each with s4ql's `not supported` error, at the first token of the refused form u
 
 - **`and`, `or`, `not`, and parentheses as values,** and `in (select ...)` as a value, stay refused. `in (select ...)` is a condition since [IN of a subquery](in-list.md#step-4-x-in-select--and-x-not-in-select-). `in` and `not in` of a list are values since the piece of work [IN of a list](in-list.md).
 - **Mutation testing** of step 3 is not done. The planted bugs of the simulation are in [step 6](#step-6-the-simulation-runs-the-select-list-with-planted-bugs).
-- **`totalOrder` is stricter than `exists` needs.** It refuses a `limit` in `exists` without a total order, though the value of `exists` does not depend on which rows a `limit` of 1 or more keeps. It could take any such `limit`.
 - **The type refusals inside `exists` come in another order than the outer select's.** Inside `exists` the order is its `where`, its `limit`, then its select list (`subqueries.existsTypes`); the outer select checks its select list before its `where`. This is a detail of s4ql's own refusals, since SQLite gives none of them.
 - **The event of a select without `from` has nothing of what its `exists` read,** so glue's `select exists (select * from migrations)` has no `statement.rows_read`.
 

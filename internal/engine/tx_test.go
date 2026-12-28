@@ -572,7 +572,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows:
 			// Include each error.
 			times = 4
-		case stmttest.UniqueOrder:
+		case stmttest.UniqueOrder, stmttest.LimitText:
 			// Include each refusal of a DISTINCT.
 			times = 6
 		case stmttest.AddColumns, stmttest.DropColumns:

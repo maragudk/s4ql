@@ -25,6 +25,9 @@ type uniqueSet struct {
 	index string
 	// columns holds their positions in the table, in the order of the index.
 	columns []int
+	// zeros is whether the set is of values that a body gives, in place of the columns of a table, and one of them can be
+	// a REAL. Rows with 0.0 and -0.0 are then one by the set, or two that tie, and which of the two shows is no matter of it.
+	zeros bool
 }
 
 // uniqueSets of the table t: its primary key, and then those of its indexes, in the order of
