@@ -10,6 +10,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sqlite"
 )
@@ -529,6 +530,28 @@ func TestReturningSpool(t *testing.T) {
 				}
 				is.True(t, !s.Opened())
 				is.Equal(t, total, usage.Bytes)
+			}
+		}
+	})
+
+	t.Run("should give the rows backward, wherever they are, with the planted fault that reverses rows that tie", func(t *testing.T) {
+		options := core.Options{}
+		is.True(t, coretest.PlantReadSpool(&options, "spoolReverseTies"))
+		d := newWorld(t).serve(t, "a", options)
+		for _, memory := range []int64{0, 12, math.MaxInt64} {
+			for _, backward := range []bool{false, true} {
+				s, err := d.NewReturningSpool(&core.SpoolUsage{}, memory)
+				is.NotError(t, err)
+				for _, r := range rows {
+					is.NotError(t, s.Put(t.Context(), nil, r))
+				}
+				is.NotError(t, s.SealReturning(t.Context(), backward))
+				for i := range rows {
+					got, err := s.Next(t.Context())
+					is.NotError(t, err)
+					is.Equal(t, fmt.Sprint(rows[len(rows)-1-i]), fmt.Sprint(got))
+				}
+				is.NotError(t, s.Close(t.Context()))
 			}
 		}
 	})

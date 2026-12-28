@@ -112,15 +112,20 @@ func Raise(src string, limit int) (*Raised, error) {
 	r.collect(root, nil, false, nil)
 	r.bodiesIn()
 	r.locate(root, nil)
-	if _, ok := root.Cmd.(*ast.Insert); !ok {
+	switch root.Cmd.(type) {
+	case *ast.Insert:
+	case *ast.Update, *ast.Delete:
+		// Every select in it is one inside the statement.
+		r.firsts(root, 1, false, nil)
+	default:
 		r.firsts(root, 0, false, nil)
 	}
 	return r, nil
 }
 
 // firsts marks the operators below n that are [RaisedOperator.First] and [RaisedOperator.Result]. waits is set where n
-// stands in an OR or in a select inside the statement, of which selects are around it, and part is the WHERE, the ON, the
-// SET, or the result column of the statement that n stands in, or nil.
+// stands in an OR, selects is the number of selects around n, where an update or a delete counts as one, and part is the
+// WHERE, the ON, the SET, or the result column of the statement that n stands in, or nil.
 func (r *Raised) firsts(n ast.Node, selects int, waits bool, part ast.Node) {
 	switch n := n.(type) {
 	case *ast.Select:
@@ -239,7 +244,10 @@ func (r *Raised) collect(n ast.Node, whole ast.Node, inside bool, or ast.Expr) {
 	if b, ok := n.(*ast.Binary); ok && or == nil && b.Op.Kind == token.Or {
 		or = b
 	}
+	_, branch := n.(*ast.When)
 	switch x, ok := n.(ast.Expr); {
+	case branch:
+		// A part of a CASE, which s4ql computes only if it comes to it.
 	case !ok:
 		whole, inside = nil, false
 	case whole == nil && !inside && !tests(x) && !varies(x):
