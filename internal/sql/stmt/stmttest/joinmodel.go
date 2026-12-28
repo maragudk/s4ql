@@ -2068,7 +2068,7 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		want.Rows, want.Err = want.Rows[:1], ""
 	}
 	if got.Err != want.Err || !slices.Equal(got.Rows, want.Rows) {
-		// A model that failed has no values of its subqueries, so there is no text to write with them.
+		// A model that failed may have no values of its subqueries, and then there is no text to write with them.
 		src := "a constant or a subquery that comes before any row"
 		if m.Failed == "" {
 			src, _, _ = m.Query(drawn)

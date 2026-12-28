@@ -416,6 +416,7 @@ func TestEngine_joinedBodySettled(t *testing.T) {
 		distinct = "with t as (select distinct g from l), "
 		inner    = "with t as (select g + 0 as g from (select distinct g from l) as d), "
 		union    = "with t as (select g from l where k < 3 union all select g + 0 from l where k > 2), "
+		plain    = "with t as (select g from l where k < 3 union all select g from l where k > 2), "
 	)
 	for _, tc := range []struct {
 		src string
@@ -438,6 +439,18 @@ func TestEngine_joinedBodySettled(t *testing.T) {
 		{inner + "x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", true},
 		{union + "x as (select g from t order by g limit 1) select t.g from t left join x on x.g = t.g", true},
 		{union + "x as (select g, row_number() over (order by g) as n from t) select t.g from t left join x on x.n = t.g", true},
+		{"with t as (select g from l union select k from l union all select g from l), x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", true},
+		{"with t as (select g from l union select k from l), x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", true},
+		// The place that settles it merges it, and shares no rows.
+		{plain + "x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", false},
+		{plain + "x as (select g from t order by g limit 1) select t.g from t left join x on x.g = t.g", false},
+		{plain + "x as (select g, count(*) as n from t group by g) select t.g from t left join x on x.n = t.g", false},
+		{plain + "x as (select count(*) as g from t where g > 1) select t.g from t left join x on x.g = t.g", false},
+		{plain + "x as (select count(*) as g from (select g from t where g > 1) as y) select t.g from t left join x on x.g = t.g", false},
+		{"with t as (select distinct g from l union all select g from l), x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", false},
+		{"with t as (select g from l group by g union all select g from l), x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", false},
+		{plain + "x as (select distinct g from t) select t.g from t left join x on x.g = t.g", false},
+		{plain + "x as (select g, row_number() over (order by g) as n from t) select t.g from t left join x on x.n = t.g", false},
 		// No place settles it.
 		{distinct + "x as (select g + 0 as h from t) select t.g from t left join x on x.h = t.g", false},
 		{union + "x as (select g + 0 as h from t) select t.g from t left join x on x.h = t.g", false},

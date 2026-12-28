@@ -922,10 +922,15 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 				a.partial = true
 			case 2:
 				func() {
-					defer func() { _ = recover() }()
+					const consumer = "the consumer"
+					defer func() {
+						if v := recover(); v != nil && v != consumer {
+							panic(v)
+						}
+					}()
 					for _, err := range rows.All() {
 						_ = err
-						panic("the consumer")
+						panic(consumer)
 					}
 				}()
 				a.partial = true
@@ -7298,12 +7303,13 @@ func TestShiftOf(t *testing.T) {
 // A seed that fails without the bug says nothing about it. The run of the bug leaves it out, unless
 // there are many, and it is reported once and not for each bug. With S4QL_ENGINE_SIM_SEEDS, the control does that: a subtest
 // for each profile and workload that bugs run on, which runs all of their seeds without a bug, in one
-// of the shards. In a run without the control, for which every seed would take too long, or whose -run
-// chooses subtests, the test itself reports the seeds that its bugs left out.
+// of the shards, so that only all shards together tell whether a seed fails. In a run without the
+// control, for which every seed would take too long, or whose -run or -skip chooses subtests, the test
+// itself reports the seeds that its bugs left out.
 func TestSimulation_plantedBugs(t *testing.T) {
 	limit := simSeeds(t, 100)
 	night := os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""
-	controlled := night && !strings.Contains(flag.Lookup("test.run").Value.String(), "/")
+	controlled := night && !strings.Contains(flag.Lookup("test.run").Value.String(), "/") && flag.Lookup("test.skip").Value.String() == ""
 	// sortedFinds are the violations of a bug of the sort by an alias, and existsFinds those of a bug of
 	// EXISTS that fails where the rules do not.
 	sortedFinds := []string{"and the rules, in their order", "before its failure, and the rules", "by the rules of order the first failure is", "by the rules of order the select fails nowhere"}
@@ -9321,17 +9327,19 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	}
 	// leftOut are the seeds that bugs left out, as the control would report them.
 	var leftOut sync.Map
-	if !controlled {
-		t.Cleanup(func() {
-			leftOut.Range(func(failure, _ any) bool {
-				t.Error(failure)
-				return true
-			})
-		})
-	}
 	shard := testshard.Get(t)
+	t.Cleanup(func() {
+		leftOut.Range(func(failure, _ any) bool {
+			if controlled {
+				t.Logf("NOT CHECKED unless a control of shard %v or of another reports it: %v", shard, failure)
+				return true
+			}
+			t.Error(failure)
+			return true
+		})
+	})
 	for i, c := range cells {
-		if !controlled || !shard.Holds(len(bugs)+i) {
+		if !night || !shard.Holds(len(bugs)+i) {
 			continue
 		}
 		name := "control " + c.profile.Name + " " + c.replay
@@ -9508,7 +9516,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 						}
 					}
 					if v := clean.violations(t, seed, control); len(v) > 0 {
-						t.Logf("seed %v fails without the bug (see the control), so it says nothing about the bug", seed)
+						t.Logf("seed %v fails without the bug %v (see the control, or the end of the test), so it says nothing about the bug", seed, bug)
+						if s.panicked() {
+							t.Logf("with the bug %v it panics: %v", bug, s.err)
+						}
 						leftOut.Store(cleanFailure(seed, v, b.replay, control.once), nil)
 						if without++; without == most {
 							t.Fatalf("%v seeds fail without the bug, too many to judge it", without)

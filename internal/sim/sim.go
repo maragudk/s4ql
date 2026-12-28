@@ -214,7 +214,8 @@ func (e *PanicError) Error() string {
 // Run f as the first task, named main, and schedule tasks until all of them have returned. It fails
 // if every task waits on a condition that is false, if a task breaks a rule that the scheduler can
 // see, if a task panics, with a [PanicError], or after [Options.MaxSteps]. A run that fails ends its
-// other tasks, so one hangs if a task panicked with a sync.Mutex held that another one locks.
+// other tasks, so one hangs if a task panicked with a sync.Mutex held that another one locks. A panic
+// is lost if a deferred call of the task waits and the instance crashes meanwhile, which ends the task.
 func (s *Scheduler) Run(f func(ctx context.Context)) error {
 	s.Go(context.Background(), "main", f)
 

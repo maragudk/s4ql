@@ -579,10 +579,11 @@ func forwardBodies(q *stmt.Select) map[*stmt.Select]bool {
 	return forward
 }
 
-// givesOn reports whether the select gives the rows that it reads on, one for each, so that a select can hold it.
+// givesOn reports whether the select gives the rows that it reads on, one for each, or those of its arms one after another, so that a
+// select can hold it.
 func givesOn(s *stmt.Select) bool {
 	g := bodySegment{sel: s}
-	return !s.Compound && !g.settles() && !g.windowed() && (s.HasTable() || s.Body != nil)
+	return !mixes(s) && !g.settles() && !g.windowed() && (s.HasTable() || s.Body != nil)
 }
 
 // repeats reports whether a body of the select, at any depth, can give equal rows of a UNION ALL.
