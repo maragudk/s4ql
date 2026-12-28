@@ -344,7 +344,7 @@ Over a table with an `exists` beside it, s4ql gives the groups in the order of t
 ### Checks
 
 - **By hand:** `TestEngine_bodyArrival`, `TestEngine_groupsTogether`, `TestEngine_groupsUnsure`, and `TestEngine_windowBody`, against SQLite.
-- **The profile `insertorder`** draws such bodies too, with zeros of both signs, reals whose sum follows the order, and integers that overflow. The planted bugs are `windowBodyScanned`, `bodyDistinctSorted`, and `bodyGroupsAscend`. Those of the order of the groups are in [`bodychains`](#bodies-in-bodies-2026-12-28). `stmttest.GroupsUnsureRefusals` says where the refusal may come.
+- **The profile `insertorder`** draws such bodies too, with zeros of both signs, and integers that overflow. The planted bugs are `windowBodyScanned`, `bodyDistinctSorted`, and `bodyGroupsAscend`. Those of the order of the groups are in [`bodychains`](#bodies-in-bodies-2026-12-28). `stmttest.GroupsUnsureRefusals` says where the refusal may come.
 - **Three excuses of the checks are gone.** They took any real beside equal integers for a sum over a body with a `row_number()`, and turned the windows of a body into the order of its table. They hid other answers: another group that a `limit` kept, and a `sum` of 0 for 1. The models of windows and of `distinct` now give SQLite's order in a body, and the checks hold s4ql to it.
 
 ## Bodies in bodies, 2026-12-28

@@ -105,6 +105,28 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 	return r, nil
 }
 
+// withoutLimit gives sql, a select whose list and table are its first headLen bytes, without its LIMIT, and without its
+// ORDER BY either. An ORDER BY or a LIMIT in parentheses belongs to a call or to a subquery.
+func withoutLimit(sql string, headLen int) (whole, unordered string) {
+	unordered = sql
+	depth := 0
+	for _, t := range token.Tokens(sql[headLen:]) {
+		switch {
+		case t.Kind == token.LP:
+			depth++
+		case t.Kind == token.RP:
+			depth--
+		case depth > 0:
+		case t.Kind == token.Order:
+			unordered = sql[:headLen+t.Offset]
+		case t.Kind == token.Limit:
+			whole = sql[:headLen+t.Offset]
+			return whole, unordered[:min(len(unordered), len(whole))]
+		}
+	}
+	return sql, unordered
+}
+
 // spoolResults looks for the first group whose result columns fail, in sql, the select of the groups in the order in
 // which they are given, whose list and table are the first headLen bytes. Groups that come in the order of their
 // terms are each given before the next is computed. Those that an aggregate sorts are computed in the order of their
@@ -113,17 +135,7 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 // best so far.
 func (r *GroupResult) spoolResults(p GroupPlan, src string, q *stmt.Select, cols []TableColumn, sql string, headLen int, query groupQuery) error {
 	rest, keys := resultExpressions(q), []stmt.Expression(nil)
-	// whole is sql without its LIMIT, and unordered is it without its ORDER BY either.
-	whole, unordered := sql, sql
-	for _, t := range token.Tokens(sql[headLen:]) {
-		if t.Kind == token.Order && unordered == sql {
-			unordered = sql[:headLen+t.Offset]
-		}
-		if t.Kind == token.Limit {
-			whole = sql[:headLen+t.Offset]
-			break
-		}
-	}
+	whole, unordered := withoutLimit(sql, headLen)
 	var terms []string
 	if p.Ranked {
 		for _, o := range q.OrderBy {

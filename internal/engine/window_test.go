@@ -1285,12 +1285,8 @@ func judgeWindow(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 		return fail("the model of window functions fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case got.err == "" && text.err == "1/1: integer overflow" && s.GroupBy != nil && o.sumsWhole(t, c.Src, args, got):
-		// The running total of a group can overflow in the order in which SQLite reads its rows for the
-		// text, and not in that of the access, for which the model has computed it.
-		if count != nil {
-			count("an overflow of a sum in SQLite's order of the rows alone")
-		}
+	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s) && o.sumsWhole(t, c.Src, args, got):
+		// SQLite sums groups that the LIMIT leaves out.
 	case got.err == "" && c.Query && (text.err != "" || text.String() != got.String() || m.Total() && !slices.Equal(text.rows, got.rows)):
 		return fail("%v", againstText(got, text))
 	}

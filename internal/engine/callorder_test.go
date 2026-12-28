@@ -373,13 +373,15 @@ func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, su
 		if slices.Contains(ruledRefusals(t, o, s, args, false), message) {
 			return true, true
 		}
-		if sel.Body == nil && sel.Joins == nil && sel.Subqueries == nil {
+		if sel.Body == nil && sel.Joins == nil && sel.Subqueries == nil && !stmttest.HasFilter(s) {
 			continue
 		}
-		switch model := modelRefuses(t, o, stmttest.Call{Src: c.Limit, Args: args, Query: true}, answer{err: "not supported", message: message}); {
+		switch model, held := modelSays(t, o, stmttest.Call{Src: c.Limit, Args: args, Query: true}, answer{err: "not supported", message: message}); {
+		case !held:
+			unknown = true
 		case model == "":
 			return true, true
-		case strings.Contains(model, "hold") || strings.Contains(model, "without a lookup"):
+		case strings.Contains(model, "hold") || strings.Contains(model, ": the model of ") || strings.Contains(model, "without a lookup"):
 			// A join that is refused hides whether its rows can tie.
 			unknown = true
 		}
@@ -439,4 +441,29 @@ func (o *oracle) sumsMove(t testing.TB, src string, args []any, got answer) stri
 		return ""
 	}
 	return fmt.Sprintf("%q with %#v: the engine gives %v, and SQLite %v or %v by the order in which it adds rows that tie", src, args, got, up, down)
+}
+
+func TestOracle_sumRules(t *testing.T) {
+	d := addingDuo(t)
+	const without, tied = "sum of a REAL without ORDER BY in the call", "sum of a REAL under an ORDER BY in the call that can tie"
+	for _, c := range []struct{ name, src, due string }{
+		{"should refuse a sum without an order", "select sum(r) from t", without},
+		{"should refuse one behind an OR", "select sum(r) from t where k > 2 or g = 1", without},
+		{"should refuse one whose order ties behind an OR", "select sum(r order by g) from t where k > 2 or g = 1", tied},
+		{"should let one with an order run behind an OR", "select sum(r order by k) from t where k > 2 or g = 1", ""},
+		{"should refuse one behind an OR in an arm of a body", "select * from (select 1.0 as a union select sum(k * 1.0) from t where k >= 2 and (k = 1 or k is null)) as x", without},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rules, ok := d.o.sumsOf(t, c.src, nil)
+			is.True(t, ok)
+			is.Equal(t, 0, len(rules.unsure), c.src)
+			var due []string
+			if c.due != "" {
+				call := strings.Index(c.src, "sum(")
+				due = []string{fmt.Sprintf("s4ql: not supported: %v (at offset %v)", c.due, call)}
+			}
+			is.EqualSlice(t, due, rules.due, c.src)
+			is.Equal(t, c.due != "", strings.Contains(d.i.query(c.src).message, "of a REAL"), c.src)
+		})
+	}
 }

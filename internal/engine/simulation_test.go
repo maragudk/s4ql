@@ -7479,6 +7479,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		" has statement.direction ", " has statement.bodies.direction ", " has statement.join.direction ", " has statement.arms.rows ", " has statement.bodies.rows "}
 	// addedInAnyOrder is an overflow of a sum that SQLite adds without one, in the two ways in which the judge of a text says it.
 	const overflowsAlone, overflowsBeside = ` gives "1/1: integer overflow", which no operator of the text has`, " gives 1/1: integer overflow () and SQLite columns "
+	// insertedSum is a later select of the table that a sum was written to.
+	const insertedSum = `, and in SQLite columns "k INT, r REAL"`
 	addedInAnyOrder := []string{overflowsAlone, overflowsBeside}
 	const armRows = `the event of the compound select has statement.arms.rows "`
 	// otherZeroShown is of a select that differs from SQLite's answer, asked in every way that shows the other zero of a
@@ -9124,9 +9126,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"sumsOneOrder", defaultWorkload, "default", stmttest.UnionOrder, []string{", and SQLite "}},
 		// The bugs of the order of a sum: values added in another order than that of the call, or without the correction, and sums
 		// whose order is open that run.
-		{"callOrderIgnored", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite "}, addedInAnyOrder...)},
-		{"sumReverse of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite "}, addedInAnyOrder...)},
-		{"sumPlain of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, []string{", and SQLite "}},
+		{"callOrderIgnored", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
+		{"sumReverse of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
+		{"sumPlain of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, []string{", and SQLite ", insertedSum, ": it upserts the row "}},
 		{"callOrderTied", defaultWorkload, "default", stmttest.OrderedSums, []string{", and the rules refuse it with one of "}},
 		{"callOrderMixed", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
 		{"callOrderFreeInSubquery", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
@@ -9196,8 +9198,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The insert, or the rows of its table after it.
 		"groupsKnowWhere": ` where (q\d+\.)?g (=|in) | where exists | group by q\d+\.k, q\d+\.k` + ofChains, "groupsKnowNothing": ` where (q\d+\.)?g (=|in) ` + ofChains, "groupsLoseBody": ` join m as q\d+ on ` + ofChains,
 		"groupsReadForward": ` left join ` + ofChains, "groupsExistsLast": ` where exists ` + ofChains, "groupsRowConstant": ` group by q\d+\.\w, q\d+\.\w` + ofChains, "groupsTakeArm": ` union all ` + ofChains, "groupsTurnWindow": ` over \(\)` + ofChains,
-		"callOrderFreeInBody": `\bfrom x\b|\) as x\b`,
-		"distinctOrders":      `select distinct ` + ofChains, "meetsArmsSame": ofInserts, "selectedCascaded": ` into parents .*\bchildren\b|\* from (parents|children) order by k|of the table (parents|children)\b`,
+		"sumsOneOrder": `\b(sum|avg|total)\(`, "callOrderFreeInBody": `\bfrom x\b|\) as x\b`,
+		"distinctOrders": `select distinct ` + ofChains, "meetsArmsSame": ofInserts, "selectedCascaded": ` into parents .*\bchildren\b|\* from (parents|children) order by k|of the table (parents|children)\b`,
 		"meetsTaken": ofInserts, "meetsUnmoved": ` do update set [ku] = |of the table [dw]\b`, "meetsZeroSame": ` (into|from) d\b|of the table d\b`, "mergedDescends": ofInserts, "mergedDrawn": ofInserts, "meetsInKey": ` (into|from) w\b|of the table w\b`,
 		"lowerUnicode": `lower\(` + written(`[^\x00-\x7f]`), "hexNull": `hex\(` + written(`(""|null)`), "hexLower": `hex\(` + written(`"[^"]*[a-f]`),
 		"concatTurned": `\|\|` + written(""), "concatNull": `\|\|` + written("null"),
@@ -9283,8 +9285,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"bodyDistinctSorted":        "(select distinct ",
 		"bodyGroupsAscend":          " group by ",
 		"armsUnsorted":              " * 0.0",
-		"sumsOneOrder":              "sum(",
-		"callOrderIgnored":          " order by ",
 		"callOrderTied":             " under an ORDER BY in the call that can tie",
 		"callOrderMixed":            "(case when ",
 		"callOrderFreeInSubquery":   "(select ",

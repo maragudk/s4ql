@@ -114,6 +114,8 @@ func sumSequence(r Rand) []Call {
 		"avg(k), avg(j - 1) where k > 1",
 		"avg(k + g), sum(k)",
 		"sum(i)",
+		"avg(i)",
+		"total(i)",
 		"sum(r order by k desc), avg(i order by k desc), sum(i order by k desc) - 1, min(r * 0.0), max(r * 0.0) where g = 1",
 		"sum(r order by r desc), avg(r order by i, k desc), total(r order by k) where g = 1 and j <= 0",
 		"sum(9223372036854775807)",

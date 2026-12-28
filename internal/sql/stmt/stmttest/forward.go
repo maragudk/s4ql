@@ -224,8 +224,9 @@ func (d *forwardDraw) calls(qualifier string) string {
 	d.integers = d.one(4)
 	r, i, h := qualifier+"r", qualifier+"i", qualifier+"h"
 	call := func() string {
-		if d.one(4) {
-			return d.pick("max("+h+" * -0.0)", "min("+h+" * -0.0)", "count("+r+")", "count(distinct "+r+")")
+		if d.one(3) {
+			// The zero that stays shows the order of the rows, which no sum does.
+			return d.pick("max("+h+" * -0.0)", "max("+h+" * -0.0)", "min("+h+" * -0.0)", "min("+h+" * -0.0)", "count("+r+")", "count(distinct "+r+")")
 		}
 		if d.integers {
 			return "sum(" + i + d.pick("", d.order(qualifier, i)) + ")"

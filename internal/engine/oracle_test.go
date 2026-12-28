@@ -803,6 +803,13 @@ func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOn
 // an operator of JSON.
 func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, got answer) string {
 	t.Helper()
+	said, _ := modelSays(t, o, c, got)
+	return said
+}
+
+// modelSays is [modelRefuses], and whether a model held the statement: a join of a body that none holds has "".
+func modelSays(t testing.TB, o *oracle, c stmttest.Call, got answer) (said string, held bool) {
+	t.Helper()
 	// A model counts nothing here: the statement is one of [judgeText].
 	y, unknown := o.y, o.unknown
 	o.asIntegers, o.y = true, nil
@@ -820,25 +827,27 @@ func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, got answer) string {
 	if !ok {
 		w, err := orWriteOf(t, o, c.Src, oracleArgs(c.Args), s, nil)
 		if err != nil {
-			return err.Error()
+			return err.Error(), true
 		}
-		return w.Judge("", strings.TrimPrefix(got.message, "s4ql: not supported: "), nil)
+		return w.Judge("", strings.TrimPrefix(got.message, "s4ql: not supported: "), nil), true
 	}
 	switch {
 	case joinsBodies(s):
-		return judgeBodyJoin(t, o, c, sel, got, nil, nil, nil)
+		held = true
+		said = judgeBodyJoin(t, o, c, sel, got, nil, nil, func(kind string) { held = held && kind != rowsAlone })
+		return said, held
 	case bodies(s):
-		return judgeBody(t, o, c, sel, got, nil, nil, nil)
+		return judgeBody(t, o, c, sel, got, nil, nil, nil), true
 	case hasWindow(s):
-		return judgeWindow(t, o, c, sel, got, nil, nil, nil)
+		return judgeWindow(t, o, c, sel, got, nil, nil, nil), true
 	case countsDistinct(s):
-		return judgeCountDistinct(t, o, c, sel, got, nil, nil, nil)
+		return judgeCountDistinct(t, o, c, sel, got, nil, nil, nil), true
 	case distincts(s) && !slices.ContainsFunc(sel.Results, func(r stmt.ResultColumn) bool { return r.Value.Subquery > 0 || r.Value.Expression.Present() }) || distincts(s) && !lateral(t, o, s):
-		return judgeDistinct(t, o, c, sel, got, nil, nil, nil)
+		return judgeDistinct(t, o, c, sel, got, nil, nil, nil), true
 	case sel.HasTable():
-		return judgeJoin(t, o, c, sel, got, nil, nil, nil)
+		return judgeJoin(t, o, c, sel, got, nil, nil, nil), true
 	}
-	return "no model holds it"
+	return "no model holds it", false
 }
 
 // zeroColumns gives the columns of the rows of s, by their positions, whose zeros can have either sign, or nil for

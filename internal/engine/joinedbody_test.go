@@ -476,7 +476,7 @@ func TestEngine_joinedBodySettled(t *testing.T) {
 				}
 				orders[strings.Join(got.rows, " ")] = true
 				modelled := false
-				count := func(kind string) { modelled = modelled || kind != "compared with SQLite's rows alone" }
+				count := func(kind string) { modelled = modelled || kind != rowsAlone }
 				is.Equal(t, "", judgeBodyJoin(t, d.o, stmttest.Call{Src: tc.src, Query: true}, s.(*stmt.Select), got, event, nil, count))
 				is.True(t, modelled, "the model holds the statement")
 			}
@@ -1133,6 +1133,9 @@ func joinsBodies(s stmt.Statement) bool {
 	return ok && stmttest.JoinsBodies(sel)
 }
 
+// rowsAlone is the kind of a join of a body that no model holds.
+const rowsAlone = "compared with SQLite's rows alone"
+
 // judgeBodyJoin compares the answer got of the engine to the call c of the join of a body s, and the event of the
 // statement, or nil, with [stmttest.BodyJoinModel] on the database of o, as [judgeJoin] does, and its rows with those
 // that SQLite gives for the text. An error of the names is SQLite's own, with its offset. A statement that the model does not
@@ -1174,7 +1177,7 @@ func judgeBodyJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	text := o.run(t, c.Src, args...)
 	switch {
 	case !modelled:
-		count("compared with SQLite's rows alone")
+		count(rowsAlone)
 		if got.eval != nil {
 			ok, err := stmttest.CanFail(s, got.eval, args, o.joinRows(t))
 			is.NotError(t, err)
