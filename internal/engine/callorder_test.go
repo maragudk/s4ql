@@ -505,6 +505,19 @@ func TestOracle_sumRules(t *testing.T) {
 	}
 }
 
+func TestOracle_strays_totals(t *testing.T) {
+	t.Run("should find the row of a group whose sum has integers and a real before another group overflows", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, g int not null, r real, i int) strict, without rowid",
+			"insert into t values (1, 1, 3.0, 1), (2, 1, 1.0, 9007199254740993), (3, 2, 1.0, 9223372036854775807), (4, 2, 1.0, 1)")
+		src := "select g, sum(case when k < 2 then r else i end order by k) from t group by g order by g"
+		got := d.i.query(src)
+		is.EqualSlice(t, []string{"1,real 9.007199254740996e+15"}, got.before)
+		r, err := stmttest.Raise(src, 0)
+		is.NotError(t, err)
+		is.Equal(t, "", d.o.strays(t, r, nil, got.before, false))
+	})
+}
+
 func TestOracle_tiedSums(t *testing.T) {
 	o := newOracle(t)
 	for _, src := range []string{"create table t (k int primary key, h int not null, i int not null) strict, without rowid", "insert into t values (1, 1, 9223372036854775807), (2, 1, 1)"} {

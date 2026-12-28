@@ -1201,7 +1201,7 @@ func (r *Raised) total(n ast.Node, f RaisedForm) string {
 	// The halves of a value are its upper 32 bits with its sign, and its lower ones, whose sum carries.
 	low := fmt.Sprintf(`[sum](%v & 4294967295)`, x)
 	high := fmt.Sprintf(`([sum](%v >> 32) + (%v >> 32))`, x, low)
-	return fmt.Sprintf("(case typeof(max(%[1]v)) when 'integer' then case when %[2]v between -2147483648 and 2147483647 then (%[2]v << 32) | (%[3]v & 4294967295) end when 'real' then [total](%[1]v%[4]v) end)", x, high, low, by)
+	return fmt.Sprintf("(case when max(typeof(%[1]v) = 'real') then [total](%[1]v%[4]v) when max(%[1]v) is not null then case when %[2]v between -2147483648 and 2147483647 then (%[2]v << 32) | (%[3]v & 4294967295) end end)", x, high, low, by)
 }
 
 // rests reports whether s4ql tests the condition x of an ON of the statement itself after the WHERE: it names the last
