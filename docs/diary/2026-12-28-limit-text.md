@@ -116,13 +116,17 @@ An order that names every column of the list ran on `main` too, and still runs, 
 
 ### What worked
 
-Running a search of my own against SQLite with the statements drawn by a separate generator: its first round, before the fixes, had shown the same signs of zero as the reviewers.
+Running a search of my own against SQLite, with the statements drawn by a separate generator, on every index path, in both directions of SQLite, and with the bits compared. Its first round, before the fixes, had shown the same signs of zero as the reviewers. Two rounds of 120,000 statements after them, the second also with bodies of a `group by`, a `union`, and a `union all`, found no difference that `main` does not have on the same statements. `main` refused 203,061 of the 240,000, and 73,771 of these run now; none that ran on `main` is refused.
+
+The five overlays of the oracle, an engine without rule 1, one without rule 2, an SQLite that fails on the form, a model that takes `is null` for a pin, and a generator that forgets the `real`, each failed every sequence of `limittext` that finished.
 
 ### What didn't work
 
 - `TestDifferential` counted what decides a `limit` nowhere: the count stood in `pair.stepAlone`, which returns early for nearly every statement of the profile. It is in `pair.checkModel` now. The kinds would have had no floor for "a pin of a key", and nothing would have said so.
 - `TestLeftJoinRefusals` and `TestJoinChainRefusals` in `/internal/engine/join_test.go` failed with `Expected "not supported", but got ""`: they listed only ordered columns under a `limit`, which runs now. They list another column.
 - The recount of `TestDifferential` stopped with `no run reaches "reached: in: an order of a select that needs several unique indexes", which is required, three times`: the event names fewer indexes where the list decides too.
+- `TestSimulation` failed in one seed of the profile `insertselect` with `the insert gives "s4ql: not supported: ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet (at offset 181)", and the rules refuse it with []`. `tieOf` in `/internal/sql/stmt/stmttest/joinmodel.go` asked the rule of a `limit` a second time, for the message, and lost there that pins do not count. `TestMeetRefusal` has the cases now, and showed the same mistake for a `distinct`.
+- The planted bug `pinPart` failed at 1,000 seeds: two seeds of it showed as a window function that draws no direction, which one pinned column causes by making its order total. That is one of its symptoms now.
 - The generator named the unique indexes of `lines` by the wrong numbers, so an index path that it forced did not exist.
 
 ### What I learned
