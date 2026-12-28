@@ -21,8 +21,6 @@ name: Premerge
 #
 # What a run costs is in docs/todo/ci.md.
 on:
-  push:
-    branches: [ci-once]
   workflow_dispatch:
     inputs:
       pr:
@@ -44,7 +42,6 @@ jobs:
   # Finds the head, merges it with the newest main, and decides what runs. The other jobs make the same merge, and check
   # that it has the tree of this one.
   plan:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
