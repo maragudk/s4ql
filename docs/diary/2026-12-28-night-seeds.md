@@ -43,7 +43,8 @@ A run of the planted bugs at the nightly's sizes failed on five seeds that also 
 ### What I did
 
 - **The suspect was innocent.** All five start at f7480d41, the merge of #446 ("An ordered limit runs where pinned columns make its order total"), and not at #448. At its parent f847b7bd, seed 19569 passes, and the seeds of the bugs pass or find their bug by a listed violation.
-- **Seed 19569: the check was wrong.** `Raised.firsts` in `/internal/sql/stmt/stmttest/raised.go` marks the operators that a statement computes before it reads a row, whose errors `judgeText` then requires. It counted the selects around an operator from 0 in an update or a delete too, so an overflow in the list of an `exists` counted as computed. No one computes that list, in s4ql or in SQLite. The rule is as old as ba0cb2b6 of 2026-12-25. #446 only moved the draws of the seed. Reduced: `update r set r = 1.0 where exists (select -1.7976931348623157e308 - 1e308 from r where k <> 9 limit 0) and exists (select * from r)`.
+- **Seed 19569: the check was wrong.** `Raised.firsts` in `/internal/sql/stmt/stmttest/raised.go` marks the operators that a statement computes before it reads a row, whose errors `judgeText` then requires. It counted the selects around an operator from 0 in an update or a delete too, so an overflow in the list of an `exists` counted as computed. No one computes that list, in s4ql or in SQLite. The rule is as old as ba0cb2b6 of 2026-12-25. #446 only moved the run of the seed. Reduced: `update r set r = 1.0 where exists (select -1.7976931348623157e308 - 1e308 from r where k <> 9 limit 0) and exists (select * from r)`.
+  A neighbour that no seed had met, found in review: a constant that fails in a branch of a CASE that is not taken counted as computed too, as in `delete from r where case when 1 = 2 then 1 / (1 - 1) else 0 end = 1`. `Raised.collect` keeps a branch with its CASE now.
 - **`noRowMatches` on 31180:** the bug makes an update change a row that it should not, the answer of the swap is lost, and the caller is told no count. Only the check of the commit sees it: "it upserts the row ... for its key after the statements of the commit". The trace without the bug has no commit there.
 - **`orderPlainIndex` and `orderFirstColumn`:** since #446 an order can be total through a pinned column. The bugs take columns that can tie for a unique set, so the engine then thinks that the order needs no pin and draws no direction: `statement.direction ""` where the model has "forward or backward". The same statement without the bug has a direction. `pinPart` had this symptom already, and all three share a constant now.
 - **The kept state.** `TestEngine_keptState` in `/internal/engine/texts_test.go` runs 16 texts and 15 changes of the schema over and over on three connections, with roll backs, failures, rows that end early, and changed limits, and compares with SQLite.
@@ -57,7 +58,7 @@ The bugs of a spool stand for a fault of its order or eviction, and the half in 
 
 Bisecting over built test binaries of each merge (`git archive` and `go test -c`), so that a replay took seconds. Comparing the counts of the last nightly that passed with those of the failing run by script: of 87 bugs of the engine that differ, only `spoolFirstTerm` (178 to 59) and `spoolEvictBest` (its own violation 242 to 78) fell by more than half.
 
-At 1,000 seeds the four bugs of the spool are back at exactly their old counts: 178, 452, 385, and 246. `noRowMatches` is found by 972, `orderFirstColumn` by 604, `orderPlainIndex` by 242, and `pinPart` by 727.
+At 1,000 seeds the four bugs of the spool are back: `spoolFirstTerm` 178, `spoolEvictBest` 452, and `spoolFirstDirection` 246, exactly their old counts, and `spoolReverseTies` 413 where it had 385, since it also reverses the rows of a RETURNING in Go. `noRowMatches` is found by 972, `orderFirstColumn` by 604, `orderPlainIndex` by 242, and `pinPart` by 727.
 
 10,000 seeds of 150 steps of `TestEngine_keptState` found no fault in 53 s. Three faults put in by hand each fail its 40 seeds: a `conn.refresh` that trusts the last schema, a rolled back transaction whose version of the schema stays, and a roll back that leaves `conn.free`.
 
@@ -77,8 +78,11 @@ The shared bugs had to do the same in both halves also when the rows move from o
 
 ### What warrants review
 
-`Raised.firsts` for an update and a delete, and the three added symptoms in `/internal/engine/simulation_test.go`.
+`Raised.firsts` for an update and a delete, `Raised.collect` for a CASE, and the added symptoms in `/internal/engine/simulation_test.go`.
+
+**Self-review.** One Claude sub-agent on Opus and codex on `gpt-6.3-astra` with two narrow prompts, on be7b951c. No finding was a fault of the engine or the core. Fixed: the search compared too little (no count of a write, no error or row of a read that ends early, no order), and accepted any two constraint errors; its instances drew their directions at random; `spoolReverseTies` was missing in the rows of a RETURNING in Go; the symptom of the window functions was wider than what the seeds showed; the write benchmark drew its spool; and the CASE above. Left: with 32 sort terms or more, `spoolReverseTies` evicts another of two equal rows in the database than in Go, which matters to no check.
 
 ### Future work
 
+- `judgeText` does not require the error of a constant in a subquery that runs before the first row, in an OR between constants, or in a RETURNING, though s4ql gives it. A select has had the first gap all along. A lost error there is found by hand tests alone.
 - An engine with a planted bug keeps no plans of texts, so no planted bug of the engine tests them. `TestEngine_keptState` and `Engine.CheckTexts` do.

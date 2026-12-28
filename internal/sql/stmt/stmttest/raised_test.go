@@ -376,6 +376,8 @@ func TestRaisedOperator_First(t *testing.T) {
 		{"should not hold in a subquery of a select", "select k from t where exists (select 1 / 2 from t limit 0)", false},
 		{"should not hold in a subquery of an update", "update t set s = 'a' where exists (select 1 / 2 from t limit 0)", false},
 		{"should not hold in a subquery of a delete", "delete from t where exists (select 1 from t where 1 / 2 = 3)", false},
+		{"should not hold in a branch of a CASE with a column", "update t set k = case when k = 3 then 1 / 2 else k end", false},
+		{"should hold in a CASE without a column, which is computed as a whole", "update t set k = case when 1 = 3 then 1 / 2 else 4 end", true},
 		{"should not hold in an OR", "update t set s = 'a' where k > 1 or 1 / 2 = k", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {

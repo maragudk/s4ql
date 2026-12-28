@@ -221,6 +221,8 @@ func TestPair_ownAnswer(t *testing.T) {
 		{"a delete whose subquery reads by an index", "delete from r where k in (select k from i where g = 0 and 1 / (k - 1) > 0 and h = 5)", nil},
 		{"an update whose EXISTS has a result column without a column that fails, which nothing computes", "update r set r = 1.0 where exists (select -1.7976931348623157e308 - 1e308 from r where k <> 9 limit 0) and exists (select * from r)", nil},
 		{"a delete whose EXISTS has a result column without a column that fails, which nothing computes", "delete from r where exists (select 1 / (1 - 1) from r where k <> 9) and r = 9.5", nil},
+		{"an update whose CASE has a branch without a column that fails, which nothing computes", "update r set r = case when 1 = 2 then 1.0 / (1 - 1) else r end where k = 99", nil},
+		{"a delete whose CASE has a branch without a column that fails, which nothing computes", "delete from r where case when 1 = 2 then 1 / (1 - 1) else 0 end = 1", nil},
 		{"no row for a LIMIT of 0, whose result column without a column fails", "select x.k, x.r, 1 / ? from (select k, r from r) as x order by x.k limit 0", []any{int64(0)}},
 		{"no row for a LIMIT of 0, whose result column of a document fails", "select x.k, x.r, cast(? as text) -> '$.a' from (select k, r from r) as x order by x.k limit 0", []any{"{"}},
 		{"the error of an operator in a document that is no JSON", "select t.k from t join u on u.k = t.k where t.s || t.s <> 'z' and ('{' || cast(9223372036854775807 + t.k as text)) -> '$.a' = '1' order by t.k", nil},

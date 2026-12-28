@@ -244,7 +244,10 @@ func (r *Raised) collect(n ast.Node, whole ast.Node, inside bool, or ast.Expr) {
 	if b, ok := n.(*ast.Binary); ok && or == nil && b.Op.Kind == token.Or {
 		or = b
 	}
+	_, branch := n.(*ast.When)
 	switch x, ok := n.(ast.Expr); {
+	case branch:
+		// A part of a CASE, which s4ql computes only if it comes to it.
 	case !ok:
 		whole, inside = nil, false
 	case whole == nil && !inside && !tests(x) && !varies(x):
