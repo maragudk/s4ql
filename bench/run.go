@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/pprof"
 	"slices"
 	"strings"
 	"time"
@@ -37,6 +38,10 @@ type Options struct {
 	// Dir for the databases of the run, on the disk that is measured. The run makes a directory in it
 	// and deletes it. The default is the system's directory for temporary files.
 	Dir string
+	// Label the goroutine that runs an operation, for a CPU profile of the run, with the engine and the
+	// operation: "engine" is "s4ql" or "SQLite", and "operation" is "<workload>/<operation>". The labels
+	// add a little to the times.
+	Label bool
 	// Clock that the times come from, monotonic. The default is the real one.
 	Clock func() time.Duration
 	// Progress of the run, a line for each step, which never names a time. The default is none.
@@ -366,6 +371,7 @@ func (x *passes) runS4QL(ctx context.Context, s *session, p pass, start, end int
 		var cost spent
 		// Neither driver has to watch a context that cannot end.
 		opCtx := withSpent(context.WithoutCancel(ctx), &cost)
+		opCtx = x.labelled(opCtx, s, i)
 		before := x.o.Clock()
 		err := x.stream[i].task(opCtx, s)
 		p.s4ql[i] = x.o.Clock() - before
@@ -379,6 +385,7 @@ func (x *passes) runS4QL(ctx context.Context, s *session, p pass, start, end int
 		}
 		cost.mu.Unlock()
 	}
+	x.unlabel(ctx)
 	return nil
 }
 
@@ -389,6 +396,7 @@ func (x *passes) runSQLite(ctx context.Context, s *session, p pass, start, end i
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		opCtx := x.labelled(opCtx, s, i)
 		before := x.o.Clock()
 		err := x.stream[i].task(opCtx, s)
 		p.sqlite[i] = x.o.Clock() - before
@@ -396,7 +404,26 @@ func (x *passes) runSQLite(ctx context.Context, s *session, p pass, start, end i
 			return x.failed(i, err)
 		}
 	}
+	x.unlabel(ctx)
 	return nil
+}
+
+// unlabel the goroutine, so that the work between two blocks belongs to no operation.
+func (x *passes) unlabel(ctx context.Context) {
+	if x.o.Label {
+		pprof.SetGoroutineLabels(ctx)
+	}
+}
+
+// labelled gives ctx with the labels of operation i on the session, and sets them on the goroutine, with
+// [Options.Label], and otherwise ctx.
+func (x *passes) labelled(ctx context.Context, s *session, i int) context.Context {
+	if !x.o.Label {
+		return ctx
+	}
+	ctx = pprof.WithLabels(ctx, pprof.Labels("engine", s.name, "operation", x.plan.workload.name+"/"+x.plan.operations[x.stream[i].operation].name))
+	pprof.SetGoroutineLabels(ctx)
+	return ctx
 }
 
 func (x *passes) failed(i int, err error) error {
