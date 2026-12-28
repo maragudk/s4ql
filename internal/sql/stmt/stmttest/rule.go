@@ -2237,7 +2237,8 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 // supported" for the first LIMIT, of a scalar subquery of s in the order of the text and then of the
 // select itself, whose ORDER BY does not hold every column of the primary key of its table, or of another
 // unique set of which no column takes NULL, as uniqueOf gives those of a table, or that
-// has no ORDER BY; or "". A nil uniqueOf is for tables without another. It comes after
+// has no ORDER BY; or "". A column that a condition pins counts as one of the ORDER BY, and a list that is the same in all
+// rows that tie needs none. A nil uniqueOf is for tables without another. It comes after
 // every other refusal of the statement before the statement reads a row: those of the types of its values and
 // of the argument of a LIMIT. A table that columnsOf does not give, with nil columns, decides nothing, as
 // SQLite does not prepare such a statement, and neither does a join, which [JoinModel] judges.
@@ -2259,9 +2260,16 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		}
 	}
 	exists := existsOf(s)
+	lateral := func(subquery int) bool {
+		sel, ok := s.(*stmt.Select)
+		return ok && outside(&sel.Subqueries[subquery-1], func(n stmt.Name) JoinTable {
+			_, columns := columnsOf(n.Value)
+			return JoinTable{Columns: columns}
+		})
+	}
 	for i, q := range limited {
-		if !q.Limited() || len(q.Joins) > 0 || q.Distinct && slices.Contains(exists, i+1) {
-			// The order of the rows of a DISTINCT does not decide whether there is one.
+		if !q.Limited() || len(q.Joins) > 0 || slices.Contains(exists, i+1) {
+			// The order of the rows does not decide whether there is one.
 			continue
 		}
 		name, columns := columnsOf(q.Table.Value)
@@ -2272,7 +2280,7 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 			// The alias of a row_number can order the rows alone.
 			continue
 		}
-		if rule := orderRuleOf(name, columns, Named(q, columns), uniqueOf); rule != "" {
+		if rule := orderRuleOf(name, columns, Named(q, columns), uniqueOf, lateral); rule != "" {
 			return rule
 		}
 	}
@@ -2280,8 +2288,8 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 }
 
 // orderRuleOf the select q with a LIMIT, of the table of the name and the columns: its refusal by
-// [OrderRule], or "".
-func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf func(table string, columns []TableColumn) []UniqueSet) string {
+// [OrderRule], or "". lateral reports whether the subquery of a number is correlated.
+func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf func(table string, columns []TableColumn) []UniqueSet, lateral func(subquery int) bool) string {
 	if len(q.GroupBy) > 0 {
 		ordered := map[int]bool{}
 		for _, o := range q.OrderBy {
@@ -2294,28 +2302,44 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 		}
 		return ""
 	}
+	var sets []UniqueSet
+	if uniqueOf != nil {
+		sets = uniqueOf(name, columns)
+	}
+	table := JoinTable{Columns: columns}
+	for _, s := range sets {
+		ix := TableIndex{Name: s.Index, Unique: true}
+		for _, position := range s.Columns {
+			ix.Columns = append(ix.Columns, IndexKeyColumn{Position: position})
+		}
+		table.Indexes = append(table.Indexes, ix)
+	}
+	m := newJoinModel(q, []JoinTable{table})
+	has := func(position int) bool {
+		return slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position })
+	}
 	if q.Distinct {
 		// A list of one column, which is the only one that the ORDER BY can name.
 		at := ColumnOf(columns, distinctColumnOf(q))
 		if q.Columns == nil && q.Results == nil && len(columns) == 1 {
 			at = 0
 		}
-		if at >= 0 && q.OrderBy == nil {
+		none := func(int) bool { return false }
+		if at >= 0 && q.OrderBy == nil && !m.constantUnder(0, none)(at) {
+			if _, ok := TellsApart(columns, sets, none, m.pinned(0)); ok {
+				return ""
+			}
 			return fmt.Sprintf("s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY (at offset %v)", q.Limit.Span.Start)
 		}
 		return ""
 	}
-	has := func(position int) bool {
-		return slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position })
-	}
-	if !slices.ContainsFunc(KeyOf(columns), func(position int) bool { return !has(position) }) || numbered(q, columns) {
+	if numbered(q, columns) {
 		return ""
 	}
-	var sets []UniqueSet
-	if uniqueOf != nil {
-		sets = uniqueOf(name, columns)
+	if _, ok := TellsApart(columns, sets, has, m.pinned(0)); ok {
+		return ""
 	}
-	if _, ok := TellsApart(columns, sets, has); ok {
+	if _, ok := m.showsAlike(func(int) columnSet { return has }, lateral); ok {
 		return ""
 	}
 	if q.OrderBy == nil {
@@ -2326,13 +2350,14 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 
 // TellsApart reports whether columns, those at the positions of which has is true, tell the rows of the table of
 // the columns apart: whether they hold its primary key, or all columns of one of its unique sets, none of which takes
-// NULL. index is the name of that set, and "" where they hold more than one, or the primary key, and need no index.
-func TellsApart(columns []TableColumn, sets []UniqueSet, has func(position int) bool) (index string, ok bool) {
+// NULL. A column that pinned has, of one value in every row, which is not NULL, is one too, whether or not it takes NULL.
+// index is the name of that set, and "" where they hold more than one, or the primary key, and need no index.
+func TellsApart(columns []TableColumn, sets []UniqueSet, has, pinned columnSet) (index string, ok bool) {
 	held := 0
 	for _, set := range append([]UniqueSet{{Columns: KeyOf(columns)}}, sets...) {
 		n := 0
 		for _, position := range set.Columns {
-			if has(position) && !takesNull(columns[position]) {
+			if pinned(position) || has(position) && !takesNull(columns[position]) {
 				n++
 			}
 		}

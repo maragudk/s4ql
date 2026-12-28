@@ -3769,6 +3769,9 @@ func (r *run) verify(ctx context.Context) {
 				r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
 			}
 		}
+		if a.call.Decided != "" && a.state == succeeded {
+			r.event(r.q.Profile().RefusalKind() + a.call.Decided)
+		}
 		if !a.call.At.IsZero() && (a.state == succeeded || a.answer.eval != nil) {
 			timeReached(a.call, a.answer, func(kind string) { r.event("time: " + kind) })
 		}
@@ -5135,7 +5138,7 @@ func (r *run) modelled(s stmt.Statement) bool {
 		return countsDistinct(s) || distincts(s)
 	case stmttest.Windows:
 		return hasWindow(s) || bodies(s)
-	case stmttest.UniqueOrder:
+	case stmttest.UniqueOrder, stmttest.LimitText:
 		return ok
 	case stmttest.Time:
 		return ok && (joins(s) || testsValue(s))
@@ -5174,7 +5177,7 @@ func (r *run) filterChange(s stmt.Statement) bool {
 	if r.q.Profile() == stmttest.Ordered {
 		return isChange(s) && s != nil && (len(subqueriesIn(s)) > 0 || stmttest.FormOf(s) != "")
 	}
-	return isChange(s) && (filtersOf(r.q.Profile()) != "" && stmttest.FormOf(s) != "" || r.q.Profile() == stmttest.UniqueOrder && stmttest.HasSet(s))
+	return isChange(s) && (filtersOf(r.q.Profile()) != "" && stmttest.FormOf(s) != "" || (r.q.Profile() == stmttest.UniqueOrder || r.q.Profile() == stmttest.LimitText) && stmttest.HasSet(s))
 }
 
 // judged reports whether [run.judgedWrite] judges the write s: an update or a delete with an OR or a LIKE of the
@@ -5613,7 +5616,7 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 			return modelNames{"select over a body", "selects over a body", "windows: "}
 		}
 		return modelNames{"window function", "window functions", "windows: "}
-	case stmttest.UniqueOrder:
+	case stmttest.UniqueOrder, stmttest.LimitText:
 		prefix := r.q.Profile().RefusalKind()
 		switch {
 		case bodies(s):
@@ -5748,7 +5751,7 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 		}
 	case r.q.Profile() == stmttest.Joins, r.q.Profile() == stmttest.Joins3:
 		// The model of joins holds a count(distinct x) too, as in the differential test.
-	case r.q.Profile() == stmttest.Windows, r.q.Profile() == stmttest.UniqueOrder && hasWindow(s):
+	case r.q.Profile() == stmttest.Windows, (r.q.Profile() == stmttest.UniqueOrder || r.q.Profile() == stmttest.LimitText) && hasWindow(s):
 		judge = judgeWindow
 	case r.q.Profile() == stmttest.CountDistinct, countsDistinct(s):
 		judge = judgeCountDistinct
@@ -6762,11 +6765,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 90}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 60}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 70}, {stmttest.Crossed, 40}, {stmttest.UnionOrder, 40}, {stmttest.InsertOrder, 40}, {stmttest.Ordered, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 90}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 60}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 70}, {stmttest.Crossed, 40}, {stmttest.UnionOrder, 40}, {stmttest.InsertOrder, 40}, {stmttest.Ordered, 40}, {stmttest.LimitText, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 60}, {stmttest.InSubquery, 40}, {stmttest.Keys, 100}, {stmttest.Windows, 90}, {stmttest.AddColumns, 90}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 50}, {stmttest.Schema, 65}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 70}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 70}, {stmttest.InLookups, 50}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 80}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}, {stmttest.Crossed, 40}, {stmttest.Ordered, 40}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 60}, {stmttest.InSubquery, 40}, {stmttest.Keys, 100}, {stmttest.Windows, 90}, {stmttest.AddColumns, 90}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 50}, {stmttest.Schema, 65}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 70}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 70}, {stmttest.InLookups, 50}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 80}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}, {stmttest.Crossed, 40}, {stmttest.Ordered, 40}, {stmttest.LimitText, 40}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}, {stmttest.Schema, 20}}, 0.25},
 }
 
@@ -7270,6 +7273,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The write of a subquery of IN.
 		`, and the rules refuse it with "LIMIT under an ORDER BY that can tie"`, ", and the rules refuse it with s4ql: not supported: LIMIT under an ORDER BY that can tie",
 		`the rule for the type of a value "s4ql: not supported: LIMIT under an ORDER BY that can tie`}
+	// tied has the LIMIT of a subquery too, which the rules of the statement refuse before a model does.
+	tied := slices.Concat(ties, []string{"the engine runs it, and the rules refuse it with s4ql: not supported: LIMIT ", `and the rule for the type of a value "s4ql: not supported: LIMIT `, `and the rules refuse it with "LIMIT `})
 	// turned are the differences that a wrong direction of the inner table causes: the same rows in
 	// another order, and so other ones before an error, or another first error. Only the LIMIT of a join in
 	// delivered order gives other rows, since a sort reads every row first. joinOuterDirection changes no
@@ -8812,6 +8817,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The next one refuses a window whose rows cannot tie, and the last one forgets an index in the event.
 		{"orderPartitionLeft", defaultWorkload, "default", stmttest.UniqueOrder, []string{"row_number under an ORDER BY that can tie", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", `has statement.order.unique "`}},
 		{"orderFirstNamed", defaultWorkload, "default", stmttest.UniqueOrder, []string{`has statement.order.unique "`}},
+		// The bugs of the two rules of a LIMIT that the text decides: each runs a statement whose rows can tie.
+		{"pinInOr", defaultWorkload, "default", stmttest.LimitText, tied},
+		{"pinLeftOn", defaultWorkload, "default", stmttest.LimitText, tied},
+		{"pinIsNull", defaultWorkload, "default", stmttest.LimitText, tied},
+		{"pinIn", defaultWorkload, "default", stmttest.LimitText, tied},
+		{"pinRange", defaultWorkload, "default", stmttest.LimitText, tied},
+		{"pinPaired", defaultWorkload, "default", stmttest.LimitText, tied},
+		{"pinPart", defaultWorkload, "default", stmttest.LimitText, tied},
+		{"pinNullable", defaultWorkload, "default", stmttest.LimitText, tied},
+		{"tiedReal", defaultWorkload, "default", stmttest.LimitText, tied},
+		{"tiedExpression", defaultWorkload, "default", stmttest.LimitText, tied},
 		// The bugs of an insert of the rows of a select.
 		{"selectedReadsOwn", defaultWorkload, "default", stmttest.InsertSelect, []string{`the event of the insert has statement.insert.`, `, the insert gives the error "`, ", the insert gives the rows [", ", the insert counts ", ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", ", and the select fails with ", `, the event of the insert has "`, "statement spool size limit exceeded", " rows in SQLite, and its caller was told "}},
 		{"selectedPartial", defaultWorkload, "default", stmttest.InsertSelect, []string{", and the select fails with ", "the insert is in the log, and by the rules it fails or writes other rows", ": it upserts the row "}},
@@ -9281,6 +9297,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			}
 			if b.profile == stmttest.UniqueOrder {
 				form = regexp.MustCompile(`\b(people|rooms)\b`)
+			}
+			if b.profile == stmttest.LimitText {
+				form = regexp.MustCompile(`\b(lines|stock)\b`)
 			}
 			if b.profile == stmttest.Unique {
 				// The tables of the profile. An instance that a broken log stops names none.

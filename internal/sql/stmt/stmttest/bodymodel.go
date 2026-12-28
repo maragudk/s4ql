@@ -301,7 +301,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 					})
 				})
 			})
-			needs, apart := key.apart(ordered)
+			needs, apart := key.apart(ordered, b.pinnedAt(s, from))
 			switch {
 			case numbered:
 			case !hidden && apart:
@@ -316,7 +316,7 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			case i == 0 && given == nil:
 				needs, ok = distinctNeeds(s, b.segments[0].tables)
 			case b.refusal == "" && !s.HasAggregate() && s.GroupBy == nil && !HasWindow(s):
-				needs, ok = distinctApart(s, from, key)
+				needs, ok = b.distinctApart(s, from, key)
 				if b.segments[len(b.segments)-1].apart = ok; !ok {
 					b.refusal, b.refusedAt = "LIMIT on SELECT DISTINCT without ORDER BY", s.Limit.Span.Start
 					if s.OrderBy != nil {
@@ -398,7 +398,7 @@ func (b *BodyModel) windowTies(s *stmt.Select, i int, from []bodyColumn, key bod
 		has := func(at int) bool {
 			return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return o.Kind == stmt.ExprColumn && columnAt(from, o.Column) == at })
 		}
-		needs, ok := key.apart(has)
+		needs, ok := key.apart(has, b.pinnedAt(s, from))
 		if b.needs = addNeeds(b.needs, needs); hidden || !ok {
 			b.refusal, b.refusedAt = "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", e.Span.Start
 			return
@@ -490,10 +490,10 @@ type bodyKeys struct {
 	all    []int
 }
 
-// bodySet is a unique set of [bodyKeys], and whether one of its columns takes NULL.
+// bodySet is a unique set of [bodyKeys], and those of its columns that take NULL.
 type bodySet struct {
 	UniqueSet
-	null bool
+	nulls []int
 }
 
 // keysOf the rows of the tables, whose columns follow each other.
@@ -503,9 +503,11 @@ func keysOf(tables []JoinTable) bodyKeys {
 	for _, t := range tables {
 		var sets []bodySet
 		for _, set := range append([]UniqueSet{{Columns: KeyOf(t.Columns)}}, t.uniqueSets()...) {
-			_, ok := TellsApart(t.Columns, []UniqueSet{set}, func(position int) bool { return slices.Contains(set.Columns, position) })
-			at := bodySet{UniqueSet: UniqueSet{Index: set.Index}, null: !ok}
+			at := bodySet{UniqueSet: UniqueSet{Index: set.Index}}
 			for _, position := range set.Columns {
+				if takesNull(t.Columns[position]) {
+					at.nulls = append(at.nulls, before+position)
+				}
 				at.Columns = append(at.Columns, before+position)
 			}
 			sets = append(sets, at)
@@ -515,14 +517,17 @@ func keysOf(tables []JoinTable) bodyKeys {
 	return keys
 }
 
-// apart reports whether the columns at the places of which has is true tell the rows apart, and gives the unique
-// indexes that they need for it, as [JoinModel.Needs].
-func (k bodyKeys) apart(has func(at int) bool) (needs string, ok bool) {
+// apart reports whether the columns at the places that ordered or pinned has tell the rows apart, and gives the unique
+// indexes that they need for it, as [JoinModel.Needs]. One that is pinned has one value in every row, and not NULL.
+func (k bodyKeys) apart(ordered, pinned columnSet) (needs string, ok bool) {
+	has := ordered.or(pinned)
 	if k.all != nil && !slices.ContainsFunc(k.all, func(at int) bool { return !has(at) }) {
 		return "", true
 	}
 	for _, sets := range k.tables {
-		held := slices.DeleteFunc(slices.Clone(sets), func(s bodySet) bool { return s.null || !s.held(has) })
+		held := slices.DeleteFunc(slices.Clone(sets), func(s bodySet) bool {
+			return !s.held(has) || slices.ContainsFunc(s.nulls, func(at int) bool { return !pinned(at) })
+		})
 		if len(held) == 0 {
 			return "", false
 		}
@@ -537,7 +542,7 @@ func (k bodyKeys) apart(has func(at int) bool) (needs string, ok bool) {
 func (k bodyKeys) first() []int {
 	var all []int
 	for _, sets := range k.tables {
-		if i := slices.IndexFunc(sets, func(s bodySet) bool { return !s.null }); i >= 0 {
+		if i := slices.IndexFunc(sets, func(s bodySet) bool { return s.nulls == nil }); i >= 0 {
 			all = append(all, sets[i].Columns...)
 		}
 	}
@@ -546,7 +551,7 @@ func (k bodyKeys) first() []int {
 
 // distinctApart reports whether the ORDER BY of the SELECT DISTINCT s, of a body with the columns from and the keys
 // key, leaves no two of its rows tied, and gives the unique indexes that it needs for it.
-func distinctApart(s *stmt.Select, from []bodyColumn, key bodyKeys) (needs string, ok bool) {
+func (b *BodyModel) distinctApart(s *stmt.Select, from []bodyColumn, key bodyKeys) (needs string, ok bool) {
 	ordered := func(at int) bool {
 		return slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool {
 			n := o.Name
@@ -580,7 +585,13 @@ func distinctApart(s *stmt.Select, from []bodyColumn, key bodyKeys) (needs strin
 	if !left {
 		return "", true
 	}
-	return key.apart(ordered)
+	if slices.ContainsFunc(key.tables, func(sets []bodySet) bool {
+		return !slices.ContainsFunc(sets, func(s bodySet) bool { return s.nulls == nil })
+	}) {
+		// A set that takes NULL counts beside one alone that tells all rows of the body apart.
+		return "", false
+	}
+	return key.apart(ordered, b.pinnedAt(s, from))
 }
 
 // held reports whether has is true of every column of the set.
@@ -620,15 +631,18 @@ func bodyKey(s *stmt.Select, position func(n stmt.Name) int, out []bodyColumn, k
 	for _, sets := range key.tables {
 		var left []bodySet
 		for _, set := range sets {
-			to := bodySet{UniqueSet: UniqueSet{Index: set.Index}, null: set.null}
+			to := bodySet{UniqueSet: UniqueSet{Index: set.Index}}
 			for _, k := range set.Columns {
-				to.Columns = append(to.Columns, slices.IndexFunc(out, func(c bodyColumn) bool { return c.at == k }))
+				at := slices.IndexFunc(out, func(c bodyColumn) bool { return c.at == k })
+				if to.Columns = append(to.Columns, at); slices.Contains(set.nulls, k) {
+					to.nulls = append(to.nulls, at)
+				}
 			}
 			if !slices.Contains(to.Columns, -1) {
 				left = append(left, to)
 			}
 		}
-		hidden = hidden || !slices.ContainsFunc(left, func(s bodySet) bool { return !s.null })
+		hidden = hidden || !slices.ContainsFunc(left, func(s bodySet) bool { return s.nulls == nil })
 		shown.tables = append(shown.tables, left)
 	}
 	if key.all != nil {

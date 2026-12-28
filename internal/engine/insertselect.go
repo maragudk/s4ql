@@ -293,6 +293,8 @@ func (b build) decides(ctx context.Context, s *scan, d *distinct, o *Order, tota
 	if m == nil || b.how.bugs.meetsTaken || b.how.bugs.mergedDrawn && b.level.compound() || b.level.one || b.agg != nil && len(b.agg.GroupBy) == 0 {
 		return nil
 	}
+	// The columns of a target of ON CONFLICT and of the ORDER BY decide this alone.
+	b.pins = pins{}
 	var terms []OrderColumn
 	if o != nil {
 		terms = o.Columns

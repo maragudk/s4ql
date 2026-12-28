@@ -29,6 +29,8 @@ type BodyJoinModel struct {
 	// items are those of the FROM of the join, and join is the select over them.
 	items []*joinedItem
 	join  *stmt.Select
+	// named is the statement with each column named by its item, as [BodyJoinModel.expanded] gives it.
+	named *stmt.Select
 	// bodies are those that are read as rows, each once, in the order of the text.
 	bodies []*joinedRows
 	// refusals are the starts of the messages of the bodies that are refused, and twice that of a term that is named twice, or "".
@@ -133,6 +135,7 @@ func PlanBodyJoin(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable,
 	if err != nil {
 		return nil, err
 	}
+	b.named = expanded
 	for i, it := range b.items {
 		if it.body == nil {
 			continue
@@ -611,9 +614,13 @@ func (b *BodyJoinModel) written(s *stmt.Select) (*stmt.Select, error) {
 // plan the join over the outcomes of the bodies.
 func (b *BodyJoinModel) plan(outcomes map[*joinedRows]compoundRows) (*JoinModel, error) {
 	var tables []JoinTable
-	for _, it := range b.items {
+	hidden := false
+	for i, it := range b.items {
 		if it.rows == nil {
-			tables = append(tables, it.table)
+			hidden = hidden || it.hidden
+			t := it.table
+			t.Pinned = b.pinned(i)
+			tables = append(tables, t)
 			continue
 		}
 		source, err := literalRows(it.rows.columns[1:], outcomes[it.rows].rows)
@@ -625,10 +632,39 @@ func (b *BodyJoinModel) plan(outcomes map[*joinedRows]compoundRows) (*JoinModel,
 		for _, k := range it.rows.answer.key {
 			key = append(key, k+1)
 		}
-		tables = append(tables, JoinTable{Columns: it.rows.columns, Body: &JoinBody{Source: source, Key: key, Hidden: it.rows.answer.hidden, Alike: it.rows.answer.alike, One: oneRow(it.body.Select)}})
+		tables = append(tables, JoinTable{Columns: it.rows.columns, Body: &JoinBody{Source: source, Key: key, Hidden: it.rows.answer.hidden, Alike: it.rows.answer.alike, One: oneRow(it.body.Select)}, Pinned: b.pinned(i)})
 	}
 	tables[0].Others = b.table
-	return PlanJoin(b.join, b.args, tables, b.forced, b.query)
+	m, err := PlanJoin(b.join, b.args, tables, b.forced, b.query)
+	if err == nil && hidden && m.limit >= 0 && !m.aggregated() {
+		m.Keyed = false
+	}
+	return m, err
+}
+
+// pinned gives the columns of the table that the join reads for the item i that the conditions of the statement itself pin,
+// those of its bodies left out.
+func (b *BodyJoinModel) pinned(i int) columnSet {
+	var tables []JoinTable
+	for k, it := range b.items {
+		var t JoinTable
+		for _, c := range it.columns {
+			t.Columns = append(t.Columns, TableColumn{Name: itemColumn(k, c.name)})
+		}
+		tables = append(tables, t)
+	}
+	by, it := newJoinModel(b.named, tables).pinned(i), b.items[i]
+	pinned := map[int]bool{}
+	for k, c := range it.columns {
+		switch {
+		case !by(k):
+		case it.rows != nil:
+			pinned[k+1] = true
+		case c.value.Kind == stmt.ExprColumn:
+			pinned[ColumnOf(it.table.Columns, stmt.Name{Value: c.value.Column.Value})] = true
+		}
+	}
+	return func(position int) bool { return pinned[position] }
 }
 
 // choices gives each combination of the outcomes of the bodies.

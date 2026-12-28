@@ -733,19 +733,19 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			{"select k from u order by b limit 3", tied, "3"},
 			// The index u_c is not unique.
 			{"select k from u order by c limit 3", tied, "3"},
-			{"select k from u where n = 5 order by n limit 3", "LIMIT under an ORDER BY that can tie", "3"},
+			{"select k from u where n > 5 order by n limit 3", "LIMIT under an ORDER BY that can tie", "3"},
 			{"select k from u limit 3", "LIMIT without ORDER BY", "3"},
 			// The alias of an expression is no column, also one with the name of a column.
 			{"select lower(email) as email from u order by email limit 3", tied, "3"},
 			{"select k from v order by u, w limit 3", "LIMIT under an ORDER BY that can tie", "3"},
-			{"select x from z order by x limit 3", "LIMIT under an ORDER BY that can tie", "3"},
+			{"select t from z order by x limit 3", "LIMIT under an ORDER BY that can tie", "3"},
 			{"select x from z order by s limit 3", "LIMIT under an ORDER BY that can tie", "3"},
 			// A set of one table says nothing of the rows of another.
 			{"select v.k from u join v on v.u = u.k order by u.email limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
-			{"select v.k from u left join v on v.u = u.k order by v.code limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
-			{"select v.k from u join v on v.u = u.k order by v.code, u.n limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
+			{"select v.k, u.n from u left join v on v.u = u.k order by v.code limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
+			{"select v.k, u.k from u join v on v.u = u.k order by v.code, u.n limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
 			// Of a set that the order has a part of, the rest does.
-			{"select x from z order by x, s limit 3", "LIMIT under an ORDER BY that can tie", "3"},
+			{"select y from z order by x, s limit 3", "LIMIT under an ORDER BY that can tie", "3"},
 			{"select t from z2 order by x, s limit 3", "LIMIT under an ORDER BY that can tie", "3"},
 			{"select t from (select x, y, s, t from z2) order by x, s limit 3", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "3"},
 			// A name that needs the alias of the body is the only one that asks for it.
@@ -786,7 +786,7 @@ func TestEngine_uniqueOrder(t *testing.T) {
 		d := newDuo(t, 0, tables...)
 		statements := []string{
 			"select k from v order by code limit 3",
-			"select u.k from u join v on v.u = u.k order by u.email, v.code limit 3",
+			"select u.k, v.w from u join v on v.u = u.k order by u.email, v.code limit 3",
 			"select k from u where k in (select u from v order by code limit 2)",
 			"select k, (select v.k from v where v.u = u.k order by code limit 1) from u",
 			"select k, row_number() over (order by code) from v",
@@ -845,10 +845,14 @@ func TestEngine_uniqueOrder(t *testing.T) {
 		var needs [][]string
 		for _, c := range []struct{ src, unique string }{
 			{"select k from u order by email limit 3", "sqlite_autoindex_u_2"},
-			{"select k from u where c = 3 order by a, b limit 3", "sqlite_autoindex_u_4"},
+			{"select k from u where c > 3 order by a, b limit 3", "sqlite_autoindex_u_4"},
+			{"select k from u where a = 3 order by b limit 3", "sqlite_autoindex_u_4"},
+			{"select k from u where n = 3 limit 3", "sqlite_autoindex_u_3"},
+			{"select n, w from u join v on v.u = u.k where n = 3 order by w limit 3", ""},
 			{"select k from u order by k, email limit 3", ""},
 			{"select k from u order by email", ""},
 			{"select k from u order by n", ""},
+			{"select u.k, v.w from u join v on v.u = u.k order by u.email, v.code limit 3", "sqlite_autoindex_u_2,v_code"},
 			{"select u.k from u join v on v.u = u.k order by u.email, v.code limit 3", "sqlite_autoindex_u_2,v_code"},
 			{"select k from u where k in (select u from v order by code limit 2) order by email limit 2", "sqlite_autoindex_u_2,v_code"},
 			{"select x.k from u as x join u as y on y.k = x.k order by x.email, y.email limit 2", "sqlite_autoindex_u_2"},

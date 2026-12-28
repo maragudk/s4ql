@@ -125,6 +125,7 @@ var subqueryReads = func() []subqueryTestCall {
 		{src: "select k from t where k = (select k from u order by nope limit 1)"},
 		{src: "select k from t where k = (select k from u order by r limit 1)"},
 		{src: "select k from t where k = (select k from u order by k limit 1) order by w limit 1"},
+		{src: "select k from t where k < (select k from u order by k desc limit 1) order by w limit 1"},
 		{src: "select k from t where k = (select k from u order by y limit 1) order by w limit 1"},
 		{src: "select k from t where k = (select k from u order by k limit 1) limit 1"},
 		// Values of another type than their column, outside the subquery and inside it.
@@ -957,9 +958,6 @@ func TestEngine_subquery(t *testing.T) {
 			{"select k from t where exists (select * from u where k = 'a')", nil, "s4ql: not supported: a string literal compared with the column u.k of type INT"},
 			{"select exists (select * from u limit ?)", []any{"x"}, "s4ql: not supported: argument 1, which is text, for LIMIT, which takes an integer from 0"},
 			{"select exists (select * from u limit -1)", nil, "s4ql: not supported: negative LIMIT (at offset 37)"},
-			// The LIMIT of EXISTS is under an order that cannot tie, as the LIMIT of any subquery.
-			{"select exists (select * from u limit 1)", nil, "s4ql: not supported: LIMIT without ORDER BY (at offset 37)"},
-			{"select exists (select * from u order by x limit 1)", nil, "s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset 48)"},
 			{"select exists (select x + 1 from u)", nil, "s4ql: not supported: column of type TEXT in arithmetic (at offset 22)"},
 			{"select exists (select ? + 1 from u)", []any{"x"}, "s4ql: not supported: argument 1 in arithmetic, which is text (at offset 22)"},
 			{"select exists (select k = 'x' from u)", nil, "s4ql: not supported: an integer compared with text (at offset 22)"},

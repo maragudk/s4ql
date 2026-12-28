@@ -918,6 +918,8 @@ func TestOrderRule(t *testing.T) {
 		// With the unique sets (n), (e), and (s, n).
 		"q": {{Name: "K", Type: "INT", PrimaryKey: true}, {Name: "e", Type: "TEXT"}, {Name: "n", Type: "INT", Nullable: true}, {Name: "s", Type: "INT"}, {Name: "b", Type: "INT"}},
 		"p": {{Name: "K", Type: "INT", PrimaryKey: true}, {Name: "s", Type: "INT"}, {Name: "b", Type: "INT"}},
+		// With the unique set (r, a).
+		"r": {{Name: "K", Type: "INT", PrimaryKey: true}, {Name: "a", Type: "INT"}, {Name: "r", Type: "REAL"}},
 		// A key of several columns.
 		"c": {{Name: "x", Type: "INT", PrimaryKey: true}, {Name: "y", Type: "INT", PrimaryKey: true}, {Name: "z", Type: "INT"}},
 	}
@@ -932,6 +934,7 @@ func TestOrderRule(t *testing.T) {
 	uniqueOf := func(table string, _ []stmttest.TableColumn) []stmttest.UniqueSet {
 		return map[string][]stmttest.UniqueSet{
 			"q": {{Index: "i", Columns: []int{2}}, {Index: "j", Columns: []int{1}}, {Index: "l", Columns: []int{3, 2}}},
+			"r": {{Index: "i", Columns: []int{2, 1}}},
 			"p": {{Index: "i", Columns: []int{0, 1}}, {Index: "j", Columns: []int{1, 2}}},
 		}[table]
 	}
@@ -945,19 +948,44 @@ func TestOrderRule(t *testing.T) {
 		{"select * from t order by k limit 1", ""},
 		{"select * from T order by a desc, k desc limit ?", ""},
 		{"select x.a from t as x order by x.k limit 1", ""},
-		{"select x.a from t as x order by x.a limit 1", fmt.Sprintf(ties, 42)},
+		{"select x.a from t as x order by x.a limit 1", ""},
+		{"select x.k from t as x order by x.a limit 1", fmt.Sprintf(ties, 42)},
+		{"select a, 1, a + 1 from t order by a limit 1", ""},
+		{"select a, k + 1 from t order by a limit 1", fmt.Sprintf(ties, 40)},
+		{"select a, randomblob(1) from t order by a limit 1", fmt.Sprintf(ties, 48)},
+		{"select a, (select max(v) from u) from t order by a limit 1", ""},
+		{"select a, (select max(v) from u where w = a) from t order by a limit 1", fmt.Sprintf(ties, 69)},
+		{"select a, (select max(v) from u where w = k) from t order by a limit 1", fmt.Sprintf(ties, 69)},
+		{"select r from r order by r limit 1", fmt.Sprintf(ties, 33)},
+		{"select r from r where r = 0.0 limit 1", fmt.Sprintf(unordered, 36)},
+		{"select r, a from r where r = 0.0 order by a limit 1", ""},
 		{"select T.* from T limit 1", fmt.Sprintf(unordered, 24)},
 		{"select a from t as x limit 1", fmt.Sprintf(unordered, 27)},
 		{"select * from t limit 1", fmt.Sprintf(unordered, 22)},
-		{"select * from t where k = 1 limit 0", fmt.Sprintf(unordered, 34)},
+		{"select * from t where k = 1 limit 0", ""},
+		{"select * from t where ? = k and a > 1 limit 1", ""},
+		{"select * from t where k = 1 or a = 1 limit 1", fmt.Sprintf(unordered, 43)},
+		{"select * from t where k in (1) limit 1", fmt.Sprintf(unordered, 37)},
+		{"select * from t where k >= 1 and k <= 1 limit 1", fmt.Sprintf(unordered, 46)},
+		{"select * from t where k = a limit 1", fmt.Sprintf(unordered, 34)},
+		{"select * from q where n = 1 limit 1", ""},
+		{"select * from q where n is null limit 1", fmt.Sprintf(unordered, 38)},
+		{"select * from q where s = 1 order by n limit 1", fmt.Sprintf(ties, 45)},
+		{"select * from q where n = 1 order by s limit 1", ""},
+		{"select * from c where y = 1 order by x desc limit 1", ""},
+		{"select * from c where y = 1 order by z limit 1", fmt.Sprintf(ties, 45)},
+		{"select k, (select z from c where x = k order by y limit 1) from t", ""},
+		{"select k, (select z from c where x = k limit 1) from t", fmt.Sprintf(unordered, 45)},
 		{"select * from t order by a limit 3", fmt.Sprintf(ties, 33)},
 		{"select * from nosuch limit 1", ""},
 		{"select * from c order by y, z, x limit 1", ""},
 		{"select * from c order by y, z limit 1", "s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset 36)"},
 		{"select * from c limit 1", fmt.Sprintf(unordered, 22)},
 		// The subqueries come first, in the order of the text, and then the select.
-		{"select * from t where k = (select v from u order by v limit 1) order by a limit 1", fmt.Sprintf(ties, 80)},
+		{"select * from t where k = (select v from u order by v limit 1) order by a limit 1", ""},
+		{"select * from t where k > (select v from u order by v limit 1) order by a limit 1", fmt.Sprintf(ties, 80)},
 		{"select * from t where k = (select v from u order by w limit 1) order by a limit 1", fmt.Sprintf(ties, 60)},
+		{"select * from t where k = (select w from u order by w limit 1) order by a limit 1", ""},
 		{"select * from t where k = (select v from u order by v) and a = (select w from u limit 0) order by k limit 1", fmt.Sprintf(unordered, 86)},
 		{"update t set a = 1 where k = (select v from u limit ?)", fmt.Sprintf(unordered, 52)},
 		{"delete from t where k = (select v from u order by w desc limit 1)", fmt.Sprintf(ties, 63)},
@@ -967,7 +995,8 @@ func TestOrderRule(t *testing.T) {
 		{"select * from q order by e desc limit 1", ""},
 		{"select * from q order by s, e limit 1", ""},
 		{"select K as e from q order by e limit 1", ""},
-		{"select s as e from q order by e limit 1", fmt.Sprintf(ties, 38)},
+		{"select s as e from q order by e limit 1", ""},
+		{"select s as e, k from q order by e limit 1", fmt.Sprintf(ties, 41)},
 		{"select * from q order by n limit 1", fmt.Sprintf(ties, 33)},
 		{"select * from q order by n, s limit 1", fmt.Sprintf(ties, 36)},
 		{"select * from q order by n, k limit 1", ""},
@@ -984,7 +1013,10 @@ func TestOrderRule(t *testing.T) {
 		// A DISTINCT compares its one column, whatever the key.
 		{"delete from t where k = (select distinct w from u limit 1)", "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY (at offset 56)"},
 		{"delete from t where k = (select distinct w from u order by w limit 1)", ""},
+		{"delete from t where k = (select distinct w from u where w = 1 limit 1)", ""},
 		{"delete from t where exists (select distinct w from u limit 1)", ""},
+		{"delete from t where exists (select v from u limit 1)", ""},
+		{"select k from t where not exists (select v from u where w = a order by w limit 1)", ""},
 		{"select exists (select distinct w from u limit 1), a from t", ""},
 	} {
 		s, err := stmt.Check(c.src)

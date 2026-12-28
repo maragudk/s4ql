@@ -223,7 +223,7 @@ func (b build) orderWindows(ctx context.Context, s *scan) error {
 			return slices.ContainsFunc(terms, func(e stmt.Expression) bool { return e.Kind == stmt.ExprColumn && of[e.Column.Fold()] == position })
 		}
 		if s.streams {
-			if err := b.level.orderWindow(b.how, w.expression.Span.Start, holds); err != nil {
+			if err := b.level.orderWindow(b.how, w.expression.Span.Start, holds, b.pins); err != nil {
 				return err
 			}
 			continue

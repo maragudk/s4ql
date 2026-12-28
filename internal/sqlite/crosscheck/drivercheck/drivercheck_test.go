@@ -1823,7 +1823,7 @@ type pair struct {
 	// keys is set for a sequence of [stmttest.Keys], [stmttest.Unique], or [stmttest.InLookups], uniques for one
 	// of the second, and lookups for one of the third.
 	keys, uniques, lookups bool
-	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder], for which keys and windows are set too.
+	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder] or [stmttest.LimitText], for which keys and windows are set too.
 	uniqueOrders bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries], and inserting for one of [stmttest.InsertSelect].
 	correlated, inserting bool
@@ -8545,10 +8545,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// One call in begins outside a transaction is a begin: one in ten for the odds of most profiles,
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
-	p.countDistinct, p.windows = q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.Windows || q.Profile() == stmttest.UniqueOrder
-	p.uniques, p.uniqueOrders = q.Profile() == stmttest.Unique, q.Profile() == stmttest.UniqueOrder
+	p.countDistinct, p.windows = q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.Windows || q.Profile() == stmttest.UniqueOrder || q.Profile() == stmttest.LimitText
+	p.uniques, p.uniqueOrders = q.Profile() == stmttest.Unique, q.Profile() == stmttest.UniqueOrder || q.Profile() == stmttest.LimitText
 	p.lookups = q.Profile() == stmttest.InLookups
-	p.keys = q.Profile() == stmttest.Keys || p.uniques || q.Profile() == stmttest.UniqueOrder || p.lookups
+	p.keys = q.Profile() == stmttest.Keys || p.uniques || p.uniqueOrders || p.lookups
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
 	if q.Profile().JudgedByText() {
 		p.crosses = q.Profile()
@@ -8617,6 +8617,9 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 		got, failure := p.stepRuns(src, c, supported, runs)
 		if q.Profile() == stmttest.Ordered && src == next.Src {
 			p.orderedReached(src, got)
+		}
+		if next.Decided != "" && src == next.Src && slices.ContainsFunc(got.runs(), func(o outcome) bool { return o.err == "" }) {
+			p.y.reached(q.Profile().RefusalKind() + next.Decided)
 		}
 		if q.Profile() == stmttest.Params && src == next.Src {
 			p.countParams(next, got)
@@ -8884,7 +8887,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Joins, stmttest.Joins3:
 		// Include each error of a join, and each statement that follows a refusal.
 		return 200
-	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
+	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder, stmttest.LimitText:
 		// Include each error, and each statement that follows a refusal.
 		return 100
 	case stmttest.Time:

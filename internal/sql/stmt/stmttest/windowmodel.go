@@ -319,10 +319,10 @@ func (w *WindowModel) at(side, position int) int {
 }
 
 // keyed reports whether the expressions tell the rows of each table apart, and gives the unique indexes that they need
-// for it, as [JoinModel.Needs].
+// for it, beside those that the conditions pin, as [JoinModel.Needs].
 func (w *WindowModel) keyed(es []stmt.Expression) (needs string, ok bool) {
 	for side, t := range w.visits.tables {
-		index, ok := t.tellsApart(w.has(es, side))
+		index, ok := t.tellsApart(w.has(es, side), w.visits.pinned(side))
 		if !ok {
 			return "", false
 		}
@@ -332,7 +332,7 @@ func (w *WindowModel) keyed(es []stmt.Expression) (needs string, ok bool) {
 }
 
 // has reports whether the column at a position of the table at side is one of the expressions.
-func (w *WindowModel) has(es []stmt.Expression, side int) func(position int) bool {
+func (w *WindowModel) has(es []stmt.Expression, side int) columnSet {
 	return func(position int) bool {
 		return slices.ContainsFunc(es, func(e stmt.Expression) bool { return w.column(e) == w.at(side, position) })
 	}

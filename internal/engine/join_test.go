@@ -1334,12 +1334,16 @@ func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
 	}
 	table, columns := o.columns(t, n.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
+	var signed []int
 	for i, c := range columns {
 		if o.asIntegers && (c.Type == "REAL" || c.Type == "BLOB") {
+			if c.Type == "REAL" {
+				signed = append(signed, i)
+			}
 			columns[i].Type = "INTEGER"
 		}
 	}
-	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Reals: o.reals, Others: func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }}
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Reals: o.reals, Signed: signed, Others: func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }}
 }
 
 // joinTables gives those of the tables of the join s, in the order of the text.

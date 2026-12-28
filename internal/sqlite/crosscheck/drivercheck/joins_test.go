@@ -107,11 +107,11 @@ func (p *pair) judgeRefusal(got outcome) string {
 }
 
 // joinReached counts what the text src reached, of a select over a body, of a DISTINCT, or of an OR or a LIKE where
-// it has one or stands for one, and else of a count(distinct x) in the profile of those. All of that of the orders by
-// unique sets has its prefix.
+// it has one or stands for one, and else of a count(distinct x) in the profile of those. All of those of the orders by
+// unique sets and of the limits by the text have their prefix.
 func (p *pair) joinReached(src string) func(string) {
 	if p.uniqueOrders {
-		return func(kind string) { p.y.reached(stmttest.UniqueOrder.RefusalKind() + kind) }
+		return func(kind string) { p.y.reached(p.refusalPrefix + kind) }
 	}
 	switch {
 	case p.correlated:
@@ -1146,7 +1146,7 @@ func (p *pair) trial(o runner, text string, args []any) string {
 // sideOf gives the table of the name n on o, for a model of joins.
 func (p *pair) sideOf(n stmt.Name, o runner) stmttest.JoinTable {
 	columns, indexes := p.tableOf(n.Value, o)
-	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o), Reals: p.forward}
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o), Reals: p.forward || p.uniqueOrders}
 }
 
 // unorderedOutcome judges the run r of a SELECT DISTINCT or a select over a body that no profile wrote for

@@ -92,7 +92,7 @@ func TestEngine_joinLimit(t *testing.T) {
 	t.Run("should name both primary keys where it refuses a LIMIT on a join, and take the ORDER BY that it names", func(t *testing.T) {
 		w := newSelectListTrio(t, 0)
 		for _, join := range []string{"join", "left join"} {
-			src := "select a.k from t a " + join + " u b on a.k = b.k"
+			src := "select a.k, b.k from t a " + join + " u b on a.k = b.k"
 			for _, by := range []string{"", " order by a.k", " order by b.k desc"} {
 				w.refused("LIMIT on a join without ORDER BY on all primary keys", "1", src+by+" limit 1")
 			}

@@ -2048,7 +2048,7 @@ func oneType(t *s4qlpb.CreateTable, list *resultList, d *distinct, o *Order) err
 
 // total refuses the limit l of the level over the rows of a body whose ORDER BY by does not tell
 // them apart.
-func (l *level) total(how reading, by []core.KeyColumn, limit *Limit) error {
+func (l *level) total(how reading, by []core.KeyColumn, limit *Limit, pins pins) error {
 	if l.compound() {
 		var positions []int
 		for _, c := range by {
@@ -2062,30 +2062,30 @@ func (l *level) total(how reading, by []core.KeyColumn, limit *Limit) error {
 	if limit == nil || l.bugs.bodyTiesTaken {
 		return nil
 	}
-	return l.tie(how, "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", limit.Offset, positionsIn(by))
+	return l.tie(how, "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", limit.Offset, positionsIn(by), pins)
 }
 
 // orderWindow refuses a row_number of the level over the rows of a body, at the offset, whose window does not
 // tell them apart. ordered reports whether it has the column k as a term.
-func (l *level) orderWindow(how reading, offset int, ordered func(k int) bool) error {
-	return l.tie(how, "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", offset, ordered)
+func (l *level) orderWindow(how reading, offset int, ordered func(k int) bool, pins pins) error {
+	return l.tie(how, "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", offset, ordered, pins)
 }
 
 // apart is [rowKeys.apart] for the rows of the body.
-func (r *bodyRead) apart(holds func(position int) bool) (indexes []string, ok bool) {
+func (r *bodyRead) apart(holds func(position int) bool, pins pins) (indexes []string, ok bool) {
 	if r.keys == nil {
-		return nil, !r.unkeyed && (uniqueSet{columns: primaryKey(r.from)}).held(holds)
+		return nil, !r.unkeyed && pins.hold(uniqueSet{columns: primaryKey(r.from)}, holds)
 	}
-	if r.distinct != nil && (uniqueSet{columns: r.distinct}).held(holds) {
+	if r.distinct != nil && pins.hold(uniqueSet{columns: r.distinct}, holds) {
 		return nil, true
 	}
-	return r.keys.apart(holds)
+	return r.keys.apart(holds, pins)
 }
 
 // tie refuses, as what at the offset, an order that does not tell the rows of a body apart, where ordered reports
-// whether it has the column k of the body.
-func (l *level) tie(how reading, what string, offset int, ordered func(k int) bool) error {
-	indexes, ok := l.apart(ordered)
+// whether it has the column k of the body, beside those that the conditions of the level pin.
+func (l *level) tie(how reading, what string, offset int, ordered func(k int) bool, pins pins) error {
+	indexes, ok := l.apart(ordered, pins)
 	if !ok {
 		return &stmt.NotSupportedError{Offset: offset, What: what}
 	}

@@ -293,7 +293,8 @@ func (d *DistinctModel) rest() []int {
 }
 
 // refuse decides whether s4ql refuses the LIMIT: rows can tie under the ORDER BY, unless it names
-// every result column, or what tells the rows of the tables apart that the other ones are of, as [TellsApart] says.
+// every result column, or what tells the rows of the tables apart that the other ones are of, as [TellsApart] says, but for
+// one that is the same in all rows that tie.
 func (d *DistinctModel) refuse() {
 	if d.refusal != "" || d.limit < 0 || d.apart {
 		return
@@ -302,12 +303,24 @@ func (d *DistinctModel) refuse() {
 	tied := false
 	for _, at := range d.rest() {
 		c := d.columns[at]
-		sides := map[int]bool{c.side: c.side >= 0}
+		ordered := func(side int) columnSet {
+			return func(position int) bool {
+				key := slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
+				return key >= 0 && d.orders(key)
+			}
+		}
+		sides := map[int]bool{}
+		read := func(side, position int) {
+			sides[side] = sides[side] || !m.constantUnder(side, ordered(side))(position)
+		}
+		if c.side >= 0 {
+			read(c.side, c.position)
+		}
 		var of func(e stmt.Expression)
 		of = func(e stmt.Expression) {
 			if e.Kind == stmt.ExprColumn {
-				side, _, _ := m.resolve(e.Column)
-				sides[side] = true
+				side, position, _ := m.resolve(e.Column)
+				read(side, position)
 			}
 			for _, o := range e.Operands {
 				of(o)
@@ -318,10 +331,7 @@ func (d *DistinctModel) refuse() {
 			if !sides[side] {
 				continue
 			}
-			index, ok := m.tables[side].tellsApart(func(position int) bool {
-				key := slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
-				return key >= 0 && d.orders(key)
-			})
+			index, ok := m.tables[side].tellsApart(ordered(side), m.pinned(side))
 			tied = tied || !ok
 			d.needs = addNeed(d.needs, index)
 		}

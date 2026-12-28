@@ -299,6 +299,9 @@ type Profile struct {
 	// UniqueOrders makes every call one of [uniqueOrderSequence]: a statement whose order must tie no two rows, on
 	// tables with unique sets of columns, or a write to them. Its area is off without it.
 	UniqueOrders bool
+	// LimitTexts makes every call one of [limitTextSequence]: a statement with a LIMIT that its conditions and its list
+	// decide or not, or a write to its tables. Its area is off without it.
+	LimitTexts bool
 	// InsertSelects makes every call one of [selectedSequence]: an insert of the rows of a select, or a write to
 	// its tables. The area of these inserts is off without it.
 	InsertSelects bool
@@ -719,6 +722,14 @@ var (
 	// decide nothing, which s4ql refuses; and selects over a body with a row_number, a DISTINCT, or a GROUP BY, whose order
 	// shows in the sign of a zero and in a sum. A check judges each statement by its text.
 	InsertOrder = &Profile{Name: "insertorder", slot: 66, Weights: weights(2, 14, 10, 0, 2, 1, 0, 0), Transactions: 4, InsertOrders: true}
+	// LimitText writes statements with a LIMIT, or a row_number, over rows that can tie by the columns of the order alone: a
+	// condition pins a column of a key or of a unique set of which the order has the rest, by a literal, a parameter, an
+	// expression, a subquery, or a column of the statement around it, in WHERE or in ON; or the list shows only what the
+	// order and the pins decide. They are selects, joins, and left joins, scalar subqueries, those of IN, correlated ones,
+	// and EXISTS, also of an update and a delete, bodies, window functions, and DISTINCT, over tables with sets that take
+	// NULL and with zeros of both signs in a REAL. Of each form it writes those that can tie too, with an OR, IN, IS NULL, a
+	// range, another column, the ON of a left join, a term too few, or a column too many, which s4ql refuses.
+	LimitText = &Profile{Name: "limittext", slot: 67, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, LimitTexts: true}
 	// Crossed writes the operators that fail, in arithmetic, a long text, a LIKE, a CASE, and an IN of a list,
 	// beside conditions that are true, false, and NULL, in and out of an OR and of a subquery, over the row around
 	// it and not, in the WHERE of a select of one table, of a join and its ON, of a body, of DISTINCT, of a window,
@@ -738,7 +749,7 @@ func (p *Profile) OfJoins() bool { return p.Joins || p.Chains }
 
 // DrawsJoins reports whether p draws joins that [JoinModel] judges against SQLite.
 func (p *Profile) DrawsJoins() bool {
-	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.OfForeignKeys() || p.Renames || p.TextFns || p.UniqueOrders || p.Lookups
+	return p.OfJoins() || p.Ors || p.Likes || p.Conditional || p.KeyColumns || p.Uniques || p.Sets || p.Correlated || p.OfForeignKeys() || p.Renames || p.TextFns || p.UniqueOrders || p.LimitTexts || p.Lookups
 }
 
 // HasForeignKeys reports whether p draws tables with foreign keys, whose writes need SQLite to enforce them:
@@ -771,6 +782,8 @@ func (p *Profile) RefusalKind() string {
 		return "schema: "
 	case p.UniqueOrders:
 		return "uniqueorder: "
+	case p.LimitTexts:
+		return "limittext: "
 	case p.Lookups:
 		return "inlookup: "
 	case p.Renames:
@@ -849,7 +862,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // slots 38, 44, 45, 52, 54, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Crossed, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, Ordered, InsertErrors, Nested, Snapshots, BodyAnswers, UnionOrder, InsertOrder}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Crossed, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, Ordered, InsertErrors, Nested, Snapshots, BodyAnswers, UnionOrder, InsertOrder, LimitText}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -1030,6 +1043,8 @@ const (
 	areaWindows = "windows"
 	// areaUniqueOrders draws the tables and the calls of [uniqueOrderSequence].
 	areaUniqueOrders = "uniqueorders"
+	// areaLimitTexts draws the tables and the calls of [limitTextSequence].
+	areaLimitTexts = "limittexts"
 	// areaForward draws the tables and the calls of [forwardSequence].
 	areaForward = "forward"
 	// areaOthers draws the texts of [Others].
@@ -1158,6 +1173,8 @@ func (p *Profile) on(area string) bool {
 		return p.Schema
 	case areaUniqueOrders:
 		return p.UniqueOrders
+	case areaLimitTexts:
+		return p.LimitTexts
 	case areaForward:
 		return p.Forward
 	}

@@ -269,7 +269,8 @@ func (d *distinct) tooMany() error {
 // totalDistinct refuses the LIMIT l of the DISTINCT d of the rows of s unless the ORDER BY leaves no two distinct
 // rows tied. It does not if it holds every key, or if it holds the primary key, or the columns of a unique index
 // without NULL, of each table that the keys it leaves out read, and for a body on the right of a left join also those of the
-// tables before it.
+// tables before it. A column that a condition pins counts as one of the ORDER BY, and a key that reads only
+// columns of tables that are the same in all rows that tie, as [build.fixed] says, needs nothing.
 func (b build) totalDistinct(ctx context.Context, s *scan, d *distinct, l *Limit) error {
 	if l == nil {
 		return nil
@@ -277,7 +278,7 @@ func (b build) totalDistinct(ctx context.Context, s *scan, d *distinct, l *Limit
 	if !d.union && d.explicit < len(d.keys) {
 		if s.streams {
 			// What tells the rows of a body apart does so for each of its columns.
-			if indexes, ok := b.level.apart(d.orders); ok {
+			if indexes, ok := b.level.apart(d.orders, b.pins); ok {
 				b.how.needs(indexes)
 				return nil
 			}
@@ -291,7 +292,7 @@ func (b build) totalDistinct(ctx context.Context, s *scan, d *distinct, l *Limit
 			d.tables = nil
 		}
 	}
-	return d.total(b.how, l)
+	return d.total(b, l, !s.streams && !b.joinsBodies(s))
 }
 
 // orders reports whether the ORDER BY of the DISTINCT has the column at position.
@@ -300,8 +301,9 @@ func (d *distinct) orders(position int) bool {
 	return at >= 0 && at < d.explicit
 }
 
-// total is the rule of [build.totalDistinct], once the keys of the tables are known.
-func (d *distinct) total(how reading, l *Limit) error {
+// total is the rule of [build.totalDistinct], once the keys of the tables are known. tables reports whether every row is
+// of tables, and none of a body.
+func (d *distinct) total(b build, l *Limit, tables bool) error {
 	if d.union {
 		var by []int
 		for _, k := range d.keys[:d.explicit] {
@@ -324,24 +326,27 @@ func (d *distinct) total(how reading, l *Limit) error {
 			return !ok || !slices.ContainsFunc(primaryKey(d.table), func(k int) bool { return k < before && !d.orders(k) })
 		}
 		read = slices.DeleteFunc(read, func(position int) bool {
+			if tables && b.fixed(d.table, position, d.orders) {
+				return true
+			}
 			if !apart(position) {
 				return false
 			}
-			by, held := d.tables.at(position).apart(d.orders)
-			for i := 0; how.bugs.orderDistinctAny && !held && i < len(d.tables); i++ {
+			by, held := d.tables.at(position).apart(d.orders, b.pins)
+			for i := 0; b.how.bugs.orderDistinctAny && !held && i < len(d.tables); i++ {
 				// The planted bug.
-				by, held = d.tables[i : i+1].apart(d.orders)
+				by, held = d.tables[i:i+1].apart(d.orders, b.pins)
 			}
 			indexes = append(indexes, by...)
 			return held
 		})
 		tied = tied || d.unkeyed || slices.ContainsFunc(read, func(position int) bool {
-			return !apart(position) || slices.ContainsFunc(d.primaryOf(position), func(key int) bool { return !d.orders(key) })
+			return !apart(position) || slices.ContainsFunc(d.primaryOf(position), func(key int) bool { return !d.orders(key) && !b.pins.has(key) })
 		})
 	}
 	switch {
 	case !tied:
-		how.needs(indexes)
+		b.how.needs(indexes)
 		return nil
 	case len(d.terms) > 0:
 		return &stmt.NotSupportedError{What: "LIMIT on SELECT DISTINCT under an ORDER BY that can tie", Offset: l.Offset}
