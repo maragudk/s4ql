@@ -60,6 +60,7 @@ var plantable = map[string]func(b *bugs){
 	"ignoreRollbackOpen":    func(b *bugs) { b.ignoreRollbackOpen = true },
 	"replayCommitsEarly":    func(b *bugs) { b.replayCommitsEarly = true },
 	"keyTwice":              func(b *bugs) { b.keyTwice = true },
+	"keysLeft":              func(b *bugs) { b.keysLeft = true },
 	"schemaKept":            func(b *bugs) { b.schemaKept = true },
 	"forgetDelete":          func(b *bugs) { b.forgetDelete = true },
 	"blobCut":               func(b *bugs) { b.blobCut = true },
@@ -319,6 +320,14 @@ func (tx *Tx) SchemaReads() int {
 func (tx *Tx) Prepared() int {
 	return tx.c.prepared
 }
+
+// KeyTables is the number of temporary tables of keys that the connection of the transaction has made.
+func (tx *Tx) KeyTables() int {
+	return tx.c.keyTables
+}
+
+// MaxFreeKeys is the most temporary tables of keys that a connection keeps.
+const MaxFreeKeys = maxFreeKeys
 
 // Prepared is [Tx.Prepared] of the connection of the read transaction.
 func (r *ReadTx) Prepared() int {

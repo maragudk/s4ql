@@ -110,6 +110,8 @@ type bugs struct {
 	// schemaKept makes a connection keep the tables that it looked up when another connection has changed
 	// the schema since its last transaction, but for a table that is gone or has another number of columns.
 	schemaKept bool
+	// keysLeft makes a connection keep the keys in a temporary table that it keeps for a later statement.
+	keysLeft bool
 	// forgetDelete makes a commit object leave out the rows that the transaction deleted.
 	forgetDelete bool
 	// deletesLast makes a commit object hold the rows that the transaction deleted from a table after

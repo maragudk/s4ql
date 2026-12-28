@@ -55,6 +55,10 @@ type conn struct {
 	tables map[string]*table
 	// schema is the version of the schema of the cache for which tables holds, or unknownSchema.
 	schema int64
+	// free are the names of the temporary tables of keys that are there and empty, by their shape, and
+	// keyTables counts those that were made: see [conn.takeKeys].
+	free      map[string][]string
+	keyTables int
 	// limit is SQLite's limit on the connection for the length of a text, a blob, and a row.
 	limit int
 	// bugs planted in the instance of the connection: a copy of those of its [Options], which no
