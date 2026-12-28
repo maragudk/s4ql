@@ -79,6 +79,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -198,9 +199,23 @@ func goroutineID() uint64 {
 	return id
 }
 
+// PanicError is the failure of a run in which a task panicked.
+type PanicError struct {
+	Task string
+	// Value is that of the panic, and Stack the stack of the task when it panicked.
+	Value any
+	Stack []byte
+}
+
+func (e *PanicError) Error() string {
+	return fmt.Sprintf("task %v panicked: %v\n%s", e.Task, e.Value, e.Stack)
+}
+
 // Run f as the first task, named main, and schedule tasks until all of them have returned. It fails
 // if every task waits on a condition that is false, if a task breaks a rule that the scheduler can
-// see, or after [Options.MaxSteps].
+// see, if a task panics, with a [PanicError], or after [Options.MaxSteps]. A run that fails ends its
+// other tasks, so one hangs if a task panicked with a sync.Mutex held that another one locks. A panic
+// is lost if a deferred call of the task waits and the instance crashes meanwhile, which ends the task.
 func (s *Scheduler) Run(f func(ctx context.Context)) error {
 	s.Go(context.Background(), "main", f)
 
@@ -618,10 +633,14 @@ func (i *Instance) Go(ctx context.Context, name string, f func(ctx context.Conte
 
 		<-t.wake
 		// The deferred call also runs when a wait ends the goroutine because the run has failed or the
-		// instance has crashed.
+		// instance has crashed, and when the task panics.
 		defer func() {
+			panicked := recover()
 			s.mu.Lock()
 			defer s.mu.Unlock()
+			if panicked != nil {
+				s.fail(&PanicError{Task: name, Value: panicked, Stack: debug.Stack()})
+			}
 			t.done = true
 			delete(s.tasks, name)
 			if s.current == t {

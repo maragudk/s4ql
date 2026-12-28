@@ -62,6 +62,9 @@ func matching(s *sim.Scheduler, substring string) []string {
 	return lines
 }
 
+//go:noinline
+func outOfRange(values []int) int { return values[0] }
+
 func TestScheduler_Run(t *testing.T) {
 	// workers starts four tasks that each trace three times with a yield in between.
 	workers := func(ctx context.Context, s *sim.Scheduler) {
@@ -370,6 +373,53 @@ func TestScheduler_Run(t *testing.T) {
 	t.Run("should not fail when the run ends with the last allowed step", func(t *testing.T) {
 		_, err := schedule(t, 1, sim.Options{MaxSteps: 1}, func(context.Context, *sim.Scheduler) {})
 		is.NotError(t, err)
+	})
+
+	t.Run("should fail with the panic of a task, its stack, and its name, and end the other tasks", func(t *testing.T) {
+		ended := false
+		_, err := schedule(t, 1, sim.Options{}, func(ctx context.Context, s *sim.Scheduler) {
+			a := s.NewInstance("a")
+			a.Go(ctx, "sleeper", func(ctx context.Context) {
+				defer func() { ended = true }()
+				for {
+					_ = a.Sleep(ctx, time.Second)
+				}
+			})
+			_ = a.Go(ctx, "worker", func(ctx context.Context) {
+				// The panic goes past a deferred call that waits.
+				defer a.Yield(ctx, "on the way out")
+				_ = a.Sleep(ctx, time.Second)
+				outOfRange(nil)
+			}).Wait(ctx)
+			t.Error("the run goes on after the panic")
+		})
+		var p *sim.PanicError
+		is.True(t, errors.As(err, &p), errorString(err))
+		is.Equal(t, "a/worker", p.Task)
+		is.True(t, strings.HasPrefix(err.Error(), "task a/worker panicked: runtime error: index out of range [0] with length 0\n"), err.Error())
+		is.True(t, strings.Contains(err.Error(), "sim_test.outOfRange("), err.Error())
+		is.True(t, ended, "the other task ends")
+	})
+
+	t.Run("should fail with a panic of a crashed task that ends with the run, and not with one after another failure", func(t *testing.T) {
+		_, err := schedule(t, 1, sim.Options{}, func(ctx context.Context, s *sim.Scheduler) {
+			a := s.NewInstance("a")
+			a.Go(ctx, "worker", func(ctx context.Context) {
+				defer func() { panic("too late") }()
+				_ = a.Sleep(ctx, time.Hour)
+			})
+			_ = s.Sleep(ctx, time.Second)
+			a.Crash()
+		})
+		is.True(t, strings.HasPrefix(errorString(err), "task a/worker panicked: too late\n"), errorString(err))
+
+		_, err = schedule(t, 1, sim.Options{MaxSteps: 10}, func(ctx context.Context, s *sim.Scheduler) {
+			defer func() { panic("too late") }()
+			for {
+				s.Yield(ctx, "forever")
+			}
+		})
+		is.Equal(t, "no end after 10 steps; waiting: main at forever", errorString(err))
 	})
 
 	// A task that wakes on time for ever keeps the run from being a deadlock of every task, so two

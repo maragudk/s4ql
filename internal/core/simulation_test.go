@@ -3223,6 +3223,12 @@ func (s simulation) violations() []string {
 	return append(violations, s.outcome.violations...)
 }
 
+// panicked reports whether a task of the simulation panicked, which its violations show with the stack.
+func (s simulation) panicked() bool {
+	var p *sim.PanicError
+	return errors.As(s.err, &p)
+}
+
 // count of the lines of the trace that contain substring.
 func (s simulation) count(substring string) int {
 	var n int

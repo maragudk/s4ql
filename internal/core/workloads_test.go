@@ -2078,6 +2078,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 						known = true
 					}
 				}
+				// A panic is never what a bug is planted to cause, whatever else the seed found.
+				is.True(t, !first.panicked(), fmt.Sprintf("seed %v panicked with the bug: %v\nreplay it with: %v", seed, first.violations(), replayCommand(seed, "-bug", bug.bug)))
 				is.True(t, known, fmt.Sprintf("seed %v found something else: %v\nreplay it with: %v", seed, first.violations(), replayCommand(seed, "-bug", bug.bug)))
 				if len(found) > 2 {
 					continue

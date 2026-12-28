@@ -409,6 +409,114 @@ func TestEngine_joinedBodyOnce(t *testing.T) {
 	})
 }
 
+// TestEngine_joinedBodySettled pins that a common table expression that several places read runs forward for all of them where
+// one of them settles it, and that [stmttest.BodyJoinModel] says so.
+func TestEngine_joinedBodySettled(t *testing.T) {
+	const (
+		distinct = "with t as (select distinct g from l), "
+		inner    = "with t as (select g + 0 as g from (select distinct g from l) as d), "
+		union    = "with t as (select g from l where k < 3 union all select g + 0 from l where k > 2), "
+		plain    = "with t as (select g from l where k < 3 union all select g from l where k > 2), "
+	)
+	for _, tc := range []struct {
+		src string
+		// settled is whether the rows of the statement have one order, whatever the engine draws.
+		settled bool
+	}{
+		{distinct + "x as (select g from t order by g limit 1) select t.g from t left join x on x.g = t.g", true},
+		{distinct + "x as (select g from t order by g limit 1) select t.g, x.g from t left join x on x.g = t.g join t as y on y.g = t.g", true},
+		{distinct + "x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", true},
+		{distinct + "x as (select g, row_number() over (order by g) as n from t) select t.g from t left join x on x.g = t.g", false},
+		// The place that settles it is in a body in a body.
+		{distinct + "x as (select g + 1 as h from (select g from t order by g limit 1) as y) select t.g from t left join x on x.h = t.g", true},
+		// A place that only gives on the rows is another body.
+		{distinct + "x as (select g from t order by g limit 1), y as (select g + 0 as h from t) select y.h from y left join x on x.g = y.h", true},
+		// A place in an arm.
+		{distinct + "x as (select g from t order by g limit 1), y as (select g + 0 as h from t union all select 9) select y.h from y left join x on x.g = y.h", true},
+		// Two that share, one of which reads the other.
+		{distinct + "u as (select g + 0 as h from t), x as (select count(*) as h from u) select u.h from u left join x on x.h = u.h left join t on t.g = u.h", true},
+		// A body in the shared one.
+		{inner + "x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", true},
+		{union + "x as (select g from t order by g limit 1) select t.g from t left join x on x.g = t.g", true},
+		{union + "x as (select g, row_number() over (order by g) as n from t) select t.g from t left join x on x.n = t.g", true},
+		{"with t as (select g from l union select k from l union all select g from l), x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", true},
+		{"with t as (select g from l union select k from l), x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", true},
+		// The place that settles it merges it, and shares no rows.
+		{plain + "x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", false},
+		{plain + "x as (select g from t order by g limit 1) select t.g from t left join x on x.g = t.g", false},
+		{plain + "x as (select g, count(*) as n from t group by g) select t.g from t left join x on x.n = t.g", false},
+		{plain + "x as (select count(*) as g from t where g > 1) select t.g from t left join x on x.g = t.g", false},
+		{plain + "x as (select count(*) as g from (select g from t where g > 1) as y) select t.g from t left join x on x.g = t.g", false},
+		{"with t as (select distinct g from l union all select g from l), x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", false},
+		{"with t as (select g from l group by g union all select g from l), x as (select count(*) as g from t) select t.g from t left join x on x.g = t.g", false},
+		{plain + "x as (select distinct g from t) select t.g from t left join x on x.g = t.g", false},
+		{plain + "x as (select g, row_number() over (order by g) as n from t) select t.g from t left join x on x.n = t.g", false},
+		// No place settles it.
+		{distinct + "x as (select g + 0 as h from t) select t.g from t left join x on x.h = t.g", false},
+		{union + "x as (select g + 0 as h from t) select t.g from t left join x on x.h = t.g", false},
+		// It is not shared.
+		{"with x as (select g from l order by g, k limit 1) select t.g from (select distinct g from l) as t left join x on x.g = t.g", false},
+	} {
+		t.Run("should give the rows of "+tc.src, func(t *testing.T) {
+			h := &events{}
+			d := &duo{t: t, i: newInstance(t, engine.Options{Logger: slog.New(h)}), o: newOracle(t)}
+			d.run("create table l (k int primary key, g int, s text) strict, without rowid").ok()
+			d.run("insert into l values (1, 3, 'a'), (2, 1, 'b'), (3, 2, 'c'), (4, 1, 'b')").ok()
+			s, err := stmt.Check(tc.src)
+			is.NotError(t, err)
+			orders := map[string]bool{}
+			for seed := range uint64(16) {
+				d.i.e.SetSeed(seed)
+				got := d.i.query(tc.src)
+				is.Equal(t, "", got.err, got.message)
+				event, _ := h.last(t)
+				if !strings.Contains(tc.src, " from t left") && !strings.Contains(tc.src, " join t ") {
+					// The model does not count the rows held of a common table expression that only bodies read.
+					event = nil
+				}
+				orders[strings.Join(got.rows, " ")] = true
+				modelled := false
+				count := func(kind string) { modelled = modelled || kind != "compared with SQLite's rows alone" }
+				is.Equal(t, "", judgeBodyJoin(t, d.o, stmttest.Call{Src: tc.src, Query: true}, s.(*stmt.Select), got, event, nil, count))
+				is.True(t, modelled, "the model holds the statement")
+			}
+			is.Equal(t, tc.settled, len(orders) == 1, fmt.Sprint(orders))
+			if tc.settled {
+				is.True(t, orders[strings.Join(d.o.runAsWritten(t, tc.src).rows, " ")], "the order is that of SQLite")
+			}
+		})
+	}
+}
+
+// TestEngine_joinedGroupsSplit pins that the planted bug joinedGroupsSplit leaves the GROUP BY of a body one that the engine can have:
+// no term stands twice in it, and what the plan says of the terms it says of each.
+func TestEngine_joinedGroupsSplit(t *testing.T) {
+	var options engine.Options
+	options.Plant("joinedGroupsSplit")
+	i := newInstance(t, options)
+	for _, src := range []string{
+		"create table l (k int primary key, g int not null, n int not null) strict, without rowid",
+		"insert into l values (1, 2, 5), (2, 1, 4), (3, 2, 9)",
+	} {
+		is.Equal(t, "", i.exec(src).err, src)
+	}
+	for _, tc := range []struct{ body, want string }{
+		{"select g, max(n) as m from l group by g", "3"},
+		{"select g, max(n) as m from l group by k, g", "3"},
+		{"select g, max(n) as m from l group by g, k", "3"},
+		{"select k as g, max(n) as m from l group by k", "3"},
+		{"select g, max(n) as m from (select k as p, k as q, g, n from l) as y group by p, q, g", "3"},
+		{"select g, max(n) as m from (select g, g as h, n from l) as y group by g, h", "3"},
+		{"select g, max(n) as m, count(*) over () as r from (select g, g as h, n from l) as y group by g, h", "3"},
+	} {
+		t.Run("should give each row a group of its own in "+tc.body, func(t *testing.T) {
+			got := i.query("with x as (" + tc.body + ") select count(*), sum(x.m) from x join (select 1 as one) as y on y.one = 1")
+			is.Equal(t, "", got.err, got.message)
+			is.EqualSlice(t, []string{tc.want + ",18"}, got.rows)
+		})
+	}
+}
+
 func TestEngine_joinedBodyAccess(t *testing.T) {
 	t.Run("should read a JSON document in a body and of a column of one, and compute it for the rows of the join alone", func(t *testing.T) {
 		d, _ := joinedEvents(t)

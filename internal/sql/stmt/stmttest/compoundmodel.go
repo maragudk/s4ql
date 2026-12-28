@@ -44,6 +44,8 @@ type CompoundModel struct {
 	sorted map[*stmt.Select]bool
 	// made holds the answers of the selects that are run already: several arms can read one.
 	made map[settledSelect]compoundAnswer
+	// forward are the common table expressions that run forward for every place that reads them, as [forwardBodies] gives them.
+	forward map[*stmt.Select]bool
 }
 
 // settledSelect is a select, and whether it runs forward since a select around it settles, as
@@ -161,6 +163,14 @@ func settles(s, c *stmt.Select) bool {
 	return false
 }
 
+// runsForward reports whether one of the bodies from the select s to the compound c in them is one of [CompoundModel.forward].
+func (m *CompoundModel) runsForward(s, c *stmt.Select) bool {
+	for s != c && !m.forward[s] {
+		s = s.Body.Select
+	}
+	return m.forward[s]
+}
+
 // of gives the answer of the select s, all of which runs forward if settled.
 func (m *CompoundModel) of(s *stmt.Select, settled bool) (compoundAnswer, error) {
 	settled = settled && !m.drawn
@@ -177,7 +187,7 @@ func (m *CompoundModel) of(s *stmt.Select, settled bool) (compoundAnswer, error)
 		a, err = m.compound(s, settled)
 	default:
 		var in compoundAnswer
-		if in, err = m.of(c, settled || settles(s, c)); err != nil || m.refusals != nil {
+		if in, err = m.of(c, settled || settles(s, c) || m.runsForward(s, c)); err != nil || m.refusals != nil {
 			return a, err
 		}
 		for _, rows := range in.outcomes {
@@ -241,6 +251,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, reals []bool, given
 		b.turns = !c.Distinct && c.OrderBy == nil && !c.Limited()
 	}
 	b.drawn, b.sorted, b.inner, b.settles = m.drawn, m.sorted[s], m.inner || s != m.sel, settled
+	b.forward = m.forward
 	loops := len(b.segments[0].tables) - 1
 	bits := len(b.segments) + loops
 	if settled {
