@@ -362,6 +362,9 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			due = stmttest.GroupsUnsureRefusals(s)
 		case strings.Contains(got.message, stmttest.ExtremeCalls):
 			due = stmttest.ExtremeCallRefusals(s)
+		case inserts && strings.Contains(got.message, stmttest.BodiesTied):
+			// The model of the select judges that of a select.
+			due = stmttest.BodiesTiedRefusals(s)
 		case stmttest.Meets(got.message):
 			if due = nil; meets != "" && strings.HasPrefix(got.message, meets) {
 				due = []string{got.message}
@@ -375,7 +378,8 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			}
 		} else if rules := ruledRefusals(t, o, s, args, readOnly); !slices.Contains(rules, got.message) {
 			model := modelRefuses(t, o, c, got)
-			if model != "" {
+			// No model holds an EXISTS that names a column of a body in a body.
+			if model != "" && (!strings.Contains(model, ": the model of ") || !slices.Contains(stmttest.BodiesTiedRefusals(s), got.message)) {
 				return fail("the engine refuses it with %q, and the rules with %q, and %v", got.message, rules, model)
 			}
 		}
@@ -820,7 +824,11 @@ func ruledRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOn
 		name, columns := o.columns(t, insert.Table.Value)
 		rules = append(rules, stmttest.UpsertRefusals(name, columns, insert, args, readOnly)...)
 	}
-	return slices.Concat(rules, stmttest.CascadeRefusals(s, keyed{t, o}), stmttest.MergedRefusals(s, args, readOnly, columnsOf))
+	if _, insert := s.(*stmt.Insert); !insert || !readOnly {
+		// SQLite refuses the write of a read-only transaction first.
+		rules = append(rules, stmttest.CascadeRefusals(s, keyed{t, o})...)
+	}
+	return slices.Concat(rules, stmttest.MergedRefusals(s, args, readOnly, columnsOf))
 }
 
 // modelRefuses judges the refusal got of the statement of c by the model of its form, and gives what is wrong

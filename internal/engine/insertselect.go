@@ -126,6 +126,9 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		// SQLite refuses the write before it computes or compares a value.
 		return i, nil
 	}
+	if err := readsCascaded(ctx, w, t, set, p.Query.Select, how.bugs.foreignKeyBugs); err != nil {
+		return nil, err
+	}
 	if p.Conflict != nil {
 		meets, err := meetingOf(ctx, w, t, positions, set, p.Conflict.Offset, &how.bugs)
 		if err != nil {
@@ -167,6 +170,30 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		}
 	}
 	return i.sink(ctx, rb, p, set, target)
+}
+
+// readsCascaded refuses the select s of an insert into the table t whose DO UPDATE sets the columns at the positions set, if it reads
+// a table whose rows ON UPDATE CASCADE changes with that. SQLite writes each row before it computes the next, which then
+// sees what the cascade changed, and s4ql computes all of them first. SQLite does too for a select that reads t itself, so
+// that is no reason to refuse.
+func readsCascaded(ctx context.Context, w writer, t *s4qlpb.CreateTable, set []int, s *stmt.Select, b foreignKeyBugs) error {
+	if len(set) == 0 || b.selectedCascaded {
+		return nil
+	}
+	c, err := newCascades(ctx, w, t, set, foreignKeyBugs{})
+	if err != nil || c == nil {
+		return err
+	}
+	reached, err := c.reached(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range s.Tables() {
+		if name := fold(n.Value); reached[name] && name != fold(t.GetTable()) {
+			return &stmt.NotSupportedError{Offset: n.Offset, What: "INSERT of a SELECT that reads a table whose rows ON UPDATE CASCADE of its DO UPDATE changes"}
+		}
+	}
+	return nil
 }
 
 // meeting says which rows of the select of an insert with ON CONFLICT can meet: have the same values in the columns of a
@@ -357,11 +384,12 @@ func (b build) apart(ctx context.Context, s *scan, d *distinct, set []int, terms
 	if r.numbersRows(s.table, &Order{Columns: terms}, total) {
 		return true, nil
 	}
-	if b.level.alike && slices.ContainsFunc(r.items, func(it resultItem) bool {
-		return it.window != nil && it.window.expression.Window.Function == stmt.WindowRowNumber
-	}) {
-		// The columns tell rows of a UNION ALL apart but for those that are the same, and the numbers of these differ.
-		return false, nil
+	for k, it := range r.items {
+		// The columns tell rows of a UNION ALL apart but for those that are the same, and the numbers of these differ, or the signs of
+		// their zeros.
+		if number := it.window != nil && it.window.expression.Window.Function == stmt.WindowRowNumber; b.level.alike && (number || d == nil && !b.how.bugs.meetsZeroSame && !b.how.bugs.meetsArmsSame && it.plain == nil && b.level.meets.reals[k] && b.level.gives(k)) {
+			return false, nil
+		}
 	}
 	indexes, ok, err := b.tells(ctx, s, holds)
 	if ok {
