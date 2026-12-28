@@ -116,7 +116,7 @@ An order that names every column of the list ran on `main` too, and still runs, 
 
 ### What worked
 
-Running a search of my own against SQLite, with the statements drawn by a separate generator, on every index path, in both directions of SQLite, and with the bits compared. Its first round, before the fixes, had shown the same signs of zero as the reviewers. Two rounds of 120,000 statements after them, the second also with bodies of a `group by`, a `union`, and a `union all`, found no difference that `main` does not have on the same statements. `main` refused 203,061 of the 240,000, and 73,771 of these run now; none that ran on `main` is refused.
+Running a search of my own against SQLite, with the statements drawn by a separate generator, on every index path, in both directions of SQLite, and with the bits compared. Its first round, before the fixes, had shown the same signs of zero as the reviewers. Two rounds of 120,000 statements after them, with bodies of a `group by`, a `union`, and a `union all` too, found 74 comparisons that differ, each the same on `main` (76f0c22d) and each a `distinct` that shows another zero. `main` refused 203,983 of the 240,000, and 72,986 of these run now; none that ran on `main` is refused.
 
 The five overlays of the oracle, an engine without rule 1, one without rule 2, an SQLite that fails on the form, a model that takes `is null` for a pin, and a generator that forgets the `real`, each failed every sequence of `limittext` that finished.
 
