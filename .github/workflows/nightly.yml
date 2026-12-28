@@ -47,7 +47,7 @@ env:
 
 jobs:
   # Decides whether the planted bugs run, the jobs simulation-core and simulation-engine: they take
-  # most of the workflow's time, about 2,700 of 3,100 runner-minutes on 2026-12-27, and their seeds
+  # most of the workflow's time, about 1,800 of 2,200 runner-minutes on 2026-12-28, and their seeds
   # are fixed, so on an unchanged tree they repeat their last result. The rule is in
   # .github/scripts/planted-bugs.sh: they are skipped only if nothing but documents and the site has
   # changed since the last run of them on main that passed, less than 14 days ago. The summary of the
@@ -196,10 +196,10 @@ jobs:
   # TestSimulation_plantedBugs of the engine with S4QL_ENGINE_SIM_SEEDS, under which each planted bug
   # runs all the seeds, where CI stops at the second of at most 100 that finds it by its own
   # violation. A shard has all bugs of a profile and workload, or a part of them where there are many,
-  # and its control runs their seeds once without a bug, for all of them. At ten shards
-  # the longest took 86 minutes for 155 bugs on 2026-12-23, against the 150-minute timeout. At fifteen
-  # one passed the timeout on 2026-12-26, with 574 bugs that run in parallel. At 28 one took 147 minutes
-  # on 2026-12-28, with the control beside the bugs. See docs/todo/ci.md.
+  # and its control runs their seeds once without a bug, for all of them. With 28 shards, half of them
+  # took under 51 minutes on 2026-12-28, but one passed the 150-minute timeout: its bugs take 1.5 times
+  # as long as those of another shard, on a runner of half the speed. A shard more costs less than a
+  # runner-minute. See docs/todo/ci.md.
   # The job planted-bugs decides whether it runs.
   simulation-engine:
     needs: planted-bugs
@@ -209,7 +209,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
 
     steps:
       - uses: actions/checkout@v7

@@ -9391,7 +9391,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	if night {
 		// Every shard that has a bug of a cell runs the control of the cell, which costs about as much as one bug. The bugs
 		// of the largest cell take longer than a shard has, so it is split.
-		shares := nightShares(cells, 25)
+		shares := nightShares(cells, 20)
 		weights := make([]int, len(shares))
 		for i, share := range shares {
 			weights[i] = len(share) + 1

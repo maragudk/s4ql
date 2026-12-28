@@ -1,13 +1,21 @@
 # CI
 
+## The planted bugs of a night share the clean runs of the control, 2026-12-28
+
+- **Built: a shard has all bugs of a profile and workload, and runs their seeds once without a bug.** Each bug used to run every seed that found it again without the bug, and the control ran the same seeds in another shard. A clean run proves for one seed that the bug caused what the seed shows, and each find still has that proof, in the same process.
+- **No shard relies on another.** A shard that sees a seed fail without a bug fails for it, so the line "NOT CHECKED" is gone. A seed is reported once in each shard that has bugs of its profile and workload: one shard, or four for `aggregates` with `hammer`, the only one with more than 20 bugs.
+- **Measured on one machine and commit at 1,000 seeds: 30% and 37% less CPU time** for the bugs of two shards, 133.5 to 92.8 minutes and 133.2 to 84.0, with the same finds for each of their 46 bugs.
+- **At night: 1,669 runner-minutes of `simulation-engine` in 28 shards** in [run 52332135648](https://github.com/maragudk/s4ql/actions/runs/52332135648), against 2,715 in run 52243482983. That includes #448, which made a statement cheaper: `simulation-core`, which this did not touch, went from 220 to 153. In all the run took 2,235, against 3,354.
+- **36 shards, for the longest.** Half of the 28 took under 51 minutes, but shard 24 passed its timeout of 150 with one bug left. What it had needs 128 minutes of CPU on the Mac Mini, against 84 and 93 for two others, and its runner was slow too. One of 36 has at most 22 bugs and controls, where that one had 26, so the same mix on the same runner would take about 128, and most should take under 45. The number of bugs is the only weight of a share.
+- **Other forms considered,** by an estimate from run 52243482983, where the clean runs of the bugs took 790 of 2,550 runner-minutes and the controls 210. One job that runs all controls first and hands their result to the shards saves the same 790, but every shard then needs an artifact of another job. Clean runs for the first two finds of each bug alone would cost about 3, but the counts of finds would then hold seeds that fail anyway.
+- **Open: `simulation-core` runs all seeds of each bug's workload without the bug, too.** 69 bugs have 45 different workloads without their bug, and one of these is shared by 16, so at most a third of those runs repeat one.
+
 ## One bad seed or one panic no longer takes a night of the planted bugs down, 2026-12-28
 
 - **Fixed: twelve shards of the nightly's `simulation-engine` failed for three causes** in [run 52209539740](https://github.com/maragudk/s4ql/actions/runs/52209539740), none of them a wrong answer of s4ql. One seed that failed without any bug was reported by the 11 bugs that drew it, and two panics each ended a shard and hid the bugs after it.
 - **A panic is a failure of its seed now,** with its stack and the command that replays it, and the shard goes on.
-- **A seed that fails without a bug is reported once,** by a control: 88 subtests of `TestSimulation_plantedBugs`, one for each profile and workload that bugs run on, over the same shards.
-- **The control costs 224 runner-minutes, 9% on top of the planted bugs of the engine.** [Run 52243482983](https://github.com/maragudk/s4ql/actions/runs/52243482983) on the branch passed, with 2,715 runner-minutes in `simulation-engine` for 88 controls and the bugs, and 3,354 in all.
-- **Four more shards, 32.** The longest `go test` of that run was within three minutes of its timeout of 150, in shard 21, and the shares of the bugs move with each bug that is added.
-- **Open: let the control replace the clean runs of each bug.** A bug runs each seed that finds it again without the bug, and by an estimate from the finds in the logs of the first run and the time of a clean seed on the Mac Mini, that is a third of `simulation-engine`, 880 runner-minutes. With the control, that run is needed only for a seed whose find is not on the bug's list, since a night whose control fails does not count as passed.
+- **A seed that fails without a bug is reported once,** by a control: 88 subtests of `TestSimulation_plantedBugs`, one for each profile and workload that bugs run on.
+- **The control cost 224 runner-minutes, 9% on top of the planted bugs of the engine,** in [run 52243482983](https://github.com/maragudk/s4ql/actions/runs/52243482983), which passed.
 
 ## The benchmark suite in the job `crosscheck`, 2026-12-28
 
