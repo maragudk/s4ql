@@ -1245,8 +1245,9 @@ func values(vs []*s4qlpb.Value) []any {
 	return args
 }
 
-// readRow of n values from the current row of s, from the column at first on. The values of a row are one
-// allocation, so one that stays holds the others.
+// readRow of n values from the current row of s, from the column at first on. Each value is an
+// allocation of its own, so that one that stays, such as in a sort of some of the columns, does not hold the
+// others.
 func readRow(s *sqlite.Stmt, first, n int) ([]*s4qlpb.Value, error) {
 	var few [16]sqlite.Value
 	read := few[:]
@@ -1255,9 +1256,9 @@ func readRow(s *sqlite.Stmt, first, n int) ([]*s4qlpb.Value, error) {
 	}
 	read = read[:n]
 	s.Row(first, read)
-	row, values := make([]*s4qlpb.Value, n), make([]s4qlpb.Value, n)
+	row := make([]*s4qlpb.Value, n)
 	for i, v := range read {
-		row[i] = &values[i]
+		row[i] = &s4qlpb.Value{}
 		switch v.Type {
 		case sqlite.TypeInteger:
 			row[i].SetInteger(v.Integer)
@@ -1306,7 +1307,8 @@ func (c *conn) lookUpWithoutIndexes(name string) (*table, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.tables[folded] = t
+	// The name can be a part of a long text of SQL.
+	c.tables[strings.Clone(folded)] = t
 	return t, nil
 }
 

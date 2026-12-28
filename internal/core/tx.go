@@ -820,7 +820,8 @@ func (tx *Tx) touch(t *table, key []*s4qlpb.Value, existed bool) error {
 	return tx.c.exec(fmt.Sprint("insert into temp.", quote(e.existed), " values (", placeholders(len(t.key)), ")"), values(key)...)
 }
 
-// maxFreeKeys is the most temporary tables of keys that a connection keeps for later statements.
+// maxFreeKeys is the most temporary tables of keys that a connection keeps for later statements, where the two of a
+// set in another order count as one.
 const maxFreeKeys = 32
 
 // takeKeys gives the name of an empty temporary table that holds primary keys of the table t, as

@@ -61,6 +61,7 @@ func (c *Conn) execAll(ctx context.Context, src string, names []string, args []*
 	if planned != nil {
 		parts = []stmt.Part{planned.part}
 	} else {
+		src = c.e.owned(src)
 		parts, failed = c.split(ctx, src, start)
 		if len(parts) == 1 && failed == nil {
 			planned = c.e.keepOne(src, parts[0])

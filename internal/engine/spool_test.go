@@ -335,6 +335,7 @@ func TestEngine_groupedMemory(t *testing.T) {
 		"select substr(v3, 1, 4), sum(v1) from t1 group by substr(v3, 1, 4)",
 		"select v2, sum(v1) from t1 group by v2 order by sum(v1)",
 		"select substr(max(v3), 1, 4), sum(v1) from t1 group by v2 order by sum(v1)",
+		"select v2, row_number() over (order by v2, v1) from t1 order by v2, v1",
 	} {
 		t.Run("should hold what it sorts, and not the rows that those values are from: "+sql, func(t *testing.T) {
 			got, err := i.c.Query(t.Context(), sql)

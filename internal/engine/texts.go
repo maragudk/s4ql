@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"strings"
 	"sync"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -104,6 +105,15 @@ func (b bugs) keepsTexts() bool {
 	return b == (bugs{})
 }
 
+// owned is a copy of the text src if the engine can keep it, since src can be a part of a longer text, which
+// the statement would hold with it.
+func (e *Engine) owned(src string) string {
+	if !e.keepsTexts || len(src) > maxText {
+		return src
+	}
+	return strings.Clone(src)
+}
+
 // checked is the text src as [check] checks it, with its plan.
 func (e *Engine) checked(src string) (*planned, error) {
 	keeps, key := e.keepsTexts, plannedKey{src: src}
@@ -112,6 +122,8 @@ func (e *Engine) checked(src string) (*planned, error) {
 			return p, nil
 		}
 	}
+	src = e.owned(src)
+	key.src = src
 	s, err := check(src)
 	if err != nil {
 		return nil, err

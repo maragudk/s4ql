@@ -39,7 +39,8 @@ type Counts struct {
 	// renewals of the lease in the background, which depend on time, are not among them.
 	StoreRequests int64 `json:"store_requests"`
 	StoreBytes    int64 `json:"store_bytes"`
-	// Prepared statements of the cache's SQLite, and CCalls of Go into C, nearly all into it.
+	// Prepared statements of s4ql's SQLite, of the cache and of its temporary databases, and CCalls of Go into C,
+	// nearly all into it.
 	Prepared int64 `json:"prepared"`
 	CCalls   int64 `json:"c_calls"`
 }

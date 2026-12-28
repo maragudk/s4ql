@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -102,6 +103,34 @@ func TestEngine_texts(t *testing.T) {
 			_, bytes = i.e.TextsKept()
 			is.True(t, bytes <= engine.MaxTextsBytes, fmt.Sprint(bytes))
 		}
+	})
+
+	t.Run("should keep a text, and the name of a table, without the longer text that they are a part of", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		is.Equal(t, "", i.exec(table).err)
+		held := func() int64 {
+			runtime.GC()
+			runtime.GC()
+			var m runtime.MemStats
+			runtime.ReadMemStats(&m)
+			return int64(m.HeapAlloc)
+		}
+		const texts, length = 8, 1 << 20
+		before := held()
+		for n := range texts {
+			for _, sql := range []string{"select v2 from t1 where v1 = ", "delete from t1 where v1 = ", "select v2 from t2 where v1 = "} {
+				long := fmt.Sprint(sql, n, strings.Repeat(" ", length))
+				short := long[:len(long)-length]
+				i.query(short)
+				_, _ = i.execAll(short)
+				// One that is too long to keep.
+				i.query(long)
+			}
+		}
+		more := held() - before
+		// The last text can still be there.
+		is.True(t, more < texts*length/2, fmt.Sprintf("%v bytes", more))
+		runtime.KeepAlive(i)
 	})
 
 	t.Run("should give each of several connections its own answer to a text that they run at the same time, also for the race detector", func(t *testing.T) {

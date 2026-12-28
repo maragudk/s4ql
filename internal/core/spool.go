@@ -16,7 +16,7 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
-// spool is a local file that a transaction writes and then reads, so that what it holds is never in
+// spool holds what a transaction writes and then reads, in a local file if it is long, so that it is never in
 // memory at once: the commit object, whose key in the store is its checksum and so is known only
 // when it is complete, the annotations, which a commit object holds after all its changes, and a part of
 // a snapshot, whose name is its checksum too. A

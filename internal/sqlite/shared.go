@@ -180,8 +180,7 @@ func (t Type) String() string {
 var prepared atomic.Int64
 
 // Prepared is the number of statements that all connections of the process have prepared so far, each of a
-// text that [Conn.Exec] ran among them, and none that SQLite prepared again itself. It is for a program that
-// counts what an operation costs.
+// text that [Conn.Exec] ran among them, and none that SQLite prepared again itself.
 func Prepared() int64 {
 	return prepared.Load()
 }

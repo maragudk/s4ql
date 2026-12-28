@@ -87,8 +87,8 @@ The second table has the counts of s4ql's work, on average for one operation, an
 | `join lookups` | Lookups in the later tables of joins. |
 | `spooled B` | Bytes of rows held back to sort or group them, or for a `returning`, in s4ql and in the temporary files of its cache. |
 | `commits` | Commits that changed something. |
-| `prepared` | Statements that the SQLite of the cache prepared. |
-| `C calls` | Calls of Go into C, nearly all into the SQLite of the cache. |
+| `prepared` | Statements that the SQLite of s4ql prepared, for the cache and for its temporary databases. |
+| `C calls` | Calls of Go into C, nearly all into the SQLite of s4ql. |
 | `operations` | How often the operation ran in one repetition. This is a total. |
 | `commit B` | The bytes of the commit object. |
 | `requests`, `store B` | Requests to the store that the operation waited for, and the bytes that they wrote or read. Renewals of the lease in the background are left out. |
