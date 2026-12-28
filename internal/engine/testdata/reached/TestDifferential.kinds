@@ -1225,8 +1225,9 @@
 21	reached: aggregates: avg subquery in UPDATE
 21	reached: aggregates: avg subquery in DELETE
 42	reached: aggregates: sum integer overflow
-42	reached: aggregates: sum fits but reverse overflows
-22	reached: aggregates: avg continues after integer overflow
+# Left out on 2026-12-28, when a sum of integers without an order began to overflow where any order does: no path decides it any more.
+#   reached: aggregates: sum fits but reverse overflows
+#   reached: aggregates: avg continues after integer overflow
 105	reached: aggregates: sum real bits differ in reverse
 41	reached: aggregates: min tied signed zeros
 41	reached: aggregates: max tied signed zeros
@@ -4392,14 +4393,18 @@
 3	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
 1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
 3	reached: forward: answer that another order changes: GROUP BY over a UNION
-2	reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
+# Left out on 2026-12-28, when a sum took the order from its call: the zero of a min or a max alone shows the order of the rows since,
+# and these are too rare to require.
+#   reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
+#   reached: forward: answer that another order changes: an aggregate over a UNION ALL
+#   reached: forward: answer that another order changes: GROUP BY over a body with GROUP BY
 8	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 7	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 5	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
 33	reached: forward: answer that another order changes: a window function over a UNION ALL
 3	reached: forward: answer that another order changes: an aggregate over a UNION
-2	reached: forward: answer that another order changes: an aggregate over a UNION ALL
-7	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
+# Since 2026-12-28 a sum does not depend on the order of the rows, and shows no other answer here: 7 before.
+1	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
 2	reached: forward: answer that another order changes: an aggregate over a body with GROUP BY
 12	reached: forward: answer that another order changes: no clause over a UNION
 18	reached: forward: answer that another order changes: no clause over a UNION ALL
@@ -4475,7 +4480,6 @@
 32	reached: forward: zeros of both signs that a UNION merges: within an arm
 2	reached: union: zeros of both signs that a UNION merges: across arms
 3	reached: union: zeros of both signs that a UNION merges: within an arm
-1	reached: forward: answer that another order changes: GROUP BY over a body with GROUP BY
 1	reached: forward: arm with no table
 6	reached: forward: bodies of both kinds under GROUP BY and LIMIT
 1	reached: forward: compound in an arm of another
@@ -5014,3 +5018,31 @@
 22	reached: bodychains: select over 5 bodies: rows
 34	reached: bodychains: select over more bodies: refused
 6	reached: bodychains: select over more bodies: rows
+# The order of a sum, of the profile orderedsums, and of the sums of every profile: a third of what they reach.
+165	reached: adding: fits in the order of the call, and overflows in another
+173	reached: adding: overflows in another order than SQLite's
+299	reached: adding: refused
+9	reached: adding: refused, where no model says whether the order can tie
+25	reached: orderedsums: HAVING: ran
+13	reached: orderedsums: HAVING: refused
+54	reached: orderedsums: HAVING: rows
+3	reached: orderedsums: ORDER BY: 1/1: integer overflow
+8	reached: orderedsums: ORDER BY: refused
+71	reached: orderedsums: ORDER BY: rows
+2	reached: orderedsums: all rows of a body: 1/1: integer overflow
+62	reached: orderedsums: all rows of a body: rows
+53	reached: orderedsums: all rows of a join: rows
+3	reached: orderedsums: all rows: 1/1: integer overflow
+58	reached: orderedsums: all rows: rows
+2	reached: orderedsums: beside a window function: 1/1: integer overflow
+71	reached: orderedsums: beside a window function: rows
+1	reached: orderedsums: groups of a body: 1/1: integer overflow
+28	reached: orderedsums: groups of a body: rows
+2	reached: orderedsums: groups of a join: 1/1: integer overflow
+29	reached: orderedsums: groups of a join: rows
+2	reached: orderedsums: groups: 1/1: integer overflow
+2	reached: orderedsums: groups: refused
+70	reached: orderedsums: groups: rows
+2	reached: orderedsums: subquery: 1/1: integer overflow
+4	reached: orderedsums: subquery: refused
+61	reached: orderedsums: subquery: rows

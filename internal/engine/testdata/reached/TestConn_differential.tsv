@@ -816,157 +816,157 @@ computed	12	4	reached: upsert on a conflict ok
 computed	30	10	reached: upsert without a conflict ok
 computed	15	5	update attempt to write a readonly database
 computed	30	10	update with a parameter attempt to write a readonly database
-aggregates	20084	6694	compared with SQLite
-aggregates	452	150	delete attempt to write a readonly database
+aggregates	19420	6473	compared with SQLite
+aggregates	490	163	delete attempt to write a readonly database
 aggregates	1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
-aggregates	1	=	excused: a literal longer than the length limit, checked against s4ql's rule
-aggregates	2371	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-aggregates	854	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-aggregates	210	=	excused: a value of another type than its column, checked against s4ql's rule
-aggregates	186	=	excused: an argument that no column holds, checked against s4ql's rule
+aggregates	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
+aggregates	2234	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+aggregates	842	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+aggregates	201	=	excused: a value of another type than its column, checked against s4ql's rule
+aggregates	193	=	excused: an argument that no column holds, checked against s4ql's rule
 aggregates	9	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
-aggregates	3	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
-aggregates	78	=	excused: arithmetic refused by the rule of exact types
-aggregates	35	=	excused: evaluation error that SQLite's result of its operator justifies
+aggregates	5	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
+aggregates	70	=	excused: arithmetic refused by the rule of exact types
+aggregates	33	=	excused: evaluation error that SQLite's result of its operator justifies
 aggregates	9	=	excused: subquery that found a second row, which s4ql fails
-aggregates	1386	=	excused: the wrong number of arguments, checked against s4ql's rule
+aggregates	1356	=	excused: the wrong number of arguments, checked against s4ql's rule
 aggregates	47	15	reached: LIMIT that cuts
 aggregates	27	9	reached: ORDER BY that gives rows in a write transaction after a change of rows
-aggregates	110	36	reached: WHERE run by every path on a table with an index
-aggregates	68	22	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
+aggregates	106	35	reached: WHERE run by every path on a table with an index
+aggregates	397	132	reached: adding: fits in the order of the call, and overflows in another
+aggregates	291	97	reached: adding: overflows in another order than SQLite's
+aggregates	264	88	reached: adding: refused
+aggregates	63	21	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
 aggregates	33	11	reached: aggregates: SQLite misuse of aliased aggregate
-aggregates	49	16	reached: aggregates: SQLite nested aggregate misuse
-aggregates	187	62	reached: aggregates: avg after own writes
-aggregates	21	7	reached: aggregates: avg all NULL
-aggregates	497	165	reached: aggregates: avg by full table scan
-aggregates	124	41	reached: aggregates: avg by index equality
-aggregates	126	42	reached: aggregates: avg by index range
+aggregates	50	16	reached: aggregates: SQLite nested aggregate misuse
+aggregates	166	55	reached: aggregates: avg after own writes
+aggregates	18	6	reached: aggregates: avg all NULL
+aggregates	629	209	reached: aggregates: avg by full table scan
+aggregates	122	40	reached: aggregates: avg by index equality
+aggregates	120	40	reached: aggregates: avg by index range
 aggregates	159	53	reached: aggregates: avg by no-row access
-aggregates	144	48	reached: aggregates: avg by primary key get
-aggregates	510	170	reached: aggregates: avg by primary key range
-aggregates	103	34	reached: aggregates: avg continues after integer overflow
-aggregates	698	232	reached: aggregates: avg integer
-aggregates	495	165	reached: aggregates: avg no rows
-aggregates	110	36	reached: aggregates: avg non-finite result
-aggregates	577	192	reached: aggregates: avg real
-aggregates	83	27	reached: aggregates: avg subquery after own writes
-aggregates	81	27	reached: aggregates: avg subquery in DELETE
-aggregates	133	44	reached: aggregates: avg subquery in SELECT
-aggregates	82	27	reached: aggregates: avg subquery in UPDATE
-aggregates	318	106	reached: aggregates: avg with NULL left out
+aggregates	137	45	reached: aggregates: avg by primary key get
+aggregates	507	169	reached: aggregates: avg by primary key range
+aggregates	589	196	reached: aggregates: avg integer
+aggregates	486	162	reached: aggregates: avg no rows
+aggregates	112	37	reached: aggregates: avg non-finite result
+aggregates	697	232	reached: aggregates: avg real
+aggregates	79	26	reached: aggregates: avg subquery after own writes
+aggregates	83	27	reached: aggregates: avg subquery in DELETE
+aggregates	129	43	reached: aggregates: avg subquery in SELECT
+aggregates	83	27	reached: aggregates: avg subquery in UPDATE
+aggregates	222	74	reached: aggregates: avg with NULL left out
 aggregates	14	4	reached: aggregates: count(x) all NULL
 aggregates	10	3	reached: aggregates: count(x) blob
-aggregates	13	4	reached: aggregates: count(x) integer
-aggregates	130	43	reached: aggregates: count(x) no rows
-aggregates	7	2	reached: aggregates: count(x) real
-aggregates	13	4	reached: aggregates: count(x) text
-aggregates	3	1	reached: aggregates: count(x) with NULL left out
-aggregates	37	12	reached: aggregates: evaluation error in argument
-aggregates	80	26	reached: aggregates: evaluation error over results
-aggregates	638	212	reached: aggregates: expression over results
-aggregates	238	79	reached: aggregates: expression over sum
-aggregates	311	103	reached: aggregates: max tied signed zeros
-aggregates	10	3	reached: aggregates: max(x) all NULL
-aggregates	10	3	reached: aggregates: max(x) blob
-aggregates	24	8	reached: aggregates: max(x) integer
-aggregates	177	59	reached: aggregates: max(x) no rows
-aggregates	359	119	reached: aggregates: max(x) real
-aggregates	16	5	reached: aggregates: max(x) text
-aggregates	7	2	reached: aggregates: max(x) with NULL left out
-aggregates	311	103	reached: aggregates: min tied signed zeros
-aggregates	14	4	reached: aggregates: min(x) all NULL
-aggregates	9	3	reached: aggregates: min(x) blob
-aggregates	23	7	reached: aggregates: min(x) integer
-aggregates	202	67	reached: aggregates: min(x) no rows
-aggregates	351	117	reached: aggregates: min(x) real
-aggregates	23	7	reached: aggregates: min(x) text
-aggregates	8	2	reached: aggregates: min(x) with NULL left out
-aggregates	367	122	reached: aggregates: min/max tie at winner
-aggregates	10	3	reached: aggregates: min/max winner first
-aggregates	9	3	reached: aggregates: min/max winner in the middle
-aggregates	9	3	reached: aggregates: min/max winner last
-aggregates	371	123	reached: aggregates: ok in a write transaction after its own writes
-aggregates	20	6	reached: aggregates: refused for competing subquery errors in WHERE
-aggregates	215	71	reached: aggregates: repeated aggregate
-aggregates	677	225	reached: aggregates: subquery in DELETE
-aggregates	1358	452	reached: aggregates: subquery in SELECT
-aggregates	592	197	reached: aggregates: subquery in UPDATE
-aggregates	694	231	reached: aggregates: subquery in a write transaction after its own writes
-aggregates	672	224	reached: aggregates: subquery with empty inner result
-aggregates	119	39	reached: aggregates: subquery with index used by outer access
-aggregates	197	65	reached: aggregates: sum after own writes
+aggregates	12	4	reached: aggregates: count(x) integer
+aggregates	103	34	reached: aggregates: count(x) no rows
+aggregates	10	3	reached: aggregates: count(x) real
+aggregates	9	3	reached: aggregates: count(x) text
+aggregates	4	1	reached: aggregates: count(x) with NULL left out
+aggregates	34	11	reached: aggregates: evaluation error in argument
+aggregates	64	21	reached: aggregates: evaluation error over results
+aggregates	601	200	reached: aggregates: expression over results
+aggregates	219	73	reached: aggregates: expression over sum
+aggregates	312	104	reached: aggregates: max tied signed zeros
+aggregates	11	3	reached: aggregates: max(x) all NULL
+aggregates	7	2	reached: aggregates: max(x) blob
+aggregates	20	6	reached: aggregates: max(x) integer
+aggregates	156	52	reached: aggregates: max(x) no rows
+aggregates	355	118	reached: aggregates: max(x) real
+aggregates	10	3	reached: aggregates: max(x) text
+aggregates	6	2	reached: aggregates: max(x) with NULL left out
+aggregates	312	104	reached: aggregates: min tied signed zeros
+aggregates	12	4	reached: aggregates: min(x) all NULL
+aggregates	8	2	reached: aggregates: min(x) blob
+aggregates	14	4	reached: aggregates: min(x) integer
+aggregates	149	49	reached: aggregates: min(x) no rows
+aggregates	348	116	reached: aggregates: min(x) real
+aggregates	17	5	reached: aggregates: min(x) text
+aggregates	4	1	reached: aggregates: min(x) with NULL left out
+aggregates	355	118	reached: aggregates: min/max tie at winner
+aggregates	4	1	reached: aggregates: min/max winner first
+aggregates	6	2	reached: aggregates: min/max winner in the middle
+aggregates	3	1	reached: aggregates: min/max winner last
+aggregates	328	109	reached: aggregates: ok in a write transaction after its own writes
+aggregates	17	5	reached: aggregates: refused for competing subquery errors in WHERE
+aggregates	179	59	reached: aggregates: repeated aggregate
+aggregates	765	255	reached: aggregates: subquery in DELETE
+aggregates	1468	489	reached: aggregates: subquery in SELECT
+aggregates	672	224	reached: aggregates: subquery in UPDATE
+aggregates	766	255	reached: aggregates: subquery in a write transaction after its own writes
+aggregates	691	230	reached: aggregates: subquery with empty inner result
+aggregates	114	38	reached: aggregates: subquery with index used by outer access
+aggregates	144	48	reached: aggregates: sum after own writes
 aggregates	134	44	reached: aggregates: sum all NULL
-aggregates	428	142	reached: aggregates: sum by full table scan
-aggregates	125	41	reached: aggregates: sum by index equality
-aggregates	239	79	reached: aggregates: sum by index range
-aggregates	172	57	reached: aggregates: sum by no-row access
-aggregates	132	44	reached: aggregates: sum by primary key get
-aggregates	425	141	reached: aggregates: sum by primary key range
-aggregates	197	65	reached: aggregates: sum fits but reverse overflows
-aggregates	494	164	reached: aggregates: sum integer
-aggregates	327	109	reached: aggregates: sum integer overflow
-aggregates	530	176	reached: aggregates: sum no rows
-aggregates	112	37	reached: aggregates: sum non-finite result
-aggregates	593	197	reached: aggregates: sum real
-aggregates	476	158	reached: aggregates: sum real bits differ in reverse
-aggregates	65	21	reached: aggregates: sum subquery after own writes
-aggregates	88	29	reached: aggregates: sum subquery in DELETE
-aggregates	232	77	reached: aggregates: sum subquery in SELECT
-aggregates	90	30	reached: aggregates: sum subquery in UPDATE
-aggregates	230	76	reached: aggregates: sum with NULL left out
-aggregates	176	58	reached: aggregates: value beside aggregate
-aggregates	31	10	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-aggregates	20	6	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+aggregates	405	135	reached: aggregates: sum by full table scan
+aggregates	118	39	reached: aggregates: sum by index equality
+aggregates	232	77	reached: aggregates: sum by index range
+aggregates	167	55	reached: aggregates: sum by no-row access
+aggregates	136	45	reached: aggregates: sum by primary key get
+aggregates	414	138	reached: aggregates: sum by primary key range
+aggregates	488	162	reached: aggregates: sum integer
+aggregates	316	105	reached: aggregates: sum integer overflow
+aggregates	488	162	reached: aggregates: sum no rows
+aggregates	113	37	reached: aggregates: sum non-finite result
+aggregates	586	195	reached: aggregates: sum real
+aggregates	465	155	reached: aggregates: sum real bits differ in reverse
+aggregates	60	20	reached: aggregates: sum subquery after own writes
+aggregates	90	30	reached: aggregates: sum subquery in DELETE
+aggregates	227	75	reached: aggregates: sum subquery in SELECT
+aggregates	92	30	reached: aggregates: sum subquery in UPDATE
+aggregates	224	74	reached: aggregates: sum with NULL left out
+aggregates	180	60	reached: aggregates: value beside aggregate
+aggregates	26	8	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+aggregates	24	8	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 aggregates	4	1	reached: arithmetic: constant expression that serves a bound of an index
-aggregates	33	11	reached: arithmetic: constant expression that serves a bound of the key
-aggregates	34	11	reached: arithmetic: constant expression that serves a get of one key
+aggregates	24	8	reached: arithmetic: constant expression that serves a bound of the key
+aggregates	37	12	reached: arithmetic: constant expression that serves a get of one key
 aggregates	4	1	reached: arithmetic: constant expression that serves the pins of an index
-aggregates	72	24	reached: arithmetic: evaluation error in a write transaction
-aggregates	95	31	reached: arithmetic: expression compared with a plain value, ok
-aggregates	59	19	reached: arithmetic: expression compared with a subquery, ok
+aggregates	64	21	reached: arithmetic: evaluation error in a write transaction
+aggregates	89	29	reached: arithmetic: expression compared with a plain value, ok
+aggregates	57	19	reached: arithmetic: expression compared with a subquery, ok
 aggregates	6	2	reached: arithmetic: refused a plain value compared with an expression
-aggregates	7	2	reached: arithmetic: refused a subquery compared with an expression
+aggregates	6	2	reached: arithmetic: refused a subquery compared with an expression
 aggregates	5	1	reached: arithmetic: refused an expression of type null compared with a TEXT or BLOB column
 aggregates	4	1	reached: arithmetic: s4ql: division by zero in SET
-aggregates	28	9	reached: arithmetic: s4ql: division by zero in WHERE
-aggregates	22	7	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
-aggregates	6	2	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
-aggregates	24	8	reached: arithmetic: s4ql: integer overflow in WHERE
-aggregates	3	1	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
-aggregates	21	7	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
-aggregates	5	1	reached: arithmetic: s4ql: real result that is not finite in WHERE
+aggregates	27	9	reached: arithmetic: s4ql: division by zero in WHERE
+aggregates	24	8	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+aggregates	3	1	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
+aggregates	20	6	reached: arithmetic: s4ql: integer overflow in WHERE
+aggregates	18	6	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
+aggregates	6	2	reached: arithmetic: s4ql: real result that is not finite in WHERE
+aggregates	3	1	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
 aggregates	3	1	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression without a column
-aggregates	714	238	reached: arithmetic: table read back after an evaluation error in a write transaction
-aggregates	5	1	reached: arithmetic: update that copies another column alone that changed rows
-aggregates	84	28	reached: arithmetic: update that sets a column from itself that changed rows
-aggregates	9	3	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
-aggregates	994	331	reached: changed both ways
-aggregates	326	108	reached: changed both ways in a read-only transaction
+aggregates	712	237	reached: arithmetic: table read back after an evaluation error in a write transaction
+aggregates	4	1	reached: arithmetic: update that copies another column alone that changed rows
+aggregates	83	27	reached: arithmetic: update that sets a column from itself that changed rows
+aggregates	7	2	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
+aggregates	908	302	reached: changed both ways
+aggregates	293	97	reached: changed both ways in a read-only transaction
 aggregates	7	2	reached: chosen every row, sorted
-aggregates	4	1	reached: commit of a transaction whose statement with RETURNING gave rows
-aggregates	313	104	reached: commit of a transaction whose update or delete changed rows
-aggregates	226	75	reached: commit of a transaction with a create index or a drop index
-aggregates	323	107	reached: commit of a transaction with an evaluation error
-aggregates	37	12	reached: count(*): SQLite misuse of aggregate in WHERE
-aggregates	891	297	reached: count(*): by full table scan
-aggregates	141	47	reached: count(*): by index equality
-aggregates	255	85	reached: count(*): by index range
-aggregates	296	98	reached: count(*): by no-row access
-aggregates	168	56	reached: count(*): by primary key get
-aggregates	603	201	reached: count(*): by primary key range
-aggregates	393	131	reached: count(*): evaluation error
-aggregates	772	257	reached: count(*): ok in a read-only transaction
-aggregates	371	123	reached: count(*): ok in a write transaction after its own writes
-aggregates	742	247	reached: count(*): ok in a write transaction before writes
-aggregates	117	39	reached: count(*): ok through Exec
-aggregates	96	32	reached: count(*): ok, 0 rows on an empty table
-aggregates	57	19	reached: count(*): ok, 0 rows with WHERE filtering all rows
-aggregates	17	5	reached: count(*): ok, all rows with WHERE
-aggregates	55	18	reached: count(*): ok, all rows without WHERE
-aggregates	8	2	reached: count(*): ok, some rows
-aggregates	72	24	reached: count(*): refused for alias in WHERE
-aggregates	94	31	reached: count(*): refused for second aggregate in WHERE
-aggregates	263	87	reached: create index attempt to write a readonly database
+aggregates	305	101	reached: commit of a transaction whose update or delete changed rows
+aggregates	220	73	reached: commit of a transaction with a create index or a drop index
+aggregates	325	108	reached: commit of a transaction with an evaluation error
+aggregates	38	12	reached: count(*): SQLite misuse of aggregate in WHERE
+aggregates	1038	346	reached: count(*): by full table scan
+aggregates	138	46	reached: count(*): by index equality
+aggregates	245	81	reached: count(*): by index range
+aggregates	278	92	reached: count(*): by no-row access
+aggregates	171	57	reached: count(*): by primary key get
+aggregates	599	199	reached: count(*): by primary key range
+aggregates	376	125	reached: count(*): evaluation error
+aggregates	823	274	reached: count(*): ok in a read-only transaction
+aggregates	328	109	reached: count(*): ok in a write transaction after its own writes
+aggregates	813	271	reached: count(*): ok in a write transaction before writes
+aggregates	97	32	reached: count(*): ok through Exec
+aggregates	81	27	reached: count(*): ok, 0 rows on an empty table
+aggregates	51	17	reached: count(*): ok, 0 rows with WHERE filtering all rows
+aggregates	15	5	reached: count(*): ok, all rows with WHERE
+aggregates	41	13	reached: count(*): ok, all rows without WHERE
+aggregates	7	2	reached: count(*): ok, some rows
+aggregates	66	22	reached: count(*): refused for alias in WHERE
+aggregates	85	28	reached: count(*): refused for second aggregate in WHERE
+aggregates	261	87	reached: create index attempt to write a readonly database
 aggregates	157	52	reached: create index if not exists attempt to write a readonly database in a read-only transaction
 aggregates	657	219	reached: create index if not exists did its work in a write transaction
 aggregates	344	114	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
@@ -976,84 +976,84 @@ aggregates	248	82	reached: create table if not exists did its work in a write tr
 aggregates	248	82	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
 aggregates	433	144	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 aggregates	3	1	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
-aggregates	8	2	reached: delete with a subquery ok in a write transaction
+aggregates	7	2	reached: delete with a subquery ok in a write transaction
 aggregates	23	7	reached: delete with a value on the left attempt to write a readonly database in a read-only transaction
-aggregates	5	1	reached: delete with a value on the left ok, rows changed in a write transaction
-aggregates	16	5	reached: drop index attempt to write a readonly database
+aggregates	4	1	reached: delete with a value on the left ok, rows changed in a write transaction
+aggregates	15	5	reached: drop index attempt to write a readonly database
 aggregates	10	3	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
-aggregates	2680	893	reached: exact write errors: an update or a delete judged by the rules of order
-aggregates	23	7	reached: exact write errors: the first failure by the rules of order, due and given
+aggregates	3011	1003	reached: exact write errors: an update or a delete judged by the rules of order
+aggregates	22	7	reached: exact write errors: the first failure by the rules of order, due and given
 aggregates	110	36	reached: groups: HAVING NOT IN
 aggregates	766	255	reached: groups: HAVING keeps all
 aggregates	278	92	reached: groups: HAVING keeps none
 aggregates	386	128	reached: groups: HAVING keeps some
 aggregates	60	20	reached: groups: HAVING prevents overflow
 aggregates	123	41	reached: groups: LIMIT 0 skips failing HAVING
-aggregates	144	48	reached: groups: LIMIT cuts groups
+aggregates	143	47	reached: groups: LIMIT cuts groups
 aggregates	218	72	reached: groups: NULL HAVING comparison
-aggregates	97	32	reached: groups: NULL aggregate HAVING rejects a group
-aggregates	1065	355	reached: groups: NULL expression key
-aggregates	2213	737	reached: groups: NULL key
+aggregates	110	36	reached: groups: NULL aggregate HAVING rejects a group
+aggregates	1049	349	reached: groups: NULL expression key
+aggregates	2207	735	reached: groups: NULL key
 aggregates	324	108	reached: groups: ORDER BY key alias
-aggregates	1429	476	reached: groups: WHERE rejects an input
+aggregates	1424	474	reached: groups: WHERE rejects an input
 aggregates	884	294	reached: groups: after own writes
-aggregates	161	53	reached: groups: aggregate HAVING before aggregate LIMIT
-aggregates	488	162	reached: groups: aggregate HAVING on expression groups
-aggregates	145	48	reached: groups: aggregate HAVING on ranked column groups
-aggregates	633	211	reached: groups: aggregate HAVING rejects a group
-aggregates	108	36	reached: groups: aggregate LIMIT 0
-aggregates	469	156	reached: groups: aggregate LIMIT cuts groups
-aggregates	178	59	reached: groups: aggregate and key order
-aggregates	773	257	reached: groups: aggregate ascending
-aggregates	758	252	reached: groups: aggregate descending
-aggregates	1020	340	reached: groups: aggregate order without LIMIT
-aggregates	149	49	reached: groups: aggregate tie backward
-aggregates	156	52	reached: groups: aggregate tie forward
+aggregates	167	55	reached: groups: aggregate HAVING before aggregate LIMIT
+aggregates	502	167	reached: groups: aggregate HAVING on expression groups
+aggregates	147	49	reached: groups: aggregate HAVING on ranked column groups
+aggregates	649	216	reached: groups: aggregate HAVING rejects a group
+aggregates	107	35	reached: groups: aggregate LIMIT 0
+aggregates	481	160	reached: groups: aggregate LIMIT cuts groups
+aggregates	171	57	reached: groups: aggregate and key order
+aggregates	796	265	reached: groups: aggregate ascending
+aggregates	752	250	reached: groups: aggregate descending
+aggregates	1044	348	reached: groups: aggregate order without LIMIT
+aggregates	165	55	reached: groups: aggregate tie backward
+aggregates	145	48	reached: groups: aggregate tie forward
 aggregates	139	46	reached: groups: ascending index backward
-aggregates	123	41	reached: groups: ascending index forward
-aggregates	118	39	reached: groups: both signs of zero
+aggregates	121	40	reached: groups: ascending index forward
+aggregates	115	38	reached: groups: both signs of zero
 aggregates	96	32	reached: groups: composite index backward
 aggregates	91	30	reached: groups: composite index forward
-aggregates	50	16	reached: groups: covering index backward
-aggregates	48	16	reached: groups: covering index forward
+aggregates	49	16	reached: groups: covering index backward
+aggregates	46	15	reached: groups: covering index forward
 aggregates	55	18	reached: groups: descending index backward
 aggregates	75	25	reached: groups: descending index forward
 aggregates	101	33	reached: groups: enumerate prefixes
-aggregates	165	55	reached: groups: error after earlier rows
+aggregates	171	57	reached: groups: error after earlier rows
 aggregates	66	22	reached: groups: error in first group
-aggregates	376	125	reached: groups: expression HAVING
-aggregates	88	29	reached: groups: expression HAVING prevents overflow
-aggregates	765	255	reached: groups: expression beside column
-aggregates	872	290	reached: groups: expression ordered by aggregate
-aggregates	147	49	reached: groups: expression partial order
-aggregates	827	275	reached: groups: expression total order
-aggregates	340	113	reached: groups: expression unordered
-aggregates	118	39	reached: groups: extremum chooses representative
-aggregates	107	35	reached: groups: first input key error
+aggregates	371	123	reached: groups: expression HAVING
+aggregates	87	29	reached: groups: expression HAVING prevents overflow
+aggregates	770	256	reached: groups: expression beside column
+aggregates	893	297	reached: groups: expression ordered by aggregate
+aggregates	145	48	reached: groups: expression partial order
+aggregates	802	267	reached: groups: expression total order
+aggregates	367	122	reached: groups: expression unordered
+aggregates	115	38	reached: groups: extremum chooses representative
+aggregates	102	34	reached: groups: first input key error
 aggregates	49	16	reached: groups: index with primary key backward
 aggregates	44	14	reached: groups: index with primary key forward
-aggregates	152	50	reached: groups: key IN
-aggregates	378	126	reached: groups: key NULL test
+aggregates	149	49	reached: groups: key IN
+aggregates	373	124	reached: groups: key NULL test
 aggregates	89	29	reached: groups: key and aggregate expression
-aggregates	1211	403	reached: groups: key arithmetic
-aggregates	373	124	reached: groups: key comparison
-aggregates	155	51	reached: groups: key concatenation
-aggregates	348	116	reached: groups: key hex
-aggregates	352	117	reached: groups: key lower
+aggregates	1216	405	reached: groups: key arithmetic
+aggregates	377	125	reached: groups: key comparison
+aggregates	159	53	reached: groups: key concatenation
+aggregates	352	117	reached: groups: key hex
+aggregates	340	113	reached: groups: key lower
 aggregates	106	35	reached: groups: key only
-aggregates	155	51	reached: groups: key strftime
-aggregates	256	85	reached: groups: later group enters top N
-aggregates	113	37	reached: groups: later input key error
-aggregates	145	48	reached: groups: later term displaces a group
+aggregates	147	49	reached: groups: key strftime
+aggregates	265	88	reached: groups: later group enters top N
+aggregates	114	38	reached: groups: later input key error
+aggregates	147	49	reached: groups: later term displaces a group
 aggregates	1251	417	reached: groups: no result
-aggregates	1551	517	reached: groups: one expression
+aggregates	1572	524	reached: groups: one expression
 aggregates	928	309	reached: groups: one result
-aggregates	551	183	reached: groups: order by aggregate
-aggregates	860	286	reached: groups: order by aggregate alias
-aggregates	120	40	reached: groups: order by aggregate expression
-aggregates	321	107	reached: groups: order by expression alias
-aggregates	490	163	reached: groups: order by expression key
-aggregates	97	32	reached: groups: order-sensitive sum
+aggregates	565	188	reached: groups: order by aggregate
+aggregates	865	288	reached: groups: order by aggregate alias
+aggregates	118	39	reached: groups: order by aggregate expression
+aggregates	313	104	reached: groups: order by expression alias
+aggregates	470	156	reached: groups: order by expression key
+aggregates	95	31	reached: groups: order-sensitive sum
 aggregates	900	300	reached: groups: partial ORDER BY
 aggregates	319	106	reached: groups: partial ORDER BY index backward
 aggregates	318	106	reached: groups: partial ORDER BY index forward
@@ -1068,10 +1068,10 @@ aggregates	133	44	reached: groups: partial ORDER BY sort forward
 aggregates	154	51	reached: groups: point miss
 aggregates	56	18	reached: groups: primary key backward
 aggregates	47	15	reached: groups: primary key forward
-aggregates	48	16	reached: groups: ranked expression scalar in DELETE
-aggregates	84	28	reached: groups: ranked expression scalar in SELECT
-aggregates	47	15	reached: groups: ranked expression scalar in UPDATE
-aggregates	134	44	reached: groups: refused alias
+aggregates	54	18	reached: groups: ranked expression scalar in DELETE
+aggregates	70	23	reached: groups: ranked expression scalar in SELECT
+aggregates	44	14	reached: groups: ranked expression scalar in UPDATE
+aggregates	132	44	reached: groups: refused alias
 aggregates	180	60	reached: groups: refused bare column
 aggregates	147	49	reached: groups: refused constant
 aggregates	147	49	reached: groups: refused position
@@ -1079,23 +1079,23 @@ aggregates	147	49	reached: groups: refused randomblob
 aggregates	668	222	reached: groups: result alias
 aggregates	160	53	reached: groups: scalar in DELETE ErrSubqueryRows
 aggregates	85	28	reached: groups: scalar in DELETE ErrSubqueryRows after own writes
-aggregates	386	128	reached: groups: scalar in DELETE one group
-aggregates	175	58	reached: groups: scalar in DELETE one group after own writes
+aggregates	384	128	reached: groups: scalar in DELETE one group
+aggregates	174	58	reached: groups: scalar in DELETE one group after own writes
 aggregates	289	96	reached: groups: scalar in SELECT ErrSubqueryRows
 aggregates	58	19	reached: groups: scalar in SELECT ErrSubqueryRows after own writes
-aggregates	666	222	reached: groups: scalar in SELECT one group
+aggregates	656	218	reached: groups: scalar in SELECT one group
 aggregates	157	52	reached: groups: scalar in SELECT one group after own writes
 aggregates	66	22	reached: groups: scalar in UPDATE ErrSubqueryRows
 aggregates	21	7	reached: groups: scalar in UPDATE ErrSubqueryRows after own writes
-aggregates	294	98	reached: groups: scalar in UPDATE one group
+aggregates	295	98	reached: groups: scalar in UPDATE one group
 aggregates	82	27	reached: groups: scalar in UPDATE one group after own writes
-aggregates	450	150	reached: groups: several expressions
-aggregates	2550	850	reached: groups: several results
-aggregates	1521	507	reached: groups: shared NULL key
+aggregates	432	144	reached: groups: several expressions
+aggregates	2544	848	reached: groups: several results
+aggregates	1516	505	reached: groups: shared NULL key
 aggregates	165	55	reached: groups: sort backward
 aggregates	128	42	reached: groups: sort forward
-aggregates	468	156	reached: groups: sort inside a group
-aggregates	168	56	reached: groups: text keys differing only in case
+aggregates	467	155	reached: groups: sort inside a group
+aggregates	166	55	reached: groups: text keys differing only in case
 aggregates	29	9	reached: joins: refused: a term of GROUP BY twice
 aggregates	541	180	reached: names: GROUP BY a column before an alias
 aggregates	579	193	reached: names: GROUP BY a position
@@ -1113,24 +1113,22 @@ aggregates	46	15	reached: names: error: a position out of range in GROUP BY
 aggregates	182	60	reached: names: error: a position out of range in ORDER BY
 aggregates	43	14	reached: names: error: an aggregate in GROUP BY
 aggregates	456	152	reached: names: the select list a grouping term in another writing for one table
-aggregates	550	183	reached: read both ways
-aggregates	181	60	reached: read both ways in a read-only transaction
-aggregates	4	1	reached: returning: delete that returns several rows
-aggregates	3	1	reached: returning: operator +
-aggregates	4	1	reached: returning: value
-aggregates	157	52	reached: roll back of a transaction whose update or delete changed rows
-aggregates	100	33	reached: roll back of a transaction with a create index or a drop index
-aggregates	168	56	reached: roll back of a transaction with an evaluation error
-aggregates	9646	3215	reached: select read by the access that the model chooses
+aggregates	499	166	reached: read both ways
+aggregates	163	54	reached: read both ways in a read-only transaction
+aggregates	3	1	reached: returning: delete that returns no row
+aggregates	155	51	reached: roll back of a transaction whose update or delete changed rows
+aggregates	97	32	reached: roll back of a transaction with a create index or a drop index
+aggregates	170	56	reached: roll back of a transaction with an evaluation error
+aggregates	10479	3493	reached: select read by the access that the model chooses
 aggregates	8	2	reached: select with a subquery ok in a read-only transaction
-aggregates	8	2	reached: select with a subquery ok in a write transaction
-aggregates	16	5	reached: select with a value on the left ok, no row found in a read-only transaction
-aggregates	38	12	reached: select with a value on the left ok, no row found in a write transaction
-aggregates	33	11	reached: select with a value on the left ok, rows found in a read-only transaction
-aggregates	43	14	reached: select with a value on the left ok, rows found in a write transaction
-aggregates	728	242	reached: select with arithmetic read by the access that the model chooses
-aggregates	26	8	reached: select with randomblob in WHERE: ok, with rows
-aggregates	21	7	reached: select without ORDER BY whose rows came in the order of the key of its access
+aggregates	7	2	reached: select with a subquery ok in a write transaction
+aggregates	12	4	reached: select with a value on the left ok, no row found in a read-only transaction
+aggregates	35	11	reached: select with a value on the left ok, no row found in a write transaction
+aggregates	31	10	reached: select with a value on the left ok, rows found in a read-only transaction
+aggregates	35	11	reached: select with a value on the left ok, rows found in a write transaction
+aggregates	671	223	reached: select with arithmetic read by the access that the model chooses
+aggregates	22	7	reached: select with randomblob in WHERE: ok, with rows
+aggregates	18	6	reached: select without ORDER BY whose rows came in the order of the key of its access
 aggregates	19	6	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 aggregates	82	27	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 aggregates	4631	1543	reached: several statements: a statement that ran on a table that an earlier statement of the text created
@@ -1145,21 +1143,21 @@ aggregates	54	18	reached: several statements: roll back of a read-only transacti
 aggregates	165	55	reached: several statements: stopped after a statement ran, in a read-only transaction
 aggregates	165	55	reached: several statements: stopped at a middle statement: SQLite's error
 aggregates	68	22	reached: several statements: stopped at the first statement: SQLite's error
-aggregates	56	18	reached: statement that succeeded in a write transaction after an evaluation error in it
+aggregates	53	17	reached: statement that succeeded in a write transaction after an evaluation error in it
 aggregates	9	3	reached: subquery that gave ErrSubqueryRows
 aggregates	59	19	reached: subquery whose value was NULL
-aggregates	47	15	reached: subquery whose value was that of its one row
-aggregates	485	161	reached: text with aggregate that s4ql does not support
-aggregates	5	1	reached: update with a subquery ok in a write transaction
+aggregates	42	14	reached: subquery whose value was that of its one row
+aggregates	445	148	reached: text with aggregate that s4ql does not support
+aggregates	7	2	reached: update with a subquery ok in a write transaction
 aggregates	5	1	reached: update with a value on the left a value of another type in a write transaction
-aggregates	16	5	reached: update with a value on the left attempt to write a readonly database in a read-only transaction
-aggregates	8	2	reached: update with a value on the left ok, rows changed in a write transaction
+aggregates	17	5	reached: update with a value on the left attempt to write a readonly database in a read-only transaction
+aggregates	5	1	reached: update with a value on the left ok, rows changed in a write transaction
 aggregates	6	2	reached: update with randomblob in SET: ok, with rows
 aggregates	598	199	reached: upsert in a read-only transaction attempt to write a readonly database
 aggregates	3176	1058	reached: upsert on a conflict ok
 aggregates	2789	929	reached: upsert without a conflict ok
-aggregates	326	108	update attempt to write a readonly database
-aggregates	73	24	update with a parameter attempt to write a readonly database
+aggregates	361	120	update attempt to write a readonly database
+aggregates	76	25	update with a parameter attempt to write a readonly database
 joins	9250	3083	compared with SQLite
 joins	1083	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 joins	157	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
@@ -1421,7 +1419,7 @@ distinct	317	105	reached: upsert in a read-only transaction attempt to write a r
 distinct	1116	372	reached: upsert on a conflict ok
 distinct	1253	417	reached: upsert without a conflict ok
 distinct	21	7	update with a parameter attempt to write a readonly database
-time	3455	1151	compared with SQLite
+time	3451	1150	compared with SQLite
 time	32	10	delete attempt to write a readonly database
 time	317	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 time	5	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
@@ -1431,47 +1429,49 @@ time	15	5	reached: LIMIT that cuts
 time	18	6	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
 time	8	2	reached: ORDER BY that gives rows in a write transaction after a change of rows
 time	27	9	reached: WHERE run by every path on a table with an index
-time	34	11	reached: aggregates: avg after own writes
-time	50	16	reached: aggregates: avg by full table scan
-time	13	4	reached: aggregates: avg by index equality
-time	14	4	reached: aggregates: avg by index range
+time	13	4	reached: adding: refused
+time	33	11	reached: aggregates: avg after own writes
+time	45	15	reached: aggregates: avg by full table scan
+time	9	3	reached: aggregates: avg by index equality
+time	5	1	reached: aggregates: avg by index range
 time	9	3	reached: aggregates: avg by no-row access
-time	14	4	reached: aggregates: avg by primary key range
-time	51	17	reached: aggregates: avg no rows
-time	52	17	reached: aggregates: avg real
-time	8	2	reached: aggregates: evaluation error in argument
-time	51	17	reached: aggregates: max(x) no rows
-time	52	17	reached: aggregates: max(x) text
-time	51	17	reached: aggregates: min(x) no rows
-time	52	17	reached: aggregates: min(x) text
-time	39	13	reached: aggregates: min/max tie at winner
-time	14	4	reached: aggregates: min/max winner in the middle
-time	7	2	reached: aggregates: min/max winner last
-time	34	11	reached: aggregates: ok in a write transaction after its own writes
-time	241	80	reached: aggregates: subquery in SELECT
+time	19	6	reached: aggregates: avg by primary key range
+time	39	13	reached: aggregates: avg no rows
+time	55	18	reached: aggregates: avg real
+time	7	2	reached: aggregates: evaluation error in argument
+time	39	13	reached: aggregates: max(x) no rows
+time	55	18	reached: aggregates: max(x) text
+time	39	13	reached: aggregates: min(x) no rows
+time	55	18	reached: aggregates: min(x) text
+time	38	12	reached: aggregates: min/max tie at winner
+time	4	1	reached: aggregates: min/max winner first
+time	11	3	reached: aggregates: min/max winner in the middle
+time	8	2	reached: aggregates: min/max winner last
+time	33	11	reached: aggregates: ok in a write transaction after its own writes
+time	229	76	reached: aggregates: subquery in SELECT
 time	90	30	reached: aggregates: subquery in UPDATE
-time	87	29	reached: aggregates: subquery in a write transaction after its own writes
-time	32	10	reached: aggregates: subquery with empty inner result
-time	56	18	reached: aggregates: subquery with index used by outer access
-time	34	11	reached: aggregates: sum after own writes
-time	50	16	reached: aggregates: sum by full table scan
-time	13	4	reached: aggregates: sum by index equality
-time	14	4	reached: aggregates: sum by index range
+time	88	29	reached: aggregates: subquery in a write transaction after its own writes
+time	29	9	reached: aggregates: subquery with empty inner result
+time	50	16	reached: aggregates: subquery with index used by outer access
+time	33	11	reached: aggregates: sum after own writes
+time	45	15	reached: aggregates: sum by full table scan
+time	9	3	reached: aggregates: sum by index equality
+time	5	1	reached: aggregates: sum by index range
 time	9	3	reached: aggregates: sum by no-row access
-time	14	4	reached: aggregates: sum by primary key range
-time	52	17	reached: aggregates: sum integer
-time	51	17	reached: aggregates: sum no rows
-time	35	11	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+time	19	6	reached: aggregates: sum by primary key range
+time	55	18	reached: aggregates: sum integer
+time	39	13	reached: aggregates: sum no rows
+time	36	12	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 time	54	18	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 time	38	12	reached: arithmetic: constant expression that serves a bound of an index
 time	7	2	reached: arithmetic: constant expression that serves the pins of an index
-time	9	3	reached: arithmetic: evaluation error in a write transaction
-time	96	32	reached: arithmetic: expression compared with a plain value, ok
-time	258	86	reached: arithmetic: expression compared with a subquery, ok
+time	8	2	reached: arithmetic: evaluation error in a write transaction
+time	99	33	reached: arithmetic: expression compared with a plain value, ok
+time	256	85	reached: arithmetic: expression compared with a subquery, ok
 time	4	1	reached: arithmetic: s4ql: integer overflow in WHERE
 time	4	1	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
 time	9	3	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
-time	17	5	reached: arithmetic: table read back after an evaluation error in a write transaction
+time	16	5	reached: arithmetic: table read back after an evaluation error in a write transaction
 time	349	116	reached: changed both ways
 time	89	29	reached: changed both ways in a read-only transaction
 time	5	1	reached: chosen every row, sorted
@@ -1479,19 +1479,19 @@ time	94	31	reached: commit of a transaction whose statement with RETURNING gave 
 time	62	20	reached: commit of a transaction whose update or delete changed rows
 time	51	17	reached: commit of a transaction with a create index or a drop index
 time	11	3	reached: commit of a transaction with an evaluation error
-time	50	16	reached: count(*): by full table scan
-time	13	4	reached: count(*): by index equality
-time	14	4	reached: count(*): by index range
+time	45	15	reached: count(*): by full table scan
+time	9	3	reached: count(*): by index equality
+time	5	1	reached: count(*): by index range
 time	9	3	reached: count(*): by no-row access
-time	14	4	reached: count(*): by primary key range
-time	24	8	reached: count(*): ok in a read-only transaction
-time	34	11	reached: count(*): ok in a write transaction after its own writes
-time	10	3	reached: count(*): ok in a write transaction before writes
-time	6	2	reached: count(*): ok, 0 rows on an empty table
-time	45	15	reached: count(*): ok, 0 rows with WHERE filtering all rows
-time	9	3	reached: count(*): ok, all rows with WHERE
-time	21	7	reached: count(*): ok, all rows without WHERE
-time	22	7	reached: count(*): ok, some rows
+time	19	6	reached: count(*): by primary key range
+time	22	7	reached: count(*): ok in a read-only transaction
+time	33	11	reached: count(*): ok in a write transaction after its own writes
+time	7	2	reached: count(*): ok in a write transaction before writes
+time	3	1	reached: count(*): ok, 0 rows on an empty table
+time	36	12	reached: count(*): ok, 0 rows with WHERE filtering all rows
+time	10	3	reached: count(*): ok, all rows with WHERE
+time	22	7	reached: count(*): ok, all rows without WHERE
+time	23	7	reached: count(*): ok, some rows
 time	53	17	reached: create index attempt to write a readonly database
 time	53	17	reached: create index if not exists attempt to write a readonly database in a read-only transaction
 time	100	33	reached: create index if not exists did its work in a write transaction
@@ -1531,34 +1531,34 @@ time	41	13	reached: roll back of a transaction whose statement with RETURNING ga
 time	28	9	reached: roll back of a transaction whose update or delete changed rows
 time	25	8	reached: roll back of a transaction with a create index or a drop index
 time	3	1	reached: roll back of a transaction with an evaluation error
-time	645	215	reached: select read by the access that the model chooses
-time	1020	340	reached: select with arithmetic read by the access that the model chooses
+time	635	211	reached: select read by the access that the model chooses
+time	1010	336	reached: select with arithmetic read by the access that the model chooses
 time	117	39	reached: select without ORDER BY whose rows came in the order of the key of its access
 time	110	36	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
-time	6	2	reached: statement that succeeded in a write transaction after an evaluation error in it
+time	5	1	reached: statement that succeeded in a write transaction after an evaluation error in it
 time	254	84	reached: time: date in DEFAULT
 time	67	22	reached: time: date in DO UPDATE SET
 time	27	9	reached: time: date in HAVING
 time	124	41	reached: time: date in ON
 time	117	39	reached: time: date in SET
-time	204	68	reached: time: date in WHERE
-time	93	31	reached: time: date in a list of IN
-time	112	37	reached: time: date in a subquery
+time	203	67	reached: time: date in WHERE
+time	99	33	reached: time: date in a list of IN
+time	114	38	reached: time: date in a subquery
 time	39	13	reached: time: date in the WHERE of DO UPDATE
 time	213	71	reached: time: date in the select list
 time	222	74	reached: time: datetime in DEFAULT
 time	91	30	reached: time: datetime in DO UPDATE SET
 time	25	8	reached: time: datetime in HAVING
 time	144	48	reached: time: datetime in SET
-time	237	79	reached: time: datetime in WHERE
-time	112	37	reached: time: datetime in a subquery
+time	234	78	reached: time: datetime in WHERE
+time	103	34	reached: time: datetime in a subquery
 time	37	12	reached: time: datetime in the WHERE of DO UPDATE
-time	109	36	reached: time: datetime in the argument of an aggregate
+time	97	32	reached: time: datetime in the argument of an aggregate
 time	313	104	reached: time: datetime in the select list
 time	649	216	reached: time: default computed by an insert into events
 time	127	42	reached: time: default computed by an insert into latest
 time	11	3	reached: time: evaluation error: s4ql: division by zero
-time	24	8	reached: time: evaluation error: s4ql: integer overflow
+time	23	7	reached: time: evaluation error: s4ql: integer overflow
 time	23	7	reached: time: follows a refusal: leave the column out of an insert
 time	33	11	reached: time: follows a refusal: leave the modifier out
 time	26	8	reached: time: follows a refusal: select the column
@@ -1569,8 +1569,8 @@ time	23	7	reached: time: follows a refusal: write the time in place of a subquer
 time	213	71	reached: time: julianday in DEFAULT
 time	54	18	reached: time: julianday in DO UPDATE SET
 time	133	44	reached: time: julianday in SET
-time	127	42	reached: time: julianday in WHERE
-time	109	36	reached: time: julianday in the argument of an aggregate
+time	121	40	reached: time: julianday in WHERE
+time	97	32	reached: time: julianday in the argument of an aggregate
 time	214	71	reached: time: julianday in the select list
 time	46	15	reached: time: refused: leave the column out of an insert
 time	34	11	reached: time: refused: leave the modifier out
@@ -1581,15 +1581,15 @@ time	46	15	reached: time: refused: subtract seconds
 time	34	11	reached: time: refused: write strftime for datetime
 time	33	11	reached: time: refused: write strftime for time
 time	26	8	reached: time: refused: write the time in place of a subquery
-time	507	169	reached: time: statement at a year before 0
-time	493	164	reached: time: statement at the last millisecond of a day
-time	240	80	reached: time: statement at the last millisecond of a minute
-time	721	240	reached: time: statement at the last millisecond of a second
+time	504	168	reached: time: statement at a year before 0
+time	491	163	reached: time: statement at the last millisecond of a day
+time	237	79	reached: time: statement at the last millisecond of a minute
+time	720	240	reached: time: statement at the last millisecond of a second
 time	105	35	reached: time: statement at the last millisecond of a year
-time	193	64	reached: time: statement at the last millisecond of an hour
-time	249	83	reached: time: statement of a read only transaction that reads another time than an earlier one
-time	765	255	reached: time: statement of a write transaction that reads another time than an earlier one
-time	1565	521	reached: time: statement that reads the time more than once
+time	192	64	reached: time: statement at the last millisecond of an hour
+time	247	82	reached: time: statement of a read only transaction that reads another time than an earlier one
+time	760	253	reached: time: statement of a write transaction that reads another time than an earlier one
+time	1553	517	reached: time: statement that reads the time more than once
 time	212	70	reached: time: time in DEFAULT
 time	56	18	reached: time: time in DO UPDATE SET
 time	107	35	reached: time: time in SET
@@ -1599,10 +1599,10 @@ time	214	71	reached: time: unixepoch in DEFAULT
 time	63	21	reached: time: unixepoch in DO UPDATE SET
 time	55	18	reached: time: unixepoch in HAVING
 time	128	42	reached: time: unixepoch in SET
-time	547	182	reached: time: unixepoch in WHERE
-time	112	37	reached: time: unixepoch in a subquery
+time	539	179	reached: time: unixepoch in WHERE
+time	114	38	reached: time: unixepoch in a subquery
 time	109	36	reached: time: unixepoch in the WHERE of DO UPDATE
-time	393	131	reached: time: unixepoch in the argument of an aggregate
+time	381	127	reached: time: unixepoch in the argument of an aggregate
 time	298	99	reached: time: unixepoch in the select list
 time	38	12	reached: update with RETURNING whose rows came in the order of the key
 time	56	18	reached: update with RETURNING whose rows came in the reverse of the order of the key
@@ -1995,7 +1995,7 @@ conditional	6697	2232	compared with SQLite
 conditional	18	6	delete attempt to write a readonly database
 conditional	41	=	excused: a create table whose statement in the cache is longer than the length limit, checked against the length of that statement
 conditional	234	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-conditional	177	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+conditional	176	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 conditional	23	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 conditional	4	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 conditional	62	=	excused: arithmetic refused by the rule of exact types
@@ -2004,84 +2004,85 @@ conditional	9	=	excused: insert that computes a default, checked against s4ql's 
 conditional	60	20	reached: LIMIT that cuts
 conditional	58	19	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
 conditional	80	26	reached: ORDER BY that gives rows in a write transaction after a change of rows
-conditional	6	2	reached: aggregates: avg after own writes
-conditional	4	1	reached: aggregates: avg all NULL
-conditional	18	6	reached: aggregates: avg by full table scan
-conditional	6	2	reached: aggregates: avg integer
+conditional	17	5	reached: adding: refused
+conditional	5	1	reached: aggregates: avg after own writes
+conditional	15	5	reached: aggregates: avg by full table scan
+conditional	5	1	reached: aggregates: avg integer
 conditional	8	2	reached: aggregates: avg no rows
-conditional	4	1	reached: aggregates: avg real
-conditional	9	3	reached: aggregates: count(x) all NULL
+conditional	3	1	reached: aggregates: avg real
+conditional	3	1	reached: aggregates: avg with NULL left out
+conditional	6	2	reached: aggregates: count(x) all NULL
 conditional	17	5	reached: aggregates: count(x) integer
-conditional	21	7	reached: aggregates: count(x) no rows
-conditional	12	4	reached: aggregates: count(x) with NULL left out
-conditional	71	23	reached: aggregates: expression over results
-conditional	45	15	reached: aggregates: expression over sum
-conditional	18	6	reached: aggregates: max(x) integer
-conditional	11	3	reached: aggregates: max(x) no rows
-conditional	11	3	reached: aggregates: max(x) real
-conditional	12	4	reached: aggregates: max(x) with NULL left out
-conditional	7	2	reached: aggregates: min(x) integer
-conditional	10	3	reached: aggregates: min(x) no rows
-conditional	3	1	reached: aggregates: min(x) real
-conditional	7	2	reached: aggregates: min(x) with NULL left out
-conditional	19	6	reached: aggregates: min/max tie at winner
-conditional	15	5	reached: aggregates: min/max winner in the middle
-conditional	30	10	reached: aggregates: ok in a write transaction after its own writes
-conditional	8	2	reached: aggregates: repeated aggregate
-conditional	21	7	reached: aggregates: sum after own writes
+conditional	16	5	reached: aggregates: count(x) no rows
+conditional	4	1	reached: aggregates: count(x) text
+conditional	15	5	reached: aggregates: count(x) with NULL left out
+conditional	48	16	reached: aggregates: expression over results
+conditional	38	12	reached: aggregates: expression over sum
+conditional	8	2	reached: aggregates: max(x) integer
+conditional	13	4	reached: aggregates: max(x) no rows
+conditional	12	4	reached: aggregates: max(x) real
+conditional	4	1	reached: aggregates: max(x) with NULL left out
+conditional	6	2	reached: aggregates: min(x) integer
+conditional	3	1	reached: aggregates: min(x) no rows
+conditional	5	1	reached: aggregates: min(x) with NULL left out
+conditional	11	3	reached: aggregates: min/max tie at winner
+conditional	8	2	reached: aggregates: min/max winner in the middle
+conditional	28	9	reached: aggregates: ok in a write transaction after its own writes
+conditional	5	1	reached: aggregates: repeated aggregate
+conditional	20	6	reached: aggregates: sum after own writes
 conditional	3	1	reached: aggregates: sum all NULL
-conditional	87	29	reached: aggregates: sum by full table scan
-conditional	8	2	reached: aggregates: sum by primary key range
-conditional	55	18	reached: aggregates: sum integer
+conditional	86	28	reached: aggregates: sum by full table scan
+conditional	5	1	reached: aggregates: sum by primary key range
+conditional	53	17	reached: aggregates: sum integer
 conditional	38	12	reached: aggregates: sum no rows
-conditional	18	6	reached: aggregates: sum real
-conditional	9	3	reached: aggregates: sum with NULL left out
-conditional	197	65	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-conditional	268	89	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+conditional	13	4	reached: aggregates: sum real
+conditional	8	2	reached: aggregates: sum with NULL left out
+conditional	195	65	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+conditional	266	88	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 conditional	10	3	reached: arithmetic: evaluation error in a write transaction
-conditional	422	140	reached: arithmetic: expression compared with a plain value, ok
+conditional	419	139	reached: arithmetic: expression compared with a plain value, ok
 conditional	10	3	reached: arithmetic: s4ql: division by zero in WHERE
 conditional	10	3	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
 conditional	5	1	reached: arithmetic: s4ql: integer overflow in WHERE
 conditional	5	1	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
 conditional	5	1	reached: arithmetic: select with LIMIT that failed on a row
 conditional	21	7	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
-conditional	24	8	reached: arithmetic: table read back after an evaluation error in a write transaction
+conditional	25	8	reached: arithmetic: table read back after an evaluation error in a write transaction
 conditional	98	32	reached: arithmetic: update that sets a column from itself that changed rows
 conditional	14	4	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
-conditional	583	194	reached: case: - before a choice
+conditional	597	199	reached: case: - before a choice
 conditional	210	70	reached: case: CASE in DEFAULT
 conditional	81	27	reached: case: CASE in DO UPDATE
-conditional	65	21	reached: case: CASE in GROUP BY
-conditional	42	14	reached: case: CASE in HAVING
+conditional	62	20	reached: case: CASE in GROUP BY
+conditional	45	15	reached: case: CASE in HAVING
 conditional	139	46	reached: case: CASE in ON
-conditional	225	75	reached: case: CASE in ORDER BY
+conditional	219	73	reached: case: CASE in ORDER BY
 conditional	109	36	reached: case: CASE in SET
-conditional	541	180	reached: case: CASE in WHERE
-conditional	242	80	reached: case: CASE in an aggregate
-conditional	1518	506	reached: case: CASE in the select list
+conditional	536	178	reached: case: CASE in WHERE
+conditional	272	90	reached: case: CASE in an aggregate
+conditional	1499	499	reached: case: CASE in the select list
 conditional	138	46	reached: case: CASE of a value in DEFAULT
 conditional	23	7	reached: case: CASE of a value in DO UPDATE
-conditional	27	9	reached: case: CASE of a value in GROUP BY
+conditional	25	8	reached: case: CASE of a value in GROUP BY
 conditional	67	22	reached: case: CASE of a value in ON
-conditional	97	32	reached: case: CASE of a value in ORDER BY
+conditional	96	32	reached: case: CASE of a value in ORDER BY
 conditional	53	17	reached: case: CASE of a value in SET
-conditional	289	96	reached: case: CASE of a value in WHERE
-conditional	47	15	reached: case: CASE of a value in an aggregate
-conditional	682	227	reached: case: CASE of a value in the select list
-conditional	87	29	reached: case: a term of GROUP BY in a choice
+conditional	285	95	reached: case: CASE of a value in WHERE
+conditional	73	24	reached: case: CASE of a value in an aggregate
+conditional	680	226	reached: case: CASE of a value in the select list
+conditional	88	29	reached: case: a term of GROUP BY in a choice
 conditional	16	5	reached: case: an operand that would fail, and that no choice takes
 conditional	191	63	reached: case: coalesce in DEFAULT
 conditional	65	21	reached: case: coalesce in DO UPDATE
-conditional	129	43	reached: case: coalesce in GROUP BY
-conditional	22	7	reached: case: coalesce in HAVING
+conditional	128	42	reached: case: coalesce in GROUP BY
+conditional	23	7	reached: case: coalesce in HAVING
 conditional	91	30	reached: case: coalesce in ON
-conditional	233	77	reached: case: coalesce in ORDER BY
+conditional	235	78	reached: case: coalesce in ORDER BY
 conditional	99	33	reached: case: coalesce in SET
-conditional	479	159	reached: case: coalesce in WHERE
-conditional	291	97	reached: case: coalesce in an aggregate
-conditional	1237	412	reached: case: coalesce in the select list
-conditional	21	7	reached: case: error in an operand that is taken
+conditional	466	155	reached: case: coalesce in WHERE
+conditional	268	89	reached: case: coalesce in an aggregate
+conditional	1216	405	reached: case: coalesce in the select list
+conditional	20	6	reached: case: error in an operand that is taken
 conditional	13	4	reached: case: follows a refusal: BETWEEN in CASE
 conditional	19	6	reached: case: follows a refusal: NOT BETWEEN in CASE
 conditional	18	6	reached: case: follows a refusal: NOT in CASE
@@ -2099,41 +2100,41 @@ conditional	15	5	reached: case: follows a refusal: several types in WHERE
 conditional	13	4	reached: case: follows a refusal: several types in max
 conditional	110	36	reached: case: if in DEFAULT
 conditional	19	6	reached: case: if in DO UPDATE
-conditional	22	7	reached: case: if in GROUP BY
+conditional	21	7	reached: case: if in GROUP BY
 conditional	39	13	reached: case: if in ON
-conditional	85	28	reached: case: if in ORDER BY
+conditional	84	28	reached: case: if in ORDER BY
 conditional	43	14	reached: case: if in SET
-conditional	214	71	reached: case: if in WHERE
-conditional	34	11	reached: case: if in an aggregate
-conditional	498	166	reached: case: if in the select list
+conditional	212	70	reached: case: if in WHERE
+conditional	46	15	reached: case: if in an aggregate
+conditional	497	165	reached: case: if in the select list
 conditional	109	36	reached: case: ifnull in DEFAULT
 conditional	18	6	reached: case: ifnull in DO UPDATE
-conditional	24	8	reached: case: ifnull in GROUP BY
+conditional	21	7	reached: case: ifnull in GROUP BY
 conditional	49	16	reached: case: ifnull in ON
-conditional	89	29	reached: case: ifnull in ORDER BY
+conditional	88	29	reached: case: ifnull in ORDER BY
 conditional	35	11	reached: case: ifnull in SET
-conditional	208	69	reached: case: ifnull in WHERE
-conditional	33	11	reached: case: ifnull in an aggregate
-conditional	539	179	reached: case: ifnull in the select list
+conditional	206	68	reached: case: ifnull in WHERE
+conditional	35	11	reached: case: ifnull in an aggregate
+conditional	536	178	reached: case: ifnull in the select list
 conditional	96	32	reached: case: iif in DEFAULT
 conditional	25	8	reached: case: iif in DO UPDATE
-conditional	22	7	reached: case: iif in GROUP BY
-conditional	18	6	reached: case: iif in HAVING
+conditional	19	6	reached: case: iif in GROUP BY
+conditional	8	2	reached: case: iif in HAVING
 conditional	32	10	reached: case: iif in ON
 conditional	92	30	reached: case: iif in ORDER BY
 conditional	44	14	reached: case: iif in SET
-conditional	179	59	reached: case: iif in WHERE
-conditional	140	46	reached: case: iif in an aggregate
-conditional	576	192	reached: case: iif in the select list
+conditional	176	58	reached: case: iif in WHERE
+conditional	180	60	reached: case: iif in an aggregate
+conditional	573	191	reached: case: iif in the select list
 conditional	102	34	reached: case: nullif in DEFAULT
 conditional	23	7	reached: case: nullif in DO UPDATE
 conditional	14	4	reached: case: nullif in GROUP BY
-conditional	12	4	reached: case: nullif in HAVING
+conditional	19	6	reached: case: nullif in HAVING
 conditional	51	17	reached: case: nullif in ON
 conditional	74	24	reached: case: nullif in ORDER BY
 conditional	76	25	reached: case: nullif in SET
-conditional	244	81	reached: case: nullif in WHERE
-conditional	119	39	reached: case: nullif in an aggregate
+conditional	242	80	reached: case: nullif in WHERE
+conditional	112	37	reached: case: nullif in an aggregate
 conditional	477	159	reached: case: nullif in the select list
 conditional	14	4	reached: case: refused: BETWEEN in CASE
 conditional	24	8	reached: case: refused: NOT BETWEEN in CASE
@@ -2156,14 +2157,14 @@ conditional	39	13	reached: chosen every row, sorted
 conditional	41	13	reached: commit of a transaction whose update or delete changed rows
 conditional	24	8	reached: commit of a transaction with a create index or a drop index
 conditional	12	4	reached: commit of a transaction with an evaluation error
-conditional	127	42	reached: count(*): by full table scan
-conditional	12	4	reached: count(*): by primary key range
-conditional	47	15	reached: count(*): ok in a read-only transaction
-conditional	30	10	reached: count(*): ok in a write transaction after its own writes
-conditional	17	5	reached: count(*): ok in a write transaction before writes
-conditional	9	3	reached: count(*): ok, 0 rows with WHERE filtering all rows
-conditional	12	4	reached: count(*): ok, all rows without WHERE
-conditional	5	1	reached: count(*): ok, some rows
+conditional	118	39	reached: count(*): by full table scan
+conditional	9	3	reached: count(*): by primary key range
+conditional	42	14	reached: count(*): ok in a read-only transaction
+conditional	28	9	reached: count(*): ok in a write transaction after its own writes
+conditional	15	5	reached: count(*): ok in a write transaction before writes
+conditional	4	1	reached: count(*): ok, 0 rows on an empty table
+conditional	6	2	reached: count(*): ok, 0 rows with WHERE filtering all rows
+conditional	10	3	reached: count(*): ok, all rows without WHERE
 conditional	24	8	reached: create index attempt to write a readonly database
 conditional	24	8	reached: create index if not exists attempt to write a readonly database in a read-only transaction
 conditional	89	29	reached: create index if not exists did its work in a write transaction
@@ -2179,33 +2180,34 @@ conditional	48	16	reached: drop table if exists did nothing: no table of the nam
 conditional	34	11	reached: drop table if exists did nothing: no table of the name exists in a write transaction
 conditional	255	85	reached: exact write errors: an update or a delete judged by the rules of order
 conditional	12	4	reached: exact write errors: the first failure by the rules of order, due and given
-conditional	5	1	reached: groups: HAVING keeps all
-conditional	3	1	reached: groups: HAVING keeps some
-conditional	19	6	reached: groups: NULL expression key
-conditional	17	5	reached: groups: NULL key
+conditional	4	1	reached: groups: HAVING keeps all
+conditional	5	1	reached: groups: HAVING keeps some
+conditional	3	1	reached: groups: NULL aggregate HAVING rejects a group
+conditional	18	6	reached: groups: NULL expression key
+conditional	15	5	reached: groups: NULL key
 conditional	9	3	reached: groups: after own writes
-conditional	8	2	reached: groups: aggregate HAVING on expression groups
-conditional	9	3	reached: groups: aggregate HAVING rejects a group
-conditional	4	1	reached: groups: aggregate and key order
-conditional	5	1	reached: groups: aggregate ascending
-conditional	6	2	reached: groups: aggregate descending
-conditional	11	3	reached: groups: aggregate order without LIMIT
-conditional	9	3	reached: groups: expression HAVING
-conditional	7	2	reached: groups: expression ordered by aggregate
-conditional	23	7	reached: groups: expression total order
-conditional	47	15	reached: groups: expression unordered
+conditional	7	2	reached: groups: aggregate HAVING on expression groups
+conditional	8	2	reached: groups: aggregate HAVING rejects a group
+conditional	5	1	reached: groups: aggregate and key order
+conditional	6	2	reached: groups: aggregate ascending
+conditional	7	2	reached: groups: aggregate descending
+conditional	13	4	reached: groups: aggregate order without LIMIT
+conditional	13	4	reached: groups: expression HAVING
+conditional	4	1	reached: groups: expression ordered by aggregate
+conditional	22	7	reached: groups: expression total order
+conditional	39	13	reached: groups: expression unordered
 conditional	6	2	reached: groups: key IN
-conditional	7	2	reached: groups: key NULL test
-conditional	9	3	reached: groups: key arithmetic
+conditional	5	1	reached: groups: key NULL test
+conditional	10	3	reached: groups: key arithmetic
 conditional	15	5	reached: groups: key comparison
-conditional	4	1	reached: groups: no result
-conditional	95	31	reached: groups: one expression
-conditional	4	1	reached: groups: one result
-conditional	11	3	reached: groups: order by aggregate alias
+conditional	3	1	reached: groups: no result
+conditional	94	31	reached: groups: one expression
+conditional	6	2	reached: groups: one result
+conditional	13	4	reached: groups: order by aggregate alias
 conditional	20	6	reached: groups: order by expression key
-conditional	29	9	reached: groups: result alias
-conditional	25	8	reached: groups: several results
-conditional	9	3	reached: groups: shared NULL key
+conditional	30	10	reached: groups: result alias
+conditional	24	8	reached: groups: several results
+conditional	8	2	reached: groups: shared NULL key
 conditional	6	2	reached: groups: sort forward
 conditional	14	4	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
 conditional	109	36	reached: insert that computes a default expression in a write transaction: ok
@@ -2250,9 +2252,9 @@ conditional	256	85	reached: read both ways
 conditional	82	27	reached: read both ways in a read-only transaction
 conditional	18	6	reached: roll back of a transaction whose update or delete changed rows
 conditional	21	7	reached: roll back of a transaction with a create index or a drop index
-conditional	14	4	reached: roll back of a transaction with an evaluation error
-conditional	1278	426	reached: select read by the access that the model chooses
-conditional	965	321	reached: select with arithmetic read by the access that the model chooses
+conditional	15	5	reached: roll back of a transaction with an evaluation error
+conditional	1268	422	reached: select read by the access that the model chooses
+conditional	953	317	reached: select with arithmetic read by the access that the model chooses
 conditional	11	3	reached: select without ORDER BY whose rows came in the order of the key of its access
 conditional	14	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 conditional	22	7	reached: several statements: a commit of each of two statements or more of a text outside a transaction
@@ -2464,7 +2466,7 @@ cte	45	15	reached: cte: refused: run the subquery alone
 cte	34	11	reached: cte: refused: show the key of the body
 cte	22	7	reached: cte: rows that tie in the order of a streamed body
 cte	982	327	reached: cte: select over a body in a read-only transaction
-cte	964	321	reached: cte: select over a body in a write transaction
+cte	963	321	reached: cte: select over a body in a write transaction
 cte	491	163	reached: cte: select over a body in a write transaction after a change of rows
 cte	1925	641	reached: cte: selects in a chain: 2
 cte	1320	440	reached: cte: selects in a chain: 3
@@ -4530,10 +4532,11 @@ correlated	1434	478	reached: upsert on a conflict ok
 correlated	1746	582	reached: upsert without a conflict ok
 correlated	123	41	update attempt to write a readonly database
 correlated	115	38	update with a parameter attempt to write a readonly database
-union	15325	5108	compared with SQLite
+union	15298	5099	compared with SQLite
 union	388	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 union	253	84	reached: WHERE run by every path on a table with an index
-union	59	19	reached: arithmetic: table read back after an evaluation error in a write transaction
+union	27	9	reached: adding: refused
+union	58	19	reached: arithmetic: table read back after an evaluation error in a write transaction
 union	325	108	reached: changed both ways
 union	88	29	reached: changed both ways in a read-only transaction
 union	33	11	reached: commit of a transaction whose update or delete changed rows
@@ -4553,8 +4556,8 @@ union	22	7	reached: distinct: DISTINCT in a write transaction
 union	8	2	reached: distinct: DISTINCT in a write transaction after a change of rows
 union	89	29	reached: distinct: DISTINCT over a table
 union	33	11	reached: distinct: DISTINCT over a table: duplicates dropped
-union	6	2	reached: distinct: delivered backward
-union	4	1	reached: distinct: delivered forward
+union	5	1	reached: distinct: delivered backward
+union	5	1	reached: distinct: delivered forward
 union	13	4	reached: distinct: delivered order
 union	3	1	reached: distinct: duplicate apart from its first row
 union	32	10	reached: distinct: duplicate next to its first row
@@ -4567,15 +4570,15 @@ union	8	2	reached: or: or between values that is not true
 union	42	14	reached: or: or between values that is true
 union	50	16	reached: or: or in WHERE
 union	50	16	reached: or: or in a select of one table
-union	22	7	reached: or: or read backward
-union	17	5	reached: or: or read forward
+union	21	7	reached: or: or read backward
+union	18	6	reached: or: or read forward
 union	19	6	reached: or: select in a read-only transaction
 union	14	4	reached: or: select in a write transaction
 union	3	1	reached: or: select in a write transaction after a change of rows
 union	100	33	reached: or: side with EXISTS
 union	13	4	reached: roll back of a transaction whose update or delete changed rows
 union	24	8	reached: roll back of a transaction with a create index or a drop index
-union	41	13	reached: roll back of a transaction with an evaluation error
+union	40	13	reached: roll back of a transaction with an evaluation error
 union	44	14	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 union	2518	839	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 union	651	217	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
@@ -4587,50 +4590,50 @@ union	24	8	reached: several statements: roll back of a read-only transaction in 
 union	84	28	reached: several statements: stopped after a statement ran, in a read-only transaction
 union	84	28	reached: several statements: stopped at a middle statement: SQLite's error
 union	4	1	reached: several statements: stopped at the first statement: SQLite's error
-union	644	214	reached: union: LIMIT that cuts a compound
-union	182	60	reached: union: ORDER BY of a name of a later arm
-union	213	71	reached: union: ORDER BY of a name with its table
+union	645	215	reached: union: LIMIT that cuts a compound
+union	174	58	reached: union: ORDER BY of a name of a later arm
+union	212	70	reached: union: ORDER BY of a name with its table
 union	98	32	reached: union: SQLite's error of a compound: do not have the same number of result columns
 union	43	14	reached: union: SQLite's error of a compound: does not match any column
-union	1071	357	reached: union: SQLite's error of a compound: no such
+union	1069	356	reached: union: SQLite's error of a compound: no such
 union	36	12	reached: union: SQLite's error of a compound: term out of range
-union	156	52	reached: union: UNION ALL and UNION as a body
-union	137	45	reached: union: UNION ALL and UNION as a statement
-union	1795	598	reached: union: UNION ALL as a body
-union	1664	554	reached: union: UNION ALL as a statement
-union	1113	371	reached: union: UNION as a body
-union	1101	367	reached: union: UNION as a statement
-union	1374	458	reached: union: arm with DISTINCT
-union	1768	589	reached: union: arm with GROUP BY
-union	1972	657	reached: union: arm with a body
-union	1004	334	reached: union: arm with a join
-union	624	208	reached: union: arm with a join of three tables
-union	871	290	reached: union: arm with an aggregate
-union	6924	2308	reached: union: arm with no clause
-union	909	303	reached: union: arm with no table
-union	708	236	reached: union: common table expression that several arms read
-union	614	204	reached: union: compound in an arm of another
-union	3793	1264	reached: union: compound of 2 arms
-union	1539	513	reached: union: compound of 3 arms
-union	634	211	reached: union: compound of 4 arms
-union	1456	485	reached: union: compound select in a read-only transaction
-union	1501	500	reached: union: compound select in a write transaction
-union	616	205	reached: union: compound select in a write transaction after a change of rows
-union	383	127	reached: union: compound that is not run
-union	1783	594	reached: union: compound whose rows can come in several orders
-union	748	249	reached: union: compound with ORDER BY
-union	1448	482	reached: union: compound with ORDER BY and LIMIT
-union	3770	1256	reached: union: compound with no ORDER BY
-union	1808	602	reached: union: condition over a compound
-union	186	62	reached: union: duplicates that a UNION drops: across arms
-union	69	23	reached: union: duplicates that a UNION drops: across arms, with NULL
-union	1332	444	reached: union: duplicates that a UNION drops: none
-union	308	102	reached: union: duplicates that a UNION drops: within an arm
-union	186	62	reached: union: duplicates that a UNION drops: within an arm and across arms
-union	117	39	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
-union	179	59	reached: union: duplicates that a UNION drops: within an arm, with NULL
-union	488	162	reached: union: error in a compound: s4ql: division by zero
-union	124	41	reached: union: error of the last arm of a UNION
+union	159	53	reached: union: UNION ALL and UNION as a body
+union	134	44	reached: union: UNION ALL and UNION as a statement
+union	1792	597	reached: union: UNION ALL as a body
+union	1651	550	reached: union: UNION ALL as a statement
+union	1115	371	reached: union: UNION as a body
+union	1091	363	reached: union: UNION as a statement
+union	1377	459	reached: union: arm with DISTINCT
+union	1724	574	reached: union: arm with GROUP BY
+union	1989	663	reached: union: arm with a body
+union	996	332	reached: union: arm with a join
+union	623	207	reached: union: arm with a join of three tables
+union	849	283	reached: union: arm with an aggregate
+union	6902	2300	reached: union: arm with no clause
+union	900	300	reached: union: arm with no table
+union	715	238	reached: union: common table expression that several arms read
+union	613	204	reached: union: compound in an arm of another
+union	3789	1263	reached: union: compound of 2 arms
+union	1526	508	reached: union: compound of 3 arms
+union	627	209	reached: union: compound of 4 arms
+union	1455	485	reached: union: compound select in a read-only transaction
+union	1498	499	reached: union: compound select in a write transaction
+union	615	205	reached: union: compound select in a write transaction after a change of rows
+union	382	127	reached: union: compound that is not run
+union	1751	583	reached: union: compound whose rows can come in several orders
+union	739	246	reached: union: compound with ORDER BY
+union	1429	476	reached: union: compound with ORDER BY and LIMIT
+union	3774	1258	reached: union: compound with no ORDER BY
+union	1788	596	reached: union: condition over a compound
+union	175	58	reached: union: duplicates that a UNION drops: across arms
+union	72	24	reached: union: duplicates that a UNION drops: across arms, with NULL
+union	1328	442	reached: union: duplicates that a UNION drops: none
+union	316	105	reached: union: duplicates that a UNION drops: within an arm
+union	183	61	reached: union: duplicates that a UNION drops: within an arm and across arms
+union	115	38	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
+union	182	60	reached: union: duplicates that a UNION drops: within an arm, with NULL
+union	482	160	reached: union: error in a compound: s4ql: division by zero
+union	123	41	reached: union: error of the last arm of a UNION
 union	56	18	reached: union: follows a refusal: group for EXCEPT
 union	45	15	reached: union: follows a refusal: group for INTERSECT
 union	38	12	reached: union: follows a refusal: move the order out of the compound
@@ -4644,8 +4647,8 @@ union	26	8	reached: union: follows a refusal: write one type in an arm of a body
 union	242	80	reached: union: integers and reals in a column of a compound
 union	10	3	reached: union: refused by the rules: join without a lookup on notes
 union	6	2	reached: union: refused by the rules: left join without a lookup on notes
-union	34	11	reached: union: refused by the rules: left join without a lookup on tags
-union	3	1	reached: union: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
+union	32	10	reached: union: refused by the rules: left join without a lookup on tags
+union	4	1	reached: union: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
 union	67	22	reached: union: refused: group for EXCEPT
 union	53	17	reached: union: refused: group for INTERSECT
 union	46	15	reached: union: refused: move the order out of the compound
@@ -4659,14 +4662,14 @@ union	37	12	reached: union: refused: write one type for ORDER BY
 union	39	13	reached: union: refused: write one type for UNION
 union	27	9	reached: union: refused: write one type in a body
 union	26	8	reached: union: refused: write one type in an arm of a body
-union	240	80	reached: union: rows before the error of a compound
-union	270	90	reached: union: select over a compound with DISTINCT
-union	714	238	reached: union: select over a compound with GROUP BY
-union	272	90	reached: union: select over a compound with ORDER BY and LIMIT
-union	420	140	reached: union: select over a compound with an aggregate
-union	1388	462	reached: union: select over a compound with no clause
+union	238	79	reached: union: rows before the error of a compound
+union	266	88	reached: union: select over a compound with DISTINCT
+union	705	235	reached: union: select over a compound with GROUP BY
+union	292	97	reached: union: select over a compound with ORDER BY and LIMIT
+union	421	140	reached: union: select over a compound with an aggregate
+union	1382	460	reached: union: select over a compound with no clause
 union	17	5	reached: union: zeros of both signs that a UNION merges: across arms
-union	17	5	reached: union: zeros of both signs that a UNION merges: within an arm
+union	16	5	reached: union: zeros of both signs that a UNION merges: within an arm
 union	491	163	reached: upsert in a read-only transaction attempt to write a readonly database
 union	1937	645	reached: upsert on a conflict ok
 union	2097	699	reached: upsert without a conflict ok
@@ -4901,7 +4904,7 @@ bodyjoins	122	40	reached: bodyjoins: held body of one row without a condition th
 bodyjoins	306	102	reached: bodyjoins: held rows that several columns find
 bodyjoins	1066	355	reached: bodyjoins: join of a body in a read-only transaction
 bodyjoins	1260	420	reached: bodyjoins: join of a body in a write transaction
-bodyjoins	468	156	reached: bodyjoins: join of a body in a write transaction after a change of rows
+bodyjoins	469	156	reached: bodyjoins: join of a body in a write transaction after a change of rows
 bodyjoins	476	158	reached: bodyjoins: join of a body in delivered order
 bodyjoins	1186	395	reached: bodyjoins: join of a body in sorted order
 bodyjoins	369	123	reached: bodyjoins: join of a body that reads nothing
@@ -6192,18 +6195,20 @@ crossed	393	131	reached: upsert on a conflict ok
 crossed	1127	375	reached: upsert without a conflict ok
 crossed	57	19	update attempt to write a readonly database
 crossed	15	5	update with a parameter attempt to write a readonly database
-forward	16923	5641	compared with SQLite
+forward	16764	5588	compared with SQLite
 forward	53	17	delete attempt to write a readonly database
-forward	108	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-forward	756	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
-forward	5	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+forward	112	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+forward	782	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 forward	473	157	reached: WHERE run by every path on a table with an index
-forward	83	27	reached: arithmetic: table read back after an evaluation error in a write transaction
+forward	16	5	reached: adding: fits in the order of the call, and overflows in another
+forward	88	29	reached: adding: overflows in another order than SQLite's
+forward	162	54	reached: adding: refused
+forward	78	26	reached: arithmetic: table read back after an evaluation error in a write transaction
 forward	560	186	reached: changed both ways
 forward	130	43	reached: changed both ways in a read-only transaction
 forward	71	23	reached: commit of a transaction whose update or delete changed rows
 forward	57	19	reached: commit of a transaction with a create index or a drop index
-forward	92	30	reached: commit of a transaction with an evaluation error
+forward	91	30	reached: commit of a transaction with an evaluation error
 forward	62	20	reached: create index attempt to write a readonly database
 forward	62	20	reached: create index if not exists attempt to write a readonly database in a read-only transaction
 forward	239	79	reached: create index if not exists did its work in a write transaction
@@ -6214,139 +6219,134 @@ forward	116	38	reached: create table if not exists did its work in a write trans
 forward	155	51	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
 forward	318	106	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 forward	263	87	reached: forward: LIMIT that cuts a compound
-forward	275	91	reached: forward: SQLite's error of a compound: no such
-forward	64	21	reached: forward: UNION ALL and UNION as a body
-forward	711	237	reached: forward: UNION ALL as a body
+forward	251	83	reached: forward: SQLite's error of a compound: no such
+forward	68	22	reached: forward: UNION ALL and UNION as a body
+forward	736	245	reached: forward: UNION ALL as a body
 forward	299	99	reached: forward: UNION ALL as a statement
-forward	676	225	reached: forward: UNION as a body
-forward	399	133	reached: forward: UNION as a statement
+forward	661	220	reached: forward: UNION as a body
+forward	419	139	reached: forward: UNION as a statement
 forward	42	14	reached: forward: a merged body under DISTINCT
-forward	317	105	reached: forward: a merged body under GROUP BY
-forward	41	13	reached: forward: a merged body under GROUP BY and LIMIT
+forward	323	107	reached: forward: a merged body under GROUP BY
+forward	42	14	reached: forward: a merged body under GROUP BY and LIMIT
 forward	281	93	reached: forward: a merged body under ORDER BY and LIMIT
-forward	551	183	reached: forward: a merged body under an aggregate
+forward	542	180	reached: forward: a merged body under an aggregate
 forward	155	51	reached: forward: a streamed body under DISTINCT
-forward	514	171	reached: forward: a streamed body under GROUP BY
-forward	200	66	reached: forward: a streamed body under GROUP BY and LIMIT
-forward	244	81	reached: forward: a streamed body under ORDER BY and LIMIT
-forward	1053	351	reached: forward: a streamed body under an aggregate
-forward	8	2	reached: forward: a sum that SQLite gives on another path
-forward	165	55	reached: forward: a zero of the sign that SQLite gives on another path
+forward	496	165	reached: forward: a streamed body under GROUP BY
+forward	193	64	reached: forward: a streamed body under GROUP BY and LIMIT
+forward	248	82	reached: forward: a streamed body under ORDER BY and LIMIT
+forward	916	305	reached: forward: a streamed body under an aggregate
+forward	170	56	reached: forward: a zero of the sign that SQLite gives on another path
 forward	9	3	reached: forward: answer that another order changes: DISTINCT over a UNION
-forward	33	11	reached: forward: answer that another order changes: DISTINCT over a UNION ALL
+forward	31	10	reached: forward: answer that another order changes: DISTINCT over a UNION ALL
 forward	12	4	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
-forward	6	2	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
-forward	7	2	reached: forward: answer that another order changes: GROUP BY and LIMIT over a UNION
-forward	11	3	reached: forward: answer that another order changes: GROUP BY over a UNION
-forward	14	4	reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
-forward	12	4	reached: forward: answer that another order changes: GROUP BY over a body with GROUP BY
+forward	4	1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
+forward	4	1	reached: forward: answer that another order changes: GROUP BY over a UNION
+forward	7	2	reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
 forward	27	9	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
-forward	31	10	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
-forward	38	12	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
+forward	30	10	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
+forward	41	13	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
 forward	167	55	reached: forward: answer that another order changes: a window function over a UNION ALL
-forward	14	4	reached: forward: answer that another order changes: an aggregate over a UNION
-forward	9	3	reached: forward: answer that another order changes: an aggregate over a UNION ALL
-forward	13	4	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
-forward	6	2	reached: forward: answer that another order changes: an aggregate over a body with GROUP BY
-forward	6	2	reached: forward: answer that another order changes: an aggregate over a body with a window function
+forward	6	2	reached: forward: answer that another order changes: an aggregate over a UNION
+forward	3	1	reached: forward: answer that another order changes: an aggregate over a UNION ALL
+forward	12	4	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
 forward	65	21	reached: forward: answer that another order changes: no clause over a UNION
 forward	73	24	reached: forward: answer that another order changes: no clause over a UNION ALL
-forward	356	118	reached: forward: arm with DISTINCT
-forward	307	102	reached: forward: arm with GROUP BY
-forward	224	74	reached: forward: arm with a body
-forward	133	44	reached: forward: arm with a join
-forward	78	26	reached: forward: arm with a join of three tables
-forward	3450	1150	reached: forward: arm with no clause
+forward	388	129	reached: forward: arm with DISTINCT
+forward	330	110	reached: forward: arm with GROUP BY
+forward	223	74	reached: forward: arm with a body
+forward	116	38	reached: forward: arm with a join
+forward	77	25	reached: forward: arm with a join of three tables
+forward	3473	1157	reached: forward: arm with no clause
 forward	20	6	reached: forward: arm with no table
-forward	35	11	reached: forward: beside an error: 1/1: integer overflow
-forward	43	14	reached: forward: beside an error: s4ql: real result that is not finite
+forward	77	25	reached: forward: beside an error: 1/1: integer overflow
+forward	30	10	reached: forward: beside an error: s4ql: real result that is not finite
 forward	16	5	reached: forward: bodies of both kinds under DISTINCT
-forward	103	34	reached: forward: bodies of both kinds under GROUP BY
-forward	38	12	reached: forward: bodies of both kinds under GROUP BY and LIMIT
-forward	95	31	reached: forward: bodies of both kinds under an aggregate
-forward	558	186	reached: forward: body merged
-forward	2772	924	reached: forward: body streamed
-forward	118	39	reached: forward: compound in an arm of another
-forward	2002	667	reached: forward: compound of 2 arms
-forward	147	49	reached: forward: compound of 3 arms
-forward	485	161	reached: forward: compound select in a read-only transaction
-forward	488	162	reached: forward: compound select in a write transaction
-forward	268	89	reached: forward: compound select in a write transaction after a change of rows
-forward	377	125	reached: forward: compound whose rows can come in several orders
+forward	88	29	reached: forward: bodies of both kinds under GROUP BY
+forward	41	13	reached: forward: bodies of both kinds under GROUP BY and LIMIT
+forward	92	30	reached: forward: bodies of both kinds under an aggregate
+forward	560	186	reached: forward: body merged
+forward	2579	859	reached: forward: body streamed
+forward	101	33	reached: forward: compound in an arm of another
+forward	2029	676	reached: forward: compound of 2 arms
+forward	154	51	reached: forward: compound of 3 arms
+forward	472	157	reached: forward: compound select in a read-only transaction
+forward	485	161	reached: forward: compound select in a write transaction
+forward	261	87	reached: forward: compound select in a write transaction after a change of rows
+forward	373	124	reached: forward: compound whose rows can come in several orders
 forward	168	56	reached: forward: compound with ORDER BY
 forward	287	95	reached: forward: compound with ORDER BY and LIMIT
-forward	1694	564	reached: forward: compound with no ORDER BY
+forward	1728	576	reached: forward: compound with no ORDER BY
 forward	10	3	reached: forward: condition on the number of a row in its partition
-forward	332	110	reached: forward: condition over a compound
-forward	10	3	reached: forward: condition over a merged body: full scan
-forward	13	4	reached: forward: condition over a merged body: index
-forward	23	7	reached: forward: condition over a merged body: primary key
-forward	152	50	reached: forward: duplicates that a UNION drops: across arms
-forward	301	100	reached: forward: duplicates that a UNION drops: across arms, with NULL
-forward	371	123	reached: forward: duplicates that a UNION drops: none
-forward	27	9	reached: forward: duplicates that a UNION drops: within an arm
-forward	264	88	reached: forward: duplicates that a UNION drops: within an arm and across arms
-forward	11	3	reached: forward: duplicates that a UNION drops: within an arm and across arms, with NULL
-forward	13	4	reached: forward: duplicates that a UNION drops: within an arm, with NULL
-forward	154	51	reached: forward: error in a compound: 1/1: integer overflow
-forward	55	18	reached: forward: error in a compound: s4ql: division by zero
-forward	60	20	reached: forward: error in a compound: s4ql: real result that is not finite
-forward	4	1	reached: forward: error of a streamed body: 1/1: integer overflow
-forward	37	12	reached: forward: error of a streamed body: s4ql: real result that is not finite
-forward	21	7	reached: forward: error of the last arm of a UNION
-forward	18	6	reached: forward: error over a merged body: 1/1: integer overflow
-forward	10	3	reached: forward: error over a merged body: s4ql: real result that is not finite
-forward	143	47	reached: forward: error over a streamed body: 1/1: integer overflow
-forward	56	18	reached: forward: error over a streamed body: s4ql: division by zero
-forward	92	30	reached: forward: error over a streamed body: s4ql: real result that is not finite
-forward	46	15	reached: forward: error without a body: 1/1: integer overflow
+forward	363	121	reached: forward: condition over a compound
+forward	4	1	reached: forward: condition over a merged body: full scan
+forward	16	5	reached: forward: condition over a merged body: index
+forward	25	8	reached: forward: condition over a merged body: primary key
+forward	134	44	reached: forward: duplicates that a UNION drops: across arms
+forward	302	100	reached: forward: duplicates that a UNION drops: across arms, with NULL
+forward	401	133	reached: forward: duplicates that a UNION drops: none
+forward	31	10	reached: forward: duplicates that a UNION drops: within an arm
+forward	263	87	reached: forward: duplicates that a UNION drops: within an arm and across arms
+forward	8	2	reached: forward: duplicates that a UNION drops: within an arm and across arms, with NULL
+forward	9	3	reached: forward: duplicates that a UNION drops: within an arm, with NULL
+forward	151	50	reached: forward: error in a compound: 1/1: integer overflow
+forward	51	17	reached: forward: error in a compound: s4ql: division by zero
+forward	87	29	reached: forward: error in a compound: s4ql: real result that is not finite
+forward	6	2	reached: forward: error of a streamed body: 1/1: integer overflow
+forward	31	10	reached: forward: error of a streamed body: s4ql: real result that is not finite
+forward	36	12	reached: forward: error of the last arm of a UNION
+forward	14	4	reached: forward: error over a merged body: 1/1: integer overflow
+forward	13	4	reached: forward: error over a merged body: s4ql: real result that is not finite
+forward	138	46	reached: forward: error over a streamed body: 1/1: integer overflow
+forward	60	20	reached: forward: error over a streamed body: s4ql: division by zero
+forward	122	40	reached: forward: error over a streamed body: s4ql: real result that is not finite
+forward	47	15	reached: forward: error without a body: 1/1: integer overflow
 forward	79	26	reached: forward: error without a body: s4ql: division by zero
 forward	54	18	reached: forward: error without a body: s4ql: real result that is not finite
 forward	11	3	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
 forward	8	2	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
 forward	37	12	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
-forward	206	68	reached: forward: join of three tables or more in a merged body
-forward	41	13	reached: forward: join of three tables or more in a streamed body
-forward	5	1	reached: forward: join of three tables or more in bodies of both kinds
-forward	54	18	reached: forward: refused by the rules: join without a lookup in a body
-forward	7	2	reached: forward: refused by the rules: join without a lookup on rates
-forward	90	30	reached: forward: refused by the rules: left join without a lookup on rates
+forward	225	75	reached: forward: join of three tables or more in a merged body
+forward	43	14	reached: forward: join of three tables or more in a streamed body
+forward	6	2	reached: forward: join of three tables or more in bodies of both kinds
+forward	56	18	reached: forward: refused by the rules: join without a lookup in a body
+forward	4	1	reached: forward: refused by the rules: join without a lookup on rates
+forward	86	28	reached: forward: refused by the rules: left join without a lookup on rates
 forward	69	23	reached: forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
-forward	146	48	reached: forward: row that a correlated subquery leaves out
-forward	24	8	reached: forward: rows before an error
-forward	12	4	reached: forward: rows before the error of a compound
-forward	184	61	reached: forward: scalar subquery in WHERE
-forward	346	115	reached: forward: scalar subquery in the select list
-forward	131	43	reached: forward: select in a read-only transaction
-forward	161	53	reached: forward: select in a write transaction
-forward	67	22	reached: forward: select in a write transaction after a change of rows
-forward	608	202	reached: forward: select of one table
-forward	754	251	reached: forward: select over a body in a read-only transaction
-forward	873	291	reached: forward: select over a body in a write transaction
-forward	419	139	reached: forward: select over a body in a write transaction after a change of rows
-forward	199	66	reached: forward: select over a compound with DISTINCT
-forward	436	145	reached: forward: select over a compound with GROUP BY
-forward	145	48	reached: forward: select over a compound with ORDER BY and LIMIT
-forward	294	98	reached: forward: select over a compound with an aggregate
-forward	377	125	reached: forward: select over a compound with no clause
-forward	992	330	reached: forward: selects in a chain: 1
-forward	2062	687	reached: forward: selects in a chain: 2
-forward	604	201	reached: forward: selects in a chain: 3
-forward	20	6	reached: forward: selects in a chain: 4
-forward	1372	457	reached: forward: streamed body with DISTINCT
-forward	604	201	reached: forward: streamed body with GROUP BY
-forward	242	80	reached: forward: streamed body with ORDER BY and LIMIT
-forward	516	172	reached: forward: streamed body with a window function
-forward	203	67	reached: forward: subquery for a NULL of the statement
-forward	302	100	reached: forward: subquery of the table of the statement
-forward	419	139	reached: forward: subquery that differs from row to row
-forward	256	85	reached: forward: subquery that gives a NULL
-forward	530	176	reached: forward: subquery with an aggregate
+forward	123	41	reached: forward: row that a correlated subquery leaves out
+forward	31	10	reached: forward: rows before an error
+forward	18	6	reached: forward: rows before the error of a compound
+forward	154	51	reached: forward: scalar subquery in WHERE
+forward	338	112	reached: forward: scalar subquery in the select list
+forward	127	42	reached: forward: select in a read-only transaction
+forward	148	49	reached: forward: select in a write transaction
+forward	66	22	reached: forward: select in a write transaction after a change of rows
+forward	599	199	reached: forward: select of one table
+forward	733	244	reached: forward: select over a body in a read-only transaction
+forward	820	273	reached: forward: select over a body in a write transaction
+forward	402	134	reached: forward: select over a body in a write transaction after a change of rows
+forward	184	61	reached: forward: select over a compound with DISTINCT
+forward	449	149	reached: forward: select over a compound with GROUP BY
+forward	139	46	reached: forward: select over a compound with ORDER BY and LIMIT
+forward	320	106	reached: forward: select over a compound with an aggregate
+forward	373	124	reached: forward: select over a compound with no clause
+forward	974	324	reached: forward: selects in a chain: 1
+forward	1949	649	reached: forward: selects in a chain: 2
+forward	559	186	reached: forward: selects in a chain: 3
+forward	24	8	reached: forward: selects in a chain: 4
+forward	1322	440	reached: forward: streamed body with DISTINCT
+forward	563	187	reached: forward: streamed body with GROUP BY
+forward	231	77	reached: forward: streamed body with ORDER BY and LIMIT
+forward	425	141	reached: forward: streamed body with a window function
+forward	150	50	reached: forward: subquery for a NULL of the statement
+forward	258	86	reached: forward: subquery of the table of the statement
+forward	353	117	reached: forward: subquery that differs from row to row
+forward	217	72	reached: forward: subquery that gives a NULL
+forward	492	164	reached: forward: subquery with an aggregate
 forward	140	46	reached: forward: zeros of both signs that a UNION merges: across arms
 forward	197	65	reached: forward: zeros of both signs that a UNION merges: within an arm
 forward	24	8	reached: roll back of a transaction whose update or delete changed rows
 forward	25	8	reached: roll back of a transaction with a create index or a drop index
-forward	31	10	reached: roll back of a transaction with an evaluation error
+forward	40	13	reached: roll back of a transaction with an evaluation error
 forward	54	18	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 forward	3500	1166	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 forward	779	259	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
@@ -7806,7 +7806,8 @@ bodyanswers	13	4	reached: values: names: no such table
 unionorder	7200	2400	compared with SQLite
 unionorder	59	19	delete attempt to write a readonly database
 unionorder	838	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-unionorder	74	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+unionorder	38	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+unionorder	104	34	reached: adding: overflows in another order than SQLite's
 unionorder	84	28	reached: arithmetic: update that sets a column from itself that changed rows
 unionorder	624	208	reached: changed both ways
 unionorder	181	60	reached: changed both ways in a read-only transaction
@@ -7832,17 +7833,17 @@ unionorder	231	77	reached: rows: insert in a read-only transaction: attempt to w
 unionorder	76	25	reached: rows: insert in a read-only transaction: no such table
 unionorder	4	1	reached: rows: insert in a write transaction: no such table
 unionorder	320	106	reached: rows: insert in a write transaction: ok
-unionorder	186	62	reached: unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+unionorder	215	71	reached: unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
 unionorder	18	6	reached: unionorder: body of a UNION and a UNION ALL with a sum: ran
 unionorder	245	81	reached: unionorder: body of a UNION and a UNION ALL with a sum: refused
-unionorder	169	56	reached: unionorder: body of a UNION and a UNION ALL with a sum: rows
+unionorder	140	46	reached: unionorder: body of a UNION and a UNION ALL with a sum: rows
 unionorder	53	17	reached: unionorder: body of a UNION and a UNION ALL: ran
 unionorder	398	132	reached: unionorder: body of a UNION and a UNION ALL: refused
 unionorder	510	170	reached: unionorder: body of a UNION and a UNION ALL: rows
-unionorder	481	160	reached: unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
-unionorder	60	20	reached: unionorder: body of a join of a UNION ALL with a sum: ran
-unionorder	419	139	reached: unionorder: body of a join of a UNION ALL with a sum: rows
-unionorder	116	38	reached: unionorder: body of a join of a UNION ALL: rows
+unionorder	502	167	reached: unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+unionorder	58	19	reached: unionorder: body of a join of a UNION ALL with a sum: ran
+unionorder	409	136	reached: unionorder: body of a join of a UNION ALL with a sum: rows
+unionorder	72	24	reached: unionorder: body of a join of a UNION ALL: rows
 unionorder	249	83	reached: unionorder: groups of a repeated term: ran
 unionorder	283	94	reached: unionorder: groups of a repeated term: rows
 unionorder	208	69	reached: unionorder: groups of a repeated term: too big
@@ -7850,11 +7851,13 @@ unionorder	22	7	reached: unionorder: statement of a UNION and a UNION ALL: ran
 unionorder	195	65	reached: unionorder: statement of a UNION and a UNION ALL: refused
 unionorder	209	69	reached: unionorder: statement of a UNION and a UNION ALL: rows
 unionorder	96	32	update attempt to write a readonly database
-insertorder	7200	2400	compared with SQLite
+insertorder	7183	2394	compared with SQLite
 insertorder	277	92	delete attempt to write a readonly database
-insertorder	192	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+insertorder	138	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 insertorder	245	81	reached: ORDER BY that gives rows in a write transaction after a change of rows
 insertorder	133	44	reached: WHERE run by every path on a table with an index
+insertorder	17	5	reached: adding: overflows in another order than SQLite's
+insertorder	15	5	reached: adding: refused
 insertorder	53	17	reached: arithmetic: update that sets a column from itself that changed rows
 insertorder	783	261	reached: changed both ways
 insertorder	186	62	reached: changed both ways in a read-only transaction
@@ -7872,14 +7875,14 @@ insertorder	92	30	reached: create table if not exists did nothing: a table of th
 insertorder	103	34	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 insertorder	88	29	reached: exact write errors: an update or a delete judged by the rules of order
 insertorder	64	21	reached: insertorder: body of a compound: rows
-insertorder	19	6	reached: insertorder: body with DISTINCT: ran
-insertorder	107	35	reached: insertorder: body with DISTINCT: rows
-insertorder	18	6	reached: insertorder: body with GROUP BY: 1/1: integer overflow
-insertorder	5	1	reached: insertorder: body with GROUP BY: ran
-insertorder	201	67	reached: insertorder: body with GROUP BY: rows
-insertorder	9	3	reached: insertorder: body with a row_number: 1/1: integer overflow
-insertorder	35	11	reached: insertorder: body with a row_number: ran
-insertorder	131	43	reached: insertorder: body with a row_number: rows
+insertorder	24	8	reached: insertorder: body with DISTINCT: ran
+insertorder	93	31	reached: insertorder: body with DISTINCT: rows
+insertorder	40	13	reached: insertorder: body with GROUP BY: 1/1: integer overflow
+insertorder	8	2	reached: insertorder: body with GROUP BY: ran
+insertorder	223	74	reached: insertorder: body with GROUP BY: rows
+insertorder	8	2	reached: insertorder: body with a row_number: 1/1: integer overflow
+insertorder	41	13	reached: insertorder: body with a row_number: ran
+insertorder	122	40	reached: insertorder: body with a row_number: rows
 insertorder	357	119	reached: insertorder: read: ran
 insertorder	629	209	reached: insertorder: read: rows
 insertorder	917	305	reached: path that delivers the order
@@ -8225,37 +8228,39 @@ limittext	2190	730	reached: upsert on a conflict ok
 limittext	1384	461	reached: upsert without a conflict ok
 limittext	30	10	update attempt to write a readonly database
 limittext	6	2	update with a parameter attempt to write a readonly database
-bodychains	10108	3369	compared with SQLite
+bodychains	9977	3325	compared with SQLite
 bodychains	296	98	delete attempt to write a readonly database
-bodychains	1488	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-bodychains	26	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
-bodychains	148	49	reached: ORDER BY that gives rows in a write transaction after a change of rows
+bodychains	1420	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+bodychains	146	48	reached: ORDER BY that gives rows in a write transaction after a change of rows
+bodychains	41	13	reached: adding: overflows in another order than SQLite's
+bodychains	97	32	reached: adding: refused
+bodychains	34	11	reached: adding: refused, where no model says whether the order can tie
 bodychains	84	28	reached: arithmetic: update that sets a column from itself that changed rows
 bodychains	20	6	reached: bodychains: read: 1/1: no such table: children
 bodychains	103	34	reached: bodychains: read: 1/1: no such table: d
 bodychains	20	6	reached: bodychains: read: 1/1: no such table: parents
-bodychains	434	144	reached: bodychains: read: ran
-bodychains	645	215	reached: bodychains: read: rows
-bodychains	134	44	reached: bodychains: select over 2 bodies: 1/1: integer overflow
+bodychains	439	146	reached: bodychains: read: ran
+bodychains	640	213	reached: bodychains: read: rows
+bodychains	106	35	reached: bodychains: select over 2 bodies: 1/1: integer overflow
 bodychains	63	21	reached: bodychains: select over 2 bodies: 1/1: no such table: m
 bodychains	9	3	reached: bodychains: select over 2 bodies: 1/1: no such table: p
-bodychains	160	53	reached: bodychains: select over 2 bodies: refused
-bodychains	339	113	reached: bodychains: select over 2 bodies: rows
-bodychains	49	16	reached: bodychains: select over 3 bodies: 1/1: integer overflow
+bodychains	181	60	reached: bodychains: select over 2 bodies: refused
+bodychains	313	104	reached: bodychains: select over 2 bodies: rows
+bodychains	70	23	reached: bodychains: select over 3 bodies: 1/1: integer overflow
 bodychains	114	38	reached: bodychains: select over 3 bodies: 1/1: no such table: m
-bodychains	825	275	reached: bodychains: select over 3 bodies: refused
-bodychains	308	102	reached: bodychains: select over 3 bodies: rows
-bodychains	40	13	reached: bodychains: select over 4 bodies: 1/1: integer overflow
+bodychains	770	256	reached: bodychains: select over 3 bodies: refused
+bodychains	285	95	reached: bodychains: select over 3 bodies: rows
+bodychains	54	18	reached: bodychains: select over 4 bodies: 1/1: integer overflow
 bodychains	65	21	reached: bodychains: select over 4 bodies: 1/1: no such table: m
-bodychains	234	78	reached: bodychains: select over 4 bodies: refused
-bodychains	326	108	reached: bodychains: select over 4 bodies: rows
-bodychains	15	5	reached: bodychains: select over 5 bodies: 1/1: integer overflow
+bodychains	211	70	reached: bodychains: select over 4 bodies: refused
+bodychains	307	102	reached: bodychains: select over 4 bodies: rows
+bodychains	18	6	reached: bodychains: select over 5 bodies: 1/1: integer overflow
 bodychains	22	7	reached: bodychains: select over 5 bodies: 1/1: no such table: m
-bodychains	153	51	reached: bodychains: select over 5 bodies: refused
-bodychains	81	27	reached: bodychains: select over 5 bodies: rows
+bodychains	146	48	reached: bodychains: select over 5 bodies: refused
+bodychains	72	24	reached: bodychains: select over 5 bodies: rows
 bodychains	11	3	reached: bodychains: select over more bodies: 1/1: no such table: m
-bodychains	116	38	reached: bodychains: select over more bodies: refused
-bodychains	18	6	reached: bodychains: select over more bodies: rows
+bodychains	112	37	reached: bodychains: select over more bodies: refused
+bodychains	19	6	reached: bodychains: select over more bodies: rows
 bodychains	484	161	reached: changed both ways
 bodychains	139	46	reached: changed both ways in a read-only transaction
 bodychains	111	37	reached: commit of a transaction whose update or delete changed rows
@@ -8289,3 +8294,170 @@ bodychains	79	26	reached: several statements: stopped at the first statement: SQ
 bodychains	28	9	reached: upsert on a conflict ok
 bodychains	188	62	reached: upsert without a conflict ok
 bodychains	82	27	update attempt to write a readonly database
+orderedsums	7697	2565	compared with SQLite
+orderedsums	90	30	delete attempt to write a readonly database
+orderedsums	103	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+orderedsums	76	25	reached: ORDER BY that gives rows in a write transaction after a change of rows
+orderedsums	177	59	reached: WHERE run by every path on a table with an index
+orderedsums	85	28	reached: adding: fits in the order of the call, and overflows in another
+orderedsums	21	7	reached: adding: overflows in another order than SQLite's
+orderedsums	518	172	reached: adding: refused
+orderedsums	18	6	reached: aggregates: avg after own writes
+orderedsums	43	14	reached: aggregates: avg by full table scan
+orderedsums	13	4	reached: aggregates: avg by index equality
+orderedsums	11	3	reached: aggregates: avg by primary key get
+orderedsums	7	2	reached: aggregates: avg by primary key range
+orderedsums	24	8	reached: aggregates: avg integer
+orderedsums	4	1	reached: aggregates: avg no rows
+orderedsums	59	19	reached: aggregates: avg real
+orderedsums	4	1	reached: aggregates: avg subquery after own writes
+orderedsums	16	5	reached: aggregates: avg subquery in SELECT
+orderedsums	10	3	reached: aggregates: avg with NULL left out
+orderedsums	77	25	reached: aggregates: min(x) integer
+orderedsums	8	2	reached: aggregates: min(x) no rows
+orderedsums	52	17	reached: aggregates: min/max winner first
+orderedsums	4	1	reached: aggregates: min/max winner last
+orderedsums	56	18	reached: aggregates: ok in a write transaction after its own writes
+orderedsums	3	1	reached: aggregates: repeated aggregate
+orderedsums	58	19	reached: aggregates: subquery in SELECT
+orderedsums	17	5	reached: aggregates: subquery in a write transaction after its own writes
+orderedsums	3	1	reached: aggregates: subquery with empty inner result
+orderedsums	37	12	reached: aggregates: sum after own writes
+orderedsums	110	36	reached: aggregates: sum by full table scan
+orderedsums	14	4	reached: aggregates: sum by index equality
+orderedsums	35	11	reached: aggregates: sum by primary key get
+orderedsums	18	6	reached: aggregates: sum by primary key range
+orderedsums	41	13	reached: aggregates: sum integer
+orderedsums	14	4	reached: aggregates: sum integer overflow
+orderedsums	17	5	reached: aggregates: sum no rows
+orderedsums	149	49	reached: aggregates: sum real
+orderedsums	8	2	reached: aggregates: sum real bits differ in reverse
+orderedsums	8	2	reached: aggregates: sum subquery after own writes
+orderedsums	33	11	reached: aggregates: sum subquery in SELECT
+orderedsums	19	6	reached: aggregates: sum with NULL left out
+orderedsums	58	19	reached: arithmetic: update that sets a column from itself that changed rows
+orderedsums	365	121	reached: changed both ways
+orderedsums	98	32	reached: changed both ways in a read-only transaction
+orderedsums	85	28	reached: commit of a transaction whose update or delete changed rows
+orderedsums	39	13	reached: commit of a transaction with a create index or a drop index
+orderedsums	173	57	reached: count(*): by full table scan
+orderedsums	28	9	reached: count(*): by index equality
+orderedsums	43	14	reached: count(*): by primary key get
+orderedsums	27	9	reached: count(*): by primary key range
+orderedsums	80	26	reached: count(*): ok in a read-only transaction
+orderedsums	56	18	reached: count(*): ok in a write transaction after its own writes
+orderedsums	41	13	reached: count(*): ok in a write transaction before writes
+orderedsums	4	1	reached: count(*): ok, 0 rows on an empty table
+orderedsums	4	1	reached: count(*): ok, 0 rows with WHERE filtering all rows
+orderedsums	3	1	reached: count(*): ok, all rows with WHERE
+orderedsums	14	4	reached: count(*): ok, all rows without WHERE
+orderedsums	60	20	reached: count(*): ok, some rows
+orderedsums	28	9	reached: create index attempt to write a readonly database
+orderedsums	28	9	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+orderedsums	108	36	reached: create index if not exists did its work in a write transaction
+orderedsums	56	18	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+orderedsums	75	25	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+orderedsums	66	22	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+orderedsums	116	38	reached: create table if not exists did its work in a write transaction
+orderedsums	114	38	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+orderedsums	183	61	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+orderedsums	82	27	reached: exact write errors: an update or a delete judged by the rules of order
+orderedsums	114	38	reached: groups: HAVING keeps all
+orderedsums	62	20	reached: groups: HAVING keeps none
+orderedsums	62	20	reached: groups: HAVING keeps some
+orderedsums	36	12	reached: groups: LIMIT cuts groups
+orderedsums	149	49	reached: groups: NULL key
+orderedsums	195	65	reached: groups: WHERE rejects an input
+orderedsums	124	41	reached: groups: after own writes
+orderedsums	7	2	reached: groups: aggregate and key order
+orderedsums	65	21	reached: groups: aggregate ascending
+orderedsums	112	37	reached: groups: aggregate descending
+orderedsums	177	59	reached: groups: aggregate order without LIMIT
+orderedsums	12	4	reached: groups: ascending index backward
+orderedsums	12	4	reached: groups: ascending index forward
+orderedsums	9	3	reached: groups: composite index backward
+orderedsums	9	3	reached: groups: composite index forward
+orderedsums	7	2	reached: groups: descending index backward
+orderedsums	18	6	reached: groups: descending index forward
+orderedsums	4	1	reached: groups: error in first group
+orderedsums	176	58	reached: groups: key only
+orderedsums	90	30	reached: groups: no result
+orderedsums	223	74	reached: groups: one result
+orderedsums	140	46	reached: groups: order by aggregate
+orderedsums	37	12	reached: groups: order by aggregate alias
+orderedsums	11	3	reached: groups: point miss
+orderedsums	225	75	reached: groups: result alias
+orderedsums	178	59	reached: groups: several results
+orderedsums	45	15	reached: groups: shared NULL key
+orderedsums	14	4	reached: groups: sort backward
+orderedsums	7	2	reached: groups: sort forward
+orderedsums	28	9	reached: groups: sort inside a group
+orderedsums	5	1	reached: joins: inner join with GROUP BY
+orderedsums	8	2	reached: joins: inner join with an aggregate
+orderedsums	7	2	reached: joins: join in a read-only transaction
+orderedsums	4	1	reached: joins: join in a write transaction
+orderedsums	7	2	reached: joins: join in a write transaction after a change of rows
+orderedsums	32	10	reached: orderedsums: HAVING: 1/1: no such table: prices
+orderedsums	75	25	reached: orderedsums: HAVING: ran
+orderedsums	39	13	reached: orderedsums: HAVING: refused
+orderedsums	176	58	reached: orderedsums: HAVING: rows
+orderedsums	8	2	reached: orderedsums: ORDER BY: 1/1: integer overflow
+orderedsums	39	13	reached: orderedsums: ORDER BY: 1/1: no such table: prices
+orderedsums	11	3	reached: orderedsums: ORDER BY: ran
+orderedsums	34	11	reached: orderedsums: ORDER BY: refused
+orderedsums	226	75	reached: orderedsums: ORDER BY: rows
+orderedsums	12	4	reached: orderedsums: all rows of a body: 1/1: integer overflow
+orderedsums	8	2	reached: orderedsums: all rows of a body: 1/1: no such table: parts
+orderedsums	18	6	reached: orderedsums: all rows of a body: 1/1: no such table: prices
+orderedsums	254	84	reached: orderedsums: all rows of a body: rows
+orderedsums	11	3	reached: orderedsums: all rows of a join: 1/1: integer overflow
+orderedsums	10	3	reached: orderedsums: all rows of a join: 1/1: no such table: parts
+orderedsums	19	6	reached: orderedsums: all rows of a join: 1/1: no such table: prices
+orderedsums	191	63	reached: orderedsums: all rows of a join: rows
+orderedsums	19	6	reached: orderedsums: all rows: 1/1: integer overflow
+orderedsums	38	12	reached: orderedsums: all rows: 1/1: no such table: prices
+orderedsums	271	90	reached: orderedsums: all rows: rows
+orderedsums	10	3	reached: orderedsums: beside a window function: 1/1: integer overflow
+orderedsums	35	11	reached: orderedsums: beside a window function: 1/1: no such table: prices
+orderedsums	20	6	reached: orderedsums: beside a window function: ran
+orderedsums	276	92	reached: orderedsums: beside a window function: rows
+orderedsums	5	1	reached: orderedsums: groups of a body: 1/1: integer overflow
+orderedsums	15	5	reached: orderedsums: groups of a body: 1/1: no such table: prices
+orderedsums	8	2	reached: orderedsums: groups of a body: ran
+orderedsums	111	37	reached: orderedsums: groups of a body: rows
+orderedsums	6	2	reached: orderedsums: groups of a join: 1/1: integer overflow
+orderedsums	5	1	reached: orderedsums: groups of a join: 1/1: no such table: parts
+orderedsums	10	3	reached: orderedsums: groups of a join: 1/1: no such table: prices
+orderedsums	12	4	reached: orderedsums: groups of a join: ran
+orderedsums	85	28	reached: orderedsums: groups of a join: rows
+orderedsums	7	2	reached: orderedsums: groups: 1/1: integer overflow
+orderedsums	29	9	reached: orderedsums: groups: 1/1: no such table: prices
+orderedsums	20	6	reached: orderedsums: groups: ran
+orderedsums	14	4	reached: orderedsums: groups: refused
+orderedsums	287	95	reached: orderedsums: groups: rows
+orderedsums	6	2	reached: orderedsums: subquery: 1/1: integer overflow
+orderedsums	35	11	reached: orderedsums: subquery: 1/1: no such table: parts
+orderedsums	19	6	reached: orderedsums: subquery: 1/1: no such table: prices
+orderedsums	26	8	reached: orderedsums: subquery: ran
+orderedsums	16	5	reached: orderedsums: subquery: refused
+orderedsums	254	84	reached: orderedsums: subquery: rows
+orderedsums	265	88	reached: path that delivers the order
+orderedsums	530	176	reached: path that sorts
+orderedsums	45	15	reached: roll back of a transaction whose update or delete changed rows
+orderedsums	11	3	reached: roll back of a transaction with a create index or a drop index
+orderedsums	961	320	reached: select read by the access that the model chooses
+orderedsums	31	10	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+orderedsums	1830	610	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+orderedsums	663	221	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+orderedsums	42	14	reached: several statements: a text in a read-only transaction
+orderedsums	70	23	reached: several statements: a text in a write transaction
+orderedsums	23	7	reached: several statements: commit of a read-only transaction in which a text failed
+orderedsums	5	1	reached: several statements: one commit of a text outside a transaction
+orderedsums	11	3	reached: several statements: roll back of a read-only transaction in which a text failed
+orderedsums	40	13	reached: several statements: stopped after a statement ran, in a read-only transaction
+orderedsums	40	13	reached: several statements: stopped at a middle statement: SQLite's error
+orderedsums	37	12	reached: upsert do update on a conflict in a write transaction ok
+orderedsums	376	125	reached: upsert in a read-only transaction attempt to write a readonly database
+orderedsums	1291	430	reached: upsert on a conflict ok
+orderedsums	1784	594	reached: upsert without a conflict ok
+orderedsums	63	21	update attempt to write a readonly database
