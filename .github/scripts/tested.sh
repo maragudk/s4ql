@@ -7,6 +7,8 @@
 # A merge of a pull request that was up to date with main has the tree of its head, on which CI has run. Such a push
 # prints code=false and site=false, so that no job runs, if all of this holds:
 #
+#   - This is the first attempt of the run. A run of a push that is started again after a job failed must not
+#     pass by skipping that job, and one that was skipped is started again to see every job.
 #   - The event is a push to main that is not forced, of one commit that merges a second parent, the head, into the
 #     commit before the push. So a direct push, and a push of more than the merge, run.
 #   - The commit before the push is an ancestor of the head, and the merge has the tree of the head. The run of the
@@ -22,8 +24,8 @@
 # In every other case, also when something here cannot be read, the decision is that of changes.sh. It is made apart from
 # changes.sh, since planted-bugs.sh asks changes.sh what the night has to run, and the night runs more than CI has.
 #
-# It reads what changes.sh event reads; REF, the ref of the push; GITHUB_REPOSITORY and GITHUB_SERVER_URL, which GitHub sets;
-# and NOW, the time in ISO 8601, for the tests. It needs git with the whole history, jq, and gh with a token that may read
+# It reads what changes.sh event reads; REF, the ref of the push; GITHUB_REPOSITORY, GITHUB_SERVER_URL, and
+# GITHUB_RUN_ATTEMPT, which GitHub sets; and NOW, the time in ISO 8601, for the tests. It needs git with the whole history, jq, and gh with a token that may read
 # actions, checks, and statuses. The tests are in tested_test.sh; run make test-changes.
 
 set -u
@@ -36,7 +38,7 @@ full() {
 	echo "tested: $1" >&2
 	printf '%s\n' "$decision"
 	case $decision in
-	*code=true*) echo "summary=Every job runs: code changed, and $1." ;;
+	*code=true*) echo "summary=Every job runs: code changed or may have, and $1." ;;
 	*) echo "summary=Only documents or the site changed." ;;
 	esac
 	exit 0
@@ -45,6 +47,7 @@ full() {
 [ "${EVENT:-}" = push ] || full 'this is no push'
 [ "${REF:-}" = refs/heads/main ] || full 'this is no push to main'
 [ "${FORCED:-}" = false ] || full 'the push may be forced'
+[ "${GITHUB_RUN_ATTEMPT:-}" = 1 ] || full 'the run is started again'
 case $decision in
 *code=true*) ;;
 *) full 'no code changed' ;;

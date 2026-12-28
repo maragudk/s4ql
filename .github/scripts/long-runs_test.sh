@@ -62,7 +62,7 @@ runs 'differential 3/16' '' . "3/16||||test -count=1 -run ^TestDifferential\$ -t
 runs 'defaults' '' . "||||test -count=1 -run ^TestDifferential_defaults\$ -timeout 20m ./internal/engine/ -defaultseeds 4000"
 runs 'simulation 1/4' '' . "1/4||100||test -count=1 -run ^TestSimulation\$ -timeout 20m -v ./internal/engine/"
 runs 'simulation 1/4' SEEDS=50 . "1/4||100||test -count=1 -run ^TestSimulation\$ -timeout 20m -v ./internal/engine/"
-runs 'simulation-core' '' . "|1000|||test -count=1 -run ^TestSimulation\$ -timeout 150m ./internal/core/"
+runs 'simulation-core' '' . "|1000|||test -count=1 -run ^TestSimulation\$ -timeout 150m -v ./internal/core/"
 runs 'bugs-core 2/4' '' . "2/4|1000|||test -count=1 -run ^TestSimulation_plantedBugs\$ -timeout 150m -v ./internal/core/"
 runs 'bugs-core 2/4' SEEDS= . "2/4|1000|||test -count=1 -run ^TestSimulation_plantedBugs\$ -timeout 150m -v ./internal/core/"
 runs 'bugs-engine 36/36' '' . "36/36||1000||test -count=1 -run ^TestSimulation_plantedBugs\$ -timeout 150m -v ./internal/engine/"
@@ -75,6 +75,13 @@ runs 'counts-driver' '' internal/sqlite/crosscheck "|||1|test -count=1 -timeout 
 
 count=$((count + 1))
 [ "$($SH "$script" seeds)" = 1000 ] || fail 'the number of seeds' 1000 "$($SH "$script" seeds)"
+
+for seeds in '1 true' 1x -1; do
+	count=$((count + 1))
+	rm -f "$dir/call"
+	(cd "$repo" && PATH="$dir/bin:$PATH" FAKE="$dir" SEEDS="$seeds" $SH "$script" bugs-core 1/2) >/dev/null 2>&1 && fail "SEEDS='$seeds'" 'a failure' 'none'
+	[ ! -f "$dir/call" ] || fail "SEEDS='$seeds'" 'no run' 'a run'
+done
 
 for arguments in '' differential simulation bugs-core bugs-engine 'defaults 1/2' 'simulation-core 1/2' 'counts-driver 1/2' other counts-other; do
 	count=$((count + 1))
@@ -111,7 +118,13 @@ fails 'a seed of the simulation' 'bugs-engine 1/2' '=== RUN   TestSimulation_pla
     --- FAIL: TestSimulation_plantedBugs/noRows (1.00s)
     --- FAIL: TestSimulation_plantedBugs/a_b (1.00s)' \
 	"- \`go test -run x ./internal/engine/ -replay 7\`, of TestSimulation_plantedBugs/noRows
-- \`S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation_plantedBugs\$/^a_b\$' ./internal/engine/\`"
+- \`S4QL_TEST_SHARD=1/2 env S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation_plantedBugs\$/^a_b\$' -timeout 150m -v ./internal/engine/\`"
+fails 'a whole test' defaults '--- FAIL: TestDifferential_defaults (1.00s)' \
+	"- \`go test -count=1 -run '^TestDifferential_defaults\$' -timeout 20m ./internal/engine/ -defaultseeds 4000\`"
+fails 'a whole recount' counts-driver '--- FAIL: TestGenerated (1.00s)' \
+	"- \`cd internal/sqlite/crosscheck && env S4QL_RECOUNT=1 go test -count=1 -timeout 20m -run '^TestGenerated\$' ./drivercheck\`"
+fails 'a sequence of a recount' counts-driver '    --- FAIL: TestGenerated/sequences/json-1 (1.00s)' \
+	"- \`cd internal/sqlite/crosscheck && go test -count=1 -timeout 20m -run '^TestGenerated\$/^sequences\$/^json-1\$' ./drivercheck\`"
 fails 'a timeout' 'simulation-core' 'panic: test timed out after 2h30m0s' '- `panic: test timed out after 2h30m0s`'
 fails 'nothing that is known' 'simulation-core' 'odd' '- No test is named. Read the end of the log.'
 
@@ -120,6 +133,11 @@ count=$((count + 1))
 long "CHANGE=$repo/$engine/TestSimulation.tsv" counts-simulation
 [ "$status" = 1 ] && grep -qF "S4QL_RECOUNT=1 go test -count=1 -run '^TestSimulation\$' ./internal/engine\`." "$dir/summary" && grep -q 'TestSimulation.tsv | 1 +' "$dir/summary" ||
 	fail 'a recount that changes a file' 'a failure with the command' "status $status, $(cat "$dir/summary")"
+g checkout -q . || exit 1
+count=$((count + 1))
+echo b >>"$repo/$engine/TestDifferential_defaults.tsv"
+long '' counts-transactions
+[ "$status" = 0 ] || fail 'a file that another recount changed' 'no failure' "status $status"
 g checkout -q . || exit 1
 count=$((count + 1))
 long "CHANGE=TestGenerated.tsv" counts-driver

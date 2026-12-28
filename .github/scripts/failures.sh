@@ -1,16 +1,16 @@
 #!/bin/sh
 # failures.sh reads the output of go test on standard input, and prints as Markdown each test that failed
 # and each failing sequence and seed with the command that replays it, for the summary of a job. $1 is
-# the package of the tests, as go test takes it, and $2 the environment that a test needs to run as it did.
+# the package of the tests, as go test takes it, and $2 the whole command that ran, with its settings.
 #
 # A seed of a simulation prints its own command after "replay it with: ". For a sequence of a generated test,
 # the command is made from the name of its subtest, sequences/<profile>-<seed>, and for any other test it
-# runs that test alone. A run that names no test, such as one that does not build or that ran past its
-# timeout, gives the lines that say so. The tests are in long-runs_test.sh.
+# is the command that ran, with that test alone. A run that names no test, such as one that does not build
+# or that ran past its timeout, gives the lines that say so. The tests are in long-runs_test.sh.
 
 set -u
 
-awk -v pkg="${1:?the package of the tests}" -v with="${2:-}" '
+awk -v pkg="${1:?the package of the tests}" -v command="${2:?the command that ran}" '
 	# pattern is the -run that runs the test of the name alone.
 	function pattern(name,    n, parts, i, p) {
 		n = split(name, parts, "/")
@@ -21,6 +21,16 @@ awk -v pkg="${1:?the package of the tests}" -v with="${2:-}" '
 			p = p (i > 1 ? "/" : "") "^" parts[i] "$"
 		}
 		return "\047" p "\047"
+	}
+	# alone is the command with the test of the name alone. A recount refuses to run a part of a test.
+	function alone(name,    text) {
+		text = command
+		if (name ~ /\//) {
+			sub(/S4QL_RECOUNT=1 /, "", text)
+			sub(/env go /, "go ", text)
+		}
+		if (!match(text, /-run [^ ]+/)) return text
+		return substr(text, 1, RSTART - 1) "-run " pattern(name) substr(text, RSTART + RLENGTH)
 	}
 	function show(line) {
 		if (!(line in shown)) {
@@ -52,7 +62,7 @@ awk -v pkg="${1:?the package of the tests}" -v with="${2:-}" '
 			else if (name ~ /^TestDifferential_defaults\/sequences\//)
 				show("- `go test -count=1 -run \047^TestDifferential_defaults$\047 -v " pkg " -defaultseed " seed " -defaultseeds 1`")
 			else
-				show("- `" with (with == "" ? "" : " ") "go test -count=1 -run " pattern(name) " " pkg "`")
+				show("- `" alone(name) "`")
 		}
 		for (i = 1; i <= odds; i++) show("- `" odd[i] "`")
 		if (count == 0) show("- No test is named. Read the end of the log.")

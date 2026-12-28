@@ -10,8 +10,8 @@ name: Premerge
 #	gh workflow run premerge.yml -f pr=123 -f profiles=windows,cte
 #	gh workflow run premerge.yml -f pr=123 -f profiles=all
 #
-# .github/scripts/profiles.sh chooses the planted bugs, and the summary of the run says which and why. The names add core
-# for the planted bugs of the core. With the input ref instead of pr, it runs on a branch without a pull request.
+# .github/scripts/profiles.sh chooses the planted bugs, and the summary of the run says which and why. Beside the
+# names, core stands for the planted bugs of the core, and auto for those that the script chooses. With the input ref instead of pr, it runs on a branch without a pull request.
 #
 # It fails at once if the change does not merge with main. Its result is the commit status premerge on the head of the
 # change, whose text names the commit of main that it was merged with: when main has moved on since, the status is of
@@ -30,7 +30,7 @@ on:
       ref:
         description: Instead of pr, a branch or a commit.
       profiles:
-        description: Whose planted bugs run, as names joined by commas, with core for those of the core; or auto, all, or none.
+        description: Whose planted bugs run, as names joined by commas, with core for those of the core and auto for those that the change touches; or all or none.
         default: auto
 
 concurrency:
@@ -286,6 +286,12 @@ jobs:
           head=$(plan head)
           base=$(plan base | cut -c 1-12)
           bugs="planted bugs of $(plan profiles)"
+          # A later run on the same head has the status, such as one with ref where this has pr.
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/status?per_page=100" --jq '.statuses[] | select(.context == "premerge") | .target_url')
+          [ "$latest" = "$RUN_URL" ] || {
+            echo "The status of $head is that of another run, $latest, and stays." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
           [ "$(plan core)" = '[]' ] || bugs="$bugs and core"
           failed=$(printf '%s' "$NEEDS" | jq -r '.plan.outputs as $plan | to_entries
             | map(select(.value.result != "success"

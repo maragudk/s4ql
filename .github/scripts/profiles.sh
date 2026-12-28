@@ -10,14 +10,16 @@
 #	summary=...: the decision and its reasons, in Markdown.
 #
 # Usage: sh profiles.sh BASE HEAD WANTED, where WANTED is all, none, auto or nothing for the rule below, or names
-# of profiles and core, joined by commas. An unknown name fails, and so does anything here that cannot be read.
+# joined by commas: of profiles, core, and auto. Names replace the rule, and auto among them adds it. An unknown or
+# empty name fails, and so does anything here that cannot be read.
 #
 # The rule. A profile is chosen if one of these holds:
 #
-#   - Bug: a planted bug of the profile stands in a function of internal/engine, outside its tests, that the
-#     change touches; or it is named on a line of bugs.go, export_test.go, or simulation_test.go that changes; or its
-#     entry in TestSimulation_plantedBugs changes. So what a bug breaks, how it is planted, and what must
-#     find it each choose its profile.
+#   - Bug: one of its planted bugs is in what the change touches. That is a function outside the tests that asks for
+#     the bug, or for a method of the engine's bugs that does, or for the fault of internal/expr that it stands for; a
+#     function of bugs.go that has it; a changed line of bugs.go, export_test.go, or simulation_test.go that names it;
+#     or its entry in TestSimulation_plantedBugs. A changed line of simulation_test.go may also compare
+#     the profile of a bug with it.
 #   - Generator: the definition of the profile in stmttest/profile.go changes, or the file that says that it
 #     "draws the calls of [Profile.X]", with X set in the definition, but for sequence.go, which says so of
 #     most, or a file of the list in owners below, for the models that judge the statements of a profile and for the
@@ -28,21 +30,25 @@
 # The planted bugs of the core run if a file of internal/core, internal/sim, internal/store, internal/format,
 # internal/s4qlpb, or internal/sqlite changes, but for a Markdown file and the cross-checks.
 #
-# Other changes choose nothing, such as one of internal/expr that no count shows, and the summary names those files of
-# the engine and of the SQL front end. They are no gap of a check that runs elsewhere: CI runs every planted bug
-# on up to 100 seeds on each change, Premerge runs the generated checks of every profile whatever is chosen, and the night
-# runs every bug at this size. WANTED adds to the rule what someone knows of a change and this does not.
+# The summary names each changed file of the engine, the SQL front end, and the generator that chooses nothing, such as
+# one of internal/expr that no count shows. These files are no gap of a check that runs elsewhere: CI runs every
+# planted bug on up to 100 seeds on each change, Premerge runs the generated checks of every profile whatever is
+# chosen, and the night runs every bug at this size.
 #
 # The tests are in profiles_test.sh; run make test-changes.
 
 set -u
 
 sim=internal/engine/simulation_test.go
+faults=internal/engine/bugs.go
 stmttest=internal/sql/stmt/stmttest
-counts=internal/engine/testdata/reached/TestSimulation.tsv
 
+# fail ends the script with the message $1. In a pipeline it ends that part alone, so it leaves a file, for which the
+# script looks before it prints a decision.
+tmp=
 fail() {
 	echo "profiles: $1" >&2
+	[ -z "$tmp" ] || : >"$tmp/failed"
 	exit 1
 }
 
@@ -86,14 +92,88 @@ entries() {
 }
 
 # at prints the file $2 as it is in the commit $1, and nothing if it has none.
-at() { git show "$1:$2" 2>/dev/null; }
+at() {
+	[ -n "$(git ls-tree "$1" -- "$2")" ] || return 0
+	git show "$1:$2" || fail "$2 cannot be read in $1"
+}
 
-# touched prints the lines that git diff with the options before -- gives for the paths, without its headers.
-touched() { git diff --no-renames "$@" | sed -n '/^[-+ ]/{/^+++ /d;/^--- /d;p;}'; }
+# touched prints the changed lines of the file $1, and with $2=-W the functions that they are in, without the headers.
+touched() {
+	git diff --no-renames "${2:--U0}" "$base" "$head" -- "$1" >"$tmp/diff" || fail "the change of $1 cannot be read"
+	sed -n '/^[-+ ]/{/^+++ /d;/^--- /d;p;}' "$tmp/diff"
+}
 
-# drawn prints the fields of a profile whose calls the file of stmttest draws.
+# drawn prints the fields of a profile whose calls the file of stmttest draws, before or after the change.
 drawn() {
-	[ "$1" = $stmttest/sequence.go ] || at "$head" "$1" | sed -n 's/.*draws the calls of \[Profile\.\([A-Za-z0-9]*\)\].*/\1/p'
+	[ "$1" != $stmttest/sequence.go ] || return 0
+	{ at "$base" "$1" && at "$head" "$1"; } | sed -n 's/.*draws the calls of \[Profile\.\([A-Za-z0-9]*\)\].*/\1/p' | sort -u
+}
+
+# drawers prints the Go names of the profiles of a generator: those of owners, and those that set a field of drawn.
+drawers() {
+	owners "$1" | tr ' ' '\n'
+	for field in $(drawn "$1"); do
+		awk -F '\t' -v field="$field" '$3 ~ "[ {]" field ": true" { print $1 }' "$tmp/definitions"
+	done
+}
+
+# aliases reads bugs.go, and prints what else asks for a bug: "bugs.method" for a method that asks for the bug, and
+# "FaultX" for a fault of internal/expr that the bug stands for, each with the name of the bug. The method fault, which
+# gives all of these faults, is none of its own.
+aliases() {
+	awk '
+		/^func / { method = ""; if (match($0, /^func \([a-z]+ \*?bugs\) [A-Za-z0-9]+/)) { method = substr($0, RSTART, RLENGTH); sub(/.* /, "", method) } }
+		/^}/ { method = "" }
+		{
+			rest = $0
+			while (match(rest, /\.[a-z][A-Za-z0-9]*/)) {
+				last = substr(rest, RSTART + 1, RLENGTH - 1)
+				rest = substr(rest, RSTART + RLENGTH)
+				if (method != "" && method != "fault") print "bugs." method "\t" last
+			}
+			if (match($0, /return expr\.Fault[A-Za-z0-9]+/)) print substr($0, RSTART + 12, RLENGTH - 12) "\t" last
+		}'
+}
+
+# within reads bugs.go as it is on one side of the change, + or -, and prints the names in the functions that the
+# change touches. Of the method fault and of what is in no function, touched has the changed lines.
+within() {
+	git diff --no-renames -U0 "$base" "$head" -- $faults >"$tmp/diff" || fail "the change of $faults cannot be read"
+	awk -v side="$1" '
+		FILENAME == ARGV[1] {
+			if ($1 != "@@") next
+			n = split(side == "+" ? $3 : $2, at, ",")
+			first = substr(at[1], 2) + 0
+			count = n > 1 ? at[2] : 1
+			for (i = first; i < first + (count > 1 ? count : 1); i++) changed[i] = 1
+			next
+		}
+		/^func / { body = ""; hit = 0; open = $0 !~ /\) fault\(/ }
+		open { body = body "\n" $0; if (FNR in changed) hit = 1 }
+		/^}/ { if (open && hit) print body; open = 0 }' "$tmp/diff" "$2"
+}
+
+# bugs prints the Go names of the profiles that have a planted bug in what the change does to the file.
+bugs() {
+	case $1 in
+	$faults)
+		at "$base" $faults >"$tmp/old"
+		at "$head" $faults >"$tmp/new"
+		{ touched "$1" | grep -oE '[A-Za-z][A-Za-z0-9]*'; { within - "$tmp/old"; within + "$tmp/new"; } | grep -oE '\.[a-z][A-Za-z0-9]*' | cut -c 2-; }
+		;;
+	internal/engine/export_test.go) touched "$1" | grep -oE '[a-z][A-Za-z0-9]*' ;;
+	"$sim") touched "$1" | grep -oE '"[a-z][A-Za-z0-9]*"|profile == stmttest\.[A-Z][A-Za-z0-9]*' | sed 's/.* //; s/"//g' ;;
+	*_test.go) ;;
+	*)
+		touched "$1" -W >"$tmp/lines"
+		grep -oE 'bugs\.[A-Za-z0-9]+|Fault[A-Z][A-Za-z0-9]*' "$tmp/lines"
+		grep -oE '\.[a-z][A-Za-z0-9]*' "$tmp/lines" | cut -c 2-
+		;;
+	esac | sort -u >"$tmp/words"
+	awk -F '\t' '
+		FILENAME == ARGV[1] { word[$1] = 1; next }
+		FILENAME == ARGV[2] { if ($1 in word) word[$2] = 1; next }
+		$2 in word || "stmttest." $1 in word { print $1 }' "$tmp/words" "$tmp/aliases" "$tmp/entries" | sort -u
 }
 
 # owners prints the Go names of the profiles that the file of stmttest is of.
@@ -110,6 +190,7 @@ owners() {
 	computed.go) echo Computed ;;
 	correlatedmodel.go) echo CorrelatedSubqueries ;;
 	countdistinctmodel.go) echo CountDistinct ;;
+	crossed.go) echo Crossed ;;
 	distinctmodel.go) echo Distinct ;;
 	dropcolumnmodel.go) echo DropColumns ;;
 	foreignkeys.go) echo ForeignKeys KeyUpdates ;;
@@ -138,12 +219,15 @@ owners() {
 
 at "$head" $stmttest/profile.go | definitions >"$tmp/definitions"
 at "$head" $sim | entries >"$tmp/entries" || fail "the planted bugs of $sim cannot be read"
+at "$head" $faults | aliases >"$tmp/aliases"
 [ -s "$tmp/definitions" ] && [ -s "$tmp/entries" ] || fail 'the tree has no profiles or no planted bugs'
 
-# The mode owners is for the tests, which check that each file and each profile of the list exists.
+# The mode owners is for the tests, which check that each file and each profile of the list exists, and that each field
+# that a file says it draws is of a profile or the file is in the list.
 if [ "$wanted" = owners ]; then
 	git ls-files "$stmttest/*.go" | while read -r file; do
 		for go in $(owners "$file"); do echo "$file $go"; done
+		[ -z "$(drawn "$file")" ] || [ -n "$(drawers "$file")" ] || echo "$file nothing"
 	done
 	exit 0
 fi
@@ -158,80 +242,72 @@ choose() {
 core=false
 : >"$tmp/chosen"
 : >"$tmp/unnamed"
-case $wanted in
-auto | '')
+
+# rule chooses by the rule at the top.
+rule() {
 	git diff --no-renames --name-only "$base" "$head" >"$tmp/files" || fail 'git diff failed'
 
-	# The bugs: every word after a dot in a function of the engine that changes, and every word on a changed line of
-	# the files that name the bugs.
-	{
-		touched -W "$base" "$head" -- 'internal/engine/*.go' ':!internal/engine/*_test.go' ':!internal/engine/bugs.go' | grep -oE '\.[a-z][A-Za-z0-9]*' | cut -c 2-
-		touched -U0 "$base" "$head" -- internal/engine/bugs.go internal/engine/export_test.go | grep -oE '[a-z][A-Za-z0-9]*'
-		touched -U0 "$base" "$head" -- $sim | grep -oE '"[a-z][A-Za-z0-9]*"' | tr -d '"'
-	} | sort -u >"$tmp/words"
-	at "$base" $sim >"$tmp/oldsim"
-	if [ -s "$tmp/oldsim" ]; then
-		entries <"$tmp/oldsim" >"$tmp/oldentries" || fail "the planted bugs of $sim before the change cannot be read"
-	else
-		: >"$tmp/oldentries"
-	fi
-	{
-		awk -F '\t' 'NR == FNR { word[$1] = 1; next } $2 in word { print $1 }' "$tmp/words" "$tmp/entries"
-		cat "$tmp/entries" "$tmp/oldentries" | sort | uniq -u | cut -f 1
-	} | sort -u >"$tmp/bugs"
-	while read -r go; do choose "$go" bug; done <"$tmp/bugs"
-
-	# The generators.
-	at "$base" $stmttest/profile.go | definitions | cat - "$tmp/definitions" | sort | uniq -u | cut -f 1 | sort -u >"$tmp/changed"
+	# The entries of the planted bugs, and the definitions of the profiles.
+	: >"$tmp/oldentries"
+	at "$base" $sim >"$tmp/old"
+	[ ! -s "$tmp/old" ] || entries <"$tmp/old" >"$tmp/oldentries" || fail "the planted bugs of $sim before the change cannot be read"
+	sort "$tmp/entries" "$tmp/oldentries" | uniq -u | cut -f 1 | sort -u >"$tmp/listed"
+	while read -r go; do choose "$go" bug; done <"$tmp/listed"
+	at "$base" $stmttest/profile.go | definitions | sort - "$tmp/definitions" | uniq -u | cut -f 1 | sort -u >"$tmp/changed"
 	while read -r go; do choose "$go" generator; done <"$tmp/changed"
-	while read -r file; do
-		case $file in
-		*_test.go) continue ;;
-		"$stmttest"/*.go) ;;
-		*) continue ;;
-		esac
-		for go in $(owners "$file"); do choose "$go" generator; done
-		for field in $(drawn "$file"); do
-			for go in $(awk -F '\t' -v field="$field" '$3 ~ "[ {]" field ": true" { print $1 }' "$tmp/definitions"); do choose "$go" generator; done
-		done
-	done <"$tmp/files"
 
 	# The counts: a row is an environment and a profile, what it reached, the least number, and the kind.
-	touched -U0 "$base" "$head" -- $counts | sed -n 's|^[-+][a-z]*/\([a-z0-9]*\)	.*|\1|p' | sort -u | while read -r name; do
+	touched internal/engine/testdata/reached/TestSimulation.tsv | sed -n 's|^[-+][a-z]*/\([a-z0-9]*\)	.*|\1|p' | sort -u >"$tmp/changed"
+	while read -r name; do
 		go=$(awk -F '\t' -v name="$name" '$2 == name { print $1 }' "$tmp/definitions")
 		[ -z "$go" ] || choose "$go" counts
-	done
+	done <"$tmp/changed"
 
 	while read -r file; do
+		reason=bug
 		case $file in
-		*.md | internal/sqlite/crosscheck/* | internal/sql/mutation/*) ;;
-		internal/core/* | internal/sim/* | internal/store/* | internal/format/* | internal/s4qlpb/* | internal/sqlite/*) core=true ;;
-		*_test.go | */testdata/*) ;;
-		internal/engine/bugs.go | $stmttest/profile.go) ;;
-		internal/engine/*.go)
-			touched -W "$base" "$head" -- "$file" | grep -oE '\.[a-z][A-Za-z0-9]*' | cut -c 2- | sort -u >"$tmp/words"
-			awk -F '\t' 'NR == FNR { word[$1] = 1; next } $2 in word { found = 1 } END { exit !found }' "$tmp/words" "$tmp/entries" || echo "$file" >>"$tmp/unnamed"
+		*.md | */testdata/* | internal/sqlite/crosscheck/* | internal/sql/mutation/*) continue ;;
+		$stmttest/profile.go | $stmttest/*_test.go) continue ;;
+		$stmttest/*.go)
+			drawers "$file" >"$tmp/found"
+			reason=generator
 			;;
-		"$stmttest"/*.go) [ -n "$(owners "$file")$(drawn "$file")" ] || echo "$file" >>"$tmp/unnamed" ;;
-		internal/sql/*.go | internal/expr/*.go | internal/jsondoc/*.go) echo "$file" >>"$tmp/unnamed" ;;
+		internal/*.go) bugs "$file" >"$tmp/found" || exit 1 ;;
+		internal/*) : >"$tmp/found" ;;
+		*) continue ;;
+		esac
+		while read -r go; do choose "$go" $reason; done <"$tmp/found"
+		case $file in
+		internal/core/* | internal/sim/* | internal/store/* | internal/format/* | internal/s4qlpb/* | internal/sqlite/*) core=true ;;
+		"$sim") [ -s "$tmp/found" ] || [ -s "$tmp/listed" ] || echo "$file" >>"$tmp/unnamed" ;;
+		internal/engine/export_test.go) [ -s "$tmp/found" ] || echo "$file" >>"$tmp/unnamed" ;;
+		*_test.go) ;;
+		internal/engine/*.go | internal/sql/*.go | internal/expr/*.go | internal/jsondoc/*.go) [ -s "$tmp/found" ] || echo "$file" >>"$tmp/unnamed" ;;
 		esac
 	done <"$tmp/files"
-	;;
+}
+
+case $wanted in
 all)
 	core=true
-	cut -f 1 "$tmp/entries" | sort -u >"$tmp/bugs"
-	while read -r go; do choose "$go" asked; done <"$tmp/bugs"
+	cut -f 1 "$tmp/entries" | sort -u >"$tmp/changed"
+	while read -r go; do choose "$go" asked; done <"$tmp/changed"
 	;;
 none) ;;
 *)
-	for name in $(echo "$wanted" | tr ',' ' '); do
-		if [ "$name" = core ]; then
-			core=true
-			continue
-		fi
-		go=$(awk -F '\t' -v name="$name" '$2 == name { print $1 }' "$tmp/definitions")
-		[ -n "$go" ] || fail "no profile has the name '$name'"
-		choose "$go" asked
+	case ,$wanted, in
+	*,,* | *' '*) [ -z "$wanted" ] || fail "'$wanted' has an empty name or a space" ;;
+	esac
+	for name in $(echo "${wanted:-auto}" | tr ',' ' '); do
+		case $name in
+		auto) rule ;;
+		core) core=true ;;
+		*)
+			go=$(awk -F '\t' -v name="$name" '$2 == name { print $1 }' "$tmp/definitions")
+			[ -n "$go" ] || fail "no profile has the name '$name'"
+			choose "$go" asked
+			;;
+		esac
 	done
 	;;
 esac
@@ -273,6 +349,7 @@ why=$(sort -u "$tmp/chosen" | awk -F '\t' '{ if ($1 != last) printf "%s%s (%s", 
 summary="Planted bugs of the engine: $bugs in $shards shards${why:+, of $why}. Those of the core: $([ "$core" = true ] && echo "all, in $coreshards shards" || echo none)."
 [ ! -s "$tmp/unnamed" ] || summary="$summary These files choose no profile: $(sed 's/.*/`&`/' "$tmp/unnamed" | paste -s -d , - | sed 's/,/, /g')."
 
+[ ! -e "$tmp/failed" ] || exit 1
 echo "profiles=$profiles"
 echo "share=$share"
 echo "engine=$(matrix "$shards")"

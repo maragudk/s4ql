@@ -62,14 +62,13 @@ log=$(mktemp) || exit 1
 trap 'rm -f "$log" "$log.status"' EXIT
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 
-# run the command after the package $1 and the settings $2, which are set for the command, and exit with its status if
-# it fails. failures.sh names both in the command that runs a failed test again.
+# run the command after the package $1, and exit with its status if it fails. failures.sh names it, with the settings
+# of the shard, in the command that runs a failed test again.
 run() {
 	pkg=$1
-	with=$2
-	shift 2
+	shift
 	{
-		env $with "$@" 2>&1
+		"$@" 2>&1
 		echo $? >"$log.status"
 	} | tee "$log"
 	status=$(cat "$log.status")
@@ -77,7 +76,7 @@ run() {
 	{
 		echo "### $what${shard:+ $shard}"
 		echo
-		sh "$dir/failures.sh" "$pkg" "${before:-}$with" <"$log"
+		sh "$dir/failures.sh" "$pkg" "${before:-}$parts$*" <"$log"
 		echo
 	} >>"$summary"
 	exit "$status"
@@ -87,37 +86,43 @@ run() {
 recount() {
 	before=${3:+cd $3 && }
 	cd "${3:-.}" || exit 1
-	reached=$1/testdata/reached
-	git ls-files --error-unmatch "$reached/$2.tsv" >/dev/null || exit 1
-	run "$1" '' env S4QL_RECOUNT=1 go test -count=1 -timeout 20m -run "^$2\$" "$1"
+	# The one file that the recount writes: another run in the same checkout may have changed its own.
+	reached=$1/testdata/reached/$2.tsv
+	git ls-files --error-unmatch "$reached" >/dev/null || exit 1
+	run "$1" env S4QL_RECOUNT=1 go test -count=1 -timeout 20m -run "^$2\$" "$1"
 	changed=$(git status --porcelain -- "$reached") || exit 1
 	[ -n "$changed" ] || exit 0
 	git --no-pager diff -- "$reached"
 	{
 		echo "### $what"
 		echo
-		echo "The files of counts are not those of this tree. Commit those of the artifact of this job, or write them again with"
+		echo "The file of counts is not that of this tree. Commit the one in the artifact of this job, or write it again with"
 		echo "\`${before}S4QL_RECOUNT=1 go test -count=1 -run '^$2\$' $1\`."
 		echo
 		git diff --stat -- "$reached" | sed 's/^/    /'
 		echo
 	} >>"$summary"
-	echo "long-runs: the files of counts in $reached are not those of this tree" >&2
+	echo "long-runs: $reached is not that of this tree" >&2
 	exit 1
 }
 
 seeds=${SEEDS:-$seeds}
+case $seeds in
+*[!0-9]*) usage "SEEDS is '$seeds', and not a number" ;;
+esac
 unset S4QL_TEST_SHARD
+parts=
 if [ -n "$shard" ]; then
 	export S4QL_TEST_SHARD="$shard"
+	parts="S4QL_TEST_SHARD=$shard ${S4QL_BUG_PROFILES:+S4QL_BUG_PROFILES=$S4QL_BUG_PROFILES }${S4QL_BUG_SHARE:+S4QL_BUG_SHARE=$S4QL_BUG_SHARE }"
 fi
 case $what in
-differential) run $engine '' go test -count=1 -run '^TestDifferential$' -timeout 40m -v $engine -sequences $sequences ;;
-defaults) run $engine '' go test -count=1 -run '^TestDifferential_defaults$' -timeout 20m $engine -defaultseeds $defaultseeds ;;
-simulation) run $engine S4QL_ENGINE_SIM_SEEDS=$simulations go test -count=1 -run '^TestSimulation$' -timeout 20m -v $engine ;;
-simulation-core) run $core S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation$' -timeout 150m $core ;;
-bugs-core) run $core S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $core ;;
-bugs-engine) run $engine S4QL_ENGINE_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $engine ;;
+differential) run $engine go test -count=1 -run '^TestDifferential$' -timeout 40m -v $engine -sequences $sequences ;;
+defaults) run $engine go test -count=1 -run '^TestDifferential_defaults$' -timeout 20m $engine -defaultseeds $defaultseeds ;;
+simulation) run $engine env S4QL_ENGINE_SIM_SEEDS=$simulations go test -count=1 -run '^TestSimulation$' -timeout 20m -v $engine ;;
+simulation-core) run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation$' -timeout 150m -v $core ;;
+bugs-core) run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $core ;;
+bugs-engine) run $engine env S4QL_ENGINE_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $engine ;;
 counts-differential) recount ./internal/engine TestDifferential ;;
 counts-defaults) recount ./internal/engine TestDifferential_defaults ;;
 counts-transactions) recount ./internal/engine TestConn_differential ;;

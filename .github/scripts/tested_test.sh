@@ -110,7 +110,7 @@ passed() {
 # named in $1. $6 sets other variables.
 decide() {
 	count=$((count + 1))
-	got=$(cd "$repo" && env PATH="$dir/bin:$PATH" FAKE="$dir/fake" FAKEHEAD="$sha" GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=https://github.com \
+	got=$(cd "$repo" && env PATH="$dir/bin:$PATH" FAKE="$dir/fake" FAKEHEAD="$sha" GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ATTEMPT=1 \
 		NOW=2026-12-28T10:00:00Z EVENT=push REF=refs/heads/main FORCED=false BEFORE="$before" HEAD="$2" ${6:-} $SH "$script" 2>"$dir/log")
 	status=$?
 	if [ "$status" != 0 ] || [ "$(printf '%s\n' "$got" | sed '$d')" != "$(printf 'code=%s\nsite=%s' "$3" "$4")" ] ||
@@ -129,6 +129,8 @@ decide 'a push to another branch' "$merged" true true 'no push to main' REF=refs
 decide 'a push without a ref' "$merged" true true 'no push to main' REF=
 decide 'a forced push' "$merged" true true 'forced' FORCED=true
 decide 'a push that does not say whether it was forced' "$merged" true true 'forced' FORCED=
+decide 'a run that is started again' "$merged" true true 'started again' GITHUB_RUN_ATTEMPT=2
+decide 'a run without the number of its attempt' "$merged" true true 'started again' GITHUB_RUN_ATTEMPT=
 decide 'a direct push of the head' "$head" true true 'not a merge'
 decide 'a push of the merge and a commit after it' "$more" true true 'not a merge'
 decide 'a push of a commit and then the merge' "$late" true true 'more than the merge'
