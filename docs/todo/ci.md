@@ -4,9 +4,10 @@
 
 - **Fixed: twelve shards of the nightly's `simulation-engine` failed for three causes** in [run 52209539740](https://github.com/maragudk/s4ql/actions/runs/52209539740), none of them a wrong answer of s4ql. One seed that failed without any bug was reported by the 11 bugs that drew it, and two panics each ended a shard and hid the bugs after it.
 - **A panic is a failure of its seed now,** with its stack and the command that replays it, and the shard goes on.
-- **A seed that fails without a bug is reported once,** by a control: 87 subtests of `TestSimulation_plantedBugs`, one for each profile and workload that bugs run on, over the same 28 shards.
-- **The control costs about a tenth of `simulation-engine`, by estimate 240 of 2,600 runner-minutes.** It is 9% of the time of the seeds that the shards ran before, by the time of 12 clean seeds of each profile and workload on the Mac Mini and the finds that the logs of that run count.
-- **Open: let the control replace the clean runs of each bug.** A bug runs each seed that finds it again without the bug, and by the same estimate that is a third of `simulation-engine`, 880 runner-minutes. With the control, that run is needed only for a seed whose find is not on the bug's list, since a night whose control fails does not count as passed.
+- **A seed that fails without a bug is reported once,** by a control: 88 subtests of `TestSimulation_plantedBugs`, one for each profile and workload that bugs run on, over the same shards.
+- **The control costs 224 runner-minutes, 9% on top of the planted bugs of the engine.** [Run 52243482983](https://github.com/maragudk/s4ql/actions/runs/52243482983) on the branch passed, with 2,715 runner-minutes in `simulation-engine` for 88 controls and the bugs, and 3,354 in all.
+- **Four more shards, 32.** The longest `go test` of that run was within three minutes of its timeout of 150, in shard 21, and the shares of the bugs move with each bug that is added.
+- **Open: let the control replace the clean runs of each bug.** A bug runs each seed that finds it again without the bug, and by an estimate from the finds in the logs of the first run and the time of a clean seed on the Mac Mini, that is a third of `simulation-engine`, 880 runner-minutes. With the control, that run is needed only for a seed whose find is not on the bug's list, since a night whose control fails does not count as passed.
 
 ## The benchmark suite in the job `crosscheck`, 2026-12-28
 

@@ -89,7 +89,7 @@ With an index on `(a desc, b)`, 65 of 60,000 statements such as `where a = 1 gro
 ### What I did
 
 - **Panics.** The simulation runs each task on a goroutine of its own, so a panic ended the process. `/internal/sim/sim.go` recovers it and fails the run with a `sim.PanicError` that holds the stack. The planted-bug tests of the engine and of the core treat it as a failure of the seed, also where another violation of that seed is on the bug's list.
-- **The control.** `TestSimulation_plantedBugs` of the engine has 87 more subtests at night, `control <profile> <workload>`. A bug leaves out a seed that fails without it, and fails only after 20 of them. In a run without the control, the test itself reports the seeds that were left out.
+- **The control.** `TestSimulation_plantedBugs` of the engine has 88 more subtests at night, `control <profile> <workload>`. A bug leaves out a seed that fails without it, and fails only after 20 of them. In a run without the control, the test itself reports the seeds that were left out.
 - **The review.** One reviewer on Opus and one on codex with `gpt-6.3-astra` read b2fec665. Both found that the new model settled a plain `union all` that each reader merges, that a filter that names a control ran nothing, and that a shard alone can pass over a clean failure whose control is in another. The first two are fixed. The third is what reporting a seed once means, and such a shard now logs "NOT CHECKED". Codex also found a `recover` in the simulated consumer that would have hidden a panic of the engine, and it now takes only its own.
 
 ### Why
@@ -106,7 +106,7 @@ The first version of the model's fix passed its test, which had only a `union al
 
 ### What I learned
 
-The control costs 9% of the time of the seeds that `simulation-engine` ran before, by estimate 240 of 2,624 runner-minutes. The clean runs of each bug, which were there already, cost a third.
+The control was estimated at 240 runner-minutes before it was built, 9% of what `simulation-engine` ran before, and measured at 224 in run 52243482983, which passed on 42b5d300. The clean runs of each bug, which were there already, cost a third by the same estimate. One shard of that run took 147 of the 150 minutes that it has, so there are 32 shards now.
 
 ### What was tricky
 
