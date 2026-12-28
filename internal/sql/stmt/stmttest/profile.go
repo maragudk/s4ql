@@ -724,7 +724,7 @@ var (
 	InsertOrder = &Profile{Name: "insertorder", slot: 66, Weights: weights(2, 14, 10, 0, 2, 1, 0, 0), Transactions: 4, InsertOrders: true}
 	// BodyChain writes selects over chains of mostly two to five bodies, and inserts of them: a body reads the rows of one with an ORDER BY and
 	// a LIMIT, a DISTINCT, groups, a window function, an arm of a compound, or a join, in the order in which SQLite gives them, which
-	// shows in the sign of a zero and in a sum. A check judges each statement by its text.
+	// shows in the sign of a zero and in a sum. The text of each says what it must give.
 	BodyChain = &Profile{Name: "bodychains", slot: 68, Weights: weights(2, 5, 20, 0, 2, 1, 0, 0), Transactions: 4, BodyChains: true}
 	// Crossed writes the operators that fail, in arithmetic, a long text, a LIKE, a CASE, and an IN of a list,
 	// beside conditions that are true, false, and NULL, in and out of an OR and of a subquery, over the row around

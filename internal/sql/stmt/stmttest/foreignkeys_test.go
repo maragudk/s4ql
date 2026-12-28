@@ -72,7 +72,7 @@ func TestCascadeRefusals(t *testing.T) {
 			is.NotError(t, err)
 			var want []string
 			if test.table != "" {
-				want = []string{fmt.Sprintf("s4ql: not supported: %v (at offset %v)", stmttest.SelectCascaded, strings.Index(test.src, "from "+test.table)+len("from "))}
+				want = []string{fmt.Sprintf("s4ql: not supported: INSERT of a SELECT that reads a table whose rows ON UPDATE CASCADE of its DO UPDATE changes (at offset %v)", strings.Index(test.src, "from "+test.table)+len("from "))}
 			}
 			is.EqualSlice(t, want, stmttest.CascadeRefusals(s, cascading{}))
 		})

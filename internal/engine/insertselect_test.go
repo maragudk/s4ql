@@ -1174,6 +1174,8 @@ func TestEngine_insertSelectCascaded(t *testing.T) {
 			"insert into p (k, u) select max(k), 20 from n where exists (select * from |s where s.k = n.k)" + update,
 			"insert into p (k, u) select max(k), 20 from n where k in (select k from |s)" + update,
 			"insert into p (k, u) select 1, (select max(ref) + 20 from |s)" + update,
+			"insert into p (k, u) select max(n.k), 20 from n join p as o on o.k = n.k and n.k in (select k from |s) where true" + update,
+			"insert into p (k, u) select k, 20 from n group by k having k in (select k from |s)" + update,
 			// SQLite reads the rows of a select of the table itself first, and does not have to for the other one.
 			"insert into p (k, u) select max(p.k), max(s.ref) + 20 from p join |s on s.k = p.k where true" + update,
 		} {

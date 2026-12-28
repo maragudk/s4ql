@@ -344,5 +344,22 @@ Over a table with an `exists` beside it, s4ql gives the groups in the order of t
 ### Checks
 
 - **By hand:** `TestEngine_bodyArrival`, `TestEngine_groupsTogether`, `TestEngine_groupsUnsure`, and `TestEngine_windowBody`, against SQLite.
-- **The profile `insertorder`** draws such bodies too, with zeros of both signs, reals whose sum follows the order, and integers that overflow. The planted bugs are `windowBodyScanned`, `bodyDistinctSorted`, `bodyGroupsAscend`, `groupsKnowWhere`, `groupsLoseBody`, `groupsKnowNothing`, `groupsReadForward`, `groupsExistsLast`, and `groupsRowConstant`. `stmttest.GroupsUnsureRefusals` says where the refusal may come.
+- **The profile `insertorder`** draws such bodies too, with zeros of both signs, reals whose sum follows the order, and integers that overflow. The planted bugs are `windowBodyScanned`, `bodyDistinctSorted`, and `bodyGroupsAscend`. Those of the order of the groups are in [`bodychains`](#bodies-in-bodies-2026-12-28). `stmttest.GroupsUnsureRefusals` says where the refusal may come.
 - **Three excuses of the checks are gone.** They took any real beside equal integers for a sum over a body with a `row_number()`, and turned the windows of a body into the order of its table. They hid other answers: another group that a `limit` kept, and a `sum` of 0 for 1. The models of windows and of `distinct` now give SQLite's order in a body, and the checks hold s4ql to it.
+
+## Bodies in bodies, 2026-12-28
+
+Each rule [above](#the-order-of-a-body-2026-12-27) was right for one body, and three were wrong for a composition of them. A `sum` then gave a value where SQLite's overflows, or a `min` showed the other zero.
+
+- **A `group by` over a `union all` took the order of an `order by` in its first arm.** SQLite knows no order of the rows of several arms, and sorts the groups. s4ql sorts them now too (`level.readsArms`). Nothing more is refused.
+- **Groups beside a window function took the directions of the `order by` of the compound around them.** SQLite computes such groups in a `select` of their own, which the `order by` does not reach, and gives them ascending. So does s4ql (`level.turnsGroups`).
+- **A `distinct` over a join of a `union all` counted as settled.** SQLite gives the rows of such a join [arm by arm](union.md#the-order-of-a-union-b-union-all-c-2026-12-27), and the `distinct` keeps the first of each in that order. What reads its rows is now treated as if it read the join (`level.passes`): an integer `sum` overflows where any order does, and a `limit`, a `min`, or a `max` in which a zero could show is refused. A `count` or a `max` of integers runs.
+
+The first two take away a wrong rule and add none.
+
+### Checks
+
+- **By hand:** `TestEngine_groupsOfArms`, `TestEngine_groupsBesideWindow`, and `TestEngine_joinedBodyDistinct`, against SQLite.
+- **The profile [`bodychains`](../../internal/sql/stmt/stmttest/README.md#chains-of-bodies),** in slot 68, draws chains of mostly two to five bodies over zeros of both signs, integers near the limits, and ties, in the four generated checks. It holds the planted bugs `groupsKnowWhere`, `groupsLoseBody`, `groupsReadForward`, `groupsExistsLast`, `groupsRowConstant`, `groupsKnowNothing`, `groupsTakeArm`, `groupsTurnWindow`, `distinctOrders`, `meetsArmsSame`, and `selectedCascaded`.
+- **The judge had the same blind spot** for a `distinct` over a join (`unionJoins.read`), and judged the `select` of an `insert` by none of these rules. Both are mended.
+

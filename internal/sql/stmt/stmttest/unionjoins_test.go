@@ -67,6 +67,25 @@ func TestUnionJoinRefusals(t *testing.T) {
 	}
 }
 
+func TestReadsBody(t *testing.T) {
+	for src, reads := range map[string]bool{
+		"select k from (select k from t)":                           true,
+		"with x as (select k from t) select k from x":               true,
+		"insert into t select k from (select k from t)":             true,
+		"with x as (select k from t) insert into t select k from x": true,
+		"insert into t select k from t":                             false,
+		"insert into t values (1)":                                  false,
+		"select k from t":                                           false,
+		"delete from t":                                             false,
+	} {
+		t.Run("should know whether a body is read in "+src, func(t *testing.T) {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			is.Equal(t, reads, stmttest.ReadsBody(s))
+		})
+	}
+}
+
 func TestZeroKeyRefusals(t *testing.T) {
 	columnsOf := func(name string) (string, []stmttest.TableColumn) {
 		return "k", []stmttest.TableColumn{{Name: "k", Type: "INT"}, {Name: "z", Type: "REAL"}}

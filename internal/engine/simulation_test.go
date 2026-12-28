@@ -9041,8 +9041,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"extremeNull":  `\b(min|max)\(`, "roundEven": `round\(`,
 		// The insert, or the rows of its table after it.
 		"groupsKnowWhere": ` where (q\d+\.)?g (=|in) | where exists | group by q\d+\.k, q\d+\.k` + ofChains, "groupsKnowNothing": ` where (q\d+\.)?g (=|in) ` + ofChains, "groupsLoseBody": ` join m as q\d+ on ` + ofChains,
-		"groupsReadForward": ` left join ` + ofChains, "groupsExistsLast": ` where exists ` + ofChains, "groupsRowConstant": ` group by q\d+\.k, q\d+\.k` + ofChains, "groupsTakeArm": ` union all ` + ofChains, "groupsTurnWindow": ` over \(\)` + ofChains,
-		"distinctOrders": `select distinct ` + ofChains, "meetsArmsSame": ofInserts, "selectedCascaded": ` into parents .*\bchildren\b`,
+		"groupsReadForward": ` left join ` + ofChains, "groupsExistsLast": ` where exists ` + ofChains, "groupsRowConstant": ` group by q\d+\.\w, q\d+\.\w` + ofChains, "groupsTakeArm": ` union all ` + ofChains, "groupsTurnWindow": ` over \(\)` + ofChains,
+		"distinctOrders": `select distinct ` + ofChains, "meetsArmsSame": ofInserts, "selectedCascaded": ` into parents .*\bchildren\b|\* from (parents|children) order by k|of the table (parents|children)\b`,
 		"meetsTaken": ofInserts, "meetsUnmoved": ` do update set [ku] = |of the table [dw]\b`, "meetsZeroSame": ` (into|from) d\b|of the table d\b`, "mergedDescends": ofInserts, "mergedDrawn": ofInserts, "meetsInKey": ` (into|from) w\b|of the table w\b`,
 		"lowerUnicode": `lower\(` + written(`[^\x00-\x7f]`), "hexNull": `hex\(` + written(`(""|null)`), "hexLower": `hex\(` + written(`"[^"]*[a-f]`),
 		"concatTurned": `\|\|` + written(""), "concatNull": `\|\|` + written("null"),
@@ -9303,7 +9303,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				// The tables of the profile, or a log that is wrong.
 				form = regexp.MustCompile(`(?i)\b(hub|parts|crates)\b|the log is broken: |^no instance runs a write |: change\.create_index\.columns\[`)
 			}
-			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
+			// The bugs of the order of groups show in the table of an insert too.
+			grouped := b.profile != stmttest.BodyChain && (strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool"))
 			// The probes of the spools that start in Go name no aggregate, and nor do the statements of two
 			// bugs of ORDER BY.
 			uncharged := strings.HasSuffix(bug, "Uncharged") || bug == "nameOrderColumn" || bug == "nameValuePosition"

@@ -977,7 +977,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		form := stmttest.RaisedForm{Sorted: true, Windowed: !all, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
 		for _, text := range raised.Demands(form) {
 			failure := p.trial(o, text, args)
-			if failure == stmttest.GivenOverflow && raised.Raised(failure) == "" && isSelect && sel.Body != nil && p.trial(o, firstStatement(src), args) == "" {
+			if failure == stmttest.GivenOverflow && raised.Raised(failure) == "" && stmttest.ReadsBody(s) && p.trial(o, firstStatement(src), args) == "" {
 				// A body can give its rows in another order in this text than in the statement, whose sum does not overflow.
 				continue
 			}

@@ -384,11 +384,16 @@ func (b build) apart(ctx context.Context, s *scan, d *distinct, set []int, terms
 	if r.numbersRows(s.table, &Order{Columns: terms}, total) {
 		return true, nil
 	}
-	for k, it := range r.items {
-		// The columns tell rows of a UNION ALL apart but for those that are the same, and the numbers of these differ, or the signs of
-		// their zeros.
-		if number := it.window != nil && it.window.expression.Window.Function == stmt.WindowRowNumber; b.level.alike && (number || d == nil && !b.how.bugs.meetsZeroSame && !b.how.bugs.meetsArmsSame && it.plain == nil && b.level.meets.reals[k] && b.level.gives(k)) {
-			return false, nil
+	if b.level.alike {
+		// The columns tell the rows of a UNION ALL apart but for those that are the same, and the numbers of these differ, or the signs of
+		// their zeros. A DISTINCT leaves one of the latter.
+		zeros := d == nil && !b.how.bugs.meetsZeroSame && !b.how.bugs.meetsArmsSame
+		for k, it := range r.items {
+			numbered := it.window != nil && it.window.expression.Window.Function == stmt.WindowRowNumber
+			signed := it.plain == nil && b.level.meets.reals[k] && b.level.gives(k)
+			if numbered || zeros && signed {
+				return false, nil
+			}
 		}
 	}
 	indexes, ok, err := b.tells(ctx, s, holds)

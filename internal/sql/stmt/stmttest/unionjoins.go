@@ -46,6 +46,11 @@ func selectsOf(s stmt.Statement) []*stmt.Select {
 	return selects
 }
 
+// ReadsBody reports whether the select s, or that of the insert s, reads a CTE or a subquery in FROM.
+func ReadsBody(s stmt.Statement) bool {
+	return slices.ContainsFunc(selectsOf(s), func(q *stmt.Select) bool { return q.Body != nil })
+}
+
 // unionJoinsOf reads the selects of the statement s.
 func unionJoinsOf(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) *unionJoins {
 	u := &unionJoins{columnsOf: columnsOf}

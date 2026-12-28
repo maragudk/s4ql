@@ -10,7 +10,7 @@ import (
 // bodyChainSequence draws the calls of [Profile.BodyChains]: selects over chains of mostly two to five bodies, each of which reads the one
 // before it, and inserts of the rows of such a chain, each before a read of its table. The order of the rows of each body shows in the
 // sign of a zero, in the last bits of a sum, or in its overflow. The tables have no index, so that SQLite has one order for the rows of
-// most of them. A check judges each by its text alone.
+// most of them. The text of each says what it must give: see [Profile.JudgedByText].
 type bodyChainSequence struct {
 	setup []string
 	// keys write the rows of the parents and the children again.
@@ -364,6 +364,13 @@ func (d *bodyChainDraw) cascading() string {
 	last := "select max(k), max(" + u + ") + 20, max(z)" + from
 	if d.r.IntN(3) == 0 {
 		last = "select 2, count(*) + 40, min(z)" + from + " where " + u + d.pick(" > 9", " < 9", " = 1")
+	}
+	switch d.r.IntN(6) {
+	case 0:
+		last = "select max(k), max(g) + 20, max(z) from m where " + d.pick("k in (select k from "+table+")", "exists (select 1 from "+table+" as e where e.k = m.k)")
+	case 1:
+		as := d.alias()
+		last = "select max(m.k), max(m.g) + 20, max(m.z) from m join " + table + " as " + as + " on " + as + ".k = m.k"
 	}
 	return "insert into parents select 1, " + d.pick("11", "12") + ", 0.0 union all " + last + map[bool]string{true: "", false: " where true"}[strings.Contains(last, " where ")] +
 		" on conflict (k) do update set " + d.pick("u = excluded.u", "u = excluded.u", "u = excluded.u, z = excluded.z", "z = excluded.z")

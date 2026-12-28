@@ -518,7 +518,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 				// SQLite computes what names no table of a join before it reads a row, unless it is an operator of r.
 				e = raised.err
 			}
-			if e == "1/1: integer overflow" && isSelect && (kind == otherSumKind || r.Raised(raised.err) == "" && sel.Body != nil && o.trial(t, c.Src, args, false).err == "") {
+			if e == "1/1: integer overflow" && (isSelect && kind == otherSumKind || r.Raised(raised.err) == "" && stmttest.ReadsBody(s) && want.err == "") {
 				// SQLite adds the integers of got without an overflow, on another path or in the text of the statement itself, whose
 				// rows a body can give in another order than that of this text. An abs has an error of its own.
 				continue
