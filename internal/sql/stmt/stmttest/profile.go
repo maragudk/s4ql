@@ -281,6 +281,9 @@ type Profile struct {
 	// InsertOrders makes every call one of [insertOrderSequence]: an insert with ON CONFLICT of rows that meet, a select that
 	// shows the order of the rows of a body, or a write to its tables. The area of these is off without it.
 	InsertOrders bool
+	// BodyChains makes every call one of [bodyChainSequence]: a select, or an insert of one, over a chain of bodies whose order shows, or
+	// a write to its tables. The area of these is off without it.
+	BodyChains bool
 	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
 	// tables. The area of the columns that are added is off without it.
 	AddColumns bool
@@ -730,6 +733,10 @@ var (
 	// NULL and with zeros of both signs in a REAL. Of each form it writes those that can tie too, with an OR, IN, IS NULL, a
 	// range, another column, the ON of a left join, a term too few, or a column too many, which s4ql refuses.
 	LimitText = &Profile{Name: "limittext", slot: 67, Weights: weights(1, 4, 16, 0, 2, 1, 0, 0), Transactions: 4, Parameters: 1, LimitTexts: true}
+	// BodyChain writes selects over chains of mostly two to five bodies, and inserts of them: a body reads the rows of one with an ORDER BY and
+	// a LIMIT, a DISTINCT, groups, a window function, an arm of a compound, or a join, in the order in which SQLite gives them, which
+	// shows in the sign of a zero and in a sum. The text of each says what it must give.
+	BodyChain = &Profile{Name: "bodychains", slot: 68, Weights: weights(2, 5, 20, 0, 2, 1, 0, 0), Transactions: 4, BodyChains: true}
 	// Crossed writes the operators that fail, in arithmetic, a long text, a LIKE, a CASE, and an IN of a list,
 	// beside conditions that are true, false, and NULL, in and out of an OR and of a subquery, over the row around
 	// it and not, in the WHERE of a select of one table, of a join and its ON, of a body, of DISTINCT, of a window,
@@ -753,8 +760,10 @@ func (p *Profile) DrawsJoins() bool {
 }
 
 // HasForeignKeys reports whether p draws tables with foreign keys, whose writes need SQLite to enforce them:
-// those of [Profile.OfForeignKeys], [Snapshots], and [AlterRename].
-func (p *Profile) HasForeignKeys() bool { return p.OfForeignKeys() || p.Snapshots || p.Renames }
+// those of [Profile.OfForeignKeys], [Snapshots], [AlterRename], and [BodyChain].
+func (p *Profile) HasForeignKeys() bool {
+	return p.OfForeignKeys() || p.Snapshots || p.Renames || p.BodyChains
+}
 
 // OfForeignKeys reports whether the calls of the profile come from [foreignSequence]: of [ForeignKeys] and
 // [KeyUpdates].
@@ -797,7 +806,9 @@ func (p *Profile) RefusalKind() string {
 }
 
 // JudgedByText reports whether no model holds the statements of p, so that a check judges each by its text.
-func (p *Profile) JudgedByText() bool { return p.Crosses || p.UnionOrders || p.InsertOrders }
+func (p *Profile) JudgedByText() bool {
+	return p.Crosses || p.UnionOrders || p.InsertOrders || p.BodyChains
+}
 
 // TextForm names the form of the statement s that a check of p judges by its text, or is "" for one that it does not.
 func (p *Profile) TextForm(s stmt.Statement) string {
@@ -808,6 +819,8 @@ func (p *Profile) TextForm(s stmt.Statement) string {
 		return OrderForm(s)
 	case p.InsertOrders:
 		return InsertOrderForm(s)
+	case p.BodyChains:
+		return BodyChainForm(s)
 	}
 	return ""
 }
@@ -862,7 +875,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // slots 38, 44, 45, 52, 54, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Crossed, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, Ordered, InsertErrors, Nested, Snapshots, BodyAnswers, UnionOrder, InsertOrder, LimitText}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Crossed, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, Ordered, InsertErrors, Nested, Snapshots, BodyAnswers, UnionOrder, InsertOrder, LimitText, BodyChain}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -1029,6 +1042,8 @@ const (
 	areaUnionOrders = "unionorders"
 	// areaInsertOrders draws the tables and the calls of [insertOrderSequence].
 	areaInsertOrders = "insertorders"
+	// areaBodyChains draws the tables and the calls of [bodyChainSequence].
+	areaBodyChains = "bodychains"
 	// areaBodyAnswers draws the table and the calls of [answerSequence].
 	areaBodyAnswers = "bodyanswers"
 	// areaAddColumns draws the tables and the calls of [addSequence].
@@ -1159,6 +1174,8 @@ func (p *Profile) on(area string) bool {
 		return p.UnionOrders
 	case areaInsertOrders:
 		return p.InsertOrders
+	case areaBodyChains:
+		return p.BodyChains
 	case areaBodyAnswers:
 		return p.BodyAnswers
 	case areaAddColumns:

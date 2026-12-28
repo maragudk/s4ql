@@ -883,6 +883,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 	leaves := stmttest.WithLeaves(s)
 	rules := append(p.listedRefusals(src, leaves, args, o), stmttest.MergedRefusals(leaves, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })...)
 	if insert, ok := s.(*stmt.Insert); ok && insert.Select != nil && (p.tx == nil || !p.tx.readOnly) {
+		rules = append(rules, stmttest.CascadeRefusals(leaves, keyed{p, o})...)
 		meets, sure := stmttest.MeetRefusal(insert, args, func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }, p.joinQuery(o))
 		switch {
 		case r.notSupported() && meets != "" && stmttest.Meets(r.err) && strings.HasPrefix(r.err, meets):
@@ -900,6 +901,9 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		rules = append(rules, stmttest.ZeroKeyRefusals(leaves, columnsOf)...)
 		rules = append(rules, stmttest.ExtremeCallRefusals(leaves)...)
 		rules = append(rules, stmttest.GroupsUnsureRefusals(leaves)...)
+		if isSelect || p.tx == nil || !p.tx.readOnly {
+			rules = append(rules, stmttest.BodiesTiedRefusals(leaves)...)
+		}
 		if r.failed != before || !slices.Contains(rules, r.err) {
 			return fmt.Sprintf("the rules refuse it with one of %q", rules)
 		}
@@ -975,7 +979,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		form := stmttest.RaisedForm{Sorted: true, Windowed: !all, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
 		for _, text := range raised.Demands(form) {
 			failure := p.trial(o, text, args)
-			if failure == stmttest.GivenOverflow && raised.Raised(failure) == "" && isSelect && sel.Body != nil && p.trial(o, firstStatement(src), args) == "" {
+			if failure == stmttest.GivenOverflow && raised.Raised(failure) == "" && stmttest.ReadsBody(s) && p.trial(o, firstStatement(src), args) == "" {
 				// A body can give its rows in another order in this text than in the statement, whose sum does not overflow.
 				continue
 			}

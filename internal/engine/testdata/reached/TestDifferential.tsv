@@ -15463,3 +15463,79 @@ limittext	5	1	reached: update with a subquery through Exec not supported
 limittext	17	5	reached: update with a subquery through Exec ok
 limittext	1759	586	reached: upsert do nothing on a conflict ok
 limittext	1109	369	reached: upsert do nothing without a conflict ok
+bodychains	8814	2938	compared with SQLite
+bodychains	1216	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+bodychains	13	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+bodychains	972	324	reached: ORDER BY ascending ok
+bodychains	972	324	reached: ORDER BY of 1 columns ok
+bodychains	972	324	reached: ORDER BY of a column of type INT ok
+bodychains	972	324	reached: ORDER BY run by every path
+bodychains	972	324	reached: ORDER BY without WHERE ok
+bodychains	64	21	reached: SET with literal integer ok, rows changed
+bodychains	48	16	reached: SET with literal real ok, rows changed
+bodychains	263	87	reached: WHERE run by every path
+bodychains	143	47	reached: arithmetic with a column in SET of a update, ok
+bodychains	115	38	reached: arithmetic: update that sets a column from itself that changed rows
+bodychains	375	125	reached: bodychains: read: ran
+bodychains	597	199	reached: bodychains: read: rows
+bodychains	123	41	reached: bodychains: select over 2 bodies: 1/1: integer overflow
+bodychains	128	42	reached: bodychains: select over 2 bodies: refused
+bodychains	335	111	reached: bodychains: select over 2 bodies: rows
+bodychains	59	19	reached: bodychains: select over 3 bodies: 1/1: integer overflow
+bodychains	638	212	reached: bodychains: select over 3 bodies: refused
+bodychains	290	96	reached: bodychains: select over 3 bodies: rows
+bodychains	40	13	reached: bodychains: select over 4 bodies: 1/1: integer overflow
+bodychains	208	69	reached: bodychains: select over 4 bodies: refused
+bodychains	315	105	reached: bodychains: select over 4 bodies: rows
+bodychains	15	5	reached: bodychains: select over 5 bodies: 1/1: integer overflow
+bodychains	138	46	reached: bodychains: select over 5 bodies: refused
+bodychains	67	22	reached: bodychains: select over 5 bodies: rows
+bodychains	104	34	reached: bodychains: select over more bodies: refused
+bodychains	20	6	reached: bodychains: select over more bodies: rows
+bodychains	406	135	reached: changed both ways
+bodychains	102	34	reached: chosen a get
+bodychains	36	12	reached: chosen every row
+bodychains	972	324	reached: chosen every row, delivered forward
+bodychains	125	41	reached: chosen the primary key with 0 pinned and a range
+bodychains	600	200	reached: create table if not exists did its work
+bodychains	600	200	reached: create table if not exists did nothing: a table of the name exists
+bodychains	360	120	reached: create table of 3 columns ok
+bodychains	600	200	reached: create table of mixed types ok
+bodychains	360	120	reached: create table of which every column outside the key takes NULL ok
+bodychains	240	80	reached: create table of which no column takes NULL ok
+bodychains	600	200	reached: create table with the key at 0 ok
+bodychains	600	200	reached: create table with two columns of a type ok
+bodychains	125	41	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+bodychains	825	275	reached: delete that changes every row of a table with rows
+bodychains	125	41	reached: delete that changes some rows of a table
+bodychains	125	41	reached: delete with WHERE ok, rows changed
+bodychains	607	202	reached: delete without WHERE ok, no row found
+bodychains	825	275	reached: delete without WHERE ok, rows changed
+bodychains	143	47	reached: exact write errors: an update or a delete judged by the rules of order
+bodychains	1554	518	reached: path backward
+bodychains	2487	829	reached: path forward
+bodychains	237	79	reached: path of an index with 0 pinned
+bodychains	3350	1116	reached: path of every row
+bodychains	250	83	reached: path of the primary key with 0 pinned and a range
+bodychains	204	68	reached: path of the primary key with 1 pinned
+bodychains	940	313	reached: path that delivers the order
+bodychains	2121	707	reached: path that sorts
+bodychains	1277	425	reached: plan of the cache checked
+bodychains	149	49	reached: replay of indexes into an empty cache
+bodychains	128	42	reached: restart with indexes in the cache
+bodychains	120	40	reached: rows: do nothing that writes some of its rows
+bodychains	480	160	reached: rows: do nothing: ok
+bodychains	756	252	reached: rows: insert: ok
+bodychains	972	324	reached: select * of 3 columns ok
+bodychains	972	324	reached: select read by the access that the model chooses
+bodychains	378	126	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+bodychains	1680	560	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+bodychains	516	172	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+bodychains	138	46	reached: several statements: a text of 4 statements that ran to its end
+bodychains	84	28	reached: update WHERE that reads a get of one key ok, rows changed
+bodychains	26	8	reached: update that changes no row of a table with rows
+bodychains	112	37	reached: update that changes some rows of a table
+bodychains	26	8	reached: update with WHERE ok, no row found
+bodychains	112	37	reached: update with WHERE ok, rows changed
+bodychains	39	13	reached: upsert do nothing on a conflict ok
+bodychains	201	67	reached: upsert do nothing without a conflict ok

@@ -4449,3 +4449,29 @@
 4	reached: limittext: window: a pin of a part of a unique set
 5	reached: limittext: window: a pin of a unique set
 7	reached: limittext: window: an order
+# Chains of bodies, of the profile bodychains: a third of what it reaches.
+6	reached: bodychains: read: 1/1: no such table: children
+34	reached: bodychains: read: 1/1: no such table: d
+6	reached: bodychains: read: 1/1: no such table: parents
+144	reached: bodychains: read: ran
+215	reached: bodychains: read: rows
+44	reached: bodychains: select over 2 bodies: 1/1: integer overflow
+21	reached: bodychains: select over 2 bodies: 1/1: no such table: m
+3	reached: bodychains: select over 2 bodies: 1/1: no such table: p
+53	reached: bodychains: select over 2 bodies: refused
+113	reached: bodychains: select over 2 bodies: rows
+16	reached: bodychains: select over 3 bodies: 1/1: integer overflow
+38	reached: bodychains: select over 3 bodies: 1/1: no such table: m
+275	reached: bodychains: select over 3 bodies: refused
+102	reached: bodychains: select over 3 bodies: rows
+13	reached: bodychains: select over 4 bodies: 1/1: integer overflow
+21	reached: bodychains: select over 4 bodies: 1/1: no such table: m
+78	reached: bodychains: select over 4 bodies: refused
+108	reached: bodychains: select over 4 bodies: rows
+5	reached: bodychains: select over 5 bodies: 1/1: integer overflow
+7	reached: bodychains: select over 5 bodies: 1/1: no such table: m
+51	reached: bodychains: select over 5 bodies: refused
+27	reached: bodychains: select over 5 bodies: rows
+3	reached: bodychains: select over more bodies: 1/1: no such table: m
+38	reached: bodychains: select over more bodies: refused
+6	reached: bodychains: select over more bodies: rows

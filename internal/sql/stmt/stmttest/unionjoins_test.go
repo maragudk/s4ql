@@ -50,6 +50,9 @@ func TestUnionJoinRefusals(t *testing.T) {
 		{"should refuse a sum of a real that is never -0.0", "select sum(z)" + body(sound), [][2]string{{"aggregate", "sum"}}},
 		{"should refuse an expression that can be -0.0 over an integer", "select min(a * 0.0)" + body(whole), [][2]string{{"aggregate", "min"}}},
 		{"should refuse a LIMIT of a compound with a join of one", "select x.z" + two("t", u) + " union all select 1.0 order by 1 limit 7", [][2]string{{"LIMIT", "7"}}},
+		{"should refuse what is over a DISTINCT of it", "select min(z) from (select distinct a, z + 0 as z" + body(sound) + ")", nil},
+		{"should refuse both a DISTINCT of it and what is over that", "select min(z) from (select distinct a, z" + body(u) + ")", [][2]string{{"DISTINCT", "distinct"}, {"aggregate", "min"}}},
+		{"should refuse those of an insert of a select", "insert into t select 1, 1, min(z)" + body(u), [][2]string{{"aggregate", "min"}}},
 		{"should refuse nothing of a write", "delete from t", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -60,6 +63,25 @@ func TestUnionJoinRefusals(t *testing.T) {
 				want = append(want, fmt.Sprintf("s4ql: not supported: %v over a join of a UNION ALL whose order shows (at offset %v)", r[0], strings.LastIndex(test.src, r[1])))
 			}
 			is.EqualSlice(t, want, stmttest.UnionJoinRefusals(s, columnsOf), test.src)
+		})
+	}
+}
+
+func TestReadsBody(t *testing.T) {
+	for src, reads := range map[string]bool{
+		"select k from (select k from t)":                           true,
+		"with x as (select k from t) select k from x":               true,
+		"insert into t select k from (select k from t)":             true,
+		"with x as (select k from t) insert into t select k from x": true,
+		"insert into t select k from t":                             false,
+		"insert into t values (1)":                                  false,
+		"select k from t":                                           false,
+		"delete from t":                                             false,
+	} {
+		t.Run("should know whether a body is read in "+src, func(t *testing.T) {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			is.Equal(t, reads, stmttest.ReadsBody(s))
 		})
 	}
 }

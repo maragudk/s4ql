@@ -187,3 +187,28 @@ func TestJoinDepth(t *testing.T) {
 	_, err = stmt.Check(q + " and a.k=1")
 	is.Error(t, stmt.ErrNotSupported, err)
 }
+
+func TestSelect_Tables(t *testing.T) {
+	for _, test := range []struct {
+		name, src string
+		tables    []string
+	}{
+		{"should give none of a select without a table", "select 1", nil},
+		{"should give those of a join, each place in the text once", "select a.k from t as a join u on u.k = a.k join t as b on b.k = u.k", []string{"t", "u", "t"}},
+		{"should give those of a body in a body, and of each arm of a compound", "select k from (select k from (select k from t) union all select k from u) union select k from V", []string{"t", "u", "V"}},
+		{"should give those of a common table expression that is read twice once", "with x as (select k from t) select k from x union all select k from x", []string{"t"}},
+		{"should give those of the subqueries", "select k, (select max(k) from u) as v from t where k in (select k from v) and exists (select 1 from w where w.k = t.k)", []string{"t", "u", "v", "w"}},
+		{"should give those of a subquery in a body", "select k from (select k from t where k in (select k from u))", []string{"t", "u"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			var got []string
+			for _, n := range s.(*stmt.Select).Tables() {
+				is.True(t, strings.HasPrefix(test.src[n.Offset:], n.Value))
+				got = append(got, n.Value)
+			}
+			is.EqualSlice(t, test.tables, got)
+		})
+	}
+}

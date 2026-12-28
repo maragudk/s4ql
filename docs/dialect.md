@@ -311,6 +311,7 @@ delete from posts where rating is null and views < (select max(views) from posts
 - assignment
 - WHERE TRUE on a table with a column named true
 - SET beyond SQLite's limit
+- INSERT of a SELECT that reads a table whose rows ON UPDATE CASCADE of its DO UPDATE changes
 - INSERT
 - UPDATE
 - DELETE

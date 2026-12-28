@@ -16630,3 +16630,127 @@ limittext	11	3	write transaction: reached: several statements: ok
 limittext	70	23	write transaction: rows left open
 limittext	20	6	write transaction: select ok with rows after a write of the transaction
 limittext	19	6	write transaction: select while rows are open
+bodychains	463	154	begin ok
+bodychains	16	5	beside a write transaction: select ok with rows
+bodychains	342	114	call begin
+bodychains	21	7	call begin in a transaction
+bodychains	4	1	call begin read-only in a transaction
+bodychains	1574	524	call exec
+bodychains	573	191	call prepare, exec
+bodychains	264	88	call prepare, exec several times
+bodychains	751	250	call prepare, query
+bodychains	1386	462	call query
+bodychains	726	242	call query row
+bodychains	9179	3059	compared with SQLite
+bodychains	76	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+bodychains	21	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+bodychains	6	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+bodychains	138	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+bodychains	1694	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+bodychains	12	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+bodychains	56	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+bodychains	2	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+bodychains	23	7	insert UNIQUE constraint failed
+bodychains	151	50	insert no such table
+bodychains	239	79	insert ok
+bodychains	74	24	reached: bodychains: insert of the parents: ran
+bodychains	72	24	reached: bodychains: insert of the parents: refused
+bodychains	15	5	reached: bodychains: insert of the parents: refused in a read-only transaction
+bodychains	15	5	reached: bodychains: insert over 2 bodies: 1/1: integer overflow
+bodychains	12	4	reached: bodychains: insert over 2 bodies: 19/1555: UNIQUE constraint failed: d.k
+bodychains	59	19	reached: bodychains: insert over 2 bodies: ran
+bodychains	317	105	reached: bodychains: insert over 2 bodies: refused
+bodychains	36	12	reached: bodychains: insert over 2 bodies: refused in a read-only transaction
+bodychains	15	5	reached: bodychains: insert over 3 bodies: 1/1: integer overflow
+bodychains	50	16	reached: bodychains: insert over 3 bodies: ran
+bodychains	92	30	reached: bodychains: insert over 3 bodies: refused
+bodychains	14	4	reached: bodychains: insert over 3 bodies: refused in a read-only transaction
+bodychains	22	7	reached: bodychains: insert over 4 bodies: 1/1: integer overflow
+bodychains	43	14	reached: bodychains: insert over 4 bodies: ran
+bodychains	63	21	reached: bodychains: insert over 4 bodies: refused
+bodychains	11	3	reached: bodychains: insert over 4 bodies: refused in a read-only transaction
+bodychains	23	7	reached: bodychains: insert over 5 bodies: refused
+bodychains	900	300	reached: bodychains: read: ran
+bodychains	109	36	reached: bodychains: select over 2 bodies: 1/1: integer overflow
+bodychains	327	109	reached: bodychains: select over 2 bodies: ran
+bodychains	126	42	reached: bodychains: select over 2 bodies: refused
+bodychains	50	16	reached: bodychains: select over 3 bodies: 1/1: integer overflow
+bodychains	300	100	reached: bodychains: select over 3 bodies: ran
+bodychains	604	201	reached: bodychains: select over 3 bodies: refused
+bodychains	36	12	reached: bodychains: select over 4 bodies: 1/1: integer overflow
+bodychains	319	106	reached: bodychains: select over 4 bodies: ran
+bodychains	182	60	reached: bodychains: select over 4 bodies: refused
+bodychains	12	4	reached: bodychains: select over 5 bodies: 1/1: integer overflow
+bodychains	62	20	reached: bodychains: select over 5 bodies: ran
+bodychains	120	40	reached: bodychains: select over 5 bodies: refused
+bodychains	19	6	reached: bodychains: select over more bodies: ran
+bodychains	89	29	reached: bodychains: select over more bodies: refused
+bodychains	92	30	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+bodychains	12	4	reached: delete with WHERE attempt to write a readonly database
+bodychains	34	11	reached: delete with WHERE ok, no row found
+bodychains	92	30	reached: delete with WHERE ok, rows changed
+bodychains	433	144	reached: delete without WHERE ok, no row found
+bodychains	248	82	reached: delete without WHERE ok, rows changed
+bodychains	20	6	reached: foreign keys: upsert of no column of a key
+bodychains	679	226	reached: listed: SQLite's error when it prepares the text
+bodychains	214	71	reached: listed: a prepared statement run again
+bodychains	457	152	reached: listed: in a read-only transaction
+bodychains	1005	335	reached: listed: in a write transaction
+bodychains	38	12	reached: several statements through prepare, exec not supported
+bodychains	9	3	reached: several statements through prepare, exec several times not supported
+bodychains	102	34	reached: several statements: 4 statements ok
+bodychains	17	5	reached: several statements: 5 statements failed
+bodychains	214	71	reached: several statements: 5 statements ok
+bodychains	1140	380	reached: several statements: createtable that ran
+bodychains	632	210	reached: several statements: delete that ran
+bodychains	41	13	reached: several statements: failed
+bodychains	14	4	reached: several statements: failed after a statement ran: attempt to write a readonly database
+bodychains	1274	424	reached: several statements: insert that ran
+bodychains	316	105	reached: several statements: ok
+bodychains	231	77	reached: several statements: statements that depend on each other first
+bodychains	1140	380	reached: table read back after an update or a delete
+bodychains	156	52	reached: update WHERE that reads a get of one key ok, rows changed
+bodychains	27	9	reached: update with WHERE attempt to write a readonly database
+bodychains	70	23	reached: update with WHERE ok, no row found
+bodychains	227	75	reached: update with WHERE ok, rows changed
+bodychains	158	52	read-only transaction begin ok
+bodychains	41	13	read-only transaction commit ok on a pinned connection
+bodychains	58	19	read-only transaction commit ok through the pool
+bodychains	31	10	read-only transaction rollback ok on a pinned connection
+bodychains	28	9	read-only transaction rollback ok through the pool
+bodychains	34	11	read-only transaction: call prepare outside, exec in the transaction
+bodychains	39	13	read-only transaction: call prepare outside, query in the transaction
+bodychains	83	27	read-only transaction: insert attempt to write a readonly database
+bodychains	17	5	read-only transaction: insert no such table
+bodychains	10	3	read-only transaction: insert while rows are open
+bodychains	27	9	read-only transaction: reached: several statements: failed
+bodychains	66	22	read-only transaction: rows left open
+bodychains	120	40	read-only transaction: select ok with rows
+bodychains	73	24	select no rows
+bodychains	528	176	select no such table
+bodychains	1755	585	select ok
+bodychains	1190	396	select ok with rows
+bodychains	305	101	write transaction begin ok
+bodychains	15	5	write transaction commit ok after a create table
+bodychains	144	48	write transaction commit ok after a failed call
+bodychains	52	17	write transaction commit ok after an insert
+bodychains	104	34	write transaction commit ok on a pinned connection
+bodychains	114	38	write transaction commit ok through the pool
+bodychains	21	7	write transaction commit ok while rows are open
+bodychains	7	2	write transaction rollback ok after a create table
+bodychains	55	18	write transaction rollback ok after a failed call
+bodychains	20	6	write transaction rollback ok after an insert
+bodychains	38	12	write transaction rollback ok on a pinned connection
+bodychains	49	16	write transaction rollback ok through the pool
+bodychains	15	5	write transaction rollback ok while rows are open
+bodychains	64	21	write transaction: call query beside the transaction
+bodychains	430	143	write transaction: call query, rows left open
+bodychains	12	4	write transaction: insert UNIQUE constraint failed
+bodychains	63	21	write transaction: insert no such table
+bodychains	45	15	write transaction: insert ok
+bodychains	19	6	write transaction: insert while rows are open
+bodychains	7	2	write transaction: reached: several statements: failed
+bodychains	54	18	write transaction: reached: several statements: ok
+bodychains	147	49	write transaction: rows left open
+bodychains	96	32	write transaction: select ok with rows after a write of the transaction
+bodychains	48	16	write transaction: select while rows are open

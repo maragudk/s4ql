@@ -823,6 +823,9 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool, arg
 	if len(from) == 0 && s.HasTable() {
 		return nil, errors.New("a table without a column")
 	}
+	if !innermost && len(s.Joins) > len(g.sel.Joins) {
+		return nil, errors.New("a join of a body")
+	}
 	if !innermost && s.GroupBy != nil {
 		s = groupedByValues(s, from)
 	}

@@ -1,0 +1,790 @@
+[
+  {
+    "name": "cloakroom",
+    "work": "",
+    "rows": 100,
+    "operations": 150,
+    "total": {
+      "name": "total",
+      "weight": 34,
+      "count": 150,
+      "counts": {
+        "statements": 150,
+        "rows_read": 174,
+        "key_reads": 135,
+        "index_reads": 0,
+        "full_scans": 0,
+        "join_lookups": 0,
+        "spool_bytes": 2209,
+        "sort_bytes": 0,
+        "commits": 64,
+        "commit_changes": 64,
+        "commit_bytes": 0,
+        "store_requests": 128,
+        "store_bytes": 0
+      }
+    },
+    "results": [
+      {
+        "name": "find",
+        "weight": 17,
+        "count": 86,
+        "counts": {
+          "statements": 86,
+          "rows_read": 76,
+          "key_reads": 86,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "move",
+        "weight": 7,
+        "count": 28,
+        "counts": {
+          "statements": 28,
+          "rows_read": 56,
+          "key_reads": 28,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 28,
+          "commit_changes": 28,
+          "commit_bytes": 0,
+          "store_requests": 56,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "hang",
+        "weight": 5,
+        "count": 15,
+        "counts": {
+          "statements": 15,
+          "rows_read": 0,
+          "key_reads": 0,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 15,
+          "commit_changes": 15,
+          "commit_bytes": 0,
+          "store_requests": 30,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "hand-back",
+        "weight": 5,
+        "count": 21,
+        "counts": {
+          "statements": 21,
+          "rows_read": 42,
+          "key_reads": 21,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 2209,
+          "sort_bytes": 0,
+          "commits": 21,
+          "commit_changes": 21,
+          "commit_bytes": 0,
+          "store_requests": 42,
+          "store_bytes": 0
+        }
+      }
+    ]
+  },
+  {
+    "name": "trails",
+    "work": "",
+    "rows": 300,
+    "operations": 400,
+    "total": {
+      "name": "total",
+      "weight": 53,
+      "count": 400,
+      "counts": {
+        "statements": 400,
+        "rows_read": 8780,
+        "key_reads": 263,
+        "index_reads": 77,
+        "full_scans": 0,
+        "join_lookups": 2546,
+        "spool_bytes": 150933,
+        "sort_bytes": 0,
+        "commits": 138,
+        "commit_changes": 324,
+        "commit_bytes": 0,
+        "store_requests": 276,
+        "store_bytes": 0
+      }
+    },
+    "results": [
+      {
+        "name": "post",
+        "weight": 9,
+        "count": 61,
+        "counts": {
+          "statements": 61,
+          "rows_read": 61,
+          "key_reads": 61,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "trails-at-post",
+        "weight": 11,
+        "count": 77,
+        "counts": {
+          "statements": 77,
+          "rows_read": 506,
+          "key_reads": 0,
+          "index_reads": 77,
+          "full_scans": 0,
+          "join_lookups": 253,
+          "spool_bytes": 16192,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "stretch",
+        "weight": 8,
+        "count": 62,
+        "counts": {
+          "statements": 62,
+          "rows_read": 1144,
+          "key_reads": 62,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 572,
+          "spool_bytes": 25021,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "open-faults",
+        "weight": 6,
+        "count": 48,
+        "counts": {
+          "statements": 48,
+          "rows_read": 6493,
+          "key_reads": 48,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 1721,
+          "spool_bytes": 109720,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "report-fault",
+        "weight": 7,
+        "count": 60,
+        "counts": {
+          "statements": 60,
+          "rows_read": 0,
+          "key_reads": 0,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 60,
+          "commit_changes": 60,
+          "commit_bytes": 0,
+          "store_requests": 120,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "mend-post",
+        "weight": 5,
+        "count": 39,
+        "counts": {
+          "statements": 39,
+          "rows_read": 144,
+          "key_reads": 39,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 25,
+          "commit_changes": 48,
+          "commit_bytes": 0,
+          "store_requests": 50,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "inspect",
+        "weight": 4,
+        "count": 29,
+        "counts": {
+          "statements": 29,
+          "rows_read": 58,
+          "key_reads": 29,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 29,
+          "commit_changes": 29,
+          "commit_bytes": 0,
+          "store_requests": 58,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "repaint",
+        "weight": 3,
+        "count": 24,
+        "counts": {
+          "statements": 24,
+          "rows_read": 374,
+          "key_reads": 24,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 24,
+          "commit_changes": 187,
+          "commit_bytes": 0,
+          "store_requests": 48,
+          "store_bytes": 0
+        }
+      }
+    ]
+  },
+  {
+    "name": "ladders",
+    "work": "",
+    "rows": 60,
+    "operations": 80,
+    "total": {
+      "name": "total",
+      "weight": 22,
+      "count": 80,
+      "counts": {
+        "statements": 326,
+        "rows_read": 508,
+        "key_reads": 205,
+        "index_reads": 70,
+        "full_scans": 0,
+        "join_lookups": 0,
+        "spool_bytes": 0,
+        "sort_bytes": 0,
+        "commits": 51,
+        "commit_changes": 133,
+        "commit_bytes": 0,
+        "store_requests": 102,
+        "store_bytes": 0
+      }
+    },
+    "results": [
+      {
+        "name": "challenge",
+        "weight": 13,
+        "count": 53,
+        "counts": {
+          "statements": 299,
+          "rows_read": 392,
+          "key_reads": 197,
+          "index_reads": 51,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 51,
+          "commit_changes": 133,
+          "commit_bytes": 0,
+          "store_requests": 102,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "player",
+        "weight": 4,
+        "count": 8,
+        "counts": {
+          "statements": 8,
+          "rows_read": 8,
+          "key_reads": 8,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "around",
+        "weight": 5,
+        "count": 19,
+        "counts": {
+          "statements": 19,
+          "rows_read": 108,
+          "key_reads": 0,
+          "index_reads": 19,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      }
+    ]
+  },
+  {
+    "name": "rabbits",
+    "work": "",
+    "rows": 199,
+    "operations": 90,
+    "total": {
+      "name": "total",
+      "weight": 31,
+      "count": 90,
+      "counts": {
+        "statements": 455,
+        "rows_read": 1641,
+        "key_reads": 173,
+        "index_reads": 96,
+        "full_scans": 0,
+        "join_lookups": 57,
+        "spool_bytes": 0,
+        "sort_bytes": 0,
+        "commits": 59,
+        "commit_changes": 928,
+        "commit_bytes": 0,
+        "store_requests": 118,
+        "store_bytes": 0
+      }
+    },
+    "results": [
+      {
+        "name": "birth",
+        "weight": 11,
+        "count": 34,
+        "counts": {
+          "statements": 399,
+          "rows_read": 311,
+          "key_reads": 155,
+          "index_reads": 68,
+          "full_scans": 0,
+          "join_lookups": 57,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 31,
+          "commit_changes": 207,
+          "commit_bytes": 0,
+          "store_requests": 62,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "buy",
+        "weight": 5,
+        "count": 10,
+        "counts": {
+          "statements": 10,
+          "rows_read": 0,
+          "key_reads": 0,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 10,
+          "commit_changes": 70,
+          "commit_bytes": 0,
+          "store_requests": 20,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "rehouse",
+        "weight": 6,
+        "count": 18,
+        "counts": {
+          "statements": 18,
+          "rows_read": 1302,
+          "key_reads": 18,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 18,
+          "commit_changes": 651,
+          "commit_bytes": 0,
+          "store_requests": 36,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "heaviest",
+        "weight": 9,
+        "count": 28,
+        "counts": {
+          "statements": 28,
+          "rows_read": 28,
+          "key_reads": 0,
+          "index_reads": 28,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      }
+    ]
+  },
+  {
+    "name": "ranges",
+    "work": "",
+    "rows": 900,
+    "operations": 400,
+    "total": {
+      "name": "total",
+      "weight": 131,
+      "count": 400,
+      "counts": {
+        "statements": 400,
+        "rows_read": 41895,
+        "key_reads": 223,
+        "index_reads": 174,
+        "full_scans": 3,
+        "join_lookups": 0,
+        "spool_bytes": 0,
+        "sort_bytes": 0,
+        "commits": 0,
+        "commit_changes": 0,
+        "commit_bytes": 0,
+        "store_requests": 0,
+        "store_bytes": 0
+      }
+    },
+    "results": [
+      {
+        "name": "rest-of-night",
+        "weight": 27,
+        "count": 82,
+        "counts": {
+          "statements": 82,
+          "rows_read": 2924,
+          "key_reads": 82,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "loudest-of-night",
+        "weight": 22,
+        "count": 67,
+        "counts": {
+          "statements": 67,
+          "rows_read": 9576,
+          "key_reads": 67,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "loudest-of-nights",
+        "weight": 7,
+        "count": 19,
+        "counts": {
+          "statements": 19,
+          "rows_read": 15712,
+          "key_reads": 19,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "faint",
+        "weight": 19,
+        "count": 55,
+        "counts": {
+          "statements": 55,
+          "rows_read": 8247,
+          "key_reads": 55,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "dusk-and-dawn",
+        "weight": 1,
+        "count": 3,
+        "counts": {
+          "statements": 3,
+          "rows_read": 2700,
+          "key_reads": 0,
+          "index_reads": 0,
+          "full_scans": 3,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "latest-of-microphone",
+        "weight": 25,
+        "count": 74,
+        "counts": {
+          "statements": 74,
+          "rows_read": 592,
+          "key_reads": 0,
+          "index_reads": 74,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "last-night",
+        "weight": 9,
+        "count": 24,
+        "counts": {
+          "statements": 24,
+          "rows_read": 1992,
+          "key_reads": 0,
+          "index_reads": 24,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "by-song",
+        "weight": 21,
+        "count": 76,
+        "counts": {
+          "statements": 76,
+          "rows_read": 152,
+          "key_reads": 0,
+          "index_reads": 76,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      }
+    ]
+  },
+  {
+    "name": "aggregates",
+    "work": "",
+    "rows": 391,
+    "operations": 40,
+    "total": {
+      "name": "total",
+      "weight": 26,
+      "count": 40,
+      "counts": {
+        "statements": 40,
+        "rows_read": 11960,
+        "key_reads": 40,
+        "index_reads": 0,
+        "full_scans": 0,
+        "join_lookups": 0,
+        "spool_bytes": 420,
+        "sort_bytes": 0,
+        "commits": 0,
+        "commit_changes": 0,
+        "commit_bytes": 0,
+        "store_requests": 0,
+        "store_bytes": 0
+      }
+    },
+    "results": [
+      {
+        "name": "totals",
+        "weight": 7,
+        "count": 13,
+        "counts": {
+          "statements": 13,
+          "rows_read": 3680,
+          "key_reads": 13,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "by-pier",
+        "weight": 8,
+        "count": 15,
+        "counts": {
+          "statements": 15,
+          "rows_read": 4531,
+          "key_reads": 15,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "by-pier-and-weather",
+        "weight": 5,
+        "count": 9,
+        "counts": {
+          "statements": 9,
+          "rows_read": 2714,
+          "key_reads": 9,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 0,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      },
+      {
+        "name": "fullest-days",
+        "weight": 6,
+        "count": 3,
+        "counts": {
+          "statements": 3,
+          "rows_read": 1035,
+          "key_reads": 3,
+          "index_reads": 0,
+          "full_scans": 0,
+          "join_lookups": 0,
+          "spool_bytes": 420,
+          "sort_bytes": 0,
+          "commits": 0,
+          "commit_changes": 0,
+          "commit_bytes": 0,
+          "store_requests": 0,
+          "store_bytes": 0
+        }
+      }
+    ]
+  }
+]

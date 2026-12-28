@@ -29,6 +29,37 @@ func (s *Select) Bodies() []*Body {
 	return bodies
 }
 
+// Tables gives the names of the tables that the select reads, each place in the text once: those of its FROM, of its
+// [Select.Bodies], and of its subqueries, at any depth.
+func (s *Select) Tables() []Name {
+	var tables []Name
+	seen := map[*Body]bool{}
+	var read func(s *Select)
+	read = func(s *Select) {
+		names := []Name{s.Table}
+		for _, j := range s.Joins {
+			names = append(names, j.Table)
+		}
+		for i, b := range s.Bodies() {
+			switch {
+			case b == nil && names[i] != Name{}:
+				tables = append(tables, names[i])
+			case b != nil && !seen[b]:
+				seen[b] = true
+				read(b.Select)
+				for _, a := range b.Arms {
+					read(a.Select)
+				}
+			}
+		}
+		for i := range s.Subqueries {
+			read(&s.Subqueries[i])
+		}
+	}
+	read(s)
+	return tables
+}
+
 // JoinsBody reports whether the select joins tables, of which one is a body.
 func (s *Select) JoinsBody() bool {
 	return s.Joins != nil && slices.ContainsFunc(s.Bodies(), func(b *Body) bool { return b != nil })

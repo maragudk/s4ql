@@ -220,11 +220,11 @@ func (l *level) combine() {
 	}
 }
 
-// passes gives [bodyRead.armed] and [bodyRead.turned] of the rows that the level gives. One that is distinct or a group
-// stands in no order of the join.
+// passes gives [bodyRead.armed] and [bodyRead.turned] of the rows that the level gives. Groups stand in no order of the join, and the
+// rows of a DISTINCT in that in which the first of each came.
 func (l *level) passes() (armed, turned bool) {
 	s := l.query.Select
-	if s.Distinct || s.HasAggregate() || s.GroupBy != nil || l.union() != nil {
+	if s.HasAggregate() || s.GroupBy != nil || l.union() != nil || s.Distinct && l.bugs.distinctOrders {
 		return false, false
 	}
 	return l.armed, l.turned

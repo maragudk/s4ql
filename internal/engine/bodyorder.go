@@ -22,7 +22,8 @@ import (
 //   - A GROUP BY gives its groups ascending by its terms, but for three cases, which [build.groupsOf] has: where the
 //     loops over the tables find the rows of each group together, the groups come as the loops find them; a body whose
 //     ORDER BY keeps the rows of each group together gives them its order, if SQLite is sure to see that; and an arm of a compound takes the directions of the
-//     ORDER BY of the compound where that has as many terms as the GROUP BY, whatever they are.
+//     ORDER BY of the compound where that has as many terms as the GROUP BY, whatever they are, unless a window function stands
+//     beside the groups.
 //   - A select with a row_number() gives its rows in the order of the window: see [build.windowRows].
 
 // arrives reports whether the rows of the DISTINCT of the level have to come in the order in which the first of each came: the
@@ -372,7 +373,7 @@ func (l *level) readsBackward(agg *Aggregate) bool {
 	}
 	// The groups come ascending, or by the directions of an ORDER BY of as many terms, place by place.
 	turned := l.sortedGroups(agg, len(agg.GroupBy)).turned
-	if o := l.query.order(); o != nil && len(o.Columns) == len(agg.GroupBy) {
+	if o := l.query.order(); o != nil && len(o.Columns) == len(agg.GroupBy) && l.turnsGroups() {
 		turned = make([]bool, len(agg.GroupBy))
 		for i, c := range o.Columns {
 			turned[i] = c.Descending
@@ -416,7 +417,7 @@ func (t AggregateTerm) readsOrder() bool {
 // sortedGroups gives the order of the groups of the level where SQLite sorts them, by the terms of agg, of which the text has written.
 func (l *level) sortedGroups(agg *Aggregate, written int) groupOrder {
 	c := l.around
-	if !c.compound() {
+	if !c.compound() || !l.turnsGroups() {
 		return groupOrder{}
 	}
 	for c.around.compound() {
@@ -474,7 +475,7 @@ func (l *level) orderedLoop(s *scan) (n int, joined bool) {
 		return -1, false
 	}
 	at := slices.IndexFunc(l.in, func(in *level) bool { return s.join == nil || in.item == item })
-	if at < 0 {
+	if at < 0 || l.readsArms() {
 		return -1, false
 	}
 	from, _ := l.in[at].arrivesFrom()
@@ -495,6 +496,14 @@ func (l *level) orderedLoop(s *scan) (n int, joined bool) {
 	return -1, false
 }
 
+// readsArms reports whether the level reads the rows of a UNION ALL, one arm after the other. SQLite knows no order of them, whatever the
+// first arm has.
+func (l *level) readsArms() bool { return l.items == nil && len(l.in) > 1 && !l.bugs.groupsTakeArm }
+
+// turnsGroups reports whether the ORDER BY of what the groups of the level stand in can give them its directions. SQLite makes the groups
+// beside a window function in a select of their own, which has none.
+func (l *level) turnsGroups() bool { return !l.query.Select.HasWindow() || l.bugs.groupsTurnWindow }
+
 // rewritten reports whether the level only gives on the rows of what it reads, so that SQLite writes it into the level around it.
 func (l *level) rewritten() bool {
 	s := l.query.Select
@@ -505,7 +514,7 @@ func (l *level) rewritten() bool {
 // one that a result column of l is, or -1.
 func (l *level) arrivesFrom() (from *level, shows func(result int) int) {
 	from, shows = l, func(result int) int { return result }
-	for from.rewritten() && from.items == nil && from.in != nil && !l.bugs.groupsLoseBody {
+	for from.rewritten() && from.items == nil && from.in != nil && !from.readsArms() && !l.bugs.groupsLoseBody {
 		in, before := from, shows
 		from, shows = in.in[0], func(result int) int {
 			if at := before(result); at >= 0 {
@@ -878,7 +887,7 @@ func (l *level) looped(s *scan, known func(p, start, loop int) bool, conditions 
 		if streams[n] {
 			i := slices.Index(done, false)
 			at := slices.IndexFunc(l.in, func(in *level) bool { return s.join == nil || in.item == n })
-			if i < 0 || at < 0 {
+			if i < 0 || at < 0 || l.readsArms() {
 				break
 			}
 			from, shows := l.in[at].arrivesFrom()

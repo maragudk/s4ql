@@ -12,7 +12,8 @@
 # is not code only if every changed path is one of these, which no test, lint, or build of the Go
 # code reads:
 #
-#	docs/**, site/**, .impeccable/**, PRODUCT.md, README.md, AGENTS.md, CLAUDE.md, LICENSE
+#	docs/**, site/**, .impeccable/**, bench/results/**, bench/README.md, PRODUCT.md, README.md,
+#	AGENTS.md, CLAUDE.md, LICENSE
 #
 # Any other path is code: everything under .github/ and internal/, the Makefile, go.mod, .env.test,
 # and every file that nobody thought of. A Markdown file inside a Go package is code, as tests read
@@ -60,7 +61,7 @@ listed() {
 	*.go | go.mod | */go.mod | go.sum | */go.sum | go.work | */go.work) return 1 ;;
 	esac
 	case $1 in
-	docs/* | site/* | .impeccable/* | PRODUCT.md | README.md | AGENTS.md | CLAUDE.md | LICENSE) return 0 ;;
+	docs/* | site/* | .impeccable/* | bench/results/* | bench/README.md | PRODUCT.md | README.md | AGENTS.md | CLAUDE.md | LICENSE) return 0 ;;
 	esac
 	return 1
 }
@@ -115,9 +116,9 @@ event() {
 	# A Go package in a listed directory would have files that are not Go files, such as those it
 	# embeds, which the list cannot tell from documents. The names are split at NUL, so that git
 	# does not quote them, and a name with a line feed in it can only add a line that matches.
-	git ls-tree -r --name-only "$HEAD" -- docs site .impeccable >/dev/null ||
+	git ls-tree -r --name-only "$HEAD" -- docs site .impeccable bench/results >/dev/null ||
 		everything 'git ls-tree failed'
-	gocode=$(git ls-tree -r -z --name-only "$HEAD" -- docs site .impeccable | tr '\0' '\n' |
+	gocode=$(git ls-tree -r -z --name-only "$HEAD" -- docs site .impeccable bench/results | tr '\0' '\n' |
 		grep -E '(\.go|(^|/)go\.(mod|work))$' | head -n 1)
 	[ -z "$gocode" ] || everything "a listed directory holds Go code: $gocode"
 	echo "changes: comparing $base with $HEAD" >&2
