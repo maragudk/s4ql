@@ -1454,7 +1454,7 @@ var plantedBugs = []plantedBug{
 		bug:      "keysLeft",
 		name:     "a connection that keeps the keys in the temporary tables that it uses again",
 		workload: plant(calm(singleWorkload), "keysLeft"),
-		symptoms: []string{"UNIQUE constraint failed: s4ql_keys_", "and the caller made changes with the net effect", "was acknowledged, and the log does not have it", "a read saw at commit"},
+		symptoms: []string{"UNIQUE constraint failed: s4ql_keys_", "and the caller made changes with the net effect", "was acknowledged, and the log does not have it", "which the log does not hold", "a read saw at commit"},
 	},
 	{
 		// A reader that goes on holds a table that a write has changed, and the write connection one that it
