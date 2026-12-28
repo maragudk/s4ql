@@ -1079,6 +1079,7 @@ func (i *instance) coreOptions() core.Options {
 	// longer than any statement takes. No sync fails and no crash loses what the operating system
 	// holds, so syncs of the cache would check nothing.
 	options := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit, SpoolLimit: i.spoolLimit})
+	options = coretest.SpoolMemoryOf(options, i.seed/9+i.opens)
 	for _, bug := range i.coreBugs {
 		is.True(i.t, coretest.PlantHandover(&options, bug), bug)
 	}

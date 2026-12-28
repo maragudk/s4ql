@@ -29,6 +29,8 @@ type spool struct {
 	// d and kind are those of [spool.open], which creates the file.
 	d    *DB
 	kind string
+	// limit is the number of bytes that the spool holds in memory.
+	limit int
 	// memory is what was written while the spool has no file, and r reads it again.
 	memory []byte
 	r      *bytes.Reader
@@ -55,7 +57,11 @@ func (d *DB) newSpool(kind string) (*spool, error) {
 		// The files are wrapped so that they fail, so there is one from the start.
 		return d.newSpoolFile(kind)
 	}
-	return &spool{d: d, kind: kind}, nil
+	limit := spoolMemory
+	if n := d.options.local.memory; n != nil {
+		limit = *n
+	}
+	return &spool{d: d, kind: kind, limit: limit}, nil
 }
 
 // newSpoolFile is a spool of the given kind, "commit", "annotations", "walk", or "snapshot", that has its
@@ -124,7 +130,7 @@ func (d *DB) removeSpools() error {
 
 // Write to memory, or to the file through a buffer.
 func (s *spool) Write(p []byte) (int, error) {
-	if s.f == nil && len(s.memory)+len(p) <= spoolMemory {
+	if s.f == nil && len(s.memory)+len(p) <= s.limit {
 		s.memory = append(s.memory, p...)
 		s.size += int64(len(p))
 		return len(p), nil

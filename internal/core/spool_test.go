@@ -17,6 +17,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/core/coretest"
 )
 
 // spoolFaults makes reads and writes of the spool files of an instance fail on demand. Each failure
@@ -287,4 +288,33 @@ func TestDB_newSpool(t *testing.T) {
 			is.Equal(t, len(expected) > memory, sp.HasFile())
 		})
 	}
+
+	t.Run("should commit the same from memory, from a file, and from memory that moves to a file", func(t *testing.T) {
+		var first string
+		files := 0
+		for draw := range uint64(3) {
+			w := newWorld(t)
+			d := w.serve(t, "a", coretest.SpoolMemoryOf(core.Options{}, draw))
+			sp, err := d.NewSpool("commit")
+			is.NotError(t, err)
+			_, err = sp.Write(make([]byte, 1000))
+			is.NotError(t, err)
+			if sp.HasFile() {
+				files++
+			}
+			sp.Close()
+
+			steps := []step{create("t1", 1, "k", "v"), note("create")}
+			for k := range 40 {
+				steps = append(steps, upsert("t1", k, 10*k), note(fmt.Sprint("insert ", k)))
+			}
+			transact(t, d, steps...)
+			got := fmt.Sprint(w.commits(t))
+			if draw == 0 {
+				first = got
+			}
+			is.Equal(t, first, got)
+		}
+		is.Equal(t, 2, files)
+	})
 }

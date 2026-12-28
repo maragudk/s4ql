@@ -27,6 +27,8 @@ type spoolBuffer struct {
 	sorted bool
 	// err is the first error of compare.
 	err error
+	// bugs of the planted faults of the order, which the database has too.
+	bugs *bugs
 }
 
 // bufferedRow is a row with its key, its number in the order of arrival, and the bytes that it is
@@ -52,7 +54,7 @@ func (d *DB) NewBufferedReadSpool(ctx context.Context, descending []bool, usage 
 	if err != nil {
 		return nil, err
 	}
-	s.buffer = &spoolBuffer{limit: limit, descending: slices.Clone(descending), compare: compare}
+	s.buffer = &spoolBuffer{limit: limit, descending: slices.Clone(descending), compare: compare, bugs: &d.bugs}
 	return s, nil
 }
 
@@ -65,7 +67,7 @@ func (d *DB) NewReturningSpool(usage *SpoolUsage, limit int64) (*ReadSpool, erro
 	if err != nil {
 		return nil, err
 	}
-	s.returning, s.buffer = true, &spoolBuffer{limit: limit}
+	s.returning, s.buffer = true, &spoolBuffer{limit: limit, bugs: &d.bugs}
 	return s, nil
 }
 
@@ -146,7 +148,12 @@ func (s *ReadSpool) candidateBuffered(ctx context.Context, key []*s4qlpb.Value) 
 		b.heaped = true
 	}
 	// A tie keeps the earlier row, since the candidate would come after it.
-	keep := b.order(bufferedRow{key: key, sequence: s.sequence}, b.rows[0]) < 0
+	candidate, terms := bufferedRow{key: key, sequence: s.sequence}, len(b.descending)
+	if b.bugs.spoolFirstTerm {
+		// The planted bug keeps the last row at a tie on the first term.
+		terms = 1
+	}
+	keep := b.orderBy(terms, candidate, b.rows[0]) < 0
 	if keep && b.err == nil {
 		s.release(heap.Pop(b).(bufferedRow).bytes)
 	}
@@ -194,18 +201,28 @@ func (s *ReadSpool) nextBuffered(ctx context.Context) ([]*s4qlpb.Value, error) {
 
 // order of two rows by their keys, and then by their arrival.
 func (b *spoolBuffer) order(x, y bufferedRow) int {
-	for i, desc := range b.descending {
+	return b.orderBy(len(b.descending), x, y)
+}
+
+// orderBy is [spoolBuffer.order] by the first terms of the keys.
+func (b *spoolBuffer) orderBy(terms int, x, y bufferedRow) int {
+	for i, desc := range b.descending[:terms] {
 		c, err := b.compare(x.key[i], y.key[i])
 		if err != nil {
 			b.err = cmp.Or(b.err, err)
 			return 0
 		}
-		if desc {
+		// The planted bug discards directions after the first term.
+		if desc && (i == 0 || !b.bugs.spoolFirstDirection) {
 			c = -c
 		}
 		if c != 0 {
 			return c
 		}
+	}
+	if b.sorted && b.bugs.spoolReverseTies {
+		// The planted bug gives full ties in reverse insertion order.
+		return cmp.Compare(y.sequence, x.sequence)
 	}
 	return cmp.Compare(x.sequence, y.sequence)
 }
@@ -214,7 +231,13 @@ func (b *spoolBuffer) order(x, y bufferedRow) int {
 func (b *spoolBuffer) Len() int { return len(b.rows) }
 
 // Less puts the last row of the order at the root of the heap.
-func (b *spoolBuffer) Less(i, j int) bool { return b.order(b.rows[i], b.rows[j]) > 0 }
+func (b *spoolBuffer) Less(i, j int) bool {
+	if b.bugs.spoolEvictBest {
+		// The planted bug selects the first retained row for eviction.
+		return b.order(b.rows[i], b.rows[j]) < 0
+	}
+	return b.order(b.rows[i], b.rows[j]) > 0
+}
 
 // Swap two rows of the heap.
 func (b *spoolBuffer) Swap(i, j int) { b.rows[i], b.rows[j] = b.rows[j], b.rows[i] }

@@ -720,6 +720,7 @@ func (r *run) open(ctx context.Context, n *node) error {
 			options.Plant(bug)
 		}
 	}
+	opts = coretest.SpoolMemoryOf(opts, r.seed+uint64(generation))
 	var storage store.Store = n.client
 	if r.w.turns {
 		opts.Watch = 500 * time.Millisecond

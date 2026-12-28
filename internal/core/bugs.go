@@ -31,7 +31,8 @@ type bugs struct {
 	// replayFirstColumn makes the replay take rows with the same first column of their primary key for one
 	// row, so that the last of them replaces the others.
 	replayFirstColumn bool
-	// spoolReverseTies returns equal keys in reverse insertion order.
+	// spoolReverseTies returns equal keys in reverse insertion order. This fault and the three like it, of
+	// the order and the eviction, are in both halves of a spool: its rows in Go, and its database.
 	spoolReverseTies bool
 	// spoolFirstDirection loses descending directions after the first key.
 	spoolFirstDirection bool
@@ -45,7 +46,7 @@ type bugs struct {
 	spoolSeparateSorter bool
 	// spoolDoubleRelease frees the charge of an evicted row twice.
 	spoolDoubleRelease bool
-	// spoolFirstTerm compares a candidate with the last retained row of the database by the first
+	// spoolFirstTerm compares a candidate with the last retained row by the first
 	// term alone, so that a tie there keeps the retained row.
 	spoolFirstTerm bool
 	// sortUncharged charges nothing for the rows of [DB.NewBufferedReadSpool] while they are in Go.

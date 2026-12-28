@@ -12,6 +12,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
@@ -35,10 +36,30 @@ func inDatabase(s *core.ReadSpool) bool {
 }
 
 // TestBufferedReadSpool gives the same random rows to spools that differ in the bytes that they hold
-// in Go, and requires the same decisions, counts, refusals, and rows at every step.
+// in Go, and requires the same decisions, counts, refusals, and rows at every step, also with each
+// planted fault of the order and the eviction, which gives other rows than without it.
 func TestBufferedReadSpool(t *testing.T) {
+	clean := bufferedReadSpools(t, "")
+	for _, bug := range []string{"spoolReverseTies", "spoolFirstDirection", "spoolEvictBest", "spoolFirstTerm"} {
+		differ := 0
+		for seed, rows := range bufferedReadSpools(t, bug) {
+			if rows != clean[seed] {
+				differ++
+			}
+		}
+		is.True(t, differ > 20, fmt.Sprint(bug, ": ", differ))
+	}
+}
+
+// bufferedReadSpools runs [TestBufferedReadSpool] with the planted fault bug, or with none, and gives what
+// each seed read.
+func bufferedReadSpools(t *testing.T, bug string) []string {
+	t.Helper()
 	const spoolLimit = 1000
-	d := newWorld(t).serve(t, "a", core.Options{SpoolLimit: spoolLimit})
+	options := core.Options{SpoolLimit: spoolLimit}
+	is.True(t, bug == "" || coretest.PlantReadSpool(&options, bug), bug)
+	d := newWorld(t).serve(t, "a", options)
+	var read []string
 	var refused, evicted, spilled, spilledHeap int
 	for seed := range uint64(400) {
 		r := rand.New(rand.NewPCG(seed, 1))
@@ -69,7 +90,7 @@ func TestBufferedReadSpool(t *testing.T) {
 				if i == 0 {
 					first = got
 				}
-				is.Equal(t, first, got, fmt.Sprint("seed ", seed, ", ", what, ", limit ", limits[i]))
+				is.Equal(t, first, got, fmt.Sprint(bug, " seed ", seed, ", ", what, ", limit ", limits[i]))
 			}
 			return first
 		}
@@ -118,6 +139,7 @@ func TestBufferedReadSpool(t *testing.T) {
 			}
 			is.True(t, !inDatabase(spools[2]))
 		}
+		var rows strings.Builder
 		for !failed {
 			got := same("next", func(s *core.ReadSpool) string {
 				row, err := s.Next(t.Context())
@@ -128,13 +150,16 @@ func TestBufferedReadSpool(t *testing.T) {
 				return fmt.Sprint(b.String(), row == nil, err)
 			})
 			failed = strings.HasPrefix(got, "true")
+			fmt.Fprintln(&rows, got)
 		}
+		read = append(read, rows.String())
 		for _, s := range spools {
 			is.NotError(t, s.Close(t.Context()))
 		}
 	}
-	is.True(t, refused > 20 && evicted > 100 && spilled > 50 && spilledHeap > 5, fmt.Sprint(refused, evicted, spilled, spilledHeap))
+	is.True(t, bug != "" || refused > 20 && evicted > 100 && spilled > 50 && spilledHeap > 5, fmt.Sprint(refused, evicted, spilled, spilledHeap))
 	is.NotError(t, d.Err())
+	return read
 }
 
 func TestBufferedReadSpool_limit(t *testing.T) {

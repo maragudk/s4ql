@@ -1,7 +1,9 @@
 package engine_test
 
 import (
+	"context"
 	"fmt"
+	"math/rand/v2"
 	"runtime"
 	"strings"
 	"sync"
@@ -215,4 +217,210 @@ func TestEngine_texts(t *testing.T) {
 		}
 		wg.Wait()
 	})
+}
+
+// TestEngine_keptState runs a few texts over and over, on several connections and in an order that a seed gives,
+// between changes of the schema, transactions that are rolled back, statements that fail, and statements that
+// end early, and compares each answer with SQLite's, which prepares every text again. So nearly every
+// statement runs on what an earlier one left: the plan of its text, the statements and the tables of its
+// connection, and the temporary tables of the writer.
+func TestEngine_keptState(t *testing.T) {
+	const seeds, steps = 40, 150
+	// Each makes the table t1 from what the others can leave, or fails.
+	schema := []string{
+		"create table t1 (v1 int primary key, v2 int, v3 int) strict, without rowid",
+		"create table t1 (v3 int, v2 int not null, v1 int, primary key (v1, v2)) strict, without rowid",
+		"create table t1 (v2 int primary key, v1 int unique) strict, without rowid",
+		"drop table t1",
+		"create index i1 on t1 (v2)",
+		"create index i1 on t1 (v2 desc, v1)",
+		"create unique index i1 on t1 (v3, v1)",
+		"drop index i1",
+		"alter table t1 add column v3 int",
+		"alter table t1 add column v4 text not null default 'a'",
+		"alter table t1 drop column v4",
+		"alter table t1 rename column v3 to v4",
+		"alter table t1 rename column v1 to v3",
+		"alter table t1 rename to t2",
+		"alter table t2 rename to t1",
+	}
+	// Each takes two integers.
+	writes := []string{
+		"insert into t1 (v1, v2) values (?1, ?2)",
+		"insert into t1 (v1, v2) values (?1, ?2), (?1 + 3, ?2 + 1), (?1 + ?2, ?2)",
+		"insert into t1 (v1, v2) select v1 + 10 * ?1, v2 + ?2 from t1 where v1 < 10",
+		"update t1 set v2 = v2 + ?1 where v1 >= ?2",
+		"update t1 set v1 = v1 + ?1 where v2 > ?2",
+		"update t1 set v2 = (select max(v1) from t1) where v1 = ?1 or v1 = ?2",
+		"delete from t1 where v2 = ?1 or v1 = ?2",
+		"delete from t1 where v1 in (select v2 from t1 where v2 > ?1 + ?2)",
+	}
+	reads := []string{
+		"select * from t1 where v1 >= ?1 and v2 <> ?2",
+		"select * from t1 where v2 = ?1 or v2 = ?2",
+		"select v1, v2 + ?1 from t1 where v2 >= ?2 order by v2, v1",
+		"select v2, count(*), sum(v1 + ?1) from t1 where v1 <> ?2 group by v2",
+		"select a.v1, b.v2 from t1 as a join t1 as b on a.v2 = b.v1 where a.v1 > ?1 or b.v2 < ?2",
+		"select distinct v2 from t1 where v1 >= ?1 and v1 <= ?2",
+		"select v1 from t1 where v3 = ?1 union select v2 from t1 where v2 = ?2",
+		"select v1, row_number() over (order by v2, v1) from t1 where v1 > ?1 - ?2",
+	}
+	reached := map[string]int{}
+	for seed := range uint64(seeds) {
+		i := newInstance(t, engine.Options{})
+		i.asWritten = true
+		// inside is SQLite with the statements of the transaction that is open, and outside without them.
+		inside, outside := newOracle(t), newOracle(t)
+		conns := []*engine.Conn{i.c, i.e.Conn(), i.e.Conn()}
+		// In is the connection of the write transaction that is open, or nil, and ran its statements that succeeded.
+		var in *engine.Conn
+		type call struct {
+			src  string
+			args []any
+		}
+		var ran []call
+		var log []string
+		r := rand.New(rand.NewPCG(seed, 1))
+		end := func(how string) {
+			err := in.Rollback
+			if how == "commit" {
+				err = in.Commit
+			}
+			is.NotError(t, err(t.Context()))
+			is.Equal(t, "", inside.run(t, how).err)
+			// After an ALTER TABLE that failed and a rollback, SQLite prepares statements on the schema of the
+			// transaction until one that it steps reads the version of the schema in the file.
+			is.Equal(t, "", inside.run(t, "select count(*) from sqlite_schema").err)
+			if how == "commit" {
+				for _, c := range ran {
+					is.Equal(t, "", outside.run(t, c.src, c.args...).err)
+				}
+			}
+			in, ran = nil, nil
+			reached[how]++
+		}
+		for range steps {
+			c := conns[r.IntN(len(conns))]
+			args := []int64{r.Int64N(9), r.Int64N(9)}
+			values := []any{args[0], args[1]}
+			o := outside
+			if c == in {
+				o = inside
+			}
+			kind := r.IntN(20)
+			if in != nil && c != in && kind >= 10 {
+				// The place of the writer is taken.
+				kind = 0
+			}
+			i.c = c
+			// The limits of what a statement holds in memory change between two runs of a text.
+			i.e.SetSortBuffer(engine.SortBufferOf(r.Uint64()))
+			i.e.SetReturningMemory(engine.ReturningMemoryOf(r.Uint64()))
+			var src string
+			switch {
+			case kind < 8:
+				src = reads[r.IntN(len(reads))]
+				log = append(log, fmt.Sprint(src, args))
+				got, expected := i.query(src, args...), o.run(t, src, values...)
+				if got.String() != expected.String() {
+					t.Fatalf("seed %v: %v: got %v (%v), and SQLite gives %v, after:\n%v", seed, src, got, got.message, expected, strings.Join(log, "\n"))
+				}
+				if got.err == "" && len(got.rows) > 0 {
+					reached["read rows"]++
+				}
+				continue
+			case kind < 10:
+				// The rows end after the first, by a break, by a close from the loop, or by the end of the context.
+				src = reads[r.IntN(len(reads))]
+				how := r.IntN(3)
+				log = append(log, fmt.Sprint(src, args, " ended early by ", how))
+				ctx, cancel := context.WithCancel(t.Context())
+				rows, err := c.Query(ctx, src, integers(args)...)
+				if err == nil {
+					for range rows.All() {
+						reached["read ended early"]++
+						if how == 0 {
+							break
+						}
+						if how == 1 {
+							_ = rows.Close()
+							continue
+						}
+						cancel()
+					}
+					_ = rows.Close()
+				}
+				cancel()
+				continue
+			case kind < 12 && in == nil:
+				log = append(log, "begin")
+				is.NotError(t, c.Begin(t.Context()))
+				is.Equal(t, "", inside.run(t, "begin").err)
+				in = c
+				continue
+			case kind < 12:
+				how := []string{"commit", "rollback"}[r.IntN(2)]
+				log = append(log, how)
+				end(how)
+				continue
+			case kind < 15:
+				src, args, values = schema[r.IntN(len(schema))], nil, nil
+			default:
+				src = writes[r.IntN(len(writes))]
+			}
+			log = append(log, fmt.Sprint(src, args, " in a transaction: ", in != nil))
+			var got answer
+			if r.IntN(2) == 0 {
+				got = i.exec(src, args...)
+			} else if _, err := i.execAll(src, args...); err != nil {
+				got = i.errAnswer(src, err)
+			}
+			expected := inside.run(t, src, values...)
+			// The engine refuses with an error of its own to drop a column that an index holds, and which of
+			// several rows breaks a constraint first is up to the order in which a statement reads them.
+			refused := args == nil && got.err == "not supported" && expected.err != ""
+			broken := strings.HasPrefix(got.err, "19/") && strings.HasPrefix(expected.err, "19/")
+			if got.err != expected.err && !refused && !broken {
+				t.Fatalf("seed %v: %v: got %q, and SQLite gives %q, after:\n%v", seed, src, got.err, expected.err, strings.Join(log, "\n"))
+			}
+			what := "write"
+			if args == nil {
+				what = "schema"
+			}
+			if in != nil {
+				what += " in a transaction"
+			}
+			if got.err != "" {
+				reached[what+" that fails"]++
+				continue
+			}
+			reached[what]++
+			if in != nil {
+				ran = append(ran, call{src, values})
+			} else {
+				is.Equal(t, "", outside.run(t, src, values...).err)
+			}
+		}
+		if in != nil {
+			end("rollback")
+		}
+		for _, table := range []string{"t1", "t2"} {
+			for _, c := range conns {
+				i.c = c
+				is.Equal(t, outside.run(t, "select * from "+table).String(), i.query("select * from "+table).String(), fmt.Sprint("seed ", seed))
+			}
+		}
+		i.c = conns[0]
+		for _, c := range conns[1:] {
+			is.NotError(t, c.Close(t.Context()))
+		}
+		i.end()
+		inside.close()
+		outside.close()
+	}
+	t.Log(reached)
+	for _, what := range []string{"read rows", "read ended early", "commit", "rollback", "schema", "schema that fails", "schema in a transaction",
+		"schema in a transaction that fails", "write", "write that fails", "write in a transaction", "write in a transaction that fails"} {
+		is.True(t, reached[what] >= 20, fmt.Sprint(what, ": ", reached[what]))
+	}
 }
