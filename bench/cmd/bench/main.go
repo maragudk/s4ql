@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"time"
@@ -88,8 +89,12 @@ func run(ctx context.Context, args []string) error {
 	out := flags.String("out", "results", "the directory for the result, which must exist")
 	maxLoad := flags.Float64("max-load", 1.5, "the load average above which the run warns that its times cannot be trusted")
 	dry := flags.Bool("dry-run", false, "print the result and write no file, also with changes in the working tree")
+	profiles := flags.String("profile", "", "a directory, which must exist, for profiles of the CPU and of the allocations of the whole run, with the engine and the operation as labels; only with -dry-run, since a profile adds to the times")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *profiles != "" && !*dry {
+		return errors.New("-profile adds to the times, so it needs -dry-run")
 	}
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unknown argument %q", flags.Arg(0))
@@ -123,8 +128,28 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	warn(r)
+	if *profiles != "" {
+		o.Label = true
+		// The default samples one allocation for each 512 KiB, which is too few for a small operation.
+		runtime.MemProfileRate = 16 << 10
+		cpu, err := os.Create(filepath.Join(*profiles, "cpu.pprof"))
+		if err != nil {
+			return err
+		}
+		if err := pprof.StartCPUProfile(cpu); err != nil {
+			return errors.Join(err, cpu.Close())
+		}
+		defer func() { _ = cpu.Close() }()
+		defer pprof.StopCPUProfile()
+	}
 	if r.Workloads, err = bench.Run(ctx, o); err != nil {
 		return err
+	}
+	if *profiles != "" {
+		pprof.StopCPUProfile()
+		if err := writeAllocations(filepath.Join(*profiles, "allocs.pprof")); err != nil {
+			return err
+		}
 	}
 	if r.LoadAverageEnd, err = bench.LoadAverage(ctx); err != nil {
 		return err
@@ -148,6 +173,15 @@ func run(ctx context.Context, args []string) error {
 	}
 	_, _ = fmt.Fprintf(os.Stderr, "\nwrote %v and its table beside it\n", filepath.Clean(path))
 	return nil
+}
+
+// writeAllocations of the process since its start to the file at path, as a profile, which has no labels.
+func writeAllocations(path string) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(pprof.Lookup("allocs").WriteTo(f, 0), f.Close())
 }
 
 // warn if the machine is too busy.

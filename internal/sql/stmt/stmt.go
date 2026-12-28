@@ -130,7 +130,13 @@ type Statement interface {
 	// nil for a statement whose parameters are plain, or that has none.
 	ParameterNames() []string
 
+	// Shared reports whether several runs of the statement may use it, also at the same time, since none
+	// changes it. A select whose GROUP BY names an alias of its select list is finished by
+	// [Select.ResolveGroups] for each run, with what is left of the recognizer, and may not.
+	Shared() bool
+
 	setSpan(Span)
+	setUnshared()
 	setParameterNames(names []numberedName, number int)
 }
 

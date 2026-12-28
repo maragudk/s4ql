@@ -19,6 +19,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [ci.md](todo/ci.md): faults seen in CI's jobs that are not fixed.
 - [mutation.md](todo/mutation.md): mutation testing: what is open in its rounds in CI, and the survivors of the last one.
 - [performance.md](todo/performance.md): performance measurement, and the benchmark suite in `bench/`.
+- [statement-cost.md](todo/statement-cost.md): the time that a statement takes beside its work, what was cut, and what is left.
 - [wal-index.md](todo/wal-index.md): the memory-mapped wal-index.
 - [storage-formats.md](todo/storage-formats.md): the manifest and the commit object.
 - [sqlite-pin.md](todo/sqlite-pin.md): the version of SQLite that is pinned, what changed with the last move, and the checklist for the next one.

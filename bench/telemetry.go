@@ -39,6 +39,10 @@ type Counts struct {
 	// renewals of the lease in the background, which depend on time, are not among them.
 	StoreRequests int64 `json:"store_requests"`
 	StoreBytes    int64 `json:"store_bytes"`
+	// Prepared statements of s4ql's SQLite, of the cache and of its temporary databases, and CCalls of Go into C,
+	// nearly all into it.
+	Prepared int64 `json:"prepared"`
+	CCalls   int64 `json:"c_calls"`
 }
 
 func (c *Counts) add(d Counts) {
@@ -55,6 +59,8 @@ func (c *Counts) add(d Counts) {
 	c.CommitBytes += d.CommitBytes
 	c.StoreRequests += d.StoreRequests
 	c.StoreBytes += d.StoreBytes
+	c.Prepared += d.Prepared
+	c.CCalls += d.CCalls
 }
 
 // spent is what one operation cost beside the time of its call. The context of the operation carries

@@ -496,40 +496,34 @@ internal/core/cache.go table.checkValue remove statement: return nil => #3
 	Without the return the switch ends with n at 0, and the check of the length gives nil.
 internal/core/cache.go table.checkValue remove statement: return nil => #4
 	Without the return the switch ends with n at 0, and the check of the length gives nil.
-internal/core/cache.go readRow remove statement: return nil, fmt.Errorf("%w: the cache holds a value of type %v", ErrCacheVersion, typ) =>
-	sqlite3_column_type gives one of SQLite's five fundamental types, which each have a case.
-internal/core/cache.go readRow swap arguments: fmt.Errorf("%w: the cache holds a value of type %v", ErrCacheVersion, typ) => fmt.Errorf("%w: the cache holds a value of type %v", typ, ErrCacheVersion)
-	sqlite3_column_type gives one of SQLite's five fundamental types, which each have a case.
-internal/core/tx.go Tx.touch condition: e.created => false
-	The keys that it records for a table that the transaction created are never read: the commit object holds such a table whole, from the cache, and a drop of the table drops their temporary tables.
-internal/core/tx.go Tx.touch remove statement: return nil =>
-	The keys that it records for a table that the transaction created are never read: the commit object holds such a table whole, from the cache, and a drop of the table drops their temporary tables.
+internal/core/cache.go readRow remove statement: return nil, fmt.Errorf("%w: the cache holds a value of type %v", ErrCacheVersion, v.Type) =>
+	SQLite gives a value of a row one of SQLite's five fundamental types, which each have a case.
+internal/core/cache.go readRow swap arguments: fmt.Errorf("%w: the cache holds a value of type %v", ErrCacheVersion, v.Type) => fmt.Errorf("%w: the cache holds a value of type %v", v.Type, ErrCacheVersion)
+	SQLite gives a value of a row one of SQLite's five fundamental types, which each have a case.
 internal/core/tx.go Tx.Upsert condition: tx.recording(t) => true
 	For a table that the transaction created, touch records nothing, so whether the row existed is read and not used.
-internal/core/tx.go Tx.touch increment: tx.temps++ => tx.temps--
-	The names of the temporary tables need only differ from each other, which they do counting down too.
-internal/core/tx.go Tx.touch swap arguments: fmt.Sprint("s4ql_touched_", tx.temps) => fmt.Sprint(tx.temps, "s4ql_touched_")
-	The names of the temporary tables need only differ from each other, which they still do.
-internal/core/tx.go Tx.touch swap arguments: fmt.Sprint("s4ql_existed_", tx.temps) => fmt.Sprint(tx.temps, "s4ql_existed_")
-	The names of the temporary tables need only differ from each other, which they still do.
+internal/core/tx.go keyTableSQL condition: err != nil => false
+	No test can reach it: typeSQL fails only for a type that the table, which the core checked when it was created or loaded, cannot have.
+internal/core/tx.go keyTableSQL remove statement: return err =>
+	No test can reach it: typeSQL fails only for a type that the table, which the core checked when it was created or loaded, cannot have.
 internal/core/tx.go conn.createKeyTable condition: err != nil => false
-	No test can reach it: typeSQL fails only for a type that the table, which the core checked when it was created or loaded, cannot have.
+	No test can reach it: keyTableSQL fails only where typeSQL does, for a type that the table, which the core checked when it was created or loaded, cannot have.
 internal/core/tx.go conn.createKeyTable remove statement: return err =>
-	No test can reach it: typeSQL fails only for a type that the table, which the core checked when it was created or loaded, cannot have.
-internal/core/tx.go Tx.touch condition: err != nil => false #2
+	No test can reach it: keyTableSQL fails only where typeSQL does, for a type that the table, which the core checked when it was created or loaded, cannot have.
+internal/core/tx.go Tx.touch condition: err != nil => false #3
 	count gives 0 with its error, so the test of first that follows gives back the error.
 internal/core/tx.go Tx.spoolTouched constant: return 0, err => return 1, err
 	The number of changes is not used with an error.
 internal/core/tx.go Tx.spoolTouched condition: t == nil => false
 	No test can reach it: a table whose keys the transaction touched, and which it did not drop, is in the cache.
 internal/core/tx.go Tx.spoolTouched condition: err != nil => false #2
-	readRow fails only for a value of no fundamental type of SQLite, which sqlite3_column_type never gives.
+	readRow fails only for a value of no fundamental type of SQLite, which SQLite never gives.
 internal/core/tx.go Tx.spoolTouched remove statement: return err =>
-	readRow fails only for a value of no fundamental type of SQLite, which sqlite3_column_type never gives.
+	readRow fails only for a value of no fundamental type of SQLite, which SQLite never gives.
 internal/core/tx.go Tx.spoolTouched condition: err != nil => false #5
-	readRow fails only for a value of no fundamental type of SQLite, which sqlite3_column_type never gives.
+	readRow fails only for a value of no fundamental type of SQLite, which SQLite never gives.
 internal/core/tx.go Tx.spoolTouched remove statement: return err => #2
-	readRow fails only for a value of no fundamental type of SQLite, which sqlite3_column_type never gives.
+	readRow fails only for a value of no fundamental type of SQLite, which SQLite never gives.
 internal/core/tx.go Tx.spoolTouched condition: err != nil => false #6
 	The planted bug keyTwice: its first write of the row fails only as the second does, which the writer keeps and gives again.
 internal/core/tx.go Tx.spoolTouched remove statement: return err => #3
@@ -548,8 +542,6 @@ internal/core/tx.go Tx.committed operator: j >= 0 => j > 0
 	The planted bug blobCut: it leaves a blob that starts with a zero byte, and is found by the others.
 internal/core/tx.go Tx.committed constant: j >= 0 => j >= 1
 	The planted bug blobCut: it leaves a blob that starts with a zero byte, and is found by the others.
-internal/core/tx.go Tx.dropTemps remove statement: tx.c.forget() =>
-	The statements that the connection keeps are reset after each use, so none of them holds up the drop of a temporary table.
 
 # The storage core, internal/core: the several columns and the NULL of slices 5 and 6.
 internal/core/cache.go conn.setUp condition: syncOff => !syncOff
@@ -628,30 +620,10 @@ internal/engine/tx.go Conn.writeIn element: , keepOldKey: c.e.bugs.keepOldKey =>
 	The planted bug keepOldKey is then not planted in a write of a transaction that spans statements, and is found by the statements of their own.
 
 # The UPDATE and DELETE of slice 8 in the core, internal/core: the sets of keys of Tx.Keys.
-internal/core/tx.go Tx.keys remove statement: tx.temps++ =>
-	The table of a set is dropped before Keys returns, or with the transaction when it can only be rolled back, and its prefix s4ql_keys_ is not that of a table of touched keys, so a number that repeats never meets a table of its name.
-internal/core/tx.go Tx.keys swap arguments: fmt.Sprint("s4ql_keys_", tx.temps) => fmt.Sprint(tx.temps, "s4ql_keys_")
-	The names of the temporary tables need only differ from each other, which they still do.
 internal/core/tx.go KeySet.Add condition: err != nil => true #3
 	tooBig and tx.fail both give nil for nil, so the add gives nil without an error either way.
 internal/core/tx.go KeySet.All remove statement: return =>
 	after gives a nil key with its error: its query has LIMIT 1, so SQLite reads nothing after the one row, and the step that ends it cannot fail where the step of the row did not, and readRow gives nil with its error. The sequence then returns at the nil key.
-internal/core/tx.go Tx.dropKeys element: k.add + valuesSQL(n), =>
-	A statement of the set that is not finalized is at rest and reset, which does not keep SQLite from dropping its table; its text names the table, whose number no later table of the transaction has, so it is never prepared again, and forget finalizes it at the end of the transaction.
-internal/core/tx.go Tx.dropKeys element: k.add + selectSQL(n), =>
-	A statement of the set that is not finalized is at rest and reset, which does not keep SQLite from dropping its table; its text names the table, whose number no later table of the transaction has, so it is never prepared again, and forget finalizes it at the end of the transaction.
-internal/core/tx.go Tx.dropKeys element: k.first, =>
-	A statement of the set that is not finalized is at rest and reset, which does not keep SQLite from dropping its table; its text names the table, whose number no later table of the transaction has, so it is never prepared again, and forget finalizes it at the end of the transaction.
-internal/core/tx.go Tx.dropKeys element: k.next, =>
-	A statement of the set that is not finalized is at rest and reset, which does not keep SQLite from dropping its table; its text names the table, whose number no later table of the transaction has, so it is never prepared again, and forget finalizes it at the end of the transaction.
-internal/core/tx.go Tx.dropKeys element: , k.sort =>
-	A statement of the set that is not finalized is at rest and reset, which does not keep SQLite from dropping its table; its text names the table, whose number no later table of the transaction has, so it is never prepared again, and forget finalizes it at the end of the transaction.
-internal/core/tx.go Tx.dropKeys condition: err != nil => false
-	A statement at rest has been reset without an error, since conn.rest finalizes one whose reset fails, so its finalize gives no error but for want of memory.
-internal/core/tx.go Tx.dropKeys remove statement: return tx.fail(ctx, operation, err) =>
-	A statement at rest has been reset without an error, since conn.rest finalizes one whose reset fails, so its finalize gives no error but for want of memory.
-internal/core/tx.go Tx.dropKeys remove statement: delete(tx.c.stmts, sql) =>
-	The texts of the statements of a set name its table, whose number no later table of the transaction has, so a finalized statement that stays at rest is never prepared again, and forget finalizes it again, which the binding does without a call of SQLite and without an error.
 
 # The indexes of slice 9 in the recognizer, internal/sql/stmt.
 stmt/recognize.go recognizer.indexColumn remove statement: r.accept(x) =>

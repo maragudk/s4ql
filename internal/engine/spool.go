@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"iter"
@@ -371,7 +372,7 @@ func (g *spooledGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, err
 		for i, k := range g.list.keys {
 			dirs[i] = k.descending
 		}
-		readSpool(ctx, g.source, g.engine, g.usage, dirs, g.put)(yield)
+		readBuffered(ctx, g.source, g.engine, g.usage, dirs, g.put)(yield)
 	}
 }
 
@@ -384,6 +385,59 @@ func readSpool(ctx context.Context, src source, engine *Engine, usage *core.Spoo
 		}
 		return engine.newSpool(ctx, dirs, usage)
 	}, put)
+}
+
+// readBuffered is [readSpool] with the rows in Go up to the limit of [Engine.sortBuffer], for a put that does
+// not look for a key that the spool holds. The spool counts the bytes of the values that put gives it, so they
+// must hold no more than that, as those of [cloneValues] do: a value of a row can hold the whole row.
+func readBuffered(ctx context.Context, src source, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) iter.Seq2[[]*s4qlpb.Value, error] {
+	return readSpoolFrom(ctx, src, func() (*core.ReadSpool, error) {
+		if engine == nil || engine.newBufferedSpool == nil {
+			return nil, internalError("missing read spool")
+		}
+		return engine.newBufferedSpool(ctx, dirs, usage, engine.sortBuffer, compareStored)
+	}, put)
+}
+
+// compareStored compares two values as SQLite orders those of a column without a type: NULL first, then the
+// numbers, an integer and a real by their exact values, then the texts, and then the blobs.
+func compareStored(a, b *s4qlpb.Value) (int, error) {
+	if a.WhichKind() == b.WhichKind() {
+		return compareKey(a, b)
+	}
+	if a.HasInteger() && b.HasReal() {
+		return compareIntegerReal(a.GetInteger(), b.GetReal()), nil
+	}
+	if a.HasReal() && b.HasInteger() {
+		return -compareIntegerReal(b.GetInteger(), a.GetReal()), nil
+	}
+	rank := func(v *s4qlpb.Value) int {
+		switch v.WhichKind() {
+		case s4qlpb.Value_Null_case:
+			return 0
+		case s4qlpb.Value_Integer_case, s4qlpb.Value_Real_case:
+			return 1
+		case s4qlpb.Value_Text_case:
+			return 2
+		}
+		return 3
+	}
+	return cmp.Compare(rank(a), rank(b)), nil
+}
+
+// compareIntegerReal compares i with r, which is not NaN, without rounding i to a real.
+func compareIntegerReal(i int64, r float64) int {
+	switch {
+	case r < -(1 << 63):
+		return 1
+	case r >= 1<<63:
+		return -1
+	}
+	whole := math.Trunc(r)
+	if c := cmp.Compare(i, int64(whole)); c != 0 {
+		return c
+	}
+	return cmp.Compare(whole, r)
 }
 
 // readSpoolFrom is [readSpool] with the spool that open gives.
@@ -517,7 +571,7 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			return &stepError{err: tooBig()}
 		}
 	}
-	return s.Put(ctx, key, out)
+	return s.Put(ctx, cloneValues(key), cloneValues(out))
 }
 
 func (it *resultItem) groupValue(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
@@ -838,7 +892,7 @@ func (g *groupInputs) columns() []Column {
 
 func (g *groupInputs) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		for body, err := range readSpool(ctx, g.source, g.engine, g.usage, g.dirs, g.put) {
+		for body, err := range readBuffered(ctx, g.source, g.engine, g.usage, g.dirs, g.put) {
 			if err != nil {
 				yield(nil, err)
 				return
@@ -924,6 +978,7 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 	if g.computed != nil {
 		g.longest = max(g.longest, g.columnsLength(row))
 	}
+	body = cloneValues(body)
 	key := make([]*s4qlpb.Value, len(g.order))
 	for i, c := range g.order {
 		key[i] = body[c.Position-g.width]

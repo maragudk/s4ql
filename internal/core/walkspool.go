@@ -132,7 +132,7 @@ func (w *walkWriter) Write(p []byte) (int, error) {
 		p = p[:max(0, s.limit-s.end-s.writing)]
 	}
 	if s.file == nil {
-		file, err := s.d.newSpool("walk")
+		file, err := s.d.newSpoolFile("walk")
 		if err != nil {
 			s.check(err)
 			return read, s.err

@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -4697,4 +4698,143 @@ func TestDB_Begin_localFailure(t *testing.T) {
 			is.Equal(t, commits+between, len(w.commits(t)))
 		})
 	}
+}
+
+func TestTx_keyTables(t *testing.T) {
+	// begin a write transaction, which is rolled back when the test ends if it has not ended.
+	begin := func(t *testing.T, d *core.DB) *core.Tx {
+		t.Helper()
+		tx, err := d.Begin(t.Context())
+		is.NotError(t, err)
+		t.Cleanup(func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) })
+		return tx
+	}
+	// keys adds the keys to a set of the table, and checks that All gives them and no other.
+	keys := func(t *testing.T, tx *core.Tx, table string, keys ...any) {
+		t.Helper()
+		is.NotError(t, tx.Keys(t.Context(), table, func(k *core.KeySet) error {
+			for _, key := range keys {
+				is.NotError(t, k.Add(t.Context(), row(key)))
+			}
+			var got []string
+			for key, err := range k.All(t.Context()) {
+				is.NotError(t, err)
+				got = append(got, text(key))
+			}
+			is.Equal(t, fmt.Sprintf("%v", keys), fmt.Sprintf("%v", got))
+			return nil
+		}))
+	}
+	start := []step{create("t1", 1, "k", "v"), create("t2", 1, "k", "v"), upsert("t1", 1, 10), upsert("t2", 1, 10), upsert("t2", 2, 20)}
+
+	t.Run("should make the temporary tables once for transactions that need the same, prepare nothing again, and commit what each did", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, start...)
+		before := len(w.commits(t))
+		change := func(v int) (made, prepared int) {
+			transact(t, d, upsert("t1", 1, v), func(t *testing.T, tx *core.Tx) { keys(t, tx, "t1", 3, 4) })
+			tx := begin(t, d)
+			defer func() { is.NotError(t, tx.Rollback(t.Context())) }()
+			return tx.KeyTables(), tx.Prepared()
+		}
+		change(11)
+		made, prepared := change(12)
+		madeAgain, preparedAgain := change(13)
+		is.Equal(t, 3, made)
+		is.Equal(t, made, madeAgain)
+		is.Equal(t, prepared, preparedAgain)
+
+		// The keys of the table t1 are gone from the temporary tables that the table t2 now takes.
+		transact(t, d, upsert("t2", 2, 21))
+		is.Equal(t, fmt.Sprint([][]string{{"upsert t1 [0 1] 1,11"}, {"upsert t1 [0 1] 1,12"}, {"upsert t1 [0 1] 1,13"}, {"upsert t2 [0 1] 2,21"}}), fmt.Sprint(w.commits(t)[before:]))
+	})
+
+	t.Run("should go on after a rollback, of the transaction or to a savepoint, that takes back a temporary table, or the keys that one held", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, start...)
+		before := len(w.commits(t))
+
+		// The first temporary tables go with the rollback.
+		tx := begin(t, d)
+		upsert("t1", 1, 11)(t, tx)
+		keys(t, tx, "t1", 5)
+		is.NotError(t, tx.Rollback(t.Context()))
+
+		tx = begin(t, d)
+		upsert("t1", 1, 12)(t, tx)
+		is.NotError(t, tx.Savepoint(t.Context()))
+		// The keys of t1 are given up and those of t2 taken, and the rollback brings back the keys of t1.
+		dropTable("t1")(t, tx)
+		upsert("t2", 1, 13)(t, tx)
+		keys(t, tx, "t2", 6, 7)
+		is.NotError(t, tx.RollbackTo(t.Context()))
+		keys(t, tx, "t2", 8)
+		upsert("t2", 2, 22)(t, tx)
+		is.NotError(t, tx.Commit(t.Context()))
+
+		transact(t, d, upsert("t1", 1, 14))
+		is.Equal(t, fmt.Sprint([][]string{{"upsert t1 [0 1] 1,12", "upsert t2 [0 1] 2,22"}, {"upsert t1 [0 1] 1,14"}}), fmt.Sprint(w.commits(t)[before:]))
+	})
+
+	t.Run("should keep the two tables of a set in another order, and give the keys of each set in its order", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		transact(t, d, start...)
+		tx := begin(t, d)
+		for i := range 3 {
+			is.NotError(t, tx.KeysBy(t.Context(), "t1", []core.KeyColumn{{Position: 1, Descending: true}, {Position: 0}}, func(k *core.KeySet) error {
+				is.NotError(t, k.Add(t.Context(), row(1, 1)))
+				is.NotError(t, k.Add(t.Context(), row(2, 2+i)))
+				var got []string
+				for key, err := range k.All(t.Context()) {
+					is.NotError(t, err)
+					got = append(got, text(key))
+				}
+				is.Equal(t, fmt.Sprint([]string{fmt.Sprint(2 + i), "1"}), fmt.Sprint(got))
+				return nil
+			}))
+		}
+		is.Equal(t, 1, tx.KeyTables())
+	})
+
+	t.Run("should keep a bounded number of temporary tables for later", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		transact(t, d, start...)
+		tx := begin(t, d)
+		// Each set lasts while the ones in it do.
+		var nest func(n int) error
+		nest = func(n int) error {
+			if n == 0 {
+				return nil
+			}
+			return tx.Keys(t.Context(), "t1", func(k *core.KeySet) error { return cmp.Or(k.Add(t.Context(), row(n)), nest(n-1)) })
+		}
+		is.NotError(t, nest(core.MaxFreeKeys+3))
+		is.Equal(t, core.MaxFreeKeys+3, tx.KeyTables())
+		is.NotError(t, nest(core.MaxFreeKeys))
+		is.Equal(t, core.MaxFreeKeys+3, tx.KeyTables())
+		is.NotError(t, nest(core.MaxFreeKeys+1))
+		is.Equal(t, core.MaxFreeKeys+4, tx.KeyTables())
+	})
+
+	t.Run("should keep the temporary tables that were used last, also after as many of other shapes as a connection keeps", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		tx := begin(t, d)
+		// A key of each number of columns has a shape of its own.
+		const shapes = core.MaxFreeKeys + 3
+		var columns []string
+		for n := range shapes {
+			columns = append(columns, fmt.Sprint("c", n))
+			create(fmt.Sprint("s", n), n+1, columns...)(t, tx)
+		}
+		for n := range shapes {
+			for range 3 {
+				is.NotError(t, tx.Keys(t.Context(), fmt.Sprint("s", n), func(k *core.KeySet) error {
+					return k.Add(t.Context(), row(slices.Repeat([]any{1}, n+1)...))
+				}))
+			}
+			is.Equal(t, n+1, tx.KeyTables())
+		}
+	})
 }

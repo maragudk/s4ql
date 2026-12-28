@@ -1,7 +1,9 @@
 package core
 
 import (
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,5 +114,58 @@ func TestConn_makeOnce(t *testing.T) {
 		is.NotError(t, first.c.Exec("begin immediate"))
 		is.Equal(t, kindBusy, classify(second.makeOnce("db-id")))
 		is.NotError(t, first.c.Exec("rollback"))
+	})
+}
+
+func TestConn_settle(t *testing.T) {
+	open := func(t *testing.T) *conn {
+		t.Helper()
+		c, err := openConn(sqlite.OpenVFS, filepath.Join(t.TempDir(), "cache.db"), Options{BusyTimeout: time.Second, LengthLimit: 1 << 20})
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, c.close(false)) })
+		return c
+	}
+
+	t.Run("should keep the statements that came to rest last, and none with a long text", func(t *testing.T) {
+		c := open(t)
+		sql := func(i int) string { return fmt.Sprint("select ", i) }
+		for i := range maxResting + 10 {
+			is.NotError(t, c.exec(sql(i)))
+		}
+		// The first one comes to rest again.
+		is.NotError(t, c.exec(sql(0)))
+		long := "select 1 -- " + strings.Repeat("x", maxRestingLength)
+		is.NotError(t, c.exec(long))
+		is.Equal(t, maxResting+11, len(c.stmts))
+
+		c.settle()
+
+		is.Equal(t, maxResting, len(c.stmts))
+		is.True(t, c.stmts[sql(0)] != nil)
+		is.True(t, c.stmts[sql(10)] == nil)
+		is.True(t, c.stmts[sql(11)] != nil)
+		is.True(t, c.stmts[long] == nil)
+	})
+
+	t.Run("should let go of the values that were bound to a statement at rest", func(t *testing.T) {
+		c := open(t)
+		const sql = "select ?1 is null"
+		is.NotError(t, c.exec(sql, "a value"))
+		ok, err := c.stmts[sql].Step()
+		is.NotError(t, err)
+		is.True(t, ok)
+		is.Equal(t, int64(1), c.stmts[sql].ColumnInt64(0))
+	})
+
+	t.Run("should keep the tables that were looked up, up to a number of them", func(t *testing.T) {
+		c := open(t)
+		for i := range maxTables {
+			c.tables[fmt.Sprint("t", i)] = nil
+		}
+		c.settle()
+		is.Equal(t, maxTables, len(c.tables))
+		c.tables["one more"] = nil
+		c.settle()
+		is.Equal(t, 0, len(c.tables))
 	})
 }

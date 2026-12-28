@@ -2,6 +2,7 @@ package stmt_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -120,4 +121,25 @@ func TestCheck_positions(t *testing.T) {
 			is.True(t, stmt.RefusalOf(refused.What) != nil, refused.What)
 		}
 	})
+}
+
+func TestStatement_Shared(t *testing.T) {
+	for _, test := range []struct {
+		src      string
+		expected bool
+	}{
+		{"select a from t group by a", true},
+		{"select a as b, count(*) from t group by b", false},
+		{"with x as (select a as b, count(*) as n from t group by b) select n from x", false},
+		{"select a from t where a = (select count(*) from t)", true},
+		{"insert into t (a) values (?)", true},
+		{"update t set a = 1 where b = 2", true},
+		{"delete from t where b = 2", true},
+	} {
+		t.Run(fmt.Sprint("should be ", test.expected, " for ", test.src), func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			is.Equal(t, test.expected, s.Shared())
+		})
+	}
 }

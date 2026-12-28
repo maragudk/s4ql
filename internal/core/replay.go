@@ -97,6 +97,9 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 	if err := c.c.Exec("begin immediate"); err != nil {
 		return done, err
 	}
+	// Another instance on the same cache can have changed its schema.
+	c.forget()
+
 	defer func() {
 		done.bytes = counted.n
 		if err == nil {
@@ -296,7 +299,7 @@ func (d *displaced) displace(t *table, row []*s4qlpb.Value) error {
 	if !ok {
 		d.temps++
 		name = fmt.Sprint("s4ql_aside_", d.temps)
-		if err := d.c.createKeyTable(t, name, nil); err != nil {
+		if err := d.c.createKeyTable(t, name); err != nil {
 			return err
 		}
 		if d.tables == nil {

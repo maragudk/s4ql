@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync/atomic"
 )
 
 // Result codes from https://sqlite.org/rescode.html that the shared helpers use.
@@ -173,6 +174,25 @@ func (t Type) String() string {
 	default:
 		return fmt.Sprintf("Type(%d)", int(t))
 	}
+}
+
+// prepared counts the statements that the connections of the process have prepared.
+var prepared atomic.Int64
+
+// Prepared is the number of statements that all connections of the process have prepared so far, each of a
+// text that [Conn.Exec] ran among them, and none that SQLite prepared again itself.
+func Prepared() int64 {
+	return prepared.Load()
+}
+
+// Value of a row, as [Stmt.Row] reads it: its type, and the field for that type, of which none is set for
+// NULL. The Blob of an empty blob is not nil.
+type Value struct {
+	Type    Type
+	Integer int64
+	Real    float64
+	Text    string
+	Blob    []byte
 }
 
 // checkBind refuses a bind to the parameter at index i: on a finalized statement first, with
