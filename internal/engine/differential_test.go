@@ -2340,8 +2340,8 @@ func (p *pair) step(c stmttest.Call) string {
 	}
 	if failure == "" && adds && c.Query {
 		s, _ := stmt.Check(c.Src)
-		if failure = p.o.tiedSums(p.t, c.Src, s, c.Args, rules.tied, p.last); failure == "" {
-			p.o.bySums(p.t, c.Src, c.Args, rules, p.last, p.count)
+		if failure = p.o.tiedSums(p.t, c.Src, s, oracleArgs(c.Args), rules.tied, p.last); failure == "" {
+			p.o.bySums(p.t, c.Src, oracleArgs(c.Args), rules, p.last, p.count)
 		}
 	}
 	if failure == "" && walk != nil {
