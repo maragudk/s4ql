@@ -7151,6 +7151,42 @@ func TestCleanRuns_distinctFailures(t *testing.T) {
 	}
 }
 
+// nightShares gives the indexes of cells out to shares, each of one cell and with at most most of them. The shares of a cell differ by
+// one at most.
+func nightShares[C comparable](cells []C, most int) [][]int {
+	var order []C
+	of := map[C][]int{}
+	for i, c := range cells {
+		if of[c] == nil {
+			order = append(order, c)
+		}
+		of[c] = append(of[c], i)
+	}
+	var shares [][]int
+	for _, c := range order {
+		n := len(of[c])
+		parts := (n + most - 1) / most
+		for part := range parts {
+			size := n / parts
+			if part < n%parts {
+				size++
+			}
+			shares = append(shares, of[c][:size])
+			of[c] = of[c][size:]
+		}
+	}
+	return shares
+}
+
+func TestNightShares(t *testing.T) {
+	t.Run("should give every index to one share, whose indexes are of one cell and no more than the most", func(t *testing.T) {
+		cells := strings.Split("a b a a c a a b a a a", " ")
+		is.Equal(t, "[[0 2 3] [5 6 8] [9 10] [1 7] [4]]", fmt.Sprint(nightShares(cells, 3)))
+		is.Equal(t, "[[0 2 3 5 6 8 9 10] [1 7] [4]]", fmt.Sprint(nightShares(cells, 8)))
+		is.Equal(t, 0, len(nightShares([]string{}, 3)))
+	})
+}
+
 func TestCleanRuns_failures(t *testing.T) {
 	t.Run("should name each seed that fails once, with its violations or its panic, and go on after it", func(t *testing.T) {
 		p := stmttest.BodyJoins
@@ -7351,15 +7387,15 @@ func TestShiftOf(t *testing.T) {
 // bugs of that shard. See [testshard].
 //
 // A seed that fails without the bug says nothing about it. The run of the bug leaves it out, unless
-// there are many, and it is reported once and not for each bug. With S4QL_ENGINE_SIM_SEEDS, the control does that: a subtest
-// for each profile and workload that bugs run on, which runs all of their seeds without a bug, in one
-// of the shards, so that only all shards together tell whether a seed fails. In a run without the
-// control, for which every seed would take too long, or whose -run or -skip chooses subtests, the test
-// itself reports the seeds that its bugs left out.
+// there are many, and it is reported once and not for each bug. With S4QL_ENGINE_SIM_SEEDS, the
+// control does that: a subtest for each profile and workload that bugs of the shard run on, which
+// runs all of their seeds without a bug. The bugs of a profile and workload run in one shard, or in a
+// few if there are many, so that they share the runs of the control, and a shard relies on no other. The test
+// itself reports the seeds that its bugs left out and that no control reported: in a run without the
+// control, for which every seed would take too long, or whose -run or -skip chooses subtests.
 func TestSimulation_plantedBugs(t *testing.T) {
 	limit := simSeeds(t, 100)
 	night := os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""
-	controlled := night && !strings.Contains(flag.Lookup("test.run").Value.String(), "/") && flag.Lookup("test.skip").Value.String() == ""
 	// sortedFinds are the violations of a bug of the sort by an alias, and existsFinds those of a bug of
 	// EXISTS that fails where the rules do not.
 	sortedFinds := []string{"and the rules, in their order", "before its failure, and the rules", "by the rules of order the first failure is", "by the rules of order the select fails nowhere"}
@@ -9422,39 +9458,60 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		}
 		return controls[w]
 	}
-	// cells are the workloads and profiles that the bugs run on, each with the most seeds of one of its bugs.
+	// cells are the workloads and profiles that the bugs run on, in the order of the bugs.
 	type cell struct {
 		w       *workload
 		profile *stmttest.Profile
 		replay  string
 	}
 	var cells []cell
-	seedsOf := map[cell]uint64{}
 	for _, b := range bugs {
-		bug, _, _ := strings.Cut(b.name, " of ")
-		c := cell{controlOf(b.w, b.finds), b.profile, b.replay}
-		if seedsOf[c] == 0 {
-			cells = append(cells, c)
-		}
-		seedsOf[c] = max(seedsOf[c], limit, wider[bug])
+		cells = append(cells, cell{controlOf(b.w, b.finds), b.profile, b.replay})
 	}
-	// leftOut are the seeds that bugs left out, as the control would report them.
-	var leftOut sync.Map
 	shard := testshard.Get(t)
+	holds := make([]bool, len(bugs))
+	if night {
+		// Every shard that has a bug of a cell runs the control of the cell, which costs about as much as one bug. The bugs
+		// of the largest cell take longer than a shard has, so it is split.
+		shares := nightShares(cells, 20)
+		weights := make([]int, len(shares))
+		for i, share := range shares {
+			weights[i] = len(share) + 1
+		}
+		for i, held := range shard.HoldsByWeight(weights) {
+			for _, bug := range shares[i] {
+				holds[bug] = held
+			}
+		}
+	} else {
+		for i := range bugs {
+			holds[i] = shard.Holds(i)
+		}
+	}
+	// seedsOf the cells of the shard are the most seeds of one of its bugs.
+	seedsOf := map[cell]uint64{}
+	for i, b := range bugs {
+		if holds[i] {
+			bug, _, _ := strings.Cut(b.name, " of ")
+			seedsOf[cells[i]] = max(seedsOf[cells[i]], limit, wider[bug])
+		}
+	}
+	// leftOut are the seeds that bugs left out, as the control reports them, and reported those that a control has.
+	var leftOut, reported sync.Map
 	t.Cleanup(func() {
 		leftOut.Range(func(failure, _ any) bool {
-			if controlled {
-				t.Logf("NOT CHECKED unless a control of shard %v or of another reports it: %v", shard, failure)
-				return true
+			if _, ok := reported.Load(failure); !ok {
+				t.Error(failure)
 			}
-			t.Error(failure)
 			return true
 		})
 	})
+	controlled := map[cell]bool{}
 	for i, c := range cells {
-		if !night || !shard.Holds(len(bugs)+i) {
+		if !night || !holds[i] || controlled[c] {
 			continue
 		}
+		controlled[c] = true
 		name := "control " + c.profile.Name + " " + c.replay
 		if !c.w.once {
 			name += " in both directions"
@@ -9464,12 +9521,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			failures := clean.failures(t, c.w, c.replay, c.profile, seedsOf[c])
 			for _, failure := range failures {
 				t.Error(failure)
+				reported.Store(failure, nil)
 			}
 			t.Logf("%v of %v seeds of the profile %v fail without a bug", len(failures), seedsOf[c], c.profile.Name)
 		})
 	}
 	for i, b := range bugs {
-		if !shard.Holds(i) {
+		if !holds[i] {
 			continue
 		}
 		// A bug that runs on another profile too has the name of that behind its own.
@@ -9481,7 +9539,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			}
 			w := *b.w
 			w.bugs = []string{bug}
-			control := controlOf(b.w, b.finds)
+			control := cells[i].w
 			w.once = control.once
 			scope := must[bug]
 			form := regexp.MustCompile(forms[bug])
