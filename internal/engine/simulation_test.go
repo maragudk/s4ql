@@ -8725,7 +8725,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"unionNulls", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionAllDrops", defaultWorkload, "default", stmttest.Union, append(compoundFinds("without some rows"), compoundRows...)},
 		{"unionLastNames", defaultWorkload, "default", stmttest.Union, append([]string{"the engine gives columns "}, compoundFinds("with another error")...)},
-		{"unionTurned", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with its rows in another order", "with other rows before its error", "with another error"), armRows)},
+		// A min and a max of the rows give the zero of the first arm that has one: -0.0, and 0.0 where the arms are turned.
+		{"unionTurned", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with its rows in another order", "with other rows before its error", "with another error"), armRows,
+			`a compound select with other rows: the engine gives the error "" and the rows [5,real 0,real 0], and the model, among 1 outcomes, the error "" and the rows [5,real -0,real -0]`)},
 		// The rows of every arm come after the last one has ended, so the zero of a UNION is that of its first arm.
 		{"unionReadAhead", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with other rows before its error", "with other rows", "with another error"), armRows)},
 		{"unionErrorLost", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with another error"), compoundRows...)},
