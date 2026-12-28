@@ -437,7 +437,7 @@ func (d *limitDraw) lists(fixed bool) {
 	for i := range d.refs {
 		var columns []string
 		for _, column := range d.columns(i) {
-			if !fixed && !(d.one && (holdsText(column) || holdsReal(column))) || fixed && d.decides(i, column) && !(d.one && holdsText(column)) {
+			if !fixed && (!d.one || !holdsText(column) && !holdsReal(column)) || fixed && d.decides(i, column) && (!d.one || !holdsText(column)) {
 				columns = append(columns, column)
 			}
 		}
@@ -559,7 +559,7 @@ func (d *limitDraw) decided() string {
 			}
 			for _, it := range d.list {
 				if it.ref == i && slices.ContainsFunc(it.columns, func(column string) bool {
-					return !(it.bare && d.distinct && d.ordered(i, column)) && (d.shown != nil || !d.decides(i, column))
+					return (!it.bare || !d.distinct || !d.ordered(i, column)) && (d.shown != nil || !d.decides(i, column))
 				}) {
 					return ""
 				}
@@ -587,7 +587,7 @@ func (d *limitDraw) zeros() bool {
 		}
 		how := d.apart(it.ref)
 		real = real || how == "" && slices.ContainsFunc(it.columns, holdsReal)
-		pins = pins || how != "an order" && !(it.bare && d.ordered(it.ref, it.columns[0]))
+		pins = pins || how != "an order" && (!it.bare || !d.ordered(it.ref, it.columns[0]))
 	}
 	return real && pins
 }
@@ -608,7 +608,7 @@ func (d *limitDraw) loosened() string {
 		if d.tests[i], why = d.loosen(d.tests[i]); why != "" {
 			return why
 		}
-	case n < 5 && len(d.order) > 0 && !(d.form == "number" && len(d.order) == 1):
+	case n < 5 && len(d.order) > 0 && (d.form != "number" || len(d.order) != 1):
 		i := d.r.IntN(len(d.order))
 		d.order = slices.Delete(slices.Clone(d.order), i, i+1)
 		return "add the rest of a key or a unique set to the order"
