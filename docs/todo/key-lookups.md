@@ -24,24 +24,24 @@ select n from items order by n desc limit 1;
 - **A pinned column of a unique set may take `null`,** since `=` leaves no row with `null` there. One that only the `order by` has may not. So `where a = ? and b = ?` pins `unique (a, b)` with both nullable, and `where a = ? order by b` does only with `b` not null.
 - **Joins:** both rules, for each table. The `on` of an inner join pins as the `where` does. The `on` of a left join pins nothing, as it leaves out no row of the left table and gives rows of `null` for the right one. A `=` in the `where` on a column of the right table pins it.
 - **Rule 2 and `real`:** `0.0` and `-0.0` are equal and both are stored, so a `real` of the `order by` or one that a condition pins is not fixed, also inside an expression. It is where the rows of its table are told apart by rule 1.
-- **Rule 2 by table:** in a join, a result column is also fixed where the pins and the order tell the rows of its own table apart. So `select u.name from posts as p join users as u on u.id = p.user_id where u.id = ? limit 1` runs, whichever post it reads.
-- **`distinct`:** rule 1 for each table that the list reads, and rule 2, over tables. A pinned column needs no place in the list.
+- **Rule 2 by table:** in a join, a result column is also fixed where the pins and the order tell the rows of its own table apart. So `select u.name from posts as p join users as u on u.id = p.user_id where u.id = ? limit 1` runs, whichever of the posts it reads.
+- **`distinct`:** rule 1 for each table that the list reads, and rule 2, over tables. A pinned column needs no place in the list. Where the statement needs either rule, a listed `real` has to be of a table whose rows are told apart: of the equal rows `0.0` and `-0.0` a `distinct` gives the first that it reads, so another index could show the other. `select distinct r, h from t where h = 1 order by r limit 1` is refused for it, and `order by r, h`, which ran before, still runs.
 - **Windows:** rule 1, for the `limit` and for the order of a `row_number()`: `row_number() over (order by d, k)` runs under `where g = ?` with the key `(g, d, k)`. Not rule 2, since the numbers and the count are not columns that the order decides.
-- **Bodies:** rule 1, with the pins of the `where` of the `select` that has the `limit`, on the columns that the body shows.
+- **Bodies:** rule 1, with the pins of the `where` of the `select` that has the `limit`, on the columns that the body shows. A body whose rows only their own values tell apart, of a `distinct`, a `group by`, a `union`, or a `union all`, takes no pin where one of these values can be a `real`, for the same reason: the equal rows of a `union all` can hold both zeros.
 - **Which of the tied rows is read can still decide whether the statement fails,** as `select 1 from t where 10 / a > 1 limit 1` shows. Every query with a `limit` reads forward, so it fails on every run or on none.
 - **An `insert ... select` with an `on conflict`** decides by its order as before: pins do not count there.
+- **The event names only the unique indexes that the statement cannot lose,** in `statement.order.unique`. Where the order has a unique set and the list would do without it, no index is named. A body that shows one unique set without `null` needs its index also where a pinned one that takes `null` tells the rows apart.
 - **The messages of the refusals did not change.**
 
 ### Access
 
-Nothing was built for it, and nothing was needed for the common forms. The choice of an access already leaves pinned columns out of the `order by`, so an index or a key that starts with the pinned columns and goes on with the order delivers it, and the scan stops at the `limit`: `where g = ? order by d desc, k desc limit 2` with the key `(g, d, k)` reads two rows, and `where h = ? limit 1` with an index on `h` reads one. `TestEngine_limitDecidedByText` pins the rows read of nine such statements.
+Nothing was built for it, and nothing was needed for the common forms. The choice of an access already leaves pinned columns out of the `order by`, so an index or a key that starts with the pinned columns and goes on with the order delivers it, and the scan stops at the `limit`: `where g = ? order by d desc, k desc limit 2` with the key `(g, d, k)` reads two rows, and `where h = ? limit 1` with an index on `h` reads one. `TestEngine_limitDecidedByText` pins the rows read of such statements.
 
-- **A `limit` under rule 2 with no index on its order** reads the range of its access and sorts it, as any `order by` does. `select max(n)` and `order by n desc limit 1` cost the same there.
-- **An index with the pinned columns behind the ordered ones,** such as `(k, g)` for `where g = ? order by k limit 1`, is chosen as before: with no other index on `g`, it delivers the order and the scan tests `g`.
+- **A `limit` under rule 2 with no index on its order** reads the range of its access and sorts it, as any `order by` does.
 
 ### Known differences
 
-None in the rows. Each statement that is refused here and runs in SQLite is one entry of the catalogue, `limit-that-can-tie`.
+None in the rows. A `distinct`, a `group by`, or a `union all` over a stored `real` with both zeros shows one of them by the order in which its rows are read, which is older than this and holds without a `limit` too ([sqlite-pin.md](sqlite-pin.md)); no statement that the two rules let run adds to it. Each statement that is refused here and runs in SQLite is one entry of the catalogue, `limit-that-can-tie`.
 
 ### Refused, and open
 

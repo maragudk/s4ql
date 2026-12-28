@@ -143,7 +143,7 @@ func TestModels_uniqueOrders(t *testing.T) {
 	t.Run("should say what an order lacks, for each table of a join and of a body", func(t *testing.T) {
 		for src, want := range map[string]string{
 			"select a.f from a join b on b.k = a.k order by a.g, b.i limit 1":                                                     "LIMIT on a join without ORDER BY on all primary keys",
-			"select a.f, b.f from a join b on b.k = a.k order by a.h limit 1":                                                          "LIMIT on a join without ORDER BY on all primary keys",
+			"select a.f, b.f from a join b on b.k = a.k order by a.h limit 1":                                                     "LIMIT on a join without ORDER BY on all primary keys",
 			"select f from (select * from a) as a order by i, g limit 1":                                                          "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
 			"select 1 from (select i, j, g, h from a) as a order by i limit 1":                                                    "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
 			"select row_number() over (order by n) from (select a.k, a.h, b.k as m, b.g as n from a join b on b.k = a.k) as a":    "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window",

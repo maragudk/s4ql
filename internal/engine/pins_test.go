@@ -9,24 +9,24 @@ import (
 	"maragu.dev/s4ql/internal/engine"
 )
 
-// pinTables are p, with a key of three columns, the unique sets (e), which takes NULL, (g, u), and (r, h), and an index on
-// h; q, whose rows are those of p by its columns g and d; and z, with both zeros in a REAL. The rows of p tie in every
-// column alone, and those that tie differ in t.
-var pinTables = []string{
-	"create table p (g int, d text, k int, e text unique, u int not null, h int not null, n int, r real not null, t text not null, primary key (g, d, k), unique (g, u), unique (r, h)) strict, without rowid",
-	"create index p_h on p (h)",
-	`insert into p values (1, 'a', 1, 'x', 1, 1, null, 0.5, 't1'), (1, 'a', 2, null, 2, 1, null, 1.5, 't2'), (1, 'a', 3, null, 3, 2, 7, 0.5, 't3'),
-		(1, 'b', 1, 'y', 4, 2, 7, 1.5, 't4'), (2, 'a', 1, null, 1, 3, 5, -0.0, 't5'), (2, 'a', 2, 'z', 2, 3, 5, 2.5, 't6'),
-		(2, 'b', 3, 'w', 3, 4, null, 0.0, 't7'), (3, 'c', 1, null, 1, 5, 1, 0.0, 't8')`,
-	"create table q (k int primary key, g int not null, d text not null, w int, c text unique) strict, without rowid",
-	"create index q_g on q (g, d)",
-	"insert into q values (1, 1, 'a', 5, 'c1'), (2, 1, 'a', 6, null), (3, 1, 'b', 5, null), (4, 2, 'a', null, 'c4'), (5, 4, 'a', 5, null)",
-	"create table z (k int primary key, r real, h int, b blob) strict, without rowid",
-	"create index z_r on z (r, h)",
-	"insert into z values (1, 0.0, 1, x'00'), (2, -0.0, 1, x'00'), (3, 0.0, 2, null), (4, -0.0, 2, x''), (5, 1.0, 1, x''), (6, null, 2, null)",
-}
-
 func TestEngine_limitDecidedByText(t *testing.T) {
+	// pinTables are p, with a key of three columns, the unique sets (e), which takes NULL, (g, u), and (r, h), and an index on
+	// h; q, whose rows are those of p by its columns g and d; and z, with both zeros in a REAL. The rows of p tie in every
+	// column alone, and those that tie differ in t.
+	pinTables := []string{
+		"create table p (g int, d text, k int, e text unique, u int not null, h int not null, n int, r real not null, t text not null, primary key (g, d, k), unique (g, u), unique (r, h)) strict, without rowid",
+		"create index p_h on p (h)",
+		`insert into p values (1, 'a', 1, 'x', 1, 1, null, 0.5, 't1'), (1, 'a', 2, null, 2, 1, null, 1.5, 't2'), (1, 'a', 3, null, 3, 2, 7, 0.5, 't3'),
+			(1, 'b', 1, 'y', 4, 2, 7, 1.5, 't4'), (2, 'a', 1, null, 1, 3, 5, -0.0, 't5'), (2, 'a', 2, 'z', 2, 3, 5, 2.5, 't6'),
+			(2, 'b', 3, 'w', 3, 4, null, 0.0, 't7'), (3, 'c', 1, null, 1, 5, 1, 0.0, 't8')`,
+		"create table q (k int primary key, g int not null, d text not null, w int, c text unique) strict, without rowid",
+		"create index q_g on q (g, d)",
+		"insert into q values (1, 1, 'a', 5, 'c1'), (2, 1, 'a', 6, null), (3, 1, 'b', 5, null), (4, 2, 'a', null, 'c4'), (5, 4, 'a', 5, null)",
+		"create table z (k int primary key, r real, h int, b blob) strict, without rowid",
+		"create index z_r on z (r, h)",
+		"insert into z values (1, 0.0, 1, x'00'), (2, -0.0, 1, x'00'), (3, 0.0, 2, null), (4, -0.0, 2, x''), (5, 1.0, 1, x''), (6, null, 2, null)",
+	}
+
 	t.Run("should take a column that a condition pins as one that the ORDER BY has, and give SQLite's rows by every access and in every draw", func(t *testing.T) {
 		d := newDuo(t, 0, pinTables...)
 		for _, c := range []struct {
@@ -77,11 +77,13 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{src: "select distinct h * 2, h, g from p order by h, g desc limit 4"},
 			{src: "select distinct t, k from p where g = 1 and d = 'a' order by k desc limit 1"},
 			{src: "select distinct n, d, k, t from p where g = 1 order by d, k limit 3"},
+			{src: "select distinct r, h, k from z where k = 1 order by r limit 3"},
 			// The rows of a body, of a join with one, and those that a body limits.
 			{src: "select t from (select g, d, k, t from p) where g = 1 order by d, k limit 2"},
 			{src: "with x as (select g, d, k, t, count(*) over () as c from p) select t, c from x where g = 1 and d = 'a' order by k desc limit 2"},
 			{src: "with x as (select g, d, count(*) as c from p group by g, d) select c from x where g = 1 order by d limit 1"},
 			{src: "select c from (select g, d, max(e) as c from p group by g, d) where g = 1 and d = 'a' limit 1"},
+			{src: "select h from (select h, g from p union all select w, g from q) where g = 1 order by h limit 3"},
 			{src: "with x as (select e, t, g, d, k, count(*) over () as c from p) select t, c from x where e = 'x' limit 1"},
 			{src: "with x as (select t, k from p where g = 1 and d = 'a' order by k desc limit 2) select t from x order by t"},
 			{src: "select x.c, q.k from q join (select g, d, count(*) as c from p group by g, d) as x on x.g = q.g where x.d = 'a' and x.g = 1 order by q.k limit 2"},
@@ -121,6 +123,7 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			// The rows of a table that is told apart show every column, also a REAL.
 			{src: "select p.t, p.r from p join q on q.g = p.g where p.d = 'a' order by p.g, p.k limit 7"},
 			{src: "select q.w, p.h from q left join p on p.g = q.g order by q.k, p.h limit 6"},
+			{src: "select q.w, q.c from p join q on q.g = p.g where q.k = 2 limit 2"},
 			{src: "select p.h from q left join p on p.g = q.g order by p.h desc limit 6"},
 			{src: "select k from q where g = (select h from p where h = 1 limit 1) order by k"},
 			{src: "select k from q where g in (select g from p order by g limit 3) order by k"},
@@ -198,6 +201,16 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{"select distinct g from (select g, d, k from p) where g = 1 limit 2", "LIMIT on SELECT DISTINCT without ORDER BY", "2"},
 			{"select distinct r from z where r = 0.0 limit 2", "LIMIT on SELECT DISTINCT without ORDER BY", "2"},
 			{"select distinct g, h from p where g = 1 or h = 1 order by h limit 2", distinct, "2"},
+			// Rows that are equal and show another zero, one of which a DISTINCT, a group, or a UNION gives, or all of them.
+			{"select distinct r, h from z where h = 1 order by r limit 1", distinct, "1"},
+			{"select distinct r, h + 1 from z where h = 1 order by r limit 1", distinct, "1"},
+			{"select distinct p.r, q.k from p join q on q.g = p.g where q.k = 1 order by p.r limit 1", distinct, "1"},
+			{"select r from (select distinct r from z where h = 1) where r = 0.0 limit 1", body, "1"},
+			{"select r, c from (select r, h, count(*) as c from z group by r, h) where h = 1 order by r limit 1", body, "1"},
+			{"select r from (select r from z union all select 2.0) where r = 0.0 limit 1", body, "1"},
+			{"select r from (select r, h from z union all select r, k from z) where h = 1 order by r limit 1", body, "1"},
+			{"select r from (select r from z union select 2.0) where r = 0.0 limit 1", body, "1"},
+			{"select x.r from q join (select r from z union all select 2.0) as x on x.r = 0.0 where q.k = 1 limit 1", join, "1"},
 			{"select g, d, count(*) from p where g = 1 group by g, d order by d limit 2", "LIMIT without ORDER BY on every GROUP BY column", "2"},
 			{"select g, d from p where g = 1 union all select g, d from q where g = 1 order by d limit 2", "LIMIT on a compound SELECT whose rows can tie in the ORDER BY", "2"},
 			{"select h from (select h, count(*) over () as c from p) order by h limit 2", body, "2"},
@@ -221,7 +234,7 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 	t.Run("should give an error on every run or on none where the rows that tie do not all fail", func(t *testing.T) {
 		d := newDuo(t, 0, pinTables...)
 		for range 20 {
-			// The first row by the key passes, and the fifth divides by zero.
+			// The first row by the key passes, and the third divides by zero.
 			is.Equal(t, "", d.i.query("select 1 from p where 10 / (k - 3) < 0 limit 1").err)
 			is.Equal(t, "evaluation error", d.i.query("select 1 from p where 10 / (k - 3) < 0 limit 3").err)
 		}
@@ -242,6 +255,7 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{"select 1 from p where h = 3 limit 1", "index p_h 1"},
 			{"select h from p order by h limit 1", "index p_h delivered 1"},
 			{"select k from q where g = 1 and d = 'a' order by k desc limit 1", "index q_g delivered 1"},
+			{"select n from p order by n limit 1", "full_scan sorted 8"},
 			// A key that holds the order in another place is read whole and sorted.
 			{"select t from p where g = 1 order by k, d limit 1", "primary_key sorted 4"},
 		} {

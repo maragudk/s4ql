@@ -55,6 +55,9 @@ type JoinBody struct {
 	// body with no such column that is not hidden has one row at the most.
 	Key    []int
 	Hidden bool
+	// Zeros is whether one of these can be a REAL that is a value of the body, and not a column of a table, so that no pin
+	// counts for them.
+	Zeros bool
 	// Alike is whether two of its rows can have the same key, where it hides none of it.
 	Alike bool
 	// One is whether it has one row at the most, whatever its Key.
@@ -146,7 +149,9 @@ type JoinModel struct {
 	refusals []string
 	// laterals are the correlated subqueries, by their number from 0, or nil for one that is not, and
 	// correlated is set where there is one.
-	laterals   []*joinLateral
+	laterals []*joinLateral
+	// outside, if it is not nil, says which are correlated in place of laterals.
+	outside    func(subquery int) bool
 	correlated bool
 	// used reports for each subquery whether the select has it: that of a write has the conditions alone.
 	used []bool
@@ -173,6 +178,17 @@ func (t JoinTable) uniqueSets() []UniqueSet {
 // tellsApart is [TellsApart] for the table.
 func (t JoinTable) tellsApart(has, pinned columnSet) (index string, ok bool) {
 	return TellsApart(t.Columns, t.uniqueSets(), has, pinned)
+}
+
+// bothNeed gives the indexes that a and b both have, of two ways that a statement is decided, each with those that it needs.
+func bothNeed(a, b string) string {
+	needs := ""
+	for index := range strings.SplitSeq(a, ",") {
+		if slices.Contains(strings.Split(b, ","), index) {
+			needs = addNeed(needs, index)
+		}
+	}
+	return needs
 }
 
 // addNeed adds the name of an index to needs, sorted names joined by commas, unless it is there or is "".
@@ -207,13 +223,19 @@ func orderNeeds(q *stmt.Select, tables []JoinTable) string {
 		return ""
 	}
 	needs := w.needs
-	if q.Limited() && !w.total {
+	if q.Limited() {
 		by := func(side int) columnSet {
 			return func(position int) bool {
 				return slices.ContainsFunc(w.by, func(t windowTerm) bool { return w.column(t.expression) == w.at(side, position) })
 			}
 		}
-		needs, _ = w.visits.showsAlike(by, w.visits.correlates)
+		alike, ok := w.visits.showsAlike(by, w.visits.correlates)
+		switch {
+		case ok && w.total:
+			needs = bothNeed(needs, alike)
+		case !w.total:
+			needs = alike
+		}
 	}
 	for _, r := range q.Results {
 		if e := r.Value.Expression; e.Window.Function == stmt.WindowRowNumber {
@@ -824,10 +846,11 @@ func (m *JoinModel) order() error {
 		return func(position int) bool { return named[joinColumn{side, position}] }
 	}
 	defer func() {
-		if !m.Keyed {
-			if needs, ok := m.showsAlike(ordered, m.correlates); ok {
-				m.Keyed, m.Needs = true, needs
+		if needs, ok := m.showsAlike(ordered, m.correlates); ok {
+			if m.Keyed {
+				needs = bothNeed(m.Needs, needs)
 			}
+			m.Keyed, m.Needs = true, needs
 		}
 	}()
 	for side, t := range m.tables {
@@ -835,7 +858,7 @@ func (m *JoinModel) order() error {
 		if t.Body != nil {
 			m.Keyed = m.Keyed && !t.Body.Hidden
 			for _, position := range t.Body.Key {
-				m.Keyed = m.Keyed && has.or(pinned)(position)
+				m.Keyed = m.Keyed && (has(position) || !t.Body.Zeros && pinned(position))
 			}
 			continue
 		}

@@ -7,8 +7,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// This file has the rules of the roadmap for the LIMIT that the text decides, as the models judge them: from the statement
-// and the columns alone, and apart from the engine.
+// This file has the rules of the roadmap for the LIMIT that the text decides, as the models judge them: from the statement,
+// the columns, and the unique sets alone.
 
 // columnSet reports whether a column at a position is in a set.
 type columnSet func(position int) bool
@@ -33,7 +33,7 @@ func (m *JoinModel) pinned(side int) columnSet {
 	}
 	pinned := map[int]bool{}
 	for _, c := range where {
-		if c.Operator != stmt.OpEqual {
+		if c.Operator != stmt.OpEqual || c.Value.Subquery > 0 && m.correlates(c.Value.Subquery) || c.Tested.Subquery > 0 && m.correlates(c.Tested.Subquery) {
 			continue
 		}
 		// The two sides, each as an expression; a plain value is the zero one.
@@ -54,10 +54,13 @@ func (m *JoinModel) pinned(side int) columnSet {
 }
 
 // steady reports whether the expression has one value for every row of the select: it reads no column of its tables, since
-// one that they do not have is of the statement around it, and calls no randomblob.
+// one that they do not have is of the statement around it, has no correlated subquery, and calls no randomblob.
 func (m *JoinModel) steady(e stmt.Expression) bool {
 	if e.Kind == stmt.ExprColumn {
 		return !m.knows(e.Column)
+	}
+	if e.Subquery > 0 && m.correlates(e.Subquery) {
+		return false
 	}
 	return e.Kind != stmt.ExprWindow && !e.Random() && !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !m.steady(o) })
 }
@@ -148,7 +151,10 @@ func (m *JoinModel) showsAlike(ordered func(side int) columnSet, lateral func(su
 
 // correlates reports whether the subquery of a number of the select is a correlated one.
 func (m *JoinModel) correlates(subquery int) bool {
-	if m.laterals == nil && m.tables[0].Others != nil {
+	if m.outside != nil {
+		return m.outside(subquery)
+	}
+	if m.laterals == nil && m.tables[0].Others != nil && subquery <= len(m.q.Subqueries) {
 		return outside(&m.q.Subqueries[subquery-1], m.tables[0].Others)
 	}
 	return m.lateralAt(subquery-1) != nil

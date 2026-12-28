@@ -332,7 +332,7 @@ func (q *Query) repeats() bool {
 //     order, 0.0 or -0.0, as GROUP BY does;
 //   - numbers: a row_number(), which rows that are equal in every column get in the order in which they come;
 //   - limited: a LIMIT, which leaves out rows before their values are computed, or before they are read, and
-//     with them their errors. Its ORDER BY is total, so that no order is left to draw.
+//     with them their errors. Its ORDER BY can tie rows that show the same and do not all fail.
 func (q *Query) settles(bugs bugs) (settles, numbers, limited bool) {
 	p, ok := q.Root.(*Project)
 	if !ok {

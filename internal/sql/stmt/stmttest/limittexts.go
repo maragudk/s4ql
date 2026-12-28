@@ -55,7 +55,8 @@ func newLimitTextSequence(r Rand) *limitTextSequence {
 		"create table if not exists stock (k int primary key, g int not null, d text not null, w int, c text" + c + " unique, r real, unique (g, k)) strict, without rowid",
 	}
 	for i := range s.lines.sets[1:] {
-		s.indexes = append(s.indexes, fmt.Sprint("sqlite_autoindex_lines_", i+2))
+		// The UNIQUE of the column e comes first, and the second is the primary key.
+		s.indexes = append(s.indexes, fmt.Sprint("sqlite_autoindex_lines_", []int{1, 3, 4}[i]))
 	}
 	s.indexes = append(s.indexes, "sqlite_autoindex_stock_2", "sqlite_autoindex_stock_3")
 	if r.IntN(4) > 0 {
@@ -565,11 +566,30 @@ func (d *limitDraw) decided() string {
 			}
 			how = "a list"
 		}
+		if d.distinct && d.shown == nil && d.zeros() {
+			return ""
+		}
 		if why == "" || why == "an order" || how == "a list" {
 			why = how
 		}
 	}
 	return why
+}
+
+// zeros reports whether the DISTINCT lists a REAL of rows that tie, so that 0.0 or -0.0 shows by which of the equal rows
+// comes first, and needs the pins or what they fix, so that it is no order that names every column of the list or holds
+// what tells the rows of the others apart.
+func (d *limitDraw) zeros() bool {
+	real, pins := false, false
+	for _, it := range d.list {
+		if len(it.columns) == 0 {
+			continue
+		}
+		how := d.apart(it.ref)
+		real = real || how == "" && slices.ContainsFunc(it.columns, holdsReal)
+		pins = pins || how != "an order" && !(it.bare && d.ordered(it.ref, it.columns[0]))
+	}
+	return real && pins
 }
 
 // loosened changes the statement at one place, so that its rows may tie, and says what the one before has.

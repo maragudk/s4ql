@@ -295,6 +295,25 @@ func (b build) totalDistinct(ctx context.Context, s *scan, d *distinct, l *Limit
 	return d.total(b, l, !s.streams && !b.joinsBodies(s))
 }
 
+// zeros reports whether the DISTINCT lists a REAL of a table whose rows its order and the pins do not tell apart, so that
+// 0.0 or -0.0 shows by which of the rows that are equal comes first.
+func (d *distinct) zeros(b build) bool {
+	of := columnPositions(d.table)
+	return slices.ContainsFunc(d.keys, func(k distinctKey) bool {
+		read := []int{k.position}
+		if k.position < 0 {
+			read = expressionPositions(d.items[k.item].arithmetic.Expression, of)
+		}
+		return slices.ContainsFunc(read, func(position int) bool {
+			if b.how.bugs.tiedReal || oneSpelling(d.table.GetColumns()[position].GetType()) {
+				return false
+			}
+			_, ok := d.tables.at(position).apart(d.orders, b.pins)
+			return !ok
+		})
+	})
+}
+
 // orders reports whether the ORDER BY of the DISTINCT has the column at position.
 func (d *distinct) orders(position int) bool {
 	at := d.find(position)
@@ -311,9 +330,29 @@ func (d *distinct) total(b build, l *Limit, tables bool) error {
 		}
 		return totalCompound(len(d.items), by, l)
 	}
+	alone := b
+	alone.pins = pins{off: true, bugs: b.pins.bugs}
+	indexes, tied := d.ties(alone, false)
+	if tied || len(indexes) > 0 {
+		shown, more := d.ties(b, tables)
+		var ok bool
+		indexes, ok = eitherNeeds(indexes, !tied, shown, !more && !d.zeros(b))
+		tied = !ok
+	}
+	switch {
+	case !tied:
+		b.how.needs(indexes)
+		return nil
+	case len(d.terms) > 0:
+		return &stmt.NotSupportedError{What: "LIMIT on SELECT DISTINCT under an ORDER BY that can tie", Offset: l.Offset}
+	}
+	return &stmt.NotSupportedError{What: "LIMIT on SELECT DISTINCT without ORDER BY", Offset: l.Offset}
+}
+
+// ties reports whether two rows of the DISTINCT that its ORDER BY and the pins of b tie can differ, or else gives the
+// unique indexes that say so. fixes is whether the columns that [build.fixed] says are the same in them count.
+func (d *distinct) ties(b build, fixes bool) (indexes []string, tied bool) {
 	of := columnPositions(d.table)
-	var indexes []string
-	tied := false
 	for _, k := range d.keys[d.explicit:] {
 		read := []int{k.position}
 		if k.position < 0 {
@@ -326,7 +365,7 @@ func (d *distinct) total(b build, l *Limit, tables bool) error {
 			return !ok || !slices.ContainsFunc(primaryKey(d.table), func(k int) bool { return k < before && !d.orders(k) })
 		}
 		read = slices.DeleteFunc(read, func(position int) bool {
-			if tables && b.fixed(d.table, position, d.orders) {
+			if fixes && b.fixed(d.table, position, d.orders) {
 				return true
 			}
 			if !apart(position) {
@@ -344,14 +383,7 @@ func (d *distinct) total(b build, l *Limit, tables bool) error {
 			return !apart(position) || slices.ContainsFunc(d.primaryOf(position), func(key int) bool { return !d.orders(key) && !b.pins.has(key) })
 		})
 	}
-	switch {
-	case !tied:
-		b.how.needs(indexes)
-		return nil
-	case len(d.terms) > 0:
-		return &stmt.NotSupportedError{What: "LIMIT on SELECT DISTINCT under an ORDER BY that can tie", Offset: l.Offset}
-	}
-	return &stmt.NotSupportedError{What: "LIMIT on SELECT DISTINCT without ORDER BY", Offset: l.Offset}
+	return indexes, tied
 }
 
 // primaryOf gives the positions of the primary key of the table that has the column at position, or those of the

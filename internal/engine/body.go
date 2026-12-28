@@ -2071,12 +2071,17 @@ func (l *level) orderWindow(how reading, offset int, ordered func(k int) bool, p
 	return l.tie(how, "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", offset, ordered, pins)
 }
 
+// given is the set of the columns of the body, which tell its rows apart as the values that they are.
+func (r *bodyRead) given(columns []int) uniqueSet {
+	return uniqueSet{columns: columns, zeros: slices.ContainsFunc(columns, func(position int) bool { return r.within != nil && r.within[position]&reals != 0 })}
+}
+
 // apart is [rowKeys.apart] for the rows of the body.
 func (r *bodyRead) apart(holds func(position int) bool, pins pins) (indexes []string, ok bool) {
 	if r.keys == nil {
-		return nil, !r.unkeyed && pins.hold(uniqueSet{columns: primaryKey(r.from)}, holds)
+		return nil, !r.unkeyed && pins.hold(r.given(primaryKey(r.from)), holds)
 	}
-	if r.distinct != nil && pins.hold(uniqueSet{columns: r.distinct}, holds) {
+	if r.distinct != nil && pins.hold(r.given(r.distinct), holds) {
 		return nil, true
 	}
 	return r.keys.apart(holds, pins)

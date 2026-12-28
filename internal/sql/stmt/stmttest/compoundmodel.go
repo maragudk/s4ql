@@ -61,6 +61,9 @@ type compoundAnswer struct {
 	// key, hidden, and alike say what tells the rows apart, as [bodyKey] does, of a select that is no compound.
 	key           []int
 	hidden, alike bool
+	// zeros is that of the [bodySet] of the key, and reals says which columns can have a REAL.
+	zeros bool
+	reals []bool
 }
 
 // uncounted stands for the number of rows of an arm that fails, whose groups the model gives in no certain order.
@@ -169,7 +172,7 @@ func (m *CompoundModel) of(s *stmt.Select, settled bool) (compoundAnswer, error)
 	var err error
 	switch c {
 	case nil:
-		a, err = m.over(s, nil, compoundRows{given: []int{0}}, settled)
+		a, err = m.over(s, nil, nil, compoundRows{given: []int{0}}, settled)
 	case s:
 		a, err = m.compound(s, settled)
 	default:
@@ -178,11 +181,11 @@ func (m *CompoundModel) of(s *stmt.Select, settled bool) (compoundAnswer, error)
 			return a, err
 		}
 		for _, rows := range in.outcomes {
-			o, err := m.over(s, in.names, rows, settled)
+			o, err := m.over(s, in.names, in.reals, rows, settled)
 			if err != nil {
 				return a, err
 			}
-			a.names, a.key, a.hidden, a.alike = o.names, o.key, o.hidden, o.alike
+			a.names, a.key, a.hidden, a.alike, a.zeros, a.reals = o.names, o.key, o.hidden, o.alike, o.zeros, o.reals
 			a.add(o.outcomes...)
 		}
 	}
@@ -204,9 +207,9 @@ func (a *compoundAnswer) add(outcomes ...compoundRows) {
 	}
 }
 
-// over runs the select s, which has no compound, or whose innermost body is one with the rows given and the
-// names, in every direction, or forward if settled.
-func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows, settled bool) (compoundAnswer, error) {
+// over runs the select s, which has no compound, or whose innermost body is one with the rows given, the
+// names, and the columns with a REAL that reals says, in every direction, or forward if settled.
+func (m *CompoundModel) over(s *stmt.Select, names []string, reals []bool, given compoundRows, settled bool) (compoundAnswer, error) {
 	forced := m.forced
 	var before *bodyRows
 	if names != nil {
@@ -221,11 +224,14 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, given compoundRows,
 			forced = nil
 		}
 	}
-	b, err := planBody(s, m.args, m.table, forced, m.query, before, names)
+	b, err := planBody(s, m.args, m.table, forced, m.query, before, names, reals)
 	if err != nil {
 		return compoundAnswer{}, err
 	}
-	a := compoundAnswer{names: b.columns, key: b.key, hidden: b.hidden, alike: b.alike}
+	a := compoundAnswer{names: b.columns, key: b.key, hidden: b.hidden, alike: b.alike, zeros: b.zeros}
+	for _, c := range b.out {
+		a.reals = append(a.reals, c.real)
+	}
 	m.needs, m.unasked = addNeeds(m.needs, b.needs), m.unasked || b.unasked
 	if b.refusal != "" {
 		m.refusals = append(m.refusals, b.refusal)
@@ -301,10 +307,13 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 			continue
 		}
 		if i == 0 {
-			a.names = next.names
+			a.names, a.reals = next.names, make([]bool, len(next.names))
 		}
 		if len(next.names) != len(a.names) {
 			return a, errors.New("arms with other numbers of columns")
+		}
+		for k, real := range next.reals {
+			a.reals[k] = a.reals[k] || real
 		}
 		before := a.outcomes
 		a.outcomes = nil

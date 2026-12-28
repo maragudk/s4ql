@@ -97,7 +97,7 @@ func (l *level) keysOfItems(ctx context.Context, r reader, bugs bugs) (rowKeys, 
 				return nil, err
 			}
 		} else if keys == nil {
-			keys = rowKeys{{to: it.width(), sets: []uniqueSet{{columns: primaryKey(it.from)}}}}
+			keys = rowKeys{{to: it.width(), sets: []uniqueSet{it.given(primaryKey(it.from))}}}
 		}
 		all, first = append(all, keys.moved(first)...), first+it.width()
 	}
@@ -109,7 +109,7 @@ func (k rowKeys) moved(columns int) rowKeys {
 	sets := func(sets []uniqueSet) []uniqueSet {
 		var all []uniqueSet
 		for _, s := range sets {
-			to := uniqueSet{index: s.index}
+			to := uniqueSet{index: s.index, zeros: s.zeros}
 			for _, position := range s.columns {
 				to.columns = append(to.columns, position+columns)
 			}
@@ -179,6 +179,10 @@ func (k rowKeys) apart(holds func(position int) bool, pins pins) (indexes []stri
 		if len(held) == 1 && held[0].index != "" {
 			indexes = append(indexes, held[0].index)
 		}
+		if len(t.sets) == 1 && t.sets[0].index != "" && (len(held) > 1 || held[0].index != t.sets[0].index) {
+			// A body that shows this set without NULL alone tells its rows apart by another only as long as it is there.
+			indexes = append(indexes, t.sets[0].index)
+		}
 	}
 	return indexes, len(k) > 0
 }
@@ -199,6 +203,18 @@ func (r reading) needs(indexes []string) {
 	}
 }
 
+// eitherNeeds gives the indexes that a statement needs that one of two ways decides, each with those that it needs itself:
+// without an index that both need, neither does.
+func eitherNeeds(a []string, aOK bool, b []string, bOK bool) (indexes []string, ok bool) {
+	switch {
+	case !aOK:
+		return b, bOK
+	case !bOK:
+		return a, true
+	}
+	return slices.DeleteFunc(slices.Clone(a), func(index string) bool { return !slices.Contains(b, index) }), true
+}
+
 // at gives the keys of the table whose rows decide the column at the position. In a body that is a join, each
 // table can.
 func (k rowKeys) at(position int) rowKeys {
@@ -216,7 +232,9 @@ func (b build) tells(ctx context.Context, s *scan, holds func(position int) bool
 	if b.joinsBodies(s) && b.level.unkeyed {
 		return nil, false, nil
 	}
-	key := b.pins.hold(uniqueSet{columns: primaryKey(s.table)}, holds)
+	all := uniqueSet{columns: primaryKey(s.table)}
+	all.zeros = b.joinsBodies(s) && slices.ContainsFunc(all.columns, func(position int) bool { return !oneSpelling(s.table.GetColumns()[position].GetType()) })
+	key := b.pins.hold(all, holds)
 	if key && !b.joinsBodies(s) {
 		return nil, true, nil
 	}
@@ -260,7 +278,7 @@ func (t tableKeys) shownBy(at func(position int) int, width int, bugs bugs) tabl
 			if !some && !s.held(func(position int) bool { return at(position) >= 0 }) {
 				continue
 			}
-			in := uniqueSet{index: s.index}
+			in := uniqueSet{index: s.index, zeros: s.zeros}
 			for _, position := range s.columns {
 				if at(position) >= 0 {
 					in.columns = append(in.columns, at(position))
@@ -294,10 +312,12 @@ func (b build) totalOrder(ctx context.Context, s *scan, by []core.KeyColumn, l *
 	if err != nil {
 		return err
 	}
-	if !ok {
-		if indexes, ok, err = b.decided(ctx, s, positionsIn(by)); err != nil {
+	if !ok || len(indexes) > 0 {
+		shown, alike, err := b.decided(ctx, s, positionsIn(by))
+		if err != nil {
 			return err
 		}
+		indexes, ok = eitherNeeds(indexes, ok, shown, alike)
 	}
 	if ok {
 		b.how.needs(indexes)

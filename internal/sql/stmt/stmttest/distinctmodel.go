@@ -299,20 +299,52 @@ func (d *DistinctModel) refuse() {
 	if d.refusal != "" || d.limit < 0 || d.apart {
 		return
 	}
+	none := func(int) bool { return false }
+	needs, tied := d.ties(func(int) columnSet { return none }, func(int, int) bool { return false }, d.rest())
+	// By the pins and what they fix, unless a REAL of a table whose rows tie shows, which can be either zero.
+	pinned := d.visits.pinned
+	fixed := func(side, position int) bool { return d.visits.constantUnder(side, d.ordered(side))(position) }
+	all := make([]int, len(d.columns))
+	for i := range all {
+		all[i] = i
+	}
+	one := func(side, position int) bool {
+		t := d.visits.tables[side]
+		return !strings.EqualFold(t.Columns[position].Type, "REAL") && !slices.Contains(t.Signed, position)
+	}
+	more, open := d.ties(pinned, fixed, d.rest())
+	if _, zeros := d.ties(pinned, one, all); !open && !zeros {
+		if !tied {
+			more = bothNeed(needs, more)
+		}
+		needs, tied = more, false
+	}
+	d.needs = addNeeds(d.needs, needs)
+	if !tied {
+		return
+	}
+	d.refusal, d.refusedAt = "LIMIT on SELECT DISTINCT without ORDER BY", d.q.Limit.Span.Start
+	if len(d.q.OrderBy) > 0 {
+		d.refusal = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie"
+	}
+}
+
+// ordered gives the columns of the table at side that the ORDER BY has.
+func (d *DistinctModel) ordered(side int) columnSet {
+	return func(position int) bool {
+		key := slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
+		return key >= 0 && d.orders(key)
+	}
+}
+
+// ties reports whether the ORDER BY and the pinned columns leave rows tied of a table that one of the result columns reads
+// by a column for which same is false, or else gives the unique indexes that they need to tell those apart.
+func (d *DistinctModel) ties(pinned func(side int) columnSet, same func(side, position int) bool, columns []int) (needs string, tied bool) {
 	m := d.visits
-	tied := false
-	for _, at := range d.rest() {
+	for _, at := range columns {
 		c := d.columns[at]
-		ordered := func(side int) columnSet {
-			return func(position int) bool {
-				key := slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
-				return key >= 0 && d.orders(key)
-			}
-		}
 		sides := map[int]bool{}
-		read := func(side, position int) {
-			sides[side] = sides[side] || !m.constantUnder(side, ordered(side))(position)
-		}
+		read := func(side, position int) { sides[side] = sides[side] || !same(side, position) }
 		if c.side >= 0 {
 			read(c.side, c.position)
 		}
@@ -331,18 +363,12 @@ func (d *DistinctModel) refuse() {
 			if !sides[side] {
 				continue
 			}
-			index, ok := m.tables[side].tellsApart(ordered(side), m.pinned(side))
+			index, ok := m.tables[side].tellsApart(d.ordered(side), pinned(side))
 			tied = tied || !ok
-			d.needs = addNeed(d.needs, index)
+			needs = addNeed(needs, index)
 		}
 	}
-	if !tied {
-		return
-	}
-	d.refusal, d.refusedAt = "LIMIT on SELECT DISTINCT without ORDER BY", d.q.Limit.Span.Start
-	if len(d.q.OrderBy) > 0 {
-		d.refusal = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie"
-	}
+	return needs, tied
 }
 
 // choose the access to the one table, by the rules of [ChosenAccess], where a key delivers the order if

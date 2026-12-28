@@ -169,7 +169,7 @@ func (b *BodyJoinModel) merge(it *joinedItem, table func(n stmt.Name) JoinTable)
 			break
 		}
 	}
-	m, err := planBody(wholeOf(it.body), b.args, table, nil, b.query, nil, nil)
+	m, err := planBody(wholeOf(it.body), b.args, table, nil, b.query, nil, nil, nil)
 	if err != nil {
 		return err
 	}
@@ -481,7 +481,7 @@ func (b *BodyJoinModel) unnamed(of *stmt.Body) bool {
 	if of.Columns == nil || s.Results != nil && !slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Star }) || s.Results == nil && s.Columns != nil {
 		return false
 	}
-	m, err := planBody(s, b.args, b.table, nil, b.query, nil, nil)
+	m, err := planBody(s, b.args, b.table, nil, b.query, nil, nil, nil)
 	return err != nil || slices.ContainsFunc(m.out, bodyColumn.computed)
 }
 
@@ -607,7 +607,7 @@ func (b *BodyJoinModel) written(s *stmt.Select) (*stmt.Select, error) {
 		}
 	}
 	g.offset = len(g.sel.Subqueries)
-	_, err := g.add(s, from, false)
+	_, err := g.add(s, from, false, b.args)
 	return g.sel, err
 }
 
@@ -632,7 +632,7 @@ func (b *BodyJoinModel) plan(outcomes map[*joinedRows]compoundRows) (*JoinModel,
 		for _, k := range it.rows.answer.key {
 			key = append(key, k+1)
 		}
-		tables = append(tables, JoinTable{Columns: it.rows.columns, Body: &JoinBody{Source: source, Key: key, Hidden: it.rows.answer.hidden, Alike: it.rows.answer.alike, One: oneRow(it.body.Select)}, Pinned: b.pinned(i)})
+		tables = append(tables, JoinTable{Columns: it.rows.columns, Body: &JoinBody{Source: source, Key: key, Hidden: it.rows.answer.hidden, Zeros: it.rows.answer.zeros, Alike: it.rows.answer.alike, One: oneRow(it.body.Select)}, Pinned: b.pinned(i)})
 	}
 	tables[0].Others = b.table
 	m, err := PlanJoin(b.join, b.args, tables, b.forced, b.query)

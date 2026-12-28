@@ -2642,8 +2642,8 @@ type build struct {
 	assigned []assigned
 	// list is the select list of a query of [Project.Results], once its names are resolved, or nil.
 	list *resultList
-	// shown are the positions of the columns of a select list without one of them, and pins the columns that the conditions
-	// of the query pin.
+	// shown are the positions of the columns that the query gives, where list is nil, and pins the columns that its
+	// conditions pin.
 	shown []int
 	pins  pins
 	// agg is the [Aggregate] node of an aggregate query, whose WHERE resolves names with

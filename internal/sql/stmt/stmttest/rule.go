@@ -2315,6 +2315,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 		table.Indexes = append(table.Indexes, ix)
 	}
 	m := newJoinModel(q, []JoinTable{table})
+	m.outside = lateral
 	has := func(position int) bool {
 		return slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position })
 	}

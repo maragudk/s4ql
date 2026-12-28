@@ -26,6 +26,11 @@ import (
 // FROM, nor for a select with a window function. A result column with a call of randomblob, a correlated subquery, or
 // IN of a subquery is not decided.
 //
+// A DISTINCT, a GROUP BY, and a UNION give one row for rows that are equal, and a UNION ALL can give equal rows twice. With a
+// REAL among their columns, 0.0 or -0.0 shows by the order in which the rows are read. So neither rule serves a DISTINCT
+// that lists a REAL, unless the rows of the table that has it are told apart, nor the rows of a body that are told apart
+// by a REAL among the values that it gives.
+//
 // Which of the tied rows a statement reads can still decide whether it fails. Every query with a LIMIT reads forward,
 // as [Query.settles] says, so that it fails on every run or on none.
 
@@ -33,13 +38,18 @@ import (
 type pins struct {
 	columns map[int]bool
 	bugs    limitBugs
+	// off turns both rules off, for what the ORDER BY alone has to decide.
+	off bool
 }
 
 // has reports whether the column at the position is pinned.
 func (p pins) has(position int) bool { return p.columns[position] }
 
-// hold reports whether every column of the set is pinned, or one that holds has.
+// hold reports whether every column of the set is pinned, or one that holds has. No pin counts for a set with zeros.
 func (p pins) hold(s uniqueSet, holds func(position int) bool) bool {
+	if s.zeros {
+		return s.held(holds)
+	}
 	if p.bugs.pinPart && slices.ContainsFunc(s.columns, p.has) {
 		// The planted bug: the rest of the set is not looked at.
 		return true
@@ -87,7 +97,7 @@ func (c condition) pins(b limitBugs) bool {
 // decided reports whether rows of the scan s that tie show the same, by rule 2, where holds reports whether the ORDER
 // BY has the column at a position, and gives the names of the unique indexes that it needs for that.
 func (b build) decided(ctx context.Context, s *scan, holds func(position int) bool) (indexes []string, ok bool, err error) {
-	if s.streams || b.joinsBodies(s) {
+	if b.pins.off || s.streams || b.joinsBodies(s) {
 		return nil, false, nil
 	}
 	reads, ok := b.reads(s)
@@ -114,7 +124,7 @@ func (b build) decided(ctx context.Context, s *scan, holds func(position int) bo
 // fixed reports whether the column of t at the position has the same value, bit for bit, in all rows that tie, since holds
 // has it or a condition pins it.
 func (b build) fixed(t *s4qlpb.CreateTable, position int, holds func(position int) bool) bool {
-	return (holds(position) || b.pins.has(position)) && (b.how.bugs.tiedReal || oneSpelling(t.GetColumns()[position].GetType()))
+	return !b.pins.off && (holds(position) || b.pins.has(position)) && (b.how.bugs.tiedReal || oneSpelling(t.GetColumns()[position].GetType()))
 }
 
 // oneSpelling reports whether equal values of a column of the type are the same bytes. Those of a REAL are not, and neither

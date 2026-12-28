@@ -294,7 +294,7 @@ func (b build) decides(ctx context.Context, s *scan, d *distinct, o *Order, tota
 		return nil
 	}
 	// The columns of a target of ON CONFLICT and of the ORDER BY decide this alone.
-	b.pins = pins{}
+	b.pins = pins{off: true}
 	var terms []OrderColumn
 	if o != nil {
 		terms = o.Columns

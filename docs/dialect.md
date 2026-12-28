@@ -669,7 +669,7 @@ select u.id, u.name, count(p.id) as posts from users as u left join posts as p o
 Two things can stand in for a part of the order, or for all of it:
 
 - **A pinned column** counts as named, in a unique set also where it takes `NULL`. `WHERE`, or the `ON` of an inner join, pins a column by `=` with a value that has no column of the query: a literal, a parameter, or a subquery. `IN`, `IS NULL`, and a condition under `OR` pin nothing, and neither does the inside of a subquery in `FROM`.
-- **A list in which tied rows cannot differ**, one that reads only pinned columns and columns of the `ORDER BY`, needs no more. A `REAL` does not count here, as `0.0` and `-0.0` tie. This holds for tables, not over a subquery in `FROM` or a common table expression, and not with a window function or `GROUP BY`.
+- **A list in which tied rows cannot differ**, one that reads only pinned columns and columns of the `ORDER BY`, needs no more. A `REAL` does not count here, nor beside a pinned column in a `DISTINCT` or over a `GROUP BY` or a `UNION`, as `0.0` and `-0.0` tie. This holds for tables, not over a subquery in `FROM` or a common table expression, and not with a window function or `GROUP BY`.
 
 In `EXISTS`, a `LIMIT` needs no order. An aggregate without `GROUP BY` gives one row and takes no `LIMIT`.
 
