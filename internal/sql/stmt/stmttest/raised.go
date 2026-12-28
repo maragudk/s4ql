@@ -460,7 +460,7 @@ func tests(x ast.Expr) bool {
 func draws(n ast.Node) bool {
 	found := false
 	ast.Walk(n, func(n ast.Node) bool {
-		if c, ok := n.(*ast.FuncCall); ok && strings.HasPrefix(strings.ToLower(c.Name.Text), "random") {
+		if c, ok := n.(*ast.FuncCall); ok && strings.HasPrefix(unquoted(c.Name.Text), "random") {
 			found = true
 		}
 		return !found
@@ -490,7 +490,7 @@ func aggregateOf(n *ast.FuncCall) (stmt.Aggregate, bool) {
 	if n.Over != nil {
 		return 0, false
 	}
-	switch strings.ToLower(n.Name.Text) {
+	switch unquoted(n.Name.Text) {
 	case "sum":
 		return stmt.AggSum, true
 	case "avg":
@@ -574,7 +574,7 @@ func operatorOf(n ast.Node) (stmt.Expression, bool) {
 			return operands(len(n.Args))
 		}
 		for f := stmt.FuncLower; f <= stmt.FuncMax; f++ {
-			if f.Cast() == 0 && strings.EqualFold(f.String(), n.Name.Text) && !f.Current() && !f.Chooses() {
+			if f.Cast() == 0 && strings.EqualFold(f.String(), unquoted(n.Name.Text)) && !f.Current() && !f.Chooses() {
 				e.Kind, e.Function = stmt.ExprCall, f
 				return operands(len(n.Args))
 			}
@@ -1840,7 +1840,7 @@ func always(x ast.Node) []ast.Node {
 		if _, aggregate := aggregateOf(x); aggregate || x.Over != nil || len(x.Args) == 0 {
 			return nil
 		}
-		if slices.Contains([]string{"coalesce", "ifnull", "if", "iif"}, strings.ToLower(x.Name.Text)) {
+		if slices.Contains([]string{"coalesce", "ifnull", "if", "iif"}, unquoted(x.Name.Text)) {
 			return []ast.Node{x.Args[0]}
 		}
 		return ast.Children(x)

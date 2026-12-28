@@ -8219,8 +8219,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of count(*), on the profile aggregates in the hammer environment, judged by the
 		// rules of the select list (run.listed), of 1,000 seeds on 2026-12-16.
 		//
-		// Counting before the WHERE filter.
-		{"countBeforeFilter", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "by the rules of order the first failure is", "by the rules of order the select fails nowhere"}},
+		// Counting before the WHERE filter. In one seed min(x - 3) of a row that the filter leaves out
+		// overflows before the sum of the rows that it keeps.
+		{"countBeforeFilter", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "by the rules of order the first failure is", "by the rules of order the select fails nowhere",
+			`gives evaluation error ("s4ql: integer overflow in - (at offset N)"), and aggregate finalization requires 1/1: integer overflow`}},
 		// Leaving out the last row when at least one row matched.
 		{"countDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "and the rules ", "by the rules subquery ", "the engine computed no scalar subquery"}},
 		// Yielding no row over an empty input. In one seed this gives
@@ -8660,7 +8662,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"choiceEager", defaultWorkload, "default", stmttest.Conditional, append([]string{"by the rules of order"}, append(joinFinds(both, "with another error", "with other rows before its error"),
 			"justifies it for no row", "justifies for no value that the rule evaluates", "compute no default that fails", "by the rules the default of the column", "before its failure, and the rules", "no matching group order")...)},
 		{"coalesceLast", defaultWorkload, "default", stmttest.Conditional, chosen},
-		{"ifnullTurned", defaultWorkload, "default", stmttest.Conditional, chosen},
+		// In seed 730 ifnull(2, 2 * 2) < k reads from 4 in place of 2, and no row between them is one of the rest of the WHERE.
+		{"ifnullTurned", defaultWorkload, "default", stmttest.Conditional, append(slices.Clone(chosen), "and the run reads the rows by a scan from a lower bound (4, and the model chooses a scan from a lower bound (2")},
 		// In seed 25466 nullif(1 * 7, null) gives NULL in place of 7, and a comparison with NULL leaves no row to read.
 		{"nullifSecond", defaultWorkload, "default", stmttest.Conditional, append(slices.Clone(chosen), "and the run reads the rows by no row, and the model chooses ")},
 		{"caseLastTrue", defaultWorkload, "default", stmttest.Conditional, chosen},

@@ -516,6 +516,16 @@ func TestOracle_strays_totals(t *testing.T) {
 		is.NotError(t, err)
 		is.Equal(t, "", d.o.strays(t, r, nil, got.before, false))
 	})
+
+	t.Run("should find the row of a sum over no row, whose name is quoted and whose argument would fail", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key) strict, without rowid")
+		const src = `select "TOTAL"(1e308 * 10.0 order by k), "sum"(1e308 * 10.0 order by k) from t`
+		got := d.i.query(src)
+		is.EqualSlice(t, []string{"real 0,null"}, got.rows)
+		r, err := stmttest.Raise(src, 0)
+		is.NotError(t, err)
+		is.Equal(t, "", d.o.strays(t, r, nil, got.rows, false))
+	})
 }
 
 func TestOracle_tiedSums(t *testing.T) {
