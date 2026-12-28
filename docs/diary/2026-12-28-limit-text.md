@@ -93,3 +93,50 @@ A unique set that takes `null` under a body. The set counts by its pins, but the
 ### Future work
 
 `/docs/todo/key-lookups.md` lists what stays refused. The largest is a join whose tables decide each other: `on u.id = p.user_id order by p.id`.
+
+## Step 3: What the review found, and what the checks count
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** As in step 1.
+
+**Interpretation:** Run the panel once over the two commits, one reviewer on Claude Opus and one on `gpt-6.3-astra` through codex, check each claim against SQLite, and fix those that change an answer or a truthful event.
+
+**Inferred intent:** The rules may run a statement only where SQLite can give no other answer.
+
+### What I did
+
+Both reviewers found that a `distinct` with a `real` in its list ran under the new rules, although it shows the first of the equal rows that it reads, and `0.0` and `-0.0` are equal. The same holds for a pinned `real` of a `group by`, a `union`, or a `union all` in `from`. `distinct.zeros` in `/internal/engine/distinct.go` and `uniqueSet.zeros` in `/internal/engine/unique.go` refuse both now. `pins.off` keeps `insert ... select distinct ... on conflict` at the rule that it had. The event `statement.order.unique` named an index that the statement did not need, where both rules decide it, and left one out of a body that shows a single unique set; `eitherNeeds` and `apart` in `/internal/engine/total.go` correct that. The models and the generator in `/internal/sql/stmt/stmttest` state the same rules in their own terms. Each fix has cases in `/internal/engine/pins_test.go`, `/internal/engine/unique_test.go`, or `/internal/engine/insertselect_test.go` that failed before it.
+
+### Why
+
+An order that names every column of the list ran on `main` too, and still runs, so the rule applies only where a statement needs the new rules.
+
+### What worked
+
+Running a search of my own against SQLite with the statements drawn by a separate generator: its first round, before the fixes, had shown the same signs of zero as the reviewers.
+
+### What didn't work
+
+- `TestDifferential` counted what decides a `limit` nowhere: the count stood in `pair.stepAlone`, which returns early for nearly every statement of the profile. It is in `pair.checkModel` now. The kinds would have had no floor for "a pin of a key", and nothing would have said so.
+- `TestLeftJoinRefusals` and `TestJoinChainRefusals` in `/internal/engine/join_test.go` failed with `Expected "not supported", but got ""`: they listed only ordered columns under a `limit`, which runs now. They list another column.
+- The recount of `TestDifferential` stopped with `no run reaches "reached: in: an order of a select that needs several unique indexes", which is required, three times`: the event names fewer indexes where the list decides too.
+- The generator named the unique indexes of `lines` by the wrong numbers, so an index path that it forced did not exist.
+
+### What I learned
+
+SQLite's own answer for equal rows with both zeros depends on the index that it reads by. s4ql has shown another zero there since before this branch, for a `distinct`, a `group by`, or a `union all` that reads by another index than SQLite.
+
+### What was tricky
+
+Keeping apart the differences that are older than the branch. The search runs each statement on `main` as well.
+
+### What warrants review
+
+`distinct.total` in `/internal/engine/distinct.go`, which tries the rule without pins first, and `canBeReal` in `/internal/sql/stmt/stmttest/bodymodel.go`, which has to say `real` for every expression that can give one.
+
+### Future work
+
+None beyond `/docs/todo/key-lookups.md`.
