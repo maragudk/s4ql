@@ -195,7 +195,8 @@ jobs:
 
   # TestSimulation_plantedBugs of the engine with S4QL_ENGINE_SIM_SEEDS, under which each planted bug
   # runs all the seeds, where CI stops at the second of at most 100 that finds it by its own
-  # violation. Each shard checks a detecting seed once without the bug per workload. At ten shards
+  # violation. A shard has all bugs of a profile and workload, or a part of them where there are many,
+  # and its control runs their seeds once without a bug, for all of them. At ten shards
   # the longest took 86 minutes for 155 bugs on 2026-12-23, against the 150-minute timeout. At fifteen
   # one passed the timeout on 2026-12-26, with 574 bugs that run in parallel. At 28 one took 147 minutes
   # on 2026-12-28, with the control beside the bugs. See docs/todo/ci.md.
@@ -208,7 +209,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
 
     steps:
       - uses: actions/checkout@v7

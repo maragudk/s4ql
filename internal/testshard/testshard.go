@@ -12,15 +12,19 @@
 //
 // The shard is chosen by the index, not by a list of names, so that a subtest added to the list
 // falls into exactly one shard by itself, and the n shards together run every subtest once, which
-// the tests of this package show for every n up to 16. Without S4QL_TEST_SHARD, a run is the one
-// shard 1/1, which holds every subtest, so a run on a developer's machine runs them all. A value
-// that is not i/n, with 1 <= i <= n, fails the test, so that a typo cannot run nothing, and so does
-// a shard that holds no subtest, as one does when there are more shards than subtests.
+// the tests of this package show for every n up to 16. Where the subtests take very different times,
+// [Shard.HoldsByWeight] gives them out by a weight of each, with the same promise. Without
+// S4QL_TEST_SHARD, a run is the one shard 1/1, which holds every subtest, so a run on a developer's
+// machine runs them all. A value that is not i/n, with 1 <= i <= n, fails the test, so that a typo
+// cannot run nothing, and so does a shard that holds no subtest, as one does when there are more
+// shards than subtests.
 package testshard
 
 import (
+	"cmp"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -78,6 +82,28 @@ func (s Shard) Holds(index int) bool {
 	holds := index%s.n == s.i-1
 	if holds && s.held != nil {
 		s.held.Store(true)
+	}
+	return holds
+}
+
+// HoldsByWeight reports which of the subtests with the weights, such as groups of bugs with the
+// number of their bugs, are in the shard. The heaviest is given out first, and each to the shard that
+// has the least weight so far, so every shard comes to the same result, and a subtest is in exactly one.
+func (s Shard) HoldsByWeight(weights []int) []bool {
+	order := make([]int, len(weights))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(weights[b], weights[a]) })
+	loads := make([]int, max(s.n, 1))
+	holds := make([]bool, len(weights))
+	for _, i := range order {
+		lightest := slices.Index(loads, slices.Min(loads))
+		loads[lightest] += weights[i]
+		holds[i] = lightest == max(s.i, 1)-1
+		if holds[i] && s.held != nil {
+			s.held.Store(true)
+		}
 	}
 	return holds
 }
