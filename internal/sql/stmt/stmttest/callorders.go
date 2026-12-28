@@ -332,8 +332,10 @@ func (a *adding) read(q *stmt.Select, outer *addedFrom) []addedColumn {
 		if c.Operator != stmt.OpEqual || c.Column.Raw == "" || c.Value.Expression.Random() || c.Value.Subquery > 0 && outside(&q.Subqueries[c.Value.Subquery-1], a.joinTable) {
 			continue
 		}
-		key, _ := from.find(c.Column)
+		key, column := from.find(c.Column)
 		switch value := from.keyed(c.Value.Expression); {
+		case column.class == "":
+			// A condition of an expression of a body holds no column of its table to one value.
 		case !from.holdsOwn(c.Value.Expression):
 			pinned = append(pinned, key)
 		case value.Kind == stmt.ExprColumn && !strings.HasPrefix(key, ownColumn):

@@ -58,6 +58,8 @@ func TestAddingCalls(t *testing.T) {
 		{"select sum((g + 1) * 0.5 order by g + 1), sum((r + 1) * 0.5 order by r + 1), sum((g + 1) * 0.5 + g order by g + 1), sum((g + ?) * 0.5 order by g + ?) from t", []any{int64(1), int64(2)}, []string{"sum ordered real settled", "sum ordered real", "sum ordered real", "sum ordered real"}, nil},
 		{"select sum((w.t + 1) * t.r order by t.k, w.t + 1) from t join w on w.t = t.k", nil, []string{"sum ordered real"}, []string{`select (abs(0) + 0) * t.r from t join w on w.t = t.k order by "t"."k" limit 1`}},
 		{"select sum(length(s || 'x') * r order by k, s || 'x') from (select * from t)", nil, []string{"sum ordered real"}, []string{`select length(lower('')) * r from (select * from t) order by "k" limit 1`}},
+		{"select sum(n * 0.1 order by n + 1) from (select k + 1 as n from t) where n = 7", nil, []string{"sum ordered real"}, nil},
+		{"select sum(n * 0.1) from (select k as n from t) where n = 7", nil, []string{"sum real settled"}, nil},
 		// A subquery has one value for every row unless it reads the row.
 		{"select sum(x.r) from t as x where x.r = (select y.r from t as y where y.k = x.k)", nil, []string{"sum real"}, nil},
 		{"select sum(x.r) from t as x where x.r = (select max(y.r) from t as y)", nil, []string{"sum real settled"}, nil},
