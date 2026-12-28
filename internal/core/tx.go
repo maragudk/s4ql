@@ -149,7 +149,7 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 		d.writerLock.Release(ctx)
 		return nil, err
 	}
-	if err := d.w.c.Exec("begin immediate"); err != nil {
+	if err := d.w.exec("begin immediate"); err != nil {
 		if d.bugs.beginStopsLate {
 			// The planted bug.
 			d.unuse(d.w)
@@ -160,6 +160,9 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 		return nil, d.beginError(ctx, err)
 	}
 	parent, err := d.w.position()
+	if err == nil {
+		err = d.w.refresh()
+	}
 	if err != nil {
 		if rollbackErr := d.w.rollback(); mustStop(rollbackErr) {
 			err = rollbackErr
@@ -316,7 +319,7 @@ func (tx *Tx) leave(ctx context.Context) {
 	case last && tx.waitRelease:
 		tx.waitRelease = false
 		d.mu.Unlock()
-		tx.c.forget()
+		tx.c.settle()
 		d.unuse(tx.c)
 		d.writerLock.Release(ctx)
 	default:
@@ -337,7 +340,7 @@ func (tx *Tx) leave(ctx context.Context) {
 // uses the connection, as the only one, and has set [leaseEnd.done].
 func (tx *Tx) endForLease(ctx context.Context) {
 	d := tx.d
-	tx.c.forget()
+	tx.c.settle()
 	var err error
 	if tx.c.c.Autocommit() {
 		// SQLite has rolled the transaction of the cache back for an error, such as an I/O error of a
@@ -1494,7 +1497,7 @@ func (tx *Tx) Rollback(ctx context.Context) error {
 		// The connection has lost the transaction of the cache to an error that SQLite rolled it back
 		// for, such as an I/O error of a statement that writes, which stopped the instance or stops it
 		// now: the error is that of the stop.
-		tx.c.forget()
+		tx.c.settle()
 		return tx.d.endError(tx.d.cacheError(ctx, "rollback", errTxEnded))
 	}
 	if tx.d.bugs.rollbackIgnoresStop {
@@ -1506,7 +1509,7 @@ func (tx *Tx) Rollback(ctx context.Context) error {
 
 // rollback the transaction of the cache.
 func (tx *Tx) rollback(ctx context.Context) error {
-	tx.c.forget()
+	tx.c.settle()
 	return tx.d.cacheError(ctx, "rollback", tx.c.rollback())
 }
 
@@ -1535,7 +1538,7 @@ func (tx *Tx) end(ctx context.Context) {
 		return
 	}
 	if d.use(tx.c) == nil {
-		tx.c.forget()
+		tx.c.settle()
 		d.unuse(tx.c)
 	}
 	d.writerLock.Release(ctx)
@@ -1845,7 +1848,6 @@ func (tx *Tx) spoolTouched(w *format.CommitWriter, e *txTable) (int, error) {
 
 // dropTemps drops the temporary tables of the transaction, before the cache commits.
 func (tx *Tx) dropTemps() error {
-	tx.c.forget()
 	for _, e := range tx.order {
 		if err := tx.dropTouched(e); err != nil {
 			return err

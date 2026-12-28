@@ -1448,6 +1448,16 @@ var plantedBugs = []plantedBug{
 		symptoms: []string{"with the changes", "a read saw at commit", "the cache of"},
 	},
 	{
+		// A reader that goes on holds a table that a write has changed, and the write connection one that it
+		// looked up after a change that it rolled back. It then reads the table without a new index or with a dropped one, under the names
+		// or the types that its columns had, or SQLite knows no column or no index of the statement for it, or the core
+		// refuses a row of the types that the columns have.
+		bug:      "schemaKept",
+		name:     "a connection that keeps the tables that it looked up when another connection has changed the schema",
+		workload: plant(calm(singleWorkload), "schemaKept"),
+		symptoms: []string{"a read saw at commit", "sqlite: no such column: ", "sqlite: no such index: ", " has no column named ", "upsert: invalid: "},
+	},
+	{
 		bug:      "forgetDelete",
 		name:     "a commit object that forgets a delete",
 		workload: plant(calm(singleWorkload), "forgetDelete"),

@@ -144,6 +144,52 @@ static int s4ql_bind_blob(sqlite3_stmt *stmt, int i, const void *blob, sqlite3_u
 	return sqlite3_bind_blob64(stmt, i, blob, n, SQLITE_TRANSIENT);
 }
 
+// s4ql_cell is a value of a row, as s4ql_row reads it. The address of the bytes of a text or a blob is an
+// integer, so that Go does not look for pointers in the cells of each call.
+typedef struct s4ql_cell {
+	sqlite3_int64 integer;
+	double real;
+	uintptr_t bytes;
+	int size;
+	int type;
+} s4ql_cell;
+
+// s4ql_row reads n values of the current row, from the column first on, into cells, in one call from Go
+// where each value would take two or three. It returns the number of columns of the row, and reads
+// nothing if the values are not all in it. The mutex of the connection is held, so that the values are
+// protected ones, which sqlite3_value_* may read.
+static int s4ql_row(sqlite3_stmt *stmt, int first, int n, s4ql_cell *cells) {
+	int have = sqlite3_data_count(stmt);
+	if (first < 0 || n > have || first > have - n) {
+		return have;
+	}
+	sqlite3_mutex *mutex = sqlite3_db_mutex(sqlite3_db_handle(stmt));
+	sqlite3_mutex_enter(mutex);
+	for (int i = 0; i < n; i++) {
+		sqlite3_value *v = sqlite3_column_value(stmt, first + i);
+		s4ql_cell *c = &cells[i];
+		c->type = sqlite3_value_type(v);
+		switch (c->type) {
+		case SQLITE_INTEGER:
+			c->integer = sqlite3_value_int64(v);
+			break;
+		case SQLITE_FLOAT:
+			c->real = sqlite3_value_double(v);
+			break;
+		case SQLITE_TEXT:
+			c->bytes = (uintptr_t)sqlite3_value_text(v);
+			c->size = sqlite3_value_bytes(v);
+			break;
+		case SQLITE_BLOB:
+			c->bytes = (uintptr_t)sqlite3_value_blob(v);
+			c->size = sqlite3_value_bytes(v);
+			break;
+		}
+	}
+	sqlite3_mutex_leave(mutex);
+	return have;
+}
+
 // s4ql_disable_lookaside on the connection, so that every allocation goes through malloc and free.
 static int s4ql_disable_lookaside(sqlite3 *db) {
 	return sqlite3_db_config(db, SQLITE_DBCONFIG_LOOKASIDE, (void *)0, 0, 0);
@@ -620,6 +666,8 @@ type Stmt struct {
 	row bool
 	// progress is that of the connection of the statement.
 	progress *progress
+	// cells that [Stmt.Row] reads a row into, kept for the next row.
+	cells []C.s4ql_cell
 }
 
 // isFinalized reports whether [Stmt.Finalize] has freed the statement.
@@ -930,6 +978,49 @@ func (s *Stmt) ColumnBlob(i int) []byte {
 	return C.GoBytes(blob, n)
 }
 
+// Row reads the values of the current row from the column at index first on into values, each as its own
+// type, with a copy of the bytes of a text or a blob. It costs one call of SQLite's library, whatever the
+// number of values. It panics without a current row, which exists only while the most recent call to
+// [Stmt.Step] returned true, and for values beyond the columns.
+func (s *Stmt) Row(first int, values []Value) {
+	s.mustNotBeFinalized()
+	if !s.row {
+		panic("sqlite: no current row")
+	}
+	if len(values) == 0 {
+		return
+	}
+	if len(s.cells) < len(values) {
+		s.cells = make([]C.s4ql_cell, len(values))
+	}
+	if have := int(C.s4ql_row(s.stmt, C.int(first), C.int(len(values)), &s.cells[0])); first < 0 || first+len(values) > have {
+		panic(fmt.Sprintf("sqlite: %v columns from the index %v on out of range for %v columns", len(values), first, have))
+	}
+	for i := range values {
+		c := &s.cells[i]
+		v := Value{Type: Type(c._type)}
+		// The bytes are at an address of SQLite's memory, which Go's garbage collector does not look at.
+		bytes := *(*unsafe.Pointer)(unsafe.Pointer(&c.bytes))
+		switch v.Type {
+		case TypeInteger:
+			v.Integer = int64(c.integer)
+		case TypeFloat:
+			v.Real = float64(c.real)
+		case TypeText, TypeBlob:
+			// SQLite gives no pointer for a blob of no bytes, and none when memory runs out.
+			if bytes == nil && (c.size > 0 || v.Type == TypeText) {
+				panic("sqlite: out of memory")
+			}
+			if v.Type == TypeText {
+				v.Text = C.GoStringN((*C.char)(bytes), c.size)
+			} else {
+				v.Blob = append([]byte{}, unsafe.Slice((*byte)(bytes), c.size)...)
+			}
+		}
+		values[i] = v
+	}
+}
+
 // Reset the statement, so that it can be stepped again from its beginning. Its parameters keep the
 // values that were bound. If the most recent step of the statement failed, Reset returns that error
 // again, as SQLite does, and the statement is still reset. It fails with SQLITE_MISUSE on a finalized
@@ -949,6 +1040,14 @@ func (s *Stmt) Reset() error {
 		return s.error(rc)
 	}
 	return nil
+}
+
+// ClearBindings lets go of the values that are bound to the parameters, which are NULL then. The
+// statement must have been reset. It does nothing on a finalized statement.
+func (s *Stmt) ClearBindings() {
+	if s.stmt != nil {
+		C.sqlite3_clear_bindings(s.stmt)
+	}
 }
 
 // Finalize the statement and free it. If the most recent step of the statement failed, Finalize

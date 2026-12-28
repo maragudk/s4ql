@@ -89,7 +89,7 @@ type library struct {
 	alloc, copyIn, copyOut, strlen, peek32, bindInt64, columnInt64, bindDouble, columnDouble js.Value
 
 	free, openV2, closeV2, nextStmt, dbFilename, exec, prepareV3, extendedErrcode, errstr, errmsg, errorOffset,
-	dbHandle, limit, bindText, bindBlob, bindNull, step, columnCount, columnName, columnType, columnText,
+	dbHandle, limit, bindText, bindBlob, bindNull, clearBindings, step, columnCount, columnName, columnType, columnText,
 	columnBlob, columnBytes, reset, finalize, libversion, sourceid, complete, keywordCount, keywordName,
 	compileoptionGet, status64, dbConfigIP, getAutocommit, dbStatus, budgetStep, connCall js.Value
 
@@ -131,6 +131,7 @@ var lib = sync.OnceValue(func() *library {
 		bindText:         x.Get("sqlite3_bind_text"),
 		bindBlob:         x.Get("sqlite3_bind_blob"),
 		bindNull:         x.Get("sqlite3_bind_null"),
+		clearBindings:    x.Get("sqlite3_clear_bindings"),
 		step:             x.Get("sqlite3_step"),
 		budgetStep:       js.Global().Get("s4qlBudgetStep"),
 		connCall:         js.Global().Get("s4qlConnCall"),
@@ -718,6 +719,33 @@ func (s *Stmt) ColumnBlob(i int) []byte {
 	return l.goSlice(blob, n)
 }
 
+// Row reads the values of the current row from the column at index first on into values, each as its own
+// type, with a copy of the bytes of a text or a blob. It panics without a current row, which exists only
+// while the most recent call to [Stmt.Step] returned true, and for values beyond the columns.
+func (s *Stmt) Row(first int, values []Value) {
+	s.mustNotBeFinalized()
+	if !s.row {
+		panic("sqlite: no current row")
+	}
+	if have := s.ColumnCount(); first < 0 || first+len(values) > have {
+		panic(fmt.Sprintf("sqlite: %v columns from the index %v on out of range for %v columns", len(values), first, have))
+	}
+	for i := range values {
+		v := Value{Type: s.ColumnType(first + i)}
+		switch v.Type {
+		case TypeInteger:
+			v.Integer = s.ColumnInt64(first + i)
+		case TypeFloat:
+			v.Real = s.ColumnDouble(first + i)
+		case TypeText:
+			v.Text = s.ColumnText(first + i)
+		case TypeBlob:
+			v.Blob = s.ColumnBlob(first + i)
+		}
+		values[i] = v
+	}
+}
+
 // Reset the statement, so that it can be stepped again from its beginning. Its parameters keep the
 // values that were bound. If the most recent step of the statement failed, Reset returns that error
 // again, as SQLite does, and the statement is still reset. It fails with SQLITE_MISUSE on a finalized
@@ -738,6 +766,14 @@ func (s *Stmt) Reset() error {
 		return errorFromConn(s.db, rc)
 	}
 	return nil
+}
+
+// ClearBindings lets go of the values that are bound to the parameters, which are NULL then. The
+// statement must have been reset. It does nothing on a finalized statement.
+func (s *Stmt) ClearBindings() {
+	if s.stmt != 0 {
+		call(lib().clearBindings, s.stmt)
+	}
 }
 
 // Finalize the statement and free it. If the most recent step of the statement failed, Finalize

@@ -175,6 +175,16 @@ func (t Type) String() string {
 	}
 }
 
+// Value of a row, as [Stmt.Row] reads it: its type, and the field for that type, of which none is set for
+// NULL. The Blob of an empty blob is not nil.
+type Value struct {
+	Type    Type
+	Integer int64
+	Real    float64
+	Text    string
+	Blob    []byte
+}
+
 // checkBind refuses a bind to the parameter at index i: on a finalized statement first, with
 // SQLITE_MISUSE, and then for an index out of range, with SQLITE_RANGE. It returns nil otherwise.
 func (s *Stmt) checkBind(i int) error {

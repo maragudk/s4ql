@@ -1202,3 +1202,117 @@ func TestDB_sync(t *testing.T) {
 		is.Equal(t, keyed(2000), read(t, w.serve(t, "a", core.Options{})))
 	})
 }
+
+func TestReader_Read_kept(t *testing.T) {
+	// what a read transaction of rd reads of the table t1: its definition, its indexes, and its rows.
+	what := func(t *testing.T, rd *core.Reader) string {
+		t.Helper()
+		r, err := rd.Read(t.Context())
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		ct, err := r.Table(t.Context(), "t1")
+		if errors.Is(err, core.ErrNoTable) {
+			return "none"
+		}
+		is.NotError(t, err)
+		cis, err := r.Indexes(t.Context(), "t1")
+		is.NotError(t, err)
+		var b strings.Builder
+		for _, c := range ct.GetColumns() {
+			fmt.Fprint(&b, c.GetName(), " ", c.GetType(), ", ")
+		}
+		for _, ci := range cis {
+			fmt.Fprint(&b, "index ", ci.GetIndex(), ", ")
+		}
+		for row, err := range r.ScanIndex(t.Context(), "t1", core.IndexScan{Lower: core.Bound{Value: row(0)[0]}}) {
+			is.NotError(t, err)
+			fmt.Fprint(&b, "row ", text(row), ", ")
+		}
+		return strings.TrimSuffix(b.String(), ", ")
+	}
+
+	t.Run("should prepare and read the schema once for transactions that do the same, and read the rows of each", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		transact(t, d, create("t1", 1, "k", "v"), createIndex("i1", "t1", 1), upsert("t1", 1, 10))
+		rd := newReader(t, d)
+		is.Equal(t, "k TYPE_INT, v TYPE_INT, index i1, row 1,10", what(t, rd))
+		is.Equal(t, "k TYPE_INT, v TYPE_INT, index i1, row 1,10", what(t, rd))
+		r, err := rd.Read(t.Context())
+		is.NotError(t, err)
+		reads, prepared := r.SchemaReads(), r.Prepared()
+		is.NotError(t, r.Close(t.Context()))
+
+		transact(t, d, upsert("t1", 2, 20))
+		for range 3 {
+			is.Equal(t, "k TYPE_INT, v TYPE_INT, index i1, row 1,10, row 2,20", what(t, rd))
+		}
+
+		r, err = rd.Read(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, reads, r.SchemaReads())
+		is.Equal(t, prepared, r.Prepared())
+		is.NotError(t, r.Close(t.Context()))
+	})
+
+	t.Run("should see each change of the schema since the last transaction of the reader", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		rd := newReader(t, d)
+		is.Equal(t, "none", what(t, rd))
+		for _, test := range []struct {
+			steps    []step
+			expected string
+		}{
+			{[]step{create("t1", 1, "k", "v"), upsert("t1", 1, 10)}, "k TYPE_INT, v TYPE_INT, row 1,10"},
+			{[]step{createIndex("i1", "t1", 1)}, "k TYPE_INT, v TYPE_INT, index i1, row 1,10"},
+			{[]step{addColumn("t1", s4qlpb.Column_builder{Name: new("w"), Type: s4qlpb.Type_TYPE_TEXT.Enum(), Nullable: new(true)}.Build())}, "k TYPE_INT, v TYPE_INT, w TYPE_TEXT, index i1, row 1,10,null"},
+			{[]step{dropIndex("i1")}, "k TYPE_INT, v TYPE_INT, w TYPE_TEXT, row 1,10,null"},
+			{[]step{dropColumn("t1", 2)}, "k TYPE_INT, v TYPE_INT, row 1,10"},
+			{[]step{dropTable("t1"), create("t1", 1, "v", "k"), upsert("t1", 7, 8)}, "v TYPE_INT, k TYPE_INT, row 7,8"},
+			{[]step{dropTable("t1")}, "none"},
+		} {
+			transact(t, d, test.steps...)
+			is.Equal(t, test.expected, what(t, rd))
+			is.Equal(t, test.expected, what(t, rd))
+		}
+	})
+
+	t.Run("should not keep a table of a transaction that was rolled back", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{})
+		transact(t, d, create("t1", 1, "k"))
+		// The next change of the schema gives SQLite's schema the version that the rolled back one had.
+		for _, columns := range [][]string{{"k", "a"}, {"k", "b", "c"}} {
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			dropTable("t1")(t, tx)
+			create("t1", 1, columns...)(t, tx)
+			_, err = tx.Table(t.Context(), "t1")
+			is.NotError(t, err)
+			is.NotError(t, tx.Rollback(t.Context()))
+
+			tx, err = d.Begin(t.Context())
+			is.NotError(t, err)
+			ct, err := tx.Table(t.Context(), "t1")
+			is.NotError(t, err)
+			is.Equal(t, 1, len(ct.GetColumns()))
+			is.NotError(t, tx.Rollback(t.Context()))
+		}
+	})
+
+	t.Run("should refuse a table that something other than s4ql changed since the last transaction of the reader", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, create("t1", 1, "k", "v"), upsert("t1", 1, 10))
+		rd := newReader(t, d)
+		is.Equal(t, "k TYPE_INT, v TYPE_INT, row 1,10", what(t, rd))
+
+		c, err := sqlite.Open(filepath.Join(w.dir, "a.db"))
+		is.NotError(t, err)
+		is.NotError(t, c.Exec("create trigger x1 after insert on t1 begin select 1; end"))
+		is.NotError(t, c.Close())
+
+		r, err := rd.Read(t.Context())
+		is.NotError(t, err)
+		_, err = r.Table(t.Context(), "t1")
+		is.Error(t, core.ErrCacheVersion, err)
+	})
+}

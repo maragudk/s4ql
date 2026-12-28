@@ -60,6 +60,7 @@ var plantable = map[string]func(b *bugs){
 	"ignoreRollbackOpen":    func(b *bugs) { b.ignoreRollbackOpen = true },
 	"replayCommitsEarly":    func(b *bugs) { b.replayCommitsEarly = true },
 	"keyTwice":              func(b *bugs) { b.keyTwice = true },
+	"schemaKept":            func(b *bugs) { b.schemaKept = true },
 	"forgetDelete":          func(b *bugs) { b.forgetDelete = true },
 	"blobCut":               func(b *bugs) { b.blobCut = true },
 	"nullZero":              func(b *bugs) { b.nullZero = true },
@@ -290,6 +291,17 @@ func (d *DB) Readers() int {
 // before it: two for a table, and one more for its indexes and one for each of them.
 func (tx *Tx) SchemaReads() int {
 	return tx.c.schemaReads
+}
+
+// Prepared is the number of statements that the connection of the transaction has prepared so far, in this
+// transaction and in those before it.
+func (tx *Tx) Prepared() int {
+	return tx.c.prepared
+}
+
+// Prepared is [Tx.Prepared] of the connection of the read transaction.
+func (r *ReadTx) Prepared() int {
+	return r.c.prepared
 }
 
 // SchemaReads is [Tx.SchemaReads] of the connection of the read transaction.
