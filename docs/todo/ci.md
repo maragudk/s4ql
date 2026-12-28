@@ -1,5 +1,10 @@
 # CI
 
+## The benchmark suite in the job `crosscheck`, 2026-12-28
+
+- **`crosscheck` also builds, tests, and lints `bench/`,** whose tests run each workload of the benchmark suite once at the smallest size against mattn's SQLite, and pin the counts that do not depend on time. No time is measured in CI. The tests take about 5 s on the Mac Mini, and 23 s for two rounds under the race detector, which CI does not use for them.
+- **`bench/results/` and `bench/README.md` are no code** to `.github/scripts/changes.sh`, so a commit of a result alone runs neither CI's jobs nor the nightly's planted bugs.
+
 ## The nightly's planted bugs run only when something they cover has changed, 2026-12-27
 
 - **The rule, decided by Markus on 2026-12-27.** The planted bugs of the core and of the engine run at full size, 1,000 seeds each, only on nights when something they cover has changed since the last run of them that passed. Otherwise the jobs `simulation-core` and `simulation-engine` are skipped. The rest of the nightly runs every night. The seeds are fixed, so on an unchanged tree a run repeats the last result, and the two jobs took about 2,700 of the 3,100 runner-minutes of [run 52102526612](https://github.com/maragudk/s4ql/actions/runs/52102526612).
