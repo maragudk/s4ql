@@ -231,7 +231,7 @@ func (d *forwardDraw) calls(qualifier string) string {
 		if d.integers {
 			return "sum(" + i + d.pick("", d.order(qualifier, i)) + ")"
 		}
-		return d.pick("sum", "sum", "sum", "avg", "avg", "total") + "(" + d.pick(r+d.order(qualifier, r), r+d.order(qualifier, r), r+d.order(qualifier, r), r+" * 1.0"+d.order(qualifier, r)) + ")"
+		return d.pick("sum", "sum", "sum", "avg", "avg", "total") + "(" + d.pick(r+d.order(qualifier, r), r+d.order(qualifier, r), r+d.order(qualifier, r), r+" * 1.0"+d.order(qualifier, r+" * 1.0")) + ")"
 	}
 	list := call()
 	if d.one(3) {
@@ -243,9 +243,9 @@ func (d *forwardDraw) calls(qualifier string) string {
 }
 
 // order draws the ORDER BY in the call of a sum of x, over columns with the qualifier. The key k tells the rows of few bodies
-// apart, so the order mostly ends in x itself.
+// apart, so the order mostly ends in x itself. Few leave the order open, since a statement has several calls.
 func (d *forwardDraw) order(qualifier, x string) string {
-	if x == qualifier+"i" {
+	if x == qualifier+"i" || !d.one(4) {
 		return settledOrder(d.pick, x, "", qualifier+"h", qualifier+"g")
 	}
 	key := ""
