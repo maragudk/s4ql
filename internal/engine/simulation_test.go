@@ -6237,6 +6237,11 @@ func (s simulation) violations() []string {
 	}
 	if s.r != nil {
 		v = append(v, s.r.violations...)
+		for _, key := range slices.Sorted(maps.Keys(s.r.engines)) {
+			if err := s.r.engines[key].CheckTexts(); err != nil {
+				v = append(v, fmt.Sprint("the engine of ", key, ": ", err))
+			}
+		}
 	}
 	return v
 }

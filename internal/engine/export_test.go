@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -28,6 +29,54 @@ func (o *Options) Plant(name string) {
 		panic("engine: no planted bug is named " + name)
 	}
 	set(&o.bugs)
+}
+
+// TextsRead is the number of texts that the engine has read, and not found among those that it keeps.
+func (e *Engine) TextsRead() uint64 {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	return e.texts.read
+}
+
+// TextsKept is the number of texts that the engine keeps, and that of their bytes.
+func (e *Engine) TextsKept() (int, int) {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	return len(e.texts.byKey), e.texts.bytes
+}
+
+// MaxTexts, MaxText, and MaxTextsBytes bound what an engine keeps.
+const (
+	MaxTexts      = maxTexts
+	MaxText       = maxText
+	MaxTextsBytes = maxTextsBytes
+)
+
+// CheckTexts gives an error for a statement or a plan that the engine keeps and that a run has changed: one
+// that is not what its text gives when it is read again.
+func (e *Engine) CheckTexts() error {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	for key, p := range e.texts.byKey {
+		s, part := p.statement, stmt.Part{}
+		if key.split {
+			parts, err := stmt.Split(key.src)
+			if err != nil || len(parts) != 1 {
+				return fmt.Errorf("the text %q is kept, and is %v statements, %w", key.src, len(parts), err)
+			}
+			s, part = parts[0].Statement, parts[0]
+		} else {
+			var err error
+			if s, err = check(key.src); err != nil {
+				return fmt.Errorf("the text %q is kept, and fails: %w", key.src, err)
+			}
+		}
+		plan, text := planOf(s, key.src)
+		if text != p.text || !reflect.DeepEqual(s, p.statement) || !reflect.DeepEqual(plan, p.plan) || !reflect.DeepEqual(part, p.part) {
+			return fmt.Errorf("a run changed what is kept of the text %q", key.src)
+		}
+	}
+	return nil
 }
 
 // PlantAny plants the bugs with the names in o that [Options.Plant] knows, and leaves out the others.

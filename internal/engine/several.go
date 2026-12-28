@@ -55,7 +55,17 @@ func (c *Conn) ExecAllNamed(ctx context.Context, src string, names []string, arg
 // execAll is [Conn.ExecAllNamed] of src with args of the names.
 func (c *Conn) execAll(ctx context.Context, src string, names []string, args []*s4qlpb.Value) (Result, error) {
 	start := c.e.host.Monotonic()
-	parts, failed := c.split(ctx, src, start)
+	var parts []stmt.Part
+	var failed error
+	planned := c.e.one(src)
+	if planned != nil {
+		parts = []stmt.Part{planned.part}
+	} else {
+		parts, failed = c.split(ctx, src, start)
+		if len(parts) == 1 && failed == nil {
+			planned = c.e.keepOne(src, parts[0])
+		}
+	}
 	if err := before(parts, failed, names, len(args)); err != nil {
 		c.refuse(ctx, src, start, err)
 		return Result{}, err
@@ -95,7 +105,7 @@ func (c *Conn) execAll(ctx context.Context, src string, names []string, args []*
 			}
 			used += len(take)
 		}
-		r, err := c.execPart(ctx, src, p, take, count, start)
+		r, err := c.execPart(ctx, src, p, planned, take, count, start)
 		// The planted bug firstResult keeps the result of the first statement that sets one.
 		if r.SetsChanges && (!c.e.bugs.firstResult || !res.SetsChanges) {
 			res = r
@@ -214,8 +224,8 @@ func (c *Conn) refuse(ctx context.Context, src string, start time.Duration, err 
 
 // execPart runs the statement of the part p of the text src that started at start with args, the
 // arguments of its parameters, as [Conn.Exec] runs a text of one statement, with the error count of
-// their number, or nil if it is right.
-func (c *Conn) execPart(ctx context.Context, src string, p stmt.Part, args []*s4qlpb.Value, count error, start time.Duration) (Result, error) {
+// their number, or nil if it is right. planned is the part with its plan, or nil if it is still to be planned.
+func (c *Conn) execPart(ctx context.Context, src string, p stmt.Part, planned *planned, args []*s4qlpb.Value, count error, start time.Duration) (Result, error) {
 	r := c.newReportFrom(src[p.Span.Start:p.Span.End], start)
 	ctx = r.trace(ctx)
 	// Every statement has logged its event when execPlan returns, so one without is a panic.
@@ -228,6 +238,9 @@ func (c *Conn) execPart(ctx context.Context, src string, p stmt.Part, args []*s4
 	if err != nil {
 		r.end(ctx, err)
 		return Result{}, err
+	}
+	if planned != nil {
+		return c.execPlan(ctx, r, planned.plan, planned.text, args)
 	}
 	plan, text := planOf(p.Statement, src)
 	return c.execPlan(ctx, r, plan, text, args)

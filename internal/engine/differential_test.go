@@ -1091,6 +1091,9 @@ func (i *instance) coreOptions() core.Options {
 // close the instance, which releases the lease. Its connection stays, for the statements that a
 // test runs on an instance that is closed.
 func (i *instance) close() {
+	if i.e != nil {
+		is.NotError(i.t, i.e.CheckTexts())
+	}
 	if i.d == nil {
 		return
 	}

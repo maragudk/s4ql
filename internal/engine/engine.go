@@ -135,6 +135,10 @@ type Engine struct {
 	// kept stores subquery values by plan and defaults, table definitions,
 	// indexes, and column descriptions by table for the planted bugs.
 	kept sync.Map
+	// texts of the statements that ran last, with their plans.
+	texts plannedTexts
+	// keepsTexts is [bugs.keepsTexts] of bugs.
+	keepsTexts bool
 }
 
 // New engine for the database d, whose instance runs on the host h, which the engine reads the
@@ -156,7 +160,7 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 	if _, off := tracer.(noop.Tracer); off {
 		tracer = nil
 	}
-	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path, started: options.started, sortBuffer: defaultSortBuffer}
+	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path, started: options.started, sortBuffer: defaultSortBuffer, keepsTexts: options.bugs.keepsTexts()}
 	if options.Directions != nil {
 		e.seeded = true
 		e.draws.Store(*options.Directions)
@@ -771,8 +775,11 @@ func setsChanges(p Plan) bool {
 // the one that SQLite gives for src on an empty database, which [stmt.Check] alone decides, whatever
 // the database holds.
 func prepare(r *report, src string, names []string, args []*s4qlpb.Value) (Plan, string, []*s4qlpb.Value, error) {
-	s, err := check(src)
-	if err != nil {
+	planned, err := r.e.checked(src)
+	var s stmt.Statement
+	if err == nil {
+		s = planned.statement
+	} else {
 		if r.e.bugs.paramMixed || r.e.bugs.paramPrefixes {
 			s, err = stmt.PlantMix(src, err, r.e.bugs.paramPrefixes)
 		}
@@ -792,6 +799,9 @@ func prepare(r *report, src string, names []string, args []*s4qlpb.Value) (Plan,
 	}
 	if err != nil {
 		return nil, "", nil, err
+	}
+	if planned != nil && planned.plan != nil {
+		return planned.plan, planned.text, args, nil
 	}
 	p, text := planOf(s, src)
 	return p, text, args, nil

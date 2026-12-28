@@ -50,6 +50,8 @@ type recognizer struct {
 	withError        *sqlerr.Error
 	unreadParameters []int
 	scope            *scope
+	// resolvesGroups is whether a select of the statement has an alias in its GROUP BY.
+	resolvesGroups bool
 	// parentheses of an expression that the recognizer reads, which are open at the next token.
 	parentheses int
 	// choosing is how many CASEs and functions that give one of their arguments the recognizer reads, in
@@ -157,6 +159,9 @@ func recognizeMixed(src string, tree *ast.Statement, mixed mixing) (s Statement,
 		r.unexpected()
 	}
 	s.setSpan(Span{Start: r.tokens[0].Offset, End: r.tokens[len(r.tokens)-1].End()})
+	if r.resolvesGroups {
+		s.setUnshared()
+	}
 	if r.numbering.names != nil {
 		s.setParameterNames(r.numbering.names, r.parameters)
 	}
@@ -1629,6 +1634,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		height = max(height, depth)
 	}
 	if len(aliases) > 0 {
+		r.resolvesGroups = true
 		s.aliased = &aliasedGroups{r: *r, aliases: aliases, groupsCheck: check}
 	} else {
 		r.checkGroups(s, check)
