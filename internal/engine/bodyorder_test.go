@@ -59,6 +59,9 @@ func TestEngine_groupsTogether(t *testing.T) {
 		"select sum(n) from (select max(v) as n, max(b) as b from (select a, b, v from q order by b desc, a desc limit 9) group by a, b union all select 1, 1) where b = 1",
 		// A body after a table whose rows the terms tell apart.
 		"select sum(n) from (select max(x.v) as n from t as x left join (select a, b from q order by a, b desc limit 9) as y on y.a = x.k group by y.a, -x.v, x.k)",
+		"select sum(n) from (select max(x.v) as n from t as x left join (select a, b from q order by a, b desc limit 9) as y on y.a = x.k group by x.k, -x.v, y.a)",
+		"select sum(n) from (select max(x.v) as n from t as x left join (select a, b from q where a <> 2 order by a, b desc limit 9) as y on y.a = x.k group by y.a, -x.v, x.k)",
+		"select sum(n) from (select max(x.v) as n from t as x left join (select a, b from q where a <> 1 order by a, b desc limit 9) as y on y.a = x.k group by y.a, -x.v, x.k)",
 		// 63 terms, and 64.
 		kept + "max(g) as g, x from r group by x, k" + many.String() + best,
 		kept + "max(g) as g, x from r group by x, k" + many.String() + ", k + 62" + best,
@@ -148,6 +151,12 @@ func TestEngine_groupsUnsure(t *testing.T) {
 		"select sum(n) from (select max(v) as n from (select q.*, a as c from q where a < 4 order by c desc, b desc limit 3) group by c)",
 		// A body without an ORDER BY before the ordered one of a join.
 		"select sum(n) from (select max(y.v) as n from (select k from t where k = 1) as x left join (select a, b, v from q where a < 4 order by a desc, b desc limit 3) as y on y.b = x.k group by x.k, y.b, y.a having y.b = x.k + 0)",
+		// A key of the table before the body, after a column that has one value for each row of the table: SQLite gives the groups by the key alone.
+		"select sum(n) from (select max(y.v) as n from t as x join (select a, b, v from q order by b desc, a desc limit 9) as y on y.a = x.n group by y.a, x.k)",
+		"select sum(n) from (select max(y.v) as n from t as x left join (select a, b, v from q order by b desc, a desc limit 9) as y on y.a = x.n group by y.a, x.k)",
+		// An equality that does not hold for every row: in the ON of a left join, and on one side of an OR.
+		"select sum(n) from (select max(x.v) as n from t as x left join (select a, b from q order by b, a limit 3) as y on y.a = 1 and y.b = x.k group by y.a, x.k)",
+		"select sum(n) from (select max(x.v) as n from t as x cross join (select k, v from t order by k limit 3) as y on y.v = x.v where x.v = 1 or x.n is null group by y.v, x.k)",
 		// An EXISTS that SQLite reads before the body.
 		"select sum(n) from (select max(v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) as y where exists (select 1 from t) group by a)",
 		"select sum(n) from (select max(v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) as y where exists (select 1 from t where t.k > 0 and t.n >= y.b) group by a)",
@@ -213,6 +222,9 @@ func TestEngine_groupsUnsure(t *testing.T) {
 		"select y.b, count(y.v), max(y.v) from t as x left join (select b, a, v from q order by b desc, a desc limit 9) as y on y.b = x.k where x.k = 1 group by y.b order by y.b",
 		"select y.b, sum(y.v) from t as x left join (select b, a, v from q order by b desc, a desc limit 9) as y on y.b = x.k where x.k = 1 group by y.b order by y.b desc",
 		"select y.b, sum(y.v) from t as x left join (select b, a, v from q order by a desc, b desc limit 9) as y on y.b = x.k where x.k = 1 group by y.b order by y.b",
+		// The key of the table before the body, first of the terms or under an ORDER BY of their own.
+		"select sum(n) from (select max(y.v) as n from t as x join (select a, b, v from q order by b desc, a desc limit 9) as y on y.a = x.n group by x.k, y.a)",
+		"select sum(n) from (select max(y.v) as n from t as x join (select a, b, v from q order by b desc, a desc limit 9) as y on y.a = x.n group by y.a, x.k order by y.a, x.k limit 9)",
 		// A term with the value of a column of the ordered body.
 		"select sum(n) from (select max(y.v) as n from t as x join (select a, b, v from q order by a, b desc limit 4) as y on y.b = x.k group by x.k, x.n, y.a)",
 		// The largest of integers.

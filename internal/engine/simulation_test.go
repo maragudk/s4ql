@@ -8996,6 +8996,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupsKnowWhere", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		{"groupsLoseBody", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		{"groupsReadForward", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
+		{"groupsRowConstant", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		{"groupsExistsLast", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		{"groupsKnowNothing", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		// The rows that stay are in the commit too, as in seed 4611686018427415698.
@@ -9032,7 +9033,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"nullArgument": `\b(length|octet_length|upper|substr|substring|replace|l?trim|rtrim|instr|round|unicode|char)\(| as (int|integer|real|text|blob)\)`,
 		"extremeNull":  `\b(min|max)\(`, "roundEven": `round\(`,
 		// The insert, or the rows of its table after it.
-		"groupsKnowWhere": ` having g = | where g (=|in) |, k as c from m where | as q where exists `, "groupsKnowNothing": ` where g = `, "groupsLoseBody": ` left join p on p.k = q.g group by `, "groupsReadForward": ` from p left join `, "groupsExistsLast": ` as q where exists `,
+		"groupsKnowWhere": ` having g = | group by q\.c, p\.k| where g (=|in) |, k as c from m where | as q where exists `, "groupsKnowNothing": ` where g = `, "groupsLoseBody": ` left join p on p.k = q.g group by `, "groupsReadForward": ` from p left join `, "groupsExistsLast": ` as q where exists `, "groupsRowConstant": ` group by q\.c, p\.k`,
 		"meetsTaken": ofInserts, "meetsUnmoved": ` do update set [ku] = |of the table [dw]\b`, "meetsZeroSame": ` (into|from) d\b|of the table d\b`, "mergedDescends": ofInserts, "mergedDrawn": ofInserts, "meetsInKey": ` (into|from) w\b|of the table w\b`,
 		"lowerUnicode": `lower\(` + written(`[^\x00-\x7f]`), "hexNull": `hex\(` + written(`(""|null)`), "hexLower": `hex\(` + written(`"[^"]*[a-f]`),
 		"concatTurned": `\|\|` + written(""), "concatNull": `\|\|` + written("null"),

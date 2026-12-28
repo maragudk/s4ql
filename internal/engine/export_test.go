@@ -784,6 +784,7 @@ var plantable = map[string]func(b *bugs){
 	"groupsKnowWhere":       func(b *bugs) { b.groupsKnowWhere = true },
 	"groupsLoseBody":        func(b *bugs) { b.groupsLoseBody = true },
 	"groupsReadForward":     func(b *bugs) { b.groupsReadForward = true },
+	"groupsRowConstant":     func(b *bugs) { b.groupsRowConstant = true },
 	"groupsExistsLast":      func(b *bugs) { b.groupsExistsLast = true },
 	"groupsKnowNothing":     func(b *bugs) { b.groupsKnowNothing = true },
 	"windowBodyScanned":     func(b *bugs) { b.windowBodyScanned = true },

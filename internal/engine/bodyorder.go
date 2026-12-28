@@ -138,9 +138,19 @@ func (o groupOutcome) one(term int) bool {
 	return o.fixed(term) || slices.Contains(o.order.terms[o.matched:o.matched+o.order.single], term)
 }
 
-// agrees reports whether the order of o is also that of the outcome in, by which some terms have one value.
+// agrees reports whether the order of o is also that of the outcome in, by which some terms have one value, in all groups or for each value of
+// the terms that order its own.
 func (o groupOutcome) agrees(in groupOutcome) bool {
-	left := func(o groupOutcome) []int { return slices.DeleteFunc(slices.Clone(o.order.terms[:o.matched]), in.one) }
+	left := func(o groupOutcome) (terms []int) {
+		for n, i := range o.order.terms[:o.matched] {
+			follows := slices.Contains(in.order.terms[in.matched:], i) &&
+				!slices.ContainsFunc(in.order.terms[:in.matched], func(first int) bool { return !slices.Contains(o.order.terms[:n], first) })
+			if !in.one(i) && !follows {
+				terms = append(terms, i)
+			}
+		}
+		return terms
+	}
 	terms := left(o)
 	return slices.Equal(terms, left(in)) && !slices.ContainsFunc(terms, func(i int) bool { return o.order.turned[i] != in.order.turned[i] })
 }
@@ -200,6 +210,12 @@ func (b build) groupsOf(s *scan, conditions []condition) (order groupOrder, cert
 		return sorted, true
 	}
 	sure, maybe := l.fixed(s, b.agg.GroupBy, body)
+	// first is where the columns of the second loop start. A term from there on that an outcome takes as given has one value for each row of
+	// the loops before it, and is sure to have one in all groups only by a constant in the WHERE.
+	first := len(s.table.GetColumns())
+	if s.join != nil && !l.bugs.groupsRowConstant {
+		first = s.join.loops()[0].width()
+	}
 	if l.bugs.groupsKnowNothing {
 		sure = nil
 	}
@@ -211,14 +227,21 @@ func (b build) groupsOf(s *scan, conditions []condition) (order groupOrder, cert
 			i := slices.Index(maybe, p)
 			return slices.Contains(sure, p) || i >= 0 && set&(1<<i) != 0
 		}
-		o := groupOutcome{fixed: func(i int) bool {
+		has := func(i int) bool {
 			e := b.agg.GroupBy[i]
 			return e.Kind == stmt.ExprColumn && given(columnPositions(s.table)[e.Column.Fold()], 0, 0)
+		}
+		o := groupOutcome{fixed: func(i int) bool {
+			if !has(i) {
+				return false
+			}
+			p := columnPositions(s.table)[b.agg.GroupBy[i].Column.Fold()]
+			return p < first || slices.Contains(sure, p)
 		}}
 		o.order, o.matched, o.together = l.looped(s, given, conditions, b.agg.GroupBy, terms, trusted)
 		for i, n := range b.agg.GroupRepeated {
 			// A term with two names stands twice, and SQLite passes over the second only if it knows the value.
-			o.together = o.together && (n == 0 || o.fixed(i))
+			o.together = o.together && (n == 0 || has(i))
 		}
 		outcomes = append(outcomes, o)
 		if l.bugs.groupsKnowWhere {

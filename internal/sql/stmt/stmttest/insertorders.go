@@ -46,7 +46,12 @@ func newInsertOrderSequence(r Rand) *insertOrderSequence {
 		rows = append(rows, fmt.Sprintf("(%v, %v, %v, %v)", k+1, g, z, v))
 	}
 	for k := range 3 {
-		others = append(others, fmt.Sprintf("(%v, %v)", k+1, d.pick("1", "1", "2")))
+		a := d.pick("1", "1", "2")
+		if k == 0 {
+			// The first row has the larger value at most times, so that the two columns give two orders.
+			a = d.pick("1", "2", "2", "2")
+		}
+		others = append(others, fmt.Sprintf("(%v, %v)", k+1, a))
 	}
 	s.setup = append(s.setup, "insert into m values "+strings.Join(rows, ", ")+" on conflict (k) do nothing", "insert into p values "+strings.Join(others, ", ")+" on conflict (k) do nothing",
 		"insert into d values (2, 0, 0.5) on conflict (k) do nothing", "insert into w values (3, 0, 2) on conflict do nothing")
@@ -142,11 +147,11 @@ func (d *orderDraw) met(table string) string {
 func (d *orderDraw) settled() string {
 	where := d.pick("", "", " where k < 5", " where z <= 0.0", " where k <> 2")
 	var body string
-	switch d.r.IntN(10) {
-	case 7, 8, 9:
+	switch d.r.IntN(13) {
+	case 7, 8, 9, 10:
 		// A body that gives on the rows of an ordered one, beside a table, and at times one that shows a column twice.
 		by := d.pick("v desc, k", "k desc", "k desc")
-		switch d.r.IntN(6) {
+		switch d.r.IntN(7) {
 		case 0:
 			// A held body, which SQLite can read from its last row, and a sum that overflows in one of the two orders.
 			body = "select q.g as g, sum(q.v) as v from p left join (select k, g, 1 as one, case k when 1 then 9223372036854775807 when 2 then 1 else -1 end as v from m order by g desc, k" + d.pick("", " desc") + " limit 9) as q on q.one = p.k where p.k = 1 group by q.g order by q.g limit 1"
@@ -155,6 +160,10 @@ func (d *orderDraw) settled() string {
 			// An EXISTS that SQLite can read before the body.
 			body = "select max(z) as z, max(v) as v, max(g) as g from (select k, z, v, g from m where z <= 0.0 order by " + by + " limit 9) as q where exists (select 1 from p" + d.pick("", " where p.k > 0", " where p.k > 0 and p.a >= q.g") + ") group by " + by[:1]
 			return d.over("select max(z), min(z) from x", body)
+		case 3:
+			// The key of the table before the body, after a column that has one value for each row of the table.
+			body = "select max(case p.k when 1 then -0.0 else 0.0 end) as z, q.c as g from p " + d.pick("", "left ", "left ") + "join (select k as c, g from m order by g desc, k desc limit 9) as q on q.c = p.a group by q.c, p.k"
+			return d.over("select max(z), min(z) from x", body)
 		}
 		inner := "(select k, z, v, g, " + d.pick("g + 0", "g + 0", "g + 0", "g + 0", "k") + " as c from m where z <= 0.0 order by " + by + " limit 9)"
 		if d.r.IntN(9) > 0 {
@@ -162,9 +171,9 @@ func (d *orderDraw) settled() string {
 		}
 		body = "select max(q.z) as z, max(q.v) as v, max(q.g) as g from " + inner + " as q left join p on p.k = q.g group by " + d.pick("", "", "", "q.g, ") + d.pick("q.c, q."+by[:1], "q."+by[:1], "q."+by[:1], "q."+by[:1])
 		return d.over(d.pick("select max(z), min(z) from x", "select max(z), min(z) from x", "select sum(v), count(*) from x"), body)
-	case 0, 1:
+	case 0, 1, 11:
 		body = "select z, v, g, " + d.pick("", "count(*) over () as c, ") + "row_number() over (" + d.pick("", "", "partition by g ") + "order by " + d.pick("k desc", "k desc", "v desc, k", "z desc, k", "g desc, k desc") + ") as n from m" + where
-	case 2:
+	case 2, 12:
 		body = d.pick("select distinct z, v, g from m"+where, "select distinct v, z, g from m"+where, "select distinct m.z, m.v, p.a as g from m join p on p.k = m.g", "select distinct z, v, g from (select z * 1.0 as z, v, g, k from m order by k desc limit 9)")
 	case 3, 4, 5:
 		if d.r.IntN(3) > 0 {

@@ -592,6 +592,8 @@ type bugs struct {
 	groupsLoseBody bool
 	// groupsReadForward takes the rows of each group in the order of the body, also where SQLite can read that backward.
 	groupsReadForward bool
+	// groupsRowConstant takes a term that has one value for each row of the loops before it for one that has one in all groups.
+	groupsRowConstant bool
 	// groupsExistsLast takes an EXISTS for one that SQLite reads after the body.
 	groupsExistsLast bool
 	// groupsKnowNothing leaves out what such a WHERE decides.
