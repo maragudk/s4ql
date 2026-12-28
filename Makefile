@@ -1,12 +1,21 @@
 BUF := go run github.com/bufbuild/buf/cmd/buf@v1.75.0
 CROSSCHECK := internal/sqlite/crosscheck
 SIMLINT := internal/simlint
+BENCH := bench
 FUZZTIME ?= 30s
 
 # benchmark passes -short, as test does, so that it needs no credentials.
 .PHONY: benchmark
 benchmark:
 	go test -short -bench . ./...
+
+# bench runs the benchmark suite in BENCH against plain SQLite, by hand and on an idle machine, and
+# writes the result into bench/results. BENCHFLAGS go to the run, such as BENCHFLAGS='-scale small'.
+# See bench/README.md.
+BENCHFLAGS ?= -scale medium
+.PHONY: bench
+bench:
+	cd $(BENCH) && go run ./cmd/bench run $(BENCHFLAGS)
 
 .PHONY: cover
 cover:
@@ -145,7 +154,7 @@ generate:
 # a native run does not see, and both lints over the native build of SIMULATORPKGS with the tag
 # s4ql_browser. The lints of internal/simlint are a module of their own, so that their dependencies
 # stay out of the library's, and are built there and run here. The lint for skips also runs over
-# the other two modules. golangci-lint also runs over the tests that sim-speed and sim-hang build
+# the other three modules. golangci-lint also runs over the tests that sim-speed and sim-hang build
 # with tags of their own, so that they cannot drift unseen.
 .PHONY: lint
 lint:
@@ -155,10 +164,12 @@ lint:
 	golangci-lint run --build-tags s4ql_speed,s4ql_hang ./internal/sim/
 	cd $(CROSSCHECK) && golangci-lint run
 	cd $(SIMLINT) && golangci-lint run
+	cd $(BENCH) && golangci-lint run
 	dir=$$(mktemp -d) && (cd $(SIMLINT) && go build -o $$dir/simlint ./cmd/simlint) && $$dir/simlint ./... && \
 		GOFLAGS=-tags=s4ql_browser $$dir/simlint $(SIMULATORPKGS) && \
 		GOOS=js GOARCH=wasm GOFLAGS=-tags=s4ql_browser $$dir/simlint $(BROWSERPKGS) && \
-		(cd $(CROSSCHECK) && $$dir/simlint -skiplint ./...) && (cd $(SIMLINT) && $$dir/simlint -skiplint ./...); \
+		(cd $(CROSSCHECK) && $$dir/simlint -skiplint ./...) && (cd $(SIMLINT) && $$dir/simlint -skiplint ./...) && \
+		(cd $(BENCH) && $$dir/simlint -skiplint ./...); \
 		status=$$?; rm -rf $$dir; exit $$status
 	$(MAKE) lint-proto
 
@@ -231,6 +242,7 @@ test: test-changes
 	go test -tags s4ql_browser -shuffle on $(SIMULATORPKGS)
 	cd $(CROSSCHECK) && go test -shuffle on ./...
 	cd $(SIMLINT) && go test -shuffle on ./...
+	cd $(BENCH) && go test -shuffle on ./...
 
 # test-changes runs the tests of the rule by which CI's job changes decides which jobs a change
 # needs, and of the rule by which the nightly workflow decides whether its planted bugs run, both in

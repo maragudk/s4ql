@@ -39,10 +39,21 @@ type Object struct {
 	Checksum string
 }
 
+// Snapshot of the objects of a [Server], from [Server.Snapshot].
+type Snapshot struct {
+	// objects by their key, whose data nothing changes: a write puts another object in its place.
+	objects map[string]Object
+}
+
 // NewServer starts an HTTP [Server] and closes it when t ends.
 func NewServer(t testing.TB) *Server {
 	t.Helper()
 	return newServer(t, false)
+}
+
+// StartServer starts an HTTP [Server], which runs until [Server.Close].
+func StartServer() *Server {
+	return startServer(false)
 }
 
 // NewTLSServer starts an HTTPS [Server] and closes it when t ends.
@@ -53,6 +64,12 @@ func NewTLSServer(t testing.TB) *Server {
 
 func newServer(t testing.TB, tls bool) *Server {
 	t.Helper()
+	s := startServer(tls)
+	t.Cleanup(s.Close)
+	return s
+}
+
+func startServer(tls bool) *Server {
 	s := &Server{
 		objects:  map[string]Object{},
 		requests: map[string]int{},
@@ -64,8 +81,12 @@ func newServer(t testing.TB, tls bool) *Server {
 		s.srv = httptest.NewServer(h)
 	}
 	s.URL = s.srv.URL
-	t.Cleanup(s.srv.Close)
 	return s
+}
+
+// Close the server, and wait for the requests that it is answering.
+func (s *Server) Close() {
+	s.srv.Close()
 }
 
 // CertPool containing the server's TLS certificate, or nil if the server does not use TLS.
@@ -125,6 +146,21 @@ func (s *Server) Put(key string, data []byte) string {
 	o := Object{Data: bytes.Clone(data), ETag: etag(data)}
 	s.objects[key] = o
 	return o.ETag
+}
+
+// Snapshot of the objects of the server as they are now, for [Server.Restore].
+func (s *Server) Snapshot() Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Snapshot{objects: maps.Clone(s.objects)}
+}
+
+// Restore the objects of the snapshot, in place of all that the server holds. The counts of the
+// requests stay. A snapshot can be restored any number of times.
+func (s *Server) Restore(snapshot Snapshot) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.objects = maps.Clone(snapshot.objects)
 }
 
 func etag(data []byte) string {

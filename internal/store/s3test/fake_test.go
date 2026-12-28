@@ -299,3 +299,41 @@ func TestFailAndCut(t *testing.T) {
 		is.True(t, err != nil)
 	})
 }
+
+func TestStartServer(t *testing.T) {
+	t.Run("should serve until it is closed", func(t *testing.T) {
+		srv := s3test.StartServer()
+		res := putRequest(t, srv.URL+"/bucket/k", "v", nil)
+		_ = readBody(t, res)
+		is.Equal(t, http.StatusOK, res.StatusCode)
+
+		srv.Close()
+		_, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
+		is.True(t, err != nil, "the server still listens")
+	})
+}
+
+func TestServer_Restore(t *testing.T) {
+	t.Run("should bring back the objects of the snapshot each time, with their ETags and checksums, and drop later ones", func(t *testing.T) {
+		srv := s3test.NewServer(t)
+		sum := sha256.Sum256([]byte("one"))
+		_ = readBody(t, putRequest(t, srv.URL+"/bucket/a", "one", map[string]string{"x-amz-checksum-sha256": base64.StdEncoding.EncodeToString(sum[:])}))
+		before, ok := srv.Object("a")
+		is.True(t, ok)
+		snapshot := srv.Snapshot()
+
+		for range 2 {
+			_ = readBody(t, putRequest(t, srv.URL+"/bucket/a", "two", nil))
+			_ = readBody(t, putRequest(t, srv.URL+"/bucket/b", "later", nil))
+			srv.Restore(snapshot)
+
+			after, ok := srv.Object("a")
+			is.True(t, ok)
+			is.Equal(t, "one", string(after.Data))
+			is.Equal(t, before.ETag, after.ETag)
+			is.Equal(t, base64.StdEncoding.EncodeToString(sum[:]), after.Checksum)
+			_, ok = srv.Object("b")
+			is.True(t, !ok, "an object from after the snapshot is there")
+		}
+	})
+}

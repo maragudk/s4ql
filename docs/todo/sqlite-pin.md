@@ -80,7 +80,7 @@ Of the other differences in that study, these changed:
 4. **Move every place together:**
    - `make sqlite-update VERSION=x.y.z` and `make sqlite-browser-update VERSION=x.y.z`
    - `go run ./internal/sql/corpus/update -version x.y.z`, for the corpus and `parse.y`
-   - mattn's version in `internal/sqlite/crosscheck/go.mod`
+   - mattn's version in `internal/sqlite/crosscheck/go.mod` and in `bench/go.mod`
    - the version in the READMEs of the binding, the browser build, and the corpus, and the line numbers of `sqlite3.c` in `internal/sql/token/token.go`
 5. **Sort each difference** into a table as above: s4ql follows, or refuses a quirk, or never reaches it. Update the vectors of defaults with `-vectors -vectors-redefine`, and record the cases.
 6. **Let CI find the rest,** then run the nightly's workflow on the branch: `gh workflow run nightly.yml --ref <branch>`.
