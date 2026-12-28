@@ -2321,14 +2321,13 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 		return slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position })
 	}
 	if q.Distinct {
-		// A list of one column, which is the only one that the ORDER BY can name.
-		at := ColumnOf(columns, distinctColumnOf(q))
-		if q.Columns == nil && q.Results == nil && len(columns) == 1 {
-			at = 0
-		}
+		// An ORDER BY can name only the one result column, so no two rows tie in it.
 		none := func(int) bool { return false }
-		if at >= 0 && q.OrderBy == nil && !m.constantUnder(0, none)(at) {
+		if q.OrderBy == nil {
 			if _, ok := TellsApart(columns, sets, none, m.pinned(0)); ok {
+				return ""
+			}
+			if _, ok := m.showsAlike(func(int) columnSet { return none }, lateral); ok {
 				return ""
 			}
 			return fmt.Sprintf("s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY (at offset %v)", q.Limit.Span.Start)
@@ -2390,18 +2389,6 @@ func numbered(q *stmt.Select, columns []TableColumn) bool {
 			})
 		})
 	})
-}
-
-// distinctColumnOf the select q, a scalar subquery with DISTINCT: its one column, or the zero name for a
-// value.
-func distinctColumnOf(q *stmt.Select) stmt.Name {
-	if len(q.Columns) == 1 {
-		return q.Columns[0]
-	}
-	if len(q.Results) == 1 {
-		return q.Results[0].Column
-	}
-	return stmt.Name{}
 }
 
 // AccessOrder of the select q: the terms of its ORDER BY by which its access delivers or sorts its

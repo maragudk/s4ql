@@ -364,6 +364,10 @@ func (b build) totalSubqueries(ctx context.Context) error {
 		if err := b.orderSums(ctx, in.s, in.list, in.agg, true); err != nil {
 			return err
 		}
+		if in.stands && !b.how.bugs.tiedStandIn {
+			// A column of the statement around the subquery has one value for its run, by rule 2.
+			b.shown = []int{}
+		}
 		if d := in.by.distinct; d != nil {
 			if err := b.totalDistinct(ctx, in.s, d, in.limit); err != nil {
 				return err

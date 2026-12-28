@@ -189,7 +189,10 @@ type limitDraw struct {
 	// outer are the columns of the statement around a correlated subquery, by the name of the column that they are
 	// compared with.
 	outer map[string]string
-	// one is whether the list has one column of integers.
+	// shows is the column of the statement around a correlated subquery that the subquery gives in place of one of its own,
+	// or "".
+	shows string
+	// one is whether the list has one column, of integers unless shows is set.
 	one, distinct bool
 	// loose is whether every LIMIT does, that of an EXISTS.
 	loose bool
@@ -565,6 +568,9 @@ func (d *limitDraw) decided() string {
 				}
 			}
 			how = "a list"
+			if d.shows != "" {
+				how = "a column of the statement around it"
+			}
 		}
 		if d.distinct && d.shown == nil && d.zeros() {
 			return ""
@@ -648,7 +654,25 @@ func (d *limitDraw) call() Call {
 	refused.Refusal = d.form + ": " + why
 	c.Follows = refused.Refusal
 	d.s.queue = append(d.s.queue, c)
+	if d.form == "correlated subquery" {
+		d.s.queue = append(d.s.queue, other.showing(len(refused.Src)).written(limit))
+	}
 	return refused
+}
+
+// showing gives the correlated subquery with a column of the statement around it in place of its own list, which is
+// the same in all of its rows, so that any order decides it. n chooses the column and the place of the subquery, and
+// nothing is drawn, so that the sequence goes on as without it.
+func (d limitDraw) showing(n int) *limitDraw {
+	d.shows = []string{"s.w", "s.g", "s.c"}[n%3]
+	switch n / 3 % 4 {
+	case 0:
+		d.shows, d.head, d.tail = "s.w", "select s.k, s.w from stock as s where s.k >= (", ") order by s.k"
+	case 1:
+		d.shows, d.head, d.tail = "s.g", "select s.k, s.w from stock as s where s.k in (", ") order by s.k"
+	}
+	d.list = []limitItem{{text: d.shows, bare: true}}
+	return &d
 }
 
 // limit draws the count, as a literal or, below 0, for an argument of the number before it.

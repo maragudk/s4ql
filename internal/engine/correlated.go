@@ -362,6 +362,7 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 	}
 	l.checked = l.build(b, values)
 	in = l.checked.subs.list[0]
+	in.stands = l.result >= 0
 	err := l.checked.subs.names(ctx, l.checked, in)
 	if refused != nil {
 		l.refused = refused
