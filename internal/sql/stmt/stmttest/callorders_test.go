@@ -30,14 +30,14 @@ func TestAddingCalls(t *testing.T) {
 		// limits are the texts of the selects.
 		limits []string
 	}{
-		{"select sum(k), sum(r), min(r), total(s order by k) from t", nil, []string{"sum", "sum real", "total ordered"}, []string{"select k from t limit 1", "select r from t limit 1", `select s from t order by "k" limit 1`}},
-		{"select avg(r + ? order by g desc, k, -g) from t where k > ?", []any{int64(1), int64(2)}, []string{"avg ordered real"}, []string{`select r + ?1 from t where k > ?2 order by "g", "k" limit 1`}},
-		{"select sum(g + ?), sum(g + ?), sum(?) from t", []any{1.5, int64(2), 2.5}, []string{"sum real", "sum", "sum real settled"}, nil},
+		{"select sum(k), sum(r), min(r), total(s order by k) from t", nil, []string{"sum", "sum real open", "total ordered settled"}, []string{"select k from t limit 1", "select r from t limit 1", `select s from t order by "k" limit 1`}},
+		{"select avg(r + ? order by g desc, k, -g) from t where k > ?", []any{int64(1), int64(2)}, []string{"avg ordered real settled"}, []string{`select r + ?1 from t where k > ?2 order by "g", "k" limit 1`}},
+		{"select sum(g + ?), sum(g + ?), sum(?) from t", []any{1.5, int64(2), 2.5}, []string{"sum real open", "sum", "sum real settled"}, nil},
 		{"select sum(r order by r), sum(R order by t.r), sum(r + 1 order by r) from t", nil, []string{"sum ordered real settled signed", "sum ordered real settled signed", "sum ordered real signed"}, nil},
 		{"select r, sum(r) from t group by r", nil, []string{"sum real settled signed"}, []string{`select r from t order by "r" limit 1`}},
 		{"select g as r, sum(r) from t group by r", nil, []string{"sum real settled signed"}, nil},
 		{"select r * 2.0 as d, sum(r * 2.0) from t group by d", nil, []string{"sum real settled"}, []string{"select r * 2.0 from t limit 1"}},
-		{"select sum(case when k > 1 then r else g end), sum(case when r > 1.0 then k end), sum(nullif(k, r)), sum(coalesce(k, r)), sum(cast(s as real)), sum(length(s)) from t", nil, []string{"sum real", "sum", "sum", "sum real", "sum real", "sum"}, nil},
+		{"select sum(case when k > 1 then r else g end), sum(case when r > 1.0 then k end), sum(nullif(k, r)), sum(coalesce(k, r)), sum(cast(s as real)), sum(length(s)) from t", nil, []string{"sum real open", "sum", "sum", "sum real open", "sum real open", "sum"}, nil},
 		// Rows that tie on every column of the argument add the same, but where a zero has two signs.
 		{"select sum(g * 1.0 order by g), sum(k * 0.5 + g order by g), sum(g * 1.5 + r order by g, r), sum(g * 1.5 order by k + 1) from t", nil, []string{"sum ordered real settled", "sum ordered real", "sum ordered real signed", "sum ordered real"}, nil},
 		{"select sum(g * 1.0), sum(r * 1.0) from t where g = 1 and r = 1.0", nil, []string{"sum real settled", "sum real"}, nil},
@@ -50,8 +50,17 @@ func TestAddingCalls(t *testing.T) {
 		{"select g from t group by g having sum(r) > 0.0 order by avg(k order by k)", nil, []string{"sum real", "avg ordered settled"}, nil},
 		{"select k from t where k = (select sum(f) from w where w.t = 1)", nil, []string{"sum real"}, []string{"select f from w where w.t = 1 limit 1"}},
 		{"select k, sum(k) over () from t", nil, nil, nil},
+		// The primary key tells the rows of one table apart, and not those of a join or a body.
+		{"select sum(r order by g, k desc), sum(r * 2.0 order by g) from t group by k", nil, []string{"sum ordered real settled", "sum ordered real settled"}, nil},
+		{"select sum(r order by k) from (select k, r from t)", nil, []string{"sum ordered real"}, nil},
+		{"select sum(t.r order by t.k) from t join w on w.t = t.k", nil, []string{"sum ordered real"}, nil},
+		{"select sum(r) from t where g > 1", nil, []string{"sum real"}, nil},
+		// A subquery has one value for every row unless it reads the row.
+		{"select sum(x.r) from t as x where x.r = (select y.r from t as y where y.k = x.k)", nil, []string{"sum real"}, nil},
+		{"select sum(x.r) from t as x where x.r = (select max(y.r) from t as y)", nil, []string{"sum real settled"}, nil},
+		{`select "sum"(r), "AVG"(k order by g) from t`, nil, []string{"sum real open", "avg ordered"}, []string{"select r from t limit 1", `select k from t order by "g" limit 1`}},
 		{"delete from t where r = (select total(t) from w)", nil, []string{"total"}, []string{"select t from w limit 1"}},
-		{"insert into w select k, sum(r), 1 from t group by k", nil, []string{"sum real"}, []string{`select r from t order by "k" limit 1`}},
+		{"insert into w select k, sum(r), 1 from t group by k", nil, []string{"sum real settled"}, []string{`select r from t order by "k" limit 1`}},
 	} {
 		t.Run(tc.src, func(t *testing.T) {
 			s, err := stmt.Check(tc.src)
@@ -66,12 +75,12 @@ func TestAddingCalls(t *testing.T) {
 				for _, field := range []struct {
 					set  bool
 					name string
-				}{{c.Ordered, " ordered"}, {c.Real, " real"}, {c.Settled, " settled"}, {c.Signed, " signed"}} {
+				}{{c.Ordered, " ordered"}, {c.Real, " real"}, {c.Settled, " settled"}, {c.Signed, " signed"}, {c.Open, " open"}} {
 					if field.set {
 						words += field.name
 					}
 				}
-				is.True(t, strings.HasPrefix(tc.src[c.Offset:], c.Aggregate.String()+"("), tc.src)
+				is.True(t, strings.HasPrefix(strings.ReplaceAll(strings.ToLower(tc.src[c.Offset:]), `"`, ""), c.Aggregate.String()+"("), tc.src)
 				got, limits = append(got, words), append(limits, c.Limit)
 			}
 			is.EqualSlice(t, tc.want, got)

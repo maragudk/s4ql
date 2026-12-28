@@ -2338,6 +2338,12 @@ func (p *pair) step(c stmttest.Call) string {
 	if failure == "" && p.last.err == "not supported" && len(p.last.before) > 0 {
 		failure = fmt.Sprintf("%q with %#v: the engine refuses it after the rows %q", c.Src, c.Args, p.last.before)
 	}
+	if failure == "" && adds && c.Query {
+		s, _ := stmt.Check(c.Src)
+		if failure = p.o.tiedSums(p.t, c.Src, s, c.Args, rules.tied, p.last); failure == "" {
+			p.o.bySums(p.t, c.Src, c.Args, rules, p.last, p.count)
+		}
+	}
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
 	}

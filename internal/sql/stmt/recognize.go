@@ -4400,9 +4400,6 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	return Expression{Kind: ExprAggregate, Aggregate: agg, Name: name, Operands: operands, Descending: descending, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
 }
 
-// maxCallOrder is the most terms of an ORDER BY in the call of an aggregate, as many as a sort of the engine takes.
-const maxCallOrder = 999
-
 // callOrder reads the ORDER BY o in the call of a sum, an avg, or a total: its terms, whether each says DESC, and the height of the
 // highest. SQLite takes them all as they are, also an integer, which is a constant there and not the position of a result
 // column.
@@ -4417,7 +4414,7 @@ func (r *recognizer) callOrder(o *ast.OrderBy) (terms []Expression, descending [
 		}
 		r.accept(term)
 		start := r.at()
-		if i == maxCallOrder {
+		if i == 999 {
 			r.reject("more than 999 terms in the ORDER BY of a call")
 		}
 		e, h := r.sortExpression(term.X)

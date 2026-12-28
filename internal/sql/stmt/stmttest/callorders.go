@@ -27,8 +27,11 @@ type AddingCall struct {
 	// Real is whether its argument can be a real, by the types of its columns and of the arguments of the statement.
 	Real bool
 	// Settled is whether its argument is one of the terms of the ORDER BY or the GROUP BY, or a column that a condition
-	// pins, or has no column but such ones, none of them a real, so that rows that tie add the same.
+	// pins, or has no column but such ones, none of them a real, so that rows that tie add the same. So is a call over one table
+	// whose primary key is in the terms.
 	Settled bool
+	// Open is whether it can add a real over a whole table without a term, so that nothing settles the order of its rows.
+	Open bool
 	// Signed is whether its argument has a column of a term that can be a real, whose two zeros tie.
 	Signed bool
 	// Limit is a select of the argument over the same rows, under a LIMIT, with an ORDER BY of the columns that the ORDER BY of the
@@ -169,11 +172,12 @@ type adding struct {
 }
 
 // addedColumn is a column of the rows of a table, a body, or a select, and whether it can be a real. class is that of its type, or
-// "" for the column of an expression.
+// "" for the column of an expression. key is whether it is of the primary key of a table.
 type addedColumn struct {
 	name  string
 	real  bool
 	class string
+	key   bool
 }
 
 // addedItem is one of the items of a FROM, by the name that qualifies its columns.
@@ -229,12 +233,33 @@ func (f *addedFrom) holdsOwn(e stmt.Expression) bool {
 	return found
 }
 
+// keyIn reports whether every column of the primary key of the first item, a table, is one of the names of [addedFrom.find].
+func (f *addedFrom) keyIn(names []string) bool {
+	keyed := false
+	for j, c := range f.items[0].columns {
+		if !c.key {
+			continue
+		}
+		if !slices.Contains(names, fmt.Sprintf("%v0.%d", ownColumn, j)) {
+			return false
+		}
+		keyed = true
+	}
+	return keyed
+}
+
+// joinTable gives the table n with its columns.
+func (a *adding) joinTable(n stmt.Name) JoinTable {
+	_, columns := a.columnsOf(n.Value)
+	return JoinTable{Columns: columns}
+}
+
 // table gives the item of the table n with the alias.
 func (a *adding) table(n stmt.Name, alias string) addedItem {
 	item := addedItem{name: asciiFold(cmp.Or(alias, n.Value))}
 	_, columns := a.columnsOf(n.Value)
 	for _, c := range columns {
-		item.columns = append(item.columns, addedColumn{asciiFold(c.Name), ColumnClass(c.Type) == "real", ColumnClass(c.Type)})
+		item.columns = append(item.columns, addedColumn{asciiFold(c.Name), ColumnClass(c.Type) == "real", ColumnClass(c.Type), c.PrimaryKey})
 	}
 	return item
 }
@@ -289,7 +314,7 @@ func (a *adding) read(q *stmt.Select, outer *addedFrom) []addedColumn {
 	// pinned are the columns of which every row has the same value, that of a condition.
 	var pinned []string
 	for _, c := range conditionsOfInner(q) {
-		if c.Operator != stmt.OpEqual || c.Column.Raw == "" || c.Value.Expression.Random() {
+		if c.Operator != stmt.OpEqual || c.Column.Raw == "" || c.Value.Expression.Random() || c.Value.Subquery > 0 && outside(&q.Subqueries[c.Value.Subquery-1], a.joinTable) {
 			continue
 		}
 		key, _ := from.find(c.Column)
@@ -318,6 +343,10 @@ func (a *adding) read(q *stmt.Select, outer *addedFrom) []addedColumn {
 		// A pinned real can still be either zero.
 		same := slices.DeleteFunc(slices.Concat(ordered, pinned), func(key string) bool { return from.real(key) })
 		c.Settled = c.Settled || !holdsOther(argument, same)
+		if len(from.items) == 1 && q.Body == nil {
+			c.Settled = c.Settled || from.keyIn(ordered)
+			c.Open = c.Real && !c.Settled && len(q.Where) == 0 && !c.Ordered && len(groups) == 0
+		}
 		a.calls = append(a.calls, c)
 	}
 
@@ -334,7 +363,7 @@ func (a *adding) read(q *stmt.Select, outer *addedFrom) []addedColumn {
 	}
 	for _, n := range q.Columns {
 		_, c := from.find(n)
-		out = append(out, addedColumn{asciiFold(n.Value), c.real, c.class})
+		out = append(out, addedColumn{name: asciiFold(n.Value), real: c.real, class: c.class})
 	}
 	for _, r := range q.Results {
 		if r.Star {
@@ -557,12 +586,10 @@ func (e *edits) text(at ast.Span) string {
 	return b.String()
 }
 
-// constants are a value of each class, as SQL writes it.
-var constants = map[string]string{"integer": "0", "real": "0.0", "text": "''", "blob": "x''"}
-
 // constant writes a value of its class for each column that the select core over from has of a select around it, which is one value
 // for every row.
 func (e *edits) constant(core *ast.SimpleSelect, from *addedFrom) {
+	constants := map[string]string{"integer": "0", "real": "0.0", "text": "''", "blob": "x''"}
 	unquoted := func(t ast.Token) string { return strings.Trim(t.Text, "\"`[]") }
 	ast.Walk(core, func(n ast.Node) bool {
 		switch n := n.(type) {
@@ -578,7 +605,8 @@ func (e *edits) constant(core *ast.SimpleSelect, from *addedFrom) {
 	})
 }
 
-// calls has visit see each sum, avg, and total that is no window function and has one argument, the innermost first, with
+// calls has visit see each sum, avg, and total that is no window function, has one argument, and has no name in brackets, which only a
+// text that [Raised.Text] wrote has, the innermost first, with
 // the select that it is in, and the WITH before that select that names the common table expressions in its scope.
 func (e *edits) calls(visit func(n *ast.FuncCall, core *ast.SimpleSelect, with string)) {
 	var walk func(n ast.Node, core *ast.SimpleSelect, ctes []string)
@@ -605,7 +633,7 @@ func (e *edits) calls(visit func(n *ast.FuncCall, core *ast.SimpleSelect, with s
 			walk(c, core, ctes)
 		}
 		call, ok := n.(*ast.FuncCall)
-		if !ok || call.Over != nil || len(call.Args) != 1 || call.Distinct.Present() || !slices.Contains([]string{"sum", "avg", "total"}, strings.ToLower(call.Name.Text)) {
+		if !ok || call.Over != nil || len(call.Args) != 1 || call.Distinct.Present() || !slices.Contains([]string{"sum", "avg", "total"}, unquoted(call.Name.Text)) || strings.HasPrefix(call.Name.Text, "[") {
 			return
 		}
 		with := ""

@@ -15,7 +15,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// addingDuo has tables whose reals cancel in part, so that each order in which they are added gives another sum: t with a
+// addingDuo has tables whose reals cancel in part, so that the order in which they are added shows: t with a
 // group g, a unique set (h, n), a unique column u that takes NULL, and w, whose rows join those of t.
 func addingDuo(t *testing.T) *duo {
 	t.Helper()
@@ -27,7 +27,7 @@ func addingDuo(t *testing.T) *duo {
 		"create table w (id int primary key, t int not null, f real not null) strict, without rowid",
 		"create index w_t on w (t, f)",
 	)
-	reals := []any{1e100, 1.0, -1e100, 3.0, 1e60, math.Copysign(0, -1), -1e60, 0.0, nil, 0.1, 1e100, -1e100}
+	reals := []any{3.0, 1e60, -1e60, -1e60, 0.1, -1e100, 1e60, 1e100, math.Copysign(0, -1), 0.0, nil, 1.0}
 	for k, r := range reals {
 		var u, g any = int64((k*7)%12) + 1, int64(k % 2)
 		if k%5 == 4 {
@@ -46,8 +46,8 @@ func addingDuo(t *testing.T) *duo {
 func TestEngine_callOrder(t *testing.T) {
 	t.Run("should add the values in the order of the call, whatever way the rows are read", func(t *testing.T) {
 		d := addingDuo(t)
-		// The first two differ, so that the order shows.
-		is.True(t, d.run("select sum(r order by k) from t").got.String() != d.run("select sum(r order by k desc) from t").got.String())
+		// The two directions differ, so that the order shows.
+		is.True(t, !slices.Equal(d.run("select sum(r order by k) from t").got.rows, d.run("select sum(r order by k desc) from t").got.rows))
 		for _, src := range []string{
 			"select sum(r order by k), avg(r order by k), total(r order by k) from t",
 			"select sum(r order by n, h), sum(r order by h desc, n desc), sum(r order by k), sum(r), count(r), min(r), max(k) from t where k = 3",
@@ -257,8 +257,9 @@ func TestEngine_callOrder(t *testing.T) {
 			d.run("insert into t values (?, 1.0, ?)", int64(k), strings.Repeat("x", n)).ok()
 		}
 		for n := range 30 {
-			d.run("select sum(r order by s || ?, k) from t where k = 1", strings.Repeat("y", n))
-			d.run("select sum(k order by s || ?) from t where k = 1", strings.Repeat("y", n))
+			for _, src := range []string{"select sum(r order by s || ?, k) from t where k = 1", "select sum(k order by s || ?) from t where k = 1"} {
+				is.True(t, d.run(src, strings.Repeat("y", n)).got.err != "not supported", src)
+			}
 		}
 		d.run("select sum(1 / (k - 3) order by s || '0123456789') from t where k = 2")
 	})
@@ -289,8 +290,8 @@ type sumRules struct {
 	// due are the refusals of those that can add a real in several orders, any of which s4ql can give, and unsure those of
 	// calls that no model judges.
 	due, unsure []string
-	// tied are the offsets of those with an ORDER BY that can tie.
-	tied map[int]bool
+	// tied are the offsets of those with an ORDER BY that can tie, and ordered those of all with one.
+	tied, ordered map[int]bool
 }
 
 // judge gives what is wrong with the answer got of the engine to the text src, in what the rules say of its sums: one of
@@ -329,8 +330,11 @@ func (o *oracle) sumsOf(t testing.TB, src string, args []any) (rules sumRules, o
 // that of a LIMIT does, by the rules and the models of these.
 func (o *oracle) sumRules(t testing.TB, src string, s stmt.Statement, args []any) sumRules {
 	t.Helper()
-	rules := sumRules{tied: map[int]bool{}}
+	rules := sumRules{tied: map[int]bool{}, ordered: map[int]bool{}}
 	for _, c := range stmttest.AddingCalls(src, s, args, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }) {
+		if c.Ordered {
+			rules.ordered[c.Offset] = true
+		}
 		if c.Settled || !c.Real && !c.Ordered {
 			continue
 		}
@@ -350,13 +354,6 @@ func (o *oracle) sumRules(t testing.TB, src string, s stmt.Statement, args []any
 	return rules
 }
 
-// openLimits are the refusals of a LIMIT for its order on a select without DISTINCT and GROUP BY.
-var openLimits = []string{
-	"LIMIT without ORDER BY", "LIMIT under an ORDER BY that can tie", "LIMIT on a join without ORDER BY on all primary keys",
-	"LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
-	"LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
-}
-
 // ties reports whether the order of the call c can tie rows that do not add the same, and whether that is sure: it is not where no
 // model holds the select of its LIMIT.
 func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, sure bool) {
@@ -368,7 +365,12 @@ func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, su
 	sel := s.(*stmt.Select)
 	args = stmttest.Used(c.Limit, args)
 	unknown := false
-	for _, what := range openLimits {
+	// The refusals of a LIMIT for its order on a select without DISTINCT and GROUP BY.
+	for _, what := range []string{
+		"LIMIT without ORDER BY", "LIMIT under an ORDER BY that can tie", "LIMIT on a join without ORDER BY on all primary keys",
+		"LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
+		"LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
+	} {
 		message := fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, sel.Limit.Span.Start)
 		if slices.Contains(ruledRefusals(t, o, s, args, false), message) {
 			return true, true
@@ -396,7 +398,8 @@ func (p *pair) checkSums(c stmttest.Call, rules sumRules) (failure string, done 
 	t := p.t
 	t.Helper()
 	s, _ := stmt.Check(c.Src)
-	if _, reads := s.(*stmt.Select); len(rules.due) == 0 && (len(rules.unsure) == 0 || !reads) {
+	if _, reads := s.(*stmt.Select); len(rules.due) == 0 && (len(rules.unsure) == 0 || !reads) || p.readOnly && !reads {
+		// SQLite refuses the write of a read-only transaction first.
 		return "", false
 	}
 	for n, i := range []*instance{p.i, p.other} {
@@ -427,6 +430,36 @@ func (p *pair) checkSums(c stmttest.Call, rules sumRules) (failure string, done 
 		}
 	}
 	return "", true
+}
+
+// tiedSums gives what is wrong with the answer got of the engine to the select s of the text src: rows, where a sum of integers whose
+// ORDER BY ties, at the offsets of tied, overflows in some order. Under a LIMIT the engine need not come to that sum.
+func (o *oracle) tiedSums(t testing.TB, src string, s stmt.Statement, args []any, tied map[int]bool, got answer) string {
+	t.Helper()
+	if sel, ok := s.(*stmt.Select); !ok || sel.Limited() || len(tied) == 0 || got.err != "" {
+		return ""
+	}
+	if want := o.trial(t, stmttest.AnyOrder(src, tied), args, false); want.err == "1/1: integer overflow" {
+		return fmt.Sprintf("%q with %#v: the engine gives %v, and a sum whose ORDER BY can tie overflows in some order", src, args, got)
+	}
+	return ""
+}
+
+// bySums counts whether the answer got to the select of the text src hangs on the order in which its sums of integers add: each is a
+// value that another order would not give, or an error that SQLite does not give in its order.
+func (o *oracle) bySums(t testing.TB, src string, args []any, rules sumRules, got answer, count func(kind string)) {
+	t.Helper()
+	const overflow = "1/1: integer overflow"
+	switch {
+	case got.err == "" && len(rules.ordered) > 0 && o.trial(t, stmttest.AnyOrder(src, rules.ordered), args, false).err == overflow:
+		count("adding: fits in the order of the call, and overflows in another")
+	case got.err == overflow:
+		o.planned = true
+		if o.trial(t, src, args, false).err == "" {
+			count("adding: overflows in another order than SQLite's")
+		}
+		o.planned = false
+	}
 }
 
 // sumsMove gives what is wrong with the answer got of the engine to the select of the text src: another sum for the values of rows
@@ -464,6 +497,30 @@ func TestOracle_sumRules(t *testing.T) {
 			}
 			is.EqualSlice(t, due, rules.due, c.src)
 			is.Equal(t, c.due != "", strings.Contains(d.i.query(c.src).message, "of a REAL"), c.src)
+		})
+	}
+}
+
+func TestOracle_tiedSums(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{"create table t (k int primary key, h int not null, i int not null) strict, without rowid", "insert into t values (1, 1, 9223372036854775807), (2, 1, 1)"} {
+		is.Equal(t, "", o.run(t, src).err)
+	}
+	const tied, settled = "select avg(i order by h) from t", "select avg(i order by k) from t"
+	for _, c := range []struct {
+		name, src string
+		wrong     bool
+	}{
+		{"should refuse a value where the order ties and another overflows", tied, true},
+		{"should take one of an order that settles the rows", settled, false},
+		{"should take one behind a LIMIT", "select h, avg(i order by h) from t group by h order by h limit 1", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rules, ok := o.sumsOf(t, c.src, nil)
+			is.True(t, ok)
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err)
+			is.Equal(t, c.wrong, o.tiedSums(t, c.src, s, nil, rules.tied, answer{rows: []string{"real 4.611686018427388e+18"}}) != "")
 		})
 	}
 }

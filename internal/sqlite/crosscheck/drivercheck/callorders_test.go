@@ -106,7 +106,7 @@ func withNames(rows driver.Rows, query func() (driver.Rows, error)) (driver.Rows
 
 // openSums gives what the text of the statement s, src, says of its sums, averages, and totals on the tables of o: the refusals of those
 // that can add a real where nothing in the text settles the order of the rows for certain, and the offsets of those of integers
-// with an ORDER BY in the call that is like that. Whether such an order ties, the tests of the engine check.
+// with an ORDER BY in the call that is like that, which may tie or not.
 func (p *pair) openSums(src string, s stmt.Statement, args []any, o runner) (refusals []string, tied map[int]bool) {
 	tied = map[int]bool{}
 	for _, c := range stmttest.AddingCalls(src, s, args, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }) {
@@ -122,10 +122,17 @@ func (p *pair) openSums(src string, s stmt.Statement, args []any, o runner) (ref
 }
 
 // sumsRefused judges the outcome got of src through the call c, with the arguments of each run, where s4ql refuses a sum of reals for its
-// order. It gives what is wrong, and whether it is such an outcome.
+// order. It gives what is wrong, and whether it is such an outcome, or one that ran where nothing can settle the order.
 func (p *pair) sumsRefused(src string, c call, runs [][]any, got outcome, o runner) (failure string, decided bool) {
 	refused := func(r outcome) bool { return stmttest.RefusesOrder(r.err) }
 	if !slices.ContainsFunc(got.runs(), refused) {
+		if s, err := stmt.Check(src); err == nil && s != nil && got.err == "" && got.failed == "" && stmttest.Adds(src) {
+			for _, call := range stmttest.AddingCalls(src, s, boundArgs(runs[0]), func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }) {
+				if call.Open {
+					return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the rules refuse it with %q", src, runs[0], got, call.Refusal()), true
+				}
+			}
+		}
 		return "", false
 	}
 	s, err := stmt.Check(src)

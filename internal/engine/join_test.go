@@ -137,8 +137,9 @@ func TestJoinGroup(t *testing.T) {
 		for _, call := range []string{"sum", "avg", "total"} {
 			d.i.e.SetSeed(draw.seed)
 			q := " from a join b on a.g=b.g where a.k=1"
-			d.run("select " + call + "(x order by b.k)" + q)
-			d.run("select " + call + "(x order by b.k desc)" + q)
+			for _, by := range []string{"b.k", "b.k desc"} {
+				is.True(t, d.run("select "+call+"(x order by "+by+")"+q).got.err != "not supported", call, by)
+			}
 			is.Equal(t, "1/1: integer overflow", d.i.query("select "+call+"(x)"+q).err)
 		}
 	}
@@ -774,7 +775,7 @@ func TestLeftJoinSums(t *testing.T) {
 		for _, list := range []string{"sum(b.x order by a.k,b.k)", "sum(b.x order by a.k,b.k desc)", "avg(b.x order by b.k,a.k)", "total(b.x order by b.k desc,a.k)", "count(b.x)"} {
 			for _, where := range []string{"a.k<3", "a.k>1", "a.k=2", "a.k<3 and b.k is null"} {
 				d.i.e.SetSeed(draw.seed)
-				d.run("select " + list + from + where)
+				is.True(t, d.run("select "+list+from+where).got.err != "not supported", list, where)
 			}
 		}
 		for _, call := range []string{"sum(b.x)", "avg(b.x)", "total(b.x order by a.k)"} {
