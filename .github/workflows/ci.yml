@@ -361,6 +361,9 @@ jobs:
   # checks the totals over all profiles and the exact counts, and the job crosscheck-drivercheck runs
   # the same sequences under the race detector, in shards. Each go test has a -timeout of its own, so
   # that it comes first.
+  # The benchmark suite in bench is a third module, which compares s4ql with the same SQLite of mattn's,
+  # so its tests run here, with the build of the step before them. They run each workload once at the
+  # smallest size, for the comparison alone: no time is measured in CI.
   crosscheck:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -390,15 +393,25 @@ jobs:
       - name: Test every profile of the driver check together
         run: go test -timeout 20m -run '^TestGenerated$' ./drivercheck
 
+      - name: Build and test the benchmark suite
+        working-directory: bench
+        run: go mod tidy && git diff --exit-code go.mod go.sum && go build ./... && go test -count=1 -shuffle on -timeout 5m ./...
+
       - name: Lint
         uses: golangci/golangci-lint-action@v9
         with:
           version: latest
           working-directory: internal/sqlite/crosscheck
 
+      - name: Lint the benchmark suite
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest
+          working-directory: bench
+
       - name: Lint for skips
         working-directory: .
-        run: (cd internal/simlint && go build -o "$RUNNER_TEMP/simlint" ./cmd/simlint) && (cd internal/sqlite/crosscheck && "$RUNNER_TEMP/simlint" -skiplint ./...)
+        run: (cd internal/simlint && go build -o "$RUNNER_TEMP/simlint" ./cmd/simlint) && (cd internal/sqlite/crosscheck && "$RUNNER_TEMP/simlint" -skiplint ./...) && (cd bench && "$RUNNER_TEMP/simlint" -skiplint ./...)
 
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}

@@ -35,6 +35,10 @@ nl='
 paths 'only documents' "docs/todo.md${nl}docs/conversations/2026-11-19-ci.txt${nl}README.md${nl}AGENTS.md${nl}CLAUDE.md${nl}" false false
 paths 'every listed file at the top' "PRODUCT.md${nl}README.md${nl}AGENTS.md${nl}CLAUDE.md${nl}LICENSE${nl}" false false
 paths 'the design tool' ".impeccable/config.json${nl}.impeccable/surfaces/site-index-html.md${nl}" false false
+paths 'results of the benchmark suite' "bench/results/2026-12-28-01234567-medium.json${nl}bench/results/2026-12-28-01234567-medium.txt${nl}bench/README.md${nl}" false false
+paths 'the code of the benchmark suite' "bench/run.go${nl}" true true
+paths 'a file beside its results' "bench/testdata/counts.json${nl}" true true
+paths 'a Go file among its results' "bench/results/a.go${nl}" true true
 paths 'only the site' "site/index.html${nl}site/simulator/page.js${nl}" false true
 paths 'the site and documents' "site/index.html${nl}docs/roadmap.md${nl}" false true
 paths 'one Go file' "internal/core/core.go${nl}" true true
@@ -173,6 +177,19 @@ p4=$(commit 'the Go package under site removed, and one under docs') || die
 echo c >>"$repo/docs/a note.md"
 p5=$(commit 'a document, while docs holds a Go package') || die
 
+mkdir -p "$repo/bench/results"
+echo r >"$repo/bench/results/r.json"
+g rm -q -r docs/pkg
+b1=$(commit 'a result, and no Go package under docs') || die
+echo r >>"$repo/bench/results/r.json"
+b2=$(commit 'a result changed') || die
+echo 'package results' >"$repo/bench/results/r.go"
+b3=$(commit 'a Go package among the results') || die
+echo r >>"$repo/bench/results/r.json"
+b4=$(commit 'a result, while the results hold a Go package') || die
+
+event 'a push of a result of the benchmark suite' "EVENT=push BEFORE=$b1 HEAD=$b2 FORCED=false" false false
+event 'a push of a result, while the results hold a Go package' "EVENT=push BEFORE=$b3 HEAD=$b4 FORCED=false" true true
 event 'a push of a Go package under site' "EVENT=push BEFORE=$c8 HEAD=$p1 FORCED=false" true true
 event 'a push of a file of a Go package under site' "EVENT=push BEFORE=$p1 HEAD=$p2 FORCED=false" true true
 event 'a push of a document, while site holds a Go package' "EVENT=push BEFORE=$p2 HEAD=$p3 FORCED=false" true true
