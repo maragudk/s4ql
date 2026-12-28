@@ -337,7 +337,10 @@ func TestEngine_keptState(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				rows, err := c.Query(ctx, src, integers(args)...)
 				if err == nil {
-					for range rows.All() {
+					for _, err := range rows.All() {
+						if err != nil {
+							continue
+						}
 						reached["read ended early"]++
 						if how == 0 {
 							break
