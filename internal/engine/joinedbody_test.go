@@ -664,6 +664,58 @@ func TestEngine_joinedBodySum(t *testing.T) {
 	})
 }
 
+// TestEngine_joinedBodyDistinct pins that the rows of a DISTINCT over a join with a UNION ALL come in the order of the join, which can be another in
+// SQLite, so that what takes them up in order counts them as those of the join.
+func TestEngine_joinedBodyDistinct(t *testing.T) {
+	setup := []string{
+		"create table t (k int primary key, v int not null, w int not null, r real not null, s real not null) strict, without rowid",
+		"insert into t values (1, 9223372036854775807, -5, -1e100, 1e16), (2, 3, 1, 1e100, -1e16)",
+		"create table one (k int primary key, v int) strict, without rowid",
+	}
+	const (
+		reals = "select x.r from t as p join (select k, r from t union all select k, s from t) as x on x.k = p.k union all select 1.0"
+		ints  = "select x.v from t as p join (select k, v from t union all select k, w from t) as x on x.k = p.k union all select 1"
+	)
+
+	t.Run("should fail for a sum of integers that overflows in the order of SQLite alone", func(t *testing.T) {
+		for _, src := range []string{
+			"select sum(v) as s from (select distinct v from (" + ints + "))",
+			"with x as (select distinct v from (" + ints + ")) select sum(v), count(*) from x",
+			"select sum(v) from (select v, count(*) over () as n from (select distinct v from (" + ints + ")))",
+			"select sum(v) from (select distinct v, 1 as one from (select distinct v from (" + ints + ")))",
+		} {
+			d := newDuo(t, 0, setup...)
+			d.draws(false, src)
+			is.Equal(t, "1/1: integer overflow", d.i.query(src).err, src)
+			is.Equal(t, "1/1: integer overflow", d.i.exec("insert into one select 1, a from (select max(s) as a from (select sum(v) as s from (select distinct v from ("+ints+"))))").err)
+		}
+	})
+
+	t.Run("should refuse what shows the order of the rows of the DISTINCT, and nothing else", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		const of = " over a join of a UNION ALL whose order shows"
+		for _, c := range []struct{ what, at, src string }{
+			{"aggregate" + of, "sum(r)", "select sum(r) as s from (select distinct r + 0.0 as r from (" + reals + "))"},
+			{"aggregate" + of, "avg(r)", "select avg(r) as s from (select distinct r + 0.0 as r from (" + reals + "))"},
+			{"aggregate" + of, "min(r", "select min(r * 0.0) as z from (select distinct r + 0.0 as r from (" + reals + "))"},
+			{"DISTINCT" + of, "distinct r * 0.0", "select distinct r * 0.0 as z from (select distinct r + 0.0 as r from (" + reals + "))"},
+			{"UNION" + of, "union select 7.0", "select r * 0.0 as z from (select distinct r + 0.0 as r from (" + reals + ")) union select 7.0"},
+			{"GROUP BY" + of, "r * 0.0", "select max(r) as r from (select distinct r + 0.0 as r from (" + reals + ")) group by r * 0.0"},
+		} {
+			d.refused(c.what, c.at, c.src)
+		}
+		for _, src := range []string{
+			"select count(*), count(r) from (select distinct r + 0.0 as r from (" + reals + "))",
+			"select min(v), max(v), avg(v / 4), sum(v / 4) from (select distinct v from (" + ints + "))",
+			"select distinct v from (select distinct v from (" + ints + "))",
+			// The groups of a DISTINCT come in an order of their own.
+			"select sum(r) from (select r, count(*) as n from (select distinct r + 0.0 as r from (" + reals + ")) group by r)",
+		} {
+			d.draws(false, src)
+		}
+	})
+}
+
 func TestEngine_joinedBodyRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		src, what, at string

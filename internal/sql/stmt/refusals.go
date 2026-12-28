@@ -216,6 +216,7 @@ var Refusals = []Refusal{
 	{Name: "DO UPDATE without a conflict target", Clause: ClauseWrites, Example: "insert into tags values (1, 1, 'x') on conflict do update set tag = 'x'"},
 	{Name: "ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet", Clause: ClauseWrites, Example: "insert into codes (id, code) select views, title from posts where true on conflict (id) do nothing"},
 	{Name: "ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY", Clause: ClauseWrites, Example: "insert into codes (id, code) select views, title from posts where true order by views on conflict (id) do nothing"},
+	{Name: "INSERT of a SELECT that reads a table whose rows ON UPDATE CASCADE of its DO UPDATE changes", Clause: ClauseWrites},
 	{Name: "OR in DO UPDATE", Clause: ClauseWrites, Example: "insert into tags values (1, 1, 'x') on conflict (id) do update set tag = 'x' where tag = 'a' or post_id = 1"},
 	{Name: "INSERT", Clause: ClauseWrites},
 	{Name: "UPDATE", Clause: ClauseWrites},

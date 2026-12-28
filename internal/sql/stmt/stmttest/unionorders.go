@@ -192,16 +192,7 @@ func Unordered(src string) string {
 // SumsJoined reports whether the statement s adds the rows of a body up that gives those of a join with a UNION ALL.
 // SQLite writes such a join once for each arm, so s4ql fails where some order of them overflows an integer.
 func SumsJoined(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) bool {
-	sel, ok := s.(*stmt.Select)
-	if !ok {
-		return false
-	}
-	u := &unionJoins{columnsOf: columnsOf}
-	u.read(sel)
-	for i := range sel.Subqueries {
-		u.read(&sel.Subqueries[i])
-	}
-	return u.sums
+	return unionJoinsOf(s, columnsOf).sums
 }
 
 // summedCall is a call of sum, whose argument has no call in a call.

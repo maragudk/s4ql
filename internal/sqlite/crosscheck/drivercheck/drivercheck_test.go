@@ -8905,7 +8905,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Forward:
 		// Include an answer that another order of the rows changes, over each kind of body.
 		return 250
-	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.Ordered:
+	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.Ordered:
 		// Include each error, and each statement that follows a refusal.
 		return 150
 	}

@@ -721,6 +721,9 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 					return fail("the engine refuses the insert with %q, and the rules with %q", got.message, refusal)
 				}
 			}
+			if strings.Contains(got.message, "ON UPDATE CASCADE") && !slices.Contains(stmttest.CascadeRefusals(s, keyed{t, o}), got.message) {
+				return fail("the engine refuses the insert with %q, and no cascade of it changes what it reads", got.message)
+			}
 			continue
 		}
 		plan, err := selectedPlan(t, o, c.Src, s, args, p.i.limit, forced, event)
@@ -1139,5 +1142,101 @@ func TestEngine_insertSelectOnConflict(t *testing.T) {
 		// Without ON CONFLICT, two rows that meet fail in every order.
 		d.run("insert into d (k, v) select g, v from s").is("19/1555: UNIQUE constraint failed: d.k")
 		d.same()
+	})
+}
+
+func TestEngine_insertSelectCascaded(t *testing.T) {
+	const what = "INSERT of a SELECT that reads a table whose rows ON UPDATE CASCADE of its DO UPDATE changes"
+	tables := []string{
+		"create table p (k int primary key, u int unique, w int) strict, without rowid",
+		"create table s (k int primary key, ref int unique references p (u) on update cascade) strict, without rowid",
+		"create table q (k int primary key, ref int references s (ref) on update cascade) strict, without rowid",
+		"create table n (k int primary key, ref int references p (u)) strict, without rowid",
+		"create table o (k int primary key, u int unique, up int references o (u) on update cascade) strict, without rowid",
+		"insert into p values (1, 1, 0), (2, 2, 0)",
+		"insert into s values (2, 1)",
+		"insert into q values (3, 1)",
+		"insert into n values (2, 2)",
+		"insert into o values (1, 1, null), (2, 2, 1), (3, 3, 2)",
+	}
+	const update = " on conflict (k) do update set u = excluded.u"
+
+	t.Run("should refuse a select that reads a table which the DO UPDATE changes by ON UPDATE CASCADE, and write nothing", func(t *testing.T) {
+		d := newDuo(t, 0, tables...)
+		// The offset is that of the name after the |.
+		for _, marked := range []string{
+			"insert into p (k, u) select 1, 11 union all select max(k), max(ref) + 20 from |s where true" + update,
+			"insert into p (k, u) select max(k), max(ref) + 20 from |s where true" + update,
+			"insert into p (k, u) select max(k), max(ref) + 20 from |s where true" + update + " returning k",
+			"insert into p (k, u) select max(k), max(ref) + 20 from |S where true" + update,
+			// The key of a key.
+			"insert into p (k, u) select max(k), max(ref) + 20 from |q where true" + update,
+			"insert into p (k, u) select max(n.k), max(s.ref) from n join |s on s.k = n.k where true" + update,
+			"insert into p (k, u) select max(k), 20 from (select k from |s) where true" + update,
+			"with x as (select k from |s) insert into p (k, u) select max(k), 20 from x where true" + update,
+			"insert into p (k, u) select max(k), 20 from n where exists (select * from |s where s.k = n.k)" + update,
+			"insert into p (k, u) select max(k), 20 from n where k in (select k from |s)" + update,
+			"insert into p (k, u) select 1, (select max(ref) + 20 from |s)" + update,
+			"insert into p (k, u) select max(n.k), 20 from n join p as o on o.k = n.k and n.k in (select k from |s) where true" + update,
+			"insert into p (k, u) select k, 20 from n group by k having k in (select k from |s)" + update,
+			// SQLite reads the rows of a select of the table itself first, and does not have to for the other one.
+			"insert into p (k, u) select max(p.k), max(s.ref) + 20 from p join |s on s.k = p.k where true" + update,
+		} {
+			src := strings.Replace(marked, "|", "", 1)
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, strings.Index(marked, "|")), d.run(src).got.message, src)
+			d.same()
+		}
+	})
+
+	t.Run("should run a select of a table that no cascade of the statement changes", func(t *testing.T) {
+		for _, src := range []string{
+			"insert into p (k, u) select max(k) + 5, max(ref) + 20 from s",
+			"insert into p (k, u) select max(k), max(ref) + 20 from s where true on conflict do nothing",
+			// It sets no column that a key references.
+			"insert into p (k, w) select max(k), max(ref) + 20 from s where true on conflict (k) do update set w = excluded.w",
+			"insert into p (k, u) select 1, max(ref) + 20 from n where true" + update,
+			"with x as (select k from s) insert into p (k, u) select 1, 20" + update,
+			// SQLite reads the rows of a select of the table itself first.
+			"insert into o (k, u) select k, coalesce(up, 0) + 10 from o order by k" + update,
+			"insert into p (k, u) select 1, max(u) + 20 from p where true" + update,
+			"insert into s (k, ref) select 2, max(k) from p where true on conflict (k) do update set ref = excluded.ref",
+		} {
+			d := newDuo(t, 0, tables...)
+			d.run(src).ok()
+			d.same()
+		}
+	})
+}
+
+func TestEngine_insertSelectOfArms(t *testing.T) {
+	tables := []string{
+		"create table m (k int primary key, v int not null, z real not null) strict, without rowid",
+		"create table d (k int primary key, v int, z real) strict, without rowid",
+		"insert into m values (1, 1, -0.0), (2, 1, 0.0), (3, 1, -0.0)",
+	}
+
+	t.Run("should refuse rows of a UNION ALL that meet and differ in the sign of a zero alone", func(t *testing.T) {
+		d := newDuo(t, 0, tables...)
+		for _, src := range []string{
+			"insert into d select k, v, z from (select 1 as k, v, z from m union all select 8, 1, 1.0) where true order by k, v, z on conflict do nothing",
+			"insert into d select k, v, z from (select 1 as k, v, v * 0.0 as z from m union all select 8, 1, 1.0) where true order by k, v, z on conflict (k) do update set z = excluded.z",
+			"with x as (select 1 as k, v, z from m union all select 8, 1, 1.0) insert into d select k, v, z from x where true order by k, v, z on conflict (k) do nothing",
+		} {
+			want := fmt.Sprintf("s4ql: not supported: ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY (at offset %v)", strings.Index(src, "on conflict"))
+			is.Equal(t, want, d.run(src).got.message, src)
+			d.same()
+		}
+	})
+
+	t.Run("should insert those that are the same row, or whose order decides nothing", func(t *testing.T) {
+		for _, src := range []string{
+			"insert into d select k, v, z from (select 1 as k, v, z + 0.0 as z from m union all select 8, 1, 1.0) where true order by k, v, z on conflict do nothing",
+			"insert into d select k, v, 0.5 from (select 1 as k, v, z from m union all select 8, 1, 1.0) where true order by k, v, z on conflict do nothing",
+			"insert into d (k, v) select k, v from (select 1 as k, v from m union all select 8, 1) where true order by k, v on conflict do nothing",
+		} {
+			d := newDuo(t, 0, tables...)
+			d.run(src).ok()
+			d.same()
+		}
 	})
 }
