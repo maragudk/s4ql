@@ -7393,7 +7393,7 @@ func TestPair(t *testing.T) {
 		is.Equal(t, "", ran.failed, ran.String())
 		check(keyed, [][]any{nil}, ran, false)
 		check("select v1 from t4 where v1 = (select v1 from t1 limit 1)", [][]any{nil}, ran, true)
-		check("select v1 from t4 where v1 = (select v1 from t1 order by v1 limit 1) limit 1", [][]any{nil}, ran, true)
+		check("select v1 from t4 where v1 >= (select v1 from t1 order by v1 limit 1) limit 1", [][]any{nil}, ran, true)
 
 		const constant = "select v1 from t4 where v1 = (select v1 from t1 order by v1 limit 1) and v4 = ? + 1"
 		overflow := run(t, p.s, callQuery, constant, [][]any{{int64(math.MaxInt64)}}, s4qlText)
