@@ -122,6 +122,10 @@ func countDiff(a, b Result) string {
 				if p == q || (name == "commit_bytes" || name == "store_bytes") && max(p-q, q-p) <= o.Counts.Commits {
 					continue
 				}
+				if (name == "prepared" || name == "c_calls") && (o.Counts.CCalls == 0 || b.Workloads[i].Results[j].Counts.CCalls == 0) {
+					// A result from before 2026-12-28 has neither.
+					continue
+				}
 				fmt.Fprintf(&out, "%v/%v: %v went from %v to %v (%v)\n", w.Name, o.Name, name, p, q, percent(float64(p), float64(q)))
 			}
 		}

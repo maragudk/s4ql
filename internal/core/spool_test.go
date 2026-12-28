@@ -1,7 +1,10 @@
 package core_test
 
 import (
+	"bytes"
 	"cmp"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -255,4 +258,33 @@ func TestSpool(t *testing.T) {
 		slices.Sort(others)
 		is.EqualSlice(t, others, names)
 	})
+}
+
+func TestDB_newSpool(t *testing.T) {
+	const memory = core.SpoolMemory
+
+	for _, sizes := range [][]int{{}, {0}, {1}, {memory}, {memory - 1, 1}, {memory, 1}, {memory + 1}, {memory / 2, memory, 3 * memory}} {
+		t.Run(fmt.Sprint("should give back what was written, twice, in writes of ", sizes, " bytes, with a file only beyond its memory"), func(t *testing.T) {
+			d := newWorld(t).serve(t, "a", core.Options{})
+			sp, err := d.NewSpool("commit")
+			is.NotError(t, err)
+			defer sp.Close()
+			var expected []byte
+			for i, size := range sizes {
+				p := bytes.Repeat([]byte{byte('a' + i)}, size)
+				n, err := sp.Write(p)
+				is.NotError(t, err)
+				is.Equal(t, size, n)
+				expected = append(expected, p...)
+			}
+			for range 2 {
+				is.NotError(t, sp.Rewind())
+				got, err := io.ReadAll(sp)
+				is.NotError(t, err)
+				is.True(t, bytes.Equal(expected, got))
+			}
+			is.Equal(t, int64(len(expected)), sp.Size())
+			is.Equal(t, len(expected) > memory, sp.HasFile())
+		})
+	}
 }

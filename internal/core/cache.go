@@ -1,11 +1,13 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -43,10 +45,21 @@ type conn struct {
 	budgets    []*sqlite.TempBudget
 	// rollbackSQL overrides the next ROLLBACK when set.
 	rollbackSQL string
-	// stmts that are prepared and at rest, by their SQL.
-	stmts map[string]*sqlite.Stmt
-	// tables that were looked up, by their folded name. A nil table does not exist.
+	// stmts that are prepared and at rest, by their SQL. They stay from one transaction to the next, as
+	// [conn.settle] says.
+	stmts map[string]*restingStmt
+	// rested counts the calls of [conn.rest], and prepared those of [conn.prepare] that found no
+	// statement at rest and prepared one, so that a test can pin what a call prepares.
+	rested, prepared int
+	// tables that were looked up, by their folded name. A nil table does not exist. They stay from one
+	// transaction to the next while the schema stays as it is: see [conn.refresh].
 	tables map[string]*table
+	// schema is the version of the schema of the cache for which tables holds, or unknownSchema.
+	schema int64
+	// free are the names of the temporary tables of keys that are there and empty, those given back first first, and
+	// keyTables counts those that were made: see [conn.takeKeys].
+	free      []freeKeys
+	keyTables int
 	// limit is SQLite's limit on the connection for the length of a text, a blob, and a row.
 	limit int
 	// bugs planted in the instance of the connection: a copy of those of its [Options], which no
@@ -67,6 +80,15 @@ type conn struct {
 	closed bool
 }
 
+// unknownSchema is no version of a schema: SQLite's versions fit in 32 bits.
+const unknownSchema = -1
+
+// restingStmt is a statement at rest, with the value of [conn.rested] when it came to rest.
+type restingStmt struct {
+	*sqlite.Stmt
+	at int
+}
+
 // openConn to the cache at path with open, [sqlite.OpenVFS] or [sqlite.OpenExistingVFS], through
 // the SQLite VFS of [Options.VFS], with the busy timeout of [Options.BusyTimeout], after which
 // SQLite reports a lock that it waited for as "busy", the length limit of the options, and without
@@ -76,7 +98,7 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 	if err != nil {
 		return nil, err
 	}
-	cn := &conn{c: c, stmts: map[string]*sqlite.Stmt{}, tables: map[string]*table{}, limit: options.LengthLimit, bugs: options.bugs}
+	cn := &conn{c: c, stmts: map[string]*restingStmt{}, tables: map[string]*table{}, schema: unknownSchema, limit: options.LengthLimit, bugs: options.bugs}
 	cn.spoolLimit = options.SpoolLimit
 	cn.fallback = sqlite.NewTempBudget(options.SpoolLimit)
 	if options.progressPeriod != 0 {
@@ -104,14 +126,15 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 func (c *conn) prepare(sql string) (*sqlite.Stmt, error) {
 	if s, ok := c.stmts[sql]; ok {
 		delete(c.stmts, sql)
-		return s, nil
+		return s.Stmt, nil
 	}
+	c.prepared++
 	return c.c.Prepare(sql)
 }
 
-// rest the statement s of the SQL sql: reset it and keep it for the next [conn.prepare], or
-// finalize it if one for the same SQL is at rest already. It returns the error of the statement's
-// last step, if that failed.
+// rest the statement s of the SQL sql: reset it, let go of the values bound to it, and keep it for the
+// next [conn.prepare], or finalize it if one for the same SQL is at rest already. It returns the error
+// of the statement's last step, if that failed.
 func (c *conn) rest(sql string, s *sqlite.Stmt) error {
 	if err := s.Reset(); err != nil {
 		_ = s.Finalize()
@@ -120,18 +143,86 @@ func (c *conn) rest(sql string, s *sqlite.Stmt) error {
 	if _, ok := c.stmts[sql]; ok {
 		return s.Finalize()
 	}
-	c.stmts[sql] = s
+	s.ClearBindings()
+	c.rested++
+	c.stmts[sql] = &restingStmt{Stmt: s, at: c.rested}
 	return nil
 }
 
-// forget every statement at rest and every table that was looked up, as after a change of the
-// schema and at the end of a transaction.
+// forget every statement at rest and every table that was looked up, as after a change of the schema.
 func (c *conn) forget() {
 	for sql, s := range c.stmts {
 		_ = s.Finalize()
 		delete(c.stmts, sql)
 	}
 	clear(c.tables)
+	// A table that is looked up later in the transaction is of a schema that the transaction can still
+	// roll back, whose version SQLite then gives to another schema.
+	c.schema = unknownSchema
+}
+
+// refresh forgets the tables that were looked up, and the statements at rest, unless the schema of the
+// cache is still the one that they are of. Every transaction calls it first, once the state that it
+// sees is fixed. The version is in the file of the cache, and SQLite counts it up with every change of
+// the schema, whichever connection or process makes it, so a table that stays is what the transaction
+// would read. A change of the schema that the connection makes itself forgets them all at once, with
+// [conn.forget].
+//
+// The text of a statement holds the names of the table and its columns and not their types, and SQLite
+// prepares a statement at rest again when its schema has changed.
+func (c *conn) refresh() error {
+	var version int64
+	if err := c.query("pragma main.schema_version", func(s *sqlite.Stmt) error {
+		version = s.ColumnInt64(0)
+		return nil
+	}); err != nil {
+		return err
+	}
+	if version != c.schema {
+		stale := maps.Clone(c.tables)
+		c.forget()
+		if c.bugs.schemaKept {
+			// The planted bug.
+			if err := c.keepStale(stale); err != nil {
+				return err
+			}
+		}
+	}
+	c.schema = version
+	return nil
+}
+
+// The most statements that a connection keeps at rest from one transaction to the next, the longest text
+// of one, in bytes, and the most tables. They bound the memory of a connection: a statement takes some
+// kilobytes, and more with its text.
+const (
+	maxResting       = 128
+	maxRestingLength = 8 << 10
+	maxTables        = 1 << 10
+)
+
+// settle at the end of a transaction. The statements at rest and the tables that were looked up stay for
+// the next one, but for the statements that came to rest first, beyond maxResting, those with a text
+// longer than maxRestingLength, and all tables beyond maxTables.
+func (c *conn) settle() {
+	drop := func(sql string) {
+		_ = c.stmts[sql].Finalize()
+		delete(c.stmts, sql)
+	}
+	for sql := range c.stmts {
+		if len(sql) > maxRestingLength {
+			drop(sql)
+		}
+	}
+	if over := len(c.stmts) - maxResting; over > 0 {
+		first := slices.SortedFunc(maps.Keys(c.stmts), func(a, b string) int { return cmp.Compare(c.stmts[a].at, c.stmts[b].at) })
+		for _, sql := range first[:over] {
+			drop(sql)
+		}
+	}
+	if len(c.tables) > maxTables {
+		clear(c.tables)
+	}
 }
 
 // rollback the transaction. SQLite can end a transaction itself after a failed step, in which
@@ -144,7 +235,7 @@ func (c *conn) rollback() error {
 	if c.rollbackSQL != "" {
 		sql, c.rollbackSQL = c.rollbackSQL, ""
 	}
-	err := c.c.Exec(sql)
+	err := c.exec(sql)
 	if err != nil && !c.c.Autocommit() {
 		return fmt.Errorf("%w: %w", errRollbackOpen, err)
 	}
@@ -1154,25 +1245,33 @@ func values(vs []*s4qlpb.Value) []any {
 	return args
 }
 
-// readRow of n values from the current row of s, from the column at first on.
+// readRow of n values from the current row of s, from the column at first on. Each value is an
+// allocation of its own, so that one that stays, such as in a sort of some of the columns, does not hold the
+// others.
 func readRow(s *sqlite.Stmt, first, n int) ([]*s4qlpb.Value, error) {
+	var few [16]sqlite.Value
+	read := few[:]
+	if n > len(few) {
+		read = make([]sqlite.Value, n)
+	}
+	read = read[:n]
+	s.Row(first, read)
 	row := make([]*s4qlpb.Value, n)
-	for i := range row {
-		switch typ := s.ColumnType(first + i); typ {
+	for i, v := range read {
+		row[i] = &s4qlpb.Value{}
+		switch v.Type {
 		case sqlite.TypeInteger:
-			row[i] = s4qlpb.Value_builder{Integer: new(s.ColumnInt64(first + i))}.Build()
+			row[i].SetInteger(v.Integer)
 		case sqlite.TypeFloat:
-			row[i] = s4qlpb.Value_builder{Real: new(s.ColumnDouble(first + i))}.Build()
+			row[i].SetReal(v.Real)
 		case sqlite.TypeText:
-			row[i] = s4qlpb.Value_builder{Text: new(s.ColumnText(first + i))}.Build()
+			row[i].SetText(v.Text)
 		case sqlite.TypeBlob:
-			// ColumnBlob gives an empty blob as an empty slice, which the builder takes for a blob;
-			// nil would be no value.
-			row[i] = s4qlpb.Value_builder{Blob: s.ColumnBlob(first + i)}.Build()
+			row[i].SetBlob(v.Blob)
 		case sqlite.TypeNull:
-			row[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+			row[i].SetNull(&s4qlpb.Null{})
 		default:
-			return nil, fmt.Errorf("%w: the cache holds a value of type %v", ErrCacheVersion, typ)
+			return nil, fmt.Errorf("%w: the cache holds a value of type %v", ErrCacheVersion, v.Type)
 		}
 	}
 	return row, nil
@@ -1208,7 +1307,8 @@ func (c *conn) lookUpWithoutIndexes(name string) (*table, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.tables[folded] = t
+	// The name can be a part of a long text of SQL.
+	c.tables[strings.Clone(folded)] = t
 	return t, nil
 }
 

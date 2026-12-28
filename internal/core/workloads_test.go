@@ -1448,6 +1448,25 @@ var plantedBugs = []plantedBug{
 		symptoms: []string{"with the changes", "a read saw at commit", "the cache of"},
 	},
 	{
+		// A transaction then takes keys of an earlier one as its own: it deletes rows that it did not change,
+		// upserts them, or leaves out that a row existed. The model of the test takes no commit that deletes a
+		// row that is not there, so its log ends before one.
+		bug:      "keysLeft",
+		name:     "a connection that keeps the keys in the temporary tables that it uses again",
+		workload: plant(calm(singleWorkload), "keysLeft"),
+		symptoms: []string{"UNIQUE constraint failed: s4ql_keys_", "and the caller made changes with the net effect", "was acknowledged, and the log does not have it", "which the log does not hold", "a read saw at commit"},
+	},
+	{
+		// A reader that goes on holds a table that a write has changed, and the write connection one that it
+		// looked up after a change that it rolled back. It then reads the table without a new index or with a dropped one, under the names
+		// or the types that its columns had, or SQLite knows no column or no index of the statement for it, or the core
+		// refuses a row of the types that the columns have.
+		bug:      "schemaKept",
+		name:     "a connection that keeps the tables that it looked up when another connection has changed the schema",
+		workload: plant(calm(singleWorkload), "schemaKept"),
+		symptoms: []string{"a read saw at commit", "sqlite: no such column: ", "sqlite: no such index: ", " has no column named ", "upsert: invalid: "},
+	},
+	{
 		bug:      "forgetDelete",
 		name:     "a commit object that forgets a delete",
 		workload: plant(calm(singleWorkload), "forgetDelete"),

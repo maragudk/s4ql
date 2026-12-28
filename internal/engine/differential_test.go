@@ -1033,10 +1033,7 @@ func newInstanceSeeded(t testing.TB, options engine.Options, coreLog *slog.Logge
 		i.seed = seed
 	}
 	i.open(true, options)
-	t.Cleanup(func() {
-		i.close()
-		is.NotError(t, i.c.Close(context.WithoutCancel(t.Context())))
-	})
+	t.Cleanup(i.end)
 	return i
 }
 
@@ -1091,6 +1088,10 @@ func (i *instance) coreOptions() core.Options {
 // close the instance, which releases the lease. Its connection stays, for the statements that a
 // test runs on an instance that is closed.
 func (i *instance) close() {
+	if i.e != nil {
+		is.NotError(i.t, i.e.CheckTexts())
+
+	}
 	if i.d == nil {
 		return
 	}
@@ -1098,6 +1099,17 @@ func (i *instance) close() {
 	defer cancel()
 	is.NotError(i.t, i.d.Close(ctx))
 	i.d = nil
+}
+
+// end the instance, which runs nothing after it. The test holds the instance to its own end, so what the
+// instance holds goes: a generated test ends thousands.
+func (i *instance) end() {
+	if i.c == nil {
+		return
+	}
+	i.close()
+	is.NotError(i.t, i.c.Close(context.WithoutCancel(i.t.Context())))
+	i.c, i.e, i.store, i.names = nil, nil, nil, nil
 }
 
 // restart the instance: close it, and open a new one, with an empty cache if empty.
@@ -1530,8 +1542,8 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.exprs, p.windows = q.Profile() == stmttest.ValuesExprs, q.Profile() == stmttest.Windows || p.uniqueOrders
 	p.addsColumns(q.Profile())
 	p.dropsColumns(q.Profile())
-	// The other instance closes at the end of the sequence too, as [differential] closes i.
-	defer p.other.close()
+	// The other instance ends with the sequence.
+	defer p.other.end()
 	// A sequence of the profile of snapshots writes them of its cache, and starts from one of the last at every
 	// second restart.
 	var snaps *snapshots
@@ -6196,7 +6208,7 @@ func TestDifferential(t *testing.T) {
 	runSequences(t, seqs, runs, func(t *testing.T, s uint64, y tally) string {
 		restarts, limit := variantOf(s)
 		i := newInstanceDirected(t, generatedOptions(), limit, s)
-		defer i.close()
+		defer i.end()
 		return differentialFind(t, s, *length, restarts, y, i, generatedOptions())
 	})
 	if len(names) == 0 {

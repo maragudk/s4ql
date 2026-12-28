@@ -71,10 +71,22 @@ type numberedName struct {
 }
 
 // parameterNames of a statement, for [Statement.ParameterNames]: those that are not plain, and the largest
-// number. A text of many statements such as `select ?32766` so holds no list of every number for each.
+// number. A text of many statements such as `select ?32766` so holds no list of every number for each. It
+// also has what [Statement.Shared] gives, since every statement has one.
 type parameterNames struct {
 	names  []numberedName
 	number int
+	// unshared is for [Statement.Shared].
+	unshared bool
+}
+
+// Shared is [Statement.Shared].
+func (p parameterNames) Shared() bool {
+	return !p.unshared
+}
+
+func (p *parameterNames) setUnshared() {
+	p.unshared = true
 }
 
 // ParameterNames of the statement by their number less one, as sqlite3_bind_parameter_name gives them: each

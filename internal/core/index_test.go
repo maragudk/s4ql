@@ -1045,13 +1045,12 @@ func TestSchemaReads(t *testing.T) {
 				kind = "write"
 			}
 			t.Run(fmt.Sprint("should read the schema with ", test.name, ", in a ", kind, " transaction"), func(t *testing.T) {
-				w := newWorld(t)
-				d := w.serve(t, "a", core.Options{})
-				transact(t, d, start...)
-
-				// Each table in a transaction of its own, since a connection forgets its tables when a
-				// transaction ends.
+				// Each table on an instance of its own, since a connection keeps what it read of the schema.
 				for _, table := range []string{"t5", "t0"} {
+					w := newWorld(t)
+					d := w.serve(t, "a", core.Options{})
+					transact(t, d, start...)
+
 					var r schemaReader
 					var tx *core.Tx
 					var end func(ctx context.Context) error

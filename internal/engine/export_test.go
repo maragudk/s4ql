@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
+	"unsafe"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
@@ -28,6 +31,119 @@ func (o *Options) Plant(name string) {
 		panic("engine: no planted bug is named " + name)
 	}
 	set(&o.bugs)
+}
+
+// TextsRead is the number of texts that the engine has read, and not found among those that it keeps.
+func (e *Engine) TextsRead() uint64 {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	return e.texts.read
+}
+
+// TextsKept is the number of texts that the engine keeps, and that of their bytes.
+func (e *Engine) TextsKept() (int, int) {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	return len(e.texts.byKey), e.texts.bytes
+}
+
+// TextsSize is the number of bytes that what the engine keeps of its texts takes, each allocation once.
+func (e *Engine) TextsSize() int {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	return sizeOf(map[unsafe.Pointer]bool{}, reflect.ValueOf(slices.Collect(maps.Values(e.texts.byKey))))
+}
+
+// ForgetTexts gives up what the engine keeps of its texts.
+func (e *Engine) ForgetTexts() {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	e.texts.byKey, e.texts.bytes = nil, 0
+}
+
+// sizeOf what v reaches, each allocation once.
+func sizeOf(seen map[unsafe.Pointer]bool, v reflect.Value) int {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() || seen[v.UnsafePointer()] {
+			return 0
+		}
+		seen[v.UnsafePointer()] = true
+		return int(v.Type().Elem().Size()) + sizeOf(seen, v.Elem())
+	case reflect.Interface:
+		if v.IsNil() {
+			return 0
+		}
+		e := v.Elem()
+		if e.Kind() == reflect.Pointer {
+			return sizeOf(seen, e)
+		}
+		return int(e.Type().Size()) + sizeOf(seen, e)
+	case reflect.Slice:
+		if v.IsNil() || v.Cap() == 0 || seen[v.UnsafePointer()] {
+			return 0
+		}
+		seen[v.UnsafePointer()] = true
+		n := v.Cap() * int(v.Type().Elem().Size())
+		for i := range v.Len() {
+			n += sizeOf(seen, v.Index(i))
+		}
+		return n
+	case reflect.Struct:
+		n := 0
+		for i := range v.NumField() {
+			n += sizeOf(seen, v.Field(i))
+		}
+		return n
+	case reflect.Array:
+		n := 0
+		for i := range v.Len() {
+			n += sizeOf(seen, v.Index(i))
+		}
+		return n
+	case reflect.Map:
+		n := v.Len() * int(v.Type().Key().Size()+v.Type().Elem().Size())
+		for i := v.MapRange(); i.Next(); {
+			n += sizeOf(seen, i.Key()) + sizeOf(seen, i.Value())
+		}
+		return n
+	}
+	return 0
+}
+
+// MaxTexts, MaxText, and MaxTextsBytes bound what an engine keeps.
+const (
+	MaxTexts      = maxTexts
+	MaxText       = maxText
+	MaxTextsBytes = maxTextsBytes
+)
+
+// CheckTexts gives an error for a statement or a plan that the engine keeps and that a run has changed: one
+// that is not what its text gives when it is read again.
+func (e *Engine) CheckTexts() error {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	for key, p := range e.texts.byKey {
+		var s stmt.Statement
+		var part stmt.Part
+		if key.split {
+			parts, err := stmt.Split(key.src)
+			if err != nil || len(parts) != 1 {
+				return fmt.Errorf("the text %q is kept, and is %v statements, %w", key.src, len(parts), err)
+			}
+			s, part = parts[0].Statement, parts[0]
+		} else {
+			var err error
+			if s, err = check(key.src); err != nil {
+				return fmt.Errorf("the text %q is kept, and fails: %w", key.src, err)
+			}
+		}
+		plan, text := planOf(s, key.src)
+		if text != p.text || !reflect.DeepEqual(s, p.statement) || !reflect.DeepEqual(plan, p.plan) || !reflect.DeepEqual(part, p.part) {
+			return fmt.Errorf("a run changed what is kept of the text %q", key.src)
+		}
+	}
+	return nil
 }
 
 // PlantAny plants the bugs with the names in o that [Options.Plant] knows, and leaves out the others.

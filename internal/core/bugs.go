@@ -107,6 +107,11 @@ type bugs struct {
 	// keyTwice makes a commit object list each changed row of a table that the transaction did not
 	// create twice.
 	keyTwice bool
+	// schemaKept makes a connection keep the tables that it looked up when another connection has changed
+	// the schema since its last transaction, but for a table that is gone or has another number of columns.
+	schemaKept bool
+	// keysLeft makes a connection keep the keys in a temporary table that it keeps for a later statement.
+	keysLeft bool
 	// forgetDelete makes a commit object leave out the rows that the transaction deleted.
 	forgetDelete bool
 	// deletesLast makes a commit object hold the rows that the transaction deleted from a table after
@@ -489,6 +494,21 @@ func staleIndex(ci *s4qlpb.CreateIndex, changes []schemaChange, table, n int) {
 			}
 		}
 	}
+}
+
+// keepStale tables that were looked up before the schema changed, for the planted bug schemaKept. A table
+// with another number of columns than the cache has would be read beyond the columns of a row.
+func (c *conn) keepStale(stale map[string]*table) error {
+	for name, t := range stale {
+		fresh, err := c.lookUp(name)
+		if err != nil {
+			return err
+		}
+		if t != nil && fresh != nil && len(t.columns) == len(fresh.columns) {
+			c.tables[name] = t
+		}
+	}
+	return nil
 }
 
 // keptColumn is a column that was dropped, whose values are in a temporary table, for the planted bug

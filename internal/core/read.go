@@ -173,7 +173,7 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 	}
 
 	for {
-		if err := c.c.Exec("begin"); err != nil {
+		if err := c.exec("begin"); err != nil {
 			return nil, d.cacheError(ctx, operation, err)
 		}
 		begun = true
@@ -202,6 +202,9 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 		if now.moves-before.moves <= 2 {
 			if !before.holds(r.position) && !now.holds(r.position) {
 				return nil, d.stop(ctx, fmt.Errorf("%w: %v: the cache is at %v, where this instance has it at %v or %v, so the file at its path is not the one that the instance writes to, as after the files of the cache were deleted or replaced", ErrLocal, operation, r.position, now.at, now.next))
+			}
+			if err := c.refresh(); err != nil {
+				return nil, d.cacheError(ctx, operation, err)
 			}
 			return r, nil
 		}
@@ -382,7 +385,7 @@ func (r *ReadTx) check(ctx context.Context, _ string) error {
 }
 
 // leave a call of the transaction, which [ReadTx.check] began. If the transaction ended while the
-// call ran, the last call to leave forgets its statements and frees the reader for the next
+// call ran, the last call to leave settles the connection and frees the reader for the next
 // transaction.
 func (r *ReadTx) leave(_ context.Context) {
 	r.c.leaveBudget()
@@ -391,7 +394,7 @@ func (r *ReadTx) leave(_ context.Context) {
 	if r.waitRelease && r.c.users == 1 {
 		r.waitRelease = false
 		d.mu.Unlock()
-		r.c.forget()
+		r.c.settle()
 		d.mu.Lock()
 		r.rd.tx = nil
 	}
@@ -611,7 +614,7 @@ func (r *ReadTx) end(ctx context.Context, rollback bool) error {
 	// [DB.Close] may have closed the connection, which ended the transaction of the cache.
 	used := rollback && r.d.use(r.c) == nil
 	if used {
-		r.c.forget()
+		r.c.settle()
 		// Once SQLite has ended the transaction, only a local failure or a busy cache
 		// matters. In particular, "no transaction is active" is harmless.
 		err = r.c.rollback()

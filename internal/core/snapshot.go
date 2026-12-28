@@ -218,7 +218,7 @@ func (r *ReadTx) writeSnapshotRows(ctx context.Context, st *s4qlpb.SnapshotTable
 				return err
 			}
 			if sp == nil {
-				if sp, err = d.newSpool("snapshot"); err != nil {
+				if sp, err = d.newSpoolFile("snapshot"); err != nil {
 					return fail(err)
 				}
 				w = format.NewSnapshotPartWriter(sp, table, columns, partSize)
@@ -286,6 +286,9 @@ func loadSnapshot(ctx context.Context, c *conn, name format.Name, get getObject)
 	if err := c.c.Exec("begin immediate"); err != nil {
 		return err
 	}
+	// Another instance on the same cache can have changed its schema.
+	c.forget()
+
 	defer func() {
 		if err == nil {
 			return

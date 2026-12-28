@@ -1167,17 +1167,18 @@ func TestDB_stop(t *testing.T) {
 		is.True(t, variants[true] > 0 && variants[false] > 0, fmt.Sprint("the cache failed in one way only: ", variants))
 	})
 
-	t.Run("should stop for a failure to write the spool file, and commit nothing", func(t *testing.T) {
+	t.Run("should stop for a failure to create the spool file, and commit nothing", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
-		transact(t, d, create("t1", 1, "k"))
+		transact(t, d, createWith(typedTable("t1", s4qlpb.Type_TYPE_TEXT)))
 		head := w.manifest(t).Head
 
 		// The directory of the cache takes no new files from now on.
 		back := moveAway(t, w.dir)
 		tx, err := d.Begin(t.Context())
 		is.NotError(t, err)
-		upsert("t1", 1)(t, tx)
+		// A commit object that fits the memory of its spool has no file.
+		is.NotError(t, tx.Upsert(t.Context(), "t1", row(strings.Repeat("x", core.SpoolMemory))))
 		err = tx.Commit(t.Context())
 		is.Error(t, core.ErrStopped, err)
 		is.Error(t, core.ErrLocal, err)
@@ -1192,17 +1193,17 @@ func TestDB_stop(t *testing.T) {
 		is.True(t, w.manifest(t).Lease == nil, "the lease is not released")
 
 		again := w.serve(t, "a", core.Options{})
-		is.Equal(t, "t1(k*0): ", read(t, again))
+		is.Equal(t, "t1(c0*0:text): ", read(t, again))
 	})
 
-	t.Run("should stop for a failure to write the spool file of the annotations", func(t *testing.T) {
+	t.Run("should stop for a failure to create the spool file of the annotations", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
 		moveAway(t, w.dir)
 
 		tx, err := d.Begin(t.Context())
 		is.NotError(t, err)
-		err = tx.Annotate(t.Context(), "select 1")
+		err = tx.Annotate(t.Context(), strings.Repeat("x", core.SpoolMemory))
 		is.Error(t, core.ErrLocal, err)
 		is.Error(t, core.ErrStopped, tx.Commit(t.Context()))
 		is.True(t, isDone(d))

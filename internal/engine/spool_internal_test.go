@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"iter"
 	"math"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
+	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/store/simstore"
 )
 
@@ -200,4 +202,59 @@ func TestSpooledRows_types(t *testing.T) {
 		}
 	}
 	is.NotError(t, d.Err())
+}
+
+func TestCompareStored(t *testing.T) {
+	t.Run("should order any two values as SQLite does", func(t *testing.T) {
+		c, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, c.Close()) }()
+		s, err := c.Prepare("select ?1 < ?2, ?1 = ?2, ?1 is null, ?2 is null")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, s.Finalize()) }()
+
+		values := []*s4qlpb.Value{s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()}
+		for _, i := range []int64{math.MinInt64, math.MinInt64 + 1, -1 << 53, -2, -1, 0, 1, 2, 1<<53 - 1, 1 << 53, 1<<53 + 1, math.MaxInt64 - 1, math.MaxInt64} {
+			values = append(values, s4qlpb.Value_builder{Integer: new(i)}.Build())
+		}
+		for _, r := range []float64{-math.MaxFloat64, -1 << 63, -1<<63 - 2048, -1 << 53, -1.5, -1, -0.5, math.Copysign(0, -1), 0, 5e-324, 0.5, 1, 1.5, 1 << 53, 1<<53 + 2, 1 << 62, 1 << 63, math.Nextafter(1<<63, 0), math.MaxFloat64} {
+			values = append(values, s4qlpb.Value_builder{Real: new(r)}.Build())
+		}
+		for _, text := range []string{"", "a", "ab", "b", "å", "1"} {
+			values = append(values, s4qlpb.Value_builder{Text: new(text)}.Build(), s4qlpb.Value_builder{Blob: []byte(text)}.Build())
+		}
+		for _, a := range values {
+			for _, b := range values {
+				for i, v := range []*s4qlpb.Value{a, b} {
+					switch v.WhichKind() {
+					case s4qlpb.Value_Integer_case:
+						err = s.BindInt64(i+1, v.GetInteger())
+					case s4qlpb.Value_Real_case:
+						err = s.BindDouble(i+1, v.GetReal())
+					case s4qlpb.Value_Text_case:
+						err = s.BindText(i+1, v.GetText())
+					case s4qlpb.Value_Blob_case:
+						err = s.BindBlob(i+1, v.GetBlob())
+					default:
+						err = s.BindNull(i + 1)
+					}
+					is.NotError(t, err)
+				}
+				_, err := s.Step()
+				is.NotError(t, err)
+				expected := 1
+				switch {
+				case s.ColumnInt64(2) == 1 && s.ColumnInt64(3) == 1, s.ColumnInt64(1) == 1:
+					expected = 0
+				case s.ColumnInt64(2) == 1, s.ColumnInt64(0) == 1:
+					// NULL comes first, and SQLite does not compare it.
+					expected = -1
+				}
+				is.NotError(t, s.Reset())
+				got, err := compareStored(a, b)
+				is.NotError(t, err)
+				is.Equal(t, expected, got, fmt.Sprint(a, " and ", b))
+			}
+		}
+	})
 }

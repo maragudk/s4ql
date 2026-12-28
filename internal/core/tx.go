@@ -49,8 +49,8 @@ type Tx struct {
 	// did it, over all tables, without the changes of most tables that it created and dropped, as
 	// [Tx.pruneSchema] says.
 	schema []schemaChange
-	// temps counts the temporary tables that the transaction has made.
-	temps int
+	// free is [conn.free] as it was when the transaction began, which a rollback brings back.
+	free []freeKeys
 	// notes holds the annotations, which a commit object holds after all its changes.
 	notes       *spool
 	annotations int
@@ -100,8 +100,10 @@ type leaseEnd struct {
 // savepoint restores: what it had done to each table, and the number of its annotations.
 type savepoint struct {
 	// tables are copies of the entries of [Tx.order], in their order, and schema a copy of [Tx.schema].
-	tables      []txTable
-	schema      []schemaChange
+	tables []txTable
+	schema []schemaChange
+	// free is [conn.free] at the savepoint.
+	free        []freeKeys
 	annotations int
 	// droppedIndexes and createdIndexes are copies of those of the transaction.
 	droppedIndexes []string
@@ -133,8 +135,9 @@ type txTable struct {
 	// all of them, and existed those of the rows that existed then. Both are empty if there are
 	// none. The keys are in the cache, not in memory, so that a transaction can change any number of
 	// rows. A temporary table holds a key and nothing else, so that SQLite never refuses a key there
-	// as too big when it took the row in the table: see [Tx.touch].
-	touched, existed string
+	// as too big when it took the row in the table: see [Tx.touch]. Both are of [conn.takeKeys], with the
+	// shape of it.
+	touched, existed, shape string
 }
 
 // Begin a write transaction, waiting until no other is open. It fails at once, and whenever the
@@ -149,7 +152,7 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 		d.writerLock.Release(ctx)
 		return nil, err
 	}
-	if err := d.w.c.Exec("begin immediate"); err != nil {
+	if err := d.w.exec("begin immediate"); err != nil {
 		if d.bugs.beginStopsLate {
 			// The planted bug.
 			d.unuse(d.w)
@@ -160,6 +163,9 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 		return nil, d.beginError(ctx, err)
 	}
 	parent, err := d.w.position()
+	if err == nil {
+		err = d.w.refresh()
+	}
 	if err != nil {
 		if rollbackErr := d.w.rollback(); mustStop(rollbackErr) {
 			err = rollbackErr
@@ -170,7 +176,7 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 	// The transaction is recorded, and the connection given back, in the critical section that finds
 	// the instance serving, so that the lease task, which ends the transaction when the instance has
 	// lost its lease, either finds it or finds no transaction that can still begin.
-	tx := &Tx{d: d, c: d.w, parent: parent, tables: map[string]*txTable{}}
+	tx := &Tx{d: d, c: d.w, parent: parent, tables: map[string]*txTable{}, free: d.w.savedKeys()}
 	d.mu.Lock()
 	err = d.usableLocked()
 	if err == nil {
@@ -316,7 +322,7 @@ func (tx *Tx) leave(ctx context.Context) {
 	case last && tx.waitRelease:
 		tx.waitRelease = false
 		d.mu.Unlock()
-		tx.c.forget()
+		tx.c.settle()
 		d.unuse(tx.c)
 		d.writerLock.Release(ctx)
 	default:
@@ -337,7 +343,8 @@ func (tx *Tx) leave(ctx context.Context) {
 // uses the connection, as the only one, and has set [leaseEnd.done].
 func (tx *Tx) endForLease(ctx context.Context) {
 	d := tx.d
-	tx.c.forget()
+	tx.c.settle()
+	tx.c.free = tx.free
 	var err error
 	if tx.c.c.Autocommit() {
 		// SQLite has rolled the transaction of the cache back for an error, such as an I/O error of a
@@ -407,10 +414,10 @@ func (tx *Tx) Savepoint(ctx context.Context) error {
 	if tx.saved != nil {
 		return invalidf("a savepoint while one is open")
 	}
-	if err := tx.c.c.Exec("savepoint s4ql_statement"); err != nil {
+	if err := tx.c.exec("savepoint s4ql_statement"); err != nil {
 		return tx.fail(ctx, operation, err)
 	}
-	sp := &savepoint{annotations: tx.annotations}
+	sp := &savepoint{annotations: tx.annotations, free: tx.c.savedKeys()}
 	tx.saveIndexes(sp)
 	for _, e := range tx.order {
 		sp.tables = append(sp.tables, *e)
@@ -436,7 +443,7 @@ func (tx *Tx) Release(ctx context.Context) error {
 		return invalidf("a release without a savepoint")
 	}
 	tx.saved = nil
-	return tx.fail(ctx, operation, tx.c.c.Exec("release s4ql_statement"))
+	return tx.fail(ctx, operation, tx.c.exec("release s4ql_statement"))
 }
 
 // RollbackTo the savepoint that is open, and end it: the transaction is as it was at
@@ -468,6 +475,7 @@ func (tx *Tx) RollbackTo(ctx context.Context) error {
 		return tx.fail(ctx, operation, err)
 	}
 	tx.c.forget()
+	tx.c.free = sp.free
 	changed := tx.order
 	tx.tables = make(map[string]*txTable, len(sp.tables))
 	tx.order = make([]*txTable, len(sp.tables))
@@ -795,14 +803,15 @@ func (tx *Tx) touch(t *table, key []*s4qlpb.Value, existed bool) error {
 		}
 	}
 	if e.touched == "" {
-		tx.temps++
-		names := []string{fmt.Sprint("s4ql_touched_", tx.temps), fmt.Sprint("s4ql_existed_", tx.temps)}
-		for _, name := range names {
-			if err := tx.c.createKeyTable(t, name, nil); err != nil {
-				return err
-			}
+		touched, shape, err := tx.c.takeKeys(t, nil)
+		if err != nil {
+			return err
 		}
-		e.touched, e.existed = names[0], names[1]
+		existed, _, err := tx.c.takeKeys(t, nil)
+		if err != nil {
+			return err
+		}
+		e.touched, e.existed, e.shape = touched, existed, shape
 	}
 	first, err := tx.c.count(fmt.Sprint("insert or ignore into temp.", quote(e.touched), " values (", placeholders(len(t.key)), ") returning 1"), values(key)...)
 	if err != nil || first == 0 || !existed {
@@ -811,13 +820,107 @@ func (tx *Tx) touch(t *table, key []*s4qlpb.Value, existed bool) error {
 	return tx.c.exec(fmt.Sprint("insert into temp.", quote(e.existed), " values (", placeholders(len(t.key)), ")"), values(key)...)
 }
 
-// createKeyTable makes the temporary table of the given name that holds primary keys of the table
-// t, and nothing else: for a nil by, a column k0, k1, and so on, of the type of each column of the
+// maxFreeKeys is the most temporary tables of keys that a connection keeps for later statements, where the two of a
+// set in another order count as one.
+const maxFreeKeys = 32
+
+// takeKeys gives the name of an empty temporary table that holds primary keys of the table t, as
+// [keyTableSQL] says, and its shape, with which [conn.giveKeys] takes it back. It is one that an earlier
+// statement or transaction gave back, if there is one of the shape. Making a table and dropping it takes
+// SQLite longer than the keys of a small statement, and has SQLite prepare every statement of the
+// connection again.
+func (c *conn) takeKeys(t *table, by []KeyColumn) (name, shape string, err error) {
+	first, sorted, err := keyTableSQL(t, by)
+	if err != nil {
+		return "", "", err
+	}
+	shape = first + "\x00" + sorted
+	for i, k := range slices.Backward(c.free) {
+		if k.shape == shape {
+			c.free = slices.Delete(c.free, i, i+1)
+			return k.name, shape, nil
+		}
+	}
+	c.keyTables++
+	name = fmt.Sprint("s4ql_keys_", c.keyTables)
+	if err := c.c.Exec("create table temp." + quote(name) + first); err != nil {
+		return "", "", err
+	}
+	if sorted != "" {
+		if err := c.c.Exec("create table temp." + quote(name+sortedSuffix) + sorted); err != nil {
+			// The set is not made, so its first table goes.
+			return "", "", cmp.Or(c.c.Exec("drop table temp."+quote(name)), err)
+		}
+	}
+	return name, shape, nil
+}
+
+// freeKeys is a temporary table that [conn.giveKeys] keeps, by its name and its shape.
+type freeKeys struct {
+	name, shape string
+}
+
+// tables are the names of the table and of the one beside it, if the shape has one.
+func (k freeKeys) tables() []string {
+	if strings.HasSuffix(k.shape, "\x00") {
+		return []string{k.name}
+	}
+	return []string{k.name, k.name + sortedSuffix}
+}
+
+// giveKeys empties the temporary table of [conn.takeKeys], and keeps it for the next one that takes the
+// shape, in place of the one that was given back first if the connection keeps enough of them.
+func (c *conn) giveKeys(name, shape string) error {
+	given := freeKeys{name: name, shape: shape}
+	for _, name := range given.tables() {
+		if c.bugs.keysLeft {
+			// The planted bug.
+			break
+		}
+		if err := c.exec("delete from temp." + quote(name)); err != nil {
+			return err
+		}
+	}
+	if len(c.free) >= maxFreeKeys {
+		first := c.free[0]
+		c.free = slices.Delete(c.free, 0, 1)
+		for _, name := range first.tables() {
+			if err := c.c.Exec("drop table temp." + quote(name)); err != nil {
+				return err
+			}
+		}
+	}
+	c.free = append(c.free, given)
+	return nil
+}
+
+// savedKeys is a copy of [conn.free]. The temporary tables are part of the transaction, so a rollback
+// undoes each create, drop, and delete since the copy was made, and the copy says again which are there and
+// empty.
+func (c *conn) savedKeys() []freeKeys {
+	return slices.Clone(c.free)
+}
+
+// sortedSuffix ends the name of the second table of a set of [Tx.KeysBy].
+const sortedSuffix = "_sorted"
+
+// createKeyTable makes the temporary table of the given name that holds primary keys of the table t, as
+// [keyTableSQL] says.
+func (c *conn) createKeyTable(t *table, name string) error {
+	sql, _, err := keyTableSQL(t, nil)
+	if err != nil {
+		return err
+	}
+	return c.c.Exec("create table temp." + quote(name) + sql)
+}
+
+// keyTableSQL is what follows the name in the CREATE TABLE of a temporary table that holds primary keys of
+// the table t, and nothing else: for a nil by, a column k0, k1, and so on, of the type of each column of the
 // key, in key order, which are its primary key. For a set of [Tx.KeysBy] in the order by, it has a
 // column c0, c1, and so on, of the type of each column of by, whose columns of the primary key are
-// unique, and beside it the table of the name with the suffix _sorted, whose column n numbers the
+// unique, and sorted is the same for the table beside it, whose column n numbers the
 // keys k0, k1, and so on in their order.
-func (c *conn) createKeyTable(t *table, name string, by []KeyColumn) error {
+func keyTableSQL(t *table, by []KeyColumn) (first, sorted string, err error) {
 	typed := func(b *strings.Builder, prefix string, positions []int) error {
 		for i, position := range positions {
 			typ, err := typeSQL(t.columns[position].typ)
@@ -829,55 +932,45 @@ func (c *conn) createKeyTable(t *table, name string, by []KeyColumn) error {
 		return nil
 	}
 	var b strings.Builder
-	b.WriteString("create table temp.")
-	b.WriteString(quote(name))
 	b.WriteString(" (")
 	if by == nil {
 		if err := typed(&b, "k", t.key); err != nil {
-			return err
+			return "", "", err
 		}
 		b.WriteString("primary key (")
 		b.WriteString(keyColumns("", len(t.key)))
 		b.WriteString(")) strict, without rowid")
-		return c.c.Exec(b.String())
+		return b.String(), "", nil
 	}
 	positions := make([]int, len(by))
 	for i, column := range by {
 		positions[i] = column.Position
 	}
 	if err := typed(&b, "c", positions); err != nil {
-		return err
+		return "", "", err
 	}
 	_, keyed := orderColumns(t, by)
 	fmt.Fprint(&b, "unique (", keyed, ")) strict")
-	if err := c.c.Exec(b.String()); err != nil {
-		return err
+	var s strings.Builder
+	s.WriteString(" (n integer primary key, ")
+	if err := typed(&s, "k", t.key); err != nil {
+		return "", "", err
 	}
-	var sorted strings.Builder
-	fmt.Fprint(&sorted, "create table temp.", quote(name+"_sorted"), " (n integer primary key, ")
-	err := typed(&sorted, "k", t.key)
-	if err == nil {
-		err = c.c.Exec(strings.TrimSuffix(sorted.String(), ", ") + ") strict")
-	}
-	if err != nil {
-		// The set is not made, so its first table goes, which [Tx.dropKeys] would drop.
-		return cmp.Or(c.c.Exec(fmt.Sprint("drop table temp.", quote(name))), err)
-	}
-	return nil
+	return b.String(), strings.TrimSuffix(s.String(), ", ") + ") strict", nil
 }
 
-// dropTouched drops the temporary tables of the keys that the transaction touched in the table of
+// dropTouched gives back the temporary tables of the keys that the transaction touched in the table of
 // e, if there are any.
 func (tx *Tx) dropTouched(e *txTable) error {
 	if e.touched == "" {
 		return nil
 	}
 	for _, name := range []string{e.touched, e.existed} {
-		if err := tx.c.c.Exec(fmt.Sprint("drop table temp.", quote(name))); err != nil {
+		if err := tx.c.giveKeys(name, e.shape); err != nil {
 			return err
 		}
 	}
-	e.touched, e.existed = "", ""
+	e.touched, e.existed, e.shape = "", "", ""
 	return nil
 }
 
@@ -1111,9 +1204,8 @@ func (tx *Tx) keys(ctx context.Context, name string, by []KeyColumn, f func(*Key
 			return err
 		}
 	}
-	tx.temps++
-	temp := fmt.Sprint("s4ql_keys_", tx.temps)
-	if err := tx.c.createKeyTable(t, temp, by); err != nil {
+	temp, shape, err := tx.c.takeKeys(t, by)
+	if err != nil {
 		tx.leave(ctx)
 		return tx.fail(ctx, operation, err)
 	}
@@ -1128,7 +1220,7 @@ func (tx *Tx) keys(ctx context.Context, name string, by []KeyColumn, f func(*Key
 		k.first = fmt.Sprint("select ", columns, from, " order by ", columns, " limit 1")
 		k.next = fmt.Sprint("select ", columns, from, " where (", columns, ") > (", placeholders(len(t.key)), ") order by ", columns, " limit 1")
 	} else {
-		k.sorted = temp + "_sorted"
+		k.sorted = temp + sortedSuffix
 		terms, keyed := orderColumns(t, by)
 		k.add = fmt.Sprint("insert or ignore into temp.", quote(temp), " ")
 		k.sort = fmt.Sprint("insert into temp.", quote(k.sorted), " select row_number() over (order by ", terms, "), ", keyed, " from temp.", quote(temp))
@@ -1136,7 +1228,7 @@ func (tx *Tx) keys(ctx context.Context, name string, by []KeyColumn, f func(*Key
 	}
 	err = f(k)
 	k.gone = true
-	return cmp.Or(err, tx.dropKeys(ctx, temp, k))
+	return cmp.Or(err, tx.dropKeys(ctx, temp, shape))
 }
 
 // checkOrder of a set of [Tx.KeysBy] of the table: by holds columns of the table, each once, and
@@ -1176,36 +1268,16 @@ func orderColumns(t *table, by []KeyColumn) (terms, keyed string) {
 	return strings.Join(order, ", "), strings.Join(key, ", ")
 }
 
-// dropKeys drops the temporary tables temp of the set k, and its sorted table if it was made, and
-// the statements on them that are at rest, unless the transaction can only be rolled back, which
-// drops them then.
-func (tx *Tx) dropKeys(ctx context.Context, temp string, k *KeySet) error {
-	const operation = "drop keys"
+// dropKeys gives back the temporary table of a set, unless the transaction can only be rolled back, which
+// empties it then.
+func (tx *Tx) dropKeys(ctx context.Context, temp, shape string) error {
 	if tx.checkOpen() != nil {
 		// A stop is reported. The rollback of a transaction that can only be rolled back, or that
-		// the lease task ended, drops the set.
+		// the lease task ended, empties the set.
 		return tx.d.stoppedError()
 	}
 	defer tx.leave(ctx)
-	n := cmp.Or(len(k.by), len(k.t.key))
-	for _, sql := range []string{k.add + valuesSQL(n), k.add + selectSQL(n), k.has, k.first, k.next, k.sort} {
-		if s, ok := tx.c.stmts[sql]; ok {
-			delete(tx.c.stmts, sql)
-			if err := s.Finalize(); err != nil {
-				return tx.fail(ctx, operation, err)
-			}
-		}
-	}
-	tables := []string{temp}
-	if k.sorted != "" {
-		tables = append(tables, k.sorted)
-	}
-	for _, name := range tables {
-		if err := tx.c.c.Exec(fmt.Sprint("drop table temp.", quote(name))); err != nil {
-			return tx.fail(ctx, operation, err)
-		}
-	}
-	return nil
+	return tx.fail(ctx, "drop keys", tx.c.giveKeys(temp, shape))
 }
 
 // Add the key to the set, unless the set has it. The key has a value for each primary-key column of
@@ -1494,7 +1566,7 @@ func (tx *Tx) Rollback(ctx context.Context) error {
 		// The connection has lost the transaction of the cache to an error that SQLite rolled it back
 		// for, such as an I/O error of a statement that writes, which stopped the instance or stops it
 		// now: the error is that of the stop.
-		tx.c.forget()
+		tx.c.settle()
 		return tx.d.endError(tx.d.cacheError(ctx, "rollback", errTxEnded))
 	}
 	if tx.d.bugs.rollbackIgnoresStop {
@@ -1506,7 +1578,8 @@ func (tx *Tx) Rollback(ctx context.Context) error {
 
 // rollback the transaction of the cache.
 func (tx *Tx) rollback(ctx context.Context) error {
-	tx.c.forget()
+	tx.c.settle()
+	tx.c.free = tx.free
 	return tx.d.cacheError(ctx, "rollback", tx.c.rollback())
 }
 
@@ -1535,13 +1608,13 @@ func (tx *Tx) end(ctx context.Context) {
 		return
 	}
 	if d.use(tx.c) == nil {
-		tx.c.forget()
+		tx.c.settle()
 		d.unuse(tx.c)
 	}
 	d.writerLock.Release(ctx)
 }
 
-// spooled is the commit object of a transaction in its spool file.
+// spooled is the commit object of a transaction in its spool.
 type spooled struct {
 	spool *spool
 	name  format.Name
@@ -1550,7 +1623,7 @@ type spooled struct {
 	changes int
 }
 
-// spoolCommit writes the commit object of the transaction to a spool file: what the transaction did,
+// spoolCommit writes the commit object of the transaction to a spool: what the transaction did,
 // and then its annotations.
 //
 // First come the drops of the indexes that were there when the transaction began
@@ -1655,7 +1728,7 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 	if out.name, err = w.Close(); err != nil {
 		return nil, fail(err)
 	}
-	if err := sp.w.Flush(); err != nil {
+	if err := sp.flush(); err != nil {
 		return nil, fail(err)
 	}
 	return out, nil
@@ -1843,9 +1916,8 @@ func (tx *Tx) spoolTouched(w *format.CommitWriter, e *txTable) (int, error) {
 	return changes, nil
 }
 
-// dropTemps drops the temporary tables of the transaction, before the cache commits.
+// dropTemps gives back the temporary tables of the transaction, before the cache commits.
 func (tx *Tx) dropTemps() error {
-	tx.c.forget()
 	for _, e := range tx.order {
 		if err := tx.dropTouched(e); err != nil {
 			return err
@@ -2088,7 +2160,7 @@ func (r *commitReport) attrs(outcome string, attempts int, total slog.Attr, err 
 	return append(attrs, slog.String(attrOutcome, outcome), slog.Int(attrAttempts, attempts), total, errAttr(err))
 }
 
-// spoolReader reads the spool file of an object, and keeps the first error of the file, so that a
+// spoolReader reads the spool of an object, and keeps the first error of its file, so that a
 // failure of the file is told from a failure of what the bytes go to, such as an upload.
 type spoolReader struct {
 	s   *spool
@@ -2096,7 +2168,7 @@ type spoolReader struct {
 }
 
 func (r *spoolReader) Read(p []byte) (int, error) {
-	n, err := r.s.f.Read(p)
+	n, err := r.s.Read(p)
 	if err != nil && !errors.Is(err, io.EOF) && r.err == nil {
 		r.err = err
 	}
@@ -2104,7 +2176,7 @@ func (r *spoolReader) Read(p []byte) (int, error) {
 }
 
 func (r *spoolReader) Seek(offset int64, whence int) (int64, error) {
-	n, err := r.s.f.Seek(offset, whence)
+	n, err := r.s.Seek(offset, whence)
 	if err != nil && r.err == nil {
 		r.err = err
 	}
@@ -2179,8 +2251,8 @@ func (tx *Tx) upload(ctx context.Context, out *spooled, attempts *int) error {
 }
 
 // uploaded reports whether the object at the key of the commit object out is that commit object:
-// whether its content has the length of the spool file and the checksum that is the name. It reads
-// at most one byte more than the spool file holds.
+// whether its content has the length of the spool and the checksum that is the name. It reads
+// at most one byte more than the spool holds.
 func (tx *Tx) uploaded(ctx context.Context, out *spooled) (bool, error) {
 	var same bool
 	err := tx.d.fetchOnce(ctx, out.name, func(body io.Reader) error {
@@ -2379,5 +2451,5 @@ func (tx *Tx) commitCache(ctx context.Context) error {
 		}
 		return &sqlite.Error{Code: ioError, Message: "injected: the commit went through and reported an error"}
 	}
-	return tx.c.c.Exec("commit")
+	return tx.c.exec("commit")
 }

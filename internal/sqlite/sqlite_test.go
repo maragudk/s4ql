@@ -1318,6 +1318,96 @@ func TestStmt_Reset(t *testing.T) {
 	})
 }
 
+func TestStmt_ClearBindings(t *testing.T) {
+	t.Run("should leave NULL in every parameter of a statement that is run again", func(t *testing.T) {
+		s := prepare(t, memory(t), "select ?1, ?2")
+		is.NotError(t, s.BindText(1, "glitter"))
+		is.NotError(t, s.BindInt64(2, 7))
+		is.EqualSlice(t, []string{`text:"glitter",integer:7`}, rows(t, s))
+		is.NotError(t, s.Reset())
+		s.ClearBindings()
+		is.EqualSlice(t, []string{"null:,null:"}, rows(t, s))
+	})
+
+	t.Run("should do nothing on a finalized statement", func(t *testing.T) {
+		s := prepare(t, memory(t), "select ?1")
+		is.NotError(t, s.Finalize())
+		s.ClearBindings()
+	})
+}
+
+func TestStmt_Row(t *testing.T) {
+	const sql = `select 1, -9223372036854775808, 9223372036854775807, -0.0, 1e308, '', 'a' || char(0) || 'å', x'', x'00ff', null, zeroblob(3)`
+	step := func(t *testing.T) *sqlite.Stmt {
+		t.Helper()
+		s := prepare(t, memory(t), sql)
+		ok, err := s.Step()
+		is.NotError(t, err)
+		is.True(t, ok)
+		return s
+	}
+
+	t.Run("should give the type and the value of each column, as the calls for one column do", func(t *testing.T) {
+		s := step(t)
+		values := make([]sqlite.Value, 11)
+		s.Row(0, values)
+		for i, v := range values {
+			is.Equal(t, s.ColumnType(i), v.Type)
+			switch v.Type {
+			case sqlite.TypeInteger:
+				is.Equal(t, s.ColumnInt64(i), v.Integer)
+			case sqlite.TypeFloat:
+				is.Equal(t, math.Float64bits(s.ColumnDouble(i)), math.Float64bits(v.Real))
+			case sqlite.TypeText:
+				is.Equal(t, s.ColumnText(i), v.Text)
+			case sqlite.TypeBlob:
+				is.True(t, v.Blob != nil && bytes.Equal(s.ColumnBlob(i), v.Blob))
+			}
+		}
+		is.Equal(t, sqlite.TypeNull, values[9].Type)
+		is.Equal(t, 3, len(values[10].Blob))
+	})
+
+	t.Run("should read a part of the columns, and leave nothing of an earlier row in the values", func(t *testing.T) {
+		s := step(t)
+		values := make([]sqlite.Value, 2)
+		s.Row(6, values)
+		is.Equal(t, "a\x00å", values[0].Text)
+		s.Row(9, values[:1])
+		is.Equal(t, "", values[0].Text)
+		s.Row(11, nil)
+	})
+
+	t.Run("should give copies that stay after the statement has gone on", func(t *testing.T) {
+		s := prepare(t, memory(t), "select v, cast(v as blob) from (select 'one' as v union all select 'two')")
+		var all []sqlite.Value
+		for {
+			ok, err := s.Step()
+			is.NotError(t, err)
+			if !ok {
+				break
+			}
+			values := make([]sqlite.Value, 2)
+			s.Row(0, values)
+			all = append(all, values...)
+		}
+		is.NotError(t, s.Finalize())
+		is.Equal(t, "one", all[0].Text)
+		is.Equal(t, "one", string(all[1].Blob))
+		is.Equal(t, "two", all[2].Text)
+	})
+
+	t.Run("should panic without a row, and for columns out of range", func(t *testing.T) {
+		s := step(t)
+		is.Equal(t, "sqlite: 2 columns from the index 10 on out of range for 11 columns", panicMessage(t, func() { s.Row(10, make([]sqlite.Value, 2)) }))
+		is.Equal(t, "sqlite: 1 columns from the index -1 on out of range for 11 columns", panicMessage(t, func() { s.Row(-1, make([]sqlite.Value, 1)) }))
+		is.NotError(t, s.Reset())
+		is.Equal(t, "sqlite: no current row", panicMessage(t, func() { s.Row(0, make([]sqlite.Value, 1)) }))
+		is.NotError(t, s.Finalize())
+		is.Equal(t, "sqlite: statement is finalized", panicMessage(t, func() { s.Row(0, make([]sqlite.Value, 1)) }))
+	})
+}
+
 func TestStmt_ColumnCount(t *testing.T) {
 	t.Run("should report the number of result columns", func(t *testing.T) {
 		c := memory(t)

@@ -291,6 +291,15 @@ func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
 	return v
 }
 
+// cloneValues gives [cloneValue] of each of the values, in a slice that holds nothing else.
+func cloneValues(values []*s4qlpb.Value) []*s4qlpb.Value {
+	out := make([]*s4qlpb.Value, len(values))
+	for i, v := range values {
+		out[i] = cloneValue(v)
+	}
+	return out
+}
+
 // havingConditions separates the tests before the scan, after WHERE on
 // each input row, and after the aggregates on each finished group.
 type havingConditions struct {

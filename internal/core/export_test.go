@@ -60,6 +60,8 @@ var plantable = map[string]func(b *bugs){
 	"ignoreRollbackOpen":    func(b *bugs) { b.ignoreRollbackOpen = true },
 	"replayCommitsEarly":    func(b *bugs) { b.replayCommitsEarly = true },
 	"keyTwice":              func(b *bugs) { b.keyTwice = true },
+	"keysLeft":              func(b *bugs) { b.keysLeft = true },
+	"schemaKept":            func(b *bugs) { b.schemaKept = true },
 	"forgetDelete":          func(b *bugs) { b.forgetDelete = true },
 	"blobCut":               func(b *bugs) { b.blobCut = true },
 	"nullZero":              func(b *bugs) { b.nullZero = true },
@@ -226,6 +228,27 @@ var ErrTxEnded = errTxEnded
 // ErrRollbackOpen is the error of a rollback that left the transaction open.
 var ErrRollbackOpen = errRollbackOpen
 
+// SpoolMemory is the number of bytes that a spool of a transaction holds before it has a file.
+const SpoolMemory = spoolMemory
+
+// Spool of a transaction, as [DB.NewSpool] makes it.
+type Spool = spool
+
+// NewSpool of the kind, "commit" or "annotations".
+func (d *DB) NewSpool(kind string) (*Spool, error) { return d.newSpool(kind) }
+
+// Rewind the spool to its start.
+func (s *spool) Rewind() error { return s.rewind() }
+
+// Size of what was written.
+func (s *spool) Size() int64 { return s.size }
+
+// HasFile reports whether the spool has gone to a file.
+func (s *spool) HasFile() bool { return s.f != nil }
+
+// Close the spool.
+func (s *spool) Close() { s.close() }
+
 // SpoolFile is the file of a spool, which [Options.WrapSpools] wraps.
 type SpoolFile = spoolFile
 
@@ -290,6 +313,25 @@ func (d *DB) Readers() int {
 // before it: two for a table, and one more for its indexes and one for each of them.
 func (tx *Tx) SchemaReads() int {
 	return tx.c.schemaReads
+}
+
+// Prepared is the number of statements that the connection of the transaction has prepared so far, in this
+// transaction and in those before it.
+func (tx *Tx) Prepared() int {
+	return tx.c.prepared
+}
+
+// KeyTables is the number of temporary tables of keys that the connection of the transaction has made.
+func (tx *Tx) KeyTables() int {
+	return tx.c.keyTables
+}
+
+// MaxFreeKeys is the most temporary tables of keys that a connection keeps.
+const MaxFreeKeys = maxFreeKeys
+
+// Prepared is [Tx.Prepared] of the connection of the read transaction.
+func (r *ReadTx) Prepared() int {
+	return r.c.prepared
 }
 
 // SchemaReads is [Tx.SchemaReads] of the connection of the read transaction.
