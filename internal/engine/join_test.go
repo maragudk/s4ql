@@ -1555,6 +1555,9 @@ func (p *pair) checkModel(c stmttest.Call, prefix, what string, judge func(got a
 		} else {
 			got = i.execValues(c.Src, values(c.Args))
 		}
+		if n == 0 && c.Decided != "" && got.err == "" {
+			p.count(p.prefix + c.Decided)
+		}
 		var event map[string]string
 		if i.events != nil {
 			if event = i.events.keep(false); event == nil {
