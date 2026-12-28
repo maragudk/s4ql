@@ -7352,6 +7352,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The write of a subquery of IN.
 		`, and the rules refuse it with "LIMIT under an ORDER BY that can tie"`, ", and the rules refuse it with s4ql: not supported: LIMIT under an ORDER BY that can tie",
 		`the rule for the type of a value "s4ql: not supported: LIMIT under an ORDER BY that can tie`}
+	// undrawn is the event of a statement that draws no direction, where the rules draw one.
+	const undrawn = ` has statement.direction "", and the model "forward or backward"`
 	// tied has the LIMIT of a subquery too, which the rules of the statement refuse before a model does.
 	tied := slices.Concat(ties, []string{"the engine runs it, and the rules refuse it with s4ql: not supported: LIMIT ", `and the rule for the type of a value "s4ql: not supported: LIMIT `, `and the rules refuse it with "LIMIT `})
 	// turned are the differences that a wrong direction of the inner table causes: the same rows in
@@ -7928,8 +7930,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// again: 738 seeds (721), all by their own violation.
 		{"keepValue", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
 		// No row taken for a value that every row matches, found by the rows of a select: 964 seeds
-		// (967), 932 (934) of them by their own violation.
-		{"noRowMatches", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds(", and in SQLite")},
+		// (967), 932 (934) of them by their own violation. An update whose commit has no answer tells its caller no
+		// count, so the row that it changed shows in the commit alone.
+		{"noRowMatches", hammerWorkload, "hammer", stmttest.Subquery, append(subqueryFinds(", and in SQLite"), otherRow)},
 		// A subquery of a write in a transaction that reads the newest committed state: 723 seeds (740),
 		// 543 (545) of them by a value that is not SQLite's on the state of the transaction. The others
 		// find that the committed state lacks a table that the transaction created, which the storage
@@ -8885,8 +8888,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of the rule of total orders by a unique set in place of the key. The first run a statement whose rows can
 		// tie, or name its wrong set in the event.
 		{"orderNullable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		{"orderFirstColumn", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, ties},
+		// These two take columns that can tie for a unique set, so an order that only a pinned column makes total needs no
+		// pin, and the engine draws no direction.
+		{"orderFirstColumn", defaultWorkload, "default", stmttest.UniqueOrder, append(slices.Clone(ties), undrawn)},
+		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, append(slices.Clone(ties), undrawn)},
 		{"orderDropped", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderAnyTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderFirstTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
@@ -8904,7 +8909,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"pinRange", defaultWorkload, "default", stmttest.LimitText, tied},
 		{"pinPaired", defaultWorkload, "default", stmttest.LimitText, tied},
 		// A window function whose order one pinned column makes total draws no direction.
-		{"pinPart", defaultWorkload, "default", stmttest.LimitText, append(slices.Clone(tied), `the event of the window function has statement.direction "", and the model "forward or backward"`)},
+		{"pinPart", defaultWorkload, "default", stmttest.LimitText, append(slices.Clone(tied), undrawn)},
 		{"pinNullable", defaultWorkload, "default", stmttest.LimitText, tied},
 		{"tiedReal", defaultWorkload, "default", stmttest.LimitText, tied},
 		{"tiedExpression", defaultWorkload, "default", stmttest.LimitText, tied},

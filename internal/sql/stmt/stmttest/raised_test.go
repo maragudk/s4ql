@@ -364,6 +364,29 @@ func TestRaised_Alone(t *testing.T) {
 	}
 }
 
+func TestRaisedOperator_First(t *testing.T) {
+	for _, test := range []struct {
+		name, src string
+		want      bool
+	}{
+		{"should hold in the WHERE of a select", "select k from t where 1 / 2 = k", true},
+		{"should hold in the WHERE of an update", "update t set s = 'a' where 1 / 2 = k", true},
+		{"should hold in the SET of an update", "update t set k = 1 / 2", true},
+		{"should hold in the WHERE of a delete", "delete from t where 1 / 2 = k", true},
+		{"should not hold in a subquery of a select", "select k from t where exists (select 1 / 2 from t limit 0)", false},
+		{"should not hold in a subquery of an update", "update t set s = 'a' where exists (select 1 / 2 from t limit 0)", false},
+		{"should not hold in a subquery of a delete", "delete from t where exists (select 1 from t where 1 / 2 = 3)", false},
+		{"should not hold in an OR", "update t set s = 'a' where k > 1 or 1 / 2 = k", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r, err := stmttest.Raise(test.src, 0)
+			is.NotError(t, err)
+			is.Equal(t, 1, len(r.Operators))
+			is.Equal(t, test.want, r.Operators[0].First)
+		})
+	}
+}
+
 func TestRaised_LongLiteral(t *testing.T) {
 	for _, test := range []struct {
 		name, src string

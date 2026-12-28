@@ -219,12 +219,17 @@ func TestPair_ownAnswer(t *testing.T) {
 		{"rows under a LIMIT that stops before a row that fails", "select k, r from i where h / g > 0 order by k desc limit 1", nil},
 		{"the error of a document in the WHERE of a join, of a row that the ON drops", "select t.k from t join d on d.k = t.k and d.r + t.k > 5.0 where d.j -> '$.a' <> '2'", nil},
 		{"a delete whose subquery reads by an index", "delete from r where k in (select k from i where g = 0 and 1 / (k - 1) > 0 and h = 5)", nil},
+		{"an update whose EXISTS has a result column without a column that fails, which nothing computes", "update r set r = 1.0 where exists (select -1.7976931348623157e308 - 1e308 from r where k <> 9 limit 0) and exists (select * from r)", nil},
+		{"a delete whose EXISTS has a result column without a column that fails, which nothing computes", "delete from r where exists (select 1 / (1 - 1) from r where k <> 9) and r = 9.5", nil},
 		{"no row for a LIMIT of 0, whose result column without a column fails", "select x.k, x.r, 1 / ? from (select k, r from r) as x order by x.k limit 0", []any{int64(0)}},
 		{"no row for a LIMIT of 0, whose result column of a document fails", "select x.k, x.r, cast(? as text) -> '$.a' from (select k, r from r) as x order by x.k limit 0", []any{"{"}},
 		{"the error of an operator in a document that is no JSON", "select t.k from t join u on u.k = t.k where t.s || t.s <> 'z' and ('{' || cast(9223372036854775807 + t.k as text)) -> '$.a' = '1' order by t.k", nil},
 	} {
 		t.Run("should take "+test.name, func(t *testing.T) {
-			is.Equal(t, "", newInventedPair(t).step(stmttest.Call{Src: test.src, Args: test.args, Query: strings.HasPrefix(test.src, "select")}))
+			p, c := newInventedPair(t), stmttest.Call{Src: test.src, Args: test.args, Query: strings.HasPrefix(test.src, "select")}
+			is.Equal(t, "", p.step(c))
+			// A write here changes no row, so its answer is also that of the state after it. A model can hold it.
+			is.Equal(t, "", judgeText(t, p.o, c, stmtOf(c.Src), p.last))
 		})
 	}
 }
