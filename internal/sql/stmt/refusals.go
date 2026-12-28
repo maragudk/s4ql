@@ -482,7 +482,7 @@ var Refusals = []Refusal{
 	{Name: "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY", Clause: ClauseOrder},
 	{Name: "… over a join of a UNION ALL whose order shows", Clause: ClauseOrder},
 	{Name: "GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain", Clause: ClauseOrder,
-		Example: "select sum(v) from (select user_id, max(views) as v from (select * from posts order by id desc limit 9) group by user_id, id) where user_id = 1"},
+		Example: "select min(v) from (select parent, max(rating) as v from (select * from posts order by id desc limit 9) group by parent, id) where parent = 1"},
 	{Name: "LIMIT on SELECT DISTINCT without ORDER BY", Clause: ClauseOrder, Example: "select distinct name from users limit 1"},
 	{Name: "LIMIT on SELECT DISTINCT under an ORDER BY that can tie", Clause: ClauseOrder, Example: "select distinct name, age from users order by name limit 1"},
 	{Name: "LIMIT on a compound SELECT without ORDER BY", Clause: ClauseOrder, Example: "select id from users union all select user_id from posts limit 1"},

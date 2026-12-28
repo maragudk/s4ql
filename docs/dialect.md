@@ -720,7 +720,7 @@ select id, title, views from posts where views <= :views and (views < :views or 
 - LIMIT without ORDER BY: `select id from users limit 2`
 - LIMIT under an ORDER BY that can tie: `select id from posts order by views desc limit 2`
 - LIMIT on a join without ORDER BY on all primary keys: `select p.id, u.name from posts as p join users as u on u.id = p.user_id order by p.id limit 2`
-- GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain: `select sum(v) from (select user_id, max(views) as v from (select * from posts order by id desc limit 9) group by user_id, id) where user_id = 1`
+- GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain: `select min(v) from (select parent, max(rating) as v from (select * from posts order by id desc limit 9) group by parent, id) where parent = 1`
 - LIMIT on SELECT DISTINCT without ORDER BY: `select distinct name from users limit 1`
 - LIMIT on SELECT DISTINCT under an ORDER BY that can tie: `select distinct name, age from users order by name limit 1`
 - LIMIT on a compound SELECT without ORDER BY: `select id from users union all select user_id from posts limit 1`
