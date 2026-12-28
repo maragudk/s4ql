@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/store/s3test"
 )
 
@@ -372,6 +373,7 @@ func (x *passes) runS4QL(ctx context.Context, s *session, p pass, start, end int
 		// Neither driver has to watch a context that cannot end.
 		opCtx := withSpent(context.WithoutCancel(ctx), &cost)
 		opCtx = x.labelled(opCtx, s, i)
+		prepared, calls := sqlite.Prepared(), runtime.NumCgoCall()
 		before := x.o.Clock()
 		err := x.stream[i].task(opCtx, s)
 		p.s4ql[i] = x.o.Clock() - before
@@ -382,6 +384,7 @@ func (x *passes) runS4QL(ctx context.Context, s *session, p pass, start, end int
 		p.store[i] = cost.store
 		if p.counts != nil {
 			p.counts[i] = cost.counts
+			p.counts[i].Prepared, p.counts[i].CCalls = sqlite.Prepared()-prepared, runtime.NumCgoCall()-calls
 		}
 		cost.mu.Unlock()
 	}

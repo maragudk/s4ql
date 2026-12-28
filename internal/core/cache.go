@@ -1257,25 +1257,24 @@ func readRow(s *sqlite.Stmt, first, n int) ([]*s4qlpb.Value, error) {
 	}
 	read = read[:n]
 	s.Row(first, read)
-	row, values := make([]*s4qlpb.Value, n), make([]s4qlpb.Value, n)
+	cells := s4qlpb.NewCells(n)
 	for i, v := range read {
-		row[i] = &values[i]
 		switch v.Type {
 		case sqlite.TypeInteger:
-			row[i].SetInteger(v.Integer)
+			cells.SetInteger(i, v.Integer)
 		case sqlite.TypeFloat:
-			row[i].SetReal(v.Real)
+			cells.SetReal(i, v.Real)
 		case sqlite.TypeText:
-			row[i].SetText(v.Text)
+			cells.SetText(i, v.Text)
 		case sqlite.TypeBlob:
-			row[i].SetBlob(v.Blob)
+			cells.SetBlob(i, v.Blob)
 		case sqlite.TypeNull:
-			row[i].SetNull(&s4qlpb.Null{})
+			cells.SetNull(i)
 		default:
 			return nil, fmt.Errorf("%w: the cache holds a value of type %v", ErrCacheVersion, v.Type)
 		}
 	}
-	return row, nil
+	return cells.Values(), nil
 }
 
 // lookUp the table of the database with the given name, compared as SQLite compares names, with its

@@ -38,6 +38,7 @@ cd bench && go run ./cmd/bench run -scale small -workloads ranges,aggregates -dr
 | `-out` | Where the result goes. The default is `results`. |
 | `-max-load` | The load average above which the run warns. The default is 1.5. |
 | `-dry-run` | Print the result and write no file, also with uncommitted changes. |
+| `-profile` | With `-dry-run`, write `cpu.pprof` and `allocs.pprof` of the run into this directory; the samples of the CPU have the labels `engine` and `operation`. The allocations slow the run, so take no times from it. On macOS, Go samples the CPU mostly where a call of C or of the system returns, so its shares are wrong there; `sample` of the system gives true ones. |
 
 - **A result names the commit that it measured,** so a run refuses to start with uncommitted changes in the working tree, and writes nothing if the tree changed while it ran. Files in `bench/results` do not count as changes. To try a change before committing it, use `-dry-run`.
 - **A load average above `-max-load` at the start gives a warning,** and so does one above it by more than 2 at the end, since the run itself adds up to about that. The warning is on the terminal and at the top of the result. The run goes on, but do not compare its times. The build that `go run` does first can itself raise the load average: build with `go build ./...`, wait a minute or two, and then run.
@@ -86,6 +87,8 @@ The second table has the counts of s4ql's work, on average for one operation, an
 | `join lookups` | Lookups in the later tables of joins. |
 | `spooled B` | Bytes of rows held back to sort or group them, or for a `returning`, in s4ql and in the temporary files of its cache. |
 | `commits` | Commits that changed something. |
+| `prepared` | Statements that the SQLite of the cache prepared. |
+| `C calls` | Calls of Go into C, nearly all into the SQLite of the cache. |
 | `operations` | How often the operation ran in one repetition. This is a total. |
 | `commit B` | The bytes of the commit object. |
 | `requests`, `store B` | Requests to the store that the operation waited for, and the bytes that they wrote or read. Renewals of the lease in the background are left out. |

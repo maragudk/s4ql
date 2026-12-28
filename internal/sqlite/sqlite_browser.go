@@ -375,6 +375,7 @@ func (c *Conn) PrepareFirst(sql string) (*Stmt, int, error) {
 	if stmt == 0 {
 		return nil, tail, nil
 	}
+	prepared.Add(1)
 	return &Stmt{stmt: stmt, db: c.db, conn: c}, tail, nil
 }
 

@@ -297,7 +297,7 @@ func (r WorkloadResult) writeTables(w io.Writer) error {
 		}
 		_, _ = fmt.Fprintln(w)
 	}
-	_, _ = fmt.Fprintln(t, "for each operation\tstatements\trows read\tby key\tby index\tfull scans\tjoin lookups\tspooled B\tcommits\toperations\t| for each commit\tcommit B\trequests\tstore B\t")
+	_, _ = fmt.Fprintln(t, "for each operation\tstatements\trows read\tby key\tby index\tfull scans\tjoin lookups\tspooled B\tcommits\tprepared\tC calls\toperations\t| for each commit\tcommit B\trequests\tstore B\t")
 	for _, o := range lines {
 		if o.Count == 0 {
 			continue
@@ -310,8 +310,8 @@ func (r WorkloadResult) writeTables(w io.Writer) error {
 			}
 			return fmt.Sprintf("%.4g", float64(n)/float64(c.Commits))
 		}
-		_, _ = fmt.Fprintf(t, "%v\t%v\t%v\t%v\t%v\t%v\t%v\t%v\t%v\t%v\t|\t%v\t%v\t%v\t\n", o.Name, each(c.Statements), each(c.RowsRead), each(c.KeyReads), each(c.IndexReads),
-			each(c.FullScans), each(c.JoinLookups), each(c.SpoolBytes+c.SortBytes), each(c.Commits), o.Count, perCommit(c.CommitBytes), perCommit(c.StoreRequests), perCommit(c.StoreBytes))
+		_, _ = fmt.Fprintf(t, "%v\t%v\t%v\t%v\t%v\t%v\t%v\t%v\t%v\t%v\t%v\t%v\t|\t%v\t%v\t%v\t\n", o.Name, each(c.Statements), each(c.RowsRead), each(c.KeyReads), each(c.IndexReads),
+			each(c.FullScans), each(c.JoinLookups), each(c.SpoolBytes+c.SortBytes), each(c.Commits), each(c.Prepared), each(c.CCalls), o.Count, perCommit(c.CommitBytes), perCommit(c.StoreRequests), perCommit(c.StoreBytes))
 	}
 	return t.Flush()
 }

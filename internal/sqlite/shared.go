@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync/atomic"
 )
 
 // Result codes from https://sqlite.org/rescode.html that the shared helpers use.
@@ -173,6 +174,16 @@ func (t Type) String() string {
 	default:
 		return fmt.Sprintf("Type(%d)", int(t))
 	}
+}
+
+// prepared counts the statements that the connections of the process have prepared.
+var prepared atomic.Int64
+
+// Prepared is the number of statements that all connections of the process have prepared so far, each of a
+// text that [Conn.Exec] ran among them, and none that SQLite prepared again itself. It is for a program that
+// counts what an operation costs.
+func Prepared() int64 {
+	return prepared.Load()
 }
 
 // Value of a row, as [Stmt.Row] reads it: its type, and the field for that type, of which none is set for

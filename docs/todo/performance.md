@@ -27,7 +27,7 @@ So, decided by the lead from that:
 
 Built on 2026-12-28 in [`bench/`](../../bench/README.md), with six workloads: `cloakroom`, `trails`, `ladders`, `kilns`, `ranges`, and `aggregates`. Decided by the builder:
 
-- **The reference is the SQLite of `mattn/go-sqlite3`,** as in the cross-check, with the settings of s4ql's cache: a write-ahead log synced at every commit, a checkpoint from 1,000 frames on, foreign keys, and the default page cache. The run checks each setting. Statements are prepared once on both sides, which costs s4ql most, since it parses a prepared statement again at each run.
+- **The reference is the SQLite of `mattn/go-sqlite3`,** as in the cross-check, with the settings of s4ql's cache: a write-ahead log synced at every commit, a checkpoint from 1,000 frames on, foreign keys, and the default page cache. The run checks each setting. Statements are prepared once on both sides. s4ql keeps the plans of the texts that ran last, and resolves their names again at each run.
 - **The store is the fake S3 server of the tests,** over local HTTP in the same process, so that s4ql is opened through its public API. The requests of an operation are timed by the spans that s4ql makes for them, and taken out of its time. The lease's renewals belong to no operation.
 - **Counts and times come from different passes,** because spans that record would add to the times. Each repetition starts from a copy of the loaded databases, and the engines take turns after every 200 operations.
 - **Two results are compared by the ratio to SQLite,** with a Mann-Whitney U test over the repetitions, written in the suite, since no module here has one.
@@ -35,7 +35,7 @@ Built on 2026-12-28 in [`bench/`](../../bench/README.md), with six workloads: `c
 
 Open:
 
-- **The baseline is not captured.** It needs an idle machine.
+- **The baseline of 2026-12-28 and what followed from it** are in [statement-cost.md](statement-cost.md).
 - **One client only.** Reads in parallel, and reads beside a write, are not measured.
 - **No real bucket.** The latency of a commit there is not measured.
 - **Not measured:** replay, the load of a workload, and allocations.

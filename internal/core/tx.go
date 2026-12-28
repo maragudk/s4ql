@@ -414,7 +414,7 @@ func (tx *Tx) Savepoint(ctx context.Context) error {
 	if tx.saved != nil {
 		return invalidf("a savepoint while one is open")
 	}
-	if err := tx.c.c.Exec("savepoint s4ql_statement"); err != nil {
+	if err := tx.c.exec("savepoint s4ql_statement"); err != nil {
 		return tx.fail(ctx, operation, err)
 	}
 	sp := &savepoint{annotations: tx.annotations, free: tx.c.savedKeys()}
@@ -443,7 +443,7 @@ func (tx *Tx) Release(ctx context.Context) error {
 		return invalidf("a release without a savepoint")
 	}
 	tx.saved = nil
-	return tx.fail(ctx, operation, tx.c.c.Exec("release s4ql_statement"))
+	return tx.fail(ctx, operation, tx.c.exec("release s4ql_statement"))
 }
 
 // RollbackTo the savepoint that is open, and end it: the transaction is as it was at
@@ -2450,5 +2450,5 @@ func (tx *Tx) commitCache(ctx context.Context) error {
 		}
 		return &sqlite.Error{Code: ioError, Message: "injected: the commit went through and reported an error"}
 	}
-	return tx.c.c.Exec("commit")
+	return tx.c.exec("commit")
 }

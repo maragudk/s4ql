@@ -507,6 +507,7 @@ func (c *Conn) PrepareFirst(sql string) (*Stmt, int, error) {
 	if stmt == nil {
 		return nil, int(tail), nil
 	}
+	prepared.Add(1)
 	return &Stmt{stmt: stmt, progress: c.progress, temp: c.temp}, int(tail), nil
 }
 
