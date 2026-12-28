@@ -63,6 +63,10 @@ runs 'defaults' '' . "||||test -count=1 -run ^TestDifferential_defaults\$ -timeo
 runs 'simulation 1/4' '' . "1/4||100||test -count=1 -run ^TestSimulation\$ -timeout 20m -v ./internal/engine/"
 runs 'simulation 1/4' SEEDS=50 . "1/4||100||test -count=1 -run ^TestSimulation\$ -timeout 20m -v ./internal/engine/"
 runs 'simulation-core' '' . "|1000|||test -count=1 -run ^TestSimulation\$ -timeout 150m -v ./internal/core/"
+runs 'simulation-core-late' '' . "|1000|||test -count=1 -run ^TestSimulation\$/with_writes_that_land_long_after -timeout 150m -v ./internal/core/"
+runs 'simulation-core-rest' '' . "|1000|||test -count=1 -run ^TestSimulation\$ -skip ^TestSimulation\$/with_writes_that_land_long_after -timeout 150m -v ./internal/core/"
+count=$((count + 1))
+[ "$(grep -c 'with writes that land long after' "$here/../../internal/core/workloads_test.go")" -ge 1 ] || fail 'the longest workload of the core' 'its name in the test' 'none'
 runs 'bugs-core 2/4' '' . "2/4|1000|||test -count=1 -run ^TestSimulation_plantedBugs\$ -timeout 150m -v ./internal/core/"
 runs 'bugs-core 2/4' SEEDS= . "2/4|1000|||test -count=1 -run ^TestSimulation_plantedBugs\$ -timeout 150m -v ./internal/core/"
 runs 'bugs-engine 36/36' '' . "36/36||1000||test -count=1 -run ^TestSimulation_plantedBugs\$ -timeout 150m -v ./internal/engine/"
@@ -160,7 +164,8 @@ for workflow in nightly premerge; do
 	[ -f "$file" ] && [ -z "$got" ] || fail "the sizes in $workflow.yml" 'none' "$got"
 	for what in differential defaults simulation simulation-core bugs-core bugs-engine; do
 		count=$((count + 1))
-		grep -vE '^ *#' "$file" | grep -qE "long-runs\.sh $what( |\$)|^ *- run: (.* )?$what( |\$)" || fail "$workflow.yml runs $what" 'a call' 'none'
+		[ "$workflow $what" != 'premerge simulation-core' ] || what='simulation-core-late simulation-core-rest'
+		for part in $what; do grep -vE '^ *#' "$file" | grep -qE "long-runs\.sh $part( |\$)|^ *- run: (.* )?$part( |\$)" || fail "$workflow.yml runs $part" 'a call' 'none'; done
 	done
 done
 

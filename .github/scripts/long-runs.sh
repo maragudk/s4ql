@@ -2,7 +2,7 @@
 # long-runs.sh runs the generated checks and the planted bugs at the sizes of a night. It is the one
 # definition of these sizes, commands, and timeouts: the workflow Nightly calls it on main, and the
 # workflow Premerge on a pull request merged with main, so that a change passes before it lands what the
-# night would run after it. The two may differ in the number of shards alone.
+# night would run after it. The two may differ in how they share a run out alone.
 #
 # Usage:
 #
@@ -11,6 +11,8 @@
 #	sh long-runs.sh defaults                  TestDifferential_defaults of the engine
 #	sh long-runs.sh simulation i/n            TestSimulation of the engine, in shards by profile
 #	sh long-runs.sh simulation-core           TestSimulation of the core
+#	sh long-runs.sh simulation-core-late      its longest workload alone, whose seeds run one after another
+#	sh long-runs.sh simulation-core-rest      every other workload of it
 #	sh long-runs.sh bugs-core i/n             the planted bugs of the core
 #	sh long-runs.sh bugs-engine i/n           the planted bugs of the engine
 #	sh long-runs.sh counts-<run>              a recount of the files in testdata/reached, for the runs
@@ -54,7 +56,7 @@ differential | simulation | bugs-core | bugs-engine)
 	# internal/testshard refuses a shard that is not i/n, but takes none for all.
 	[ -n "$shard" ] || usage "$what needs a shard, such as 1/4"
 	;;
-defaults | simulation-core | counts-*) [ -z "$shard" ] || usage "$what has no shards" ;;
+defaults | simulation-core* | counts-*) [ -z "$shard" ] || usage "$what has no shards" ;;
 *) usage "no run is named '$what'" ;;
 esac
 
@@ -116,11 +118,15 @@ if [ -n "$shard" ]; then
 	export S4QL_TEST_SHARD="$shard"
 	parts="S4QL_TEST_SHARD=$shard ${S4QL_BUG_PROFILES:+S4QL_BUG_PROFILES=$S4QL_BUG_PROFILES }${S4QL_BUG_SHARE:+S4QL_BUG_SHARE=$S4QL_BUG_SHARE }"
 fi
+late=with_writes_that_land_long_after
 case $what in
 differential) run $engine go test -count=1 -run '^TestDifferential$' -timeout 40m -v $engine -sequences $sequences ;;
 defaults) run $engine go test -count=1 -run '^TestDifferential_defaults$' -timeout 20m $engine -defaultseeds $defaultseeds ;;
 simulation) run $engine env S4QL_ENGINE_SIM_SEEDS=$simulations go test -count=1 -run '^TestSimulation$' -timeout 20m -v $engine ;;
 simulation-core) run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation$' -timeout 150m -v $core ;;
+# The two leave nothing out whatever late matches, as one skips what the other runs.
+simulation-core-late) run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 -run "^TestSimulation\$/$late" -timeout 150m -v $core ;;
+simulation-core-rest) run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation$' -skip "^TestSimulation\$/$late" -timeout 150m -v $core ;;
 bugs-core) run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $core ;;
 bugs-engine) run $engine env S4QL_ENGINE_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $engine ;;
 counts-differential) recount ./internal/engine TestDifferential ;;

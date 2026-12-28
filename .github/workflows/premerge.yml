@@ -193,7 +193,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - run: simulation-core
+          - run: simulation-core-late
+          - run: simulation-core-rest
           - run: defaults counts-defaults counts-transactions
           - run: counts-differential
           - run: counts-simulation
