@@ -54,7 +54,7 @@ func (e *Engine) TextsSize() int {
 	return sizeOf(map[unsafe.Pointer]bool{}, reflect.ValueOf(slices.Collect(maps.Values(e.texts.byKey))))
 }
 
-// ForgetTexts gives up what the engine keeps of its texts, for a test that holds many closed engines.
+// ForgetTexts gives up what the engine keeps of its texts.
 func (e *Engine) ForgetTexts() {
 	e.texts.mu.Lock()
 	defer e.texts.mu.Unlock()
