@@ -13,7 +13,8 @@ import (
 // The order under a LIMIT must be total, a trial agreed on 2026-11-30: a LIMIT, of a select or of a
 // scalar subquery, is refused unless its ORDER BY leaves no two rows tied, so that the rows that it
 // gives are the same on every run and on every instance, whichever way the engine reads them. A
-// LIMIT without ORDER BY is refused, as an order that ties every row.
+// LIMIT without ORDER BY is an order that ties every row. The conditions can complete an order, and rows
+// can tie that show the same: those are the two rules in pins.go.
 //
 // The rule is decided from the text and the schema, never from the rows: an ORDER BY is total if its
 // columns hold, for each table, every column of the primary key, or every column of one constraint of
@@ -21,7 +22,7 @@ import (
 // Rows with NULL in a unique column are distinct, so a unique column that takes NULL can tie, and the
 // columns of the key must follow it. The indexes are those of the transaction of the statement, so the
 // statement is refused once a unique index that it needs is dropped.
-// A condition that pins the key to one row does not make an order total, and neither does LIMIT 0.
+// LIMIT 0 needs an order as any other.
 // A term of an ORDER BY is a column or the alias of a result column: the alias of a plain column counts as
 // that column, and the alias of an expression counts as no column, so an expression never makes an order total,
 // but for the number of a row_number over the rows of the statement; see [resultList.numbersRows].

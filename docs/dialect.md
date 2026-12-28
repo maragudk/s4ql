@@ -660,18 +660,24 @@ select u.id, u.name, count(p.id) as posts from users as u left join posts as p o
 
 `LIMIT` takes an integer or a parameter, and needs an `ORDER BY` in which no two rows can tie. It must name:
 
-- every column of the primary key, or of one unique set of `NOT NULL` columns, of each table in `FROM`, even where `WHERE` leaves one row;
+- every column of the primary key, or of one unique set of `NOT NULL` columns, of each table in `FROM`;
 - with `GROUP BY`, every grouping term;
 - with `DISTINCT`, every result column, or such keys if the list holds them;
 - with `UNION` or `UNION ALL`, every result column;
 - over a subquery or a common table expression, what these rules ask of its `SELECT`.
 
-An aggregate without `GROUP BY` gives one row and takes no `LIMIT`.
+Two things can stand in for a part of the order, or for all of it:
+
+- **A pinned column** counts as named, in a unique set also where it takes `NULL`. `WHERE`, or the `ON` of an inner join, pins a column by `=` with a value that has no column of the query: a literal, a parameter, or a subquery. `IN`, `IS NULL`, and a condition under `OR` pin nothing, and neither does the inside of a subquery in `FROM`.
+- **A list in which tied rows cannot differ**, one that reads only pinned columns and columns of the `ORDER BY`, needs no more. A `REAL` does not count here, as `0.0` and `-0.0` tie. This holds for tables, not over a subquery in `FROM` or a common table expression, and not with a window function or `GROUP BY`.
+
+In `EXISTS`, a `LIMIT` needs no order. An aggregate without `GROUP BY` gives one row and takes no `LIMIT`.
 
 ```sql
 select id, name from users order by age desc, id;
 select id, lower(name) as sort_name from users order by sort_name, id limit 10;
-select id from users where email = 'ann@x' order by id limit 1;
+select id, name from users where id = 'u1' limit 1;
+select views from posts where user_id = 'u1' order by views desc limit 1;
 select id, code from codes order by code limit 2;
 select p.id, u.name from posts as p join users as u on u.id = p.user_id order by p.views desc, p.id, u.id limit 10;
 select user_id, count(*) as n from posts group by user_id order by count(*) desc, user_id limit 3;
@@ -768,7 +774,7 @@ select id from (select id from posts order by views desc, id limit 1) as top uni
 
 ## Window functions
 
-There are two window functions, each a whole result column. `count(*) OVER ()` gives the number of rows before the `LIMIT`, and with `GROUP BY` the number of groups. `row_number() OVER (PARTITION BY ... ORDER BY ...)` numbers the rows from 1 in each partition, or all of them without `PARTITION BY`. The terms of `PARTITION BY` and `ORDER BY` together must include the primary key, or one unique set of `NOT NULL` columns, of each table. The `ORDER BY` of the statement can name the number by its alias, and a `SELECT` around the statement can filter by it.
+There are two window functions, each a whole result column. `count(*) OVER ()` gives the number of rows before the `LIMIT`, and with `GROUP BY` the number of groups. `row_number() OVER (PARTITION BY ... ORDER BY ...)` numbers the rows from 1 in each partition, or all of them without `PARTITION BY`. The terms of `PARTITION BY` and `ORDER BY` together must include the primary key, or one unique set of `NOT NULL` columns, of each table, where a [pinned column](#order-by-and-limit) counts as named. The `ORDER BY` of the statement can name the number by its alias, and a `SELECT` around the statement can filter by it.
 
 ```sql
 select id, title, count(*) over () as total from posts where user_id = 'u1' order by id limit 1;
