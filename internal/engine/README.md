@@ -3442,16 +3442,17 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `orderDistinctAny` | 108 of 1,000, each by its own violation, "with "", and the rules with \" | none, a bug of the rule of total orders | 0 |
 | `orderPartitionLeft` | 131 of 1,000, 72 of them by its own violation, "row_number under an ORDER BY that can tie" | none, a bug of the rule of total orders | 0 |
 | `orderFirstNamed` | 173 of 1,000, each by its own violation, "has statement.order.unique \" | none, a bug of the rule of total orders | 0 |
-| `pinInOr` | 615 of 1,000, 533 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinLeftOn` | 328 of 1,000, 324 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinIsNull` | 144 of 1,000, 101 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinIn` | 352 of 1,000, 264 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinRange` | 285 of 1,000, 228 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinPaired` | 326 of 1,000, 280 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinPart` | 729 of 1,000, 661 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinNullable` | 221 of 1,000, 173 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `tiedReal` | 465 of 1,000, 416 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `tiedExpression` | 424 of 1,000, 341 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinInOr` | 611 of 1,000, 529 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinLeftOn` | 329 of 1,000, 326 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinIsNull` | 142 of 1,000, 99 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinIn` | 348 of 1,000, 265 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinRange` | 287 of 1,000, 232 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinPaired` | 316 of 1,000, 268 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinPart` | 727 of 1,000, 663 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinNullable` | 215 of 1,000, 170 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `tiedReal` | 457 of 1,000, 413 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `tiedExpression` | 416 of 1,000, 337 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
+| `tiedStandIn` | 139 of 1,000, each by its own violation, ")", and the rules with "" | none, a bug of the rules of a limit that the text decides | 0 |
 | `deletesLast` | 395 of 1,000, each by its own violation, ": the log is broken: it deletes a row of the table" | none, a bug of uniqueness | 0 |
 | `swapRefused` | 209 of 1,000, each by its own violation, ": the log is broken: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
 | `uniqueForgotten` | 897 of 1,000, 894 of them by its own violation, "the replay of the log holds" | none, a bug of uniqueness | 0 |
