@@ -704,6 +704,11 @@ func (l *lateral) prepared(row []*s4qlpb.Value) (build, *inner, error) {
 			_, _, err = b.subs.bind(b, &Subquery{Number: 1})
 		}
 	}
+	if checked := l.checked.subs.list[0].list; err == nil && in.list != nil && checked != nil {
+		for i := range in.list.aggTerms {
+			in.list.aggTerms[i].order.settled = checked.aggTerms[i].order.settled
+		}
+	}
 	if errors.Is(err, stmt.ErrNotSupported) {
 		// The check of the statement has given every refusal.
 		return b, in, internalError("a run of the subquery %v: %v", l.in.number, err)

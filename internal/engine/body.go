@@ -485,7 +485,7 @@ type level struct {
 	// last columns that only sort its rows.
 	last   bool
 	hidden int
-	bugs     bugs
+	bugs   bugs
 	// stands is the min or max of the text that decides on the row that stands for a group once SQLite has written
 	// the bodies into the level, or the zero Expression if it is the one that the plan of the level has.
 	stands stmt.Expression

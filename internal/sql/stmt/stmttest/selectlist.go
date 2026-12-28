@@ -350,14 +350,23 @@ func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class
 		"values of several types": severalKinds,
 	}
 	argClass := classes[argSort]
-	if argClass == severalKinds || argClass == "integer or real" && e.Aggregate != stmt.AggSum && e.Aggregate != stmt.AggAvg {
+	if argClass == severalKinds || argClass == "integer or real" && !e.Aggregate.Adds() {
 		return "", "", []string{fmt.Sprintf("s4ql: not supported: values of several types in %v (at offset %v)", e.Aggregate, e.Span.Start)}
 	}
-	if e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg {
+	if e.Aggregate.Adds() {
 		if argClass == "text" || argClass == "blob" {
 			return "", "", []string{fmt.Sprintf("s4ql: not supported: %s in %s (at offset %d)", argClass, e.Aggregate, e.Span.Start)}
 		}
-		if e.Aggregate == stmt.AggAvg {
+		for _, o := range e.CallOrder() {
+			sort, refused := operandSort(o, columns, args)
+			if refusals = append(refusals, refused...); classes[sort] == severalKinds || classes[sort] == "integer or real" {
+				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: values of several types in ORDER BY (at offset %v)", o.Span.Start))
+			}
+		}
+		if refusals != nil {
+			return "", "", refusals
+		}
+		if e.Aggregate != stmt.AggSum {
 			return "real", "a real", nil
 		}
 	}

@@ -1235,6 +1235,9 @@ func (o *oracle) joinRows(t testing.TB) stmttest.JoinQuery {
 		if o.limit != 0 {
 			is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
 		}
+		if !o.planned {
+			src = stmttest.AnyOrder(src, nil)
+		}
 		s, err := o.c.Prepare(src)
 		if err != nil {
 			t.Fatalf("SQLite does not prepare the model of a join, %q: %v", src, err)
@@ -1454,12 +1457,10 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of joins does not hold the statement: %v", err)
 	}
 	failure, err := m.Judge(o.outcome(t, s, got, event), count)
-	sum := ""
+	zero := ""
 	if o.reals && got.err == "" && text.String() != got.String() {
 		if text.err == "" && otherZero(t, o, c.Src, args, s, got, text) {
-			sum = otherZeroKind
-		} else {
-			sum = ordersOtherwise(t, o, c.Src, args, s, got)
+			zero = otherZeroKind
 		}
 	}
 	switch {
@@ -1467,9 +1468,9 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of joins fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case sum != "":
+	case zero != "":
 		if count != nil {
-			count(sum)
+			count(zero)
 		}
 	case got.err == "" && text.err == "" && text.String() != got.String(), got.err == "" && text.err != "" && stmttest.HasSet(s):
 		return fail("%v", againstText(got, text))
@@ -1656,8 +1657,9 @@ func TestPair_unmodelled(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
 		}
 		for _, tc := range []struct{ fails, takes string }{
-			{"select sum(r) from a", "select max(r) from a"},
-			{"select AVG(r) from a", "select count(r) from a"},
+			{"select sum(r order by k) from a", "select max(r) from a"},
+			{"select total(r order by k) from a", "select max(r) from a"},
+			{"select AVG(r order by k) from a", "select count(r) from a"},
 			{"select r * 10.0 from a", "select r * 1.0 from a"},
 			{"select cast('9e999' as real) from a", "select cast('9e99' as real) from a"},
 			{"select k from a where r * 10.0 > 1.0", "select k from a where r > 1.0"},
@@ -1980,6 +1982,7 @@ func TestJoinChainSums(t *testing.T) {
 	d := newDuo(t, 0, "create table t(k int primary key,g int,x int) strict, without rowid", "create index tg on t(g)",
 		"insert into t values(1,1,9223372036854775807)", "insert into t values(2,1,3)", "insert into t values(3,1,-5)")
 	const from = " from t a left join t b on b.k=a.k left join t c on c.g=b.g where a.k=1"
+	d.o.planned = true
 	for by, overflow := range map[string]string{"c.k": "1/1: integer overflow", "c.k desc": ""} {
 		is.Equal(t, overflow, d.o.runAsWritten(t, "select sum(x) from (select c.x"+from+" order by "+by+" limit -1)").err)
 	}

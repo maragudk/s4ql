@@ -7,7 +7,7 @@ The piece of work aggregates. The research behind it, with SQLite's exact behavi
 - **Scope (2026-12-16):** the five aggregates of standard SQL, in steps: first `count(*)`, then `count(x)`, `min`, and `max`, then `sum` and `avg`, all without `group by`, and then `group by` on columns with `having`. `total`, `group_concat`, `distinct`, and `filter` come later, by need.
 - **No bare columns (2026-12-16):** a column of an aggregate query that is neither inside an aggregate nor in its `group by` is refused, in the select list, in `having`, and in `order by`. This holds also beside a single `min` or `max`, where SQLite takes the column from the row of the minimum or maximum. Markus: "sounds reasonable to be explicit".
 - **Groups are streamed, and what needs every group is sorted through a spool (2026-12-16).** The cache gives the rows in the order of the `group by` columns, from an index or from its sort, and the Go operator holds one group. A temporary SQLite table orders the results of a grouped query that sorts by an aggregate. Go computes every aggregate and expression. Grouping by an expression followed in [step 6](#step-6). Markus asked for research on what other engines do ([grouping-in-other-engines-2026-12-16.md](../research/grouping-in-other-engines-2026-12-16.md)) and then said: "I'm out of my depth here, so let's follow your recommendation". So this is the lead's recommendation, which he accepted.
-- **An aggregate reads forward, and its outcome is SQLite's for that order (2026-12-18).** Where the result of an aggregate depends on the order of its rows, s4ql reads the rows within each group forward and gives what SQLite gives when it reads them in that order: the last bits of a `sum` or `avg` of reals, an integer `sum` whose running total overflows, and which of 0.0 and -0.0 a `min` or `max` keeps. "Forward" follows the access that s4ql picks, so a new index can change such a result, which the documentation says. The tests still run both directions. Markus chose this over a drawn direction and over a refusal without an `order by` inside the aggregate, after the research on other engines ([order-dependent-sums-2026-12-17.md](../research/order-dependent-sums-2026-12-17.md)): no engine refuses, none varies the order of a sum on purpose in production, and a drawn direction would turn a rare difference into an error that comes on one run and not on the next.
+- **An aggregate reads forward, and its outcome is SQLite's for that order (2026-12-18).** Where the result of an aggregate depends on the order of its rows, s4ql reads the rows within each group forward and gives what SQLite gives when it reads them in that order: the last bits of a `sum` or `avg` of reals, an integer `sum` whose running total overflows, and which of 0.0 and -0.0 a `min` or `max` keeps. "Forward" follows the access that s4ql picks, so a new index can change such a result, which the documentation says. The tests still run both directions. Markus chose this over a drawn direction and over a refusal without an `order by` inside the aggregate, after the research on other engines ([order-dependent-sums-2026-12-17.md](../research/order-dependent-sums-2026-12-17.md)): no engine refuses, none varies the order of a sum on purpose in production, and a drawn direction would turn a rare difference into an error that comes on one run and not on the next. For `sum` and `avg`, [the order in the call](#the-order-of-a-sum-2026-12-28) has taken the place of this since 2026-12-28. It holds for the zeros of `min` and `max`.
 
 ## Decided by the lead
 
@@ -80,7 +80,7 @@ Built on 2026-12-18. Both work as result columns, in expressions over aggregate 
 
 - **Types.** Each run binds the argument before reading any rows. Integers, reals, and NULL are allowed. The refusals are `text in sum`, `blob in sum`, `text in avg`, and `blob in avg`, even for an empty table. A parameter may change type between runs. Within a run, the argument has one type apart from NULL, so SQLite's rule that a later real clears an integer overflow never applies.
 - **Results.** Both skip NULL and give NULL when no values remain. `sum` gives the type of its argument. `avg` gives a real and divides by the number of values left. Both follow SQLite's compensated summation for reals. For integer inputs, `avg` starts with an integer total and switches to compensated summation if that total overflows.
-- **Order.** All aggregates read their access forward, including in scalar subqueries. A new index can change the result, as [the roadmap](../roadmap.md#order-of-rows-and-expressions) explains. This settles the signed-zero case in step 3. `min` and `max` accept per-row real expressions and keep the first of two equal values.
+- **Order (replaced on [2026-12-28](#the-order-of-a-sum-2026-12-28)).** All aggregates read their access forward, including in scalar subqueries. A new index can change the result, as [the roadmap](../roadmap.md#order-of-rows-and-expressions) explains. This settles the signed-zero case in step 3. `min` and `max` accept per-row real expressions and keep the first of two equal values.
 - **Errors.** An integer `sum` records overflow at any addition and gives SQLite's `integer overflow` (code 1, extended code 1) even if the final mathematical sum fits. Where SQLite gives infinity, s4ql gives the same evaluation error as for non-finite arithmetic. The engine finishes the aggregates in order of first appearance after reading all rows and before computing outer expressions. An error in a later row's argument therefore takes precedence over an earlier overflow.
 - **Generated checks.** Removing `sum` and `avg` from `stmttest.AggregateRefused` changes the `aggregates` profile. The checks now compare real expressions in `min` and `max` as supported queries.
 
@@ -364,3 +364,40 @@ The first two take away a wrong rule and add none.
 - **A search of its own, not committed:** 900,000 `select`s over chains of one to four bodies, with JSON, joins, windows, and compounds, some in a transaction and some after an `alter table`, and 240,000 statements that write or read tables with a cascade, with the stored rows compared. Where the answer or the rows were not SQLite's, the statement ran again under every plan that `cross join`, `not indexed`, `indexed by`, `materialized`, and the pragmas `automatic_index` and `reverse_unordered_selects` give. The one fault that was left is mended: [rows that a zero alone tells apart](insert-select.md#a-select-that-reads-what-a-cascade-changes-2026-12-28). A last run of 540,000 of them on the final rules left none.
 - **The judge had the same blind spot** for a `distinct` over a join (`unionJoins.read`), and judged the `select` of an `insert` by none of these rules. Both are mended.
 
+## The order of a sum, 2026-12-28
+
+A `sum` of reals depends on the order in which it adds them, and so does whether a `sum` of integers overflows on the way. s4ql followed the order of its access, which a new index changes. Markus on 2026-12-28, about the last bits of a sum of reals: "What if we just require an explicit order for those as well?", "in the query". So it is written in the call, and nothing else decides it.
+
+### What SQLite does
+
+SQLite adds the rows in the order that the call names, under every plan: [about 17 million sums compared bit for bit](../research/aggregate-order-by-2026-12-28.md), over tables with and without indexes, bodies, compounds, and joins, without a difference. Two forms are left out. With `distinct` and an order by something else than the argument, the order follows the plan. SQLite itself refuses an `order by` in the call of a window function.
+
+### Decisions
+
+- **`total(x)` runs.** It is `sum` with 0.0 in place of NULL, and always a real.
+- **A `sum`, `avg`, or `total` whose argument can be a real needs an `order by` in the call that leaves no two rows of a group tied.** Without one it is refused: `sum of a REAL without ORDER BY in the call`, and `sum of a REAL under an ORDER BY in the call that can tie`, with the name of the function. This holds wherever a call can stand: in the select list, `having`, `order by`, a subquery, a body, and an `insert` of a `select`. An order of the subquery or the body that it reads does not count.
+- **Which arguments can be a real** follows from their types: a column of type REAL, a literal or an argument that is one, arithmetic with one, and a `case` or a `coalesce` with a branch that is one. A `sum(1)` or `sum(n * 2)` needs nothing, and nor does a `case` whose branches are integers.
+- **What leaves no tie** is the test of a `limit`, with the terms of the `group by` beside those of the call: a primary key, or a unique index whose columns take no NULL, for every table of a join, and every column that the argument reads. A column that `where` holds to one value counts.
+- **An order by the argument itself is enough,** as in `sum(price order by price)`. Rows that tie under it have equal values, and equal reals are the same bits but for `0.0` and `-0.0`. The running sum and its correction begin at `0.0`, and no addition of theirs gives `-0.0`, so adding either zero changes neither.
+- **A sum of integers needs no order.** Its value is the same in every order, so the one thing left open is whether the total overflows on the way. It gives `integer overflow` where any order of the rows overflows, which is where the values above 0 or those below 0 do so alone. This holds for `avg` and `total` too, which SQLite would add on as reals. With an order in the call that leaves no tie, all three are SQLite's for that order. The rule is the same where the rows can come in one order only, or all have one value: `avg(9223372036854775807)` over two rows fails.
+- **`sum`, `avg`, and `total` as window functions** stay refused, as before. A sum beside `count(*) over ()` with a `group by` follows the rule above.
+- **The other aggregates take no `order by` in the call.** It could decide the zero of a `min` or a `max`, and nothing of a `count`.
+- **The values are held in a spool** for each group, sorted by the terms, and count against `SpoolLimit`. An order that the engine can tell to be the one in which the rows come anyway is sorted too: that is left to a measurement.
+
+### What runs now and did not
+
+`total`, an `order by` in the call, a `sum` over a body whose groups come in an order that cannot be told, and a `sum` of integers, or of reals with an order, over a join with a `union all`.
+
+### Known differences from SQLite
+
+- **A sum of integers fails where any order of the rows overflows,** also where SQLite's own order does not: `select sum(n) from t` over 9223372036854775807, 1, and -1. It is `sum-any-order` in the registry. The way out is an order in the call, `sum(n order by n)`, which adds the values below 0 first.
+- **An integer sum whose order in the call can tie** fails by the same rule, and not by SQLite's order of the rows that tie.
+
+### Open
+
+- **The test of a `limit` is stricter than it must be here,** and a sum has the same refusals: over a join, `sum(t.r order by w.id)` is refused with `w.t = t.k` between the tables, where `w.id` alone tells the rows apart. A `group by` on a unique column that takes NULL settles nothing.
+- **An expression over a column that `where` holds to one value** needs an order: `sum(r * 2.0)` with `where r = 1.0`.
+
+### Checks
+
+CHECKS

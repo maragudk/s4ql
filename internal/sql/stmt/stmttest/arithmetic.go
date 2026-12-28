@@ -780,6 +780,8 @@ func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (stri
 		return expressionClass(e.Operands[0], columns, args)
 	case stmt.ExprSubquery, stmt.ExprWindow:
 		return "", nil
+	case stmt.ExprIsNull:
+		return "integer", nil
 	}
 	left, refusals := expressionClass(e.Operands[0], columns, args)
 	right, more := expressionClass(e.Operands[1], columns, args)
@@ -2117,7 +2119,7 @@ var ErrSubqueryRows = errors.New("s4ql: subquery used as a value gave more than 
 
 // evaluationPattern of the message of an evaluation error, as [expr.Error] writes it, or of the
 // error of a subquery that finds a second row.
-var evaluationPattern = regexp.MustCompile(`^s4ql: (?:(integer overflow|division by zero|real result that is not finite|length of randomblob that is NULL or below 1|text that is not valid UTF-8 or has the character NUL) in ([-+*/]|randomblob|cast|char|sum|avg)|(subquery used as a value gave more than one row)) \(at offset (\d+)\)$`)
+var evaluationPattern = regexp.MustCompile(`^s4ql: (?:(integer overflow|division by zero|real result that is not finite|length of randomblob that is NULL or below 1|text that is not valid UTF-8 or has the character NUL) in ([-+*/]|randomblob|cast|char|sum|avg|total)|(subquery used as a value gave more than one row)) \(at offset (\d+)\)$`)
 
 // EvaluationOf the message of an evaluation error, as [expr.Error] writes it, such as "s4ql: integer
 // overflow in + (at offset 17)": the error with its kind, of [EvaluationKinds] or [JSONKinds], its operator, and
@@ -2139,12 +2141,12 @@ func EvaluationOf(message string) (*expr.Error, bool) {
 		return &expr.Error{Kind: ErrSubqueryRows, Span: stmt.Span{Start: offset}}, err == nil
 	}
 	e := &expr.Error{Op: map[string]stmt.ExpressionKind{"+": stmt.ExprAdd, "-": stmt.ExprSubtract, "*": stmt.ExprMultiply, "/": stmt.ExprDivide, "randomblob": stmt.ExprCall, "cast": stmt.ExprCall, "char": stmt.ExprCall}[m[2]]}
-	if m[2] == "sum" || m[2] == "avg" {
+	if m[2] == "sum" || m[2] == "avg" || m[2] == "total" {
 		if m[1] != "real result that is not finite" {
 			return nil, false
 		}
 		e.Op = stmt.ExprAggregate
-		e.Aggregate = map[string]stmt.Aggregate{"sum": stmt.AggSum, "avg": stmt.AggAvg}[m[2]]
+		e.Aggregate = map[string]stmt.Aggregate{"sum": stmt.AggSum, "avg": stmt.AggAvg, "total": stmt.AggTotal}[m[2]]
 	}
 	if m[2] == "randomblob" {
 		e.Function = stmt.FuncRandomblob

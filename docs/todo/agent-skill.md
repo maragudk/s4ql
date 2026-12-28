@@ -1015,9 +1015,9 @@ Where the obvious rewrite gives other rows:
 - `column named twice in GROUP BY`
   - Two terms of GROUP BY are one expression, also by the alias or the position of a result column. The offset is that of the later term. **Instead:** Leave out the later one.
   - `select user_id, count(*) from posts group by user_id, user_id` → `select user_id, count(*) from posts group by user_id`
-- `aggregate other than count, min, max, sum, or avg`
-  - An expression or select list calls `total`, `group_concat`, or `string_agg` (except in DEFAULT, VALUES, and RETURNING). The offset is that of the name of the function.
-  - **Instead:** No rewrite as one statement is known to give these rows; read the rows, ordered by the columns of GROUP BY, and compute group\_concat, total, or another aggregate in the application.
+- `aggregate other than count, min, max, sum, avg, or total`
+  - An expression or select list calls `group_concat` or `string_agg` (except in DEFAULT, VALUES, and RETURNING). The offset is that of the name of the function.
+  - **Instead:** No rewrite as one statement is known to give these rows; read the rows, ordered by the columns of GROUP BY, and compute group\_concat or another aggregate in the application.
   - `select user_id, group_concat(title) from posts group by user_id` → `select user_id, title from posts order by user_id, id` and `select user_id, count(*) as n from posts group by user_id`
 - `count without *`
   - A call of `count` has no argument and no `*`, as in `count()`. SQLite reads `count()` as `count(*)`. The offset is that of the closing parenthesis.

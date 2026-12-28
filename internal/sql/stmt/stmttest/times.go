@@ -303,7 +303,7 @@ func (s *timeSequence) draw(d *timeDraw) Call {
 	case 16:
 		return d.call("select k, " + d.text() + ", s || " + d.form("day") + ", sec - " + d.form("sec") + ", jd - " + d.form("jd") + " from events" + d.where(""))
 	case 17:
-		return d.call("select count(*), max(at), min(" + d.form("at") + "), sum(sec - " + d.form("sec") + "), avg(jd - " + d.form("jd") + ") from events" + d.where(""))
+		return d.call("select count(*), max(at), min(" + d.form("at") + "), sum(sec - " + d.form("sec") + "), avg(jd - " + d.form("jd") + callOrder(d.pick, "k", "k", "sec", "day") + ") from events" + d.where(""))
 	case 18:
 		return d.call("select day, count(*), max(sec) from events" + d.where("") + " group by day having " + d.pick("max(at) <= "+d.form("at"), "day = "+d.form("day"), "min(sec) < "+d.form("sec")) + d.pick("", " order by day"))
 	case 19:

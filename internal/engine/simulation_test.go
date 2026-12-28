@@ -3873,6 +3873,12 @@ func (r *run) verify(ctx context.Context) {
 			if failure := r.errorPlace(o, a); failure != "" {
 				r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
 			}
+			if failure, done := r.sums(o, a); done {
+				if failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				continue
+			}
 			if r.modelled(s) {
 				names := r.modelNames(s)
 				if failure := r.model(o, a, s.(*stmt.Select)); failure != "" {
@@ -3998,6 +4004,12 @@ func (r *run) verify(ctx context.Context) {
 		}
 		for _, a := range refused[k] {
 			o.at(a)
+			if failure, done := r.sums(o, a); done {
+				if failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				continue
+			}
 			if s, _ := stmt.Check(a.src); a.answer.err == "not supported" && r.keyed(s) {
 				if failure := r.keyRefusal(o, a, s); failure != "" {
 					r.violate(ctx, "the statement %v, %q, at commit %v %v", a.id, a.src, k, failure)
@@ -4487,6 +4499,12 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			s, _ := stmt.Check(a.src)
 			if failure := r.errorPlace(o, a); failure != "" {
 				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+			}
+			if failure, done := r.sums(o, a); done {
+				if failure != "" {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+				}
+				continue
 			}
 			if a.answer.err == "not supported" && r.keyed(s) {
 				if failure := r.keyRefusal(o, a, s); failure != "" {
@@ -5678,6 +5696,30 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 	return modelNames{"join", "joins", "joins: "}
 }
 
+// sums checks the attempt a, whose outcome is known, against the rules for the order in which a sum, an avg, or a total adds the rows of a
+// group, on the database of o, the state that it saw, as [oracle.sumsOf] and [oracle.sumsMove] say. It gives what is wrong,
+// and whether there is nothing else to check.
+func (r *run) sums(o *oracle, a *attempt) (failure string, done bool) {
+	r.t.Helper()
+	if a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
+		return "", false
+	}
+	rules, ok := o.sumsOf(r.t, a.src, a.call.Args)
+	if !ok {
+		return "", false
+	}
+	if failure, done = rules.judge(a.src, a.call.Args, a.answer); done {
+		r.event("adding: " + a.answer.err + " where the order of a sum of reals is open")
+		return failure, true
+	}
+	if s, _ := stmt.Check(a.src); a.query && !a.partial && a.state == succeeded {
+		if _, ok := s.(*stmt.Select); ok {
+			failure = o.sumsMove(r.t, a.src, oracleValues(a.args), a.answer)
+		}
+	}
+	return failure, failure != ""
+}
+
 // model checks the attempt a of s, a join, a SELECT DISTINCT, a count(distinct x), a select over a body, or a
 // window function, against SQLite on the database of o, the state that it saw, as [judgeJoin], [judgeDistinct],
 // [judgeCountDistinct], [judgeBody], and [judgeWindow] say, by the path that its engine is forced to. A select of the
@@ -6781,7 +6823,7 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 90}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 60}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 70}, {stmttest.Crossed, 40}, {stmttest.UnionOrder, 40}, {stmttest.InsertOrder, 40}, {stmttest.LimitText, 40}, {stmttest.BodyChain, 40}, {stmttest.Ordered, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 90}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 60}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 70}, {stmttest.Crossed, 40}, {stmttest.UnionOrder, 40}, {stmttest.InsertOrder, 40}, {stmttest.LimitText, 40}, {stmttest.BodyChain, 40}, {stmttest.OrderedSums, 40}, {stmttest.Ordered, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
@@ -7435,6 +7477,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const drawn = "the answer depends on the draw of a direction: "
 	drawnFinds := []string{drawn, " with other rows: the engine gives", " with another error: the engine gives", " with other rows before its error: the engine gives", " with its rows in another order: the engine gives",
 		" has statement.direction ", " has statement.bodies.direction ", " has statement.join.direction ", " has statement.arms.rows ", " has statement.bodies.rows "}
+	// addedInAnyOrder is an overflow of a sum that SQLite adds without one, in the two ways in which the judge of a text says it.
+	const overflowsAlone, overflowsBeside = ` gives "1/1: integer overflow", which no operator of the text has`, " gives 1/1: integer overflow () and SQLite columns "
+	addedInAnyOrder := []string{overflowsAlone, overflowsBeside}
 	const armRows = `the event of the compound select has statement.arms.rows "`
 	// otherZeroShown is of a select that differs from SQLite's answer, asked in every way that shows the other zero of a
 	// column, in the signs of zeros alone.
@@ -9076,7 +9121,20 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of the orders of a UNION beside a UNION ALL, and of the record of the groups.
 		{"unionAllLast", defaultWorkload, "default", stmttest.UnionOrder, []string{", and SQLite ", invented}},
 		{"armsUnsorted", defaultWorkload, "default", stmttest.UnionOrder, []string{", and SQLite "}},
-		{"sumsOneOrder", defaultWorkload, "default", stmttest.UnionOrder, []string{", and a sum of it overflows in some order of its rows"}},
+		{"sumsOneOrder", defaultWorkload, "default", stmttest.UnionOrder, []string{", and SQLite "}},
+		// The bugs of the order of a sum: values added in another order than that of the call, or without the correction, and sums
+		// whose order is open that run.
+		{"callOrderIgnored", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite "}, addedInAnyOrder...)},
+		{"sumReverse of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite "}, addedInAnyOrder...)},
+		{"sumPlain of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, []string{", and SQLite "}},
+		{"callOrderTied", defaultWorkload, "default", stmttest.OrderedSums, []string{", and the rules refuse it with one of "}},
+		{"callOrderMixed", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
+		{"callOrderFreeInSubquery", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
+		{"callOrderFreeInJoin", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
+		{"callOrderFreeInBody", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
+		{"callOrderFreeBesideWindow", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
+		{"callOrderFreeInHaving", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
+		{"callOrderFreeInOrder", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
 		{"longGroupsRefused", defaultWorkload, "default", stmttest.UnionOrder, []string{"the engine refuses it after the rows ", ": the engine refuses it with "}},
 		// The bugs of the order in which an insert takes the rows of a select, and of the rows of a body.
 		{"meetsTaken", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with ", ", and SQLite ", ": it upserts the row "}},
@@ -9102,7 +9160,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupsTurnWindow", defaultWorkload, "default", stmttest.BodyChain, []string{", and SQLite ", lost, invented, ": it upserts the row "}},
 		{"meetsArmsSame", defaultWorkload, "default", stmttest.BodyChain, []string{", and SQLite ", lost, invented, ": it upserts the row "}},
 		{"selectedCascaded", defaultWorkload, "default", stmttest.BodyChain, []string{", and the rules refuse it with ", ": it upserts the row "}},
-		{"distinctOrders", defaultWorkload, "default", stmttest.BodyChain, []string{", and a sum of it overflows in some order of its rows", ", and SQLite ", lost, invented, ": it upserts the row "}},
+		{"distinctOrders", defaultWorkload, "default", stmttest.BodyChain, []string{", and SQLite ", lost, invented, ": it upserts the row "}},
 		// The bugs of the order of rows, of the rows before an error, and of the columns of REAL and BLOB.
 		{"returningFilterSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
 		{"returningNestedSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
@@ -9138,18 +9196,26 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The insert, or the rows of its table after it.
 		"groupsKnowWhere": ` where (q\d+\.)?g (=|in) | where exists | group by q\d+\.k, q\d+\.k` + ofChains, "groupsKnowNothing": ` where (q\d+\.)?g (=|in) ` + ofChains, "groupsLoseBody": ` join m as q\d+ on ` + ofChains,
 		"groupsReadForward": ` left join ` + ofChains, "groupsExistsLast": ` where exists ` + ofChains, "groupsRowConstant": ` group by q\d+\.\w, q\d+\.\w` + ofChains, "groupsTakeArm": ` union all ` + ofChains, "groupsTurnWindow": ` over \(\)` + ofChains,
-		"distinctOrders": `select distinct ` + ofChains, "meetsArmsSame": ofInserts, "selectedCascaded": ` into parents .*\bchildren\b|\* from (parents|children) order by k|of the table (parents|children)\b`,
+		"callOrderFreeInBody": `\bfrom x\b|\) as x\b`,
+		"distinctOrders":      `select distinct ` + ofChains, "meetsArmsSame": ofInserts, "selectedCascaded": ` into parents .*\bchildren\b|\* from (parents|children) order by k|of the table (parents|children)\b`,
 		"meetsTaken": ofInserts, "meetsUnmoved": ` do update set [ku] = |of the table [dw]\b`, "meetsZeroSame": ` (into|from) d\b|of the table d\b`, "mergedDescends": ofInserts, "mergedDrawn": ofInserts, "meetsInKey": ` (into|from) w\b|of the table w\b`,
 		"lowerUnicode": `lower\(` + written(`[^\x00-\x7f]`), "hexNull": `hex\(` + written(`(""|null)`), "hexLower": `hex\(` + written(`"[^"]*[a-f]`),
 		"concatTurned": `\|\|` + written(""), "concatNull": `\|\|` + written("null"),
 		"jsonComma": `->`, "jsonFirstName": `->`, "jsonMalformedNull": `->`, "jsonLastOff": `\[#-`, "jsonSplitName": `a\.b`, "jsonMissingNull": `->`,
 		"jsonSpace": ` -> `, "jsonCanonical": ` -> `, "jsonEscaped": ` ->> `, "jsonNullText": ` ->> `, "jsonTrueAny": ` ->> `, "jsonWide": ` ->> `,
 	}
+	// A sum with an order adds integers up that overflow in another one, and one without adds integers beside reals as if in any.
+	anOrder, bothKinds := regexp.MustCompile(`(?i)\b(sum|avg|total)\([^)]* order by `), regexp.MustCompile(`\(case when `)
+	inAnOrder := map[string]*regexp.Regexp{overflowsAlone: anOrder, overflowsBeside: anOrder}
+	ofBoth := map[string]*regexp.Regexp{overflowsAlone: bothKinds, overflowsBeside: bothKinds}
 	// causes are the violations of a bug that others give too, by the text that is among its finds, with what the statement
 	// must hold for the bug to cause it.
 	causes := map[string]map[string]*regexp.Regexp{
-		"sumEmptyZero":      {`, and SQLite columns "`: regexp.MustCompile(`\bsum\(`)},
-		"sumPlain":          {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`)},
+		"sumEmptyZero":     {`, and SQLite columns "`: regexp.MustCompile(`\bsum\(`)},
+		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`)},
+		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder,
+		"callOrderMixed": ofBoth, "callOrderFreeInSubquery": ofBoth, "callOrderFreeInJoin": ofBoth, "callOrderFreeInBody": ofBoth,
+		"callOrderFreeBesideWindow": ofBoth, "callOrderFreeInHaving": ofBoth, "callOrderFreeInOrder": ofBoth,
 		"foreignFirstChild": {" in SQLite, and its caller read columns ": regexp.MustCompile(`\bdelete `)},
 		"pointsLast":        {": NOT NULL constraint failed: ": regexp.MustCompile(` in \(`)},
 		"pointsWrongColumn": {": NOT NULL constraint failed: ": regexp.MustCompile(` in \(`)},
@@ -9166,127 +9232,135 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
-		"columnsKept":             "from relay where v >= 0",
-		"countBackward":           "aggregate query",
-		"timePerSubquery":         "(select ",
-		"countOutsideTx":          " (write), which began at commit ",
-		"aggSubqueryOutsideTx":    "aggregate subquery in a write transaction: ",
-		"groupScalarOutside":      "aggregate subquery in a write transaction: ",
-		"groupHavingZero":         "a select of LIMIT 0 computes nothing and gives no row",
-		"groupHavingLate":         " having ",
-		"groupHavingNull":         " having ",
-		"groupLimitRejected":      " having ",
-		"groupRankZero":           "a select of LIMIT 0 computes nothing and gives no row",
-		"groupKeyLate":            " / (k - ",
-		"groupRankLast":           " limit 1)",
-		"sortUncharged":           "g || g as n from spool_probe order by n",
-		"distinctLimitFirst":      " limit ",
-		"distinctUnsorted":        " distinct ",
-		"distinctIndexUnique":     " distinct ",
-		"distinctSubquery":        " distinct ",
-		"countDistinctNull":       "count(distinct ",
-		"countDistinctIgnored":    "count(distinct ",
-		"countDistinctNeighbors":  "count(distinct ",
-		"countDistinctShared":     "count(distinct ",
-		"countDistinctZeros":      "h * 0.0)",
-		"countDistinctKeepSet":    " group by ",
-		"countDistinctFirstGroup": " group by ",
-		"valueSetForgotten":       "count(distinct ",
-		"windowCountAfterLimit":   " limit ",
-		"windowCountRunning":      "count(*) over ()",
-		"windowCountGroupRows":    " group by ",
-		"windowPartitionLost":     "partition by ",
-		"windowPartitionNull":     "partition by ",
-		"windowRestartAlways":     "row_number()",
-		"windowStatementOrder":    "row_number()",
-		"windowOutputOrder":       "row_number()",
-		"windowDescAscends":       "row_number()",
-		"windowNullsLast":         "row_number()",
-		"windowSecondShared":      "row_number()",
-		"bodyWindowMerged":        " over (",
-		"carriedLazy":             " over (",
-		"groupRepeatedOnce":       " group by ",
-		"carriedItemsLost":        " over (",
-		"differenceUnsigned":      " group by z",
-		"differenceSigned":        " group by z",
-		"callsTaken":              " group by c",
-		"callsRefused":            " group by c",
-		"unionsJoined":            " union all ",
-		"unionAllLast":            " union all ",
-		"windowBodyScanned":       "row_number()",
-		"bodyDistinctSorted":      "(select distinct ",
-		"bodyGroupsAscend":        " group by ",
-		"armsUnsorted":            " * 0.0",
-		"sumsOneOrder":            "sum(",
-		"longGroupsRefused":       " group by ",
-		"longGroupsGiven":         " group by ",
-		"unionsJoinedUnsigned":    " union all ",
-		"carriedLate":             " over (",
-		"carriedUnnamed":          " over (",
-		"carriedTermsLost":        " over (",
-		"carriedOnce":             " over (",
-		"carriedErrorLost":        " over (",
-		"carriedUnfiltered":       " over (",
-		"carriedGroupFirst":       " group by ",
-		"carriedGroupWritten":     " max(k), min(b)",
-		"carriedGroupEvery":       " group by ",
-		"carriedBeforeHaving":     " having ",
-		"bodyRandomTwice":         "randomblob(b)",
-		"bodyRandomWritten":       "randomblob(c + 1)",
-		"bodyRandomOnce":          "randomblob(b)",
-		"bodyNumberOnce":          "partition by ",
-		"bodyTotalLimited":        " limit ",
-		"returningOld":            "update ",
-		"returningGone":           "delete ",
-		"returningNothing":        " do nothing returning ",
-		"returningUncharged":      "update spool_probe set g = g || 'y' returning g, g",
-		"nameOnFirst":             " join ",
-		"namePendingLost":         " is null",
-		"nameAmbiguous":           " join ",
-		"nameGroupAlias":          " group by ",
-		"nameGroupRange":          " order by ",
-		"nameOrderColumn":         " order by ",
-		"nameFromZero":            " order by ",
-		"nameTableColumns":        " order by ",
-		"nameStarOne":             "*",
-		"nameStarLast":            "*, ",
-		"nameOneSpelling":         " group by ",
-		"returningLikeEarly":      " escape ",
-		"nameValuePosition":       " 2 as n, v, k, i from batches order by n",
-		"bodyListByName":          "with /*",
-		"unionKeeps":              " union select ",
-		"unionWithinArms":         " union select ",
-		"unionNulls":              " union select ",
-		"unionAllDrops":           " union all select ",
-		"unionLastNames":          " union ",
-		"unionLimitPerArm":        " limit ",
-		"unionOrderFirst":         " order by ",
-		"bodyShadowIgnored":       "with /*",
-		"likeCase":                " like ",
-		"likeFoldsAll":            " like ",
-		"likeByte":                " like ",
-		"likePercentOne":          " like ",
-		"likeEscapeIgnored":       " like ",
-		"likeEscapeAny":           "ESCAPE expression must be a single character",
-		"likeNullFalse":           " like ",
-		"likeSwapped":             " like ",
-		"likeNumber":              " like ",
-		"likePrefix":              " like ",
-		"nestedNameOutward":       " join ",
-		"nestedNameArgument":      " join ",
-		"nestedNamesLost":         " on r.k = q.g",
-		"nestedColumnEnds":        "nope",
-		"nestedScalarOrder":       " group by q.",
-		"nestedBranchEarly":       " returning k, ",
-		"nestedNotGoesOn":         " not exists (",
-		"nestedKeysMerged":        " as x on x.",
-		"nestedSpellings":         " distinct ",
-		"nestedOrderDropped":      "(select distinct ",
-		"nestedAscending":         " desc",
-		"returningNestedSwaps":    "(select ",
-		"returningInsertSwaps":    "insert ",
-		"joinWholeReal":           " join ",
-		"subqueryBlobEmpty":       "(select ",
+		"columnsKept":               "from relay where v >= 0",
+		"countBackward":             "aggregate query",
+		"timePerSubquery":           "(select ",
+		"countOutsideTx":            " (write), which began at commit ",
+		"aggSubqueryOutsideTx":      "aggregate subquery in a write transaction: ",
+		"groupScalarOutside":        "aggregate subquery in a write transaction: ",
+		"groupHavingZero":           "a select of LIMIT 0 computes nothing and gives no row",
+		"groupHavingLate":           " having ",
+		"groupHavingNull":           " having ",
+		"groupLimitRejected":        " having ",
+		"groupRankZero":             "a select of LIMIT 0 computes nothing and gives no row",
+		"groupKeyLate":              " / (k - ",
+		"groupRankLast":             " limit 1)",
+		"sortUncharged":             "g || g as n from spool_probe order by n",
+		"distinctLimitFirst":        " limit ",
+		"distinctUnsorted":          " distinct ",
+		"distinctIndexUnique":       " distinct ",
+		"distinctSubquery":          " distinct ",
+		"countDistinctNull":         "count(distinct ",
+		"countDistinctIgnored":      "count(distinct ",
+		"countDistinctNeighbors":    "count(distinct ",
+		"countDistinctShared":       "count(distinct ",
+		"countDistinctZeros":        "h * 0.0)",
+		"countDistinctKeepSet":      " group by ",
+		"countDistinctFirstGroup":   " group by ",
+		"valueSetForgotten":         "count(distinct ",
+		"windowCountAfterLimit":     " limit ",
+		"windowCountRunning":        "count(*) over ()",
+		"windowCountGroupRows":      " group by ",
+		"windowPartitionLost":       "partition by ",
+		"windowPartitionNull":       "partition by ",
+		"windowRestartAlways":       "row_number()",
+		"windowStatementOrder":      "row_number()",
+		"windowOutputOrder":         "row_number()",
+		"windowDescAscends":         "row_number()",
+		"windowNullsLast":           "row_number()",
+		"windowSecondShared":        "row_number()",
+		"bodyWindowMerged":          " over (",
+		"carriedLazy":               " over (",
+		"groupRepeatedOnce":         " group by ",
+		"carriedItemsLost":          " over (",
+		"differenceUnsigned":        " group by z",
+		"differenceSigned":          " group by z",
+		"callsTaken":                " group by c",
+		"callsRefused":              " group by c",
+		"unionsJoined":              " union all ",
+		"unionAllLast":              " union all ",
+		"windowBodyScanned":         "row_number()",
+		"bodyDistinctSorted":        "(select distinct ",
+		"bodyGroupsAscend":          " group by ",
+		"armsUnsorted":              " * 0.0",
+		"sumsOneOrder":              "sum(",
+		"callOrderIgnored":          " order by ",
+		"callOrderTied":             " under an ORDER BY in the call that can tie",
+		"callOrderMixed":            "(case when ",
+		"callOrderFreeInSubquery":   "(select ",
+		"callOrderFreeInJoin":       "join parts as y",
+		"callOrderFreeBesideWindow": "count(*) over ()",
+		"callOrderFreeInHaving":     " having ",
+		"callOrderFreeInOrder":      " group by g order by ",
+		"longGroupsRefused":         " group by ",
+		"longGroupsGiven":           " group by ",
+		"unionsJoinedUnsigned":      " union all ",
+		"carriedLate":               " over (",
+		"carriedUnnamed":            " over (",
+		"carriedTermsLost":          " over (",
+		"carriedOnce":               " over (",
+		"carriedErrorLost":          " over (",
+		"carriedUnfiltered":         " over (",
+		"carriedGroupFirst":         " group by ",
+		"carriedGroupWritten":       " max(k), min(b)",
+		"carriedGroupEvery":         " group by ",
+		"carriedBeforeHaving":       " having ",
+		"bodyRandomTwice":           "randomblob(b)",
+		"bodyRandomWritten":         "randomblob(c + 1)",
+		"bodyRandomOnce":            "randomblob(b)",
+		"bodyNumberOnce":            "partition by ",
+		"bodyTotalLimited":          " limit ",
+		"returningOld":              "update ",
+		"returningGone":             "delete ",
+		"returningNothing":          " do nothing returning ",
+		"returningUncharged":        "update spool_probe set g = g || 'y' returning g, g",
+		"nameOnFirst":               " join ",
+		"namePendingLost":           " is null",
+		"nameAmbiguous":             " join ",
+		"nameGroupAlias":            " group by ",
+		"nameGroupRange":            " order by ",
+		"nameOrderColumn":           " order by ",
+		"nameFromZero":              " order by ",
+		"nameTableColumns":          " order by ",
+		"nameStarOne":               "*",
+		"nameStarLast":              "*, ",
+		"nameOneSpelling":           " group by ",
+		"returningLikeEarly":        " escape ",
+		"nameValuePosition":         " 2 as n, v, k, i from batches order by n",
+		"bodyListByName":            "with /*",
+		"unionKeeps":                " union select ",
+		"unionWithinArms":           " union select ",
+		"unionNulls":                " union select ",
+		"unionAllDrops":             " union all select ",
+		"unionLastNames":            " union ",
+		"unionLimitPerArm":          " limit ",
+		"unionOrderFirst":           " order by ",
+		"bodyShadowIgnored":         "with /*",
+		"likeCase":                  " like ",
+		"likeFoldsAll":              " like ",
+		"likeByte":                  " like ",
+		"likePercentOne":            " like ",
+		"likeEscapeIgnored":         " like ",
+		"likeEscapeAny":             "ESCAPE expression must be a single character",
+		"likeNullFalse":             " like ",
+		"likeSwapped":               " like ",
+		"likeNumber":                " like ",
+		"likePrefix":                " like ",
+		"nestedNameOutward":         " join ",
+		"nestedNameArgument":        " join ",
+		"nestedNamesLost":           " on r.k = q.g",
+		"nestedColumnEnds":          "nope",
+		"nestedScalarOrder":         " group by q.",
+		"nestedBranchEarly":         " returning k, ",
+		"nestedNotGoesOn":           " not exists (",
+		"nestedKeysMerged":          " as x on x.",
+		"nestedSpellings":           " distinct ",
+		"nestedOrderDropped":        "(select distinct ",
+		"nestedAscending":           " desc",
+		"returningNestedSwaps":      "(select ",
+		"returningInsertSwaps":      "insert ",
+		"joinWholeReal":             " join ",
+		"subqueryBlobEmpty":         "(select ",
 	}
 	// witness matches the statement of the violations that count as a bug's own, where the text of
 	// the violation says nothing of the statement that the bug breaks.

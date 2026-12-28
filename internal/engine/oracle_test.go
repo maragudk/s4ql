@@ -324,8 +324,8 @@ func newInventedPair(t *testing.T) *pair {
 //     an operator of the statement has where SQLite computes it: in the order of the text or in its own, in a select
 //     in parentheses alone, or in an expression without a column alone.
 //   - A refusal is one that the rules of s4ql give, by its whole message, as [ruledRefusals] lists them.
-//   - An integer overflow of a sum that [stmttest.SumsJoined] reports is one of some order of its rows, and is there
-//     where one is.
+//   - A sum, an avg, or a total without an ORDER BY overflows where some order of its rows does, as [stmttest.AnyOrder]
+//     has SQLite tell, and one of reals is refused as [sumRules] says.
 //   - Every other error is SQLite's.
 //
 // SQLite's database is as it was before.
@@ -338,6 +338,11 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		return failure
 	}
 	args := oracleArgs(c.Args)
+	if rules, ok := o.sumsOf(t, c.Src, c.Args); ok {
+		if failure, done := rules.judge(c.Src, c.Args, got); done {
+			return failure
+		}
+	}
 	readOnly := slices.Equal(o.unlimited(t, "pragma query_only").rows, []string{"1"})
 	// meets is the refusal of an insert whose rows can meet in an order that nothing in the text decides.
 	meets, sure := "", true
@@ -394,6 +399,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	if err != nil {
 		return fail("%v", err)
 	}
+	r.Tied = o.tied
 	// A literal or an argument over the length limit has its error before a refusal of a type.
 	if o.prepare(t, c.Src) == nil && (got.err != tooBig || !o.tooLong(args) && !r.LongLiteral()) {
 		rules := ruledRefusals(t, o, s, args, readOnly || strings.HasPrefix(got.err, "8/"))
@@ -416,13 +422,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	if unknown := o.disagrees(t, c.Src, args, got, theirs, want); unknown != "" {
 		return unknown
 	}
-	// A sum over a join with a UNION ALL fails where some order of its rows does.
-	overflows := stmttest.SumsJoined(s, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }) &&
-		o.trial(t, stmttest.SplitSums(c.Src), args, false).err == stmttest.GivenOverflow
 	if got.err == "" {
-		if overflows {
-			return fail("the engine gives %v, and a sum of it overflows in some order of its rows", got)
-		}
 		if sel, ok := s.(*stmt.Select); ok && theirs.err == tooBig && stmttest.GroupsRepeated(sel) && o.trial(t, stmttest.Unordered(c.Src), args, true).err == tooBig {
 			return fail("the engine gives %v, and SQLite's record of a row has the value of two names twice: %v", got, theirs)
 		}
@@ -455,29 +455,14 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			want.columns, want.rows = "", nil
 		}
 		sel, isSelect := s.(*stmt.Select)
-		kind := ""
 		if got.String() != want.String() {
-			switch {
-			case !isSelect || got.columns != want.columns:
-			case stmttest.ShowsOne(sel) && sameButZeros(zeroColumns(t, o, sel, args), false, got.rows, want.rows) && otherZero(t, o, c.Src, args, sel, got, want):
-				kind = otherZeroKind
-			default:
-				kind = ordersOtherwise(t, o, c.Src, args, sel, got)
-			}
-			if kind == "" {
+			if !isSelect || got.columns != want.columns || !stmttest.ShowsOne(sel) || !sameButZeros(zeroColumns(t, o, sel, args), false, got.rows, want.rows) || !otherZero(t, o, c.Src, args, sel, got, want) {
 				return fail("the engine gives %v, and SQLite %v", got, want)
 			}
-			o.y.excused(kind)
+			o.y.excused(otherZeroKind)
 		}
 		if isSelect && len(got.rows) > 0 {
-			// The reals of a sum can be those of another path, as [ordersOtherwise] says.
-			failure := ""
-			if kind == otherSumKind {
-				failure = o.straysOtherwise(t, c.Src, args, sel, got)
-			} else {
-				failure = o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel))
-			}
-			if failure != "" {
+			if failure := o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel)); failure != "" {
 				return fail("the engine gives the rows %q in order, and SQLite %q: %v", got.rows, want.rows, failure)
 			}
 		}
@@ -519,11 +504,6 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			if e == "" && (!joins(s) || !ofValue(raised.err)) {
 				// SQLite computes what names no table of a join before it reads a row, unless it is an operator of r.
 				e = raised.err
-			}
-			if e == "1/1: integer overflow" && (isSelect && kind == otherSumKind || r.Raised(raised.err) == "" && stmttest.ReadsBody(s) && want.err == "") {
-				// SQLite adds the integers of got without an overflow, on another path or in the text of the statement itself, whose
-				// rows a body can give in another order than that of this text. An abs has an error of its own.
-				continue
 			}
 			if e != "" {
 				return fail("the engine gives %v, and a value of the text has the error %q", got, e)
@@ -577,7 +557,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	if sel, ok := s.(*stmt.Select); ok && message == tooBig && o.sortsTooBig(t, c.Src, sel, args) {
 		return given()
 	}
-	if overflows && message == stmttest.GivenOverflow || o.due(t, r, s, args, message) {
+	if o.due(t, r, s, args, message) {
 		return given()
 	}
 	if sel, ok := s.(*stmt.Select); ok && stmttest.ComputesGroups(sel) {
@@ -636,24 +616,6 @@ func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []str
 		return all
 	}
 	return stmttest.Strays(valuesOf(rows), valuesOf(all.rows), keys)
-}
-
-// straysOtherwise is [oracle.strays] of the rows of the answer got for the select s with the text src, against those of
-// each path that gives them all to the bit: one of these must have them in order.
-func (o *oracle) straysOtherwise(t testing.TB, src string, args []any, s *stmt.Select, got answer) string {
-	t.Helper()
-	failure := ""
-	for text, a := range pathAnswers(t, o, src, args, s) {
-		if a.String() != got.String() {
-			continue
-		}
-		r, err := stmttest.Raise(text, o.limit)
-		is.NotError(t, err, text)
-		if failure = o.strays(t, r, args, got.rows, stmttest.ShowsOne(s)); failure == "" {
-			return ""
-		}
-	}
-	return failure
 }
 
 // trial runs the text src with those of args that it names, without the length limit unless limited, and leaves
@@ -977,7 +939,6 @@ func TestPair_excuses(t *testing.T) {
 		{kind: excusedGroupTooBig, setup: []string{"create table g (k int primary key, a text, b text, n int) strict, without rowid", "insert into g values (1, '" + long(350) + "', 'y', 3)"}, src: "select a || a, count(*) from g group by a || a"},
 		{kind: excusedUniqueOrder, setup: []string{"create table q (k int primary key, n int unique, v int) strict, without rowid", "create index qv on q (v desc)", "insert into q values (1, 1, 1), (2, 2, 2)"}, src: "update q set n = n - 1"},
 		{kind: otherZeroKind, setup: []string{"create table z (k int primary key, x real) strict, without rowid", "create index zx on z (x desc)", "insert into z values (1, -1.0), (2, 1.0)"}, src: "select x * 0.0, count(*) over () from z group by x * 0.0"},
-		{kind: "a sum that SQLite gives on another path", setup: []string{"create table f (k int primary key, x real) strict, without rowid", "create index fx on f (x desc)", "insert into f values (1, 0.1), (2, 1e100), (3, 0.3), (4, -1e100), (5, 1e16), (6, 0.7), (7, 1e84), (8, -1e84)"}, src: "select sum(x) from (select x, count(*) over () as n from f)"},
 		{kind: excusedDrop, setup: append(base[:len(base):len(base)], "create index t_u on t (u)"), src: "alter table t drop column u"},
 		{kind: excusedReturningTooBig, setup: []string{"create table l (k int primary key, s text) strict, without rowid", "insert into l values (1, '" + long(600) + "')"}, src: "delete from l where k = 1 returning s, s"},
 		{kind: excusedArithmeticType, setup: base, src: "select k from t where s + 1 = 1"},

@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 // addingDuo has tables whose reals cancel in part, so that each order in which they are added gives another sum: t with a
@@ -99,6 +102,28 @@ func TestEngine_callOrder(t *testing.T) {
 			d.run(src).ok()
 			d.same()
 		}
+	})
+
+	t.Run("should follow the order of the call in a correlated subquery", func(t *testing.T) {
+		d := newDuo(t, 0, "create table a (k int primary key, g int) strict, without rowid", "create table b (g int, k int, r real, i int, primary key (g, k)) strict, without rowid",
+			"insert into a values (1, 1), (2, 1), (3, 2)",
+			"insert into b values (1, 1, 1e100, 1), (1, 2, -1e100, 9223372036854775807), (1, 3, 1e60, -1), (1, 4, -1e60, 1), (1, 5, 1.0, null), (2, 1, 1.0, 9223372036854775807), (2, 2, 3.0, 5)")
+		for _, src := range []string{
+			"select k, (select sum(y.r order by y.k desc) from b as y where y.g = x.g) as s from a as x order by k",
+			"select k, (select sum(y.r order by y.k) from b as y where y.g = x.g) as s, (select sum(y.r order by y.k desc) from b as y where y.g = x.g) as u from a as x order by k",
+			"select k, (select avg(y.i order by y.k desc) from b as y where y.g = x.g) as s from a as x order by k",
+			"select k from a as x where 1.0 in (select sum(y.r order by y.k desc) from b as y where y.g = x.g group by y.g) order by k",
+			"update a set g = 3 where (select avg(y.i order by y.k desc) from b as y where y.g = a.g) > 1.0",
+		} {
+			d.run(src).ok()
+		}
+		d.same()
+	})
+
+	t.Run("should give the error of a write in a read-only transaction before a refusal of a sum in SET", func(t *testing.T) {
+		d := newDuo(t, 0, "create table a (k int primary key, r real) strict, without rowid", "insert into a values (1, 1.0)")
+		is.NotError(t, d.i.c.BeginReadOnly(t.Context()))
+		is.Equal(t, "8/8: attempt to write a readonly database", d.i.exec("update a set r = (select sum(b.r) from a as b)").err)
 	})
 
 	t.Run("should take a sum of reals whose rows can be added in one way only", func(t *testing.T) {
@@ -196,6 +221,10 @@ func TestEngine_callOrder(t *testing.T) {
 				is.Equal(t, "1/1: integer overflow", d.i.query(src).err, src)
 			}
 		}
+		// Also where the rows can come in one order only, or all add the same.
+		for _, src := range []string{"select avg(9223372036854775807) from t", "select g, total(i + 9223372036854775807 - i) from t where i < 0 group by g"} {
+			is.Equal(t, "1/1: integer overflow", d.i.query(src).err, src)
+		}
 		// An order in the call that settles the rows decides alone.
 		d.run("select sum(i order by k) from t").ok()
 		d.run("select avg(i order by k), total(i order by k) from t").ok()
@@ -253,4 +282,161 @@ func TestEngine_callOrder(t *testing.T) {
 			}
 		}
 	})
+}
+
+// sumRules are what the rules say of the sums, averages, and totals of a statement.
+type sumRules struct {
+	// due are the refusals of those that can add a real in several orders, any of which s4ql can give, and unsure those of
+	// calls that no model judges.
+	due, unsure []string
+	// tied are the offsets of those with an ORDER BY that can tie.
+	tied map[int]bool
+}
+
+// judge gives what is wrong with the answer got of the engine to the text src, in what the rules say of its sums: one of
+// the refusals must come before a row, where there is one. done is whether got is such a refusal.
+func (r sumRules) judge(src string, args []any, got answer) (failure string, done bool) {
+	switch {
+	case stmttest.RefusesOrder(got.message):
+		if !slices.Contains(slices.Concat(r.due, r.unsure), got.message) {
+			return fmt.Sprintf("%q with %#v: the engine refuses it with %q, and the rules with one of %q", src, args, got.message, r.due), true
+		}
+		if len(got.before) > 0 {
+			return fmt.Sprintf("%q with %#v: the engine refuses it after the rows %q", src, args, got.before), true
+		}
+		return "", true
+	case got.err == "" && len(r.due) > 0:
+		return fmt.Sprintf("%q with %#v: the engine gives %v, and the rules refuse it with one of %q", src, args, got, r.due), true
+	}
+	return "", false
+}
+
+// sumsOf gives [oracle.sumRules] of the text src with the arguments args of a call, where it can have a sum and its arguments are
+// those that s4ql binds. It has the oracle follow the ORDER BY of the calls that tie until the next text.
+func (o *oracle) sumsOf(t testing.TB, src string, args []any) (rules sumRules, ok bool) {
+	t.Helper()
+	o.tied, o.tiedIn = nil, src
+	s, err := stmt.Check(src)
+	if err != nil || s == nil || !stmttest.Adds(src) || len(unnamed(args)) != s.Parameters() || slices.ContainsFunc(unnamed(args), func(a any) bool { return refusal(a) != "" }) || o.prepare(t, src) != nil {
+		return sumRules{}, false
+	}
+	rules = o.sumRules(t, src, s, oracleArgs(args))
+	o.tied = rules.tied
+	return rules, true
+}
+
+// sumRules of the statement s of the text src with the arguments args, as SQLite binds them. The order of a call settles its rows as
+// that of a LIMIT does, by the rules and the models of these.
+func (o *oracle) sumRules(t testing.TB, src string, s stmt.Statement, args []any) sumRules {
+	t.Helper()
+	rules := sumRules{tied: map[int]bool{}}
+	for _, c := range stmttest.AddingCalls(src, s, args, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }) {
+		if c.Settled || !c.Real && !c.Ordered {
+			continue
+		}
+		open, sure := o.ties(t, c, args)
+		switch {
+		case !open:
+		case c.Real && sure:
+			rules.due = append(rules.due, c.Refusal())
+		case c.Real:
+			rules.unsure = append(rules.unsure, c.Refusal())
+		}
+		// The engine gives a value for one that can be a real only where it holds that the order settles its rows.
+		if open && c.Ordered && (sure || !c.Real) {
+			rules.tied[c.Offset] = true
+		}
+	}
+	return rules
+}
+
+// openLimits are the refusals of a LIMIT for its order on a select without DISTINCT and GROUP BY.
+var openLimits = []string{
+	"LIMIT without ORDER BY", "LIMIT under an ORDER BY that can tie", "LIMIT on a join without ORDER BY on all primary keys",
+	"LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
+	"LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
+}
+
+// ties reports whether the order of the call c can tie rows that do not add the same, and whether that is sure: it is not where no
+// model holds the select of its LIMIT.
+func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, sure bool) {
+	t.Helper()
+	s, err := stmt.Check(c.Limit)
+	if err != nil || s == nil || o.prepare(t, c.Limit) != nil {
+		return true, false
+	}
+	sel := s.(*stmt.Select)
+	args = stmttest.Used(c.Limit, args)
+	unknown := false
+	for _, what := range openLimits {
+		message := fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, sel.Limit.Span.Start)
+		if slices.Contains(ruledRefusals(t, o, s, args, false), message) {
+			return true, true
+		}
+		if sel.Body == nil && sel.Joins == nil && sel.Subqueries == nil {
+			continue
+		}
+		switch model := modelRefuses(t, o, stmttest.Call{Src: c.Limit, Args: args, Query: true}, answer{err: "not supported", message: message}); {
+		case model == "":
+			return true, true
+		case strings.Contains(model, "hold") || strings.Contains(model, "without a lookup"):
+			// A join that is refused hides whether its rows can tie.
+			unknown = true
+		}
+	}
+	// The models have integers for the reals, whose zeros tie and are two.
+	return unknown || c.Signed, false
+}
+
+// checkSums runs the call c on the engine if the rules refuse one of its sums, or no model says that they do not. It
+// gives what is wrong, and whether that is all there is to check: the engine must refuse what the rules do, before a row.
+func (p *pair) checkSums(c stmttest.Call, rules sumRules) (failure string, done bool) {
+	t := p.t
+	t.Helper()
+	s, _ := stmt.Check(c.Src)
+	if _, reads := s.(*stmt.Select); len(rules.due) == 0 && (len(rules.unsure) == 0 || !reads) {
+		return "", false
+	}
+	for n, i := range []*instance{p.i, p.other} {
+		if i == nil {
+			continue
+		}
+		var got answer
+		if c.Query {
+			got = i.queryValues(c.Src, values(c.Args))
+		} else {
+			got = i.execValues(c.Src, values(c.Args))
+		}
+		if failure, done := rules.judge(c.Src, c.Args, got); failure != "" || !done {
+			return failure, done
+		}
+		if n > 0 {
+			break
+		}
+		p.last = got
+		p.y.add(c.Src, got)
+		how := "refused"
+		if len(rules.due) == 0 {
+			how = "refused, where no model says whether the order can tie"
+		}
+		p.count("adding: " + how)
+		if failure := judgeForm(c, got, func(kind string) { p.count(c.RefusalKind(p.refusalKindOf(c), kind)) }); failure != "" {
+			return fmt.Sprintf("%q: %v", c.Src, failure), true
+		}
+	}
+	return "", true
+}
+
+// sumsMove gives what is wrong with the answer got of the engine to the select of the text src: another sum for the values of rows
+// that no ORDER BY tells apart from the smallest to the largest than the other way round. Of two zeros, a select can show either.
+func (o *oracle) sumsMove(t testing.TB, src string, args []any, got answer) string {
+	t.Helper()
+	if got.err != "" || !stmttest.Adds(src) {
+		return ""
+	}
+	up, down := o.trial(t, stmttest.Reordered(src, false), args, false), o.trial(t, stmttest.Reordered(src, true), args, false)
+	if up.err != "" || down.err != "" || sameButZeros(nil, false, up.rows, down.rows) {
+		return ""
+	}
+	return fmt.Sprintf("%q with %#v: the engine gives %v, and SQLite %v or %v by the order in which it adds rows that tie", src, args, got, up, down)
 }

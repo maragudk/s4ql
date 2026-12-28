@@ -86,6 +86,7 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 			return r, err
 		}
 		reversed := strings.Replace(sql, " order by "+read+" limit -1", " order by "+termsSQL(cols, p.Key, 0)+" limit -1", 1)
+		reversed = strings.Replace(reversed, "sum(r order by k)", "sum(r order by k desc)", 1)
 		reverse, err := query(reversed, nil)
 		if err != nil {
 			return r, err
@@ -95,7 +96,7 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 		r.Sensitive = first[3] != last[3]
 	}
 	if p.Computed && len(q.Having) > 0 && strings.Contains(sql, "sum(i)") {
-		_, err := query("select sum(i) from "+input+" group by "+src[q.GroupBy[0].Span.Start:q.GroupBy[0].Span.End], nil)
+		_, err := query(AnyOrder("select sum(i) from "+input+" group by "+src[q.GroupBy[0].Span.Start:q.GroupBy[0].Span.End], nil), nil)
 		if err != nil && err.Error() != "1/1: integer overflow" {
 			return r, err
 		}
@@ -509,7 +510,7 @@ func spoolSequence(r Rand, last int) []Call {
 			shuffle(r, order)
 		}
 		agg := choose("count(*)", "max(k)", "min(v)", "sum(k)")
-		list = append(list, agg+" as score", "sum(r)")
+		list = append(list, agg+" as score", choose("sum(r order by k)", "sum(r order by v desc, k)", "total(r order by k desc)"))
 		where := choose("", "", " where k >= 3", " where g >= 1", " where h is not null", " where v >= -2")
 		tail := where + " group by " + strings.Join(group, ", ")
 		if !t.predicate {
@@ -550,7 +551,7 @@ func spoolSequence(r Rand, last int) []Call {
 	// The six rows of g have both signs of zero, an order-sensitive
 	// sum and a maximum on a different row from the first input.
 	zero := choose("v", "r") + " * 0.0"
-	add("select " + zero + ", " + zero + ", max(k), sum(r) from batches where k <= 6 group by " + zero)
+	add("select " + zero + ", " + zero + ", max(k), sum(r order by k) from batches where k <= 6 group by " + zero)
 	add("select " + arithmetic + ", sum(i) from batches group by " + arithmetic + " having " + arithmetic + " is null" + choose("", " and count(*) > 0"))
 	for _, ref := range groupRefusals {
 		calls = append(calls, Call{Src: ref.sql, Query: true, Supported: strings.HasPrefix(ref.kind, "alias")})

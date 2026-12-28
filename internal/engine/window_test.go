@@ -1366,7 +1366,7 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 	if want = p.o.unlimited(t, c.Src, args...); got.err != "" || want.err != "" || !c.Query {
 		return ""
 	}
-	if !slices.Equal(rows(got), rows(want)) && (zeros.Results == nil || !sameButZeros(zeros.Results, ordered, got.rows, want.rows) || !otherZero(t, p.o, c.Src, args, s, got, want)) && ordersOtherwise(t, p.o, c.Src, args, s, got) == "" {
+	if !slices.Equal(rows(got), rows(want)) && (zeros.Results == nil || !sameButZeros(zeros.Results, ordered, got.rows, want.rows) || !otherZero(t, p.o, c.Src, args, s, got, want)) {
 		return fmt.Sprintf("%q with %#v: the engine gives %v %q, and SQLite %v %q", c.Src, c.Args, got, got.rows, want, want.rows)
 	}
 	return ""

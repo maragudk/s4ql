@@ -127,7 +127,7 @@ func (d *orderDraw) mixed() string {
 // joined adds the integers of a join with a UNION ALL up, which SQLite writes once for each arm of it.
 func (d *orderDraw) joined() string {
 	body := "select y.a, y.z, y.v from " + d.pick("p", "p", "m") + " as q " + d.pick("join", "join", "cross join") + " (" + d.compound(false) + ") as y on y.a = q.a" + d.pick(" union all select 1, 1.0, 1", " union all select 1, 1.0, 1", "", " where y.v <> 2")
-	return d.over(d.pick("select sum(v) from x", "select sum(v), count(*) from x", "select a, sum(v) from x group by a", "select a, sum(v) from x group by a order by a", "select sum(v) from x where v > 0", "select avg(v) from x",
+	return d.over(d.pick("select sum(v) from x", "select sum(v), count(*) from x", "select a, sum(v) from x group by a", "select a, sum(v) from x group by a order by a", "select sum(v) from x where v > 0", "select "+d.pick("avg(v)", "avg(v / 4)", "total(v / 4)", "total(a)")+" from x",
 		"select a, count(*) from x group by a having sum(v) <> 0", "select sum(v / 4) from x", "select sum(v) from (select v, count(*) over () as n from x)", "select sum(a), min(v) from x"), body)
 }
 
@@ -187,19 +187,4 @@ func Unordered(src string) string {
 		return src[:at]
 	}
 	return src
-}
-
-// SumsJoined reports whether the statement s adds the rows of a body up that gives those of a join with a UNION ALL.
-// SQLite writes such a join once for each arm, so s4ql fails where some order of them overflows an integer.
-func SumsJoined(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) bool {
-	return unionJoinsOf(s, columnsOf).sums
-}
-
-// summedCall is a call of sum, whose argument has no call in a call.
-var summedCall = regexp.MustCompile(`\bsum\(((?:[^()]|\([^()]*\))*)\)`)
-
-// SplitSums gives the text src with each sum as that of its values above 0 and that of those below. One of these
-// overflows where the sum does in some order of its rows, and in no order else.
-func SplitSums(src string) string {
-	return summedCall.ReplaceAllString(src, "(coalesce(sum(max($1, 0)), 0) + coalesce(sum(min($1, 0)), 0))")
 }

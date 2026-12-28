@@ -4298,7 +4298,9 @@ func miscountsArguments(set []stmt.Assignment, where []stmt.Condition, results [
 		all = append(all, o.Expression)
 	}
 	return slices.ContainsFunc(all, func(e stmt.Expression) bool {
-		return slices.ContainsFunc(nodesOf(e), func(n stmt.Expression) bool { return n.Kind == stmt.ExprAggregate && len(n.Operands)-len(n.CallOrder()) > 1 })
+		return slices.ContainsFunc(nodesOf(e), func(n stmt.Expression) bool {
+			return n.Kind == stmt.ExprAggregate && len(n.Operands)-len(n.CallOrder()) > 1
+		})
 	})
 }
 

@@ -611,7 +611,7 @@ func canBeReal(e stmt.Expression, args []any, column func(n stmt.Name) bool) boo
 	case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprCase:
 		return slices.ContainsFunc(e.Operands, operand)
 	case stmt.ExprAggregate:
-		return e.Aggregate == stmt.AggAvg || !slices.Contains([]stmt.Aggregate{stmt.AggCount, stmt.AggCountStar, stmt.AggCountDistinct}, e.Aggregate) && slices.ContainsFunc(e.Operands, operand)
+		return e.Aggregate == stmt.AggAvg || e.Aggregate == stmt.AggTotal || !slices.Contains([]stmt.Aggregate{stmt.AggCount, stmt.AggCountStar, stmt.AggCountDistinct}, e.Aggregate) && operand(e.Operands[0])
 	case stmt.ExprCall:
 		switch e.Function {
 		case stmt.FuncCastReal, stmt.FuncRound, stmt.FuncJulianday:

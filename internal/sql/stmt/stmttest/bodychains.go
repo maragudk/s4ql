@@ -332,7 +332,7 @@ func (d *bodyChainDraw) top() string {
 	case 2:
 		return d.pick("select distinct z"+from, "select z, count(*) as n"+from+" group by z", "select z"+from+" union select 2.0")
 	}
-	return "select " + d.pick("sum(v) as s", "sum(v) as s, count(*) as n", "min(z) as a, max(z) as b", "min(z) as a, max(z) as b", "sum(z) as s, avg(z) as a", "sum(z) as s") + from
+	return "select " + d.pick("sum(v) as s", "sum(v) as s, count(*) as n", "min(z) as a, max(z) as b", "min(z) as a, max(z) as b", "sum(z"+callOrder(d.pick, "z", "k", "g", "v")+") as s, avg(z"+callOrder(d.pick, "z", "k", "g", "v")+") as a", "sum(z"+callOrder(d.pick, "z", "k", "g", "v")+") as s") + from
 }
 
 // insert of the rows of a chain into d.

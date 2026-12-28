@@ -363,7 +363,7 @@ func (d *unionDraw) arm(types []unionType, named bool) (joinTerm, []unionColumn)
 			case c != "":
 				add(joinTerm{text: d.pick("min(", "max(") + c + ")"}, of)
 			case of == unionReal && n != "" && !from.joined:
-				add(joinTerm{text: d.pick("avg("+n+")", "sum("+n+" * 1.0)")}, of)
+				add(joinTerm{text: d.pick("avg("+n+")", "sum("+n+" * 1.0"+callOrder(d.pick, n, "", n)+")")}, of)
 			default:
 				add(joinTerm{text: "null"}, of)
 			}

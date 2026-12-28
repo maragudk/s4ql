@@ -34,7 +34,8 @@ import (
 // callOrder is the ORDER BY in the call of an [aggInput] that adds.
 type callOrder struct {
 	keys []sortKey
-	// settled is whether the rows of a group can be added in one way only. A sum of integers takes them as they come if not.
+	// settled is whether the values are added in the one way that the statement leaves open. A sum of integers that is not settled
+	// takes them as they come, and overflows where any order of them does.
 	settled bool
 }
 
@@ -66,10 +67,12 @@ func bindCallOrder(b build, t *s4qlpb.CreateTable, of map[string]int, at Aggrega
 }
 
 // orderSums decides for each sum, avg, and total of the aggregate agg over the scan s, which list computes, whether the rows of a
-// group can be added in one way only, and refuses the first one that needs that and has it not. The names and the
-// types of the select and its conditions are settled by then. inSubquery is whether the select is a scalar subquery.
+// group can be added in one way only, and refuses the first one that needs that and has it not. One of integers without an ORDER BY
+// in its call needs nothing. The names and the types of the select and its conditions are settled by then. inSubquery is
+// whether the select is a scalar subquery.
 func (b build) orderSums(ctx context.Context, s *scan, list *resultList, agg *Aggregate, inSubquery bool) error {
-	if agg == nil {
+	if agg == nil || list.aggTerms == nil {
+		// In a read-only transaction, the values of a SET are not bound: SQLite refuses the write before it looks at them.
 		return nil
 	}
 	of := columnPositions(s.table)
@@ -78,6 +81,9 @@ func (b build) orderSums(ctx context.Context, s *scan, list *resultList, agg *Ag
 			continue
 		}
 		in := &list.aggTerms[i]
+		if t.Order == nil && !in.canBeReal(b.how.bugs.callOrderMixed) {
+			continue
+		}
 		indexes, ok, err := b.addsOneWay(ctx, s, of, agg, t)
 		if err != nil {
 			return err

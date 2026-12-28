@@ -53,6 +53,9 @@ type Raised struct {
 	returning bool
 	// only is the message of the one error that a text raises, or "" for every one.
 	only string
+	// Tied are the offsets of the sums whose ORDER BY in the call leaves rows tied. The texts have none for them, so that
+	// [AnyOrder] finds them.
+	Tied map[int]bool
 }
 
 // source is a table in a FROM, or that of a write, by its name and by the name that a column has before its dot. A body
@@ -492,6 +495,8 @@ func aggregateOf(n *ast.FuncCall) (stmt.Aggregate, bool) {
 		return stmt.AggSum, true
 	case "avg":
 		return stmt.AggAvg, true
+	case "total":
+		return stmt.AggTotal, true
 	case "count":
 		return stmt.AggCount, true
 	case "min":
@@ -563,7 +568,7 @@ func operatorOf(n ast.Node) (stmt.Expression, bool) {
 		}
 		if a, ok := aggregateOf(n); ok {
 			e.Kind, e.Aggregate = stmt.ExprAggregate, a
-			if a != stmt.AggSum && a != stmt.AggAvg {
+			if !a.Adds() {
 				return e, false
 			}
 			return operands(len(n.Args))
@@ -628,7 +633,7 @@ type RaisedForm struct {
 	// Windowed has [Raised.Demands] leave out what [Raised.Windowed] does.
 	Windowed bool
 	// Totals has SQLite add the integers of each sum in two halves, so that none overflows: a sum that is no integer of
-	// 64 bits is NULL.
+	// 64 bits is NULL. An avg and a total are as in SQLite, for which no order overflows.
 	Totals bool
 
 	// failing has the WHERE that is written keep the rows of [RaisedForm.Failing].
@@ -1181,14 +1186,22 @@ func (r *Raised) total(n ast.Node, f RaisedForm) string {
 	if !ok || !f.Totals {
 		return ""
 	}
-	if a, ok := aggregateOf(call); !ok || a != stmt.AggSum || len(call.Args) != 1 {
+	a, ok := aggregateOf(call)
+	if !ok || !a.Adds() || len(call.Args) != 1 {
 		return ""
 	}
-	x := "(" + r.text(call.Args[0], f) + ")"
+	// In quotes, no name is one that [AnyOrder] finds.
+	x, by := "("+r.text(call.Args[0], f)+")", ""
+	if call.OrderBy != nil && !r.Tied[n.Bounds().Start] {
+		by = " " + r.text(call.OrderBy, f)
+	}
+	if a != stmt.AggSum {
+		return fmt.Sprintf(`"%v"(%v%v)`, a, x, by)
+	}
 	// The halves of a value are its upper 32 bits with its sign, and its lower ones, whose sum carries.
-	low := fmt.Sprintf("sum(%v & 4294967295)", x)
-	high := fmt.Sprintf("(sum(%v >> 32) + (%v >> 32))", x, low)
-	return fmt.Sprintf("(case typeof(max(%[1]v)) when 'integer' then case when %[2]v between -2147483648 and 2147483647 then (%[2]v << 32) | (%[3]v & 4294967295) end when 'real' then total(%[1]v) end)", x, high, low)
+	low := fmt.Sprintf(`"sum"(%v & 4294967295)`, x)
+	high := fmt.Sprintf(`("sum"(%v >> 32) + (%v >> 32))`, x, low)
+	return fmt.Sprintf("(case typeof(max(%[1]v)) when 'integer' then case when %[2]v between -2147483648 and 2147483647 then (%[2]v << 32) | (%[3]v & 4294967295) end when 'real' then \"total\"(%[1]v%[4]v) end)", x, high, low, by)
 }
 
 // rests reports whether s4ql tests the condition x of an ON of the statement itself after the WHERE: it names the last
@@ -1910,7 +1923,9 @@ func (r *Raised) splice(n ast.Node, f RaisedForm) string {
 	for _, c := range children {
 		if s := c.Bounds(); s.Start >= at && s.End > s.Start {
 			b.WriteString(r.src[at:s.Start])
-			b.WriteString(r.text(c, f))
+			if _, order := c.(*ast.OrderBy); !order || !r.Tied[n.Bounds().Start] {
+				b.WriteString(r.text(c, f))
+			}
 			at = s.End
 		}
 	}

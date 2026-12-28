@@ -848,11 +848,12 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 		}
 		return e.Function.Call(texts...), bound
 	case stmt.ExprAggregate:
-		if e.Aggregate == stmt.AggCountStar {
-			return e.Aggregate.String(), nil
-		}
-		text, bound := ExpressionText(e.Operands[0], args)
-		return e.Aggregate.Call(text), bound
+		var bound []any
+		return aggregateText(e, func(o stmt.Expression) string {
+			text, textArgs := ExpressionText(o, args)
+			bound = append(bound, textArgs...)
+			return text
+		}), bound
 	case stmt.ExprWindow:
 		if e.Window.Function == stmt.WindowCount {
 			return e.Window.Function.String(), nil

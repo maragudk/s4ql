@@ -158,16 +158,16 @@ func (d *forwardDraw) statement() string {
 func (d *forwardDraw) aimed() string {
 	list, table := forwardList(""), d.pick("ledger", "ledger", "ledger", "rates")
 	distinct, plain := "select distinct "+list+" from "+table, "select "+list+" from "+d.table()
-	call := d.pick("sum(r)", "avg(r)", "sum(i)", "sum(i)", "sum(i)")
+	call := d.pick("sum(r"+d.order("", "r")+")", "avg(r"+d.order("", "r")+")", "total(r"+d.order("", "r")+")", "sum(i)", "sum(i"+d.order("", "i")+")")
 	switch d.r.IntN(19) {
 	case 0:
 		// The key or an index serves the condition around the body.
-		return "select " + d.pick("sum(r)", "count(*), max(r)", "g, r") + " from (select " + list + " from " + table + d.pick("", " where g = 1", " where h >= 0") + ") as q where " + d.pick("k = 1", "k = 2", "k = 3", "k = 4", "k = 5", "g = 1", "g = 2")
+		return "select " + d.pick("sum(r"+d.order("", "r")+")", "count(*), max(r)", "g, r") + " from (select " + list + " from " + table + d.pick("", " where g = 1", " where h >= 0") + ") as q where " + d.pick("k = 1", "k = 2", "k = 3", "k = 4", "k = 5", "g = 1", "g = 2")
 	case 1:
 		// The count is of the rows before the LIMIT.
 		return "select k, h from (select k, count(*) over () as h from (" + distinct + ") as a) as b order by k" + d.pick("", " desc") + " limit " + d.pick("1", "2")
 	case 2, 3:
-		return "select " + call + " from (select r, i, row_number() over (order by " + d.pick("h desc, k", "k desc", "r, k") + ") as n from (" + distinct + ") as a) as b"
+		return "select " + call + " from (select k, h, g, r, i, row_number() over (order by " + d.pick("h desc, k", "k desc", "r, k") + ") as n from (" + distinct + ") as a) as b"
 	case 4:
 		// No index of rates begins with h, for which the join of the arm is refused.
 		return "select k, r from ledger union " + d.pick("", "all ") + "select a.k, b.r from ledger as a left join rates as b on b.h = a.h" + d.where("a.")
@@ -179,13 +179,13 @@ func (d *forwardDraw) aimed() string {
 		return "select distinct h * -0.0 as z from (" + plain + " union all " + plain + ") as b"
 	case 7:
 		// SQLite adds the rows of a table in the order of the window, or in that of an index.
-		return "select sum(r) from (select r, row_number() over (order by " + d.pick("h desc, k", "k desc", "r, k") + ") as n from " + table + ") as b"
+		return "select sum(r order by " + d.pick("n", "n desc", "r") + ") from (select r, row_number() over (order by " + d.pick("h desc, k", "k desc", "r, k") + ") as n from " + table + ") as b"
 	case 8, 9:
 		// A body is computed before the select over it, and the sum of large reals of a group is not finite.
-		return "select count(*), max(r) from (select g, sum(r) as r from " + table + " group by g) as b"
+		return "select count(*), max(r) from (select g, sum(r" + d.order("", "r") + ") as r from " + table + " group by g) as b"
 	}
 	body := d.pick(distinct, distinct, distinct, plain+" union "+distinct, plain+" union "+distinct, plain+" union "+plain, plain+" union "+plain, plain+" union all "+plain, plain+" union all "+distinct,
-		"select k, g, sum(r) as r, min(i) as i, h from "+table+" group by k, g, h", "select k, g, max(r) as r, sum(i) as i, h from "+table+" group by k, g, h", "select "+list+" from ("+distinct+") as a", plain)
+		"select k, g, sum(r"+d.pick("", " order by r")+") as r, min(i) as i, h from "+table+" group by k, g, h", "select k, g, max(r) as r, sum(i) as i, h from "+table+" group by k, g, h", "select "+list+" from ("+distinct+") as a", plain)
 	if d.one(4) {
 		return "select " + call + " from (" + body + ") as b"
 	}
@@ -228,9 +228,9 @@ func (d *forwardDraw) calls(qualifier string) string {
 			return d.pick("max("+h+" * -0.0)", "min("+h+" * -0.0)", "count("+r+")", "count(distinct "+r+")")
 		}
 		if d.integers {
-			return "sum(" + i + ")"
+			return "sum(" + i + d.pick("", d.order(qualifier, i)) + ")"
 		}
-		return d.pick("sum("+r+")", "sum("+r+")", "sum("+r+")", "avg("+r+")", "avg("+r+")", "avg("+i+")", "sum("+r+" * 1.0)")
+		return d.pick("sum", "sum", "sum", "avg", "avg", "total") + "(" + d.pick(r+d.order(qualifier, r), r+d.order(qualifier, r), r+d.order(qualifier, r), r+" * 1.0"+d.order(qualifier, r)) + ")"
 	}
 	list := call()
 	if d.one(3) {
@@ -239,6 +239,19 @@ func (d *forwardDraw) calls(qualifier string) string {
 		}
 	}
 	return list
+}
+
+// order draws the ORDER BY in the call of a sum of x, over columns with the qualifier. The key k tells the rows of few bodies
+// apart, so the order mostly ends in x itself.
+func (d *forwardDraw) order(qualifier, x string) string {
+	if x == qualifier+"i" {
+		return settledOrder(d.pick, x, "", qualifier+"h", qualifier+"g")
+	}
+	key := ""
+	if d.one(5) {
+		key = qualifier + "k"
+	}
+	return callOrder(d.pick, x, key, qualifier+"k", qualifier+"h", qualifier+"g")
 }
 
 // from draws what a select reads: a body that gives every column of [forwardList], at the most so many of
@@ -282,9 +295,9 @@ func (d *forwardDraw) body(depth int) string {
 func (d *forwardDraw) groups() string {
 	from := d.table() + d.where("")
 	if d.one(2) {
-		return "select k, g, sum(r) as r, min(i) as i, h from " + from + " group by k, g, h"
+		return "select k, g, sum(r" + d.order("", "r") + ") as r, min(i) as i, h from " + from + " group by k, g, h"
 	}
-	return "select g as k, g, " + d.pick("sum(r) as r, min(i)", "avg(r) as r, max(i)", "max(r) as r, sum(i)") + " as i, " + d.pick("h from "+from+" group by g, h", "max(h) as h from "+from+" group by g")
+	return "select g as k, g, " + d.pick("sum(r"+d.order("", "r")+") as r, min(i)", "avg(r"+d.order("", "r")+") as r, max(i)", "max(r) as r, sum(i)") + " as i, " + d.pick("h from "+from+" group by g, h", "max(h) as h from "+from+" group by g")
 }
 
 // arm draws one of a compound.
@@ -320,10 +333,10 @@ func (d *forwardDraw) grouped() string {
 	}
 	text := "select g, " + d.calls("") + " from " + d.from(1) + d.where("") + " group by g"
 	if d.one(3) {
-		text += " having " + map[bool]string{true: d.pick("sum(i) > 0", "count(*) > 1"), false: d.pick("sum(r) > 0.0", "avg(r) < 1.0", "count(*) > 1")}[d.integers]
+		text += " having " + map[bool]string{true: d.pick("sum(i) > 0", "count(*) > 1"), false: d.pick("sum(r"+d.order("", "r")+") > 0.0", "avg(r"+d.order("", "r")+") < 1.0", "count(*) > 1")}[d.integers]
 	}
 	if d.one(2) {
-		text += " order by " + map[bool]string{true: d.pick("", "sum(i) desc, "), false: d.pick("", "sum(r), ")}[d.integers] + "g" + d.pick("", " desc", " limit 1", " limit 2")
+		text += " order by " + map[bool]string{true: d.pick("", "sum(i) desc, "), false: d.pick("", "sum(r"+d.order("", "r")+"), ")}[d.integers] + "g" + d.pick("", " desc", " limit 1", " limit 2")
 	}
 	return text
 }
@@ -396,7 +409,7 @@ func (d *forwardDraw) joined() string {
 
 // correlated draws a select with a correlated subquery that aggregates.
 func (d *forwardDraw) correlated() string {
-	call, value := d.pick("sum(y.r)", "sum(y.r)", "avg(y.r)", "avg(y.i)", "max(y.h * -0.0)"), d.pick("0.0", "1.0", "2.5")
+	call, value := d.pick("sum(y.r"+d.order("y.", "y.r")+")", "sum(y.r"+d.order("y.", "y.r")+")", "avg(y.r"+d.order("y.", "y.r")+")", "avg(y.i)", "max(y.h * -0.0)"), d.pick("0.0", "1.0", "2.5")
 	if d.one(5) {
 		call, value = "sum(y.i)", d.pick("0", "1", "2")
 	}
