@@ -128,6 +128,15 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{src: "select k from q where g = (select h from p where h = 1 limit 1) order by k"},
 			{src: "select k from q where g in (select g from p order by g limit 3) order by k"},
 			{src: "select k, (select p.h from p where p.g = q.g order by p.h limit 1) from q order by k"},
+			// A column of the statement around a subquery has one value, which every row of the subquery shows.
+			{src: "select * from q where g > 0 and (? || d) > (select c from p where n is null limit ?) order by k", args: []any{"b", int64(1)}},
+			{src: "select w, w from q where k < 5 and k < (select w from p order by h desc limit 1) order by k limit 3"},
+			{src: "select k, g from q where g < (select q.w from p where n is null limit 1) order by k"},
+			{src: "select k, g from q where k <= (select w from p where p.g > 1 order by h desc limit 1) order by k"},
+			{src: "select k, (select q.c from p where p.g = q.g limit 1), (select q.d from p order by p.t limit 0) from q order by k"},
+			{src: "select k, (select z.r from q where q.k > z.k order by q.w limit 1) from z order by k"},
+			{src: "select k from q where w in (select q.k + 4 from p where p.g = q.g order by h limit 3) order by k"},
+			{src: "select k from q where w not in (select q.w from p where p.g = q.g limit 2) order by k"},
 			{src: "with x as (select g from p order by g limit 5) select g, count(*) from x group by g order by g"},
 			{src: "select h from (select h, d from p where h = 1 and d = 'a' limit 2) order by h"},
 			{src: "select h from p where d = 'a' order by h limit 3"},
@@ -221,6 +230,9 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{"select t from (select d, k, t from p where g = 1) order by d, k limit 2", body, "2"},
 			// The body shows none of the sets that tell its rows apart without NULL.
 			{"select t from (select e, t from p) where e = 'x' limit 2", body, "2"},
+			// A correlated subquery that gives a column of its own table, which its outer columns do not pin.
+			{"select k from q where g < (select p.n from p where p.g = q.g limit 1) order by k", none, "1"},
+			{"select k from q where w > (select p.n from p where p.g = q.g order by p.h desc limit 1) order by k", tied, "1"},
 			{"select t, row_number() over (order by d) from p where g = 1", number, "row"},
 			{"select t, row_number() over (order by d, k) from p where g = 1 or h = 1", number, "row"},
 		} {

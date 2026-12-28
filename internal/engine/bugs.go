@@ -1023,6 +1023,9 @@ type limitBugs struct {
 	tiedReal bool
 	// tiedExpression takes every result column that is an expression for the same in all rows that tie.
 	tiedExpression bool
+	// tiedStandIn judges a subquery whose result column is one of the statement around it by the column of its own table
+	// that its plan has in the place, so that a LIMIT of it is refused though its rows show the same.
+	tiedStandIn bool
 }
 
 // nestedBugs are the planted bugs of the names of a subquery, and of a value, a condition, or a DISTINCT in a
