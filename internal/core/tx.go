@@ -1658,7 +1658,7 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 	if out.name, err = w.Close(); err != nil {
 		return nil, fail(err)
 	}
-	if err := sp.w.Flush(); err != nil {
+	if err := sp.flush(); err != nil {
 		return nil, fail(err)
 	}
 	return out, nil
@@ -2098,7 +2098,7 @@ type spoolReader struct {
 }
 
 func (r *spoolReader) Read(p []byte) (int, error) {
-	n, err := r.s.f.Read(p)
+	n, err := r.s.Read(p)
 	if err != nil && !errors.Is(err, io.EOF) && r.err == nil {
 		r.err = err
 	}
@@ -2106,7 +2106,7 @@ func (r *spoolReader) Read(p []byte) (int, error) {
 }
 
 func (r *spoolReader) Seek(offset int64, whence int) (int64, error) {
-	n, err := r.s.f.Seek(offset, whence)
+	n, err := r.s.Seek(offset, whence)
 	if err != nil && r.err == nil {
 		r.err = err
 	}

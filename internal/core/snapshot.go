@@ -218,7 +218,7 @@ func (r *ReadTx) writeSnapshotRows(ctx context.Context, st *s4qlpb.SnapshotTable
 				return err
 			}
 			if sp == nil {
-				if sp, err = d.newSpool("snapshot"); err != nil {
+				if sp, err = d.newSpoolFile("snapshot"); err != nil {
 					return fail(err)
 				}
 				w = format.NewSnapshotPartWriter(sp, table, columns, partSize)

@@ -227,6 +227,27 @@ var ErrTxEnded = errTxEnded
 // ErrRollbackOpen is the error of a rollback that left the transaction open.
 var ErrRollbackOpen = errRollbackOpen
 
+// SpoolMemory is the number of bytes that a spool of a transaction holds before it has a file.
+const SpoolMemory = spoolMemory
+
+// Spool of a transaction, as [DB.NewSpool] makes it.
+type Spool = spool
+
+// NewSpool of the kind, "commit" or "annotations".
+func (d *DB) NewSpool(kind string) (*Spool, error) { return d.newSpool(kind) }
+
+// Rewind the spool to its start.
+func (s *spool) Rewind() error { return s.rewind() }
+
+// Size of what was written.
+func (s *spool) Size() int64 { return s.size }
+
+// HasFile reports whether the spool has gone to a file.
+func (s *spool) HasFile() bool { return s.f != nil }
+
+// Close the spool.
+func (s *spool) Close() { s.close() }
+
 // SpoolFile is the file of a spool, which [Options.WrapSpools] wraps.
 type SpoolFile = spoolFile
 
