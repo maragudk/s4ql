@@ -15090,7 +15090,7 @@ unionorder	126	42	reached: update that changes some rows of a table
 unionorder	20	6	reached: update with WHERE ok, no row found
 unionorder	126	42	reached: update with WHERE ok, rows changed
 insertorder	5760	1920	compared with SQLite
-insertorder	168	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+insertorder	191	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 insertorder	1095	365	reached: ORDER BY ascending ok
 insertorder	1095	365	reached: ORDER BY of 1 columns ok
 insertorder	1095	365	reached: ORDER BY of a column of type INT ok
@@ -15133,12 +15133,12 @@ insertorder	300	100	reached: delete with WHERE ok, rows changed
 insertorder	170	56	reached: delete without WHERE ok, no row found
 insertorder	551	183	reached: delete without WHERE ok, rows changed
 insertorder	116	38	reached: exact write errors: an update or a delete judged by the rules of order
-insertorder	66	22	reached: insertorder: body of a compound: rows
-insertorder	73	24	reached: insertorder: body with DISTINCT: rows
-insertorder	18	6	reached: insertorder: body with GROUP BY: 1/1: integer overflow
-insertorder	207	69	reached: insertorder: body with GROUP BY: rows
-insertorder	6	2	reached: insertorder: body with a row_number: 1/1: integer overflow
-insertorder	126	42	reached: insertorder: body with a row_number: rows
+insertorder	56	18	reached: insertorder: body of a compound: rows
+insertorder	94	31	reached: insertorder: body with DISTINCT: rows
+insertorder	13	4	reached: insertorder: body with GROUP BY: 1/1: integer overflow
+insertorder	167	55	reached: insertorder: body with GROUP BY: rows
+insertorder	7	2	reached: insertorder: body with a row_number: 1/1: integer overflow
+insertorder	140	46	reached: insertorder: body with a row_number: rows
 insertorder	259	86	reached: insertorder: read: ran
 insertorder	836	278	reached: insertorder: read: rows
 insertorder	2339	779	reached: path backward

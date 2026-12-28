@@ -7852,7 +7852,7 @@ unionorder	209	69	reached: unionorder: statement of a UNION and a UNION ALL: row
 unionorder	96	32	update attempt to write a readonly database
 insertorder	7200	2400	compared with SQLite
 insertorder	277	92	delete attempt to write a readonly database
-insertorder	184	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+insertorder	192	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 insertorder	245	81	reached: ORDER BY that gives rows in a write transaction after a change of rows
 insertorder	133	44	reached: WHERE run by every path on a table with an index
 insertorder	53	17	reached: arithmetic: update that sets a column from itself that changed rows
@@ -7871,15 +7871,15 @@ insertorder	159	53	reached: create table if not exists did its work in a write t
 insertorder	92	30	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
 insertorder	103	34	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 insertorder	88	29	reached: exact write errors: an update or a delete judged by the rules of order
-insertorder	88	29	reached: insertorder: body of a compound: rows
-insertorder	15	5	reached: insertorder: body with DISTINCT: ran
-insertorder	76	25	reached: insertorder: body with DISTINCT: rows
-insertorder	20	6	reached: insertorder: body with GROUP BY: 1/1: integer overflow
-insertorder	4	1	reached: insertorder: body with GROUP BY: ran
-insertorder	240	80	reached: insertorder: body with GROUP BY: rows
+insertorder	64	21	reached: insertorder: body of a compound: rows
+insertorder	19	6	reached: insertorder: body with DISTINCT: ran
+insertorder	107	35	reached: insertorder: body with DISTINCT: rows
+insertorder	18	6	reached: insertorder: body with GROUP BY: 1/1: integer overflow
+insertorder	5	1	reached: insertorder: body with GROUP BY: ran
+insertorder	201	67	reached: insertorder: body with GROUP BY: rows
 insertorder	9	3	reached: insertorder: body with a row_number: 1/1: integer overflow
-insertorder	27	9	reached: insertorder: body with a row_number: ran
-insertorder	120	40	reached: insertorder: body with a row_number: rows
+insertorder	35	11	reached: insertorder: body with a row_number: ran
+insertorder	131	43	reached: insertorder: body with a row_number: rows
 insertorder	357	119	reached: insertorder: read: ran
 insertorder	629	209	reached: insertorder: read: rows
 insertorder	917	305	reached: path that delivers the order

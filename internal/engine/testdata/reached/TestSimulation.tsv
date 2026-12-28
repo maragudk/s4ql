@@ -4,7 +4,7 @@
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
 default	20648	6882	NULL values in the log
-default	77015	25671	SQLite's error
+default	76961	25653	SQLite's error
 default	8	2	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 default	3	1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
 default	16	5	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
@@ -544,17 +544,17 @@ default	3	1	case: refused: a condition beside the operand of CASE
 default	16	5	case: refused: a condition without a comparison
 default	12	4	case: refused: a literal before IS in CASE
 default	8	2	case: refused: a subquery in a function
-default	2512	837	close and open
+default	2510	836	close and open
 default	184	61	columns dropped in a read-only transaction, judged by the rules
 default	566	188	columns dropped in a write transaction, judged by the rules
 default	75	25	columns dropped of its own that changes nothing, judged by the rules
 default	28	9	columns dropped of its own that fails, judged by the rules
 default	60	20	columns dropped of the log, judged by the rules
-default	24968	8322	commits
+default	24962	8320	commits
 default	1331	443	commits of an insert that computed a default expression
-default	5058	1686	commits of more than one statement
+default	5053	1684	commits of more than one statement
 default	6999	2333	commits with a parameter
-default	60625	20208	committed writes
+default	60627	20209	committed writes
 default	363	121	compound selects in a read-only transaction compared with SQLite
 default	966	322	compound selects in a write transaction compared with SQLite
 default	911	303	compound selects of their own compared with SQLite
@@ -697,15 +697,15 @@ default	16	5	countdistinct: rows before the error of a count(distinct x)
 default	203	67	countdistinct: several count(distinct x)
 default	48	16	countdistinct: value of another count(distinct x)
 default	252	84	countdistinct: value of the group before
-default	994	331	crash, then a copy of the cache
-default	912	304	crash, then an empty cache
-default	442	147	crash, then an empty cache, of a log with an index
+default	993	331	crash, then a copy of the cache
+default	913	304	crash, then an empty cache
+default	441	147	crash, then an empty cache, of a log with an index
 default	340	113	create index: 1/1: index … already exists
 default	182	60	create index: 1/1: no such column: …
 default	2402	800	create index: 1/1: no such table: …
 default	270	90	create index: 1/1: there is already a table named …
-default	469	156	create index: 8/8: attempt to write a readonly database
-default	10584	3528	create index: ok
+default	470	156	create index: 8/8: attempt to write a readonly database
+default	10585	3528	create index: ok
 default	504	168	create tables with a default expression in the log
 default	1071	357	create tables with a default in the log
 default	49	16	crossed: aggregate: 1/1: no such table: goods
@@ -936,20 +936,20 @@ default	800	266	drop index: 1/1: no such index: …
 default	77	25	drop index: 8/8: attempt to write a readonly database
 default	1828	609	drop index: ok
 default	189	63	evaluation errors that SQLite's result of their operator justifies
-default	6438	2146	failed: no lease
-default	330	110	failed: stopped
-default	2533	844	failed: timeout
-default	1957	652	fault: broken read
-default	627	209	fault: conflict
-default	880	293	fault: cut-off
-default	3492	1164	fault: lost request
-default	3313	1104	fault: lost response
-default	2957	985	fault: no answer
-default	355	118	fault: outage
-default	7191	2397	fault: slow way
+default	6447	2149	failed: no lease
+default	331	110	failed: stopped
+default	2535	845	failed: timeout
+default	1964	654	fault: broken read
+default	623	207	fault: conflict
+default	881	293	fault: cut-off
+default	3496	1165	fault: lost request
+default	3299	1099	fault: lost response
+default	2956	985	fault: no answer
+default	350	116	fault: outage
+default	7198	2399	fault: slow way
 default	260	86	fault: write applied after a crash
 default	757	252	fault: write applied after its caller gave up
-default	2142	714	fault: write stuck in the network
+default	2136	712	fault: write stuck in the network
 default	95	31	foreign keys: delete from a child that changes no row
 default	94	31	foreign keys: delete from a child that changes rows
 default	30	10	foreign keys: delete from a parent, with cascade and set null that changes no row
@@ -1590,29 +1590,29 @@ default	8	2	insert errors: values for, of a text with a wrong name in RETURNING
 default	78	26	insert errors: values for, of a text with another number of values than columns
 default	4	1	insert errors: values were supplied, of a text with a wrong conflict target
 default	34	11	insert errors: values were supplied, of a text with another number of values than columns
-default	24	8	insertorder: body of a compound: rows
-default	18	6	insertorder: body with DISTINCT: rows
-default	12	4	insertorder: body with GROUP BY: ran
-default	48	16	insertorder: body with GROUP BY: rows
-default	14	4	insertorder: body with a row_number: ran
-default	34	11	insertorder: body with a row_number: rows
+default	10	3	insertorder: body of a compound: rows
+default	20	6	insertorder: body with DISTINCT: rows
+default	14	4	insertorder: body with GROUP BY: ran
+default	39	13	insertorder: body with GROUP BY: rows
+default	23	7	insertorder: body with a row_number: ran
+default	39	13	insertorder: body with a row_number: rows
 default	18	6	insertorder: insert of a UNION ALL: ran
 default	11	3	insertorder: insert of a UNION ALL: refused
-default	15	5	insertorder: insert of a UNION and a UNION ALL: refused
-default	9	3	insertorder: insert of a UNION, ordered: 8/8: attempt to write a readonly database
-default	36	12	insertorder: insert of a UNION, ordered: ran
-default	16	5	insertorder: insert of a UNION, ordered: rows
-default	26	8	insertorder: insert of a UNION: ran
-default	12	4	insertorder: insert of a table, ordered: 8/8: attempt to write a readonly database
-default	52	17	insertorder: insert of a table, ordered: ran
-default	11	3	insertorder: insert of a table, ordered: refused
-default	18	6	insertorder: insert of a table, ordered: rows
-default	15	5	insertorder: insert of a table: 8/8: attempt to write a readonly database
-default	20	6	insertorder: insert of a table: ran
-default	82	27	insertorder: insert of a table: refused
-default	8	2	insertorder: insert of a table: rows
-default	327	109	insertorder: read: ran
-default	193	64	insertorder: read: rows
+default	16	5	insertorder: insert of a UNION and a UNION ALL: refused
+default	12	4	insertorder: insert of a UNION, ordered: 8/8: attempt to write a readonly database
+default	45	15	insertorder: insert of a UNION, ordered: ran
+default	13	4	insertorder: insert of a UNION, ordered: rows
+default	27	9	insertorder: insert of a UNION: ran
+default	16	5	insertorder: insert of a table, ordered: 8/8: attempt to write a readonly database
+default	49	16	insertorder: insert of a table, ordered: ran
+default	14	4	insertorder: insert of a table, ordered: refused
+default	16	5	insertorder: insert of a table, ordered: rows
+default	13	4	insertorder: insert of a table: 8/8: attempt to write a readonly database
+default	25	8	insertorder: insert of a table: ran
+default	77	25	insertorder: insert of a table: refused
+default	11	3	insertorder: insert of a table: rows
+default	329	109	insertorder: read: ran
+default	188	62	insertorder: read: rows
 default	60	20	inserts that compute a default judged by the rules
 default	12	4	inserts with an evaluation error of a default: s4ql: division by zero
 default	53	17	inserts with an evaluation error of a default: s4ql: integer overflow
@@ -2620,10 +2620,10 @@ default	18	6	params: wrong arguments: named arguments for numbers
 default	13	4	params: wrong arguments: no argument of a name
 default	26	8	params: wrong arguments: one argument too many
 default	74	24	params: wrong arguments: too few arguments
-default	2475	825	pending
-default	12425	4141	query not read to its end
-default	8064	2688	read-only transactions
-default	5698	1899	refused for the type
+default	2474	824	pending
+default	12440	4146	query not read to its end
+default	8059	2686	read-only transactions
+default	5691	1897	refused for the type
 default	225	75	renames in a read-only transaction, judged by the rules
 default	811	270	renames in a write transaction, judged by the rules
 default	137	45	renames of its own that changes nothing, judged by the rules
@@ -2710,7 +2710,7 @@ default	6	2	renames: update that names what a rename named: no such column
 default	30	10	renames: update that names what a rename named: no such table
 default	6	2	renames: update that names what a rename named: ok
 default	12	4	renames: upsert of no column of a key of several rows that changes rows
-default	1359	453	replays of a log with an index
+default	1358	452	replays of a log with an index
 default	571	190	returning: * beside other result columns
 default	33	11	returning: SQLite's error: ESCAPE expression must be a single character
 default	61	20	returning: SQLite's error: NOT NULL constraint failed
@@ -2810,7 +2810,7 @@ default	156	52	rows: do nothing with parameters
 default	15	5	rows: do nothing: fails on a later row
 default	12	4	rows: do nothing: fails on a later row: NOT NULL constraint failed
 default	14	4	rows: do nothing: fails on the first row: NOT NULL constraint failed
-default	1185	395	rows: do nothing: ok
+default	1179	393	rows: do nothing: ok
 default	137	45	rows: do update that changes a row
 default	34	11	rows: do update that writes some of its rows
 default	80	26	rows: do update whose row meets an earlier one
@@ -2828,16 +2828,16 @@ default	22	7	rows: do update: fails on the first row: NOT NULL constraint failed
 default	238	79	rows: do update: ok
 default	12	4	rows: fails before its rows:  values for 
 default	89	29	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
-default	396	132	rows: fails before its rows: attempt to write a readonly database
+default	397	132	rows: fails before its rows: attempt to write a readonly database
 default	16	5	rows: fails before its rows: evaluation error
 default	168	56	rows: fails before its rows: has no column named
 default	28	9	rows: fails before its rows: no such column
-default	1150	383	rows: fails before its rows: no such table
+default	1152	384	rows: fails before its rows: no such table
 default	137	45	rows: fails before its rows: not supported
 default	116	38	rows: fails before its rows: values were supplied
 default	18	6	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
-default	396	132	rows: insert in a read-only transaction: attempt to write a readonly database
-default	200	66	rows: insert in a read-only transaction: no such table
+default	397	132	rows: insert in a read-only transaction: attempt to write a readonly database
+default	202	67	rows: insert in a read-only transaction: no such table
 default	7	2	rows: insert in a write transaction:  values for 
 default	49	16	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
 default	84	28	rows: insert in a write transaction: NOT NULL constraint failed
@@ -2845,9 +2845,9 @@ default	338	112	rows: insert in a write transaction: UNIQUE constraint failed
 default	10	3	rows: insert in a write transaction: evaluation error
 default	100	33	rows: insert in a write transaction: has no column named
 default	18	6	rows: insert in a write transaction: no such column
-default	540	180	rows: insert in a write transaction: no such table
+default	542	180	rows: insert in a write transaction: no such table
 default	75	25	rows: insert in a write transaction: not supported
-default	1101	367	rows: insert in a write transaction: ok
+default	1104	368	rows: insert in a write transaction: ok
 default	56	18	rows: insert in a write transaction: values were supplied
 default	39	13	rows: insert with RETURNING with parameters
 default	77	25	rows: insert with RETURNING: fails on a later row
@@ -3070,12 +3070,12 @@ default	1027	342	selects over a body in a read-only transaction compared with SQ
 default	2742	914	selects over a body in a write transaction compared with SQLite
 default	2396	798	selects over a body of their own compared with SQLite
 default	308	102	selects over a body of their own refused or failed, checked by the rules
-default	4418	1472	selects read by an index
+default	4415	1471	selects read by an index
 default	202	67	selects refused for a LIMIT whose ORDER BY can tie
 default	53	17	selects with LIMIT and without ORDER BY with SQLite's error
 default	7241	2413	selects with LIMIT that succeeded
-default	6177	2059	selects with ORDER BY that gave rows
-default	10577	3525	selects with ORDER BY with SQLite's error
+default	6171	2057	selects with ORDER BY that gave rows
+default	10566	3522	selects with ORDER BY with SQLite's error
 default	4651	1550	selects with WHERE in a transaction compared with SQLite
 default	648	216	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default	1111	370	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
@@ -3096,7 +3096,7 @@ default	833	277	selects with subqueries that succeeded of their own
 default	255	85	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	131	43	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 default	1724	574	selects with subqueries with SQLite's error
-default	15640	5213	skipped
+default	15633	5211	skipped
 default	410	136	snapshots: UNIQUE after the key
 default	194	64	snapshots: UNIQUE before the key
 default	52	17	snapshots: a commit whose snapshot two caches gave
@@ -3120,10 +3120,10 @@ default	377	125	snapshots: an index that is not unique
 default	350	116	snapshots: an index with DESC
 default	11	3	snapshots: crash, then a cache that a snapshot is loaded into
 default	263	87	snapshots: indexes in another order than their names
-default	156347	52115	statements in a transaction
-default	14688	4896	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default	10511	3503	statements of IF NOT EXISTS or IF EXISTS that did their work
-default	3259	1086	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default	156257	52085	statements in a transaction
+default	14682	4894	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default	10509	3503	statements of IF NOT EXISTS or IF EXISTS that did their work
+default	3260	1086	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 default	256	85	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default	17	5	statements of the select list judged by the rules, listed: EXISTS failed before any row
 default	117	39	statements of the select list judged by the rules, listed: EXISTS gave 0
@@ -3144,17 +3144,17 @@ default	281	93	statements of the select list of their own refused or failed, che
 default	646	215	statements of the select list refused or failed in a transaction, checked by the rules
 default	31150	10383	statements on an engine that forces an index path
 default	1276	425	statements read by the index that their engine forces
-default	9217	3072	statements that do nothing in a transaction, compared with SQLite
-default	5117	1705	statements that do nothing, compared with SQLite
-default	15282	5094	statements with RETURNING
+default	9225	3075	statements that do nothing in a transaction, compared with SQLite
+default	5103	1701	statements that do nothing, compared with SQLite
+default	15281	5093	statements with RETURNING
 default	1123	374	statements with RETURNING in a transaction whose rows are compared with SQLite
-default	918	306	statements with RETURNING of their own that gave rows
-default	98	32	statements with RETURNING of their own through Query that failed in their write transaction
-default	77	25	statements with RETURNING of their own through Query whose outcome is unknown
+default	916	305	statements with RETURNING of their own that gave rows
+default	101	33	statements with RETURNING of their own through Query that failed in their write transaction
+default	76	25	statements with RETURNING of their own through Query whose outcome is unknown
 default	382	127	statements with RETURNING of their own whose rows are compared with the log
-default	972	324	statements with RETURNING that gave rows in a transaction
-default	325	108	statements with RETURNING that gave rows in a transaction that was rolled back
-default	8003	2667	statements with RETURNING with SQLite's error
+default	974	324	statements with RETURNING that gave rows in a transaction
+default	324	108	statements with RETURNING that gave rows in a transaction that was rolled back
+default	8001	2667	statements with RETURNING with SQLite's error
 default	29	9	statements with a subquery of another type than its column, refused
 default	3235	1078	statements with a value on the left
 default	485	161	statements with a value on the left read by a key or an index
@@ -3171,7 +3171,7 @@ default	96	32	statements with arithmetic that failed: s4ql: integer overflow in 
 default	66	22	statements with arithmetic that failed: s4ql: integer overflow of their own
 default	40	13	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 default	15	5	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	8208	2736	statements with arithmetic with SQLite's error
+default	8211	2737	statements with arithmetic with SQLite's error
 default	21	7	statements with randomblob in SET refused for the type
 default	4	1	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 default	42	14	statements with randomblob in SET that found no row
@@ -3197,7 +3197,7 @@ default	57	19	subqueries of the log: subquery whose value was that of its one ro
 default	9	3	subqueries of their own: subquery that gave ErrSubqueryRows
 default	75	25	subqueries of their own: subquery whose value was NULL
 default	44	14	subqueries of their own: subquery whose value was that of its one row
-default	133381	44460	succeeded
+default	133372	44457	succeeded
 default	4787	1595	texts of several statements in a transaction
 default	2733	911	texts of several statements of their own
 default	143	47	texts of several statements refused before any statement ran
@@ -3281,10 +3281,10 @@ default	39	13	time: unixepoch in a subquery
 default	42	14	time: unixepoch in the WHERE of DO UPDATE
 default	96	32	time: unixepoch in the argument of an aggregate
 default	110	36	time: unixepoch in the select list
-default	20587	6862	transactions committed
-default	629	209	transactions not committed
-default	7243	2414	transactions rolled back
-default	472	157	transactions unknown
+default	20565	6855	transactions committed
+default	628	209	transactions not committed
+default	7253	2417	transactions rolled back
+default	473	157	transactions unknown
 default	126	42	union: LIMIT that cuts a compound
 default	33	11	union: ORDER BY of a name of a later arm
 default	58	19	union: ORDER BY of a name with its table
@@ -3650,18 +3650,18 @@ default	16	5	uniqueorder: write in a write transaction
 default	5	1	uniqueorder: write of its own that changes nothing
 default	5	1	uniqueorder: write of the log
 default	22	7	uniqueorder: write of the log before a transaction
-default	1215	405	unknown
-default	33481	11160	updates and deletes
-default	7607	2535	updates and deletes in a transaction whose count of changes is compared with SQLite
-default	2056	685	updates and deletes of their own whose count of changes is compared with SQLite
-default	2759	919	updates and deletes that change no row, compared with SQLite
-default	7177	2392	updates and deletes that succeeded and changed rows
-default	13407	4469	updates and deletes with SQLite's error
+default	1210	403	unknown
+default	33465	11155	updates and deletes
+default	7584	2528	updates and deletes in a transaction whose count of changes is compared with SQLite
+default	2059	686	updates and deletes of their own whose count of changes is compared with SQLite
+default	2774	924	updates and deletes that change no row, compared with SQLite
+default	7169	2389	updates and deletes that succeeded and changed rows
+default	13393	4464	updates and deletes with SQLite's error
 default	1105	368	updates read by an index
-default	1599	533	updates with arithmetic that changed rows in a transaction
-default	823	274	updates with arithmetic that changed rows of their own
-default	2528	842	updates with arithmetic that succeeded in a transaction
-default	1513	504	updates with arithmetic that succeeded of their own
+default	1600	533	updates with arithmetic that changed rows in a transaction
+default	821	273	updates with arithmetic that changed rows of their own
+default	2529	843	updates with arithmetic that succeeded in a transaction
+default	1510	503	updates with arithmetic that succeeded of their own
 default	29	9	updates with subqueries and RETURNING that gave rows
 default	72	24	updates with subqueries that changed rows in a transaction
 default	58	19	updates with subqueries that changed rows of their own
@@ -3672,19 +3672,19 @@ default	165	55	updates with subqueries that succeeded of their own
 default	96	32	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	62	20	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 default	490	163	updates with subqueries with SQLite's error
-default	79074	26358	upserts
-default	24980	8326	upserts in a transaction whose count of changes is compared with SQLite
+default	79059	26353	upserts
+default	24985	8328	upserts in a transaction whose count of changes is compared with SQLite
 default	115	38	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 default	23	7	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default	6056	2018	upserts of their own in the log, checked by the rules
-default	5857	1952	upserts of their own whose count of changes is compared with SQLite
-default	415	138	upserts refused by s4ql's rules
-default	7543	2514	upserts that change no row, compared with SQLite
-default	19069	6356	upserts with DO NOTHING that succeeded and changed a row
-default	19959	6653	upserts with DO NOTHING that succeeded and changed no row
-default	2302	767	upserts with DO UPDATE that succeeded and changed a row
-default	216	72	upserts with DO UPDATE that succeeded and changed no row
-default	19107	6369	upserts with SQLite's error
+default	6050	2016	upserts of their own in the log, checked by the rules
+default	5851	1950	upserts of their own whose count of changes is compared with SQLite
+default	414	138	upserts refused by s4ql's rules
+default	7548	2516	upserts that change no row, compared with SQLite
+default	19071	6357	upserts with DO NOTHING that succeeded and changed a row
+default	19967	6655	upserts with DO NOTHING that succeeded and changed no row
+default	2310	770	upserts with DO UPDATE that succeeded and changed a row
+default	214	71	upserts with DO UPDATE that succeeded and changed no row
+default	19079	6359	upserts with SQLite's error
 default	172	57	upserts with an evaluation error
 default	4230	1410	values of a default in the log
 default	171	57	values: NULL of an expression for a column with a default
@@ -13828,113 +13828,113 @@ default/unionorder	161	53	upserts with DO NOTHING that succeeded and changed a r
 default/unionorder	139	46	upserts with DO NOTHING that succeeded and changed no row
 default/unionorder	124	41	upserts with SQLite's error
 default/unionorder	45	15	writes with arithmetic in the log
-default/insertorder	1340	446	SQLite's error
-default/insertorder	52	17	close and open
-default/insertorder	495	165	commits
-default/insertorder	99	33	commits of more than one statement
-default/insertorder	1001	333	committed writes
-default/insertorder	27	9	crash, then a copy of the cache
-default/insertorder	13	4	crash, then an empty cache
+default/insertorder	1286	428	SQLite's error
+default/insertorder	50	16	close and open
+default/insertorder	489	163	commits
+default/insertorder	94	31	commits of more than one statement
+default/insertorder	1003	334	committed writes
+default/insertorder	26	8	crash, then a copy of the cache
+default/insertorder	14	4	crash, then an empty cache
 default/insertorder	6	2	create index: 1/1: no such table: …
-default/insertorder	15	5	create index: ok
-default/insertorder	141	47	failed: no lease
-default/insertorder	5	1	failed: stopped
-default/insertorder	34	11	failed: timeout
-default/insertorder	31	10	fault: broken read
-default/insertorder	19	6	fault: conflict
-default/insertorder	12	4	fault: cut-off
-default/insertorder	67	22	fault: lost request
-default/insertorder	75	25	fault: lost response
-default/insertorder	36	12	fault: no answer
-default/insertorder	11	3	fault: outage
-default/insertorder	148	49	fault: slow way
+default/insertorder	16	5	create index: ok
+default/insertorder	150	50	failed: no lease
+default/insertorder	6	2	failed: stopped
+default/insertorder	36	12	failed: timeout
+default/insertorder	38	12	fault: broken read
+default/insertorder	15	5	fault: conflict
+default/insertorder	13	4	fault: cut-off
+default/insertorder	71	23	fault: lost request
+default/insertorder	61	20	fault: lost response
+default/insertorder	35	11	fault: no answer
+default/insertorder	6	2	fault: outage
+default/insertorder	155	51	fault: slow way
 default/insertorder	5	1	fault: write applied after a crash
 default/insertorder	14	4	fault: write applied after its caller gave up
-default/insertorder	36	12	fault: write stuck in the network
-default/insertorder	24	8	insertorder: body of a compound: rows
-default/insertorder	18	6	insertorder: body with DISTINCT: rows
-default/insertorder	12	4	insertorder: body with GROUP BY: ran
-default/insertorder	48	16	insertorder: body with GROUP BY: rows
-default/insertorder	14	4	insertorder: body with a row_number: ran
-default/insertorder	34	11	insertorder: body with a row_number: rows
+default/insertorder	30	10	fault: write stuck in the network
+default/insertorder	10	3	insertorder: body of a compound: rows
+default/insertorder	20	6	insertorder: body with DISTINCT: rows
+default/insertorder	14	4	insertorder: body with GROUP BY: ran
+default/insertorder	39	13	insertorder: body with GROUP BY: rows
+default/insertorder	23	7	insertorder: body with a row_number: ran
+default/insertorder	39	13	insertorder: body with a row_number: rows
 default/insertorder	18	6	insertorder: insert of a UNION ALL: ran
 default/insertorder	11	3	insertorder: insert of a UNION ALL: refused
-default/insertorder	15	5	insertorder: insert of a UNION and a UNION ALL: refused
-default/insertorder	9	3	insertorder: insert of a UNION, ordered: 8/8: attempt to write a readonly database
-default/insertorder	36	12	insertorder: insert of a UNION, ordered: ran
-default/insertorder	16	5	insertorder: insert of a UNION, ordered: rows
-default/insertorder	26	8	insertorder: insert of a UNION: ran
-default/insertorder	12	4	insertorder: insert of a table, ordered: 8/8: attempt to write a readonly database
-default/insertorder	52	17	insertorder: insert of a table, ordered: ran
-default/insertorder	11	3	insertorder: insert of a table, ordered: refused
-default/insertorder	18	6	insertorder: insert of a table, ordered: rows
-default/insertorder	15	5	insertorder: insert of a table: 8/8: attempt to write a readonly database
-default/insertorder	20	6	insertorder: insert of a table: ran
-default/insertorder	82	27	insertorder: insert of a table: refused
-default/insertorder	8	2	insertorder: insert of a table: rows
-default/insertorder	327	109	insertorder: read: ran
-default/insertorder	193	64	insertorder: read: rows
+default/insertorder	16	5	insertorder: insert of a UNION and a UNION ALL: refused
+default/insertorder	12	4	insertorder: insert of a UNION, ordered: 8/8: attempt to write a readonly database
+default/insertorder	45	15	insertorder: insert of a UNION, ordered: ran
+default/insertorder	13	4	insertorder: insert of a UNION, ordered: rows
+default/insertorder	27	9	insertorder: insert of a UNION: ran
+default/insertorder	16	5	insertorder: insert of a table, ordered: 8/8: attempt to write a readonly database
+default/insertorder	49	16	insertorder: insert of a table, ordered: ran
+default/insertorder	14	4	insertorder: insert of a table, ordered: refused
+default/insertorder	16	5	insertorder: insert of a table, ordered: rows
+default/insertorder	13	4	insertorder: insert of a table: 8/8: attempt to write a readonly database
+default/insertorder	25	8	insertorder: insert of a table: ran
+default/insertorder	77	25	insertorder: insert of a table: refused
+default/insertorder	11	3	insertorder: insert of a table: rows
+default/insertorder	329	109	insertorder: read: ran
+default/insertorder	188	62	insertorder: read: rows
 default/insertorder	40	=	integrity checks after a crash
 default/insertorder	40	=	integrity checks after the replay
 default/insertorder	80	=	integrity checks at the end
-default/insertorder	38	12	pending
-default/insertorder	226	75	query not read to its end
-default/insertorder	129	43	read-only transactions
-default/insertorder	189	63	refused for the type
-default/insertorder	10	3	replays of a log with an index
+default/insertorder	37	12	pending
+default/insertorder	241	80	query not read to its end
+default/insertorder	124	41	read-only transactions
+default/insertorder	182	60	refused for the type
+default/insertorder	9	3	replays of a log with an index
 default/insertorder	652	217	rows of several columns
 default/insertorder	15	5	rows: do nothing that writes some of its rows
-default/insertorder	116	38	rows: do nothing: ok
-default/insertorder	17	5	rows: fails before its rows: attempt to write a readonly database
-default/insertorder	41	13	rows: fails before its rows: no such table
-default/insertorder	17	5	rows: insert in a read-only transaction: attempt to write a readonly database
-default/insertorder	9	3	rows: insert in a read-only transaction: no such table
-default/insertorder	15	5	rows: insert in a write transaction: no such table
-default/insertorder	65	21	rows: insert in a write transaction: ok
-default/insertorder	4	1	selects read by an index
-default/insertorder	105	35	selects with ORDER BY that gave rows
-default/insertorder	207	69	selects with ORDER BY with SQLite's error
-default/insertorder	189	63	skipped
-default/insertorder	2160	720	statements in a transaction
-default/insertorder	158	52	statements of IF NOT EXISTS or IF EXISTS that did nothing
-default/insertorder	168	56	statements of IF NOT EXISTS or IF EXISTS that did their work
-default/insertorder	23	7	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-default/insertorder	92	30	statements that do nothing in a transaction, compared with SQLite
-default/insertorder	66	22	statements that do nothing, compared with SQLite
-default/insertorder	410	136	statements with RETURNING
-default/insertorder	39	13	statements with RETURNING of their own that gave rows
-default/insertorder	20	6	statements with RETURNING that gave rows in a transaction
-default/insertorder	7	2	statements with RETURNING that gave rows in a transaction that was rolled back
-default/insertorder	217	72	statements with RETURNING with SQLite's error
+default/insertorder	110	36	rows: do nothing: ok
+default/insertorder	18	6	rows: fails before its rows: attempt to write a readonly database
+default/insertorder	43	14	rows: fails before its rows: no such table
+default/insertorder	18	6	rows: insert in a read-only transaction: attempt to write a readonly database
+default/insertorder	11	3	rows: insert in a read-only transaction: no such table
+default/insertorder	17	5	rows: insert in a write transaction: no such table
+default/insertorder	68	22	rows: insert in a write transaction: ok
+default/insertorder	99	33	selects with ORDER BY that gave rows
+default/insertorder	196	65	selects with ORDER BY with SQLite's error
+default/insertorder	182	60	skipped
+default/insertorder	2070	690	statements in a transaction
+default/insertorder	152	50	statements of IF NOT EXISTS or IF EXISTS that did nothing
+default/insertorder	166	55	statements of IF NOT EXISTS or IF EXISTS that did their work
+default/insertorder	24	8	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+default/insertorder	100	33	statements that do nothing in a transaction, compared with SQLite
+default/insertorder	52	17	statements that do nothing, compared with SQLite
+default/insertorder	409	136	statements with RETURNING
+default/insertorder	37	12	statements with RETURNING of their own that gave rows
+default/insertorder	3	1	statements with RETURNING of their own through Query that failed in their write transaction
+default/insertorder	22	7	statements with RETURNING that gave rows in a transaction
+default/insertorder	6	2	statements with RETURNING that gave rows in a transaction that was rolled back
+default/insertorder	215	71	statements with RETURNING with SQLite's error
 default/insertorder	71	23	statements with arithmetic
-default/insertorder	23	7	statements with arithmetic with SQLite's error
-default/insertorder	2122	707	succeeded
-default/insertorder	387	129	transactions committed
-default/insertorder	11	3	transactions not committed
-default/insertorder	123	41	transactions rolled back
-default/insertorder	5	1	transactions unknown
-default/insertorder	21	7	unknown
-default/insertorder	992	330	updates and deletes
-default/insertorder	333	111	updates and deletes in a transaction whose count of changes is compared with SQLite
-default/insertorder	107	35	updates and deletes of their own whose count of changes is compared with SQLite
-default/insertorder	153	51	updates and deletes that change no row, compared with SQLite
-default/insertorder	261	87	updates and deletes that succeeded and changed rows
-default/insertorder	357	119	updates and deletes with SQLite's error
-default/insertorder	14	4	updates with arithmetic that changed rows in a transaction
-default/insertorder	11	3	updates with arithmetic that changed rows of their own
-default/insertorder	22	7	updates with arithmetic that succeeded in a transaction
-default/insertorder	23	7	updates with arithmetic that succeeded of their own
-default/insertorder	1206	402	upserts
-default/insertorder	128	42	upserts in a transaction whose count of changes is compared with SQLite
-default/insertorder	70	23	upserts of their own in the log, checked by the rules
-default/insertorder	69	23	upserts of their own whose count of changes is compared with SQLite
-default/insertorder	119	39	upserts refused by s4ql's rules
-default/insertorder	16	5	upserts that change no row, compared with SQLite
-default/insertorder	230	76	upserts with DO NOTHING that succeeded and changed a row
-default/insertorder	58	19	upserts with DO NOTHING that succeeded and changed no row
-default/insertorder	111	37	upserts with DO UPDATE that succeeded and changed a row
-default/insertorder	33	11	upserts with DO UPDATE that succeeded and changed no row
-default/insertorder	576	192	upserts with SQLite's error
+default/insertorder	26	8	statements with arithmetic with SQLite's error
+default/insertorder	2113	704	succeeded
+default/insertorder	365	121	transactions committed
+default/insertorder	10	3	transactions not committed
+default/insertorder	133	44	transactions rolled back
+default/insertorder	6	2	transactions unknown
+default/insertorder	16	5	unknown
+default/insertorder	976	325	updates and deletes
+default/insertorder	310	103	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/insertorder	110	36	updates and deletes of their own whose count of changes is compared with SQLite
+default/insertorder	168	56	updates and deletes that change no row, compared with SQLite
+default/insertorder	253	84	updates and deletes that succeeded and changed rows
+default/insertorder	343	114	updates and deletes with SQLite's error
+default/insertorder	15	5	updates with arithmetic that changed rows in a transaction
+default/insertorder	9	3	updates with arithmetic that changed rows of their own
+default/insertorder	23	7	updates with arithmetic that succeeded in a transaction
+default/insertorder	20	6	updates with arithmetic that succeeded of their own
+default/insertorder	1191	397	upserts
+default/insertorder	133	44	upserts in a transaction whose count of changes is compared with SQLite
+default/insertorder	64	21	upserts of their own in the log, checked by the rules
+default/insertorder	63	21	upserts of their own whose count of changes is compared with SQLite
+default/insertorder	118	39	upserts refused by s4ql's rules
+default/insertorder	21	7	upserts that change no row, compared with SQLite
+default/insertorder	232	77	upserts with DO NOTHING that succeeded and changed a row
+default/insertorder	66	22	upserts with DO NOTHING that succeeded and changed no row
+default/insertorder	119	39	upserts with DO UPDATE that succeeded and changed a row
+default/insertorder	31	10	upserts with DO UPDATE that succeeded and changed no row
+default/insertorder	548	182	upserts with SQLite's error
 default/insertorder	22	7	writes with arithmetic in the log
 default/ordered	1002	334	NULL values in the log
 default/ordered	1515	505	SQLite's error
