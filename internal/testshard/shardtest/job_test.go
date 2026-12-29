@@ -30,7 +30,7 @@ func TestJobs(t *testing.T) {
 			longest, slow, err := j.estimate(names, costs)
 			is.NotError(t, err)
 			t.Logf("the longest go test takes %v, and %v on a slow runner", longest, slow)
-			is.True(t, slow <= j.limit/2, fmt.Sprintf("the longest go test of the job %v takes %v, and up to %v on a slow runner, which is more than half of its limit of %v: add a shard to jobs in this directory and to the matrix in ci.yml", j.name, longest, slow, j.limit))
+			is.True(t, slow <= j.limit/2, fmt.Sprintf("the longest go test of the job %v takes %v, and up to %v on a slow runner, which is more than half of its limit of %v: add a shard to jobs in this directory and to the matrix in ci.yml, or shorten the test if it is one that takes this long", j.name, longest, slow, j.limit))
 		})
 
 		t.Run(j.name+" should have a matrix of as many shards in the workflow", func(t *testing.T) {
@@ -53,17 +53,19 @@ func TestJobs(t *testing.T) {
 				is.NotError(t, err)
 				parts, whole, err := j.parts(shard, names, costs)
 				is.NotError(t, err)
-				is.Equal(t, shard.String(), parts[0].shard)
-				for k, p := range parts {
+				for _, p := range parts {
 					run := regexp.MustCompile(p.run)
 					for _, name := range names {
 						if !run.MatchString(name) {
 							continue
 						}
 						ran[name]++
-						is.Equal(t, k == 0, slices.Contains(slices.Concat(j.split, j.seeded), name))
-						is.Equal(t, k == 1, slices.Contains(whole, name))
-						is.True(t, k == 0 || p.shard == "", "a test that is not shared out runs whole")
+						is.Equal(t, slices.Contains(whole, name), !slices.Contains(slices.Concat(j.split, j.seeded), name))
+						want := shard.String()
+						if slices.Contains(whole, name) {
+							want = ""
+						}
+						is.Equal(t, want, p.shard, "a test that is not shared out runs whole")
 					}
 				}
 			}

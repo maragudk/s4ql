@@ -60,11 +60,11 @@ var generated = []string{"TestConn_differential", "TestDifferential", "TestSimul
 var jobs = []job{
 	{name: "test-core", shards: 2, pkg: core, kind: "race", split: []string{bugs}, flags: race, limit: 20 * time.Minute},
 	{name: "test-engine", shards: 6, pkg: engine, kind: "race", split: []string{bugs}, flags: race, limit: 20 * time.Minute},
-	{name: "sql-engine", shards: 5, pkg: engine, kind: "plain", split: generated, skip: []string{bugs}, flags: []string{"-count", "1", "-shuffle", "on"}, limit: 20 * time.Minute},
-	{name: "crosscheck-drivercheck", shards: 4, module: driver, pkg: "./drivercheck", kind: "race", split: []string{"TestGenerated"}, flags: race, limit: 20 * time.Minute},
-	{name: "asan-drivercheck", shards: 4, module: driver, pkg: "./drivercheck", kind: "asan", split: []string{"TestGenerated"}, flags: asan, limit: 20 * time.Minute},
-	{name: "asan-core", shards: 3, pkg: core, kind: "asan", split: []string{bugs}, flags: asan, limit: 15 * time.Minute},
-	{name: "asan-engine", shards: 10, pkg: engine, kind: "asan", split: []string{bugs}, seeded: []string{"FuzzTypes", "FuzzTypes_core", "FuzzSQL_core"}, flags: asan, limit: 20 * time.Minute},
+	{name: "sql-engine", shards: 4, pkg: engine, kind: "plain", split: generated, skip: []string{bugs}, flags: []string{"-count", "1", "-shuffle", "on"}, limit: 20 * time.Minute},
+	{name: "crosscheck-drivercheck", shards: 5, module: driver, pkg: "./drivercheck", kind: "race", split: []string{"TestGenerated"}, flags: race, limit: 20 * time.Minute},
+	{name: "asan-drivercheck", shards: 5, module: driver, pkg: "./drivercheck", kind: "asan", split: []string{"TestGenerated"}, flags: asan, limit: 20 * time.Minute},
+	{name: "asan-core", shards: 2, pkg: core, kind: "asan", split: []string{bugs}, flags: asan, limit: 15 * time.Minute},
+	{name: "asan-engine", shards: 12, pkg: engine, kind: "asan", split: []string{bugs}, seeded: []string{"FuzzTypes", "FuzzTypes_core", "FuzzSQL_core"}, flags: asan, limit: 20 * time.Minute},
 	{name: "browser-test", shards: 8, pkg: core, kind: "browser", split: []string{bugs}, flags: []string{"-tags", "s4ql_browser", "-shuffle", "on"}, limit: 8 * time.Minute, browser: true},
 }
 
@@ -86,8 +86,7 @@ type part struct {
 func (j job) parts(shard testshard.Shard, names []string, costs testshard.Costs) (parts []part, whole []string, err error) {
 	// A package and its external tests may both have a test of a name, and -run runs both.
 	names = slices.Compact(slices.Sorted(slices.Values(names)))
-	shared := slices.Concat(j.split, j.seeded)
-	named := slices.Concat(shared, j.skip)
+	named := slices.Concat(j.split, j.seeded, j.skip)
 	for i, name := range named {
 		if !slices.Contains(names, name) {
 			return nil, nil, fmt.Errorf("the package %v of the job %v has no test %v", j.pkg, j.name, name)
@@ -96,7 +95,11 @@ func (j job) parts(shard testshard.Shard, names []string, costs testshard.Costs)
 			return nil, nil, fmt.Errorf("the job %v names the test %v twice", j.name, name)
 		}
 	}
-	parts = []part{{what: "a share of " + strings.Join(shared, ", "), run: pattern(shared), shard: shard.String()}}
+	for _, tests := range [][]string{j.split, j.seeded} {
+		if len(tests) > 0 {
+			parts = append(parts, part{what: "a share of " + strings.Join(tests, ", "), run: pattern(tests), shard: shard.String()})
+		}
+	}
 	others := slices.DeleteFunc(names, func(name string) bool { return slices.Contains(named, name) })
 	for i, holds := range shard.HoldsByCost(costs, j.kind, others) {
 		if holds {
@@ -137,13 +140,17 @@ func (j job) estimate(names []string, costs testshard.Costs) (longest, slow time
 			for k, holds := range shard.HoldsByCost(costs, j.kind, subtests) {
 				if holds {
 					sum += seconds[k]
-					one = max(one, seconds[k])
+					// A planted bug runs its seeds one after another, and a profile its sequences in parallel.
+					if name == bugs {
+						one = max(one, seconds[k])
+					}
 				}
 			}
 			shared += max(sum/j.cores(), one)
 		}
+		seeded := 0.0
 		for _, seconds := range costs.Of(j.kind, j.seeded) {
-			shared += seconds
+			seeded += seconds
 		}
 		_, own, err := j.parts(shard, names, costs)
 		if err != nil {
@@ -153,7 +160,7 @@ func (j job) estimate(names []string, costs testshard.Costs) (longest, slow time
 		for _, seconds := range costs.Of(j.kind, own) {
 			whole += seconds
 		}
-		most = max(most, shared, whole)
+		most = max(most, shared, seeded, whole)
 	}
 	return time.Duration(most * float64(time.Second)), time.Duration(most * slowRunner * float64(time.Second)), nil
 }

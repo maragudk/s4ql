@@ -94,10 +94,10 @@ jobs:
 
   # golangci-lint over the library, as the reusable lint workflow of maragudk/workflows does, which
   # this job was before, inline so that it has a timeout and a build cache. As there, it does not run
-  # for Dependabot.
+  # for Dependabot. The checks of the generated code, which take half a minute, run here too.
   lint:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' && github.triggering_actor != 'dependabot[bot]' }}
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -111,6 +111,7 @@ jobs:
           cache: lint
 
       - name: Lint
+        if: ${{ github.triggering_actor != 'dependabot[bot]' }}
         uses: golangci/golangci-lint-action@v9
         with:
           version: latest
@@ -118,10 +119,19 @@ jobs:
       # make sim-speed and make sim-hang build tests with tags of their own, which the default
       # lint pass does not see.
       - name: Lint the tests that only a person runs
+        if: ${{ github.triggering_actor != 'dependabot[bot]' }}
         uses: golangci/golangci-lint-action@v9
         with:
           version: latest
           args: --build-tags s4ql_speed,s4ql_hang ./internal/sim/
+
+      # The schema of the commit object: Buf's lint, and a check that the committed generated code is what
+      # the schema generates.
+      - name: Lint the schema
+        run: make lint-proto
+
+      - name: Check that the generated code is up to date
+        run: make generate && git status --porcelain && test -z "$(git status --porcelain)"
 
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
@@ -134,8 +144,9 @@ jobs:
   # same two. One from a fork gets none, so the tests against the bucket fail there; the repository
   # takes no pull requests from forks. The steps are those of the reusable test workflow of
   # maragudk/workflows, which this job was before, inline so that it has a timeout and a build cache.
-  # The packages of CORE and ENGINE are left out here, and test-core and test-engine run them; go
-  # list fails if one of the two names is not a package.
+  # The packages of CORE and ENGINE are left out here, and test-core and test-engine run them, and so
+  # are those of the SQL front end, which the job sql runs under the race detector too; go list fails if
+  # one of the names is not a package.
   test:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -163,7 +174,8 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: |
           go list "$CORE" "$ENGINE" >/dev/null
-          pkgs=$(go list ./... | grep -vxF -e "$CORE" -e "$ENGINE")
+          sql=$(go list ./internal/sql/...)
+          pkgs=$(go list ./... | grep -vxF -e "$CORE" -e "$ENGINE" -e "$sql")
           go test -race -shuffle on -timeout 20m $pkgs
 
       - uses: ./.github/actions/go-save
@@ -303,6 +315,11 @@ jobs:
       - name: Test the SQL front end on the whole corpus
         run: make test-sql-front
 
+      # Out of the job test, whose longest packages these were: a runner has four cores for all of them.
+      - name: Test the SQL front end under the race detector
+        if: ${{ !cancelled() }}
+        run: go test -race -shuffle on -timeout 20m ./internal/sql/...
+
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
 
@@ -319,7 +336,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@v7
@@ -348,32 +365,6 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           save: ${{ matrix.shard == 1 }}
-
-  # The schema of the commit object: Buf's lint, and a check that the committed generated code is what
-  # the schema generates.
-  proto:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/go
-        with:
-          cache: proto
-
-      - name: Lint the schema
-        run: make lint-proto
-
-      - name: Check that the generated code is up to date
-        run: make generate && git status --porcelain && test -z "$(git status --porcelain)"
-
-      - uses: ./.github/actions/go-save
-        if: ${{ !cancelled() }}
 
   # The cross-checks against github.com/mattn/go-sqlite3 are a separate module, which the reusable
   # workflows above do not see.
@@ -442,7 +433,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
 
     steps:
       - uses: actions/checkout@v7
@@ -535,7 +526,8 @@ jobs:
         if: ${{ !cancelled() }}
 
   # The tests of the driver check, of the storage core, and of the engine under the address sanitizer. As
-  # above, each shard runs go test twice.
+  # above, each shard runs go test twice, and one of asan-engine three times, once for its share of the seeds
+  # of three fuzz tests.
   asan-drivercheck:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -544,7 +536,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
 
     steps:
       - uses: actions/checkout@v7
@@ -572,7 +564,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
 
     steps:
       - uses: actions/checkout@v7
@@ -596,11 +588,11 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
     steps:
       - uses: actions/checkout@v7

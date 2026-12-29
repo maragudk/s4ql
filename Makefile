@@ -22,7 +22,7 @@ cover:
 	go tool cover -html cover.out
 
 # fmt formats all Go files in the repository except generated ones, because make generate writes
-# those and the CI job proto checks that they stay as it wrote them, and testdata fixtures.
+# those and the CI job lint checks that they stay as it wrote them, and testdata fixtures.
 .PHONY: fmt
 fmt:
 	git grep --no-color --untracked -z -L -E '^// Code generated .* DO NOT EDIT\.$$' -- '*.go' ':!.claude/*' ':!testdata/*' ':!*/testdata/*' | \
