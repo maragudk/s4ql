@@ -1180,7 +1180,7 @@ func TestEngine_inSubqueryErrors(t *testing.T) {
 			"select k + 1 as x from u order by x", "select k + 1 as x, a from u order by x", "select k + 1 as x from u order by a desc, x desc",
 			"select x.k + 1 as v from u x join t y on y.k = x.k order by v", "select distinct k + 1 as x from u order by x", "select a + 1 as x from u group by a order by a",
 		} {
-			d.run("select k from t where k in (" + body + ")")
+			d.run("select k from t where k in (" + body + ") order by k")
 		}
 	})
 

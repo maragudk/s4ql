@@ -7416,7 +7416,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	joinFinds := func(kinds []string, differences ...string) []string {
 		var finds []string
 		for _, difference := range differences {
-			for _, order := range []string{"in the order of its loops", "in sorted order", "in delivered order", "with aggregates"} {
+			for _, order := range []string{"in sorted order", "in delivered order", "in the order of its loops", "with aggregates"} {
 				for _, kind := range kinds {
 					finds = append(finds, kind+" join "+order+" "+difference+": the engine gives")
 				}
@@ -7440,8 +7440,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// delivered order gives other rows, since a sort reads every row first. joinOuterDirection changes no
 	// join with aggregates, whose tables are both read forward.
 	turned := []string{
-		"left join in the order of its loops with its rows in another order: the engine gives", "inner join in the order of its loops with its rows in another order: the engine gives",
-		"join in the order of its loops with other rows before its error: the engine gives", "join in the order of its loops with another error: the engine gives",
 		"join in delivered order with its rows in another order: the engine gives", "join in delivered order with other rows before its error: the engine gives",
 		"join in delivered order with another error: the engine gives", "join in delivered order with other rows: the engine gives",
 		"join in sorted order with its rows in another order: the engine gives", "join in sorted order with another error: the engine gives",
@@ -7515,6 +7513,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// models.
 	// oneOrder is of the runs of one select with ORDER BY random() that give its rows in one order.
 	const oneOrder = "runs give one order in place of a random one"
+	// shuffledRows is of a select with ORDER BY random() that gives other rows than SQLite.
+	const shuffledRows = " in a random order, and SQLite "
 	directedFinds := []string{directed, " with other rows: the engine gives", " with another error: the engine gives", " with other rows before its error: the engine gives", " with its rows in another order: the engine gives",
 		" has statement.direction ", " has statement.arms.rows ", " has statement.bodies.rows "}
 	// addedInAnyOrder is an overflow of a sum that SQLite adds without one, in the two ways in which the judge of a text says it.
@@ -7614,7 +7614,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	chainFinds := func(differences ...string) []string {
 		var finds []string
 		for _, difference := range append(differences, "with other rows before its error", "with another error", "with other rows") {
-			for _, order := range []string{"in the order of its loops", "in sorted order", "in delivered order", "with aggregates"} {
+			for _, order := range []string{"in sorted order", "in delivered order", "in the order of its loops", "with aggregates"} {
 				if difference != "with other rows" || order != "in the order of its loops" {
 					finds = append(finds, "chain of joins "+order+" "+difference+": the engine gives")
 				}
@@ -7623,7 +7623,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		return append(finds, unmatched, `the event of the join has statement.join.table_lookups "`)
 	}
 	var chainErrors []string
-	for _, order := range []string{"in the order of its loops", "in sorted order", "in delivered order", "with aggregates"} {
+	for _, order := range []string{"in sorted order", "in delivered order", "in the order of its loops", "with aggregates"} {
 		chainErrors = append(chainErrors, "chain of joins "+order+" with another error: the engine gives", "chain of joins "+order+" with other rows before its error: the engine gives")
 	}
 	const otherPairs = "chain of joins in the order of its loops with other rows: the engine gives"
@@ -7639,7 +7639,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// the rules of a select of one table, and reordered in the model of joins too, with first its most
 	// common difference: other rows, also those before an error, or another error, and another access, index, direction, or refusal.
 	misnamed := []string{", and SQLite 1/1: ambiguous column name: ", ", and SQLite 1/1: no such column: "}
-	sortedOther := []string{"and the rules, in their order, [", "the model chooses ", ": got access ", "column named twice in ORDER BY (at offset "}
+	// tiedOther is of an ORDER BY that the engine reads in another way, so that its rows can tie.
+	const tiedOther = `SELECT with an ORDER BY that can tie (at offset `
+	sortedOther := []string{"and the rules, in their order, [", "the model chooses ", ": got access ", "column named twice in ORDER BY (at offset ", tiedOther}
 	reordered := func(first string) []string {
 		return slices.Concat([]string{first}, orFinds("with its rows in another order", "with other rows", "with other rows before its error", "with another error"), sortedOther, []string{
 			`the engine refuses the join with "LIMIT `, "not supported: LIMIT under an ORDER BY that can tie", `the engine refuses the join with "column named twice in ORDER BY`,
@@ -7692,7 +7694,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	setFinds := func(differences ...string) []string {
 		finds := append(slices.Concat(orFinds(differences...), distinctFinds(table, anyOrder, differences...)), compared)
 		for _, difference := range differences {
-			for _, order := range []string{"in the order of its loops", "in sorted order", "in delivered order", "with aggregates"} {
+			for _, order := range []string{"in sorted order", "in delivered order", "in the order of its loops", "with aggregates"} {
 				finds = append(finds, "chain of joins "+order+" "+difference+": the engine gives")
 			}
 		}
@@ -8471,7 +8473,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The duplicates in the spool also take the places of rows under a LIMIT.
 		{"distinctEveryRow", hammerWorkload, "hammer", stmttest.Distinct, append([]string{"repeated text of a DISTINCT fits but was refused", spooled}, distinctFinds(anywhere, inSort, "without some rows")...)},
 		{"distinctSubquery", defaultWorkload, "default", stmttest.Distinct, severalRows},
-		{"distinctOutsideTaken", defaultWorkload, "default", stmttest.Distinct, []string{`the engine refuses the DISTINCT with "", and the rules with "ORDER BY `}},
+		{"distinctOutsideTaken", defaultWorkload, "default", stmttest.Distinct, []string{`the engine refuses the DISTINCT with "", and the rules with "ORDER BY `, tiedOther}},
 		{"distinctNulls", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "with rows too many", "with other rows", "without some rows", "with other rows before its error"), spooled)},
 		// The bugs of count(distinct x).
 		{"countDistinctNull", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), countedElsewhere...)},
@@ -8511,7 +8513,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of the time of a statement, by what [shiftOf] says of the values.
 		// A later reading of the last millisecond of the range is outside it.
 		{"timePerExpression", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "a moment later", "less than a second", "a moment earlier", "another time"), outside)...)},
-		{"timePerRow", defaultWorkload, "default", stmttest.Time, timed(append(shifts("update", "a moment later", "less than a second", "a moment earlier", "another time", "the next day"), outside)...)},
+		{"timePerRow", defaultWorkload, "default", stmttest.Time, timed(append(shifts("update", "a moment later", "less than a second", "a moment earlier", "another time", "the next day"), outside, shuffledRows)...)},
 		// Its values are the numbers that a condition compares, so only what a subquery gives tells it apart.
 		// The later second can take the overflow from the subquery.
 		// In seed 31798 an EXISTS of date('now') and unixepoch('now') lets the rows through, and none by the first time.
@@ -8609,10 +8611,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"chainProbeShifted", defaultWorkload, "default", stmttest.Joins3, append(chainFinds("without some rows", "with rows too many"), otherPairs)},
 		// A direction changes no row, but the one that a LIMIT takes, or an error comes after.
 		{"chainMiddleBackward", defaultWorkload, "default", stmttest.Joins3, []string{
-			"chain of joins in the order of its loops with its rows in another order: the engine gives", "chain of joins in delivered order with its rows in another order: the engine gives",
+			"chain of joins in delivered order with its rows in another order: the engine gives",
 			"chain of joins in sorted order with its rows in another order: the engine gives", "chain of joins in delivered order with other rows: the engine gives",
-			"chain of joins in the order of its loops with other rows before its error: the engine gives", "chain of joins in delivered order with other rows before its error: the engine gives",
-			"chain of joins in the order of its loops with another error: the engine gives", "chain of joins in delivered order with another error: the engine gives", "chain of joins in sorted order with another error: the engine gives", "chain of joins with aggregates with another error: the engine gives"}},
+			"chain of joins in delivered order with other rows before its error: the engine gives",
+			"chain of joins in delivered order with another error: the engine gives", "chain of joins in sorted order with another error: the engine gives", "chain of joins with aggregates with another error: the engine gives"}},
 		// In the hammer environment, as for turnMixed: in the default one without crashes, as under the address
 		// sanitizer, 15 of 1,000 seeds find it by its own violation, 1 of them in the first 100. In this one, 89 do,
 		// 3 to 15 of each 100, so it has 200 seeds to be found in.
@@ -8647,7 +8649,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Another count can take the one row of an aggregate from a HAVING, as in seed 4611686018427393856.
 		{"inDuplicates", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with rows too many", "with other rows", "with other rows before its error"), "select of one table with aggregates without some rows: the engine gives")},
 		{"inValueOrder", defaultWorkload, "default", stmttest.InSubquery, setFinds("with its rows in another order", "with other rows", "with rows too many", "with other rows before its error", "with another error")},
-		{"inFirstColumn", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with another error"), "the engine does not give the error of SQLite, 1/1: sub-select returns ", `the engine refuses the join with "join without a lookup on `, `the engine refuses the join with "left join without a lookup on `)},
+		{"inFirstColumn", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with another error"), "the engine does not give the error of SQLite, 1/1: sub-select returns ", `the engine refuses the join with "join without a lookup on `, `the engine refuses the join with "left join without a lookup on `, `the engine refuses the join with "SELECT `)},
 		// The values of an earlier run can choose as many rows as those of this one, but others. The count is then
 		// right, and so is each row of the commit where it already held what the UPDATE sets. The row that it
 		// leaves out is in no commit, so late in a run, with no read of it to come, only the replay shows it.
@@ -9200,7 +9202,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Rows in another order than that of the ORDER BY, and a random order that is none, or that is no permutation.
 		{"sequenceTurned", defaultWorkload, "default", stmttest.Order, []string{", and in SQLite columns "}},
 		{"randomSettled", defaultWorkload, "default", stmttest.RowOrder, []string{oneOrder}},
-		{"randomRepeats", defaultWorkload, "default", stmttest.RowOrder, []string{"in a random order"}},
+		{"randomRepeats", defaultWorkload, "default", stmttest.RowOrder, []string{shuffledRows}},
 		// The bugs of the order of rows, of the rows before an error, and of the columns of REAL and BLOB.
 		{"returningFilterSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
 		{"returningNestedSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
@@ -9445,6 +9447,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		}
 	}
 	bugs = kept
+	// The rows of a random order are compared without a model that names the form of the select, so a bug that
+	// changes the rows of one shows there too.
+	for i, b := range bugs {
+		if slices.ContainsFunc(b.finds, func(f string) bool {
+			return strings.Contains(f, " rows: the engine gives") || strings.Contains(f, " with rows too many: the engine gives")
+		}) {
+			bugs[i].finds = append(slices.Clip(b.finds), shuffledRows)
+		}
+	}
 	clean := cleanRuns{simulate: simulate}
 	// controls are the workloads without a bug that also leave out what those of most bugs do.
 	controls := map[*workload]*workload{}

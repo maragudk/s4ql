@@ -503,8 +503,8 @@ func TestEngine_orJoin(t *testing.T) {
 		d := leftJoined(t)
 		for _, on := range []string{"1 = 2", "(select max(k) from b) = 0", "(1 = 2 or null = 1)", "(1 = 2 or (select max(k) from b) = 0)"} {
 			for _, where := range []string{"1 = 1 or 1 = 2", "(select max(k) from b) > 0 or 1 = 2", "exists (select * from b) or 1 = 2", "1 = 2 or null = (select max(k) from b)"} {
-				d.run("select a.k, b.k from a left join b on b.g = a.g and " + on + " where " + where)
-				d.run("select a.k, b.k from a join b on b.g = a.g and " + on + " where " + where)
+				d.run("select a.k, b.k from a left join b on b.g = a.g and " + on + " where " + where + " order by a.k, b.k")
+				d.run("select a.k, b.k from a join b on b.g = a.g and " + on + " where " + where + " order by a.k, b.k")
 			}
 		}
 		is.Equal(t, `1,null`, d.i.query("select a.k, b.k from a left join b on b.g = a.g and 1 = 2 where (exists (select * from b) or 1 = 2) order by a.k, b.k limit 1").rows[0])

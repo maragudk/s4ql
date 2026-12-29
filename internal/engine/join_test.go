@@ -150,13 +150,13 @@ func TestJoinGroup(t *testing.T) {
 func TestJoinRefusals(t *testing.T) {
 	d := joined(t)
 	for _, q := range []string{
-		"select * from a join b on b.x=a.k",
-		"select * from a join b on b.k>a.k",
-		"select * from a join b on b.k=a.v",
+		"select * from a join b on b.x=a.k order by a.k, b.k",
+		"select * from a join b on b.k>a.k order by a.k, b.k",
+		"select * from a join b on b.k=a.v order by a.k, b.k",
 		"select * from a join b on b.g=a.g limit 0",
 		"select * from a join b on b.g=a.g order by a.k limit 1",
 		"select * from a join b on b.g=a.g order by b.k limit 1",
-		"select * from a join b on b.x=a.k where a.k=1/(1-1)",
+		"select * from a join b on b.x=a.k where a.k=1/(1-1) order by a.k, b.k",
 	} {
 		got := d.i.query(q)
 		is.Equal(t, "not supported", got.err, q+got.message)

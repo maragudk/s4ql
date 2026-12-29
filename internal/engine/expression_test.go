@@ -1097,23 +1097,23 @@ var arithmeticCases = slices.Concat([]stmttest.Call{
 	{Src: "select k from n where j - 5 > 10 order by k"},
 	{Src: "select k from n where 10 >= j - 5 order by k"},
 	{Src: "select k from n where j * 2 <= 40 order by k"},
-	{Src: "select k from n where j / 3 < 10"},
-	{Src: "select k from n where r * 2 > 0.0"},
-	{Src: "select k from n where r / 2 != 0.25"},
-	{Src: "select k from n where -j < -20"},
-	{Src: "select k from n where -r <= 0.0"},
+	{Src: "select k from n where j / 3 < 10 order by k"},
+	{Src: "select k from n where r * 2 > 0.0 order by k"},
+	{Src: "select k from n where r / 2 != 0.25 order by k"},
+	{Src: "select k from n where -j < -20 order by k"},
+	{Src: "select k from n where -r <= 0.0 order by k"},
 	{Src: "select k from n where k = 1 + 1"},
-	{Src: "select k from n where k > ? * 2", Args: []any{int64(1)}},
-	{Src: "select k from n where k < 10 / ?", Args: []any{int64(3)}},
+	{Src: "select k from n where k > ? * 2 order by k", Args: []any{int64(1)}},
+	{Src: "select k from n where k < 10 / ? order by k", Args: []any{int64(3)}},
 	{Src: "select k from n where k = ? - 1", Args: []any{nil}},
-	{Src: "select k from n where r = 1.5 - 1", Args: nil},
-	{Src: "select k from n where i = j / 10 - 1"},
-	{Src: "select k from n where j / 10 = k"},
-	{Src: "select k from n where j * 2 < u * 15"},
-	{Src: "select k from n where r * 2 < j * 1.0"},
-	{Src: "select k from n where k = u"},
-	{Src: "select k from n where j > i"},
-	{Src: "select k from n where s = s and b <= b"},
+	{Src: "select k from n where r = 1.5 - 1 order by k", Args: nil},
+	{Src: "select k from n where i = j / 10 - 1 order by k"},
+	{Src: "select k from n where j / 10 = k order by k"},
+	{Src: "select k from n where j * 2 < u * 15 order by k"},
+	{Src: "select k from n where r * 2 < j * 1.0 order by k"},
+	{Src: "select k from n where k = u order by k"},
+	{Src: "select k from n where j > i order by k"},
+	{Src: "select k from n where s = s and b <= b order by k"},
 	{Src: "update n set j = j + 1 where k = 1"},
 	{Src: "update n set j = j - k, u = u * 2 where k > 1 returning *"},
 	{Src: "update n set r = r / 2 returning k, r"},
@@ -1131,14 +1131,14 @@ var arithmeticCases = slices.Concat([]stmttest.Call{
 	{Src: "select k from n where s = 1 + 1"},
 	{Src: "select k from n where b = 1.5 * 2"},
 	{Src: "select k from n where s = k + 1"},
-	{Src: "select k from n where r = ? + 1", Args: []any{nil}},
+	{Src: "select k from n where r = ? + 1 order by k", Args: []any{nil}},
 	{Src: "select k from n where k + 0 = 'a'"},
 	{Src: "select k from n where k + 0 = ?", Args: []any{"a"}},
 	{Src: "select k from n where k + 0 = 2.0"},
-	{Src: "select k from n where k + 0.0 = 2.0"},
+	{Src: "select k from n where k + 0.0 = 2.0 order by k"},
 	{Src: "select k from n where k + 0 = (select r from n where k = 1)"},
-	{Src: "select k from n where k + 0 = (select j from n where k = 1)"},
-	{Src: "select k from n where k * 1.0 = r * 1"},
+	{Src: "select k from n where k + 0 = (select j from n where k = 1) order by k"},
+	{Src: "select k from n where k * 1.0 = r * 1 order by k"},
 	{Src: "select k from n where s + 1 = 1"},
 	{Src: "select k from n where k + ? = 1", Args: []any{[]byte("x")}},
 	{Src: "select k from n where k = r"},
@@ -1169,15 +1169,15 @@ var arithmeticCases = slices.Concat([]stmttest.Call{
 	{Src: "select k from n where k = 1 / ?", Args: []any{int64(0)}},
 	{Src: "select k from n where k = 1 / ? and k = 99", Args: []any{0.0}},
 	{Src: "select k from n where k = ? * 1e308", Args: []any{10.0}},
-	{Src: "select k from n where i + 1 > 0"},
-	{Src: "select k from n where k <> 4 and i + 1 > 0"},
-	{Src: "select k from n where i + 1 > 0 and k <> 4"},
-	{Src: "select k from n where k < 4 and i + 1 > 0"},
-	{Src: "select k from n where i + 1 > 0 and k < 4"},
-	{Src: "select k from n where i < 2 and i - 1 < 0"},
-	{Src: "select k from n where i - 1 < 0 and i > -5"},
-	{Src: "select k from n where j / (k - 3) > 0"},
-	{Src: "select k from n where k <> 3 and j / (k - 3) > 0"},
+	{Src: "select k from n where i + 1 > 0 order by k"},
+	{Src: "select k from n where k <> 4 and i + 1 > 0 order by k"},
+	{Src: "select k from n where i + 1 > 0 and k <> 4 order by k"},
+	{Src: "select k from n where k < 4 and i + 1 > 0 order by k"},
+	{Src: "select k from n where i + 1 > 0 and k < 4 order by k"},
+	{Src: "select k from n where i < 2 and i - 1 < 0 order by k"},
+	{Src: "select k from n where i - 1 < 0 and i > -5 order by k"},
+	{Src: "select k from n where j / (k - 3) > 0 order by k"},
+	{Src: "select k from n where k <> 3 and j / (k - 3) > 0 order by k"},
 	{Src: "select k from n where r * 10 > 0"},
 	{Src: "select k from n where r < 1e300 and r * 10 > 0"},
 	{Src: "select k from n where j / (k - 3) > 0 order by k limit 1"},
@@ -1188,7 +1188,7 @@ var arithmeticCases = slices.Concat([]stmttest.Call{
 
 	// A subquery: with arithmetic inside its WHERE, beside it, and failing in it.
 	{Src: "select k from n where k = (select k from n where j + 0 = 20)"},
-	{Src: "select k from n where k + 0 = (select k from n where u * 2 = ? order by k limit 1)", Args: []any{int64(4)}},
+	{Src: "select k from n where k + 0 = (select k from n where u * 2 = ? order by k limit 1) order by k", Args: []any{int64(4)}},
 	{Src: "update n set u = u + 1 where k = (select k from n where j - 1 >= ? order by j limit 1) returning k, u", Args: []any{int64(25)}},
 	{Src: "select k from n where k = (select k from n where i + 1 > 0 order by k limit 1)"},
 	{Src: "select k from n where k = (select k from n where k = 1 + ?)", Args: []any{int64(math.MaxInt64)}},
@@ -1198,14 +1198,14 @@ var arithmeticCases = slices.Concat([]stmttest.Call{
 	{Src: "begin"},
 	{Src: "update n set j = j * 2 where k < 3 returning *"},
 	{Src: "update n set i = i + 1"},
-	{Src: "select k, j from n where j / 2 > 0"},
+	{Src: "select k, j from n where j / 2 > 0 order by k"},
 	{Src: "rollback"},
 	{Src: "begin"},
 	{Src: "update n set u = u + 10 returning u"},
 	{Src: "update n set r = r * 10"},
 	{Src: "delete from n where u - 10 = 1"},
 	{Src: "commit"},
-	{Src: "select * from n"},
+	{Src: "select * from n order by k"},
 
 	// In a read-only transaction, an update or a delete computes no constant and reads no row, and
 	// gives SQLite's error for the write; a select computes as outside one.
@@ -1222,8 +1222,8 @@ var arithmeticCases = slices.Concat([]stmttest.Call{
 	{Src: "update n set i = r * 2"},
 	{Src: "update n set j = 1 where s = k + 1"},
 	{Src: "select k from n where k = 1 + ?", Args: []any{int64(math.MaxInt64)}},
-	{Src: "select k from n where i + 1 > 0"},
-	{Src: "select k from n where j / 10 = k"},
+	{Src: "select k from n where i + 1 > 0 order by k"},
+	{Src: "select k from n where j / 10 = k order by k"},
 	{Src: "rollback"},
 
 	// The same text again with other arguments, as a prepared statement runs.
@@ -1236,7 +1236,7 @@ var arithmeticCases = slices.Concat([]stmttest.Call{
 	// Negative zero stored and given.
 	{Src: "update n set r = -0.0 * 1 where k = 2 returning r"},
 	{Src: "update n set r = r * -1 returning r"},
-	{Src: "select k from n where r = 0.0 * -1"},
+	{Src: "select k from n where r = 0.0 * -1 order by k"},
 }, writeOrderCases(), keyChanges())
 
 // writeOrderCases are calls of [arithmeticCases] for the rules of order of a write, on the rows of
@@ -1533,6 +1533,8 @@ func arithmeticCalls(r *rand.Rand, n int) []stmttest.Call {
 			src = "select k from n" + where()
 			if r.IntN(4) == 0 {
 				src += " order by k" + []string{"", " desc"}[r.IntN(2)] + " limit " + fmt.Sprint(r.IntN(3))
+			} else if r.IntN(8) != 0 {
+				src += " order by k"
 			}
 		case k < 5:
 			src = "select k from n where k = (select k from n" + where() + " order by j limit 1)"

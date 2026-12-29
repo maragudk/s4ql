@@ -66,21 +66,21 @@ var subqueryReads = func() []subqueryTestCall {
 		{src: "select k from t where v = (select x from u where y = ? order by x desc, k desc limit 1) order by k", args: []any{int64(7)}},
 		{src: "select k from t where v = (select x from u where y = 7 order by k limit 1) order by k"},
 		// NULL from a row, and NULL compared on either side.
-		{src: "select k from t where v = (select x from u where k = 3)"},
-		{src: "select k from t where (select x from u where k = 3) = v"},
-		{src: "select k from t where r = (select r from t where k = 3)"},
-		{src: "select k from t where r != (select r from t where k = 3)"},
-		{src: "select k from t where b = (select b from t where k = 2)"},
-		{src: "select k from t where r < (select r from t where k = 2)"},
+		{src: "select k from t where v = (select x from u where k = 3) order by k"},
+		{src: "select k from t where (select x from u where k = 3) = v order by k"},
+		{src: "select k from t where r = (select r from t where k = 3) order by k"},
+		{src: "select k from t where r != (select r from t where k = 3) order by k"},
+		{src: "select k from t where b = (select b from t where k = 2) order by k"},
+		{src: "select k from t where r < (select r from t where k = 2) order by k"},
 		// NULL from the first row under the ORDER BY of a LIMIT, where later rows hold values: NULL comes
 		// first in an ascending order, and a row with NULL in the column comes first by another column.
-		{src: "select k from t where r = (select r from t order by r, k limit 1)"},
-		{src: "select k from t where b <= (select b from t order by w desc, k limit 1)"},
+		{src: "select k from t where r = (select r from t order by r, k limit 1) order by k"},
+		{src: "select k from t where b <= (select b from t order by w desc, k limit 1) order by k"},
 		// Parameters before, inside, and after the subquery, in the order of the text.
 		{src: "select k from t where w = ? and k = (select k from u where y = ? and x = ?) and v = ?", args: []any{int64(0), int64(7), "b", "a"}},
 		{src: "select k from t where (select k from u where x > ? order by k limit ?) <= k order by k limit ?", args: []any{"a", int64(1), int64(2)}},
 		// Two subqueries.
-		{src: "select k from t where k >= (select k from u where x = 'b') and k < (select k from u where y = 8)"},
+		{src: "select k from t where k >= (select k from u where x = 'b') and k < (select k from u where y = 8) order by k"},
 		// `*` of one column, of several, and a table or a column that does not exist.
 		{src: "select k from t where k = (select * from u1)"},
 		{src: "select k from t where k = (select * from u)"},
@@ -102,7 +102,7 @@ var subqueryReads = func() []subqueryTestCall {
 		{src: "select k from nope where k = (select k from nope2)"},
 		// Correlated: a name of t in a subquery of u, after the errors that SQLite gives for the names.
 		{src: "select k from t where k = (select v from u)"},
-		{src: "select k from t where k = (select k from u where w = 0)"},
+		{src: "select k from t where k = (select k from u where w = 0) order by k"},
 		{src: "select k from t where k = (select k from u order by r)"},
 		{src: "select k from t where k = (select v from u where nope = 1)"},
 		{src: "select k from t where k = (select v from u where w = 0 order by r)"},
@@ -136,7 +136,7 @@ var subqueryReads = func() []subqueryTestCall {
 		// ORDER BY and LIMIT of the statement.
 		{src: "select k, v from t where v >= (select x from u where k = 1) order by v, k limit 2"},
 		{src: "select k from t where w = (select y from u where k = 9) order by k desc limit 1"},
-		{src: "select * from t where w <= (select k from u1) order by w desc"},
+		{src: "select * from t where w <= (select k from u1) order by w desc, k"},
 		// A LIMIT of the statement that lets rows through, as a literal and as an argument, of 1 and of
 		// more, for which the engine computes the subquery.
 		{src: "select k from t where k = (select k from u1) order by k limit 1"},
@@ -164,31 +164,31 @@ var subqueryReads = func() []subqueryTestCall {
 		{src: "select k from t where k = (select k from u where y = 7 order by y)"},
 		{src: "select k from t where k = (select k from u where y >= 7 order by y desc)"},
 		{src: "select k from t where k = (select k from t where w = 1)"},
-		{src: "select k from t where w = (select w from t order by w)"},
+		{src: "select k from t where w = (select w from t order by w) order by k"},
 		{src: "select k from t where k = (select k from t order by w)"},
-		{src: "select k from t where (select v from t where w = 1 order by w desc) < v"},
-		{src: "select k from t where v = (select x from u where y = ? order by x desc)", args: []any{int64(7)}},
-		{src: "select k from t where v = (select x from u where y = ? order by x)", args: []any{int64(7)}},
-		{src: "select k from t where v = (select x from u order by x)"},
-		{src: "select k from t where (select x from u order by x) <= v"},
-		{src: "select k from t where v = (select x from u order by y desc)"},
-		{src: "select k from t where v != (select x from u where y >= ? order by y desc, k)", args: []any{int64(7)}},
-		{src: "select k from t where r = (select r from t order by r)"},
+		{src: "select k from t where (select v from t where w = 1 order by w desc) < v order by k"},
+		{src: "select k from t where v = (select x from u where y = ? order by x desc) order by k", args: []any{int64(7)}},
+		{src: "select k from t where v = (select x from u where y = ? order by x) order by k", args: []any{int64(7)}},
+		{src: "select k from t where v = (select x from u order by x) order by k"},
+		{src: "select k from t where (select x from u order by x) <= v order by k"},
+		{src: "select k from t where v = (select x from u order by y desc) order by k"},
+		{src: "select k from t where v != (select x from u where y >= ? order by y desc, k) order by k", args: []any{int64(7)}},
+		{src: "select k from t where r = (select r from t order by r) order by k"},
 		{src: "select k from t where k = (select k from u order by k limit ?)", args: []any{int64(2)}},
 		{src: "select k from t where k = (select k from u order by k limit 3)"},
 		// The second of two subqueries, after one that finds one row, and the first of two.
-		{src: "select k from t where k >= (select k from u where x = 'b') and k < (select k from u where y = 7)"},
-		{src: "select k from t where k >= (select k from u where y = 7) and k < (select k from u where x = 'b')"},
+		{src: "select k from t where k >= (select k from u where x = 'b') and k < (select k from u where y = 7) order by k"},
+		{src: "select k from t where k >= (select k from u where y = 7) and k < (select k from u where x = 'b') order by k"},
 		// Two subqueries that each find more than one row, which fail at the first.
-		{src: "select k from t where k >= (select k from u) and v = (select v from t)"},
+		{src: "select k from t where k >= (select k from u) and v = (select v from t) order by k"},
 		{src: "select k from t where (select v from t order by v) = v and k = (select k from u where y = 7)"},
 	}
 	// Every operator, in each of its spellings, on both sides.
 	for _, op := range []string{"=", "==", "!=", "<>", "<", "<=", ">", ">="} {
 		cs = append(cs,
-			subqueryTestCall{src: "select k from t where k " + op + " (select k from u where x = 'b')"},
-			subqueryTestCall{src: "select k from t where (select k from u where x = 'b') " + op + " k"},
-			subqueryTestCall{src: "select k from t where v " + op + " (select x from u where k = 3)"})
+			subqueryTestCall{src: "select k from t where k " + op + " (select k from u where x = 'b') order by k"},
+			subqueryTestCall{src: "select k from t where (select k from u where x = 'b') " + op + " k order by k"},
+			subqueryTestCall{src: "select k from t where v " + op + " (select x from u where k = 3) order by k"})
 	}
 	return cs
 }()

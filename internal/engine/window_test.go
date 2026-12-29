@@ -1043,7 +1043,7 @@ func TestEngine_windowCarried(t *testing.T) {
 		bothAnswer(t, d, "", large+"select g, max(a), min(k), count(*) over () from z group by g")
 		bothAnswer(t, d, "", large+"select g + 1, max(a), min(k) from z group by g + 1")
 		for _, src := range []string{
-			"select coalesce(g, v) as c, max(a), min(k), count(*) over () from (select k, g, abs(v) as v, a from z) group by c",
+			"select coalesce(g, v) as c, max(a), min(k), count(*) over () from (select k, g, abs(v) as v, a from z) group by c order by c",
 		} {
 			is.Equal(t, "not supported", d.i.query(large+src).err, src)
 		}
@@ -1068,9 +1068,9 @@ func TestEngine_windowCarried(t *testing.T) {
 		bothAnswer(t, short, "", grouped)
 		is.Equal(t, "18/18: string or blob too big", short.o.runAsWritten(t, grouped+", hex(hex(b))").err)
 		is.Equal(t, "not supported", short.i.query(grouped+", hex(hex(b))").err)
-		const three = "select s || s || s, count(*) over () from (select s, substr(s, 1, 330) as a, substr(s, 1, 330) as b, substr(s, 1, 330) as c from u) order by a, b, c"
+		const three = "select s || s || s, count(*) over () from (select k, s, substr(s, 1, 330) as a, substr(s, 1, 330) as b, substr(s, 1, 330) as c from u) where k = 1 order by a, b, c"
 		is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, three).err)
-		is.Equal(t, "not supported", d.i.query(three).err)
+		is.Equal(t, "not supported", d.i.query(three).err, d.i.query(three).message)
 	})
 
 	t.Run("should give a row whose columns fit, also of one value twice or of a long constant", func(t *testing.T) {

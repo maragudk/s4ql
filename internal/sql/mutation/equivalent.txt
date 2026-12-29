@@ -640,8 +640,6 @@ internal/engine/operator.go build.access condition: err != nil => false
 	chooseAccess fails only for two bounds of one column with values of two kinds, which checkType in build.bind refuses before, so it never fails here; and if it did, chooseAccess with the indexes, after them, would fail in the same way at the fit of the primary key, which it runs first.
 internal/engine/operator.go build.access condition: err != nil => false #3
 	forcedAccess fails only in fit, for two bounds of one column with values of two kinds, which checkType in build.bind refuses before, so it never fails here; and if it did, it would give false, and chooseAccess after it would fail in the same way when it fits that index.
-internal/engine/engine.go Conn.checkOutside boolean: false => true
-	The planted bug checkOutside: its check of an insert then draws a direction for the scans of the sink, which an insert does not scan, and the bug is found as before.
 
 # The planted bug openBound, since slice 9 in openBounds.scan. A scan gets a bound without a value
 # only from access.scan, where such a bound is the zero bound, which is closed, and the core's
@@ -792,33 +790,33 @@ internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[scan.pinn
 	The condition differs only in its spaces, and a quoted name, an operator, and a parameter read the same without a space between them.
 internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[scan.pinned()], " ", op, " ?", len(args)) => fmt.Sprint(" ", names[scan.pinned()], op, " ?", len(args))
 	The condition differs only in its spaces, and a quoted name, an operator, and a parameter read the same without a space between them.
-internal/core/index.go conn.scanRows condition: err != nil => false
+internal/core/index.go conn.scanIndex condition: err != nil => false #2
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows remove statement: yield(nil, err) =>
+internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #2
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows remove statement: return =>
+internal/core/index.go conn.scanIndex remove statement: return => #2
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows condition: err != nil => false #2
+internal/core/index.go conn.scanIndex condition: err != nil => false #3
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows remove statement: yield(nil, err) => #2
+internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #3
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows remove statement: return => #2
+internal/core/index.go conn.scanIndex remove statement: return => #3
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows remove statement: _ = c.rest(sql, s) =>
+internal/core/index.go conn.scanIndex remove statement: _ = c.rest(sql, s) =>
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows condition: err != nil => false #4
+internal/core/index.go conn.scanIndex condition: err != nil => false #5
 	c.rest resets a statement whose last step succeeded, which gives no error, and finalizes it if its text is at rest already, which fails only for want of memory.
-internal/core/index.go conn.scanRows remove statement: yield(nil, err) => #4
+internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #5
 	c.rest resets a statement whose last step succeeded, which gives no error, and finalizes it if its text is at rest already, which fails only for want of memory.
-internal/core/index.go conn.scanRows condition: err != nil => false #5
+internal/core/index.go conn.scanIndex condition: err != nil => false #6
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanRows remove statement: yield(nil, err) => #5
+internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #6
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanRows remove statement: return => #5
+internal/core/index.go conn.scanIndex remove statement: return => #6
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanRows remove statement: _ = c.rest(sql, s) => #3
+internal/core/index.go conn.scanIndex remove statement: _ = c.rest(sql, s) => #3
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanRows remove statement: s = nil => #3
+internal/core/index.go conn.scanIndex remove statement: s = nil => #3
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
 internal/core/index.go scanned condition: err != nil => false
 	The table comes from a lookup with its indexes, so t.index does not fail as checkIndexed would.

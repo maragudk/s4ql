@@ -1910,8 +1910,8 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 			tail string
 			z    bool
 		}{
-			{"select k from t where ", "", false},
-			{"select k as z from t where ", "", true},
+			{"select k from t where ", " order by k", false},
+			{"select k as z from t where ", " order by k", true},
 			{"select k from t where ", " order by nope", false},
 			{"select count(*) from t where ", "", false},
 			{"select max(i) as z from t where ", "", true},
@@ -2012,13 +2012,13 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 					// Test every outer statement with the bare subquery, and also test outer wraps
 					// on a representative subset of outer shapes.
 					wraps := outerWraps[:1]
-					if o.tail == "" && (o.head == "select k from t where " || o.head == "select count(*) from t where " || o.head == "update t set i = 1 where " || o.head == "delete from t where ") {
+					if (o.tail == "" || o.tail == " order by k") && (o.head == "select k from t where " || o.head == "select count(*) from t where " || o.head == "update t set i = 1 where " || o.head == "delete from t where ") {
 						wraps = outerWraps
 					}
 					for _, wr := range wraps {
 						// Skip valid uncorrelated statements with no misuse or missing column so the
 						// fixture tables stay unmodified across the search.
-						if (s.expr == "max(a) as m" || s.expr == "a") && w.clause == "" && o.tail == "" && !strings.Contains(o.head, "set i = count(*)") && (wr.pre == "i < " && wr.post == "" || wr.pre == "" && wr.post == " < i") {
+						if (s.expr == "max(a) as m" || s.expr == "a") && w.clause == "" && (o.tail == "" || o.tail == " order by k") && !strings.Contains(o.head, "set i = count(*)") && (wr.pre == "i < " && wr.post == "" || wr.pre == "" && wr.post == " < i") {
 							continue
 						}
 						src := o.head + wr.pre + sub + wr.post + o.tail
