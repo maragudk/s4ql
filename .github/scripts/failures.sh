@@ -43,9 +43,14 @@ awk -v pkg="${1:?the package of the tests}" -v command="${2:?the command that ra
 		show("- `" substr($0, RSTART + RLENGTH) "`" (current == "" ? "" : ", of " current))
 		replayed[current] = 1
 	}
-	/^=== (RUN|CONT|NAME) / { current = $3 }
+	# whole is the test that ran the part of its seeds of the name, <test>/seeds/<part>, which says nothing alone.
+	function whole(name) {
+		sub(/\/seeds(\/[0-9]+)?$/, "", name)
+		return name
+	}
+	/^=== (RUN|CONT|NAME) / { current = whole($3) }
 	/^ *--- FAIL: / {
-		name = $3
+		name = whole($3)
 		current = name
 		failed[++tests] = name
 		for (parent = name; sub(/\/[^\/]*$/, "", parent);) inner[parent] = 1

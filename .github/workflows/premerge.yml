@@ -53,7 +53,6 @@ jobs:
       head: ${{ steps.head.outputs.head }}
       tree: ${{ steps.merge.outputs.tree }}
       profiles: ${{ steps.profiles.outputs.profiles }}
-      share: ${{ steps.profiles.outputs.share }}
       engine: ${{ steps.profiles.outputs.engine }}
       core: ${{ steps.profiles.outputs.core }}
 
@@ -203,7 +202,7 @@ jobs:
 
       - uses: ./.github/actions/go
         with:
-          cache: ${{ matrix.run == 'counts-driver' && 'crosscheck-race' || 'sql-engine' }}
+          cache: ${{ matrix.run == 'counts-driver' && 'crosscheck-drivercheck' || 'sql-engine' }}
           go-version-file: ${{ matrix.run == 'counts-driver' && 'internal/sqlite/crosscheck/go.mod' || 'go.mod' }}
 
       - name: Run
@@ -224,6 +223,9 @@ jobs:
             internal/sqlite/crosscheck/drivercheck/testdata/reached/
           retention-days: 7
 
+  # The planted bugs, in as many shards as they need to end in about 12 minutes each, by what each took: see
+  # profiles.sh. The seeds of a bug run on every core of the runner, so a bug that takes 40 minutes of one core is no
+  # reason for a job of 40 minutes.
   bugs-core:
     needs: plan
     if: ${{ needs.plan.outputs.core != '[]' }}
@@ -261,7 +263,6 @@ jobs:
         env:
           # Every profile, for all: the names are joined by commas otherwise.
           S4QL_BUG_PROFILES: ${{ needs.plan.outputs.profiles != 'all' && needs.plan.outputs.profiles || '' }}
-          S4QL_BUG_SHARE: ${{ needs.plan.outputs.share }}
         run: sh .github/scripts/long-runs.sh bugs-engine ${{ matrix.shard }}/${{ strategy.job-total }}
 
   # Sets the commit status. It is a success only if every job succeeded, but for the planted bugs of which none were chosen.
