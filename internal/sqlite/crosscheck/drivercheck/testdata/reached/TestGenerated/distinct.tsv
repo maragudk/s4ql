@@ -42,7 +42,7 @@
 17	5	reached: ORDER BY that gives two rows or more
 12	4	reached: SET with argument nil ok, no row found
 16	5	reached: WHERE that gives some rows of a table
-14	4	reached: WHERE that reads a scan of every row ok
+33	11	reached: WHERE that reads a scan of every row ok
 5	1	reached: aggregates: ok in a write transaction after its own writes
 7	2	reached: argument NULL as *[]uint8
 18	6	reached: argument NULL as *float64

@@ -168,7 +168,7 @@
 1	-	reached: rows: through query row: fails
 1	-	reached: rows: through query: ok
 206	68	reached: select * of 3 columns ok
-69	23	reached: select * with NULL ok
+68	22	reached: select * with NULL ok
 272	90	reached: select of names ok
 74	24	reached: select of names with NULL ok
 3	1	reached: table read back after an evaluation error of an update or a delete, in a transaction

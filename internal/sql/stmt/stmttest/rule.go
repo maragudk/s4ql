@@ -436,7 +436,7 @@ func resultMissing(columns []TableColumn, s *stmt.Select) bool {
 // or misused aggregate replaces it, but any node other than a column, a call, a test for NULL, or
 // an aggregate ends the walk with it, and a literal, a parameter, or a subquery after it too. IN or NOT IN of a list is one such walk, of the
 // side that it tests and then each element, in the order of the text. Then come the columns of the
-// ORDER BY in their order, among which the number of a result column that the select does not have counts as one without a name.
+// ORDER BY in their order, among which the number of a result column that the select does not have counts as one.
 func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, NameStatus) {
 	for _, name := range s.Columns {
 		if ColumnOf(columns, name) < 0 {
@@ -552,7 +552,7 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, NameStatus
 		case c.Result > 0:
 		case c.Position != 0:
 			if c.Position < 0 || c.Position > results {
-				return stmt.Name{}, NameMissing
+				return c.Name, NameMissing
 			}
 		case c.Expression.Present():
 			if name, status := walk(c.Expression); status != NameOK {

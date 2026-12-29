@@ -40,8 +40,8 @@
 31	10	reached: WHERE that gives every row of a table with rows
 16	5	reached: WHERE that gives no row of a table with rows
 139	46	reached: WHERE that gives some rows of a table
-33	11	reached: WHERE that reads a scan from a lower bound ok
-56	18	reached: WHERE that reads a scan of every row ok
+71	23	reached: WHERE that reads a scan from a lower bound ok
+117	39	reached: WHERE that reads a scan of every row ok
 123	41	reached: comparison with literal integer ok
 2	-	reached: create index if not exists attempt to write a readonly database
 200	66	reached: create index if not exists did its work

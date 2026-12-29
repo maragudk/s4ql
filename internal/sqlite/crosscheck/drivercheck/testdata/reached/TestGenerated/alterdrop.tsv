@@ -278,7 +278,7 @@
 8	2	reached: rows: through query: ok
 4	1	reached: select * of 2 columns ok
 34	11	reached: select * of 3 columns ok
-243	81	reached: select * with NULL ok
+242	80	reached: select * with NULL ok
 5	1	reached: select of a name that the table does not have no such column
 76	25	reached: select of names ok
 7	2	reached: select of names with NULL ok

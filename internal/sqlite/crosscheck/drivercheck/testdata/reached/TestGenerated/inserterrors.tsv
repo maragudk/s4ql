@@ -185,7 +185,7 @@
 2	-	reached: rows: through query, rows left open: fails
 14	4	reached: rows: through query: fails
 2	-	reached: rows: through query: ok
-131	43	reached: select * with NULL ok
+130	43	reached: select * with NULL ok
 102	34	reached: select of names ok
 882	294	reached: table read back after an update or a delete
 28	9	reached: upsert do nothing on a conflict ok

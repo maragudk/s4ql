@@ -45,7 +45,7 @@
 55	18	reached: SET with argument nil ok, no row found
 1	-	reached: WHERE that gives every row of a table with rows
 5	1	reached: WHERE that gives some rows of a table
-2	-	reached: WHERE that reads a scan of every row ok
+11	3	reached: WHERE that reads a scan of every row ok
 22	7	reached: argument NULL as *[]uint8
 19	6	reached: argument NULL as *float64
 21	7	reached: argument NULL as *int64

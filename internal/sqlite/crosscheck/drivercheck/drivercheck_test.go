@@ -805,7 +805,7 @@ func statementKind(src string) string {
 // [stmttest.Faults] gives them, one or two. For a select of a table that SQLite has, the outcome of
 // each run by its form: * by the number of columns, names, and a name that the table does not have;
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
-// SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
+// SQLite gives, unless it comes at random. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
 // subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join, a SELECT DISTINCT,
 // a select over a body, or a select with an OR or a LIKE is left to [pair.joinOutcome], and an update or a delete with one to
 // [pair.filterOutcome].
@@ -935,9 +935,10 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 			// first, among those that tie under an ORDER BY, which vary with the direction of the scan
 			// that it draws, so NULL is counted by the rows that SQLite gives for the run, which do not.
 			// The rows of every other select are SQLite's, as the comparison requires. A run that failed
-			// or gave no row has none.
-			null := out.failed == "" && out.null
-			if out.failed == "" && len(out.rows) > 0 && (got.call == callQueryRow || sel.Limited()) && i < len(runs) {
+			// or gave no row has none, and which rows come first at random is not counted.
+			first := got.call == callQueryRow || sel.Limited()
+			null := out.failed == "" && out.null && !(first && sel.Random)
+			if out.failed == "" && len(out.rows) > 0 && first && !sel.Random && i < len(runs) {
 				c := callQuery
 				if got.call == callQueryRow {
 					c = callQueryRow

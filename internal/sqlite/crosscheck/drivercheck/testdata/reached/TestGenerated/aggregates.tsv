@@ -109,10 +109,10 @@
 425	141	reached: WHERE that reads a get of one key ok
 11	3	reached: WHERE that reads a scan between two bounds ok
 5	1	reached: WHERE that reads a scan between two bounds that hold no key ok
-557	185	reached: WHERE that reads a scan from a lower bound ok
-1062	354	reached: WHERE that reads a scan of every row ok
-247	82	reached: WHERE that reads a scan to an upper bound ok
-172	57	reached: WHERE that reads no row ok
+1148	382	reached: WHERE that reads a scan from a lower bound ok
+2537	845	reached: WHERE that reads a scan of every row ok
+413	137	reached: WHERE that reads a scan to an upper bound ok
+197	65	reached: WHERE that reads no row ok
 141	47	reached: WHERE that tests a column more than once ok
 7	2	reached: WHERE with a column in double quotes that the table does not have no such column
 5	1	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
@@ -485,7 +485,7 @@
 1	-	reached: select * of 1 columns ok
 1	-	reached: select * of 2 columns ok
 735	245	reached: select * of 3 columns ok
-4786	1595	reached: select * with NULL ok
+4780	1593	reached: select * with NULL ok
 3	1	reached: select of a name that the table does not have no such column
 1368	456	reached: select of names ok
 9	3	reached: select of names with NULL ok
