@@ -72,6 +72,13 @@ runs 'bugs-core 2/4' '' . "2/4|1000|||test -count=1 -run ^TestSimulation_planted
 runs 'bugs-core 2/4' SEEDS= . "2/4|1000|||test -count=1 -run ^TestSimulation_plantedBugs\$ -timeout 150m -v ./internal/core/"
 runs 'bugs-engine 36/36' '' . "36/36||1000||test -count=1 -run ^TestSimulation_plantedBugs\$ -timeout 150m -v ./internal/engine/"
 runs 'bugs-engine 1/1' SEEDS=50 . "1/1||50||test -count=1 -run ^TestSimulation_plantedBugs\$ -timeout 150m -v ./internal/engine/"
+# The line under which make test-costs finds what each bug took, for a run of the full number of seeds alone.
+for want in 'bugs-core 2/4||shardtest: times of maragu.dev/s4ql/internal/core, night' \
+	'bugs-engine 2/4||shardtest: times of maragu.dev/s4ql/internal/engine, night' 'bugs-engine 2/4|SEEDS=50|' 'simulation-core||'; do
+	count=$((count + 1))
+	long "$(echo "$want" | cut -d '|' -f 2)" ${want%%|*}
+	[ "$(grep '^shardtest: ' "$dir/out")" = "${want##*|}" ] || fail "the line of the times, $want" "${want##*|}" "$(cat "$dir/out")"
+done
 runs 'counts-differential' '' . "|||1|test -count=1 -timeout 20m -run ^TestDifferential\$ ./internal/engine"
 runs 'counts-defaults' '' . "|||1|test -count=1 -timeout 20m -run ^TestDifferential_defaults\$ ./internal/engine"
 runs 'counts-transactions' '' . "|||1|test -count=1 -timeout 20m -run ^TestConn_differential\$ ./internal/engine"
@@ -128,6 +135,12 @@ fails 'a seed of the simulation' 'bugs-engine 1/2' '=== RUN   TestSimulation_pla
     --- FAIL: TestSimulation_plantedBugs/a_b (1.00s)' \
 	"- \`go test -run x ./internal/engine/ -replay 7\`, of TestSimulation_plantedBugs/noRows
 - \`S4QL_TEST_SHARD=1/2 env S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation_plantedBugs\$/^a_b\$' -timeout 150m -v ./internal/engine/\`"
+fails 'a part of the seeds of a planted bug' 'bugs-engine 1/2' '=== RUN   TestSimulation_plantedBugs/a_b/seeds/3
+--- FAIL: TestSimulation_plantedBugs (1.00s)
+    --- FAIL: TestSimulation_plantedBugs/a_b (1.00s)
+        --- FAIL: TestSimulation_plantedBugs/a_b/seeds (1.00s)
+            --- FAIL: TestSimulation_plantedBugs/a_b/seeds/3 (1.00s)' \
+	"- \`S4QL_TEST_SHARD=1/2 env S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation_plantedBugs\$/^a_b\$' -timeout 150m -v ./internal/engine/\`"
 fails 'a whole test' defaults '--- FAIL: TestDifferential_defaults (1.00s)' \
 	"- \`go test -count=1 -run '^TestDifferential_defaults\$' -timeout 20m ./internal/engine/ -defaultseeds 4000\`"
 fails 'a whole recount' counts-driver '--- FAIL: TestGenerated (1.00s)' \

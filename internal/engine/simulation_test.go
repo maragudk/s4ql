@@ -6921,13 +6921,32 @@ func TestSimulation(t *testing.T) {
 			t.Fatalf("no environment runs the profile %v", p.Name)
 		}
 	}
-	share := stmttest.Chosen(t, profileShare(testshard.Get(t)))
+	costs, ok := profileCosts(t)
+	if !ok {
+		return
+	}
+	shard := testshard.Get(t)
+	share := stmttest.Chosen(t, profileShare(shard, costs, t.Name()))
+	merged, merging := stmttest.MergedRuns(t)
 	holds := func(c simCell) bool { return slices.Contains(share, c.profile) }
 	// runs are what the cells reached whose seeds all ran.
 	runs := map[string]tally{}
 	// fewer are the cells of runs that ran fewer seeds than their own.
 	var fewer []string
 	for _, c := range simEnvironments {
+		if merging {
+			// What every shard reached, in place of a run of the seeds.
+			counts := map[string]int{}
+			for _, cell := range c.cells {
+				name := c.name + "/" + cell.profile.Name
+				runs[name] = merged[name]
+				for kind, v := range merged[name] {
+					counts[kind] += v
+				}
+			}
+			checkLeases(t, c, counts)
+			continue
+		}
 		if !slices.ContainsFunc(c.cells, holds) {
 			continue
 		}
@@ -6990,9 +7009,7 @@ func TestSimulation(t *testing.T) {
 			if slow() || len(of) < len(c.cells) {
 				return
 			}
-			if share := float64(counts["failed: no lease"]) / float64(counts["statements"]); share > c.noLease {
-				t.Errorf("%v seeds refuse %v of %v statements for want of the lease, %.2f of them, and at most %v were expected: most statements must reach a transaction", seeds, counts["failed: no lease"], counts["statements"], share, c.noLease)
-			}
+			checkLeases(t, c, counts)
 		})
 	}
 	switch {
@@ -7003,6 +7020,18 @@ func TestSimulation(t *testing.T) {
 		noRecount(t)
 	default:
 		checkReached(t, everyCell(), runs, os.Getenv("S4QL_ENGINE_SIM_SEEDS") != "")
+		if os.Getenv("S4QL_ENGINE_SIM_SEEDS") == "" {
+			stmttest.SaveRuns(t, shard, share, runs)
+		}
+	}
+}
+
+// checkLeases checks that the seeds of the environment refuse no more of the statements for want of
+// the lease than its share noLease, by the counts of what they reach.
+func checkLeases(t *testing.T, c simEnvironment, counts map[string]int) {
+	t.Helper()
+	if share := float64(counts["failed: no lease"]) / float64(counts["statements"]); !(share <= c.noLease) {
+		t.Errorf("the seeds of %v refuse %v of %v statements for want of the lease, %.2f of them, and at most %v were expected: most statements must reach a transaction", c.name, counts["failed: no lease"], counts["statements"], share, c.noLease)
 	}
 }
 
@@ -7152,39 +7181,82 @@ func TestCleanRuns_distinctFailures(t *testing.T) {
 	}
 }
 
-// nightShares gives the indexes of cells out to shares, each of one cell and with at most most of them. The shares of a cell differ by
-// one at most.
-func nightShares[C comparable](cells []C, most int) [][]int {
+// nightShares gives the indexes of cells out to shares, each of one cell, and says what each costs: the seconds of its
+// indexes, and as much as the mean of them for the control of the cell, which every share runs. A share takes at most
+// what each of the shards has on average without the controls, unless one index takes more. There are at least as many shares as
+// shards, unless there are fewer indexes.
+func nightShares[C comparable](cells []C, seconds []float64, shards int) (shares [][]int, costs []float64) {
 	var order []C
 	of := map[C][]int{}
+	total := 0.0
 	for i, c := range cells {
 		if of[c] == nil {
 			order = append(order, c)
 		}
 		of[c] = append(of[c], i)
+		total += seconds[i]
 	}
-	var shares [][]int
-	for _, c := range order {
-		n := len(of[c])
-		parts := (n + most - 1) / most
-		for part := range parts {
-			size := n / parts
-			if part < n%parts {
-				size++
+	for most := max(total/float64(shards), 1); ; most /= 2 {
+		shares, costs = nil, nil
+		for _, c := range order {
+			sum := 0.0
+			for _, i := range of[c] {
+				sum += seconds[i]
 			}
-			shares = append(shares, of[c][:size])
-			of[c] = of[c][size:]
+			mean := sum / float64(len(of[c]))
+			for k, i := range of[c] {
+				last := len(shares) - 1
+				if k == 0 || costs[last]+max(seconds[i], 0.1) > most {
+					shares, costs = append(shares, nil), append(costs, mean)
+					last++
+				}
+				shares[last] = append(shares[last], i)
+				costs[last] += seconds[i]
+			}
+		}
+		if len(shares) >= min(shards, len(cells)) {
+			return shares, costs
 		}
 	}
-	return shares
 }
 
 func TestNightShares(t *testing.T) {
-	t.Run("should give every index to one share, whose indexes are of one cell and no more than the most", func(t *testing.T) {
-		cells := strings.Split("a b a a c a a b a a a", " ")
-		is.Equal(t, "[[0 2 3] [5 6 8] [9 10] [1 7] [4]]", fmt.Sprint(nightShares(cells, 3)))
-		is.Equal(t, "[[0 2 3 5 6 8 9 10] [1 7] [4]]", fmt.Sprint(nightShares(cells, 8)))
-		is.Equal(t, 0, len(nightShares([]string{}, 3)))
+	cells := strings.Split("a b a a c a a b a a a", " ")
+	seconds := []float64{1, 5, 1, 1, 30, 1, 1, 5, 1, 1, 1}
+
+	t.Run("should split a cell that costs more than a shard has, or for a shard without a share, and count its control for each share", func(t *testing.T) {
+		shares, costs := nightShares(cells, seconds, 4)
+		is.Equal(t, "[[0 2 3 5 6 8 9 10] [1] [7] [4]]", fmt.Sprint(shares))
+		is.EqualSlice(t, []float64{9, 10, 10, 60}, costs)
+
+		shares, costs = nightShares(cells, seconds, 5)
+		is.Equal(t, "[[0 2 3] [5 6 8] [9 10] [1] [7] [4]]", fmt.Sprint(shares))
+		is.EqualSlice(t, []float64{4, 4, 3, 10, 10, 60}, costs)
+
+		shares, _ = nightShares(cells, seconds, 1)
+		is.Equal(t, "[[0 2 3 5 6 8 9 10] [1 7] [4]]", fmt.Sprint(shares))
+	})
+
+	t.Run("should give every index to one share of its cell, and each shard a share where there are as many indexes", func(t *testing.T) {
+		for shards := 1; shards <= 20; shards++ {
+			shares, costs := nightShares(cells, seconds, shards)
+			is.Equal(t, len(shares), len(costs))
+			is.True(t, len(shares) >= min(shards, len(cells)), fmt.Sprintf("%v shares for %v shards", len(shares), shards))
+			var all []int
+			for _, share := range shares {
+				for _, i := range share {
+					is.Equal(t, cells[share[0]], cells[i])
+				}
+				all = append(all, share...)
+			}
+			slices.Sort(all)
+			is.EqualSlice(t, []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, all)
+		}
+	})
+
+	t.Run("should give no share for no index", func(t *testing.T) {
+		shares, _ := nightShares([]string{}, nil, 3)
+		is.Equal(t, 0, len(shares))
 	})
 }
 
@@ -7386,7 +7458,7 @@ func TestShiftOf(t *testing.T) {
 // workload without any bug and must find nothing. With S4QL_ENGINE_SIM_SEEDS, it runs that many
 // seeds of each bug's profile and logs how many find it. With S4QL_TEST_SHARD, it runs only the
 // bugs of that shard. See [testshard]. With S4QL_BUG_PROFILES, names of profiles joined by commas, it runs only the bugs
-// of these profiles, and with S4QL_BUG_SHARE, beside S4QL_ENGINE_SIM_SEEDS, a shard has shares of at most that many bugs.
+// of these profiles.
 //
 // A seed that fails without the bug says nothing about it. The run of the bug leaves it out, unless
 // there are many, and it is reported once and not for each bug. With S4QL_ENGINE_SIM_SEEDS, the
@@ -9434,6 +9506,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			return c.Position != 0 || c.Result > 0 && s.Results[c.Result-1].Value.Expression.Window.Function == stmt.WindowRowNumber
 		})
 	}
+	all := make([]string, len(bugs))
+	for i, b := range bugs {
+		all[i] = b.name
+	}
+	costs, ok := testshard.CheckCosts(t, costsText, all, "race", "asan", "night")
+	if !ok {
+		return
+	}
 	profiles, err := stmttest.ProfilesNamed(os.Getenv("S4QL_BUG_PROFILES"))
 	is.NotError(t, err)
 	kept := bugs[:0]
@@ -9477,30 +9557,27 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		cells = append(cells, cell{controlOf(b.w, b.finds), b.profile, b.replay})
 	}
 	shard := testshard.Get(t)
+	names := make([]string, len(bugs))
+	for i, b := range bugs {
+		names[i] = testshard.Name(t.Name(), b.name)
+	}
 	holds := make([]bool, len(bugs))
 	if night {
-		// Every shard that has a bug of a cell runs the control of the cell, which costs about as much as one bug. The bugs
-		// of the largest cell take longer than a shard has, so it is split. A smaller share ends sooner and costs more.
-		most := 20
-		if v := os.Getenv("S4QL_BUG_SHARE"); v != "" {
-			most, err = strconv.Atoi(v)
-			is.NotError(t, err)
-			is.True(t, most >= 1, "S4QL_BUG_SHARE is a number of bugs, 1 at least")
-		}
-		shares := nightShares(cells, most)
-		weights := make([]int, len(shares))
-		for i, share := range shares {
-			weights[i] = len(share) + 1
-		}
-		for i, held := range shard.HoldsByWeight(weights) {
+		// Every shard that has a bug of a cell runs the control of the cell, which costs about as much as one bug, so the
+		// bugs of a cell stay together where a shard has the time for them.
+		_, shards := shard.Numbers()
+		shares, seconds := nightShares(cells, costs.Of("night", names), shards)
+		for i, held := range shard.HoldsByWeight(testshard.Weights(seconds)) {
 			for _, bug := range shares[i] {
 				holds[bug] = held
 			}
 		}
 	} else {
-		for i := range bugs {
-			holds[i] = shard.Holds(i)
-		}
+		holds = shard.HoldsByCost(costs, testshard.Kind(), names)
+		testshard.CheckNight(t, "../..", "simulation-engine", func(shards int) []float64 {
+			_, seconds := nightShares(cells, costs.Of("night", names), shards)
+			return seconds
+		})
 	}
 	// seedsOf the cells of the shard are the most seeds of one of its bugs.
 	seedsOf := map[cell]uint64{}
@@ -9532,6 +9609,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			testshard.Seeds(t, seedsOf[c], func(t *testing.T, k uint64) []string {
+				return clean.violations(t, c.profile.Seed(k), c.w)
+			})
 			failures := clean.failures(t, c.w, c.replay, c.profile, seedsOf[c])
 			for _, failure := range failures {
 				t.Error(failure)
@@ -9547,10 +9627,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A bug that runs on another profile too has the name of that behind its own.
 		bug, _, _ := strings.Cut(b.name, " of ")
 		t.Run(b.name, func(t *testing.T) {
-			if night {
-				// A simulation runs on one core, and a night's seeds of each bug take minutes.
-				t.Parallel()
-			}
+			// A simulation runs on one core.
+			t.Parallel()
 			w := *b.w
 			w.bugs = []string{bug}
 			control := cells[i].w
@@ -9694,20 +9772,41 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				}
 			}
 			limit := max(limit, wider[bug])
+			// A seed that finds something runs without the bug too, in the same process, so that what it finds is the bug's doing.
+			type outcome struct {
+				violations, clean []string
+				panicked          bool
+				err               error
+			}
+			run := func(t *testing.T, k uint64) outcome {
+				t.Helper()
+				s := simulate(t, b.profile.Seed(k), w)
+				o := outcome{violations: s.violations(), panicked: s.panicked(), err: s.err}
+				if len(o.violations) > 0 {
+					o.clean = clean.violations(t, b.profile.Seed(k), control)
+				}
+				return o
+			}
+			// The seeds are judged in their order. Those of a night all run, and in CI most bugs need few of them.
+			outcomeOf := testshard.Ahead(t, limit, run)
+			if night {
+				outcomes := testshard.Seeds(t, limit, run)
+				outcomeOf = func(k uint64) outcome { return outcomes[k] }
+			}
 			for k := uint64(0); k < limit && (own < 2 || b.profile == stmttest.Aggregates && !uncharged && namedAgg < 2 || night); k++ {
 				seed := b.profile.Seed(k)
 				seeds++
-				s := simulate(t, seed, w)
-				if v := s.violations(); len(v) > 0 {
+				o := outcomeOf(k)
+				if v := o.violations; len(v) > 0 {
 					if b.profile == stmttest.Time || strings.HasPrefix(bug, "valuesTime") {
 						for i := range v {
 							v[i] += "\n" + shiftOf(v[i])
 						}
 					}
-					if v := clean.violations(t, seed, control); len(v) > 0 {
+					if v := o.clean; len(v) > 0 {
 						t.Logf("seed %v fails without the bug %v (see the control, or the end of the test), so it says nothing about the bug", seed, bug)
-						if s.panicked() {
-							t.Logf("with the bug %v it panics: %v", bug, s.err)
+						if o.panicked {
+							t.Logf("with the bug %v it panics: %v", bug, o.err)
 						}
 						leftOut.Store(cleanFailure(seed, v, b.replay, control.once), nil)
 						if without++; without == most {
@@ -9715,7 +9814,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 						}
 						continue
 					}
-					if s.panicked() {
+					if o.panicked {
 						// A panic is never what a bug is planted to cause, whatever else the seed finds.
 						strange("seed %v panics with the bug %v on the workload %v: %v\nreplay it with: %v", seed, bug, b.replay, strings.Join(v, "\n"), replayCommand(seed, "-workload", b.replay, "-bug", bug, fmt.Sprint("-once=", w.once)))
 						continue

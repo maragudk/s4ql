@@ -22,7 +22,7 @@ cover:
 	go tool cover -html cover.out
 
 # fmt formats all Go files in the repository except generated ones, because make generate writes
-# those and the CI job proto checks that they stay as it wrote them, and testdata fixtures.
+# those and the CI job lint checks that they stay as it wrote them, and testdata fixtures.
 .PHONY: fmt
 fmt:
 	git grep --no-color --untracked -z -L -E '^// Code generated .* DO NOT EDIT\.$$' -- '*.go' ':!.claude/*' ':!testdata/*' ':!*/testdata/*' | \
@@ -252,6 +252,23 @@ test: test-changes
 test-changes:
 	for test in .github/scripts/*_test.sh; do sh $$test || exit 1; done
 
+# test-shard runs the shard SHARD=i/n of the job JOB of CI, such as JOB=test-engine SHARD=2/7, or all of
+# its tests without SHARD. The jobs are in internal/testshard/shardtest: test-core, test-engine,
+# sql-engine, crosscheck-drivercheck, asan-drivercheck, asan-core, and asan-engine, and browser-test,
+# which test-browser runs. The shards are made from what each test took, in the file testdata/costs.tsv
+# of its package. test-costs reads these times from the logs of runs of CI, Nightly, or Premerge, with
+# RUNS='<number> <number>', and writes the files again.
+JOB ?=
+SHARD ?=
+.PHONY: test-shard
+test-shard:
+	go run ./internal/testshard/shardtest run $(JOB) $(SHARD)
+
+RUNS ?=
+.PHONY: test-costs
+test-costs:
+	go run ./internal/testshard/shardtest costs $(RUNS)
+
 # recount writes the files of counts in testdata/reached again, from the generated tests of the engine and
 # of the driver check, after a change of what they generate: those of every profile, or with
 # PROFILES=json,windows those of these profiles alone, which are the only ones that then run. The test of
@@ -266,57 +283,6 @@ recount:
 	cd $(CROSSCHECK) && S4QL_TEST_SHARD= S4QL_RECOUNT=1 S4QL_PROFILES='$(PROFILES)' go test -count=1 -timeout 60m -run '^TestGenerated$$' ./drivercheck
 	@git status --short -- internal/engine/testdata/reached $(CROSSCHECK)/drivercheck/testdata/reached
 
-# test-engine-race runs the i-th of n shards of the tests of ENGINE under the race detector, with
-# RACESHARD=i/n. Each shard runs its share of the subtests of TestSimulation_plantedBugs, which
-# internal/testshard gives out by index with S4QL_TEST_SHARD=i/n. The other tests run whole and
-# without S4QL_TEST_SHARD, so that every seed of the fuzz tests that read it runs: the k-th group
-# of RACEGROUPS, test names joined by |, runs in shard k+1, and every test in no group runs in the
-# first. So n is 1, which runs every test, or one more than the number of groups; anything else
-# fails. A name in RACEGROUPS that the package does not have fails, and so does a name given twice,
-# so that a stale name can neither run nothing nor leave a test out of the first shard. The groups
-# were chosen by the times of the tests under the race detector on 2026-12-26, so that each shard
-# takes about as long: see docs/todo/ci.md. A heavy new test may need to move into a group.
-ENGINE ?= ./internal/engine
-RACESHARD ?= 1/1
-RACEGROUPS ?= \
-	TestEngine_delete|TestEngine_foreignKeyReplay \
-	FuzzTypes|TestEngine_foreignKeyWrites|TestEngine_correlated|TestPair_orderBy \
-	FuzzSQL|TestSimulation|TestEngine_where|TestConn_ExecAll|TestEngine_paths|TestEngine_orderBy_paths|TestReturningMemory \
-	TestLeftJoinValues|TestEngine_addColumn|TestEngine_wideSortLimit \
-	FuzzSQL_core|TestEngine_update|TestHegel_series|TestEngine_aggregateSubquery \
-	TestDifferential|FuzzTypes_core|TestEngine_valueSearch|TestConn_differential|TestEngine_namesOfTheCore|TestEngine_selectList|TestEngine_indexes \
-	TestDifferential_plantedBugs|TestPair_arithmetic|TestEngine_subquery|TestEngine_inSubqueryErrors|FuzzChanges_core
-.PHONY: test-engine-race
-test-engine-race:
-	shard='$(RACESHARD)'; i=$${shard%/*}; n=$${shard#*/}; \
-	{ echo "$$shard" | grep -Eq '^[1-9][0-9]*/[1-9][0-9]*$$' && [ "$$i" -le "$$n" ]; } || \
-		{ echo "test-engine-race: RACESHARD is i/n with 1 <= i <= n, such as 2/3, not $$shard" >&2; exit 1; }; \
-	groups='$(RACEGROUPS)'; set -- $$groups; \
-	[ "$$n" = 1 ] || [ "$$n" = $$(($$# + 1)) ] || \
-		{ echo "test-engine-race: RACESHARD needs n = 1, or n = $$(($$# + 1)) for the $$# groups of RACEGROUPS, not $$shard" >&2; exit 1; }; \
-	test='go test -race -shuffle on -timeout 20m'; \
-	bugs=TestSimulation_plantedBugs; \
-	tests=$$(go test -race -list . "$(ENGINE)") || { echo "test-engine-race: cannot list the tests of $(ENGINE)" >&2; exit 1; }; \
-	names=$$(echo $$groups | tr ' |' '\n\n'); \
-	for name in $$bugs $$names; do \
-		echo "$$tests" | grep -qx "$$name" || { echo "test-engine-race: $(ENGINE) has no test $$name" >&2; exit 1; }; \
-	done; \
-	twice=$$(printf '%s\n' $$bugs $$names | sort | uniq -d); \
-	[ -z "$$twice" ] || { echo "test-engine-race: given twice in RACEGROUPS, or also sharded:" $$twice >&2; exit 1; }; \
-	echo "test-engine-race: shard $$shard: $$bugs, with S4QL_TEST_SHARD=$$shard"; \
-	S4QL_TEST_SHARD=$$shard $$test -run "^$$bugs\$$" "$(ENGINE)" || exit 1; \
-	if [ "$$n" = 1 ]; then \
-		echo "test-engine-race: shard $$shard: every other test, whole"; \
-		S4QL_TEST_SHARD= $$test -skip "^$$bugs\$$" "$(ENGINE)"; \
-	elif [ "$$i" = 1 ]; then \
-		echo "test-engine-race: shard $$shard: every test in no group of RACEGROUPS, whole"; \
-		S4QL_TEST_SHARD= $$test -skip "^($$bugs|$$(echo $$groups | tr ' ' '|'))\$$" "$(ENGINE)"; \
-	else \
-		eval "group=\$${$$((i - 1))}"; \
-		echo "test-engine-race: shard $$shard: $$group, whole"; \
-		S4QL_TEST_SHARD= $$test -run "^($$group)\$$" "$(ENGINE)"; \
-	fi
-
 # test-s3 runs the tests of S3PKGS, the packages that hold the tests against a real bucket, under the
 # race detector and without -short, as CI's job test does. Those tests fail without the settings of
 # the bucket, which come from .env.test and the credentials from .env or the environment: see
@@ -330,7 +296,7 @@ test-s3:
 # address sanitizer, under which they compare with SQLite on a tenth of the corpus and of the generated
 # texts only, and leave out the checks that need all of them, such as the use of every rule of the
 # grammar and the number of texts on which SQLite does not say. CI's job sql runs test-sql-front, and
-# its job sql-engine runs test-sql-engine in shards.
+# its job sql-engine runs the shards of test-sql-engine.
 .PHONY: test-sql
 test-sql: test-sql-front test-sql-engine
 
@@ -338,49 +304,11 @@ test-sql: test-sql-front test-sql-engine
 test-sql-front:
 	go test -count 1 -shuffle on -timeout 20m ./internal/sql/...
 
-# test-sql-engine runs the i-th of n shards of the tests of ENGINE, with SQLENGINESHARD=i/n. It
-# leaves out the planted bugs of the simulation, which run no fewer seeds under the race detector or
-# the sanitizer: test-engine-race and asan-test run them, on the same seeds. Every other test runs
-# whole and without S4QL_TEST_SHARD, since the generated tests check what all their profiles reach
-# together: the k-th group of SQLENGINEGROUPS, test names joined by |, runs in shard k+1, and every
-# test in no group in the first, which so takes each new test. So n is 1, which runs every test, or
-# one more than the number of groups. A name in SQLENGINEGROUPS that the package does not have fails,
-# and so does a name given twice. The generated tests run their sequences and seeds in parallel on
-# every core. SQLENGINEFLAGS go to go test, such as -v.
-SQLENGINESHARD ?= 1/1
-SQLENGINEFLAGS ?=
-SQLENGINEGROUPS ?= \
-	TestDifferential|TestDifferential_plantedBugs \
-	TestSimulation \
-	TestConn_differential
+# test-sql-engine leaves out the planted bugs of the simulation, which run no fewer seeds under the race
+# detector or the sanitizer: the jobs test-engine and asan-engine run them, on the same seeds.
 .PHONY: test-sql-engine
 test-sql-engine:
-	shard='$(SQLENGINESHARD)'; i=$${shard%/*}; n=$${shard#*/}; \
-	{ echo "$$shard" | grep -Eq '^[1-9][0-9]*/[1-9][0-9]*$$' && [ "$$i" -le "$$n" ]; } || \
-		{ echo "test-sql-engine: SQLENGINESHARD is i/n with 1 <= i <= n, such as 1/2, not $$shard" >&2; exit 1; }; \
-	groups='$(SQLENGINEGROUPS)'; set -- $$groups; \
-	[ "$$n" = 1 ] || [ "$$n" = $$(($$# + 1)) ] || \
-		{ echo "test-sql-engine: SQLENGINESHARD needs n = 1, or n = $$(($$# + 1)) for the $$# groups of SQLENGINEGROUPS, not $$shard" >&2; exit 1; }; \
-	bugs=TestSimulation_plantedBugs; \
-	tests=$$(go test -list . "$(ENGINE)") || { echo "test-sql-engine: cannot list the tests of $(ENGINE)" >&2; exit 1; }; \
-	names=$$(echo $$groups | tr ' |' '\n\n'); \
-	for name in $$bugs $$names; do \
-		echo "$$tests" | grep -qx "$$name" || { echo "test-sql-engine: $(ENGINE) has no test $$name" >&2; exit 1; }; \
-	done; \
-	twice=$$(printf '%s\n' $$bugs $$names | sort | uniq -d); \
-	[ -z "$$twice" ] || { echo "test-sql-engine: given twice in SQLENGINEGROUPS, or left out of every shard:" $$twice >&2; exit 1; }; \
-	test='go test -count 1 -shuffle on -timeout 20m $(SQLENGINEFLAGS)'; \
-	if [ "$$n" = 1 ]; then \
-		echo "test-sql-engine: shard $$shard: every test but $$bugs"; \
-		S4QL_TEST_SHARD= $$test -skip "^$$bugs\$$" "$(ENGINE)"; \
-	elif [ "$$i" = 1 ]; then \
-		echo "test-sql-engine: shard $$shard: every test in no group of SQLENGINEGROUPS, but $$bugs"; \
-		S4QL_TEST_SHARD= $$test -skip "^($$bugs|$$(echo $$groups | tr ' ' '|'))\$$" "$(ENGINE)"; \
-	else \
-		group=$$(echo $$groups | cut -d ' ' -f $$((i - 1))); \
-		echo "test-sql-engine: shard $$shard: $$group"; \
-		S4QL_TEST_SHARD= $$test -run "^($$group)\$$" "$(ENGINE)"; \
-	fi
+	$(MAKE) test-shard JOB=sql-engine SHARD=
 
 # BROWSERPKGS are the packages that build for GOOS=js GOARCH=wasm with the tag s4ql_browser, on the
 # official SQLite WebAssembly build in internal/sqlite/browser; see its README.
@@ -417,46 +345,24 @@ check-browser:
 # internal/sqlite/browser as the -exec program of go test. BROWSERFLAGS go to go test, such as
 # BROWSERFLAGS='-run TestSimulation -v'.
 #
-# BROWSERSHARD=i/n, with n BROWSERSHARDS, runs the i-th shard of the tests of the default
-# BROWSERPKGS, so that CI can run them in jobs at the same time; BROWSERFLAGS must then hold no -run
-# or -skip. Shards 1 to 5 split the core's planted bugs by index with internal/testshard. In CI
-# on 2026-12-26 (run 51876916762) their subtest times sum to at most 281 s by index modulo five,
-# against 390 s modulo four and 388 s modulo three. Shard 6 runs BROWSERSIM and shard 7 the rest of
-# the core. Shard 8 runs all other packages side by side, including any added to BROWSERPKGS.
-# The divisor is the matrix size less those three jobs. Refuse a different matrix size.
-#
-# A shard must pass at least one test. For the planted bugs, require a subtest, since the browser
-# build leaves out bugs that need a small page cache even when internal/testshard holds their index.
-BROWSERSHARDS := 8
+# BROWSERSHARD=i/n runs the i-th of the n shards of the tests of the core, those of the job browser-test
+# of test-shard, so that CI can run them in jobs at the same time. test-browser-others runs every
+# other package of BROWSERPKGS.
 BROWSERSHARD ?=
 BROWSERCORE := ./internal/core
-BROWSERPLANTED := TestSimulation_plantedBugs
-BROWSERSIM := TestSimulation|TestFreeRunning
-BROWSERSHARD8 = $(filter-out $(BROWSERCORE),$(BROWSERPKGS))
-# browserskip is BROWSERSKIP with the pattern given after it as an alternative, which a -skip takes
-# at every level of a test's name. An empty alternative would skip every test.
-browserskip = $(if $(BROWSERSKIP),$(1)|$(BROWSERSKIP),$(1))
 .PHONY: test-browser
 test-browser:
+ifneq ($(BROWSERSHARD),)
+	BROWSERSKIP='$(BROWSERSKIP)' go run ./internal/testshard/shardtest run browser-test $(BROWSERSHARD)
+else
 	dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; \
 	go build -o $$dir/browser ./internal/sqlite/browser || exit 1; \
-	t() { $(BROWSER) test -tags s4ql_browser -exec $$dir/browser -timeout $(BROWSERTIMEOUT) $(BROWSERFLAGS) "$$@"; }; \
-	shard='$(BROWSERSHARD)'; \
-	if [ -z "$$shard" ]; then t -skip '$(BROWSERSKIP)' $(BROWSERPKGS); exit $$?; fi; \
-	export S4QL_TEST_SHARD=; \
-	pass='--- PASS: '; \
-	case "$$shard" in \
-	[12345]/$(BROWSERSHARDS)) S4QL_TEST_SHARD=$${shard%/*}/$$(($${shard#*/} - 3)); pass='--- PASS: $(BROWSERPLANTED)/'; \
-		set -- -run '^$(BROWSERPLANTED)$$' -skip '$(BROWSERSKIP)' $(BROWSERCORE) ;; \
-	6/$(BROWSERSHARDS)) set -- -run '^($(BROWSERSIM))$$' -skip '$(BROWSERSKIP)' $(BROWSERCORE) ;; \
-	7/$(BROWSERSHARDS)) set -- -skip '$(call browserskip,^($(BROWSERPLANTED)|$(BROWSERSIM))$$)' $(BROWSERCORE) ;; \
-	8/$(BROWSERSHARDS)) [ -n '$(BROWSERSHARD8)' ] || { echo "test-browser: shard 8 has no package of BROWSERPKGS left" >&2; exit 1; }; \
-		set -- -skip '$(BROWSERSKIP)' $(BROWSERSHARD8) ;; \
-	*) echo "test-browser: BROWSERSHARD is i/$(BROWSERSHARDS), such as 1/$(BROWSERSHARDS), or empty, not $$shard" >&2; exit 1 ;; \
-	esac; \
-	{ t -v "$$@"; echo $$? > "$$dir/status"; } | tee "$$dir/log" || exit 1; \
-	[ "$$(cat "$$dir/status")" = 0 ] || exit 1; \
-	grep -Fq -- "$$pass" "$$dir/log" || { echo "test-browser: shard $$shard ran no matching tests" >&2; exit 1; }
+	$(BROWSER) test -tags s4ql_browser -exec $$dir/browser -timeout $(BROWSERTIMEOUT) -skip '$(BROWSERSKIP)' $(BROWSERFLAGS) $(BROWSERPKGS)
+endif
+
+.PHONY: test-browser-others
+test-browser-others:
+	$(MAKE) test-browser BROWSERPKGS='$(filter-out $(BROWSERCORE),$(BROWSERPKGS))'
 
 # simulator builds the simulator's engine for a browser, and writes it with every file that a page
 # needs into SIMULATORDIR. simulator-demo also serves that directory, with the demo page of
@@ -586,52 +492,13 @@ LINKSCAWK = '$$1 == "cgo" { c[$$2] = 1 } $$1 ~ /\.test$$/ { n++; t[n] = $$0 } \
 # CI runs these tests in jobs that run at the same time, with three settings that are empty by
 # default, so that a run without them runs every test. ASANPKGS runs only these packages, and
 # ASANSKIPPKGS leaves these out, by import path; a name that is not a package that links C fails, so
-# that a name gone stale cannot run nothing. ASANSHARD=i/n runs the i-th of n shards of the tests of
-# ASANPKGS: the tests named in ASANSHARDED, which give their subtests to the shards with
-# internal/testshard, run with S4QL_TEST_SHARD=i/n. The other tests run whole and without
-# S4QL_TEST_SHARD, as in test-engine-race: the k-th group of ASANGROUPS, test names joined by |, runs
-# in shard k+1, and every test in no group in the first. With groups, n is 1 or one more than their
-# number. A name in ASANGROUPS that ASANPKGS do not have fails, and so does a name given twice. A
-# shard fails if a package of ASANPKGS has no test in ASANSHARDED, as go test then runs nothing, and
-# internal/testshard fails a test whose shard holds none of its subtests. The n shards together run
-# every test, and every subtest of a test in ASANSHARDED once: see internal/testshard.
-#
-# Only the engine has groups, ASANENGINEGROUPS. They were chosen by the times of the tests under the
-# race detector on 2026-12-26, beside each shard's part of ASANSHARDED,
-# so that each shard takes about as long: see docs/todo/ci.md. A heavy new test may need to move into a group.
+# that a name gone stale cannot run nothing. CI leaves out those that its jobs asan-core, asan-engine,
+# and asan-drivercheck run in shards: see test-shard.
 ASANTIMEOUT ?= 10m
 ASANPKGS ?=
 ASANSKIPPKGS ?=
-ASANSHARD ?=
-ASANSHARDED ?= TestSimulation_plantedBugs|FuzzTypes|FuzzTypes_core|FuzzSQL_core
-ASANENGINEGROUPS := \
-	TestPair_arithmetic|TestEngine_correlated \
-	TestEngine_rowsRead \
-	TestDifferential|TestLeftJoinValues|TestEngine_subquery \
-	FuzzSQL|TestEngine_where|TestEngine_paths|TestEngine_selectList|TestEngine_inSubqueryErrors|TestEngine_wideSortLimit|TestEngine_insertRows \
-	TestEngine_delete \
-	TestDefault_vectorsOfSQLite|TestReturningMemory|TestEngine_orWrites \
-	TestEngine_defaultExpressions|TestCleanRuns \
-	TestDifferential_defaults \
-	TestSimulation|TestEngine_update|TestEngine_foreignKeyWrites|TestEngine_orderBy_paths|TestEngine_cancelChange|TestEngine_aliasSpoolWide \
-	TestEngine_valueFirst \
-	TestDifferential_plantedBugs|TestConn_ExecAll|TestEngine_namesOfTheCore|TestPair_orderBy|TestEngine_indexes|TestEngine_events \
-	TestEngine_valueSearch|TestHegel_series|TestHuntLog|TestEngine_aggregateSubquery|FuzzChanges_core|FuzzWhere_core \
-	TestEngine_addColumn|TestEngine_foreignKeyReplay \
-	TestConn_differential
-ASANGROUPS ?= $(if $(filter %/internal/engine,$(ASANPKGS)),$(ASANENGINEGROUPS))
 .PHONY: asan-test
 asan-test:
-	shard='$(ASANSHARD)'; i=$${shard%/*}; n=$${shard#*/}; groups=; \
-	if [ -n "$$shard" ]; then \
-		{ echo "$$shard" | grep -Eq '^[1-9][0-9]*/[1-9][0-9]*$$' && [ "$$i" -le "$$n" ]; } || \
-			{ echo "asan-test: ASANSHARD is i/n with 1 <= i <= n, such as 2/4, not $$shard" >&2; exit 1; }; \
-		[ -n '$(ASANPKGS)' ] || { echo "asan-test: ASANSHARD needs ASANPKGS, the packages to shard" >&2; exit 1; }; \
-		[ "$$n" = 1 ] || groups='$(ASANGROUPS)'; \
-		set -- $$groups; \
-		[ $$# = 0 ] || [ "$$n" = $$(($$# + 1)) ] || \
-			{ echo "asan-test: ASANSHARD needs n = 1, or n = $$(($$# + 1)) for the $$# groups of ASANGROUPS, not $$shard" >&2; exit 1; }; \
-	fi; \
 	plan=$$(for dir in . $(CROSSCHECK); do \
 		list=$$(cd $$dir && $(LINKSC) ./...) || { echo "asan-test: cannot list the packages of $$dir" >&2; exit 1; }; \
 		sides=$$(echo "$$list" | awk $(LINKSCAWK)) || exit 1; \
@@ -649,43 +516,12 @@ asan-test:
 		BEGIN { n = split(only, o, " "); for (i = 1; i <= n; i++) keep[o[i]] = 1; m = split(skip, s, " "); for (i = 1; i <= m; i++) drop[s[i]] = 1 } \
 		(n == 0 || $$2 in keep) && !($$2 in drop)'); \
 	[ -n "$$run" ] || { echo "asan-test: ASANPKGS and ASANSKIPPKGS leave no package to run" >&2; exit 1; }; \
-	if [ -n "$$groups" ]; then \
-		tests=$$(for dir in . $(CROSSCHECK); do \
-			pkgs=$$(echo "$$run" | awk -v dir="$$dir" '$$1 == dir { print $$2 }'); \
-			[ -z "$$pkgs" ] || (cd $$dir && go test -asan -list . $$pkgs) || exit 1; \
-		done) || { echo "asan-test: cannot list the tests of $(ASANPKGS)" >&2; exit 1; }; \
-		names=$$(echo $$groups | tr ' |' '\n\n'); \
-		for name in $$names; do \
-			echo "$$tests" | grep -qx "$$name" || { echo "asan-test: $(ASANPKGS) has no test $$name" >&2; exit 1; }; \
-		done; \
-		twice=$$(printf '%s\n' $$(echo '$(ASANSHARDED)' | tr '|' ' ') $$names | sort | uniq -d); \
-		[ -z "$$twice" ] || { echo "asan-test: given twice in ASANGROUPS, or also in ASANSHARDED:" $$twice >&2; exit 1; }; \
-	fi; \
 	test='go test -asan -short -shuffle on -timeout $(ASANTIMEOUT)'; \
 	for dir in . $(CROSSCHECK); do \
 		pkgs=$$(echo "$$run" | awk -v dir="$$dir" '$$1 == dir { print $$2 }'); \
 		[ -n "$$pkgs" ] || continue; \
 		echo "asan-test: in $$dir, under the sanitizer:" $$pkgs; \
-		if [ -z "$$shard" ]; then \
-			(cd $$dir && $$test $$pkgs) || exit 1; \
-			continue; \
-		fi; \
-		if [ "$$i" = 1 ]; then \
-			skip=$$(echo '$(ASANSHARDED)' $$groups | tr ' ' '|'); \
-			echo "asan-test: shard $$shard: every test but $$skip, whole"; \
-			(cd $$dir && $$test -skip "^($$skip)\$$" $$pkgs) || exit 1; \
-		elif [ -n "$$groups" ]; then \
-			group=$$(echo $$groups | cut -d ' ' -f $$((i - 1))); \
-			echo "asan-test: shard $$shard: $$group, whole"; \
-			(cd $$dir && $$test -run "^($$group)\$$" $$pkgs) || exit 1; \
-		fi; \
-		echo "asan-test: shard $$shard: $(ASANSHARDED), with S4QL_TEST_SHARD=$$shard"; \
-		out=$$(mktemp) || exit 1; \
-		{ (cd $$dir && S4QL_TEST_SHARD=$$shard $$test -run '^($(ASANSHARDED))$$' $$pkgs); echo $$? >"$$out.status"; } | tee "$$out"; \
-		status=$$(cat "$$out.status"); none=$$(grep -c 'no tests to run' "$$out"); \
-		rm -f "$$out" "$$out.status"; \
-		[ "$$status" = 0 ] || exit 1; \
-		[ "$$none" = 0 ] || { echo "asan-test: a package of $$dir has no test in ASANSHARDED, $(ASANSHARDED)" >&2; exit 1; }; \
+		(cd $$dir && $$test $$pkgs) || exit 1; \
 	done
 
 # test-asan runs what CI's jobs for the address sanitizer run together: asan-test, the fuzz tests

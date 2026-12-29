@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	_ "embed"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -8573,6 +8574,11 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.close()
 }
 
+// costsText is the file of what the tests of this package take: see [testshard.Costs].
+//
+//go:embed testdata/costs.tsv
+var costsText string
+
 // TestGenerated runs sequences of each profile of [stmttest.Profiles], of the generator that the
 // engine's differential test uses, through each call, with their arguments, on both sides, and
 // requires the same outcomes and the same tables.
@@ -8585,25 +8591,40 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 // reach each kind at least as often as the number before it, which is written by hand, so that a
 // recount cannot lower a floor.
 //
-// With S4QL_TEST_SHARD, it runs only the profiles whose place in [stmttest.Profiles] is in the shard,
-// and with S4QL_PROFILES only those that it names. It then checks what is required of these, and not
-// what is required of all profiles together. See [testshard] and [stmttest.Chosen].
+// With S4QL_TEST_SHARD, it runs only the profiles that the shard holds by what they cost, and with
+// S4QL_PROFILES only those that it names. It then checks what is required of these, and not what is
+// required of all profiles together. See [testshard] and [stmttest.Chosen]. A run with
+// [stmttest.MergeVariable] checks the shards together, from what each saved.
 func TestGenerated(t *testing.T) {
 	const length = 48
 	w := newWorld(t)
 	total := tally{}
 	runs := map[string]map[string]int{}
+	var all, costNames []string
+	for _, p := range stmttest.Profiles {
+		all, costNames = append(all, p.Name), append(costNames, testshard.Name(t.Name(), p.Name))
+	}
+	costs, ok := testshard.CheckCosts(t, costsText, all, "race", "asan")
+	if !ok {
+		return
+	}
 	shard := testshard.Get(t)
 	var share []*stmttest.Profile
-	for i, p := range stmttest.Profiles {
-		if shard.Holds(i) {
+	for i, holds := range shard.HoldsByCost(costs, testshard.Kind(), costNames) {
+		if p := stmttest.Profiles[i]; holds {
 			share = append(share, p)
 		}
 	}
 	share = stmttest.Chosen(t, share)
+	merged, merging := stmttest.MergedRuns(t)
 	// left are the sequences of each profile that have not run, which a filter of go test leaves out.
 	left := map[string]uint64{}
 	for _, p := range share {
+		if merging {
+			// What every shard reached, in place of a run of the sequences.
+			runs[p.Name] = merged[p.Name]
+			continue
+		}
 		runs[p.Name], left[p.Name] = tally{}, generatedOf(p)
 	}
 	// Each sequence runs on a pair of its own and draws from its own seed, so the sequences run in
@@ -8631,6 +8652,9 @@ func TestGenerated(t *testing.T) {
 		})
 	}
 	t.Run("sequences", func(t *testing.T) {
+		if merging {
+			return
+		}
 		for _, p := range share {
 			for k := range generatedOf(p) {
 				sequence(t, p, k, true)
@@ -8668,12 +8692,14 @@ func TestGenerated(t *testing.T) {
 		if stmttest.Recounting() {
 			t.Errorf("%v=1 needs every sequence of a profile", stmttest.RecountVariable)
 		}
+		stmttest.SaveRuns(t, shard, share, runs)
 		return
 	}
 	if len(runs) == len(stmttest.Profiles) {
 		checkTogether(t, total)
 	}
 	reachedOf(everyProfile()).Test(t, runs, false)
+	stmttest.SaveRuns(t, shard, share, runs)
 }
 
 // checkTogether checks what the profiles of [TestGenerated] reach together that no file of kinds holds.
