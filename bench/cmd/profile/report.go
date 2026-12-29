@@ -29,12 +29,14 @@ type use struct {
 	// groups with their part of the value, own functions with what they used themselves, and cumulative
 	// ones with what they and all that they called used.
 	groups, own, cumulative map[string]int64
+	// stages with their part of the value, without the store.
+	stages map[string]int64
 	// objects of each own function.
 	ownObjects map[string]int64
 }
 
 func newUse() *use {
-	return &use{groups: map[string]int64{}, own: map[string]int64{}, cumulative: map[string]int64{}, ownObjects: map[string]int64{}}
+	return &use{groups: map[string]int64{}, stages: map[string]int64{}, own: map[string]int64{}, cumulative: map[string]int64{}, ownObjects: map[string]int64{}}
 }
 
 // without the group, the value of the use.
@@ -91,6 +93,7 @@ func cpuUse(p *profile.Profile) (map[opKey]*use, error) {
 		if group == groupStore {
 			continue
 		}
+		u.stages[stageOf(frames)] += s.Value[value]
 		name := short(frames[0].function)
 		switch {
 		case name == kernelFrame && len(frames) > 1:
@@ -411,36 +414,47 @@ func (m *measured) writeCPU(w io.Writer, workload string, f *facts, results []be
 	if err != nil {
 		return err
 	}
-	for _, engine := range engines {
-		_, _ = fmt.Fprintf(w, "Percent of the CPU time of an operation on %v, by what ran:\n\n", engine)
-		err := table(w, func(w io.Writer) {
-			_, _ = fmt.Fprint(w, "\t")
-			used := map[string]bool{}
+	// percents of each operation on the engine, by the names in their order.
+	percents := func(engine string, names []string, of func(u *use) map[string]int64) error {
+		return table(w, func(w io.Writer) {
+			var uses []*use
 			for _, r := range results {
 				if u := m.cpu[opKey{engine, workload + "/" + r.Name}]; u != nil {
-					_, _ = fmt.Fprintf(w, "%v\t", r.Name)
-					for g, v := range u.groups {
-						used[g] = used[g] || v > 0
-					}
+					uses = append(uses, u)
+					_, _ = fmt.Fprintf(w, "\t%v", r.Name)
 				}
 			}
-			_, _ = fmt.Fprintln(w)
-			for _, g := range groups {
-				if !used[g.name] || g.name == groupStore {
+			_, _ = fmt.Fprintln(w, "\t")
+			for _, name := range names {
+				if !slices.ContainsFunc(uses, func(u *use) bool { return of(u)[name] > 0 }) {
 					continue
 				}
-				_, _ = fmt.Fprintf(w, "%v\t", g.name)
-				for _, r := range results {
-					if u := m.cpu[opKey{engine, workload + "/" + r.Name}]; u != nil {
-						_, _ = fmt.Fprintf(w, "%v\t", share(u.groups[g.name], u.without(groupStore)))
-					}
+				_, _ = fmt.Fprintf(w, "%v\t", name)
+				for _, u := range uses {
+					_, _ = fmt.Fprintf(w, "%v\t", share(of(u)[name], u.without(groupStore)))
 				}
 				_, _ = fmt.Fprintln(w)
 			}
 		})
-		if err != nil {
+	}
+	var ran, asked []string
+	for _, g := range groups {
+		if g.name != groupStore {
+			ran = append(ran, g.name)
+		}
+	}
+	for _, s := range stages {
+		asked = append(asked, s.name)
+	}
+	for _, engine := range engines {
+		_, _ = fmt.Fprintf(w, "Percent of the CPU time of an operation on %v, by what ran:\n\n", engine)
+		if err := percents(engine, ran, func(u *use) map[string]int64 { return u.groups }); err != nil {
 			return err
 		}
+	}
+	_, _ = fmt.Fprint(w, "Percent of the same CPU time on s4ql, by the stage of the statement that it was for:\n\n")
+	if err := percents(engines[0], asked, func(u *use) map[string]int64 { return u.stages }); err != nil {
+		return err
 	}
 	_, _ = fmt.Fprintf(w, "All samples together are %v %% of the %.2f s of CPU time that the system counted.\n", share(sampled, int64(f.Whole)), time.Duration(f.Whole).Seconds())
 	if u := m.cpu[opKey{}]; u != nil {
