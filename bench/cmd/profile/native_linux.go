@@ -9,6 +9,8 @@ package main
 
 /*
 #cgo CFLAGS: -O2 -fno-omit-frame-pointer
+// Without tail calls, so that a call of the system has the functions below on its stack.
+#pragma GCC optimize("no-optimize-sibling-calls")
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <stdarg.h>
@@ -39,11 +41,20 @@ struct s4ql_profile_arg {
 	uintptr_t max;
 };
 
+static uintptr_t s4ql_profile_unsigned(uintptr_t pc) {
+#if defined(__aarch64__)
+	return pc & ((1UL << 48) - 1);
+#else
+	return pc;
+#endif
+}
+
 // s4ql_profile_traceback walks the frame pointers from where a signal came, up to the first frame of Go.
 // It runs in the handler of the signal, so it calls nothing but the system. It reads the stack through
 // the system too: a function of libc without a frame pointer can leave anything in the register, and a
 // bad address then is an error and no fault. libc is built without frame pointers, so a leaf of libc
-// lacks its caller in the walk, and the link register of arm64 gives it.
+// lacks its caller in the walk, and the link register of arm64 gives it. A return address of arm64 can be
+// signed, in the bits above those of an address.
 static void s4ql_profile_traceback(void *p) {
 	struct s4ql_profile_arg *arg = p;
 	uintptr_t n = 0;
@@ -56,7 +67,7 @@ static void s4ql_profile_traceback(void *p) {
 	}
 	ucontext_t *uc = (ucontext_t *)arg->signal;
 #if defined(__aarch64__)
-	uintptr_t pc = uc->uc_mcontext.pc, fp = uc->uc_mcontext.regs[29], lr = uc->uc_mcontext.regs[30];
+	uintptr_t pc = uc->uc_mcontext.pc, fp = uc->uc_mcontext.regs[29], lr = s4ql_profile_unsigned(uc->uc_mcontext.regs[30]);
 #else
 	uintptr_t pc = uc->uc_mcontext.gregs[REG_RIP], fp = uc->uc_mcontext.gregs[REG_RBP], lr = 0;
 #endif
@@ -71,6 +82,7 @@ static void s4ql_profile_traceback(void *p) {
 		if (fp == 0 || fp % 8 != 0 || syscall(SYS_process_vm_readv, self, &to, 1, &from, 1, 0) != sizeof(frame)) {
 			break;
 		}
+		frame[1] = s4ql_profile_unsigned(frame[1]);
 		extern char __executable_start, etext;
 		if (n == 1 && lr != 0 && lr != frame[1] && !s4ql_profile_is_go(lr) &&
 			!(pc >= (uintptr_t)&__executable_start && pc < (uintptr_t)&etext) &&
@@ -96,7 +108,7 @@ struct s4ql_profile_calls { int64_t calls, ns; };
 struct s4ql_profile_calls s4ql_profile_file_calls[7];
 int32_t s4ql_profile_files;
 
-static long s4ql_profile_call(int kind, long number, long a, long b, long c, long d) {
+__attribute__((noinline, noclone)) static long s4ql_profile_call(int kind, long number, long a, long b, long c, long d) {
 	if (!__atomic_load_n(&s4ql_profile_files, __ATOMIC_RELAXED)) {
 		return syscall(number, a, b, c, d);
 	}

@@ -48,6 +48,9 @@ const (
 	groupOther     = "other"
 )
 
+// fileCall is the function of native_linux.go through which every call of C to the file system goes.
+const fileCall = "s4ql_profile_call"
+
 // groups in the order of a table, with what each holds.
 var groups = []struct{ name, holds string }{
 	{groupEngine, "s4ql's internal/engine and internal/expr"},
@@ -63,7 +66,7 @@ var groups = []struct{ name, holds string }{
 	{groupRuntime, "the rest of Go's runtime: copying, comparing, maps, stacks"},
 	{groupC, "SQLite, and libc under it"},
 	{groupFiles, "the kernel, in a call of SQLite to the file system"},
-	{groupKernel, "the kernel, in any other call, nearly all to wake or to wait for a thread"},
+	{groupKernel, "the kernel, in any other call, most to wake or to wait for a thread, and some for memory"},
 	{groupHarness, "the suite itself, such as the rows that it keeps"},
 	{groupStore, "the client of the store, which the suite's times leave out too"},
 	{groupOther, "none of the others"},
@@ -172,7 +175,7 @@ func groupOf(frames []frame) string {
 	}
 	leaf := frames[0]
 	if leaf.function == kernelFrame {
-		if len(frames) > 1 && frames[1].c && slices.ContainsFunc(frames, func(f frame) bool { return f.c && isSQLite(f.function) }) {
+		if slices.ContainsFunc(frames, func(f frame) bool { return f.c && f.function == fileCall }) {
 			return groupFiles
 		}
 		return groupKernel
@@ -202,7 +205,7 @@ func groupOf(frames []frame) string {
 // that cgo writes for a call.
 func isSQLite(function string) bool {
 	return !strings.HasPrefix(function, "_cgo_") && !strings.HasPrefix(function, "x_cgo_") && !strings.HasPrefix(function, "crosscall") && function != kernelFrame && !strings.HasPrefix(function, "[") &&
-		!slices.Contains([]string{"syscall", "pthread_mutex_lock", "pthread_mutex_unlock", "threadentry", "pthread_create", "pthread_cond_wait"}, function)
+		!slices.Contains([]string{"syscall", fileCall, "pthread_mutex_lock", "pthread_mutex_unlock", "threadentry", "pthread_create", "pthread_cond_wait"}, function)
 }
 
 // siteOf an allocation: the function that allocated, and with it the first function of an owner, if

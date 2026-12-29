@@ -20,6 +20,7 @@ func TestGroupOf(t *testing.T) {
 		{"SQLite itself", step, groupC},
 		{"libc for SQLite", on(step, c("[/usr/lib/libc.so.6]")), groupC},
 		{"a read of a file", on(step, c(kernelFrame), c("syscall"), c("s4ql_profile_call"), c("pread64")), groupFiles},
+		{"memory for SQLite", on(step, c(kernelFrame), c("madvise"), c("sqlite3_free")), groupKernel},
 		{"what cgo writes for a call", step[2:], groupCrossing},
 		{"the runtime's part of a call", step[3:], groupCrossing},
 		{"a wake", []frame{c(kernelFrame), g("runtime.futex.abi0"), g("runtime.futexwakeup"), g("runtime.startm"), g("runtime.ready")}, groupKernel},

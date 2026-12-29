@@ -95,9 +95,12 @@ func cpuUse(p *profile.Profile) (map[opKey]*use, error) {
 		switch {
 		case name == kernelFrame && len(frames) > 1:
 			name += " " + systemCaller(frames[1:])
-		case strings.HasPrefix(name, "[/") && len(frames) > 1:
+		case strings.HasPrefix(name, "[/"):
 			// A function of a library whose symbols are stripped, such as memcpy.
-			name = "libc < " + short(frames[1].function)
+			i := slices.IndexFunc(frames, func(f frame) bool { return !strings.HasPrefix(f.function, "[/") })
+			if i >= 0 {
+				name = "libc < " + short(frames[i].function)
+			}
 		}
 		u.own[name] += s.Value[value]
 		addCumulative(u, frames, s.Value[value])
@@ -108,7 +111,7 @@ func cpuUse(p *profile.Profile) (map[opKey]*use, error) {
 // systemCaller is the function that a call of the system was made for: the first that is not one of the
 // wrappers of a call.
 func systemCaller(frames []frame) string {
-	wrappers := []string{"syscall", "s4ql_profile_call"}
+	wrappers := []string{"syscall", fileCall}
 	for _, f := range frames {
 		if !slices.Contains(wrappers, f.function) {
 			return short(f.function)

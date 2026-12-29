@@ -30,7 +30,7 @@ docker run --rm --cpuset-cpus "$cores" --memory "$memory" \
 	-v s4ql-gomod:/go/pkg/mod -v s4ql-gocache:/root/.cache/go-build \
 	-e TMPDIR=/work -e SQLITE_TMPDIR=/work \
 	-e CGO_CFLAGS="-O2 -g -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer" \
-	-w /src/bench "golang:$(sed -n 's/^go //p' go.mod)" sh -c '
+	-w /src/bench "golang:$(sed -n 's/^go //p' go.mod)" sh -euc '
 		go build -buildvcs=false -o /usr/local/bin/profile ./cmd/profile
 		limits="$3, cores $1, memory $2, databases on $(df -T /work | awk "NR == 2 { print \$2 }")"
 		shift 3
