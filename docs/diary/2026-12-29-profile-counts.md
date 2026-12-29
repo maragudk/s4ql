@@ -78,3 +78,53 @@ The comments of the floors. Those that begin a section go with each file that ge
 ### Future work
 
 Pin examples for the rare kinds that hold up a profile's size, and take the sizes back: the table is in `/docs/todo/ci.md`.
+
+## Step 2: The reviews and their fixes
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the section "Review and report" of the brief in step 1.
+**Interpretation:** Two reviewers, Claude Opus and codex on `gpt-6.3-astra`, with one narrow topic: where the new checks pass and the old ones failed, or the other way round.
+**Inferred intent:** Splitting the files must not lose a check.
+
+### What I did
+
+Both reviewed `cd350a41`. Fixed, each with a test or a run that failed first:
+
+- The driver check wrote its files before it checked the floors that no file holds (both reviewers). `Reached.Test` writes nothing for a test that has failed, and the tests make their other checks first.
+- After a recount of one profile for a kind that is new in `shared.kinds`, the other profiles that reach it had no row, and nothing said so (Opus). A run that reaches a required kind three times without a row fails now.
+- A kind of `json.kinds` that `windows` begins to reach got no floor for `windows` (Opus). A recount and a full run fail until the line moves to `shared.kinds`.
+- The tests of `/internal/expr` no longer noticed a file of a seed that is gone (both). `Reached.Leftover` finds it.
+- `long-runs.sh` compared its files with the last commit, so an edit of a floor or another profile's recount failed a recount that changed nothing (both). It compares the files before and after the run.
+- The command that repeats a failed run left `S4QL_PROFILES` out (codex).
+- With a `-run` filter that leaves out every sequence, the empty runs counted as whole, and with more seeds than the default a filtered simulation checked nothing, because a cell that did not run asks for more (codex).
+
+### Why
+
+Most of these are ways to check less without saying so, which is what the old files could not do.
+
+### What worked
+
+A narrow topic. Neither reviewer reported anything about style beyond two comments, and each finding came with a way to see it.
+
+### What didn't work
+
+I first gave the tests of `/internal/expr` the whole check of the files, and it failed: `the runs of testdata/reached/TestDifferential_function/shared.kinds reach "abs of integer: absolute value of the smallest integer" 4 times together, and it requires 6 of them`. Their files have no rows of one and two, since a recount changes over 300 other numbers there: they were out of date on `main`, and depend on SQLite's allocator. They stay as they were, and only a file that is left over is found.
+
+### What I learned
+
+`json` takes about two minutes for one profile, ten times what `windows` or `limittext` take.
+
+### What was tricky
+
+When a run of one profile may look at the files of others. A check must not, so that another profile's files never fail it. A recount must, for the totals and for a kind that has moved.
+
+### What warrants review
+
+The rule that a kind reached by a second profile must move by hand. It makes a branch touch `shared.kinds` when its draws overlap another profile's, and two such branches can meet there.
+
+### Future work
+
+The branch `shard-time` changes the same test functions, and adds a run that checks what all shards reached together. With these files it can give the merged counts to `Reached.Check` as they are. Whichever branch lands second has to join them.
