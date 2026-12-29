@@ -52,9 +52,9 @@ var (
 	sequences = flag.Int("sequences", 40, "sequences of statements of each profile of TestDifferential, and twice as many of some: see sequencesOf")
 	length    = flag.Int("length", 48, "statements in each sequence of TestDifferential")
 	scanAll   = flag.Bool("scanall", false, "read every row of its table in each query of TestDifferential and FuzzDifferential_core, and not the rows by the key")
-	// directions replays a failure that depends on the directions in which the queries read: a test
-	// that fails logs the seed of each of its instances.
-	directions = flag.Uint64("directions", 0, "seed of the directions of the scans of the queries of every instance of the tests, or 0 for a seed that each instance draws")
+	// directions replays a failure that depends on the order of the rows of RETURNING: a test that fails
+	// logs the seed of each of its instances.
+	directions = flag.Uint64("directions", 0, "seed of the orders of the rows of RETURNING of every instance of the tests, or 0 for a seed that each instance draws")
 )
 
 // atDefault reports whether each flag of names has its default value, for which the pinned numbers
@@ -953,7 +953,7 @@ type instance struct {
 	limit int
 	// spoolLimit is the limit on the spools of a statement, 0 for the core's default.
 	spoolLimit int64
-	// seed of the directions in which the queries of the engines of the instance read, for options
+	// seed of the orders in which the engines of the instance give the rows of RETURNING, for options
 	// that have none of their own: the engine of the n-th open has the seed plus n.
 	seed  uint64
 	opens uint64
@@ -986,7 +986,7 @@ func (i *instance) seeded() {
 	}
 	i.t.Cleanup(func() {
 		if i.t.Failed() {
-			i.t.Logf("an instance of the engine drew the directions of its scans from the seed %v: run the test again with -directions=%v", i.seed, i.seed)
+			i.t.Logf("an instance of the engine drew the orders of the rows of RETURNING from the seed %v: run the test again with -directions=%v", i.seed, i.seed)
 		}
 	})
 }
@@ -1060,7 +1060,7 @@ func newInstanceLimited(t testing.TB, options engine.Options, coreLog *slog.Logg
 	return newInstanceSeeded(t, options, coreLog, limit, 0)
 }
 
-// newInstanceSeeded is [newInstanceLimited] whose engines draw the directions of their scans from
+// newInstanceSeeded is [newInstanceLimited] whose engines draw the orders of the rows of RETURNING from
 // seed, unless it is 0 or the flag -directions gives one, as [instance.seeded] says.
 func newInstanceSeeded(t testing.TB, options engine.Options, coreLog *slog.Logger, limit int, seed uint64) *instance {
 	t.Helper()
@@ -1075,10 +1075,9 @@ func newInstanceSeeded(t testing.TB, options engine.Options, coreLog *slog.Logge
 	return i
 }
 
-// newInstanceDirected is [newInstanceLimited] whose engines draw the directions of their scans from
+// newInstanceDirected is [newInstanceLimited] whose engines draw the orders of the rows of RETURNING from
 // a seed that the seed of a sequence gives, unless the flag -directions gives one, so that what a
-// generated test counts of the directions, such as the order of the rows that tie under a sort, is a
-// function of the seeds of its sequences, as every other count is.
+// generated test counts of those orders is a function of the seeds of its sequences, as every other count is.
 func newInstanceDirected(t testing.TB, options engine.Options, limit int, seed uint64) *instance {
 	t.Helper()
 	return newInstanceSeeded(t, options, nil, limit, seed*0x9e3779b97f4a7c15+0x5ca1ab1e)
@@ -2962,9 +2961,9 @@ func termArg(term stmt.Term, args []any) any {
 // checkReturned of the rows got of the engine of s, an update or a delete with RETURNING, which
 // SQLite gives as well, by inOrder, the rows of [pair.returnedInOrder]: they must be inOrder, or its
 // reverse where the engine drew backward, as [engine.Rows.Backward] says. Where the reverse differs,
-// it counts what the spec's rule "Unspecified row order varies" says varies, by the kind of s, so
-// that an engine whose rows of one kind never vary cannot hide behind those of the other: whether
-// the rows came in the order of the key or in its reverse. It gives what differs, or "".
+// it counts by the kind of s which of the two came, so
+// that an engine whose rows of one kind never vary cannot hide behind those of the other. It gives what
+// differs, or "".
 func (p *pair) checkReturned(s stmt.Statement, got answer, inOrder []string) string {
 	if got.backward == nil || inOrder == nil || len(got.rows) < 2 {
 		return ""
@@ -3444,8 +3443,7 @@ const pathSample = 4
 // select of the WHERE of an update or a delete, as [stmttest.SelectOf] gives it, on the other instance
 // of the pair, before the call changes anything, with the ORDER BY and the LIMIT of a select: by the
 // access of the rules, and by [pathSample] candidates of [candidates] at random, or by each if there
-// are no more or the pair has allPaths. Each must give the rows that SQLite gives, as a multiset, or
-// as [ordered.differs] says for a select with ORDER BY or LIMIT, and a candidate, whose path is
+// are no more or the pair has allPaths. Each must give the rows that SQLite gives, and a candidate, whose path is
 // forced, the rows in the order in which its access gives them, as [ordered.inOrderOf] says, which is
 // the order of its key where nothing sorts. One candidate in four, and the access of the rules, run
 // outside a transaction on the core, also go through [core.ReadTx.ScanPlan], and SQLite must search
@@ -3749,10 +3747,7 @@ func (p *pair) indexNames(s stmt.Statement) []string {
 // of the pair, through the same method, by the next of the paths of [otherPaths] for the indexes of
 // the table of c, as [engine.Engine.SetPath] forces it, where the engine of the instance reads the
 // rows as the rules choose, and as the rules choose where it reads every row, as an engine of
-// -scanall does. Before that, for a WHERE or an ORDER BY, it runs [pair.everyPath]. The rows of the two are compared
-// as multisets, as every two answers are: each query of the instance reads in a direction that its
-// engine draws, and [pair.step] compares those of a query with ORDER BY or LIMIT of each instance with
-// SQLite in order. The two must give the same answer, message, and count of changes, and after an update
+// -scanall does. Before that, for a WHERE or an ORDER BY, it runs [pair.everyPath]. The two must give the same answer, message, and count of changes, and after an update
 // or a delete with WHERE the same rows of its table, as a select of * gives them on each, so that each
 // test that compares the instance with SQLite compares the ways of reading rows, of a select and of
 // the rows that an update or a delete changes, also in transactions. The other instance runs every
@@ -3805,9 +3800,6 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 	if failure := p.sub.check(p.t, "the other instance", otherComputed, func(string) {}); failure != "" {
 		return failure
 	}
-	// The order of rows that tie depends on the path, so the rows of a select with ORDER BY or LIMIT
-	// are compared as a multiset here, as every two answers are, and each answer in order with SQLite
-	// in [pair.step].
 	same := all.String() == got.String()
 	p.otherOrdered = nil
 	if failure := p.walked(c, s, got, p.computed, false); failure != "" {
@@ -5971,7 +5963,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Forward:
 		// Include an answer that another order of the rows changes, over each kind of body.
 		n *= 4
-	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.OrderedSums, stmttest.Ordered:
+	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.OrderedSums, stmttest.RowOrder, stmttest.Ordered:
 		// Include each form of a body, and of an arm, under each form of select, and each error in each form.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:

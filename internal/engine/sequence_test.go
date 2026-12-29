@@ -212,9 +212,11 @@ func TestEngine_rowOrder(t *testing.T) {
 		t.Helper()
 		got, want := i.query(src), o.run(t, src)
 		is.Equal(t, want.String(), got.String(), src, got.message)
-		s, err := stmt.Check(src)
-		is.NotError(t, err)
-		for path, a := range pathAnswers(t, o, src, nil, s.(*stmt.Select)) {
+		open, ok := o.opened(t, src, nil)
+		is.True(t, ok, src)
+		is.NotError(t, open.unknown, src)
+		is.Equal(t, "", open.refusal, src)
+		for path, a := range pathAnswers(t, o, src, nil, open.sel) {
 			is.Equal(t, strings.Join(want.rows, " "), strings.Join(a.rows, " "), path, a.err)
 		}
 	}
@@ -283,6 +285,7 @@ func TestEngine_rowOrder(t *testing.T) {
 			runs: []string{"with q as (select k, a from t) select a, k from q order by k", "select n, a from (select a, count(*) as n from t group by a) order by a", "select a, b from (select distinct a, b from t) order by b, a", "with q as (select k, a, row_number() over (partition by a order by k) as n from t) select k, n from q order by a, n",
 				"select q.k, j.z from (select k, a from t) as q join j on j.y = q.k and j.x = 1 order by q.k", "select a from (select a, k from t) order by a", "select m from (select max(k) as m from t)", "select k, a from (select k, a from t order by a desc, k limit 4) order by k",
 				"select x from (select a as x from t union all select x from j) order by x",
+				"with q as (select k as c, a, s from t order by k desc limit 5) select coalesce(e, 'n') as c from (select x.m as a, x.n as b, q.c as d, q.s as e from (select distinct m, n from (select s, count(*) as n, max(b) as m from t where b > 0 group by s having min(b) > 0) as g where s in ('x', 'X') and n <> 9) as x join q on q.a = x.m) as y order by y.a desc, y.b, y.d limit 2",
 				"select q.k, u.x from (select k from t) as q join (select a as x from t union all select x from j) as u on u.x = q.k order by q.k, u.x"},
 			refused: [][3]string{{"with q as (select k, a from t) select a, k from q", unordered, "with"}, {"with q as (select k, a from t) select a, k from q order by a", tied, "a"}, {"select k from (select k, a from t order by k limit 4)", unordered, "select"},
 				{"with q as (select k, a, row_number() over (partition by a order by k) as n from t) select k, n from q order by n", tied, "n"}, {"select a, n from (select a, b, count(*) as n from t group by a, b) order by a", tied, "a"},
@@ -308,6 +311,10 @@ func TestEngine_rowOrder(t *testing.T) {
 				got := i.query(r[0])
 				is.Equal(t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", r[1], at), got.message, r[0], got.String())
 				is.Equal(t, got.message, i.exec(r[0]).message, r[0])
+				open, ok := o.opened(t, r[0], nil)
+				is.True(t, ok, r[0])
+				is.NotError(t, open.unknown, r[0])
+				is.True(t, open.refusal != "" && (open.limited || "s4ql: not supported: "+open.refusal == got.message), r[0], open.refusal)
 			}
 		})
 	}

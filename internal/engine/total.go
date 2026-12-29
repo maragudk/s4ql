@@ -10,11 +10,12 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// The order under a LIMIT must be total, a trial agreed on 2026-11-30: a LIMIT, of a select or of a
-// scalar subquery, is refused unless its ORDER BY leaves no two rows tied, so that the rows that it
-// gives are the same on every run and on every instance, whichever way the engine reads them. A
-// LIMIT without ORDER BY is an order that ties every row. The conditions can complete an order, and rows
-// can tie that show the same: those are the two rules in pins.go.
+// Two orders have to be total. That of a LIMIT, of a select or of a scalar subquery, is refused unless its
+// ORDER BY leaves no two rows tied, agreed on 2026-11-30, so that the rows that it gives are the same on every run
+// and on every instance. That of the rows that a select returns to its caller is refused by the same test, agreed
+// on 2026-12-28: s4ql is deterministic unless randomness is explicitly desired. No ORDER BY is an order that ties
+// every row. The conditions can complete an order, and rows can tie that show the same: see pins.go, and [tying]
+// for what follows from them.
 //
 // The rule is decided from the text and the schema, never from the rows: an ORDER BY is total if its
 // columns hold, for each table, every column of the primary key, or every column of one constraint of
@@ -27,9 +28,9 @@ import (
 // that column, and the alias of an expression counts as no column, so an expression never makes an order total,
 // but for the number of a row_number over the rows of the statement; see [resultList.numbersRows].
 //
-// [build.keysOf] finds the keys, and [rowKeys.apart] is the rule, which every order that has to be total asks:
-// that of a LIMIT, of a select, a subquery, or a body, and that of the window of a row_number.
-// [build.total] applies the rule for groups and [build.totalOrder] for ordinary rows. The build checks it once
+// [build.keysOf] finds the keys, and [rowKeys.apart] is the rule, which every order that has to be total asks.
+// [build.sequence] applies it for the rows of a select, whether for a LIMIT or for the caller, and [build.tells] for
+// a scalar subquery, the window of a row_number, a sum of reals, and an INSERT that meets rows. The build checks it once
 // SQLite would have given every error of the statement that comes before its rows, and after s4ql's other
 // refusals of the statement: the types of its values and the argument of its LIMIT; see [build.ordered] and
 // [build.change]. The subqueries come first, in the order of the text, and then the select.

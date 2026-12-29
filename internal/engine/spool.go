@@ -39,7 +39,7 @@ func (b build) spoolRows(src source, s *scan, keys []sortKey, n int64) source {
 	}
 	// A primary scan already arrives in the order of the key. A secondary
 	// scan can visit equal keys in a different order. Keep that visit
-	// order for errors and random draws, breaking ties only in the spool.
+	// order for errors and calls of randomblob, and break ties only in the spool.
 	// Under LIMIT the explicit order is total.
 	if n == 0 && s.access.index != "" {
 		for _, pos := range s.table.GetPrimaryKey() {

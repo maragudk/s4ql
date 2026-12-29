@@ -85,9 +85,6 @@ type bodySegment struct {
 	one bool
 	// plan is that of the groups of a table, or nil.
 	plan *GroupPlan
-	// doubled is whether two of its grouping terms name one value of a merged body, for which a
-	// direction can be drawn that decides nothing.
-	doubled bool
 	// merges is whether SQLite merges the segment before it into it, where s4ql streams its rows.
 	merges bool
 	// extremum is whether it has a min or max, and whole whether each term of its GROUP BY was seen to be a value
@@ -146,8 +143,6 @@ type bodyRows struct {
 	// order is what the event says of the segment: how its ORDER BY is served. access is that to its table.
 	order  string
 	access *Access
-	// tied is whether two rows of the segment before it tie in the ORDER BY.
-	tied bool
 	// dropped is whether a condition of the segment left out a row.
 	dropped bool
 	// seen is the number of rows that the window functions of the segment see.
@@ -404,7 +399,7 @@ func (g *bodySegment) numbers() bool {
 
 // settles reports whether the order of the rows that the segment reads can decide more than the order of
 // those that it gives: a sum or its error, which of two equal values it gives, or which row it does not
-// compute. s4ql then reads them forward, whatever it draws.
+// compute. s4ql then reads them forward.
 func (g *bodySegment) settles() bool { return g.grouped() || g.sel.Distinct || g.sel.Limited() }
 
 // around reports whether a segment around the segment i settles, or whether the segment is part of a common table expression that
@@ -905,8 +900,6 @@ func (g *bodySegment) add(s *stmt.Select, from []bodyColumn, innermost bool, arg
 		if at < 0 {
 			at = len(sel.GroupBy)
 			sel.GroupBy = append(sel.GroupBy, e)
-		} else {
-			g.doubled = true
 		}
 		places[i+1] = at + 1
 	}
@@ -1334,11 +1327,7 @@ func (b *BodyModel) sort(g *bodySegment, m *JoinModel, list, from string, args [
 		out.err, out.unsure = joinError(err), true
 		return nil
 	}
-	if before == nil {
-		return nil
-	}
-	ties, err := b.query("select count(*), count(*) > 1 from "+from+" group by "+strings.Join(keys, ", ")+" order by 1 desc limit 1", args)
-	out.tied = err == nil && len(ties) == 1 && strings.HasSuffix(ties[0], ",1")
+	out.dropped = before != nil && (m.limit < 0 || len(rows) < int(m.limit)) && len(rows) < len(before.rows)
 	return nil
 }
 
@@ -2259,7 +2248,7 @@ func given(ran []*bodyRows, first bool) (rows []int, runs []bool) {
 }
 
 // judgeEvent compares the event with the model: how each body runs, the rows that the streamed ones gave,
-// the access to the table, the order, and which directions are drawn.
+// the access to the table, and the order.
 func (b *BodyModel) judgeEvent(got JoinOutcome, ran []*bodyRows) string {
 	if got.Event == nil {
 		return ""
@@ -2380,9 +2369,6 @@ func (b *BodyModel) kinds(o JoinOutcome, ran []*bodyRows, known bool, count func
 		}
 		if r.dropped {
 			count("condition that drops rows of a streamed body with " + b.segments[i].form())
-		}
-		if r.tied {
-			count("rows that tie in the order of a streamed body")
 		}
 		if n := rows[i]; n >= 0 && n < len(body.rows) {
 			count("streamed body stopped by LIMIT")

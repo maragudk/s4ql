@@ -8,8 +8,9 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// A LIMIT whose ORDER BY can tie runs where the text decides that the rows that tie show the same, agreed on
-// 2026-12-25. Two rules say so, both of the text and the schema alone.
+// A select whose ORDER BY can tie runs where the text decides that the rows that tie show the same, agreed on
+// 2026-12-25 for a LIMIT, and since 2026-12-28 also for the rows that a statement returns. Two rules say so, both of
+// the text and the schema alone, and [tying] says what follows from them.
 //
 // Rule 1: a column that a condition pins counts as if the ORDER BY had it. A condition pins its column where = compares
 // it with one value for the run of the statement: a literal, a parameter, an expression of these, a scalar subquery

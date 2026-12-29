@@ -11,8 +11,7 @@ import (
 )
 
 // CompoundModel is a select with a compound in it, by s4ql's rules: the statement, or a body of it, or of
-// one of its arms. The model runs every arm alone, as [BodyModel] writes it for SQLite, in every direction
-// that s4ql can draw for it, and puts the rows of the arms together itself: one arm after the other
+// one of its arms. The model runs every arm alone, as [BodyModel] writes it for SQLite, and puts the rows of the arms together itself: one arm after the other
 // up to the first error, each row once for UNION, and in the order of an ORDER BY up to its LIMIT. A select
 // around the compound then reads literal rows, as one around a streamed body does. SQLite never sees the
 // compound, and so can move nothing into an arm or out of one.
@@ -53,8 +52,7 @@ type settledSelect struct {
 	settled bool
 }
 
-// compoundAnswer is what a select can give: the names of its columns, and an outcome for each set of
-// directions that gives another.
+// compoundAnswer is what a select gives: the names of its columns, and its outcome, as a list of one, or none if it is refused.
 type compoundAnswer struct {
 	names    []string
 	outcomes []compoundRows
@@ -197,9 +195,6 @@ func (m *CompoundModel) of(s *stmt.Select, settled bool) (compoundAnswer, error)
 			a.add(o.outcomes...)
 		}
 	}
-	if err == nil && len(a.outcomes) > 400 {
-		err = errors.New("a compound with more than 400 outcomes")
-	}
 	m.made[settledSelect{s, settled}] = a
 	return a, err
 }
@@ -216,7 +211,7 @@ func (a *compoundAnswer) add(outcomes ...compoundRows) {
 }
 
 // over runs the select s, which has no compound, or whose innermost body is one with the rows given, the
-// names, and the columns with a REAL that reals says, in every direction, or forward if settled.
+// names, and the columns with a REAL that reals says, or forward if settled.
 func (m *CompoundModel) over(s *stmt.Select, names []string, reals []bool, given compoundRows, settled bool) (compoundAnswer, error) {
 	forced := m.forced
 	var before *bodyRows
@@ -285,7 +280,7 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 		arms = append(arms, arm.Select)
 	}
 	// SQLite merges the rows of the arms after a UNION into those of the UNION, each sorted by every column, and a body gives
-	// its rows so. The order of those of a statement is open.
+	// its rows so. A statement without an ORDER BY gives no row or one.
 	merges := mixes(s) && s.OrderBy == nil && (m.inner || s != m.sel)
 	sorted := s.Distinct || s.OrderBy != nil || merges
 	for i, arm := range arms {
@@ -318,8 +313,14 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 				a.add(compoundRows{rows: slices.Concat(o.rows, p.rows), err: p.err, given: slices.Concat(o.given, p.given), ends: append(slices.Clone(o.ends), len(o.rows)+len(p.rows))})
 			}
 		}
-		if len(a.outcomes) > 400 {
-			return a, errors.New("a compound with more than 400 outcomes")
+	}
+	if s.Limited() {
+		if _, ok := InOrder(s, m.table, m.args); !ok {
+			refusal := "LIMIT on a compound SELECT without ORDER BY"
+			if s.OrderBy != nil {
+				refusal = "LIMIT on a compound SELECT whose rows can tie in the ORDER BY"
+			}
+			m.refusals = append(m.refusals, refusal)
 		}
 	}
 	if m.refusals != nil {
@@ -336,15 +337,6 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 	by, err := m.order(s, a.names)
 	if err != nil {
 		return a, err
-	}
-	if s.Limited() {
-		if _, ok := InOrder(s, m.table, m.args); !ok {
-			refusal := "LIMIT on a compound SELECT without ORDER BY"
-			if s.OrderBy != nil {
-				refusal = "LIMIT on a compound SELECT whose rows can tie in the ORDER BY"
-			}
-			m.refusals = append(m.refusals, refusal)
-		}
 	}
 	if !sorted {
 		return a, nil
@@ -876,9 +868,6 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 			count("condition over a compound")
 		}
 	}
-	if len(a.outcomes) > 1 {
-		count("compound whose rows can come in several orders")
-	}
 	if c.Distinct {
 		m.duplicates(c, count)
 	}
@@ -908,9 +897,6 @@ func (m *CompoundModel) kinds(o compoundRows, a compoundAnswer, count func(strin
 		failure, _, _ := strings.Cut(o.err, " in ")
 		failure, _, _ = strings.Cut(failure, " (at ")
 		count("error in a compound: " + failure)
-		if len(o.rows) > 0 {
-			count("rows before the error of a compound")
-		}
 		if later := !slices.Contains(o.given, -1) && slices.ContainsFunc(m.ran(m.arms[len(m.arms)-1]).outcomes, func(p compoundRows) bool { return p.err == o.err }); later && c.Distinct {
 			count("error of the last arm of a UNION")
 		}

@@ -61,6 +61,20 @@ func Tied(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any) (bool,
 	return m.tied(l)
 }
 
+// TiedBySigns reports whether two rows that the select s gives can tie as [Tied] says, but only as 0.0 and -0.0 are two values.
+func TiedBySigns(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any) (bool, error) {
+	if tied, err := Tied(s, tables, args); err != nil || !tied || s.Random {
+		return false, err
+	}
+	m := tieModel{tables: tables, args: args, signless: true}
+	l, err := m.level(s)
+	if err != nil {
+		return false, err
+	}
+	tied, err := m.tied(l)
+	return !tied, err
+}
+
 // InOrder reports whether the rows of the select s come in one order, which a LIMIT needs, by the test of [Tied], and gives the
 // unique indexes, joined by commas, without which they would not.
 func InOrder(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any) (needs string, ok bool) {
@@ -172,6 +186,8 @@ type tieModel struct {
 	outer *stmt.Select
 	// keys is whether only the terms and the keys of the tables tell two rows apart, and no condition, nor what a column shows.
 	keys bool
+	// signless is whether 0.0 and -0.0 are one value.
+	signless bool
 }
 
 // tieKind is what the values of a column can be, a set.
@@ -751,6 +767,10 @@ func (m tieModel) rows(l *tieLevel) (tieRows, error) {
 			continue
 		}
 		for _, part := range it.parts {
+			if len(l.items) > 1 {
+				// A key of the whole row of a body tells every part of it.
+				part = slices.Concat(part, it.whole)
+			}
 			var left []tieKey
 			for _, k := range part {
 				if to, ok := through(k, it.from); ok {
@@ -951,7 +971,7 @@ func (f *tieFacts) correlated(n int) bool {
 func (f *tieFacts) bytes(at int) bool {
 	kind := f.l.column(at).kind
 	i := slices.Index(f.l.items, f.l.item(at))
-	return f.known[at] && kind&tieReal == 0 || f.told[i] && (kind&tieMinus == 0 || !f.l.items[i].twice)
+	return f.known[at] && kind&tieReal == 0 || f.told[i] && (kind&tieMinus == 0 || f.m.signless || !f.l.items[i].twice)
 }
 
 // computes reports whether both rows give e one value.
@@ -997,7 +1017,7 @@ func (m tieModel) tied(l *tieLevel) (bool, error) {
 	}
 	if s.Compound {
 		// Two rows of a UNION ALL can be 0.0 and -0.0.
-		return slices.Contains(ordered, false) || l.items[0].twice && slices.ContainsFunc(l.list, func(r tieResult) bool { return r.kind&tieMinus != 0 }), nil
+		return slices.Contains(ordered, false) || !m.signless && l.items[0].twice && slices.ContainsFunc(l.list, func(r tieResult) bool { return r.kind&tieMinus != 0 }), nil
 	}
 	if s.GroupBy != nil {
 		for g := range groups {
@@ -1073,10 +1093,10 @@ func (m tieModel) tied(l *tieLevel) (bool, error) {
 		}
 	}
 	twice := slices.ContainsFunc(l.items, func(it *tieItem) bool { return it.twice })
-	minus := !m.keys && slices.ContainsFunc(l.items, func(it *tieItem) bool {
+	minus := !m.keys && !m.signless && slices.ContainsFunc(l.items, func(it *tieItem) bool {
 		return it.twice && slices.ContainsFunc(it.columns, func(c tieColumn) bool { return c.kind&tieMinus != 0 })
 	})
-	if f.toldBefore(len(l.items)) && !(numbers && twice) && !minus {
+	if f.toldBefore(len(l.items)) && (!numbers || !twice) && !minus {
 		return false, nil
 	}
 	if m.keys {

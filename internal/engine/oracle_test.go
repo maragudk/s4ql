@@ -390,7 +390,8 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			if !slices.Contains(due, got.message) {
 				return fail("the engine refuses it with %q, and the rules with %q", got.message, due)
 			}
-		} else if rules := ruledRefusals(t, o, s, args, readOnly); !slices.Contains(rules, got.message) {
+		} else if rules := ruledRefusals(t, o, s, args, readOnly); !slices.ContainsFunc(rules, func(rule string) bool { return strings.EqualFold(rule, got.message) }) {
+			// The engine names the table of a column in the case of the FROM, or of the CREATE TABLE where a name is qualified.
 			model := modelRefuses(t, o, c, got)
 			// No model holds an EXISTS that names a column of a body in a body.
 			// The engine knows less than the model of what the columns of a body show, and refuses its LIMIT before that of a compound around it,

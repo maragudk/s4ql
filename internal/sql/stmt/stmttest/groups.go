@@ -370,17 +370,17 @@ type GroupRow struct {
 
 // GroupResult describes the rows before the first error or the limit.
 type GroupResult struct {
-	Queries                                  []GroupRow
-	Rows                                     int
-	KeyFailure                               int
-	Failure                                  *Failure
-	Groups                                   int
-	Null, SharedNull, Many, Saved, Cut, Tied bool
-	Zeros, Sensitive, Winner, Formatted      bool
-	NullHaving, CasePair                     bool
-	Filtered, EarlyRejected, Rejected        bool
-	Displaced, TieDisplaced                  bool
-	Decides                                  []bool
+	Queries                             []GroupRow
+	Rows                                int
+	KeyFailure                          int
+	Failure                             *Failure
+	Groups                              int
+	Null, SharedNull, Many, Saved, Cut  bool
+	Zeros, Sensitive, Winner, Formatted bool
+	NullHaving, CasePair                bool
+	Filtered, EarlyRejected, Rejected   bool
+	Displaced, TieDisplaced             bool
+	Decides                             []bool
 
 	// ResultFailed holds if Failure is that of a result column.
 	ResultFailed bool
@@ -495,19 +495,13 @@ func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableCo
 		n := key.Column
 		nulls = append(nulls, Quote(n.Value)+" is null")
 	}
-	// Include the explicit prefix rank to tell a genuine tie from a
-	// partial ORDER BY which happens to order every passing group.
-	prefix := "0"
-	if p.Explicit > 0 && p.Explicit < len(p.By) {
-		prefix = "dense_rank() over (order by " + termsSQL(cols, p.By[:p.Explicit], p.Explicit) + ")"
-	}
 	// Two distinct single-column text groups with the same folded rank
 	// differ only in case. Count them only if both reach the result.
 	fold := "0"
 	if len(p.By) == 1 && cols[p.By[0].Position].Type == "TEXT" {
 		fold = "dense_rank() over (order by lower(" + Quote(cols[p.By[0].Position].Name) + "))"
 	}
-	sizes, err := query("select count(*), ("+strings.Join(nulls, " or ")+"), "+prefix+", "+fold+ranked+" group by _grp order by _grp", bound)
+	sizes, err := query("select count(*), ("+strings.Join(nulls, " or ")+"), "+fold+ranked+" group by _grp order by _grp", bound)
 	if err != nil {
 		return result, err
 	}
@@ -517,11 +511,10 @@ func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableCo
 	}
 	list, values := SelectText(&stmt.Select{Table: q.Table, Results: q.Results, Columns: q.Columns}, args, "")
 	list = strings.TrimSuffix(list, " from "+Quote(q.Table.Value))
-	previous := ""
 	var folded []string
 	for i, size := range sizes {
 		fields := strings.Split(size, ",")
-		if len(fields) != 4 {
+		if len(fields) != 3 {
 			return result, fmt.Errorf("bad group metadata %q", size)
 		}
 		n, err := strconv.Atoi(fields[0])
@@ -574,11 +567,9 @@ func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableCo
 		}
 		result.Null = result.Null || fields[1] == "1"
 		result.SharedNull = result.SharedNull || fields[1] == "1" && n > 1
-		result.Tied = result.Tied || fields[2] != "0" && fields[2] == previous
-		previous = fields[2]
-		if fields[3] != "0" {
-			result.CasePair = result.CasePair || slices.Contains(folded, fields[3])
-			folded = append(folded, fields[3])
+		if fields[2] != "0" {
+			result.CasePair = result.CasePair || slices.Contains(folded, fields[2])
+			folded = append(folded, fields[2])
 		}
 		result.Many = result.Many || n > 1
 		// A projection of just the key returns it once per input row
@@ -731,31 +722,7 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, wrote bool, count f
 			add("HAVING keeps some")
 		}
 	}
-	if r.Rows < 2 || p.Explicit == len(p.By) {
-		return
-	}
-	if p.Explicit > 0 {
-		if !r.Tied {
-			return
-		}
-		add("partial ORDER BY")
-		pinned := len(p.Access.Pins) > 0
-		bounded := p.Access.Lower != nil || p.Access.Upper != nil
-		switch {
-		case pinned && bounded:
-			add("partial ORDER BY pin and range")
-		case pinned:
-			add("partial ORDER BY pin")
-		case bounded:
-			add("partial ORDER BY range")
-		}
-		if p.Access.Sorted {
-			add("partial ORDER BY sort")
-		} else if p.Access.Index != "" {
-			add("partial ORDER BY index")
-		}
-	}
-	if p.Explicit != 0 {
+	if r.Rows < 2 {
 		return
 	}
 	switch {

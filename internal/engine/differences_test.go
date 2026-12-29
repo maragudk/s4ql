@@ -22,8 +22,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// observe runs src with the arguments of the statement shown, after its set-up, on an instance of its own, whose scans
-// take their directions from seed, and in SQLite.
+// observe runs src with the arguments of the statement shown, after its set-up, on an instance of its own, whose
+// orders of the rows of RETURNING come from seed, and in SQLite.
 func observe(t *testing.T, seed uint64, shown stmttest.Shown, src string) stmttest.Observed {
 	t.Helper()
 	var options engine.Options

@@ -1120,8 +1120,6 @@ func signless(a answer) string {
 	for _, row := range a.rows {
 		b.rows = append(b.rows, strings.ReplaceAll(row+",", "real -0,", "real 0,"))
 	}
-	// The rows of a select are in the order of their texts, which the sign moves.
-	slices.Sort(b.rows)
 	return b.String()
 }
 
@@ -1472,7 +1470,7 @@ func (o *oracle) sumsWhole(t testing.TB, src string, args []any, got answer) boo
 	r, err := stmttest.Raise(src, 0)
 	is.NotError(t, err, src)
 	want := o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{}, AsPlanned: true, Totals: true}), args, false)
-	return want.err == "" && slices.Equal(slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(got.rows)))
+	return want.err == "" && slices.Equal(want.rows, got.rows)
 }
 
 func TestOracle_sumsWhole(t *testing.T) {

@@ -16,8 +16,7 @@ import (
 //
 // It writes the join again over the tables of the bodies that are merged, with their conditions where s4ql has them, and
 // over the rows of the others, which [CompoundModel] gives for each as a statement of its own. What is left is a join of tables,
-// which [JoinModel] judges. A body whose directions the engine draws gives its rows in one of several orders, and the
-// answer must be that for one of them. The model shares nothing with [stmt.Select.MergeItem].
+// which [JoinModel] judges. The model shares nothing with [stmt.Select.MergeItem].
 type BodyJoinModel struct {
 	statement *stmt.Select
 	args      []any
@@ -710,8 +709,8 @@ func (b *BodyJoinModel) pinned(i int) columnSet {
 	return func(position int) bool { return pinned[position] }
 }
 
-// choices gives each combination of the outcomes of the bodies.
-func (b *BodyJoinModel) choices() ([]map[*joinedRows]compoundRows, error) {
+// choices gives the outcomes of the bodies together, as a list of one, or none if a body is refused.
+func (b *BodyJoinModel) choices() []map[*joinedRows]compoundRows {
 	all := []map[*joinedRows]compoundRows{{}}
 	for _, r := range b.bodies {
 		var more []map[*joinedRows]compoundRows
@@ -724,11 +723,9 @@ func (b *BodyJoinModel) choices() ([]map[*joinedRows]compoundRows, error) {
 				more = append(more, with)
 			}
 		}
-		if all = more; len(all) > 64 {
-			return nil, errors.New("bodies with more than 64 outcomes together")
-		}
+		all = more
 	}
-	return all, nil
+	return all
 }
 
 // outcome of the join m over the outcomes of the bodies.
@@ -790,11 +787,9 @@ func (b *BodyJoinModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		count("refused: " + GroupsUnsure)
 		return "", nil
 	}
-	choices, err := b.choices()
-	if err != nil {
-		return "", err
-	}
+	choices := b.choices()
 	var first *JoinModel
+	var err error
 	if len(choices) > 0 {
 		if first, err = b.plan(choices[0]); err != nil {
 			return "", err
@@ -1112,8 +1107,8 @@ func (b *BodyJoinModel) kinds(m *JoinModel, o JoinOutcome, outcomes map[*joinedR
 
 // Early reports whether the join fails as soon as it runs, before a row of a table or a body is read.
 func (b *BodyJoinModel) Early() bool {
-	choices, err := b.choices()
-	if err != nil || len(choices) == 0 {
+	choices := b.choices()
+	if len(choices) == 0 {
 		return false
 	}
 	m, err := b.plan(choices[0])

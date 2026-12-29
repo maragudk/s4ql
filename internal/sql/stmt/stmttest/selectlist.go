@@ -66,6 +66,9 @@ func selectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 				e = sel.Results[o.Result-1].Value.Expression
 			}
 			refusals = append(refusals, severalIn("ORDER BY", e, columns, args)...)
+			if e.Kind == stmt.ExprSubquery && several(termSide(stmt.Term{Subquery: e.Subquery}, columns, subs, args, columnsOf).class) {
+				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: values of several types in ORDER BY (at offset %v)", e.Span.Start))
+			}
 		}
 		refusals = append(refusals, clauseRefusals(sel, columns, args)...)
 		for _, c := range where {

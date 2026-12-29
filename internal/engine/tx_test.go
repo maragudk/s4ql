@@ -91,12 +91,12 @@ func runIn(t *testing.T, i *instance, s txStep) (string, answer) {
 // pinTx runs the statements of setup, each a transaction of its own, and then the steps in one
 // transaction, read-only if readOnly, which ends with a commit if commit and with a roll back
 // otherwise, on the engine and in SQLite. Each step must give its answer, with the rows of a query in
-// the order of the key, and the same answer, with the rows as a multiset, and the same count of
+// the order of the key, and the same answer, with the rows of RETURNING as a multiset, and the same count of
 // changes in both, and after the end, both must hold the state want, also after a replay of the log
 // into an empty cache. It gives the instance.
 func pinTx(t *testing.T, setup []string, readOnly bool, steps []txStep, commit bool, want string) *instance {
 	t.Helper()
-	// The rows of the steps are written out in the order of the key, which is forward.
+	// The rows of RETURNING are written out in the order of the key, which is forward.
 	i := newInstance(t, forward())
 	o := newOracle(t)
 	for _, s := range setup {
@@ -117,7 +117,6 @@ func pinTx(t *testing.T, setup []string, readOnly bool, steps []txStep, commit b
 		if s.own() {
 			continue
 		}
-		// SQLite leaves the order of the rows unspecified, so they are compared as a multiset.
 		is.Equal(t, o.run(t, s.src, oracleArgs(s.args)...).String(), got.String(), "SQLite and the engine: "+s.src)
 		changes, _ := o.changes(t)
 		is.Equal(t, changes, i.changes, "the count of changes after "+s.src)
@@ -590,7 +589,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.CTE, stmttest.InsertSelect, stmttest.BodyJoins, stmttest.BodyAnswers:
 			// Include each form of a body or of the select of an insert, and each error over one.
 			times = 8
-		case stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.OrderedSums, stmttest.Ordered:
+		case stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.OrderedSums, stmttest.RowOrder, stmttest.Ordered:
 			// Include each error in each form.
 			times = 6
 		case stmttest.ValuesExprs, stmttest.InsertErrors:

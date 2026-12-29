@@ -29,8 +29,7 @@ var ErrSelectNotHeld = errors.New("no model of selects holds the insert")
 type SelectedPlan struct {
 	// Refusals are the starts of the messages of which the insert gives one before anything is computed, or none.
 	Refusals []string
-	// Outcomes are what the insert can do: one where the directions of its select are known, and otherwise one for each set of
-	// them that gives another.
+	// Outcomes are what the insert can do.
 	Outcomes []SelectedOutcome
 	// Unsure is the start of the message of a refusal that s4ql can give too, where the model does not say whether
 	// it does, or "".

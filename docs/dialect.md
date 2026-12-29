@@ -667,20 +667,29 @@ select u.id, u.name, count(p.id) as posts from users as u left join posts as p o
 
 ## ORDER BY and LIMIT
 
-`ORDER BY` takes columns, aliases, and positions, and with `GROUP BY` also the grouped expressions and aggregates, each `ASC` or `DESC`. `NULL` sorts first ascending and last descending. Without `ORDER BY`, the order of the rows changes from one query to the next.
+`ORDER BY` takes columns, aliases, and positions, and with `GROUP BY` also the grouped expressions and aggregates, each `ASC` or `DESC`. `NULL` sorts first ascending and last descending.
 
-`LIMIT` takes an integer or a parameter, and needs an `ORDER BY` in which no two rows can tie. It must name:
+A query gives the same rows in the same order each time. So one that can return more than one row needs an `ORDER BY` in which no two rows can tie, and is refused without it. A query that returns one row at the most needs none, such as one with an aggregate and no `GROUP BY`, or with `=` on the whole primary key in `WHERE`. A subquery and a common table expression need an order only for a `LIMIT`, and an `ORDER BY` inside one does not order the query around it. The `ORDER BY` must name:
 
 - every column of the primary key, or of one unique set of `NOT NULL` columns, of each table in `FROM`;
 - with `GROUP BY`, every grouping term;
 - with `DISTINCT`, every result column, or such keys if the list holds them;
 - with `UNION` or `UNION ALL`, every result column;
-- over a subquery or a common table expression, what these rules ask of its `SELECT`.
+- over a subquery or a common table expression, what these rules ask of its `SELECT`, or its `row_number()` with every term of the `PARTITION BY`.
 
-Two things can stand in for a part of the order, or for all of it:
+`LIMIT` takes an integer or a parameter, and needs the same order.
+
+Three things can stand in for a part of the order, or for all of it:
 
 - **A pinned column** counts as named, in a unique set also where it takes `NULL`. `WHERE`, or the `ON` of an inner join, pins a column by `=` with a value that has no column of the query: a literal, a parameter, or a subquery. `IN`, `IS NULL`, and a condition under `OR` pin nothing, and neither does the inside of a subquery in `FROM`.
-- **A list in which tied rows cannot differ**, one that reads only pinned columns, columns of the `ORDER BY`, and, in a subquery, columns of the query around it, needs no more. A `REAL` that is pinned or in the `ORDER BY` does not count here, nor beside a pinned column in a `DISTINCT` or over a `GROUP BY` or a `UNION`, as `0.0` and `-0.0` tie. This holds for tables, not over a subquery in `FROM` or a common table expression, and not with a window function or `GROUP BY`.
+- **A column that follows from the named ones** counts as named: every column of a table whose key is named, and a column that `WHERE` or `ON` sets by `=` to one that is named. So `ORDER BY p.id` is enough for posts and their authors. A unique set that takes `NULL` counts where a condition leaves the `NULL`s out, such as `code IS NOT NULL` or `code > 3`.
+- **A list in which tied rows cannot differ**, one that reads only columns that are named or count as named, and, in a subquery, columns of the query around it, needs no more. A `REAL` that is named or pinned does not count here, as `0.0` and `-0.0` tie.
+
+A subquery used as a value has stricter rules for its `LIMIT`: nothing follows from the named columns, so a join needs a key of each table, and the last rule holds for tables alone.
+
+`UNION ALL` can give both `0.0` and `-0.0`, which no `ORDER BY` tells apart, so a query that returns its rows with a `REAL` column among them is refused.
+
+`ORDER BY random()` gives the rows in another random order each time, also under a `LIMIT`. It must be the only term, and of the query itself: not of a subquery, a `UNION`, or the `SELECT` of an `INSERT`.
 
 In `EXISTS`, a `LIMIT` needs no order. An aggregate without `GROUP BY` gives one row and takes no `LIMIT`.
 
@@ -690,7 +699,8 @@ select id, lower(name) as sort_name from users order by sort_name, id limit 10;
 select id, name from users where id = 'u1' limit 1;
 select views from posts where user_id = 'u1' order by views desc limit 1;
 select id, code from codes order by code limit 2;
-select p.id, u.name from posts as p join users as u on u.id = p.user_id order by p.views desc, p.id, u.id limit 10;
+select p.id, u.name from posts as p join users as u on u.id = p.user_id order by p.views desc, p.id limit 10;
+select id, name from users order by random() limit 3;
 select user_id, count(*) as n from posts group by user_id order by count(*) desc, user_id limit 3;
 -- with views = 10, id = 3, n = 2
 select id, title, views from posts where views <= :views and (views < :views or id > :id) order by views desc, id limit :n;

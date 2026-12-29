@@ -74,8 +74,7 @@ const (
 	delivered ordering = iota + 1
 	// sorted is the ordering of an access whose rows the storage sorts, by the columns of the ORDER
 	// BY, as [core.IndexScan] says for its Order: it reads every row of the access before it gives the
-	// first. The rows that tie come in the order of the primary key, or in its reverse, as the engine
-	// draws for each query.
+	// first. The rows that tie come in the order of the primary key.
 	sorted
 )
 

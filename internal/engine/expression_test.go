@@ -2052,7 +2052,7 @@ func TestEngine_arithmetic(t *testing.T) {
 		if e[engine.AttrIndex] != "" {
 			access += " " + e[engine.AttrIndex]
 		}
-		return fmt.Sprint(access, " reads ", e[engine.AttrRowsRead], " gives ", strings.Join(slices.Sorted(slices.Values(got.rows)), " "))
+		return fmt.Sprint(access, " reads ", e[engine.AttrRowsRead], " gives ", strings.Join(got.rows, " "))
 	}
 
 	t.Run("should serve the key and the bounds of an index with an expression without a column, as with an argument, and read by neither with one with a column", func(t *testing.T) {
@@ -3926,12 +3926,14 @@ func TestEngine_strftime(t *testing.T) {
 				reads += got
 				is.Equal(t, n, got, what)
 			}
-			// rows checks that a gives the rows of want, in any order, since the engine draws the direction
-			// of its scans.
+			// rows checks that a gives the rows of want, in any order for those of RETURNING.
 			rows := func(a answer, want ...string) {
 				t.Helper()
 				is.Equal(t, "", a.err, a.message)
-				got := slices.Sorted(slices.Values(a.rows))
+				got := a.rows
+				if a.open {
+					got = slices.Sorted(slices.Values(got))
+				}
 				is.Equal(t, fmt.Sprintf("%q", want), fmt.Sprintf("%q", got))
 			}
 			const f = `"56.789"`

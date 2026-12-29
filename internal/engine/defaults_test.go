@@ -1160,7 +1160,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			is.Equal(t, "", a.err, a.message)
 			is.Equal(t, fmt.Sprintf(`[%q %q %q %q %q]`,
 				`1,`+blob(1, 4)+`,"`+bytes(2, 2)+`"`, `2,`+blob(3, 4)+`,"`+bytes(4, 2)+`"`, `3,`+blob(5, 4)+`,"`+bytes(6, 2)+`"`,
-				`4,`+blob(7, 4)+`,"given"`, `5,`+blob(8, 4)+`,"given"`), fmt.Sprintf("%q", slices.Sorted(slices.Values(a.rows))))
+				`4,`+blob(7, 4)+`,"given"`, `5,`+blob(8, 4)+`,"given"`), fmt.Sprintf("%q", a.rows))
 			// An upsert draws for the row that it proposes, whether or not a row has the key, and DO
 			// UPDATE reads those bytes in excluded.
 			a = i.query("insert into r (k) values (1) on conflict (k) do update set a = excluded.a, b = excluded.b returning a, b")

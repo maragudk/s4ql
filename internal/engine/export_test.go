@@ -306,7 +306,7 @@ func (e *Engine) Directed() bool {
 	return e.path.direction != directionDrawn
 }
 
-// Seed makes an engine of the options o draw the directions of the scans of its queries from the
+// Seed makes an engine of the options o draw the orders of the rows of RETURNING from the
 // sequence of the seed, and not from its host.
 func (o *Options) Seed(seed uint64) {
 	o.Directions = &seed
@@ -491,7 +491,10 @@ func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.Crea
 		if s.Where == nil && s.OrderBy == nil {
 			return Access{}, false
 		}
-		built, err = buildQuery(context.Background(), tableOf{ct, indexes}, NewPlan(s).(*Query), args, math.MaxInt, now, how)
+		q := NewPlan(s).(*Query)
+		// The rows are read alike whatever puts them in a random order, which needs the host of an engine.
+		q.Random = false
+		built, err = buildQuery(context.Background(), tableOf{ct, indexes}, q, args, math.MaxInt, now, how)
 	case *stmt.Update:
 		if s.Where == nil {
 			return Access{}, false
@@ -1040,6 +1043,18 @@ var plantable = map[string]func(b *bugs){
 	"randomSettled":             func(b *bugs) { b.randomSettled = true },
 	"randomRepeats":             func(b *bugs) { b.randomRepeats = true },
 	"numberAlone":               func(b *bugs) { b.numberAlone = true },
+	"openTable":                 func(b *bugs) { b.openTable = true },
+	"openBody":                  func(b *bugs) { b.openBody = true },
+	"openJoin":                  func(b *bugs) { b.openJoin = true },
+	"openGroup":                 func(b *bugs) { b.openGroup = true },
+	"openDistinct":              func(b *bugs) { b.openDistinct = true },
+	"openCompound":              func(b *bugs) { b.openCompound = true },
+	"sequenceCompared":          func(b *bugs) { b.sequenceCompared = true },
+	"sequenceLeftFree":          func(b *bugs) { b.sequenceLeftFree = true },
+	"sequenceGroupPart":         func(b *bugs) { b.sequenceGroupPart = true },
+	"sequenceZeros":             func(b *bugs) { b.sequenceZeros = true },
+	"sequenceTwice":             func(b *bugs) { b.sequenceTwice = true },
+	"sequenceTurned":            func(b *bugs) { b.sequenceTurned = true },
 	"joinedPerRow":              func(b *bugs) { b.joinedPerRow = true },
 	"joinedTwice":               func(b *bugs) { b.joinedTwice = true },
 	"joinedTwoStates":           func(b *bugs) { b.joinedTwoStates = true },

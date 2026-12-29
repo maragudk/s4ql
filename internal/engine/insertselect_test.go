@@ -618,9 +618,8 @@ func (i *instance) setRows(name string, rows []string) {
 }
 
 // checkInsertSelect runs the call c of the insert s of the rows of a select on both instances of the pair, of which the other
-// one's select reads every row of its table, and compares each with [stmttest.SelectedPlan] in the directions that it drew,
-// and its table with that of the plan. SQLite's run of the text must give the same, unless the directions decide on the rows
-// or their order, or s4ql's rules differ: an evaluation error, and the error of the select before that of a
+// one's select reads every row of its table, and compares each with [stmttest.SelectedPlan],
+// and its table with that of the plan. SQLite's run of the text must give the same, unless s4ql's rules differ: an evaluation error, and the error of the select before that of a
 // row. The other instance and SQLite then get the rows of the instance. An insert that SQLite does not prepare, that a read-only
 // transaction refuses, or whose select no model holds is compared with SQLite alone.
 func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {

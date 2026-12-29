@@ -1591,7 +1591,7 @@ func (m *JoinModel) delivers() bool {
 	return true
 }
 
-// directions of the loops, where the engine drew those of drawn.
+// directions of the loops, where those that no order decides are those of drawn.
 func (m *JoinModel) directions(drawn []bool) []bool {
 	backward := make([]bool, len(m.tables))
 	if m.aggregated() {
@@ -1805,7 +1805,7 @@ func (m *JoinModel) sorts(side, position int) string {
 }
 
 // Query writes the statement for SQLite, with the rows in the order in which the engine gives them
-// where it drew the directions of drawn: of the first loop, or of the terms of GROUP BY that ORDER BY
+// in the directions of drawn: of the first loop, or of the terms of GROUP BY that ORDER BY
 // omits, and of the loops after it.
 func (m *JoinModel) Query(drawn []bool) (string, []any, error) {
 	backward := m.directions(drawn)
@@ -2060,8 +2060,7 @@ func JoinRefusal(message string) bool {
 	return ok && slices.ContainsFunc([]string{"column named twice in ORDER BY", "column named twice in GROUP BY", refusedGroupLimit, refusedLimit, "left " + refusedLookup, refusedLookup, refusedLeftLater, refusedLater}, func(prefix string) bool { return strings.HasPrefix(refusal, prefix) })
 }
 
-// Judge compares the outcome got of the engine with that of SQLite in the directions that the event of
-// the engine names, and the event with the model, and counts with count what the join reached, unless
+// Judge compares the outcome got of the engine with that of SQLite, and the event with the model, and counts with count what the join reached, unless
 // count is nil. It gives what differs, or "".
 func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, error) {
 	if want := m.setRefusal(m.Refusal(), got.Refused); want != "" || got.Refused != "" {

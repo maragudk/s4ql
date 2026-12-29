@@ -239,6 +239,8 @@ type Sequence struct {
 	bodyChains *bodyChainSequence
 	// orderedSums draws the calls of [Profile.OrderedSums], or is nil.
 	orderedSums *orderedSumSequence
+	// rowOrders draws the calls of [Profile.RowOrders], or is nil.
+	rowOrders *rowOrderSequence
 	// windows draws every call of a profile of window functions, or is nil.
 	windows *windowSequence
 	// uniqueOrders draws every call of a sequence of [Profile.UniqueOrders], or is nil.
@@ -686,6 +688,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaOrderedSums) {
 		q.orderedSums = newOrderedSumSequence(q.entity(areaOrderedSums, "tables"))
+	}
+	if p.on(areaRowOrders) {
+		q.rowOrders = newRowOrderSequence(q.entity(areaRowOrders, "tables"))
 	}
 	if p.on(areaBodyChains) {
 		q.bodyChains = newBodyChainSequence(q.entity(areaBodyChains, "tables"))
@@ -2892,7 +2897,11 @@ func (q *Sequence) OpeningLen() int {
 // [Profile.Around][1] of a statement without one.
 func (q *Sequence) Next() Call {
 	q.step++
-	c := q.orders.call(q.rRowOrder, q.next())
+	c := q.next()
+	if !q.profile.RowOrders {
+		// Those of [rowOrderSequence] tie where they are drawn to.
+		c = q.orders.call(q.rRowOrder, c)
+	}
 	if odds := q.profile.Around[map[bool]int{true: 0, false: 1}[len(c.Args) > 0]]; (c.Supported || c.Each) && odds > 0 && q.rArguments.IntN(odds) == 0 {
 		c.Args = q.around(c.Args)
 	}
@@ -3199,6 +3208,9 @@ func (q *Sequence) next() Call {
 	}
 	if q.orderedSums != nil {
 		return q.orderedSums.next(q.stream(areaOrderedSums))
+	}
+	if q.rowOrders != nil {
+		return q.rowOrders.next(q.stream(areaRowOrders))
 	}
 	if q.bodyChains != nil {
 		return q.bodyChains.next(q.stream(areaBodyChains))

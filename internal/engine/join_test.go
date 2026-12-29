@@ -1383,7 +1383,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
 	}
 	// SQLite's own answer to the text has the names and the types of the columns. Its rows are those of
-	// the model as a multiset, where both give rows, so that the model cannot drift from the text.
+	// the model, where both give rows, so that the model cannot drift from the text.
 	args := oracleArgs(c.Args)
 	text := textAnswer(t, o, c.Src, args, got)
 	names := "names: "

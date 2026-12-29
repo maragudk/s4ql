@@ -369,6 +369,9 @@ func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, su
 	o.asked = true
 	defer func() { o.asked = false }()
 	unknown := false
+	// A sum adds the two zeros alike, where a LIMIT may give either of them.
+	signs, err := stmttest.TiedBySigns(sel, func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }, args)
+	signs = signs && err == nil
 	// The refusals of a LIMIT for its order on a select without DISTINCT and GROUP BY.
 	for _, what := range []string{
 		"LIMIT without ORDER BY", "LIMIT under an ORDER BY that can tie", "LIMIT on a join without ORDER BY on all primary keys",
@@ -377,7 +380,7 @@ func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, su
 	} {
 		message := fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, sel.Limit.Span.Start)
 		if slices.Contains(ruledRefusals(t, o, s, args, false), message) {
-			return true, true
+			return true, !signs
 		}
 		if sel.Body == nil && sel.Joins == nil && sel.Subqueries == nil && !stmttest.HasFilter(s) {
 			continue
@@ -386,7 +389,7 @@ func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, su
 		case !held:
 			unknown = true
 		case model == "":
-			return true, true
+			return true, !signs
 		case strings.Contains(model, "hold") || strings.Contains(model, ": the model of ") || strings.Contains(model, "without a lookup"):
 			// A join that is refused hides whether its rows can tie.
 			unknown = true

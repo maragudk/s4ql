@@ -675,7 +675,7 @@ func TestEngine_subquery(t *testing.T) {
 		}
 	})
 
-	t.Run("should give the same error of a subquery on every run, whatever directions the engine draws", func(t *testing.T) {
+	t.Run("should give the same error of a subquery on every run", func(t *testing.T) {
 		i := newRowsInstance(t)
 		// A subquery that read backward would read the row whose 10 / y fails first.
 		for range 50 {

@@ -346,8 +346,6 @@ func (r *GroupResult) spoolOrder(src string, q *stmt.Select, sql string, headLen
 			}
 			if at < len(r.Decides) {
 				r.Decides[at] = true
-			} else if i < r.Rows && at > 0 {
-				r.Tied = true
 			}
 		}
 		if i < r.Rows {
@@ -722,13 +720,8 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, add func(string)) {
 			add("expression HAVING")
 		}
 		if r.Rows > 1 {
-			switch {
-			case len(q.OrderBy) == 0:
-				add("expression unordered")
-			case p.Explicit == len(p.By):
+			if p.Explicit == len(p.By) {
 				add("expression total order")
-			case p.Explicit > 0 && r.Tied:
-				add("expression partial order")
 			}
 			for i, o := range q.OrderBy {
 				if !r.Decides[i] {
@@ -748,9 +741,6 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, add func(string)) {
 	}
 	if !p.Ranked || r.Groups < 2 {
 		return
-	}
-	if r.Tied {
-		add("aggregate tie")
 	}
 	var aggregate, key bool
 	for i, o := range q.OrderBy {

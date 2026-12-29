@@ -48,8 +48,8 @@ func mixed(s *stmt.Select) bool {
 }
 
 // sortsArms reports whether the rows of the compound come sorted by every column, though it has no ORDER BY: it is
-// [mixed] and a body. SQLite merges its arms, each sorted so, and of equal rows gives those of an earlier arm first. The
-// order of the rows of a statement is open, so there the rows of the later arms come last, and need no spool.
+// [mixed] and a body. SQLite merges its arms, each sorted so, and of equal rows gives those of an earlier arm first. A
+// statement without an ORDER BY gives no row or one, so there the arms are read one after the other, and need no spool.
 func (l *level) sortsArms() bool {
 	return l != nil && !l.last && mixed(l.query.Select) && l.query.Select.OrderBy == nil && !l.bugs.unionAllLast
 }

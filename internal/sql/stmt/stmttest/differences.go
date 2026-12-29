@@ -189,7 +189,7 @@ func otherOrder(o Observed) bool {
 
 // otherZero reports whether both give the same rows but for the sign of a zero.
 func otherZero(o Observed) bool {
-	return o.Ours.Err == "" && o.Theirs.Err == "" && !sameRows(o.Ours.Rows, o.Theirs.Rows) && sameRows(unsigned(o.Ours.Rows), unsigned(o.Theirs.Rows))
+	return o.Ours.Err == "" && o.Theirs.Err == "" && !slices.Equal(o.Ours.Rows, o.Theirs.Rows) && slices.Equal(unsigned(o.Ours.Rows), unsigned(o.Theirs.Rows))
 }
 
 // textOrZero matches a TEXT of a row, which has quotes, and a REAL that is a zero with a sign.
@@ -1397,6 +1397,9 @@ func Differences() []Difference {
 			ID: "order-left-open", Class: ErrorForAnswer,
 			When:   "a SELECT can give more than one row, and its ORDER BY can leave two of them tied, or it has none",
 			Record: "todo/row-order.md", Words: "refused unless its rows have one order",
+			Driver: []string{
+				"a select whose rows can come in more than one order, checked against s4ql's rule",
+			},
 			Holds: refusedFor("SELECT of more than one row without ORDER BY", "SELECT with an ORDER BY that can tie"),
 			Shown: Shown{
 				Setup:  []string{"create table z (k int primary key, x real) strict, without rowid", "create index zx on z (x)", "insert into z values (1, 2.0), (2, 1.0)"},

@@ -10,12 +10,12 @@
 
 - **The `select` runs whole before the first row is written,** also where it does not read the table of the `insert`. SQLite holds the rows only where it reads that table or has a `returning`. One rule for every statement means that no statement reads its own rows, and that an error of the `select` always comes before the first write. Where that could give another state than SQLite's, the statement is [refused](#a-select-that-reads-what-a-cascade-changes-2026-12-28).
 - **The rows count against `Options.SpoolLimit`,** together with what the `select` itself holds. Above it the statement fails with `ErrSpoolLimit` and writes nothing. Copy a larger table in several statements, each with a range of the key.
-- **The rows are inserted in the order in which the `select` gives them,** drawn where it has no `order by`. With an `on conflict` that is SQLite's order, or the statement is refused: see [below](#the-order-of-the-rows-under-on-conflict-2026-12-27).
+- **The rows are inserted in the order in which the `select` gives them,** and that in which s4ql reads them where it has no `order by`. With an `on conflict` that is SQLite's order, or the statement is refused: see [below](#the-order-of-the-rows-under-on-conflict-2026-12-27).
 - **Types are checked before anything runs,** from the type of each result column, as for `values`. SQLite would convert some values and refuse others row by row.
 - **`where true` is supported in one place,** as the whole `where` of a `select` of an `insert`, an arm of its compound included. SQLite reads the `on` of an `on conflict` that comes right after a `from` as that of a join, and its documentation gives `where true` as the way out. Without it, s4ql gives SQLite's syntax error.
 - **The commit object holds the rows,** as for every other write, so a replay does not run the `select`. No format changed.
 - **Foreign keys are judged when the statement ends,** as for every other write, so its rows can reference each other in any order, and rows of the table that it reads.
-- **The event of the `insert` has the attributes of its `select` too.** The direction of the `select` is `statement.insert.direction`, since `statement.direction` is that of `returning`.
+- **The event of the `insert` has the attributes of its `select` too.** `statement.direction` is that of `returning`.
 - **The profile `insertselect` has slot 47 of `stmttest.Slots`,** and its shard is 42 of 43.
 - **The profile `inserts` has another text for its refusal of `insert ... select`,** `values` before a `union all`, since the old one now runs. This text alone moved the digest and the counts of `inserts`.
 
@@ -37,7 +37,7 @@ In the first four, s4ql gives an error where SQLite gives another error or succe
 - **A value that `strict` would convert is refused,** such as the text `'1'` for an `int` column, as in every write. An aggregate of NULL alone, such as `max(null)`, counts as an integer, so it is refused for a `text` column.
 - **A part of `do update` without a column that fails** fails the statement also where no row meets a conflict, as with `values`. SQLite computes it at the first conflict.
 - **A default that fails, such as `(9223372036854775807 + 1)`,** fails the statement also where the `select` gives no row. SQLite inserts nothing and succeeds. A default whose call fails, such as `abs` of the smallest integer, fails in both.
-- **Which of two rows that meet fails, without an `order by` and without an `on conflict`,** follows SQLite's planner there and is drawn here. The statement fails either way, with the same error.
+- **Which of two rows that meet fails, without an `order by` and without an `on conflict`,** follows SQLite's planner there and s4ql's access here. The statement fails either way, with the same error.
 - **The differences of every `select`** hold: `insert into t select k, 6 / h from u` fails on an `h` of 0, where SQLite inserts NULL.
 
 ### Open

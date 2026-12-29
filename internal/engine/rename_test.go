@@ -459,10 +459,8 @@ func (p *pair) checkRename(c stmttest.Call, s stmt.Statement) string {
 	for _, table := range tables {
 		read := p.o.tableRows(t, table)
 		want := p.o.unlimited(t, read)
-		slices.Sort(want.rows)
 		for _, i := range instances {
 			held := i.queryValues(read, nil)
-			slices.Sort(held.rows)
 			if held.String() != want.String() {
 				return fmt.Sprintf("%q: after it, %v gives\n%v\nand in SQLite\n%v", c.Src, read, held, want)
 			}

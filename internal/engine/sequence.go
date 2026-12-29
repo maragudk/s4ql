@@ -129,7 +129,7 @@ func (t *tying) grow(conditions []condition) bool {
 		t.equal[position], t.present[position] = true, true
 	}
 	for _, c := range conditions {
-		if c.position < 0 || c.op != stmt.OpEqual || c.paired && !t.comparable(c.position, c.pair) {
+		if c.position < 0 || c.op != stmt.OpEqual && (!t.b.how.bugs.sequenceCompared || !c.paired || c.match) || c.paired && !t.comparable(c.position, c.pair) {
 			continue
 		}
 		if !c.match {
@@ -139,7 +139,7 @@ func (t *tying) grow(conditions []condition) bool {
 			}
 			continue
 		}
-		if !t.before(c.on) {
+		if !t.before(c.on) && !t.b.how.bugs.sequenceLeftFree {
 			continue
 		}
 		right := t.items[c.on]
@@ -157,6 +157,17 @@ func (t *tying) grow(conditions []condition) bool {
 // before reports whether two rows that tie come from one row of each item before the one at i.
 func (t *tying) before(i int) bool {
 	return !slices.ContainsFunc(t.items[:i], func(it tyingItem) bool { return !it.told })
+}
+
+// apart reports whether two rows that tie come from one row of each item.
+func (t *tying) apart() bool {
+	switch bugs := t.b.how.bugs; {
+	case bugs.orderFirstTable:
+		return t.items[0].told
+	case bugs.orderAnyTable:
+		return slices.ContainsFunc(t.items, func(it tyingItem) bool { return it.told })
+	}
+	return t.before(len(t.items))
 }
 
 // comparable reports whether two columns that = finds equal have one value for everything else that is compared with either.
@@ -214,17 +225,17 @@ func (t *tying) item(position int) tyingItem {
 
 // same reports whether two rows that tie have the same bytes in the column at the position.
 func (t *tying) same(position int) bool {
-	if t.equal[position] && oneSpelling(t.table.GetColumns()[position].GetType()) {
+	if t.equal[position] && (t.b.how.bugs.tiedReal || oneSpelling(t.table.GetColumns()[position].GetType())) {
 		return true
 	}
 	it := t.item(position)
-	return it.told && (it.body == nil || !it.body.alike || !t.b.level.signedAt(position))
+	return it.told && (it.body == nil || !it.body.alike || t.b.how.bugs.sequenceZeros || !t.b.level.signedAt(position))
 }
 
 // signed reports whether a UNION ALL among the items gives rows that are equal and can have zeros of two signs.
 func (t *tying) signed() bool {
 	return slices.ContainsFunc(t.items, func(it tyingItem) bool {
-		if it.body == nil || !it.body.alike {
+		if it.body == nil || !it.body.alike || t.b.how.bugs.sequenceZeros {
 			return false
 		}
 		for position := it.from; position < it.to; position++ {
@@ -252,7 +263,7 @@ func (b build) sequence(ctx context.Context, s *scan, conditions []condition, d 
 	if b.level.compound() {
 		for position := range s.table.GetColumns() {
 			// Two rows of a UNION ALL can be 0.0 and -0.0, which are equal.
-			if !positionsIn(total)(position) || b.level.alike && b.level.signedAt(position) {
+			if !positionsIn(total)(position) || b.level.alike && b.level.signedAt(position) && !b.how.bugs.sequenceZeros {
 				return nil, false, nil
 			}
 		}
@@ -292,7 +303,7 @@ func (b build) sequence(ctx context.Context, s *scan, conditions []condition, d 
 		if e.Random() || e.HasSet() {
 			return false
 		}
-		return !slices.ContainsFunc(expressionPositions(e, of), func(position int) bool { return !t.same(position) })
+		return b.how.bugs.tiedExpression || !slices.ContainsFunc(expressionPositions(e, of), func(position int) bool { return !t.same(position) })
 	}
 	for _, it := range t.items {
 		indexes = append(indexes, it.needs...)
@@ -305,7 +316,7 @@ func (b build) sequence(ctx context.Context, s *scan, conditions []condition, d 
 			}
 			return !t.equal[k.position]
 		})
-		return indexes, ok, nil
+		return indexes, ok || b.how.bugs.orderDistinctAny && slices.ContainsFunc(t.items, func(it tyingItem) bool { return it.told }), nil
 	case b.order.grouped:
 		ok = true
 		for g, e := range b.agg.GroupBy {
@@ -317,8 +328,9 @@ func (b build) sequence(ctx context.Context, s *scan, conditions []condition, d 
 				ok = ok && computed(e)
 			}
 		}
+		ok = ok || b.how.bugs.sequenceGroupPart && slices.Contains(grouped, true)
 	default:
-		ok = b.list.numbersRows(s.table, o, total) || t.before(len(t.items)) && !b.twice(t) && !t.signed()
+		ok = b.list.numbersRows(s.table, o, total) || t.apart() && !b.twice(t) && !t.signed()
 	}
 	return indexes, ok || b.shows(s, o, t.same, computed), nil
 }
@@ -354,6 +366,9 @@ func (b build) stated(ctx context.Context, s *scan, conditions []condition, d *d
 		return nil
 	}
 	compound, streams, join, grouped := b.level.compound(), s.streams, s.join != nil, b.order.grouped
+	if l == nil && b.how.bugs.open(compound, d != nil, grouped, join, b.level != nil) {
+		return nil
+	}
 	switch {
 	case l == nil && o == nil:
 		return &stmt.NotSupportedError{Offset: b.at, What: "SELECT of more than one row without ORDER BY"}
@@ -401,7 +416,7 @@ func (c OrderColumn) offset() int {
 
 // twice reports whether a body gives two rows for one of t that have different numbers of a row_number.
 func (b build) twice(t *tying) bool {
-	return slices.ContainsFunc(t.items, func(it tyingItem) bool { return it.body != nil && it.body.alike }) &&
+	return !b.how.bugs.sequenceTwice && slices.ContainsFunc(t.items, func(it tyingItem) bool { return it.body != nil && it.body.alike }) &&
 		b.list.windowed() && slices.ContainsFunc(b.list.windows, func(w *window) bool { return w.expression.Window.Function == stmt.WindowRowNumber })
 }
 
@@ -428,7 +443,7 @@ func (b build) shows(s *scan, o *Order, same func(position int) bool, computed f
 		default:
 			return false
 		}
-		return class == classInteger || class == classText || class == classBlob
+		return class == classInteger || class == classText || class == classBlob || class == classReal && b.how.bugs.tiedReal
 	}
 	ordered := func(i int) bool {
 		if o == nil || !spelled(b.list.items[i]) {

@@ -473,7 +473,7 @@ type distinctRow struct {
 	values []any
 }
 
-// Outcome of the statement, where drawn is whether the engine drew backward, the number of rows that
+// Outcome of the statement, where drawn is whether the scan reads backward though no order asks for it, the number of rows that
 // it compares, and the number of those that it keeps, without a LIMIT.
 func (d *DistinctModel) Outcome(drawn bool) (o JoinOutcome, compared, kept int, err error) {
 	backward := false
@@ -697,8 +697,7 @@ func (d *DistinctModel) difference(got, want JoinOutcome) string {
 	return how + " with rows too many"
 }
 
-// judgeEvent compares the event with the model: the access to the table, the order, whether the
-// direction is there, the rows that were compared, and those of the spool.
+// judgeEvent compares the event with the model: the access to the table, the order, the rows that were compared, and those of the spool.
 func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 	if got.Event == nil {
 		return ""
@@ -824,13 +823,6 @@ func (d *DistinctModel) kinds(o JoinOutcome, compared int, count func(string)) e
 		count(d.order() + " order with LIMIT")
 	default:
 		count(d.order() + " order")
-	}
-	if !d.delivered && len(d.by) > 0 && slices.ContainsFunc(rows, func(r distinctRow) bool {
-		return slices.ContainsFunc(rows, func(other distinctRow) bool {
-			return !slices.ContainsFunc(d.by, func(t distinctTerm) bool { return compareDistinct(r.values[t.column], other.values[t.column]) != 0 }) && slices.CompareFunc(r.values, other.values, compareDistinct) != 0
-		})
-	}) {
-		count("rows that tie in the ORDER BY")
 	}
 	return nil
 }

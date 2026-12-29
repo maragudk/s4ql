@@ -1,6 +1,6 @@
 // Package hostopen opens a database of s4ql as [maragu.dev/s4ql.Open] does, but on a host that the
 // caller gives, such as one whose wall clock a test sets, and with a seed of the directions in which
-// its queries read their rows. It is for tests only, and is not part of the API of s4ql: being
+// the rows of RETURNING come. It is for tests only, and is not part of the API of s4ql: being
 // internal, it can be imported only from under maragu.dev/s4ql.
 package hostopen
 

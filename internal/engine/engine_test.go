@@ -63,13 +63,13 @@ func forward() engine.Options {
 }
 
 // pin runs the statements of setup and then src, with args for its parameters, on a new instance of
-// the engine and on SQLite, and requires the same answer of both, with the rows as a multiset, and
+// the engine and on SQLite, and requires the same answer of both, with the rows of RETURNING as a multiset, and
 // the answer want: an error as "code/extended: message", or "columns ...; rows ..." for a query, with
 // the rows in the order of the key, or "" for a statement that changes the database. After a
 // statement that is no query, the state of both must be the same.
 func pin(t *testing.T, setup []string, src, want string, args ...any) {
 	t.Helper()
-	// The rows of want are written out in the order of the key, which is forward.
+	// The rows of RETURNING in want are written out in the order of the key, which is forward.
 	i := newInstance(t, forward())
 	o := newOracle(t)
 	for _, s := range setup {
@@ -1680,8 +1680,8 @@ func TestConn(t *testing.T) {
 	})
 }
 
-// TestEngine_forward runs statements whose answer depends on the order of the rows that they read, under many draws
-// of the directions. Each must give one answer, also to a second connection.
+// TestEngine_forward runs statements whose answer depends on the order of the rows that they read, many times.
+// Each must give one answer, also to a second connection.
 func TestEngine_forward(t *testing.T) {
 	setup := []string{
 		"create table t (k int primary key, g int, r real, i int, h int, s text) strict, without rowid",

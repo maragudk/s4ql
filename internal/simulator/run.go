@@ -415,7 +415,7 @@ func (r *run) open(ctx context.Context, p *process) {
 		r.rec.add(Event{Kind: "process", What: "open_failed", Instance: p.i.name, Process: p.name, Error: err.Error()})
 		return
 	}
-	// The engine draws the directions in which its queries read from a seed of its own, which the seed
+	// The engine draws the orders in which it gives the rows of RETURNING from a seed of its own, which the seed
 	// of the run, the process, and the number of its engine fix, so that the draws of the scheduler
 	// are those of the callers and the faults alone.
 	p.mu.Lock()

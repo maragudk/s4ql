@@ -782,7 +782,7 @@ func (p *pair) afterSchema(c stmttest.Call, table string, got answer, rows []str
 		columns := p.o.runAsWritten(p.t, read+" limit 0").columns
 		for _, i := range instances {
 			held := i.queryValues(read, nil)
-			if held.err != "" || held.columns != columns || !slices.Equal(slices.Sorted(slices.Values(held.rows)), slices.Sorted(slices.Values(rows))) {
+			if held.err != "" || held.columns != columns || !slices.Equal(held.rows, rows) {
 				return fmt.Sprintf("%q: the engine holds the rows %v after it, and by the rules it holds %v", c.Src, held, rows)
 			}
 		}

@@ -732,6 +732,7 @@ type bugs struct {
 	orderBugs
 	limitBugs
 	callOrderBugs
+	sequenceBugs
 }
 
 // callOrderBugs are the planted bugs of the order in which a sum and an avg add their rows, in callorder.go.
@@ -2991,6 +2992,75 @@ type forwardBugs struct {
 	randomSettled, randomRepeats bool
 	// numberAlone takes the number of a row_number() to tell the rows of a body apart without its partition.
 	numberAlone bool
+}
+
+// sequenceBugs are the planted bugs of the rule that the rows of a statement come in one sequence, as [build.sequence] says.
+type sequenceBugs struct {
+	// openTable, openBody, openJoin, openGroup, openDistinct, and openCompound run a select whose rows its order leaves open: of one
+	// table, of a common table expression or a subquery in FROM, of a join, with GROUP BY, with DISTINCT, and of a compound.
+	openTable, openBody, openJoin, openGroup, openDistinct, openCompound bool
+	// sequenceCompared takes two columns that a condition compares by any operator for equal.
+	sequenceCompared bool
+	// sequenceLeftFree takes the ON of a left join to fix a column of its table though the rows before it are not told apart.
+	sequenceLeftFree bool
+	// sequenceGroupPart takes an order by one term of GROUP BY for one by all of them.
+	sequenceGroupPart bool
+	// sequenceZeros takes the zeros of both signs that a UNION ALL gives for the same.
+	sequenceZeros bool
+	// sequenceTwice takes two equal rows of a UNION ALL for the same though a row_number tells them apart.
+	sequenceTwice bool
+	// sequenceTurned gives the first two rows of a select with an ORDER BY in the other order.
+	sequenceTurned bool
+}
+
+// open reports whether a planted bug runs a select whose rows are left open.
+func (b sequenceBugs) open(compound, distinct, grouped, join, body bool) bool {
+	switch {
+	case compound:
+		return b.openCompound
+	case distinct:
+		return b.openDistinct
+	case grouped:
+		return b.openGroup
+	case join:
+		return b.openJoin
+	case body:
+		return b.openBody
+	}
+	return b.openTable
+}
+
+// turnedRows are the rows of the source for the planted bug sequenceTurned.
+type turnedRows struct {
+	source
+}
+
+func (r *turnedRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var first []*s4qlpb.Value
+		n := 0
+		for row, err := range r.source.rows(ctx) {
+			if n++; n == 1 && err == nil {
+				first = cloneValues(row)
+				continue
+			}
+			if n == 2 && err == nil && !yield(row, nil) {
+				return
+			}
+			if first != nil && !yield(first, nil) {
+				return
+			}
+			if first = nil; n == 2 && err == nil {
+				continue
+			}
+			if !yield(row, err) || err != nil {
+				return
+			}
+		}
+		if first != nil {
+			yield(first, nil)
+		}
+	}
 }
 
 // unsigned gives the row with 0.0 for -0.0, for the planted bug zeroSignLost.

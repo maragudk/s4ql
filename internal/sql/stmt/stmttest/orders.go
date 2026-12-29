@@ -198,7 +198,11 @@ func (o *orders) closed(r Rand, text string, s *stmt.Select, args []any, open bo
 	}
 	m := tieModel{tables: o.table, args: args}
 	l, err := m.level(s)
-	if err != nil || s.Random || !tied(s) || open && r.IntN(8) == 0 {
+	left := 8
+	if s.Limited() {
+		left = 4
+	}
+	if err != nil || s.Random || !tied(s) || open && r.IntN(left) == 0 {
 		return text
 	}
 	if s.OrderBy == nil && !s.Compound && r.IntN(32) == 0 {
@@ -382,7 +386,7 @@ func (o *orders) byResults(s *stmt.Select, l *tieLevel) (terms []string) {
 					named++
 				}
 			}
-			if name := asciiFold(r.name); r.number < 0 && named == 1 && !(s.Compound && s.Body.Select.Joins != nil) && name != "true" && name != "false" {
+			if name := asciiFold(r.name); r.number < 0 && named == 1 && (!s.Compound || s.Body.Select.Joins == nil) && name != "true" && name != "false" {
 				// The models of bodies and of compounds know the names of a *. SQLite takes those two for values, and a name
 				// that two tables of the first arm have for that of a later one.
 				term = Quote(r.name)

@@ -145,7 +145,7 @@ func TestEngine_or(t *testing.T) {
 			if e[engine.AttrIndex] != "" {
 				access += " " + e[engine.AttrIndex]
 			}
-			is.Equal(t, c.want, fmt.Sprint(access, " reads ", e[engine.AttrRowsRead], " gives ", strings.Join(slices.Sorted(slices.Values(got.rows)), " ")), src)
+			is.Equal(t, c.want, fmt.Sprint(access, " reads ", e[engine.AttrRowsRead], " gives ", strings.Join(got.rows, " ")), src)
 		}
 	})
 

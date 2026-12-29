@@ -169,7 +169,7 @@ func TestEngine_in(t *testing.T) {
 			if e[engine.AttrIndex] != "" {
 				access += " " + e[engine.AttrIndex]
 			}
-			is.Equal(t, c.want, fmt.Sprint(access, " reads ", e[engine.AttrRowsRead], " gives ", strings.Join(slices.Sorted(slices.Values(got.rows)), " ")), c.src)
+			is.Equal(t, c.want, fmt.Sprint(access, " reads ", e[engine.AttrRowsRead], " gives ", strings.Join(got.rows, " ")), c.src)
 		}
 	})
 
@@ -733,8 +733,8 @@ func (p *pair) reachLookups(s stmt.Statement, c stmttest.Call, got answer, event
 }
 
 // againstScan compares the answer looked of the select s by the rules, which look the values of an IN up,
-// with the answer scanned of the engine that reads every row: the same rows as a multiset, or the same
-// error. Where a condition that is computed for each row stands before the last condition that a lookup can use, an IN of
+// with the answer scanned of the engine that reads every row: the same rows, or the same error.
+// Where a condition that is computed for each row stands before the last condition that a lookup can use, an IN of
 // a list, = or IS NULL, the scan can fail for a row that the lookups leave out, and only the model judges the two. It
 // gives what differs, or "".
 func (p *pair) againstScan(s stmt.Statement, c stmttest.Call, looked, scanned answer) string {
@@ -1168,7 +1168,7 @@ func TestEngine_inSubqueryErrors(t *testing.T) {
 				want, got := d.o.run(t, src), d.i.query(src)
 				is.Equal(t, want.err, got.err, src)
 				if want.err == "" {
-					is.EqualSlice(t, slices.Sorted(slices.Values(want.rows)), slices.Sorted(slices.Values(got.rows)), src)
+					is.EqualSlice(t, want.rows, got.rows, src)
 				}
 			}
 		}

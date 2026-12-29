@@ -392,8 +392,7 @@ func TestConn_ExecAll(t *testing.T) {
 				seed := p.Seed(k)
 				q, err := stmttest.NewSequence(seed)
 				is.NotError(t, err)
-				// Both draw the directions of their scans from the same seed, so that a statement whose
-				// outcome depends on the rows that a scan meets first meets them alike.
+				// Both draw the orders of the rows of RETURNING from the same seed, so that they give them alike.
 				one, all := sameDirections(t, seed), sameDirections(t, seed)
 				r := q.Stream("transactions")
 				inTx := false
@@ -445,7 +444,7 @@ func TestConn_ExecAll(t *testing.T) {
 }
 
 // sameDirections is an instance of the engine on a database in memory, whose engine draws the
-// directions of its scans from seed.
+// orders of the rows of RETURNING from seed.
 func sameDirections(t *testing.T, seed uint64) *instance {
 	t.Helper()
 	i := &instance{t: t, seed: seed}

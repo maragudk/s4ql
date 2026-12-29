@@ -2277,8 +2277,8 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		})
 	}
 	for i, q := range limited {
-		if !q.Limited() || len(q.Joins) > 0 || slices.Contains(exists, i+1) {
-			// The order of the rows does not decide whether there is one.
+		if !q.Limited() || q.Random || len(q.Joins) > 0 || slices.Contains(exists, i+1) {
+			// The order of the rows does not decide whether there is one, and a random one is what the statement asks for.
 			continue
 		}
 		name, columns := columnsOf(q.Table.Value)
