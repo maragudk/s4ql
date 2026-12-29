@@ -410,13 +410,13 @@ internal/engine/tx.go Conn.rollback constant: t.writes == 1 => t.writes == 2
 	The planted bug rollbackKeeps: its condition after c.e.bugs.rollbackKeeps, which only the tests set.
 internal/engine/tx.go Conn.rollback remove statement: return nil =>
 	The planted bug rollbackKeeps: the roll back after its commit then fails, as it would.
-internal/engine/operator.go buildSink condition: c.GetNullable() => true
+internal/engine/operator.go buildSinkOf condition: c.GetNullable() => true
 	The planted bug zeroLeftOut: it gives the zero value also to a column left out that does not take NULL, where the insert would fail with NOT NULL, and the bug is still found by a query that differs from SQLite.
 
 # The sinks of slices 5 and 6.
 internal/engine/engine.go readOnly.insertNew boolean: false => true
 	A sink of a readOnly is built and checked, and never run, so its insertNew is never called.
-internal/engine/operator.go buildSink condition: p.Columns != nil => true
+internal/engine/operator.go buildSinkOf condition: p.Columns != nil => true
 	Without a list of columns, the loop over the list does nothing, and the positions stay nil, as without the block.
 
 # The end of a transaction that rows hold.
@@ -853,11 +853,11 @@ internal/engine/engine.go Conn.nothingToWrite element: replaceExisting: c.e.bugs
 	The planted bug replaceExisting: a statement of its own then does nothing in the read transaction, so the bug is planted only in a transaction, where the simulation still finds it.
 internal/engine/tx.go Conn.writeIn remove statement: planted.replaceExisting = c.e.bugs.replaceExisting =>
 	The planted bug replaceExisting left out of a write in a transaction, which statements of their own find, as for skipUnique and convertReal.
-internal/engine/operator.go buildSink condition: existing != nil => true
+internal/engine/operator.go buildSinkOf condition: existing != nil => true
 	The planted bug replaceExisting: it also replaces a table that does not exist, whose drop of the table of no name fails, so the statement fails where SQLite creates the table, and the bug is found either way.
-internal/engine/operator.go buildSink condition: p.IfNotExists => true
+internal/engine/operator.go buildSinkOf condition: p.IfNotExists => true
 	The planted bug replaceExisting: it also replaces the table of a create table without IF NOT EXISTS, where SQLite gives `already exists`, and the bug is found either way.
-internal/engine/operator.go buildSink condition: p.IfNotExists => !p.IfNotExists
+internal/engine/operator.go buildSinkOf condition: p.IfNotExists => !p.IfNotExists
 	The planted bug replaceExisting: it replaces the table of a create table without IF NOT EXISTS instead, where SQLite gives `already exists`, and the bug is found either way.
 internal/engine/operator.go replaceTable.run condition: err != nil => true
 	The planted bug replaceExisting: it drops the table and creates none, which differs from SQLite as replacing it does, and the bug is found either way.
@@ -871,9 +871,9 @@ internal/engine/operator.go replaceTable.run constant: return 0, err => return 1
 	The planted bug replaceExisting: the count of a statement that fails is not read; Conn.write and Conn.writeIn give the result of a failed statement.
 
 # DEFAULT of slice 11 in the engine, internal/engine.
-internal/engine/operator.go buildSink condition: c.HasDefault() => true
+internal/engine/operator.go buildSinkOf condition: c.HasDefault() => true
 	The planted bug nullDefault: it also gives NULL to a left-out column without a default, which buildValues has given NULL already.
-internal/engine/operator.go buildSink remove statement: continue =>
+internal/engine/operator.go buildSinkOf remove statement: continue =>
 	checkLength then also measures the NULL and the defaults of the left-out columns. NULL has no length, and a default is never longer than the length limit: its literal, which is at least as long as its value, is in the table's statement in the cache, and the core holds no table whose statement is longer than the limit (conn.create refuses it at the create and at the replay).
 internal/engine/tx.go Conn.writeIn remove statement: planted.nullDefault = c.e.bugs.nullDefault =>
 	The planted bug nullDefault left out of a write in a transaction, which statements of their own find, as for skipUnique and convertReal.
@@ -907,7 +907,7 @@ internal/engine/access.go orderBy.better operator: a.pins() > best.pins() => a.p
 	The comparison is made only where the two numbers differ, so > and >= agree.
 internal/engine/access.go orderBy.place condition: !ok => true #2
 	Where the key delivers the order, skippedGaps leaves out of the key only columns after the first that the ORDER BY names and that it does not name, which are pinned ones, which delivers skips anyway, or ones after the end of the ORDER BY, so delivers gives the same answer for it.
-internal/engine/operator.go build.ordered condition: f != nil => true #6
+internal/engine/operator.go build.ordered condition: f != nil => true #4
 	A filter of no conditions gives every row of its source, in its order, and its errors.
 internal/engine/operator.go build.access condition: err != nil => false #4
 	fit fails only for bounds of values of two types, which checkType refuses before the access is chosen.
@@ -1115,7 +1115,7 @@ stmt/recognize.go recognizer.selectOf swap arguments: max(height, 2) => max(2, h
 	max is symmetric.
 
 # The scalar subquery of slice 15 in the engine, internal/engine.
-internal/engine/operator.go build.ordered condition: f != nil => true #4
+internal/engine/operator.go build.ordered condition: f != nil => true #2
 	A query without WHERE and without EXISTS in its select list has no subqueries, so b.subs is nil and build.compute returns before it reads f.
 internal/engine/subquery.go build.value condition: in.filter != nil => true #2
 	A filter of no conditions gives every row of its source, in its order, and its errors.
@@ -1430,7 +1430,7 @@ internal/engine/operator.go build.arithmetic swap arguments: comparable(tested, 
 	comparable is symmetric.
 internal/engine/operator.go build.newUpdate constant: -1 => -2
 	The mark of a value that copies no column is only tested for being negative.
-internal/engine/operator.go build.change condition: filtered => true #4
+internal/engine/operator.go build.change condition: filtered => true #2
 	A change without a filter has no conditions, and build.types checks none, as it does for a query without a filter.
 
 # The planted bug noRowMatches of a condition that tests an expression, in build.compute: each variant
@@ -1669,9 +1669,9 @@ internal/engine/operator.go insert.checkTypes operator: math.Abs(f) < 1<<63 => m
 # convertReal above: HasReal, and the bound of 1<<63 turned round.
 #
 # The planted bugs of default expressions, in buildSink. TestSimulation_plantedBugs still finds each.
-internal/engine/operator.go buildSink condition: b.defaultKept => false
+internal/engine/operator.go buildSinkOf condition: b.defaultKept => false
 	The planted bug defaultKept then also keeps a default over a create table of its own engine, which matters where the engine still holds the default of an earlier table of the name, such as after a peer's drop or a roll back: another stale default, which its tests find.
-internal/engine/operator.go buildSink condition: row[position].HasNull() => true
+internal/engine/operator.go buildSinkOf condition: row[position].HasNull() => true
 	The planted bug nullTakesDefault then computes the default of a column whose default is an expression in place of every value that the statement gives, not only of NULL, another wrong answer, which its tests find.
 # Work that changes no answer.
 internal/engine/operator.go update.bind remove statement: continue => #2
@@ -1691,7 +1691,7 @@ internal/engine/operator.go aggregate.rows constant: n > 0 => n > 1
 	The planted bug countDropLast then spares a count of one row; the counts of more rows find it.
 internal/engine/operator.go insert.check operator: old != nil => old == nil
 	The planted bug uniqueFirst then fails with UNIQUE where the table has no row of the key, and computes the defaults where it has one, another wrong answer.
-internal/engine/operator.go buildSink condition: p.Conflict == nil => true
+internal/engine/operator.go buildSinkOf condition: p.Conflict == nil => true
 	The planted bug uniqueFirst then also acts on an insert with ON CONFLICT DO NOTHING, which fails with UNIQUE where it does nothing, another wrong answer. One with DO UPDATE has computed its defaults before insert.check, which then looks for no key.
 internal/engine/spool.go spooledGroups.put condition: i < g.explicit => true
 	The planted bug groupRankNull then also takes the largest real for a NULL in the keys of GROUP BY that break ties, another wrong order.

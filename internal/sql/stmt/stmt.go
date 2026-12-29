@@ -41,6 +41,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 )
@@ -105,8 +106,9 @@ func (n Name) Fold() string {
 
 // asciiLower of s: s with A to Z in lower case and every other byte as it is.
 func asciiLower(s string) string {
-	if strings.IndexFunc(s, func(r rune) bool { return 'A' <= r && r <= 'Z' }) < 0 {
-		return s
+	if !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		// This copies nothing where nothing changes.
+		return strings.ToLower(s)
 	}
 	b := []byte(s)
 	for i, c := range b {
