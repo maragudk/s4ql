@@ -1,5 +1,5 @@
 # What forward of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-15978	5326	compared with SQLite
+15954	5318	compared with SQLite
 53	17	delete attempt to write a readonly database
 112	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 760	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
@@ -26,7 +26,7 @@
 195	65	reached: forward: LIMIT that cuts a compound
 250	83	reached: forward: SQLite's error of a compound: no such
 59	19	reached: forward: UNION ALL and UNION as a body
-300	100	reached: forward: UNION ALL as a body
+276	92	reached: forward: UNION ALL as a body
 746	248	reached: forward: UNION as a body
 472	157	reached: forward: UNION as a statement
 34	11	reached: forward: a merged body under DISTINCT
@@ -39,7 +39,7 @@
 193	64	reached: forward: a streamed body under GROUP BY and LIMIT
 248	82	reached: forward: a streamed body under ORDER BY and LIMIT
 916	305	reached: forward: a streamed body under an aggregate
-75	25	reached: forward: a zero of the sign that SQLite gives on another path
+70	23	reached: forward: a zero of the sign that SQLite gives on another path
 9	3	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
 3	1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
 4	1	reached: forward: answer that another order changes: GROUP BY over a UNION
@@ -47,7 +47,6 @@
 27	9	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 30	10	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 41	13	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
-15	5	reached: forward: answer that another order changes: a window function over a UNION ALL
 6	2	reached: forward: answer that another order changes: an aggregate over a UNION
 3	1	reached: forward: answer that another order changes: an aggregate over a UNION ALL
 12	4	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
@@ -57,7 +56,7 @@
 179	59	reached: forward: arm with a body
 99	33	reached: forward: arm with a join
 65	21	reached: forward: arm with a join of three tables
-2410	803	reached: forward: arm with no clause
+2362	787	reached: forward: arm with no clause
 72	24	reached: forward: beside an error: 1/1: integer overflow
 26	8	reached: forward: beside an error: s4ql: real result that is not finite
 14	4	reached: forward: bodies of both kinds under DISTINCT
@@ -67,14 +66,14 @@
 530	176	reached: forward: body merged
 2504	834	reached: forward: body streamed
 76	25	reached: forward: compound in an arm of another
-1446	482	reached: forward: compound of 2 arms
+1422	474	reached: forward: compound of 2 arms
 131	43	reached: forward: compound of 3 arms
-314	104	reached: forward: compound select in a read-only transaction
-321	107	reached: forward: compound select in a write transaction
-187	62	reached: forward: compound select in a write transaction after a change of rows
+310	103	reached: forward: compound select in a read-only transaction
+314	104	reached: forward: compound select in a write transaction
+183	61	reached: forward: compound select in a write transaction after a change of rows
 254	84	reached: forward: compound with ORDER BY
 218	72	reached: forward: compound with ORDER BY and LIMIT
-1105	368	reached: forward: compound with no ORDER BY
+1081	360	reached: forward: compound with no ORDER BY
 10	3	reached: forward: condition on the number of a row in its partition
 305	101	reached: forward: condition over a compound
 4	1	reached: forward: condition over a merged body: full scan
@@ -126,7 +125,7 @@
 420	140	reached: forward: select over a compound with GROUP BY
 139	46	reached: forward: select over a compound with ORDER BY and LIMIT
 320	106	reached: forward: select over a compound with an aggregate
-218	72	reached: forward: select over a compound with no clause
+194	64	reached: forward: select over a compound with no clause
 949	316	reached: forward: selects in a chain: 1
 1876	625	reached: forward: selects in a chain: 2
 543	181	reached: forward: selects in a chain: 3
@@ -142,9 +141,10 @@
 448	149	reached: forward: subquery with an aggregate
 254	84	reached: forward: zeros of both signs that a UNION merges: across arms
 331	110	reached: forward: zeros of both signs that a UNION merges: within an arm
-337	112	reached: order: open: SELECT of more than one row without ORDER BY
-54	18	reached: order: open: SELECT with an ORDER BY that can tie
-295	98	reached: order: random: ok
+83	27	reached: order: numbered: refused
+332	110	reached: order: open: SELECT of more than one row without ORDER BY
+15	5	reached: order: open: SELECT with an ORDER BY that can tie
+286	95	reached: order: random: ok
 878	292	reached: path that delivers the order
 1194	398	reached: path that sorts
 24	8	reached: roll back of a transaction whose update or delete changed rows

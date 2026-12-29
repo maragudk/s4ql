@@ -2313,7 +2313,7 @@ func (p *pair) step(c stmttest.Call) string {
 		if c.Query {
 			run = p.i.queryValues
 		}
-		if open.random || open.refusal != "" {
+		if open.random || open.refusal != "" || len(open.numbered) > 0 {
 			got := run(c.Src, values(c.Args))
 			if failure, done := open.judge(p.t, p.o, c, got, p.count); done {
 				p.last = got

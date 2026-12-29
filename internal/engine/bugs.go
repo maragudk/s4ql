@@ -2761,7 +2761,7 @@ type bodyBugs struct {
 	bodyUncharged bool
 	// bodyStarts starts a streamed body before anything asks for its first row.
 	bodyStarts bool
-	// unionsJoined takes what the order of equal rows decides over a join of two UNION ALL.
+	// unionsJoined takes what the order of equal rows decides over a body with a join of a UNION ALL.
 	unionsJoined bool
 	// unionsJoinedUnsigned refuses it where no real can be -0.0 too.
 	unionsJoinedUnsigned bool
@@ -3002,6 +3002,8 @@ type sequenceBugs struct {
 	sequenceZeros bool
 	// sequenceTwice takes two equal rows of a UNION ALL for the same though a row_number tells them apart.
 	sequenceTwice bool
+	// numbersZeros takes a row_number that numbers two rows of a UNION ALL that differ in the sign of a zero that the select shows.
+	numbersZeros bool
 	// sequenceTurned gives the first two rows of a select with an ORDER BY in the other order.
 	sequenceTurned bool
 }

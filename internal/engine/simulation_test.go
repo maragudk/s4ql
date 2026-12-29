@@ -5781,7 +5781,7 @@ func (r *run) sums(o *oracle, a *attempt) (failure string, done bool) {
 		// The attempt has no call where another generator than that of the profile gave its statement.
 		c.Args = oracleValues(a.args)
 	}
-	if open, ok := o.opened(r.t, a.src, c.Args); ok && (!a.partial || opens(a.answer)) {
+	if open, ok := o.opened(r.t, a.src, c.Args); ok && (!a.partial || a.answer.err == "not supported") {
 		if failure, done := open.judge(r.t, o, c, a.answer, r.event); done {
 			return failure, true
 		}
@@ -9310,6 +9310,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"sequenceZeros", defaultWorkload, "default", stmttest.RowOrder, openRuns},
 		{"sequenceTwice", defaultWorkload, "default", stmttest.RowOrder, openRuns},
 		{"numberAlone", defaultWorkload, "default", stmttest.RowOrder, openRuns},
+		{"numbersZeros", defaultWorkload, "default", stmttest.RowOrder, []string{", and the rules number two zeros "}},
 		// Rows in another order than that of the ORDER BY, and a random order that is none, or that is no permutation.
 		{"sequenceTurned", defaultWorkload, "default", stmttest.Order, []string{", and in SQLite columns "}},
 		{"randomSettled", defaultWorkload, "default", stmttest.RowOrder, []string{oneOrder}},

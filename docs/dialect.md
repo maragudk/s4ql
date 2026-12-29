@@ -797,7 +797,7 @@ select id from (select id from posts order by views desc, id limit 1) as top uni
 
 ## Window functions
 
-There are two window functions, each a whole result column. `count(*) OVER ()` gives the number of rows before the `LIMIT`, and with `GROUP BY` the number of groups. `row_number() OVER (PARTITION BY ... ORDER BY ...)` numbers the rows from 1 in each partition, or all of them without `PARTITION BY`. The terms of `PARTITION BY` and `ORDER BY` together must include the primary key, or one unique set of `NOT NULL` columns, of each table, where a [pinned column](#order-by-and-limit) counts as named. The `ORDER BY` of the statement can name the number by its alias, and a `SELECT` around the statement can filter by it.
+There are two window functions, each a whole result column. `count(*) OVER ()` gives the number of rows before the `LIMIT`, and with `GROUP BY` the number of groups. `row_number() OVER (PARTITION BY ... ORDER BY ...)` numbers the rows from 1 in each partition, or all of them without `PARTITION BY`. The terms of `PARTITION BY` and `ORDER BY` together must include the primary key, or one unique set of `NOT NULL` columns, of each table, where a [pinned column](#order-by-and-limit) counts as named. Two rows of a `UNION ALL` can differ in the sign of a zero alone, which no order tells apart, so a `row_number()` over one is refused beside a `real` column that can be `-0.0`; `x + 0.0` is never `-0.0`. The `ORDER BY` of the statement can name the number by its alias, and a `SELECT` around the statement can filter by it.
 
 ```sql
 select id, title, count(*) over () as total from posts where user_id = 'u1' order by id limit 1;

@@ -369,6 +369,9 @@ func (d *crossedDraw) groups() Call {
 // unions joins the rows of a UNION ALL, whose equal rows differ in the sign of a zero, to those of a table or of another one,
 // and has them show in an order that ties them, or show the first of those that are equal.
 func (d *crossedDraw) unions() Call {
+	if d.r.IntN(4) == 0 {
+		return d.armsLate()
+	}
 	// No value of the first two kinds is -0.0.
 	kind := d.r.IntN(8)
 	arm := func() string {
@@ -419,6 +422,15 @@ func (d *crossedDraw) unions() Call {
 		z = "a"
 	}
 	return d.call(with+"select p.a, x.z"+from+" union select k, "+z+" from zeros", true)
+}
+
+// armsLate shows one of the zeros of a UNION ALL that is joined in a body, where the first row before it finds its row in the second arm alone,
+// so that the zero of the first arm comes first for SQLite, which runs the join once for each arm, and not for one loop within the other.
+func (d *crossedDraw) armsLate() Call {
+	n := d.pick("1", "1", "2")
+	arms := "(select k as a, " + d.pick("z", "z * 1.0 as z") + " from zeros where k > " + n + " union all select k as a, " + d.pick("z", "z", "z + 0.0 as z") + " from zeros where k <= " + n + ")"
+	of := " from (select p.a, x.z, count(*) over () as n from (select k as a from zeros) as p " + d.pick("join ", "cross join ") + arms + " as x on x.a = p.a) as q"
+	return d.call(d.pick("select distinct z"+of+" order by 1", "select z, count(*)"+of+" group by z order by z", "select min(z)"+of, "select max(z)"+of+" where z < 0.5"), true)
 }
 
 // write is an update or a delete.

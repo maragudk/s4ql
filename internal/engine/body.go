@@ -522,9 +522,8 @@ type bodyRead struct {
 	ranked []uniqueSet
 	// alike is whether two rows of from can have the same key, where from has one, as the equal rows of a UNION ALL.
 	alike bool
-	// armed is whether the rows come out of a join with an item that is alike after its first, and turned whether it has
-	// two that are, as [level.oneOrder] says.
-	armed, turned bool
+	// armed is whether the rows come out of a join with an item that is alike after its first, as [level.oneOrder] says.
+	armed bool
 	// within are the types of the columns of from, or nil without a body.
 	within []columnTypes
 	// one is whether the body has at most one row.
@@ -1849,7 +1848,7 @@ func (l *level) describe() {
 		return
 	}
 	around.within, around.keys, around.distinct, around.ranked = l.types, nil, nil, nil
-	around.armed, around.turned = l.passes()
+	around.armed = l.passes()
 	for i, c := range t.GetColumns() {
 		c.SetType(l.types[i].column())
 	}

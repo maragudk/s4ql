@@ -1,6 +1,8 @@
 package stmttest_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -46,6 +48,40 @@ func TestOpenRefusal(t *testing.T) {
 		_, err := stmttest.OpenRefusal(selected(t, "select k from a"), func(stmt.Name) stmttest.JoinTable { return stmttest.JoinTable{} }, nil)
 		is.True(t, err != nil)
 	})
+}
+
+func TestNumberedZeros(t *testing.T) {
+	const (
+		u      = "(select g, r from a union all select g, r from b)"
+		body   = "s4ql: not supported: row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window (at offset "
+		joined = "s4ql: not supported: row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window (at offset "
+	)
+	for _, test := range []struct{ name, src, want string }{
+		{"should refuse the numbers beside a REAL of a UNION ALL", "select r, row_number() over (order by g, r) as n from " + u + " order by n", body},
+		{"should refuse those in a body", "select n from (select r, row_number() over (order by g, r) as n from " + u + ") order by n", body},
+		{"should refuse those in an arm", "select 1.5 as r, 1 as n union all select r, row_number() over (order by g, r) from " + u + " order by 1, 2", body},
+		{"should refuse those of a join", "select u.r, row_number() over (order by u.g, u.r, a.k) as n from " + u + " as u join a on a.k = u.g order by n", joined},
+		{"should refuse those beside a value of a REAL", "select r * g as x, row_number() over (order by g, r) as n from " + u + " order by n", body},
+		{"should refuse those beside a subquery that gives a REAL of the row", "select (select u.r from a where a.k = 1) as x, row_number() over (order by g, r) as n from " + u + " as u order by n", body},
+		{"should take a subquery that gives an integer", "select (select count(*) from a where a.k = u.g) as x, row_number() over (order by g, r) as n from " + u + " as u order by n", ""},
+		{"should take a subquery that reads no REAL of the row", "select (select a.r from a where a.k = u.g) as x, row_number() over (order by g, r) as n from " + u + " as u order by n", ""},
+		{"should take those of a UNION", "select r, row_number() over (order by g, r) as n from (select g, r from a union select g, r from b) order by n", ""},
+		{"should take those without the REAL", "select g, row_number() over (order by g, r) as n from " + u + " order by n", ""},
+		{"should take those beside what is never -0.0", "select r + 0.0 as x, r > 1.5 as y, row_number() over (order by g, r) as n from " + u + " order by n", ""},
+		{"should take those of the table that a UNION ALL is joined to", "select a.r, row_number() over (order by u.g, u.r, a.k) as n from " + u + " as u join a on a.k = u.g order by n", ""},
+		{"should take those of a table", "select r, row_number() over (order by k) as n from a order by n", ""},
+		{"should take a select without numbers", "select r, count(*) over () as n from " + u + " order by g", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var want []string
+			if test.want != "" {
+				want = []string{fmt.Sprintf("%v%v)", test.want, strings.Index(test.src, "row_number"))}
+			}
+			got, err := stmttest.NumberedZeros(selected(t, test.src), tiesTable, nil)
+			is.NotError(t, err)
+			is.EqualSlice(t, want, got)
+		})
+	}
 }
 
 func TestTiedBySigns(t *testing.T) {

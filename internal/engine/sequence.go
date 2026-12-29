@@ -430,6 +430,26 @@ func (b build) twice(t *tying) bool {
 		(t.random || b.list.windowed() && slices.ContainsFunc(b.list.windows, func(w *window) bool { return w.expression.Window.Function == stmt.WindowRowNumber }))
 }
 
+// spelled reports whether equal values of the item of the select list, over the rows of the table t, are the same bytes.
+func (b build) spelled(t *s4qlpb.CreateTable, it resultItem) bool {
+	class := classInteger
+	switch {
+	case it.window != nil:
+	case it.resultClass != classAny:
+		class = it.resultClass
+	case it.bound != nil:
+		if class = expressionClass(it.arithmetic.Expression, it.bound); class == classAny || class == classNumber {
+			// It is NULL in every row.
+			return true
+		}
+	case b.agg == nil && it.position >= 0:
+		class = columnClass(t.GetColumns()[it.position].GetType())
+	default:
+		return false
+	}
+	return class == classInteger || class == classText || class == classBlob || class == classReal && b.how.bugs.tiedReal
+}
+
 // shows reports whether every result column of the select is a term of the ORDER BY o of which equal values are the same bytes, or has
 // one value in all rows that tie, as same says of a column and computed of an expression.
 func (b build) shows(s *scan, o *Order, same func(position int) bool, computed func(e stmt.Expression) bool) bool {
@@ -437,26 +457,8 @@ func (b build) shows(s *scan, o *Order, same func(position int) bool, computed f
 		return b.shown != nil && !slices.ContainsFunc(b.shown, func(position int) bool { return !same(position) })
 	}
 	of := columnPositions(s.table)
-	spelled := func(it resultItem) bool {
-		class := classInteger
-		switch {
-		case it.window != nil:
-		case it.resultClass != classAny:
-			class = it.resultClass
-		case it.bound != nil:
-			if class = expressionClass(it.arithmetic.Expression, it.bound); class == classAny || class == classNumber {
-				// It is NULL in every row.
-				return true
-			}
-		case b.agg == nil && it.position >= 0:
-			class = columnClass(s.table.GetColumns()[it.position].GetType())
-		default:
-			return false
-		}
-		return class == classInteger || class == classText || class == classBlob || class == classReal && b.how.bugs.tiedReal
-	}
 	ordered := func(i int) bool {
-		if o == nil || !spelled(b.list.items[i]) {
+		if o == nil || !b.spelled(s.table, b.list.items[i]) {
 			return false
 		}
 		return slices.ContainsFunc(o.Columns, func(c OrderColumn) bool {

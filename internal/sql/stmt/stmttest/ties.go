@@ -197,6 +197,84 @@ func OrderNeeds(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any) 
 	return addNeeds(needs, SubqueryNeeds(s, tables))
 }
 
+// NumberedZeros gives each message with which s4ql refuses the select s since a row_number of it, or of a body in it, numbers two rows of a
+// UNION ALL that are equal in all that a window can name, and shows a column in which one of them can have 0.0 where the other has -0.0.
+func NumberedZeros(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any) (refusals []string, err error) {
+	m := tieModel{tables: tables, args: args}
+	var read func(s *stmt.Select) error
+	read = func(s *stmt.Select) error {
+		for _, b := range s.Bodies() {
+			if b == nil {
+				continue
+			}
+			for _, in := range append([]*stmt.Select{b.Select}, armsOf(b)...) {
+				if err := read(in); err != nil {
+					return err
+				}
+			}
+		}
+		if !slices.ContainsFunc(s.Results, numbers) {
+			return nil
+		}
+		l, err := m.level(s)
+		if err != nil {
+			return err
+		}
+		if shows, err := m.showsTwice(l); err != nil || !shows {
+			return err
+		}
+		what := "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"
+		if s.Joins != nil {
+			what = "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"
+		}
+		for _, r := range s.Results {
+			if numbers(r) {
+				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, r.Value.Expression.Span.Start))
+			}
+		}
+		return nil
+	}
+	err = read(s)
+	return refusals, err
+}
+
+// numbers reports whether the result column is a row_number.
+func numbers(r stmt.ResultColumn) bool {
+	return r.Value.Expression.Kind == stmt.ExprWindow && r.Value.Expression.Window.Function == stmt.WindowRowNumber
+}
+
+// showsTwice reports whether a result column of the level can be 0.0 in one and -0.0 in the other of two rows that a UNION ALL gives twice.
+func (m tieModel) showsTwice(l *tieLevel) (bool, error) {
+	splits := func(at int) bool { return l.item(at).twice && l.column(at).kind&tieMinus != 0 }
+	for _, r := range l.list {
+		if r.fixed || r.kind&tieMinus == 0 {
+			continue
+		}
+		places := []int{r.at}
+		var err error
+		switch {
+		case r.at >= 0:
+		case r.value.Kind == stmt.ExprSubquery:
+			places = nil
+			for _, n := range outsideNames(l.s.Subqueries[r.value.Subquery-1], func(name string) (string, []TableColumn) {
+				return name, m.tables(stmt.Name{Raw: name, Value: name}).Columns
+			}) {
+				if at, err := l.place(n); err == nil {
+					places = append(places, at)
+				}
+			}
+		default:
+			if places, err = l.places(r.value); err != nil {
+				return false, err
+			}
+		}
+		if slices.ContainsFunc(places, splits) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 type tieModel struct {
 	tables func(n stmt.Name) JoinTable
 	args   []any
@@ -204,6 +282,8 @@ type tieModel struct {
 	index string
 	// outer is the select around the one that the model judges, whose columns that one can name, or nil.
 	outer *stmt.Select
+	// around is the level around the one that the model judges, whose columns that one can name, or nil.
+	around *tieLevel
 	// keys is whether only the terms and the keys of the tables tell two rows apart, and no condition, nor what a column shows.
 	keys bool
 	// signless is whether 0.0 and -0.0 are one value.
@@ -326,7 +406,8 @@ type tieResult struct {
 }
 
 func (m tieModel) level(s *stmt.Select) (*tieLevel, error) {
-	l := &tieLevel{}
+	l, outside := &tieLevel{}, m.around
+	m.around = nil
 	add := func(table, alias stmt.Name, body *stmt.Body, left bool, on []stmt.Condition) error {
 		name := alias
 		if name.Raw == "" {
@@ -369,9 +450,13 @@ func (m tieModel) level(s *stmt.Select) (*tieLevel, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, it := range around.items {
+		outside = around
+	}
+	if outside != nil {
+		for _, it := range outside.items {
+			it := *it
 			it.from, it.around, it.one, it.twice, it.left = l.width, true, true, false, false
-			l.items, l.width = append(l.items, it), l.width+len(it.columns)
+			l.items, l.width = append(l.items, &it), l.width+len(it.columns)
 		}
 	}
 	var columns [][]TableColumn
@@ -634,12 +719,17 @@ func (m tieModel) kindOfTerm(l *tieLevel, t stmt.Term) tieKind {
 
 func (m tieModel) kindOfSubquery(l *tieLevel, n int) tieKind {
 	sub := l.s.Subqueries[n-1]
+	m.outer, m.around = nil, l
 	in, err := m.level(&sub)
 	if err != nil || len(in.list) != 1 {
-		// One that reads the select around it, which this does not look into.
+		// One that this does not hold.
 		return tieInteger | tieReal | tieText | tieBlob | tieMinus
 	}
-	return in.list[0].kind
+	if kind := in.list[0].kind; kind&tieReal == 0 {
+		return kind
+	}
+	// s4ql does not look into it for the sign.
+	return in.list[0].kind | tieMinus
 }
 
 func kindOfReal(v float64) tieKind {
@@ -861,6 +951,8 @@ func (m tieModel) rows(l *tieLevel) (tieRows, error) {
 		if !slices.Contains(k.columns, -1) {
 			rows.whole = append(rows.whole, k)
 		}
+		// Two equal rows have two numbers.
+		rows.twice = false
 	}
 	if s.Distinct {
 		all := tieKey{}

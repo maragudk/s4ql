@@ -37,7 +37,8 @@
 9	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 11	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 6	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
-10	reached: forward: answer that another order changes: a window function over a UNION ALL
+# Left out on 2026-12-29, when a row_number over a UNION ALL that shows one of two zeros was refused: no other answer is left.
+#   reached: forward: answer that another order changes: a window function over a UNION ALL
 # Since 2026-12-28 a sum does not depend on the order of the rows, and shows no other answer here: 7 before.
 2	reached: forward: answer that another order changes: an aggregate over a UNION
 # Since 2026-12-28 a sum does not depend on the order of the rows, and shows no other answer here: 5 before.

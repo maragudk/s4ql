@@ -223,22 +223,68 @@ func (b build) orderWindows(ctx context.Context, s *scan) error {
 			if err := b.level.orderWindow(b.how, w.expression.Span.Start, holds, b.pins); err != nil {
 				return err
 			}
+			if b.numbersZeros(s) {
+				return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"}
+			}
 			continue
 		}
+		joined := &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"}
 		if s.join != nil && b.level != nil && b.level.unkeyed {
-			return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"}
+			return joined
 		}
 		indexes, ok, err := b.tells(ctx, s, holds)
 		if err != nil {
 			return err
 		}
-		if ok {
-			b.how.needs(indexes)
-			continue
+		switch {
+		case !ok:
+			return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number under an ORDER BY that can tie"}
+		case b.numbersZeros(s):
+			return joined
 		}
-		return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number under an ORDER BY that can tie"}
+		b.how.needs(indexes)
 	}
 	return nil
+}
+
+// numbersZeros reports whether the select over the scan s shows, beside the numbers of a row_number, in which two rows can differ that every
+// window ties: those that a UNION ALL gives twice, of which one has 0.0 where the other has -0.0. They are equal in all that a window can
+// name, so which of them has the lower number would be open, and with it the zero beside each number, whatever reads the two.
+//
+// Equal values are the same bytes but for these zeros, also those that an expression computes from them, so nothing but a
+// real can show which row it is. It is decided on the columns that the text of the bodies names, as in [build.stated].
+func (b build) numbersZeros(s *scan) bool {
+	if b.level == nil || b.level.stage != stageChecks || b.how.bugs.numbersZeros {
+		return false
+	}
+	var ties []int
+	at := 0
+	add := func(of *bodyRead, width int) {
+		for position := at; position < at+width; position++ {
+			if of.alike && b.level.signedAt(position) {
+				ties = append(ties, position)
+			}
+		}
+		at += width
+	}
+	if s.streams {
+		add(&b.level.bodyRead, len(s.table.GetColumns()))
+	} else {
+		for i := range b.level.items {
+			add(&b.level.items[i], b.level.items[i].width())
+		}
+	}
+	return ties != nil && slices.ContainsFunc(b.list.items, func(it resultItem) bool {
+		switch {
+		case it.window != nil, it.plain != nil, b.spelled(s.table, it):
+			return false
+		case it.subquery != nil:
+			return it.lateral() != nil && slices.ContainsFunc(it.lateral().columns, func(position int) bool { return slices.Contains(ties, position) })
+		case it.position >= 0:
+			return slices.Contains(ties, it.position)
+		}
+		return b.level.showsZero(it.arithmetic.Expression, ties)
+	})
 }
 
 // numbersRows reports whether the ORDER BY o leaves no two rows of the table t tied because it has the

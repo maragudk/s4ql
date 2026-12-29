@@ -1646,4 +1646,5 @@
 4	reached: chosen an index with 1 pinned and a range, delivered forward
 1457	reached: order: open: SELECT of more than one row without ORDER BY
 684	reached: order: open: SELECT with an ORDER BY that can tie
+70	reached: order: numbered: refused
 484	reached: order: random: ok

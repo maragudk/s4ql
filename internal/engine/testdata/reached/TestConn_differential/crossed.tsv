@@ -1,10 +1,11 @@
 # What crossed of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-6223	2074	compared with SQLite
+6150	2050	compared with SQLite
 35	11	delete attempt to write a readonly database
-1140	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+1147	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 344	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 10	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 126	42	reached: WHERE run by every path on a table with an index
+1	-	reached: adding: refused, where no model says whether the order can tie
 75	25	reached: arithmetic: table read back after an evaluation error in a write transaction
 60	20	reached: arithmetic: update that sets a column from itself that changed rows
 374	124	reached: changed both ways
@@ -49,8 +50,8 @@
 4	1	reached: crossed: groups: s4ql: integer overflow
 4	1	reached: crossed: groups: too big
 152	50	reached: crossed: join of a union all: 1/1: no such table: zeros
-136	45	reached: crossed: join of a union all: refused
-133	44	reached: crossed: join of a union all: rows
+143	47	reached: crossed: join of a union all: refused
+54	18	reached: crossed: join of a union all: rows
 40	13	reached: crossed: join of bodies: 1/1: integer overflow
 46	15	reached: crossed: join of bodies: 1/1: no such table: goods
 46	15	reached: crossed: join of bodies: 1/1: no such table: parts
@@ -187,9 +188,10 @@
 3	1	reached: or: side with IS NOT NULL
 5	1	reached: or: side with IS NULL
 4	1	reached: or: side with a scalar subquery
-97	32	reached: order: open: SELECT of more than one row without ORDER BY
-11	3	reached: order: open: SELECT with an ORDER BY that can tie
-32	10	reached: order: random: ok
+71	23	reached: order: numbered: refused
+99	33	reached: order: open: SELECT of more than one row without ORDER BY
+12	4	reached: order: open: SELECT with an ORDER BY that can tie
+30	10	reached: order: random: ok
 543	181	reached: path that delivers the order
 765	255	reached: path that sorts
 21	7	reached: roll back of a transaction whose update or delete changed rows

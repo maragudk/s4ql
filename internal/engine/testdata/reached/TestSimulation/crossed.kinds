@@ -42,7 +42,8 @@
 5	crossed: join: s4ql: division by zero
 3	crossed: join: too big
 61	crossed: join of a union all: 1/1: no such table: zeros
-24	crossed: join of a union all: ran
+# 24 before 2026-12-29, when the numbers of two zeros were refused and the joins whose first row meets the second arm alone came.
+7	crossed: join of a union all: ran
 102	crossed: join of a union all: refused
 56	crossed: join of a union all: rows
 1	crossed: join of bodies: 1/1: ESCAPE expression must be a single character
@@ -67,7 +68,8 @@
 3	crossed: select: 1/1: ESCAPE expression must be a single character
 64	crossed: select: 1/1: no such table: goods
 39	crossed: select: ran
-11	crossed: select: refused
+# 11 before 2026-12-29, when the refusal of a row_number over two zeros got a kind of its own.
+3	crossed: select: refused
 22	crossed: select: rows
 15	crossed: select: s4ql: division by zero
 3	crossed: select: s4ql: integer overflow
@@ -91,5 +93,6 @@
 7	crossed: window: refused
 16	crossed: window: rows
 13	crossed: window: s4ql: division by zero
-3	crossed: window: s4ql: real result that is not finite
+# Left out on 2026-12-29, when those joins moved the other draws: too rare to require.
+#   crossed: window: s4ql: real result that is not finite
 7	crossed: window: too big

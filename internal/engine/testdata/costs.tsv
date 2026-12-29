@@ -722,6 +722,7 @@ TestSimulation_plantedBugs/nullDefault	2.0	3.8	-	-	221.2
 TestSimulation_plantedBugs/nullTakesDefault	21.6	42.1	-	-	428.9
 TestSimulation_plantedBugs/nullifSecond	6.6	21.4	-	-	611.7
 TestSimulation_plantedBugs/numberAlone	8.6	19.0	-	-	451.2
+TestSimulation_plantedBugs/numbersZeros	8.6	19.0	-	-	451.2
 TestSimulation_plantedBugs/oldValues	26.6	61.5	-	-	542.9
 TestSimulation_plantedBugs/oneCommit	3.8	8.8	-	-	453.5
 TestSimulation_plantedBugs/openBody	8.6	19.0	-	-	451.2

@@ -1051,6 +1051,7 @@ var plantable = map[string]func(b *bugs){
 	"sequenceGroupPart":         func(b *bugs) { b.sequenceGroupPart = true },
 	"sequenceZeros":             func(b *bugs) { b.sequenceZeros = true },
 	"sequenceTwice":             func(b *bugs) { b.sequenceTwice = true },
+	"numbersZeros":              func(b *bugs) { b.numbersZeros = true },
 	"sequenceTurned":            func(b *bugs) { b.sequenceTurned = true },
 	"joinedPerRow":              func(b *bugs) { b.joinedPerRow = true },
 	"joinedTwice":               func(b *bugs) { b.joinedTwice = true },

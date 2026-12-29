@@ -1,6 +1,6 @@
 # What roworder of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-7735	2578	compared with SQLite
-585	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+7704	2568	compared with SQLite
+578	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 21	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 40	=	excused: a value of another type than its column, checked against s4ql's rule
 11	3	reached: != on another column ok
@@ -91,8 +91,9 @@
 57	19	reached: joins: refused by the rules: join without a lookup
 17	5	reached: joins: refused by the rules: left join without a lookup
 54	18	reached: listed: rows
-146	48	reached: order: open: SELECT of more than one row without ORDER BY
-935	311	reached: order: open: SELECT with an ORDER BY that can tie
+50	16	reached: order: numbered: refused
+142	47	reached: order: open: SELECT of more than one row without ORDER BY
+920	306	reached: order: open: SELECT with an ORDER BY that can tie
 58	19	reached: order: random: ok
 21	7	reached: order: random: ok, with a LIMIT
 508	169	reached: path backward

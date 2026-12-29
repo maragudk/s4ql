@@ -1,200 +1,198 @@
 # What hammer/forward of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-431	143	NULL values in the log
-4601	1533	SQLite's error
-196	65	adding: not supported where the order of a sum of reals is open
-869	289	commits
-145	48	commits of more than one statement
-3652	1217	committed writes
-274	91	count(*) selects that failed with an evaluation error
+425	141	NULL values in the log
+4599	1533	SQLite's error
+198	66	adding: not supported where the order of a sum of reals is open
+866	288	commits
+148	49	commits of more than one statement
+3452	1150	committed writes
+251	83	count(*) selects that failed with an evaluation error
 123	41	create index: 1/1: no such table: …
-34	11	create index: 8/8: attempt to write a readonly database
-1022	340	create index: ok
-1	-	drop index: 1/1: no such index: …
-61	20	drop index: ok
-241	80	failed: no lease
-534	178	failed: timeout
-4	1	fault: broken read
-15	5	fault: conflict
-15	5	fault: cut-off
-45	15	fault: lost request
-59	19	fault: lost response
-49	16	fault: no answer
-7	2	fault: outage
-88	29	fault: slow way
+38	12	create index: 8/8: attempt to write a readonly database
+1005	335	create index: ok
+64	21	drop index: ok
+257	85	failed: no lease
+545	181	failed: timeout
+3	1	fault: broken read
+14	4	fault: conflict
+17	5	fault: cut-off
+41	13	fault: lost request
+61	20	fault: lost response
+54	18	fault: no answer
+6	2	fault: outage
+95	31	fault: slow way
 20	6	fault: write applied after its caller gave up
-59	19	fault: write stuck in the network
-190	63	forward: LIMIT that cuts a compound
-1020	340	forward: SQLite's error of a compound: no such
-64	21	forward: UNION ALL and UNION as a body
-275	91	forward: UNION ALL as a body
-695	231	forward: UNION as a body
-453	151	forward: UNION as a statement
+51	17	fault: write stuck in the network
+187	62	forward: LIMIT that cuts a compound
+1024	341	forward: SQLite's error of a compound: no such
+59	19	forward: UNION ALL and UNION as a body
+254	84	forward: UNION ALL as a body
+681	227	forward: UNION as a body
+452	150	forward: UNION as a statement
 32	10	forward: a merged body under DISTINCT
-213	71	forward: a merged body under GROUP BY
-44	14	forward: a merged body under GROUP BY and LIMIT
-219	73	forward: a merged body under ORDER BY and LIMIT
-423	141	forward: a merged body under an aggregate
-118	39	forward: a streamed body under DISTINCT
-418	139	forward: a streamed body under GROUP BY
-202	67	forward: a streamed body under GROUP BY and LIMIT
-219	73	forward: a streamed body under ORDER BY and LIMIT
-839	279	forward: a streamed body under an aggregate
-58	19	forward: a zero of the sign that SQLite gives on another path
-9	3	forward: answer that another order changes: DISTINCT over a body with DISTINCT
-6	2	forward: answer that another order changes: DISTINCT over a body with GROUP BY
-4	1	forward: answer that another order changes: GROUP BY over a body with DISTINCT
-31	10	forward: answer that another order changes: ORDER BY and LIMIT of a join
+225	75	forward: a merged body under GROUP BY
+47	15	forward: a merged body under GROUP BY and LIMIT
+225	75	forward: a merged body under ORDER BY and LIMIT
+444	148	forward: a merged body under an aggregate
+122	40	forward: a streamed body under DISTINCT
+423	141	forward: a streamed body under GROUP BY
+203	67	forward: a streamed body under GROUP BY and LIMIT
+223	74	forward: a streamed body under ORDER BY and LIMIT
+837	279	forward: a streamed body under an aggregate
+55	18	forward: a zero of the sign that SQLite gives on another path
+10	3	forward: answer that another order changes: DISTINCT over a body with DISTINCT
+5	1	forward: answer that another order changes: DISTINCT over a body with GROUP BY
+5	1	forward: answer that another order changes: GROUP BY over a body with DISTINCT
+32	10	forward: answer that another order changes: ORDER BY and LIMIT of a join
 32	10	forward: answer that another order changes: ORDER BY and LIMIT over a UNION
-29	9	forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
-11	3	forward: answer that another order changes: a window function over a UNION ALL
+28	9	forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
 5	1	forward: answer that another order changes: an aggregate over a UNION
 3	1	forward: answer that another order changes: an aggregate over a UNION ALL
 6	2	forward: answer that another order changes: an aggregate over a body with DISTINCT
 4	1	forward: answer that another order changes: an aggregate over a body with GROUP BY
-81	27	forward: answer that another order changes: no clause over a UNION
-320	106	forward: arm with DISTINCT
-246	82	forward: arm with GROUP BY
-172	57	forward: arm with a body
-99	33	forward: arm with a join
-53	17	forward: arm with a join of three tables
-2274	758	forward: arm with no clause
-71	23	forward: beside an error: 1/1: integer overflow
-39	13	forward: beside an error: s4ql: real result that is not finite
-17	5	forward: bodies of both kinds under DISTINCT
-77	25	forward: bodies of both kinds under GROUP BY
-30	10	forward: bodies of both kinds under GROUP BY and LIMIT
-77	25	forward: bodies of both kinds under an aggregate
-471	157	forward: body merged
-2307	769	forward: body streamed
-1366	455	forward: compound of 2 arms
-121	40	forward: compound of 3 arms
-230	76	forward: compound with ORDER BY
+82	27	forward: answer that another order changes: no clause over a UNION
+317	105	forward: arm with DISTINCT
+239	79	forward: arm with GROUP BY
+178	59	forward: arm with a body
+101	33	forward: arm with a join
+55	18	forward: arm with a join of three tables
+2186	728	forward: arm with no clause
+74	24	forward: beside an error: 1/1: integer overflow
+40	13	forward: beside an error: s4ql: real result that is not finite
+20	6	forward: bodies of both kinds under DISTINCT
+80	26	forward: bodies of both kinds under GROUP BY
+31	10	forward: bodies of both kinds under GROUP BY and LIMIT
+78	26	forward: bodies of both kinds under an aggregate
+504	168	forward: body merged
+2344	781	forward: body streamed
+1333	444	forward: compound of 2 arms
+113	37	forward: compound of 3 arms
+229	76	forward: compound with ORDER BY
 223	74	forward: compound with ORDER BY and LIMIT
-1034	344	forward: compound with no ORDER BY
-3	1	forward: condition on the number of a row in its partition
-250	83	forward: condition over a compound
+994	331	forward: compound with no ORDER BY
+4	1	forward: condition on the number of a row in its partition
+251	83	forward: condition over a compound
 6	2	forward: condition over a merged body: full scan
 9	3	forward: condition over a merged body: index
-21	7	forward: condition over a merged body: primary key
-107	35	forward: duplicates that a UNION drops: across arms
-255	85	forward: duplicates that a UNION drops: across arms, with NULL
-383	127	forward: duplicates that a UNION drops: none
-35	11	forward: duplicates that a UNION drops: within an arm
-419	139	forward: duplicates that a UNION drops: within an arm and across arms
+20	6	forward: condition over a merged body: primary key
+120	40	forward: duplicates that a UNION drops: across arms
+234	78	forward: duplicates that a UNION drops: across arms, with NULL
+372	124	forward: duplicates that a UNION drops: none
+45	15	forward: duplicates that a UNION drops: within an arm
+410	136	forward: duplicates that a UNION drops: within an arm and across arms
 5	1	forward: duplicates that a UNION drops: within an arm and across arms, with NULL
-137	45	forward: error in a compound: 1/1: integer overflow
+135	45	forward: error in a compound: 1/1: integer overflow
 66	22	forward: error in a compound: s4ql: division by zero
-69	23	forward: error in a compound: s4ql: real result that is not finite
+62	20	forward: error in a compound: s4ql: real result that is not finite
 5	1	forward: error of a streamed body: 1/1: integer overflow
-29	9	forward: error of a streamed body: s4ql: real result that is not finite
-32	10	forward: error of the last arm of a UNION
-9	3	forward: error over a merged body: 1/1: integer overflow
-15	5	forward: error over a merged body: s4ql: real result that is not finite
-127	42	forward: error over a streamed body: 1/1: integer overflow
-62	20	forward: error over a streamed body: s4ql: division by zero
-121	40	forward: error over a streamed body: s4ql: real result that is not finite
-28	9	forward: error without a body: 1/1: integer overflow
-72	24	forward: error without a body: s4ql: division by zero
-40	13	forward: error without a body: s4ql: real result that is not finite
+26	8	forward: error of a streamed body: s4ql: real result that is not finite
+34	11	forward: error of the last arm of a UNION
+11	3	forward: error over a merged body: 1/1: integer overflow
+18	6	forward: error over a merged body: s4ql: real result that is not finite
+128	42	forward: error over a streamed body: 1/1: integer overflow
+59	19	forward: error over a streamed body: s4ql: division by zero
+109	36	forward: error over a streamed body: s4ql: real result that is not finite
+29	9	forward: error without a body: 1/1: integer overflow
+70	23	forward: error without a body: s4ql: division by zero
+37	12	forward: error without a body: s4ql: real result that is not finite
 10	3	forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
-20	6	forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
-31	10	forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
-140	46	forward: join of three tables or more in a merged body
-36	12	forward: join of three tables or more in a streamed body
-5	1	forward: join of three tables or more in bodies of both kinds
-204	68	forward: refused by the rules: join without a lookup in a body
-18	6	forward: refused by the rules: join without a lookup on rates
-6	2	forward: refused by the rules: left join without a lookup on ledger
+19	6	forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
+29	9	forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
+146	48	forward: join of three tables or more in a merged body
+33	11	forward: join of three tables or more in a streamed body
+4	1	forward: join of three tables or more in bodies of both kinds
+188	62	forward: refused by the rules: join without a lookup in a body
+14	4	forward: refused by the rules: join without a lookup on rates
+9	3	forward: refused by the rules: left join without a lookup on ledger
 50	16	forward: refused by the rules: left join without a lookup on rates
 30	10	forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
-87	29	forward: row that a correlated subquery leaves out
-21	7	forward: rows before an error
-117	39	forward: scalar subquery in WHERE
-294	98	forward: scalar subquery in the select list
-521	173	forward: select of one table
-27	9	forward: select over a compound with DISTINCT
-393	131	forward: select over a compound with GROUP BY
-149	49	forward: select over a compound with ORDER BY and LIMIT
-246	82	forward: select over a compound with an aggregate
-219	73	forward: select over a compound with no clause
-719	239	forward: selects in a chain: 1
-1695	565	forward: selects in a chain: 2
-519	173	forward: selects in a chain: 3
-15	5	forward: selects in a chain: 4
+90	30	forward: row that a correlated subquery leaves out
+22	7	forward: rows before an error
+119	39	forward: scalar subquery in WHERE
+291	97	forward: scalar subquery in the select list
+524	174	forward: select of one table
+25	8	forward: select over a compound with DISTINCT
+382	127	forward: select over a compound with GROUP BY
+152	50	forward: select over a compound with ORDER BY and LIMIT
+245	81	forward: select over a compound with an aggregate
+190	63	forward: select over a compound with no clause
+738	246	forward: selects in a chain: 1
+1711	570	forward: selects in a chain: 2
+543	181	forward: selects in a chain: 3
+17	5	forward: selects in a chain: 4
 80	26	forward: selects run again in each direction
-1215	405	forward: streamed body with DISTINCT
-473	157	forward: streamed body with GROUP BY
-199	66	forward: streamed body with ORDER BY and LIMIT
-397	132	forward: streamed body with a window function
-142	47	forward: subquery for a NULL of the statement
+1231	410	forward: streamed body with DISTINCT
+471	157	forward: streamed body with GROUP BY
+203	67	forward: streamed body with ORDER BY and LIMIT
+415	138	forward: streamed body with a window function
+138	46	forward: subquery for a NULL of the statement
 227	75	forward: subquery of the table of the statement
-262	87	forward: subquery that differs from row to row
-193	64	forward: subquery that gives a NULL
-411	137	forward: subquery with an aggregate
-59	19	forward: total of a body whose rows a LIMIT leaves out
-222	74	forward: zeros of both signs that a UNION merges: across arms
-274	91	forward: zeros of both signs that a UNION merges: within an arm
+255	85	forward: subquery that differs from row to row
+192	64	forward: subquery that gives a NULL
+410	136	forward: subquery with an aggregate
+69	23	forward: total of a body whose rows a LIMIT leaves out
+211	70	forward: zeros of both signs that a UNION merges: across arms
+264	88	forward: zeros of both signs that a UNION merges: within an arm
 51	17	indexes dropped while the rows of a query that read by them were open
 80	=	integrity checks after the replay
 80	=	integrity checks at the end
-3275	1091	not run
-452	150	order: open: SELECT of more than one row without ORDER BY
-44	14	order: open: SELECT with an ORDER BY that can tie
-310	103	order: random: ok
-1797	599	query not read to its end
-580	193	read-only transactions
-1223	407	refused for the type
-76	25	replays of a log with an index
-1081	360	rows of several columns
-657	219	selects read by an index
-1520	506	selects with LIMIT that succeeded
-870	290	selects with ORDER BY that gave rows
-1782	594	selects with ORDER BY with SQLite's error
-308	102	selects with arithmetic that succeeded in a transaction
-288	96	selects with arithmetic that succeeded of their own
-1739	579	skipped
-11564	3854	statements in a transaction
-1564	521	statements of IF NOT EXISTS or IF EXISTS that did nothing
-473	157	statements of IF NOT EXISTS or IF EXISTS that did their work
-192	64	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-777	259	statements that do nothing in a transaction, compared with SQLite
-787	262	statements that do nothing, compared with SQLite
-1044	348	statements with arithmetic
-35	11	statements with arithmetic refused for its types in a transaction
-29	9	statements with arithmetic refused for its types of their own
-21	7	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-19	6	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-335	111	statements with arithmetic with SQLite's error
-12373	4124	succeeded
-280	93	texts of several statements in a transaction
-269	89	texts of several statements of their own
-61	20	texts of several statements that failed after a statement succeeded in a transaction
-183	61	texts of several statements that failed after a statement succeeded of their own
-61	20	texts of several statements that failed after a statement succeeded, as SQLite's error
-166	55	texts of several statements that failed after a statement succeeded, as failed
-17	5	texts of several statements that failed after a statement succeeded, as unknown
+3566	1188	not run
+436	145	order: open: SELECT of more than one row without ORDER BY
+22	7	order: open: SELECT with an ORDER BY that can tie
+291	97	order: random: ok
+1778	592	query not read to its end
+578	192	read-only transactions
+1253	417	refused for the type
+75	25	replays of a log with an index
+1074	358	rows of several columns
+645	215	selects read by an index
+1533	511	selects with LIMIT that succeeded
+838	279	selects with ORDER BY that gave rows
+1801	600	selects with ORDER BY with SQLite's error
+312	104	selects with arithmetic that succeeded in a transaction
+277	92	selects with arithmetic that succeeded of their own
+1742	580	skipped
+11757	3919	statements in a transaction
+1558	519	statements of IF NOT EXISTS or IF EXISTS that did nothing
+472	157	statements of IF NOT EXISTS or IF EXISTS that did their work
+196	65	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+805	268	statements that do nothing in a transaction, compared with SQLite
+753	251	statements that do nothing, compared with SQLite
+1043	347	statements with arithmetic
+34	11	statements with arithmetic refused for its types in a transaction
+33	11	statements with arithmetic refused for its types of their own
+24	8	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
+17	5	statements with arithmetic that failed: s4ql: real result that is not finite of their own
+337	112	statements with arithmetic with SQLite's error
+12178	4059	succeeded
+290	96	texts of several statements in a transaction
+265	88	texts of several statements of their own
+78	26	texts of several statements that failed after a statement succeeded in a transaction
+189	63	texts of several statements that failed after a statement succeeded of their own
+78	26	texts of several statements that failed after a statement succeeded, as SQLite's error
+173	57	texts of several statements that failed after a statement succeeded, as failed
+16	5	texts of several statements that failed after a statement succeeded, as unknown
 30	10	texts of several statements that failed at their first statement in a transaction
-21	7	texts of several statements that failed at their first statement of their own
-189	63	texts of several statements that ran to their end in a transaction
-65	21	texts of several statements that ran to their end of their own
-52	17	texts of several statements with a commit of each of two statements or more
-52	17	texts of several statements with one commit
-1368	456	transactions committed
-18	6	transactions not committed
-487	162	transactions rolled back
-13	4	transactions unknown
-45	15	unknown
-891	297	updates and deletes
-267	89	updates and deletes in a transaction whose count of changes is compared with SQLite
-93	31	updates and deletes of their own whose count of changes is compared with SQLite
-130	43	updates and deletes that change no row, compared with SQLite
+22	7	texts of several statements that failed at their first statement of their own
+182	60	texts of several statements that ran to their end in a transaction
+54	18	texts of several statements that ran to their end of their own
+48	16	texts of several statements with a commit of each of two statements or more
+53	17	texts of several statements with one commit
+1384	461	transactions committed
+15	5	transactions not committed
+491	163	transactions rolled back
+17	5	transactions unknown
+47	15	unknown
+883	294	updates and deletes
+263	87	updates and deletes in a transaction whose count of changes is compared with SQLite
+96	32	updates and deletes of their own whose count of changes is compared with SQLite
+131	43	updates and deletes that change no row, compared with SQLite
 217	72	updates and deletes that succeeded and changed rows
-287	95	updates and deletes with SQLite's error
-7804	2601	upserts
-2407	802	upserts in a transaction whose count of changes is compared with SQLite
-262	87	upserts of their own in the log, checked by the rules
-252	84	upserts of their own whose count of changes is compared with SQLite
-945	315	upserts that change no row, compared with SQLite
-1362	454	upserts with DO NOTHING that succeeded and changed a row
-2242	747	upserts with DO NOTHING that succeeded and changed no row
-952	317	upserts with SQLite's error
+270	90	updates and deletes with SQLite's error
+7870	2623	upserts
+2334	778	upserts in a transaction whose count of changes is compared with SQLite
+243	81	upserts of their own in the log, checked by the rules
+234	78	upserts of their own whose count of changes is compared with SQLite
+842	280	upserts that change no row, compared with SQLite
+1347	449	upserts with DO NOTHING that succeeded and changed a row
+2063	687	upserts with DO NOTHING that succeeded and changed no row
+950	316	upserts with SQLite's error

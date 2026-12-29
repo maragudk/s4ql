@@ -83,9 +83,9 @@ A row that a `union all` gives twice is one row for this rule, but two draws of 
 
 ## The search against SQLite
 
-500,000 random statements over 500 databases of three tables, whose rows repeat values, NULL, and both zeros, not committed: joins of up to three, bodies, groups, `distinct`, windows, and compounds, each with an `order by` that names a key most of the time. 322,545 ran, and gave SQLite's rows in SQLite's order, to the bit. SQLite then ran each that gave more than one row under seven other plans, 1,158,731 runs in all: `indexed by` and `not indexed` for each table, `cross join`, `reverse_unordered_selects`, other indexes, and `analyze`. All gave the same sequence, but for 2,899 where another of two equal zeros stands for a group, a `distinct`, a `union`, or a `row_number()`. That is the [open piece on zeros](oracle.md), and no row moves by it.
+500,000 random statements over 500 databases of three tables, whose rows repeat values, NULL, and both zeros, not committed: joins of up to three, bodies, groups, `distinct`, windows, and compounds, each with an `order by` that names a key most of the time. 322,545 ran, and gave SQLite's rows in SQLite's order, to the bit. SQLite then ran each that gave more than one row under seven other plans, 1,158,731 runs in all: `indexed by` and `not indexed` for each table, `cross join`, `reverse_unordered_selects`, other indexes, and `analyze`. All gave the same sequence, but for 2,899 where another of two equal zeros stands for a group, a `distinct`, a `union`, or a `row_number()`. The last is [refused since](#the-numbers-of-two-zeros). The others are the [open piece on zeros](oracle.md), and no row moves by them.
 
-The holes that this search and the generated checks found in the test of the rule, which the `limit` had too: a compound that ends in `union all`, ordered by every column, and a `select` over such a body, whose two zeros tie; and a `row_number()` over a `union all`, which gives two equal rows two numbers. All are closed. The review of the change found two more, a random value and a left join on a random condition over a `union all`, closed in the same way, and a `select` over a body that was refused although its order is total. After that, 300,000 more statements over 300 other databases ran under the same plans with no difference but the zeros.
+The holes that this search and the generated checks found in the test of the rule, which the `limit` had too: a compound that ends in `union all`, ordered by every column, and a `select` over such a body, whose two zeros tie; and a `row_number()` over a `union all`, which gives two equal rows two numbers. All are closed, the last where [the numbers themselves](#the-numbers-of-two-zeros) were open. The review of the change found two more, a random value and a left join on a random condition over a `union all`, closed in the same way, and a `select` over a body that was refused although its order is total. After that, 300,000 more statements over 300 other databases ran under the same plans with no difference but the zeros.
 
 ## What the draw left behind
 
@@ -94,4 +94,25 @@ The holes that this search and the generated checks found in the test of the rul
 - **The rules that follow SQLite's order stay:** through ordered bodies, for the zero that a group shows, and for `insert ... select`.
 - **A forced direction of the tests stays** (`engine.Path`). Every generated `select` runs again with each scan turned, and must give the same rows in the same order: an answer that depends on the direction is a hole in the rule.
 - **The models still hold a list of possible outcomes,** which has one entry now.
-- **A `row_number()` over a `union all`** can count `0.0` before `-0.0` or after it, as SQLite's plan reads them. Its own test, which this step did not change, takes the two as equal. The search above found it, and it goes with the pair of zeros.
+
+## The numbers of two zeros
+
+Built on 2026-12-29, after the rest. `select z, row_number() over (order by b, z) as n from (select b, r as z from p where b = 1 union all select b, r from p where b = 2) as u order by n` gave `0.0, -0.0, 5.0`, and `-0.0, 0.0, 5.0` once an index existed.
+
+**The hole, in general:** what tells the rows of a `union all` apart is all its columns, compared by `=`. Two rows that are equal so were taken for one row that comes twice, but one can hold `0.0` where the other holds `-0.0`. Nothing else tells equal rows apart: their values are the same bytes but for the sign of a zero, and so is what an expression makes of them, unless it gives a `real`. The rule was used in four places:
+
+- the `order by` of a compound that ends in `union all`, of a `select` over such a body, and of a `limit` on either: closed with the rule itself;
+- the `order by` of a window, which the first work left as it was.
+
+The fourth escaped because the numbers do tell the two rows apart. An `order by n` is then total, and so is everything around the `select`, which trusts the number: another `select`, a `limit`, a join, and an `insert` that stores it. But which row has which number was open. `count(*) over ()`, the only other window function, gives every row the same.
+
+**A `row_number()` is refused** where two rows can be equal by every column of the body and a result column of the same `select` can show which has `-0.0`: `row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window`, or `row_number over a join of a CTE or a subquery in FROM ...`, at the `row_number`. This holds at the statement, in a body, in a common table expression, over a join, and in the `select` of an `insert`. No order of the window helps. What runs: the number alone, beside a column that is no `real`, and beside `z + 0.0`, which is never `-0.0`. It goes with the [pair of zeros](oracle.md).
+
+The rule is wider than the rows need where no value is `-0.0`, as it is for a `limit`.
+
+**The search.** 520,000 random statements over 2,600 databases of two tables, whose rows repeat and hold both zeros and NULL, not committed: windows over compounds, bodies in bodies, and joins, in common table expressions and in `from`. Each ran without an index and with each of four pairs of indexes. 133,634 ran, 88,716 of them with more than one row, and gave SQLite's rows in SQLite's order. None changed with an index, but for 2,301 answers in which a `distinct`, a `group by`, or a `union` shows another of two equal zeros. In 120,000 of them, the change refuses 11,311 that ran before, and 364 of these had changed with an index.
+
+## Open, and not built here
+
+- **Three forms are refused though their rows have one order.** `select ... where n not in (3) order by n` and `where (n > 3 or n < 2) order by n`, where `n` is `unique` and takes NULL: both conditions let no NULL pass, and only plain comparisons and `is not null` count so far. And `select v.n, v.r from (select n, r from t) as v where v.n > 3 order by v.n`, where the condition stands around the body.
+- **Which error a statement gives can depend on the access.** `select a from t where 6 / (k - 1) <> 0 order by a desc limit 2` gives two rows with an index on `a`, which ends the read before the row with `k = 1`, and `division by zero` without it. `pins.go` accepts this, and [the oracle's notes](oracle.md) hold it as open.

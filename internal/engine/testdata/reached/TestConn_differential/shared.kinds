@@ -831,4 +831,5 @@
 31	reached: in: in in sorted order
 1742	reached: order: open: SELECT of more than one row without ORDER BY
 902	reached: order: open: SELECT with an ORDER BY that can tie
+93	reached: order: numbered: refused
 671	reached: order: random: ok

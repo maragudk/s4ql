@@ -822,6 +822,9 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		u     = "(select 1 as a, z from zeros union all select 1, z from zeros)"
 		sound = "(select 1 as a, z + 0.0 as z from zeros union all select 1, z + 0.0 from zeros)"
 		whole = "(select a, k as z from zeros union all select a, k from zeros)"
+		// numbered and joined refuse numbers of rows that are equal but for a zero, which has a sign.
+		numbered = "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"
+		joined   = "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"
 	)
 
 	t.Run("should refuse what decides by the order of a join with a UNION ALL which of two zeros it shows", func(t *testing.T) {
@@ -833,9 +836,9 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		for _, tc := range []struct{ what, at, src string }{
 			{"LIMIT on a join without ORDER BY on all primary keys", "3", "select p.z, x.z" + two + " order by p.a, p.z, x.a, x.z limit 3"},
 			{"SELECT with an ORDER BY that can tie", "p.a, p.z, x.a, x.z", "select p.z, x.z" + two + " order by p.a, p.z, x.a, x.z"},
-			{"row_number", "row_number", "select p.z, row_number() over (order by p.a, p.z, x.a, x.z) as n" + two + " order by n"},
-			{"row_number", "row_number", "with u as " + u + " select p.z, row_number() over (order by p.a, p.z, x.a, x.z) as n from u as p join u as x on x.a = p.a"},
-			{"row_number", "row_number", "select z, row_number() over (order by a, z, b, y) as m from (select p.a, p.z, x.a as b, x.z as y" + two + ") as q"},
+			{joined, "row_number", "select p.z, row_number() over (order by p.a, p.z, x.a, x.z) as n" + two + " order by n"},
+			{joined, "row_number", "with u as " + u + " select p.z, row_number() over (order by p.a, p.z, x.a, x.z) as n from u as p join u as x on x.a = p.a"},
+			{numbered, "row_number", "select z, row_number() over (order by a, z, b, y) as m from (select p.a, p.z, x.a as b, x.z as y" + two + ") as q"},
 			{"LIMIT on a join without ORDER BY on all primary keys", "3", "select p.z, x.z, y.k from " + u + " as p join " + u + " as x on x.a = p.a join zeros as y on y.k = x.a order by p.a, p.z, x.a, x.z, y.k limit 3"},
 			// One UNION ALL after the first item is enough where a body with the join runs first.
 			{"DISTINCT", "distinct", "select distinct y" + body("zeros", u)},
@@ -847,7 +850,7 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			if tc.what == "GROUP BY" {
 				at = "y"
 			}
-			if !strings.HasPrefix(tc.what, "LIMIT") && !strings.HasPrefix(tc.what, "SELECT") {
+			if !strings.Contains(tc.what, " can tie") && !strings.HasPrefix(tc.what, "LIMIT") {
 				tc.what += name
 			}
 			d := alikeTables(t)
@@ -868,7 +871,7 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			// A compound and a body leave out the key of the first item.
 			{"LIMIT on a compound SELECT whose rows can tie in the ORDER BY", "2", join + " order by 1 limit 2"},
 			{"LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "2", "select b.z from (" + join + ") as b order by b.z limit 2"},
-			{"row_number", "row_number", "select b.z, row_number() over (order by b.z) as n from (" + join + ") as b order by n limit 2"},
+			{numbered, "row_number", "select b.z, row_number() over (order by b.z) as n from (" + join + ") as b order by n limit 2"},
 			{"LIMIT on a compound SELECT whose rows can tie in the ORDER BY", "1", "select k * 0.0 as a from " + q + " as q union all select 2.0 order by 1 limit 1"},
 			// An expression over integers gives either zero.
 			{"aggregate", "min", "select count(*) from " + q + " as q having min(z * 0.0) > 0.0"},
@@ -888,7 +891,7 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 				"create table o (k int primary key, v int not null, x real not null) strict, without rowid",
 				"insert into o values (-2, 1, -1e100), (-1, 1, 1e16), (1, -9223372036854775807 - 1, -1e16), (2, 1, 2.0), (3, 1, 1e100)",
 				"create table s (k int primary key, a real not null) strict, without rowid", "insert into s values (-1, -0.0), (1, 0.0)")
-			if !strings.HasPrefix(tc.what, "LIMIT") {
+			if !strings.Contains(tc.what, " can tie") {
 				tc.what += name
 			}
 			d.refused(tc.what, tc.at, tc.src)
@@ -903,7 +906,7 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			"select p.z, x.z, row_number() over (order by p.a, p.z, x.a, x.z) as n from " + whole + " as p join " + whole + " as x on x.a = p.a order by n limit 9",
 			// One of the two alone is alike.
 			"select p.k, x.a from zeros as p cross join " + u + " as x on x.a = p.a order by p.k, x.a limit 9",
-			"select p.z, x.k, row_number() over (order by p.a, p.z, x.k) as n from " + u + " as p cross join zeros as x on x.k = p.a order by n",
+			"select p.z + 0.0 as z, x.z, x.k, row_number() over (order by p.a, p.z, x.k) as n from " + u + " as p cross join zeros as x on x.k = p.a order by n",
 		} {
 			d.paths(src)
 		}
@@ -1001,13 +1004,17 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		}
 	})
 
-	t.Run("should number the equal rows of a UNION ALL that a body joins as SQLite does", func(t *testing.T) {
+	t.Run("should number the equal rows of a UNION ALL that a body joins as SQLite does, and refuse to where a zero shows which it is", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key) strict, without rowid", "insert into t values (1), (2)")
-		src := "with u as (select 1 as a, 0.0 as z union all select 1, -0.0), j as (select u.a, u.z, p.k, count(*) over () as c from u join t as p on p.k = u.a) select z, row_number() over (order by a, z, k) as n from j order by n"
-		is.Equal(t, d.o.run(t, src).String(), d.i.query(src).String())
-		// The place that numbers the rows and one that only reads them share the rows.
-		src = "with u as (select 1 as a, 0.0 as z union all select 1, -0.0), j as (select u.a, u.z, p.k, count(*) over () as c from u join t as p on p.k = u.a), n as (select z, row_number() over (order by a, z, k) as rn from j) select n.z from j as o join n on n.rn = o.a order by random()"
-		is.Equal(t, d.o.run(t, src).String(), d.i.query(src).String())
+		for _, src := range []string{
+			"with u as (select 1 as a, 0.0 as z union all select 1, -0.0), j as (select u.a, u.z, p.k, count(*) over () as c from u join t as p on p.k = u.a) select %v, row_number() over (order by a, z, k) as n from j order by n",
+			// The place that numbers the rows and one that only reads them share the rows.
+			"with u as (select 1 as a, 0.0 as z union all select 1, -0.0), j as (select u.a, u.z, p.k, count(*) over () as c from u join t as p on p.k = u.a), n as (select %v, row_number() over (order by a, z, k) as rn from j) select n.x from j as o join n on n.rn = o.a order by random()",
+		} {
+			d.refused(numbered, "row_number", fmt.Sprintf(src, "z as x"))
+			src = fmt.Sprintf(src, "z + 0.0 as x")
+			is.Equal(t, d.o.run(t, src).String(), d.i.query(src).String())
+		}
 	})
 
 	t.Run("should tell the columns of two tables apart that a body joins, for the call that decides on the zero of a group", func(t *testing.T) {

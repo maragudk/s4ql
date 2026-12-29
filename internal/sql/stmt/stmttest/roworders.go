@@ -240,7 +240,7 @@ func (d *rowOrderDraw) numbered() string {
 // body draws a select over the rows of one that ties them, or shows what tells them apart.
 func (d *rowOrderDraw) body() string {
 	const both = "select k, h, r from cards union all select k, h, r from marks"
-	switch d.r.IntN(7) {
+	switch d.r.IntN(9) {
 	case 0:
 		// The two rows that are equal have two zeros.
 		return d.over("select k, h, r", both, nil, []string{"k, h, r", "k, r, h"})
@@ -249,6 +249,8 @@ func (d *rowOrderDraw) body() string {
 	case 2:
 		// The two rows that are equal have two numbers.
 		return d.over("select k, h, row_number() over (order by k, h) as n", "select k, h from cards union all select k, h from cards", []string{"n"}, []string{"k, h", "h, k"})
+	case 7, 8:
+		return d.numberedZeros()
 	case 3:
 		return d.over("select g, h, n", "select g, h, count(*) as n from cards group by g, h", []string{"g, h"}, []string{"g", "n, h"})
 	case 4:
@@ -258,6 +260,22 @@ func (d *rowOrderDraw) body() string {
 	}
 	return d.ordered("select x.k, y.h from marks as x join (select "+d.pick("g, h, max(k) as m from cards group by g, h", "g, h, row_number() over (partition by g order by k) as m from cards")+") as y on y.g = x.g",
 		[]string{"x.k, x.g, y.h, y.m"}, []string{"x.k, x.g", "x.k, y.h", "x.k, x.g, y.m"})
+}
+
+// numberedZeros draws a select with a row_number() over the rows of a UNION ALL, of which some are equal but for the sign of a zero: with the
+// real beside the number, or with what is the same for both.
+func (d *rowOrderDraw) numberedZeros() string {
+	both := "select h, r from cards union all select h, " + d.pick("r", "r * -1.0") + " from marks"
+	number := "row_number() over (" + d.pick("order by h, r", "partition by h order by r", "order by r desc, h") + ") as n"
+	shown := d.pick("r", "r", "r * 2 as r", "r + 0.0 as r", "abs(r) as r", "h > 1 as r")
+	total, tied := []string{"n, h", "h, n"}, []string{"h", "r"}
+	switch d.r.IntN(4) {
+	case 0:
+		return d.over("select h, r, n", "select h, "+shown+", "+number+" from ("+both+") as z", total, tied)
+	case 1:
+		return d.ordered("select x.r, y.k, row_number() over (order by x.h, x.r, y.g, y.k) as n from ("+both+") as x join marks as y on y.g = x.h", []string{"n"}, []string{"y.k"})
+	}
+	return d.over("select h, "+shown+", "+number, both, total, tied)
 }
 
 // over draws the select with the list over the body, in a common table expression or in FROM.

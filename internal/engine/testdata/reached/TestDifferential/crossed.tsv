@@ -1,6 +1,6 @@
 # What crossed of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-4980	1660	compared with SQLite
-936	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+4908	1636	compared with SQLite
+929	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 383	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 17	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 264	88	reached: ORDER BY run by every path
@@ -58,8 +58,8 @@
 11	3	reached: crossed: groups: s4ql: integer overflow
 4	1	reached: crossed: groups: s4ql: real result that is not finite
 6	2	reached: crossed: groups: too big
-168	56	reached: crossed: join of a union all: refused
-123	41	reached: crossed: join of a union all: rows
+161	53	reached: crossed: join of a union all: refused
+58	19	reached: crossed: join of a union all: rows
 37	12	reached: crossed: join of bodies: 1/1: integer overflow
 10	3	reached: crossed: join of bodies: ran
 59	19	reached: crossed: join of bodies: refused
@@ -185,7 +185,8 @@
 5	1	reached: or: side with IS NOT NULL
 8	2	reached: or: side with IS NULL
 2	-	reached: or: side with a scalar subquery
-118	39	reached: order: open: SELECT of more than one row without ORDER BY
+68	22	reached: order: numbered: refused
+121	40	reached: order: open: SELECT of more than one row without ORDER BY
 14	4	reached: order: open: SELECT with an ORDER BY that can tie
 39	13	reached: order: random: ok
 310	103	reached: path backward
