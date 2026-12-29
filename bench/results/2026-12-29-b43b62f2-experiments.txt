@@ -286,3 +286,27 @@ The callers of runtime.newstack, by go tool pprof -peek 'runtime.newstack$|stmt.
 stmt.asciiLower without the samples under runtime.newstack, by -focus 'asciiLower$' -ignore 'runtime.newstack$':
 
   Showing nodes accounting for 88ms, 0.13% of 69920ms total
+
+6. What prepares a statement
+============================
+
+From the raw CPU profiles of the reading at medium, 8c911cee, s4ql: the samples under sqlite3LockAndPrepare (the column
+"prepared again" of the shares), in ms over all runs of the operation. "In a step" are those below sqlite3_step, where SQLite
+prepares a kept statement again by itself; "for the pragma" are those of them below core.(*conn).walCheckpoint.
+
+  operation                   all  in a step  for the pragma  others in a step
+  cloakroom/hang               92         92              92                 0
+  cloakroom/move              172        172             172                 0
+  cloakroom/hand-back         100        100             100                 0
+  trails/inspect               38         38              38                 0
+  trails/mend-post             32         32              32                 0
+  trails/repaint               20         20              20                 0
+  trails/report-fault          70         70              70                 0
+  ladders/around                2          2               0                 2
+  ladders/challenge            94         94              36                58
+  rabbits/birth               164        164              20               144
+  rabbits/buy                   4          4               4                 0
+  rabbits/rehouse              10         10              10                 0
+  rabbits/heaviest             68         68               0                68
+  ranges/faint                  2          2               0                 2
+  ranges/loudest-of-night       6          6               0                 6
