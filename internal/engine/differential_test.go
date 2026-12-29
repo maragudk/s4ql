@@ -1195,7 +1195,10 @@ func (i *instance) queryEngine(src string, args []*s4qlpb.Value) answer {
 	call := i.typed(src, args)
 	a := i.queryCall(src, call)
 	low := strings.ToLower(src)
-	if i.planted || crc32.ChecksumIEEE([]byte(src))%8 != 0 || !strings.HasPrefix(low, "select") && !strings.HasPrefix(low, "with") || strings.Contains(low, "random") || strings.Contains(low, "now") || strings.Contains(low, "returning") {
+	// A write, and a select that reads the clock or random bytes, can give another answer each time.
+	differs := func(word string) bool { return strings.Contains(low, word) }
+	if i.planted || crc32.ChecksumIEEE([]byte(src))%8 != 0 || !strings.HasPrefix(low, "select") && !strings.HasPrefix(low, "with") ||
+		slices.ContainsFunc([]string{"insert", "update", "delete", "random", "now", "date", "time", "current"}, differs) {
 		return a
 	}
 	for range 2 {

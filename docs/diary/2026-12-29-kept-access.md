@@ -115,6 +115,12 @@ Two families on narrow topics. Both found the sign of the zero on their own.
 
 My tests of the definitions changed names, columns, and indexes, and never a definition that is nearly the same.
 
+Three checks failed late, on the tree that I thought was the last one:
+
+- `TestScan` of `/internal/sql/stmt/refusaltest`: `recognize.go:204: "count(*)" has no entry in stmt.Refusals`, and twenty more. `stmt.asciiLower` returned its argument where nothing changes, and the scan follows strings through a function that returns one. It now goes through `strings.ToLower`, which copies nothing either.
+- `TestEquivalent`: the list of equivalent mutants named conditions of `buildSink`, `build.ordered`, and `build.change` that had moved. Two entries still named a condition, but another one, so I checked each number by hand.
+- The runs of a select three times also took `select strftime('%f')`, which reads the clock, and a `with` in front of an insert. Both are left out now.
+
 ### What I learned
 
 The core knew this trap already: the comparison of rows in `/internal/core/cache.go` tests the sign beside `proto.Equal`.
