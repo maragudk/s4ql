@@ -528,10 +528,9 @@ func TestConn_tooBig(t *testing.T) {
 // after each statement, the tables after the end of each transaction, and the tables after a replay
 // of the log into an empty cache. The sequences run in parallel, as [runSequences] says.
 //
-// What the full run of each profile must reach is in testdata/reached/TestConn_differential.tsv,
-// and what the profiles must reach together in testdata/reached/TestConn_differential.kinds, as
-// [TestDifferential] says of its files: among it the selects with WHERE that [pair.bothWays] reads
-// both ways and the updates and deletes that it changes both ways, also in a read-only transaction,
+// What each profile must reach, and the profiles together, is in
+// testdata/reached/TestConn_differential, as [TestDifferential] says of its files: among it the
+// selects with WHERE that [pair.bothWays] reads both ways and the updates and deletes that it changes both ways, also in a read-only transaction,
 // which refuses a change; the commits and the roll backs of a write transaction whose update or
 // delete changed rows, and of one with a create index or a drop index; the statements of slices 10,
 // 11, and 12, which [pair.reach] counts again by the kind of the transaction; and the texts of
@@ -539,7 +538,8 @@ func TestConn_tooBig(t *testing.T) {
 // the end of each transaction, the commits of the instance and of the other instance, with their
 // annotations, must be the same, as [pair.sameLog] says.
 //
-// With S4QL_TEST_SHARD, it runs only the profiles of that shard, as [TestDifferential] does.
+// With S4QL_TEST_SHARD or S4QL_PROFILES, it runs and checks only the profiles of that shard or of
+// those names, as [TestDifferential] does.
 func TestConn_differential(t *testing.T) {
 	// So many sequences of each profile, and twice as many of the mixed profile and of the profiles
 	// of the clauses of slice 10, the defaults, and the values on the left, whose statements this test
@@ -559,7 +559,7 @@ func TestConn_differential(t *testing.T) {
 		return
 	}
 	shard := testshard.Get(t)
-	share := profileShare(shard, costs, t.Name())
+	share := stmttest.Chosen(t, profileShare(shard, costs, t.Name()))
 	merged, merging := stmttest.MergedRuns(t)
 	total := tally{}
 	runs := map[string]tally{}
@@ -635,25 +635,19 @@ func TestConn_differential(t *testing.T) {
 		// A sequence that failed counted only some of its statements, so no count is checked or written.
 		return
 	}
-	switch {
-	case slow():
+	if slow() {
 		noRecount(t)
-	case len(share) < len(stmttest.Profiles):
-		path := filepath.Join("testdata", "reached", t.Name())
-		counts := map[string]map[string]int{}
-		for name, y := range runs {
-			counts[name] = y
-		}
-		checkShare(t, stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv"}, names, counts)
-		stmttest.SaveRuns(t, shard, share, runs)
-	default:
-		checkReached(t, "What each profile of TestConn_differential of the engine reaches in its full run.", names, runs, false)
+		return
+	}
+	if len(runs) == len(stmttest.Profiles) {
 		for _, kind := range []string{"update attempt to write a readonly database", "update with a parameter attempt to write a readonly database", "delete attempt to write a readonly database"} {
 			if total[kind] == 0 {
 				t.Errorf("no statement has the outcome %q", kind)
 			}
 		}
 	}
+	checkReached(t, everyProfile(), runs, false)
+	stmttest.SaveRuns(t, shard, share, runs)
 }
 
 // txDifferential runs n statements of the sequence of seed, in transactions, as

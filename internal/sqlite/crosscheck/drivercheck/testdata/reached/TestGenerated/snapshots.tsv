@@ -1,0 +1,261 @@
+# What snapshots of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+28	9	addcolumn attempt to write a readonly database
+39	13	addcolumn duplicate column name
+49	16	addcolumn no such table
+111	37	addcolumn ok
+201	67	begin ok
+3	1	beside a write transaction: select ok with rows
+156	52	call begin
+11	3	call begin in a transaction
+5	1	call begin read-only in a transaction
+1239	413	call exec
+605	201	call exec with arguments
+518	172	call prepare, exec
+286	95	call prepare, exec several times
+158	52	call prepare, exec several times with arguments
+272	90	call prepare, exec with arguments
+64	21	call prepare, query
+14	4	call prepare, query with arguments
+107	35	call query
+53	17	call query row
+9	3	call query row with arguments
+14	4	call query with arguments
+3445	1148	compared with SQLite
+18	6	createindex already exists
+20	6	createindex attempt to write a readonly database
+20	6	createindex no such column
+48	16	createindex no such table
+106	35	createindex ok
+4	1	dropindex attempt to write a readonly database
+82	27	dropindex ok
+76	25	droptable ok
+201	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+13	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+10	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+28	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+27	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+61	20	insert no such table
+190	63	insert ok
+26	8	insert with a parameter UNIQUE constraint failed
+228	76	insert with a parameter no such table
+691	230	insert with a parameter ok
+11	3	reached: <= on another column ok
+6	2	reached: <= on the key ok
+45	15	reached: = on another column ok
+4	1	reached: = on the key ok
+11	3	reached: > on another column ok
+3	1	reached: > on the key ok
+12	4	reached: LIMIT that cuts
+11	3	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+168	56	reached: NULL argument into a column that takes NULL ok
+64	21	reached: NULL given for a column with a default, which takes NULL ok
+13	4	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+46	15	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+127	42	reached: NULL literal into a column that takes NULL ok
+51	17	reached: ORDER BY that gives two rows or more
+5	1	reached: SET of a column that the table does not have no such column
+2	-	reached: WHERE that gives every row of a table with rows
+13	4	reached: WHERE that gives no row of a table with rows
+26	8	reached: WHERE that gives some rows of a table
+10	3	reached: WHERE that reads a scan of every row ok
+10	3	reached: aggregates: ok in a write transaction after its own writes
+32	10	reached: argument NULL as *[]uint8
+41	13	reached: argument NULL as *float64
+37	12	reached: argument NULL as *int64
+35	11	reached: argument NULL as *sql.NullString
+31	10	reached: argument NULL as *string
+27	9	reached: argument NULL as sql.NullFloat64
+30	10	reached: argument NULL as sql.NullInt64
+41	13	reached: argument NULL as sql.NullString
+32	10	reached: argument NULL as sql.Null[[]uint8]
+149	49	reached: argument []uint8
+19	6	reached: argument empty []byte
+29	9	reached: argument empty string
+74	24	reached: argument float64
+1	-	reached: argument float64 -0.0
+780	260	reached: argument int64
+34	11	reached: argument nil
+270	90	reached: argument string
+2	-	reached: comparison with argument []uint8 ok
+1	-	reached: comparison with argument empty []byte ok
+1	-	reached: comparison with argument empty string ok
+5	1	reached: comparison with argument float64 ok
+26	8	reached: comparison with argument int64 ok
+5	1	reached: comparison with argument string ok
+3	1	reached: comparison with literal blob ok
+28	9	reached: comparison with literal integer ok
+1	-	reached: comparison with literal real ok
+8	2	reached: comparison with literal text ok
+39	13	reached: count(*): by full table scan
+1	-	reached: count(*): ok in a read-only transaction
+10	3	reached: count(*): ok in a write transaction after its own writes
+8	2	reached: count(*): ok in a write transaction before writes
+35	11	reached: count(*): ok through Query
+4	1	reached: count(*): ok through QueryRow
+39	13	reached: count(*): ok without alias
+18	6	reached: count(*): ok, 0 rows on an empty table
+21	7	reached: count(*): ok, all rows without WHERE
+4	1	reached: create index if not exists attempt to write a readonly database
+44	14	reached: create index if not exists did its work
+10	3	reached: create index if not exists did nothing: an index of the name exists
+7	2	reached: create index if not exists no such column
+18	6	reached: create index if not exists no such table
+17	5	reached: delete WHERE that reads a get of one key ok, rows changed
+17	5	reached: delete with WHERE attempt to write a readonly database
+89	29	reached: delete with WHERE ok, no row found
+40	13	reached: delete with WHERE ok, rows changed
+7	2	reached: delete without WHERE ok, no row found
+8	2	reached: delete without WHERE ok, rows changed
+17	5	reached: drop index if exists did its work
+45	15	reached: drop index if exists did nothing: no index of the name exists
+6	2	reached: drop table if exists attempt to write a readonly database
+48	16	reached: drop table if exists did its work
+10	3	reached: drop table if exists did nothing: no table of the name exists
+3	1	reached: foreign keys: delete from a child
+14	4	reached: foreign keys: delete from a parent, with cascade
+9	3	reached: foreign keys: delete from a parent, with cascade and set null
+1	-	reached: foreign keys: delete from a parent, with cascade that fails
+8	2	reached: foreign keys: delete from a parent, with no action
+1	-	reached: foreign keys: delete from a parent, with no action that fails
+1	-	reached: foreign keys: delete from a parent, with no action that fails: FOREIGN KEY constraint failed
+13	4	reached: foreign keys: delete from a parent, with set null
+6	2	reached: foreign keys: delete from a parent, with set null that fails
+22	7	reached: foreign keys: do nothing into a child
+42	14	reached: foreign keys: do nothing into a child and parent
+100	33	reached: foreign keys: do nothing into a parent of several rows
+22	7	reached: foreign keys: update of no column of a key
+5	1	reached: foreign keys: update of no column of a key that fails
+9	3	reached: insert into BLOB UNIQUE constraint failed
+13	4	reached: insert into BLOB attempt to write a readonly database
+33	11	reached: insert into BLOB ok
+8	2	reached: insert into INT UNIQUE constraint failed
+47	15	reached: insert into INT attempt to write a readonly database
+123	41	reached: insert into INT ok
+5	1	reached: insert into INTEGER UNIQUE constraint failed
+4	1	reached: insert into INTEGER attempt to write a readonly database
+48	16	reached: insert into INTEGER ok
+4	1	reached: insert into TEXT UNIQUE constraint failed
+24	8	reached: insert into TEXT ok
+6	2	reached: insert that computes a default expression: UNIQUE constraint failed
+2	-	reached: insert that computes a default expression: attempt to write a readonly database
+6	2	reached: insert that computes a default expression: ok
+65	21	reached: insert that computes the default expression of the key: ok
+16	5	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+97	32	reached: insert that leaves out a column that takes NULL ok
+19	6	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok
+37	12	reached: insert that leaves out a column with a default of blob ok
+8	2	reached: insert that leaves out a column with a default of integer attempt to write a readonly database
+52	17	reached: insert that leaves out a column with a default of integer ok
+26	8	reached: insert that leaves out a column with a default of real ok
+50	16	reached: insert that leaves out a column with a default of text ok
+6	2	reached: insert that leaves out a column with a default that an index holds ok
+10	3	reached: insert that leaves out the key with a default UNIQUE constraint failed
+31	10	reached: insert that leaves out the key with a default ok
+26	8	reached: insert with a list UNIQUE constraint failed
+64	21	reached: insert with a list attempt to write a readonly database
+228	76	reached: insert with a list ok
+11	3	reached: listed: SQLite's error when it prepares the text
+3	1	reached: listed: in a read-only transaction
+15	5	reached: listed: in a write transaction
+39	13	reached: listed: rows
+109	36	reached: literal blob
+20	6	reached: literal empty blob
+17	5	reached: literal empty text
+585	195	reached: literal integer
+256	85	reached: literal null
+61	20	reached: literal real
+229	76	reached: literal text
+71	23	reached: rows: do nothing whose row meets an earlier one
+270	90	reached: rows: do nothing: fails
+653	217	reached: rows: do nothing: ok
+96	32	reached: rows: insert: attempt to write a readonly database
+174	58	reached: rows: insert: no such table
+653	217	reached: rows: insert: ok
+113	37	reached: rows: through exec: fails
+277	92	reached: rows: through exec: ok
+14	4	reached: rows: through prepare outside, exec in the transaction: fails
+81	27	reached: rows: through prepare, exec several times: fails
+224	74	reached: rows: through prepare, exec several times: ok
+62	20	reached: rows: through prepare, exec: fails
+135	45	reached: rows: through prepare, exec: ok
+8	2	reached: select * of 2 columns ok
+14	4	reached: select * of 3 columns ok
+63	21	reached: select * with NULL ok
+131	43	reached: select of names ok
+27	9	reached: select of names with NULL ok
+14	4	reached: several statements through prepare, exec not supported
+2	-	reached: several statements through prepare, exec several times not supported
+3	1	reached: several statements: 5 statements failed
+144	48	reached: several statements: 5 statements ok
+290	96	reached: several statements: createindex that ran
+724	241	reached: several statements: createtable that ran
+3	1	reached: several statements: failed
+1	-	reached: several statements: failed after a statement ran: attempt to write a readonly database
+144	48	reached: several statements: ok
+364	121	reached: table read back after an update or a delete
+11	3	reached: update WHERE that reads a get of one key ok, rows changed
+19	6	reached: update with WHERE attempt to write a readonly database
+46	15	reached: update with WHERE ok, no row found
+97	32	reached: update with WHERE ok, rows changed
+14	4	reached: upsert do nothing on a conflict ok
+108	36	reached: upsert do nothing without a conflict ok
+2	-	reached: upsert do update on a conflict in a write transaction ok
+4	1	reached: upsert do update on a conflict ok
+36	12	reached: upsert do update without a conflict ok
+45	15	reached: upsert in a read-only transaction attempt to write a readonly database
+40	13	reached: upsert prepared and run again ok
+177	59	reached: upsert with DO NOTHING that computes a default expression: ok
+16	5	reached: upsert with DO UPDATE that computes a default expression: ok
+60	20	read-only transaction begin ok
+21	7	read-only transaction commit ok on a pinned connection
+19	6	read-only transaction commit ok through the pool
+9	3	read-only transaction rollback ok on a pinned connection
+11	3	read-only transaction rollback ok through the pool
+33	11	read-only transaction: call prepare outside, exec in the transaction
+4	1	read-only transaction: call prepare outside, query in the transaction
+16	5	read-only transaction: call prepare, exec several times with arguments
+10	3	read-only transaction: droptable attempt to write a readonly database
+50	16	read-only transaction: insert attempt to write a readonly database
+3	1	read-only transaction: insert no such table
+110	36	read-only transaction: insert with a parameter attempt to write a readonly database
+3	1	read-only transaction: insert with a parameter while rows are open
+3	1	read-only transaction: reached: several statements: failed
+5	1	read-only transaction: rows left open
+7	2	read-only transaction: select ok with rows
+2	-	select no rows
+54	18	select no such table
+208	69	select ok
+126	42	select ok with rows
+141	47	write transaction begin ok
+20	6	write transaction commit ok after a create table
+8	2	write transaction commit ok after a drop table
+38	12	write transaction commit ok after a failed call
+48	16	write transaction commit ok after an insert
+38	12	write transaction commit ok on a pinned connection
+48	16	write transaction commit ok through the pool
+2	-	write transaction commit ok while rows are open
+11	3	write transaction rollback ok after a create table
+6	2	write transaction rollback ok after a drop table
+29	9	write transaction rollback ok after a failed call
+28	9	write transaction rollback ok after an insert
+26	8	write transaction rollback ok on a pinned connection
+29	9	write transaction rollback ok through the pool
+3	1	write transaction rollback ok while rows are open
+154	51	write transaction: call exec with arguments
+34	11	write transaction: call prepare outside, exec in the transaction with arguments
+2	-	write transaction: call prepare outside, query in the transaction with arguments
+45	15	write transaction: call prepare, exec several times with arguments
+87	29	write transaction: call prepare, exec with arguments
+3	1	write transaction: call prepare, query with arguments
+7	2	write transaction: call query beside the transaction
+2	-	write transaction: call query row with arguments
+57	19	write transaction: call query, rows left open
+26	8	write transaction: droptable ok
+19	6	write transaction: insert no such table
+88	29	write transaction: insert ok
+1	-	write transaction: insert while rows are open
+206	68	write transaction: insert with a parameter ok
+38	12	write transaction: reached: several statements: ok
+29	9	write transaction: rows left open
+34	11	write transaction: select ok with rows after a write of the transaction
+3	1	write transaction: select while rows are open

@@ -1,0 +1,105 @@
+# What unionorder of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+450	150	begin ok
+17	5	beside a write transaction: select ok with rows
+368	122	call begin
+18	6	call begin in a transaction
+11	3	call begin read-only in a transaction
+1515	505	call exec
+659	219	call prepare, exec
+335	111	call prepare, exec several times
+736	245	call prepare, query
+1384	461	call query
+689	229	call query row
+6124	2041	compared with SQLite
+6	2	createindex attempt to write a readonly database
+24	8	createindex no such table
+347	115	createindex ok
+1166	388	createtable ok
+55	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+26	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+8	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+146	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+679	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+78	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+2	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+62	20	insert no such table
+877	292	insert ok
+3	1	reached: create index if not exists attempt to write a readonly database
+142	47	reached: create index if not exists did its work
+130	43	reached: create index if not exists did nothing: an index of the name exists
+19	6	reached: create index if not exists no such table
+16	5	reached: create table if not exists attempt to write a readonly database
+438	146	reached: create table if not exists did its work
+463	154	reached: create table if not exists did nothing: a table of the name exists
+107	35	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+19	6	reached: delete with WHERE attempt to write a readonly database
+61	20	reached: delete with WHERE ok, no row found
+107	35	reached: delete with WHERE ok, rows changed
+357	119	reached: listed: SQLite's error when it prepares the text
+331	110	reached: listed: in a read-only transaction
+700	233	reached: listed: in a write transaction
+146	48	reached: rows: do nothing: fails
+877	292	reached: rows: do nothing: ok
+84	28	reached: rows: insert: attempt to write a readonly database
+62	20	reached: rows: insert: no such table
+877	292	reached: rows: insert: ok
+69	23	reached: rows: through exec: fails
+402	134	reached: rows: through exec: ok
+19	6	reached: rows: through prepare outside, exec in the transaction: fails
+28	9	reached: rows: through prepare, exec several times: fails
+249	83	reached: rows: through prepare, exec several times: ok
+30	10	reached: rows: through prepare, exec: fails
+209	69	reached: rows: through prepare, exec: ok
+533	177	reached: table read back after an update or a delete
+241	80	reached: unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+76	25	reached: unionorder: body of a UNION and a UNION ALL with a sum: ran
+212	70	reached: unionorder: body of a UNION and a UNION ALL with a sum: refused
+537	179	reached: unionorder: body of a UNION and a UNION ALL: ran
+332	110	reached: unionorder: body of a UNION and a UNION ALL: refused
+517	172	reached: unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+307	102	reached: unionorder: body of a join of a UNION ALL with a sum: ran
+63	21	reached: unionorder: body of a join of a UNION ALL: ran
+669	223	reached: unionorder: groups of a repeated term: ran
+211	70	reached: unionorder: statement of a UNION and a UNION ALL: ran
+135	45	reached: unionorder: statement of a UNION and a UNION ALL: refused
+276	92	reached: update WHERE that reads a get of one key ok, rows changed
+37	12	reached: update with WHERE attempt to write a readonly database
+110	36	reached: update with WHERE ok, no row found
+276	92	reached: update with WHERE ok, rows changed
+133	44	read-only transaction begin ok
+42	14	read-only transaction commit ok on a pinned connection
+50	16	read-only transaction commit ok through the pool
+19	6	read-only transaction rollback ok on a pinned connection
+22	7	read-only transaction rollback ok through the pool
+35	11	read-only transaction: call prepare outside, exec in the transaction
+42	14	read-only transaction: call prepare outside, query in the transaction
+19	6	read-only transaction: createtable attempt to write a readonly database
+84	28	read-only transaction: insert attempt to write a readonly database
+13	4	read-only transaction: insert no such table
+75	25	read-only transaction: rows left open
+125	41	read-only transaction: select ok with rows
+31	10	select no rows
+357	119	select no such table
+1676	558	select ok
+1259	419	select ok with rows
+317	105	write transaction begin ok
+46	15	write transaction commit ok after a create table
+107	35	write transaction commit ok after a failed call
+47	15	write transaction commit ok after an insert
+99	33	write transaction commit ok on a pinned connection
+121	40	write transaction commit ok through the pool
+29	9	write transaction commit ok while rows are open
+20	6	write transaction rollback ok after a create table
+43	14	write transaction rollback ok after a failed call
+26	8	write transaction rollback ok after an insert
+55	18	write transaction rollback ok on a pinned connection
+42	14	write transaction rollback ok through the pool
+20	6	write transaction rollback ok while rows are open
+53	17	write transaction: call query beside the transaction
+406	135	write transaction: call query, rows left open
+176	58	write transaction: createtable ok
+19	6	write transaction: insert no such table
+194	64	write transaction: insert ok
+156	52	write transaction: rows left open
+53	17	write transaction: select ok with rows after a write of the transaction
+85	28	write transaction: select while rows are open

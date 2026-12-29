@@ -1,0 +1,297 @@
+# What textfns of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+277	92	begin ok
+10	3	beside a write transaction: select ok with rows
+227	75	call begin
+10	3	call begin in a transaction
+12	4	call begin read-only in a transaction
+1183	394	call exec
+101	33	call exec with arguments
+422	140	call prepare, exec
+227	75	call prepare, exec several times
+18	6	call prepare, exec several times with arguments
+46	15	call prepare, exec with arguments
+459	153	call prepare, query
+58	19	call prepare, query with arguments
+948	316	call query
+440	146	call query row
+62	20	call query row with arguments
+131	43	call query with arguments
+4395	1465	compared with SQLite
+3	1	createindex attempt to write a readonly database
+17	5	createindex no such table
+136	45	createindex ok
+496	165	createtable ok
+156	52	droptable ok
+62	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+18	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+6	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+122	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+125	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+15	5	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+7	=	excused: an insert that computes a default, checked against s4ql's rule
+51	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+1	=	excused: an upsert refused by the rules of its types, checked against s4ql's rules
+27	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
+96	32	insert UNIQUE constraint failed
+113	37	insert no such table
+624	208	insert ok
+1	-	insert with a parameter argument of a type not supported
+17	5	insert with a parameter no such table
+135	45	insert with a parameter ok
+103	34	other not supported
+17	5	reached: aggregates: avg by full table scan
+1	-	reached: aggregates: avg by index equality
+2	-	reached: aggregates: avg by primary key range
+12	4	reached: aggregates: avg integer
+8	2	reached: aggregates: avg no rows
+7	2	reached: aggregates: avg with NULL left out
+3	1	reached: aggregates: count(x) blob
+8	2	reached: aggregates: count(x) integer
+5	1	reached: aggregates: count(x) no rows
+4	1	reached: aggregates: count(x) real
+8	2	reached: aggregates: count(x) text
+4	1	reached: aggregates: count(x) with NULL left out
+116	38	reached: aggregates: expression over results
+25	8	reached: aggregates: expression over sum
+12	4	reached: aggregates: max(x) integer
+19	6	reached: aggregates: max(x) no rows
+37	12	reached: aggregates: max(x) text
+17	5	reached: aggregates: max(x) with NULL left out
+25	8	reached: aggregates: min(x) integer
+13	4	reached: aggregates: min(x) no rows
+16	5	reached: aggregates: min(x) text
+13	4	reached: aggregates: min(x) with NULL left out
+28	9	reached: aggregates: min/max tie at winner
+7	2	reached: aggregates: min/max winner first
+47	15	reached: aggregates: min/max winner in the middle
+4	1	reached: aggregates: min/max winner last
+9	3	reached: aggregates: ok in a write transaction after its own writes
+16	5	reached: aggregates: repeated aggregate
+6	2	reached: aggregates: sum after own writes
+61	20	reached: aggregates: sum by full table scan
+2	-	reached: aggregates: sum by index equality
+1	-	reached: aggregates: sum by primary key range
+56	18	reached: aggregates: sum integer
+8	2	reached: aggregates: sum no rows
+34	11	reached: aggregates: sum with NULL left out
+132	44	reached: count(*): by full table scan
+3	1	reached: count(*): by index equality
+5	1	reached: count(*): by primary key range
+17	5	reached: count(*): ok in a read-only transaction
+9	3	reached: count(*): ok in a write transaction after its own writes
+20	6	reached: count(*): ok in a write transaction before writes
+122	40	reached: count(*): ok through Query
+18	6	reached: count(*): ok through QueryRow
+140	46	reached: count(*): ok with alias
+140	46	reached: count(*): ok with multiple count(*) columns
+140	46	reached: count(*): ok without alias
+3	1	reached: count(*): ok, 0 rows on an empty table
+6	2	reached: count(*): ok, 0 rows with WHERE filtering all rows
+1	-	reached: count(*): ok, all rows with WHERE
+27	9	reached: count(*): ok, all rows without WHERE
+8	2	reached: count(*): ok, some rows
+8	2	reached: evaluation error justified by SQLite's result of its operator: s4ql: integer overflow
+4	1	reached: evaluation error justified by SQLite's result of its operator: s4ql: real result that is not finite
+806	268	reached: functions: a function in DEFAULT
+216	72	reached: functions: a function in DO UPDATE
+230	76	reached: functions: a function in GROUP BY
+80	26	reached: functions: a function in HAVING
+242	80	reached: functions: a function in ON
+481	160	reached: functions: a function in ORDER BY
+301	100	reached: functions: a function in SET
+1431	477	reached: functions: a function in WHERE
+469	156	reached: functions: a function in an aggregate
+3562	1187	reached: functions: a function in the select list
+400	133	reached: functions: a function of an aggregate
+292	97	reached: functions: abs
+456	152	reached: functions: cast as BLOB
+366	122	reached: functions: cast as INTEGER
+281	93	reached: functions: cast as REAL
+323	107	reached: functions: cast as TEXT
+156	52	reached: functions: char
+9	3	reached: functions: follows a refusal: CAST to numeric
+10	3	reached: functions: follows a refusal: NULL as the replacement
+7	2	reached: functions: follows a refusal: NULL for a text
+9	3	reached: functions: follows a refusal: a blob for a text
+8	2	reached: functions: follows a refusal: a column of numbers for a text
+10	3	reached: functions: follows a refusal: a column of numbers for a text in WHERE
+9	3	reached: functions: follows a refusal: a column of reals for an integer
+7	2	reached: functions: follows a refusal: a number for a text
+11	3	reached: functions: follows a refusal: a number for a text in SET
+8	2	reached: functions: follows a refusal: a text and a blob in instr
+16	5	reached: functions: follows a refusal: a text for a number
+6	2	reached: functions: follows a refusal: a text for an integer
+15	5	reached: functions: follows a refusal: another type of CAST for integers
+13	4	reached: functions: follows a refusal: another type of CAST for text
+7	2	reached: functions: follows a refusal: arithmetic of reals for an integer
+16	5	reached: functions: follows a refusal: char without an argument
+17	5	reached: functions: follows a refusal: several types in max
+336	112	reached: functions: instr
+768	256	reached: functions: length
+214	71	reached: functions: ltrim
+345	115	reached: functions: max
+279	93	reached: functions: min
+217	72	reached: functions: octet_length
+11	3	reached: functions: refused: CAST to numeric
+8	2	reached: functions: refused: NULL as the replacement
+10	3	reached: functions: refused: NULL for a text
+10	3	reached: functions: refused: a blob for a text
+7	2	reached: functions: refused: a column of numbers for a text
+16	5	reached: functions: refused: a column of numbers for a text in WHERE
+8	2	reached: functions: refused: a column of reals for an integer
+9	3	reached: functions: refused: a number for a text
+8	2	reached: functions: refused: a number for a text in SET
+9	3	reached: functions: refused: a text and a blob in instr
+15	5	reached: functions: refused: a text for a number
+6	2	reached: functions: refused: a text for an integer
+17	5	reached: functions: refused: another type of CAST for integers
+14	4	reached: functions: refused: another type of CAST for text
+8	2	reached: functions: refused: arithmetic of reals for an integer
+16	5	reached: functions: refused: char without an argument
+15	5	reached: functions: refused: several types in max
+531	177	reached: functions: replace
+484	161	reached: functions: round
+195	65	reached: functions: rtrim
+942	314	reached: functions: substr
+335	111	reached: functions: substring
+271	90	reached: functions: trim
+271	90	reached: functions: typeof
+192	64	reached: functions: unicode
+564	188	reached: functions: upper
+4	1	reached: groups: HAVING keeps some
+6	2	reached: groups: NULL aggregate HAVING rejects a group
+15	5	reached: groups: NULL expression key
+16	5	reached: groups: NULL key
+1	-	reached: groups: after own writes
+14	4	reached: groups: aggregate HAVING on expression groups
+3	1	reached: groups: aggregate HAVING on ranked column groups
+17	5	reached: groups: aggregate HAVING rejects a group
+7	2	reached: groups: aggregate and key order
+13	4	reached: groups: aggregate ascending
+6	2	reached: groups: aggregate descending
+19	6	reached: groups: aggregate order without LIMIT
+2	-	reached: groups: ascending index forward
+1	-	reached: groups: descending index backward
+1	-	reached: groups: descending index forward
+6	2	reached: groups: expression ordered by aggregate
+22	7	reached: groups: expression total order
+12	4	reached: groups: expression unordered
+1	-	reached: groups: key arithmetic
+1	-	reached: groups: key hex
+2	-	reached: groups: no result
+46	15	reached: groups: one expression
+1	-	reached: groups: one result
+19	6	reached: groups: order by aggregate alias
+16	5	reached: groups: order by expression key
+26	8	reached: groups: result alias
+25	8	reached: groups: several results
+7	2	reached: groups: shared NULL key
+6	2	reached: groups: sort backward
+8	2	reached: groups: sort forward
+1	-	reached: groups: sort inside a group
+7	2	reached: joins: condition of ON on the left table alone that decides a match
+53	17	reached: joins: first row of a join
+78	26	reached: joins: inner join
+18	6	reached: joins: inner join with GROUP BY
+12	4	reached: joins: inner join with an aggregate
+15	5	reached: joins: inner join: a NULL that supplies the lookup
+47	15	reached: joins: inner join: lookup by an index
+31	10	reached: joins: inner join: lookup by the primary key
+19	6	reached: joins: inner join: several matches of one row
+140	46	reached: joins: left join
+17	5	reached: joins: left join with GROUP BY
+25	8	reached: joins: left join with an aggregate
+26	8	reached: joins: left join: a NULL that supplies the lookup
+92	30	reached: joins: left join: lookup by an index
+48	16	reached: joins: left join: lookup by the primary key
+43	14	reached: joins: left join: several matches of one row
+93	31	reached: joins: left row with a match
+104	34	reached: joins: left row without a match
+14	4	reached: joins: loops backward and backward
+14	4	reached: joins: loops backward and forward
+21	7	reached: joins: loops forward and backward
+13	4	reached: joins: loops forward and forward
+3	1	reached: joins: refused by the rules: join without a lookup
+19	6	reached: joins: refused by the rules: left join without a lookup
+22	7	reached: joins: row of NULLs that WHERE rejects
+16	5	reached: joins: sorted order
+20	6	reached: joins: sorted order with LIMIT
+139	46	reached: listed: SQLite's error when it prepares the text
+14	4	reached: listed: a failure at a later row
+39	13	reached: listed: a failure at the first row
+4	1	reached: listed: a key of the sort failed
+88	29	reached: listed: a select sorted by an alias of an expression
+178	59	reached: listed: a select without FROM
+147	49	reached: listed: in a read-only transaction
+300	100	reached: listed: in a write transaction
+169	56	reached: listed: no row
+103	34	reached: listed: refused by the rules
+753	251	reached: listed: rows
+7	2	reached: several statements: 5 statements failed
+58	19	reached: several statements: 5 statements ok
+89	29	reached: several statements: createindex that ran
+195	65	reached: several statements: createtable that ran
+7	2	reached: several statements: failed
+7	2	reached: several statements: failed after a statement ran: attempt to write a readonly database
+174	58	reached: several statements: insert that ran
+58	19	reached: several statements: ok
+65	21	reached: several statements: statements that depend on each other first
+3	1	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+250	83	reached: table read back after an update or a delete
+78	26	read-only transaction begin ok
+22	7	read-only transaction commit ok on a pinned connection
+24	8	read-only transaction commit ok through the pool
+18	6	read-only transaction rollback ok on a pinned connection
+14	4	read-only transaction rollback ok through the pool
+9	3	read-only transaction: call prepare outside, exec in the transaction
+14	4	read-only transaction: call prepare outside, query in the transaction
+1	-	read-only transaction: call prepare, exec several times with arguments
+19	6	read-only transaction: createtable attempt to write a readonly database
+4	1	read-only transaction: droptable attempt to write a readonly database
+38	12	read-only transaction: insert attempt to write a readonly database
+41	13	read-only transaction: insert no such table
+7	2	read-only transaction: insert with a parameter attempt to write a readonly database
+2	-	read-only transaction: insert with a parameter while rows are open
+7	2	read-only transaction: reached: several statements: failed
+42	14	read-only transaction: rows left open
+68	22	read-only transaction: select ok with rows
+77	25	select no rows
+175	58	select no such table
+1416	472	select ok
+935	311	select ok with rows
+199	66	write transaction begin ok
+27	9	write transaction commit ok after a create table
+18	6	write transaction commit ok after a drop table
+54	18	write transaction commit ok after a failed call
+49	16	write transaction commit ok after an insert
+69	23	write transaction commit ok on a pinned connection
+72	24	write transaction commit ok through the pool
+19	6	write transaction commit ok while rows are open
+9	3	write transaction rollback ok after a create table
+8	2	write transaction rollback ok after a drop table
+23	7	write transaction rollback ok after a failed call
+19	6	write transaction rollback ok after an insert
+31	10	write transaction rollback ok on a pinned connection
+27	9	write transaction rollback ok through the pool
+20	6	write transaction rollback ok while rows are open
+23	7	write transaction: call exec with arguments
+5	1	write transaction: call prepare outside, exec in the transaction with arguments
+6	2	write transaction: call prepare outside, query in the transaction with arguments
+5	1	write transaction: call prepare, exec several times with arguments
+9	3	write transaction: call prepare, exec with arguments
+3	1	write transaction: call prepare, query with arguments
+30	10	write transaction: call query beside the transaction
+4	1	write transaction: call query row with arguments
+7	2	write transaction: call query with arguments
+257	85	write transaction: call query, rows left open
+39	13	write transaction: createtable ok
+33	11	write transaction: droptable ok
+22	7	write transaction: insert UNIQUE constraint failed
+32	10	write transaction: insert no such table
+98	32	write transaction: insert ok
+9	3	write transaction: insert while rows are open
+30	10	write transaction: insert with a parameter ok
+11	3	write transaction: reached: several statements: ok
+139	46	write transaction: rows left open
+83	27	write transaction: select ok with rows after a write of the transaction
+48	16	write transaction: select while rows are open

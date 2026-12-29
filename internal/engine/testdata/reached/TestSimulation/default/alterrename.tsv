@@ -1,0 +1,202 @@
+# What default/alterrename of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+221	73	NULL values in the log
+3157	1052	SQLite's error
+41	13	close and open
+655	218	commits
+52	17	commits of an insert that computed a default expression
+236	78	commits of more than one statement
+169	56	commits with a parameter
+1491	497	committed writes
+21	7	crash, then a copy of the cache
+19	6	crash, then an empty cache
+18	6	crash, then an empty cache, of a log with an index
+21	7	create index: 1/1: no such column: …
+29	9	create index: 1/1: no such table: …
+8	2	create index: 8/8: attempt to write a readonly database
+658	219	create index: ok
+102	34	create tables with a default expression in the log
+216	72	create tables with a default in the log
+18	6	deletes read by an index
+20	6	drop index: ok
+110	36	failed: no lease
+5	1	failed: stopped
+40	13	failed: timeout
+41	13	fault: broken read
+16	5	fault: conflict
+19	6	fault: cut-off
+91	30	fault: lost request
+78	26	fault: lost response
+56	18	fault: no answer
+9	3	fault: outage
+152	50	fault: slow way
+2	-	fault: write applied after a crash
+14	4	fault: write applied after its caller gave up
+61	20	fault: write stuck in the network
+4	1	foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
+30	10	foreign keys: refused: that are not unique together
+13	4	indexes dropped while the rows of a query that read by them were open
+40	=	integrity checks after a crash
+40	=	integrity checks after the replay
+80	=	integrity checks at the end
+647	215	not run
+50	16	pending
+213	71	query not read to its end
+295	98	read-only transactions
+52	17	refused for the type
+225	75	renames in a read-only transaction, judged by the rules
+811	270	renames in a write transaction, judged by the rules
+137	45	renames of its own that changes nothing, judged by the rules
+82	27	renames of the log, judged by the rules
+21	7	renames: column of a unique set: renamed
+2	-	renames: column of an index, that references: renamed
+12	4	renames: column of an index, with a default: renamed
+4	1	renames: column of an index: attempt to write a readonly database
+23	7	renames: column of an index: renamed
+6	2	renames: column of the key, that is referenced: attempt to write a readonly database
+35	11	renames: column of the key, that is referenced: renamed
+5	1	renames: column of the key: attempt to write a readonly database
+51	17	renames: column of the key: renamed
+12	4	renames: column that references: renamed
+3	1	renames: column with a default: attempt to write a readonly database
+5	1	renames: column with a default: duplicate column name
+62	20	renames: column with a default: renamed
+4	1	renames: column: attempt to write a readonly database
+67	22	renames: column: no such column
+287	95	renames: column: no such table
+11	3	renames: column: renamed
+4	1	renames: createindex that names what a rename named: no such table
+9	3	renames: delete from a child that changes no row
+10	3	renames: delete from a child that changes rows
+5	1	renames: delete from a parent, with cascade that changes no row
+10	3	renames: delete from a parent, with cascade that changes rows
+6	2	renames: delete from a parent, with no action that changes no row
+10	3	renames: delete from a parent, with no action that changes rows
+7	2	renames: delete from a parent, with set null that changes rows
+3	1	renames: delete that names what a rename named: no such column
+36	12	renames: delete that names what a rename named: no such table
+9	3	renames: delete that names what a rename named: ok
+33	11	renames: do nothing into a child and parent of several rows that changes no row
+78	26	renames: do nothing into a child and parent of several rows that changes rows
+19	6	renames: do nothing into a child of several rows that changes no row
+41	13	renames: do nothing into a child of several rows that changes rows
+4	1	renames: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+62	20	renames: do nothing into a parent of several rows that changes no row
+36	12	renames: do nothing into a parent of several rows that changes rows
+6	2	renames: do nothing into a parent that changes rows
+1	-	renames: dropindex that names what a rename named: index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped
+12	4	renames: inner join
+7	2	renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
+25	8	renames: insert into a child and parent that changes rows
+10	3	renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+8	2	renames: insert into a child and parent that fails: NOT NULL constraint failed
+13	4	renames: insert into a child that changes rows
+5	1	renames: insert into a parent of several rows that changes rows
+11	3	renames: insert into a parent that changes rows
+14	4	renames: insert that names what a rename named: attempt to write a readonly database
+30	10	renames: insert that names what a rename named: has no column named
+149	49	renames: insert that names what a rename named: no such table
+104	34	renames: insert that names what a rename named: ok
+3	1	renames: left join
+2	-	renames: left row with a match
+208	69	renames: select by a key of one column
+60	20	renames: select by an index
+17	5	renames: select by an index and a range
+79	26	renames: select by every row
+4	1	renames: select by no row
+31	10	renames: select in sorted order
+65	21	renames: select that names what a rename named: no such column
+263	87	renames: select that names what a rename named: no such table
+156	52	renames: select that names what a rename named: ok
+39	13	renames: select with an aggregate
+211	70	renames: select with rows
+93	31	renames: select without a row
+3	1	renames: table that is referenced: attempt to write a readonly database
+30	10	renames: table that is referenced: renamed
+17	5	renames: table that is referenced: there is already another table or index with this name
+8	2	renames: table that references and is referenced: attempt to write a readonly database
+57	19	renames: table that references and is referenced: renamed
+27	9	renames: table that references and is referenced: there is already another table or index with this name
+8	2	renames: table that references: attempt to write a readonly database
+34	11	renames: table that references: renamed
+10	3	renames: table that references: there is already another table or index with this name
+12	4	renames: table: attempt to write a readonly database
+223	74	renames: table: no such table
+94	31	renames: table: renamed
+27	9	renames: table: there is already another table or index with this name
+8	2	renames: update of columns that are referenced that changes no row
+4	1	renames: update of columns that reference that changes no row
+3	1	renames: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+11	3	renames: update of no column of a key that changes no row
+23	7	renames: update of no column of a key that changes rows
+6	2	renames: update that names what a rename named: no such column
+30	10	renames: update that names what a rename named: no such table
+6	2	renames: update that names what a rename named: ok
+12	4	renames: upsert of no column of a key of several rows that changes rows
+2	-	renames: upsert of no column of a key that changes rows
+39	13	replays of a log with an index
+886	295	rows of several columns
+99	33	selects read by an index
+33	11	selects with ORDER BY that gave rows
+97	32	selects with ORDER BY with SQLite's error
+52	17	skipped
+5951	1983	statements in a transaction
+914	304	statements of IF NOT EXISTS or IF EXISTS that did nothing
+422	140	statements of IF NOT EXISTS or IF EXISTS that did their work
+110	36	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+799	266	statements on an engine that forces an index path
+726	242	statements that do nothing in a transaction, compared with SQLite
+188	62	statements that do nothing, compared with SQLite
+627	209	statements with RETURNING
+115	38	statements with RETURNING in a transaction whose rows are compared with SQLite
+14	4	statements with RETURNING of their own that gave rows
+2	-	statements with RETURNING of their own through Query that failed in their write transaction
+3	1	statements with RETURNING of their own through Query whose outcome is unknown
+14	4	statements with RETURNING of their own whose rows are compared with the log
+77	25	statements with RETURNING that gave rows in a transaction
+21	7	statements with RETURNING that gave rows in a transaction that was rolled back
+421	140	statements with RETURNING with SQLite's error
+56	18	statements with arithmetic
+37	12	statements with arithmetic with SQLite's error
+3560	1186	succeeded
+567	189	texts of several statements in a transaction
+180	60	texts of several statements of their own
+96	32	texts of several statements that failed after a statement succeeded in a transaction
+55	18	texts of several statements that failed after a statement succeeded of their own
+64	21	texts of several statements that failed after a statement succeeded, as SQLite's error
+26	8	texts of several statements that failed after a statement succeeded, as failed
+44	14	texts of several statements that failed after a statement succeeded, as skipped
+17	5	texts of several statements that failed after a statement succeeded, as unknown
+125	41	texts of several statements that failed at their first statement in a transaction
+52	17	texts of several statements that failed at their first statement of their own
+346	115	texts of several statements that ran to their end in a transaction
+68	22	texts of several statements that ran to their end of their own
+2	-	texts of several statements whose call did not return after a statement succeeded
+63	21	texts of several statements with a commit of each of two statements or more
+19	6	texts of several statements with one commit
+745	248	transactions committed
+23	7	transactions not committed
+258	86	transactions rolled back
+15	5	transactions unknown
+27	9	unknown
+478	159	updates and deletes
+92	30	updates and deletes in a transaction whose count of changes is compared with SQLite
+8	2	updates and deletes of their own whose count of changes is compared with SQLite
+10	3	updates and deletes that change no row, compared with SQLite
+70	23	updates and deletes that succeeded and changed rows
+349	116	updates and deletes with SQLite's error
+13	4	updates read by an index
+9	3	updates with arithmetic that changed rows in a transaction
+2	-	updates with arithmetic that changed rows of their own
+14	4	updates with arithmetic that succeeded in a transaction
+2	-	updates with arithmetic that succeeded of their own
+1143	381	upserts
+352	117	upserts in a transaction whose count of changes is compared with SQLite
+28	9	upserts of their own in the log, checked by the rules
+27	9	upserts of their own whose count of changes is compared with SQLite
+45	15	upserts that change no row, compared with SQLite
+178	59	upserts with DO NOTHING that succeeded and changed a row
+227	75	upserts with DO NOTHING that succeeded and changed no row
+24	8	upserts with DO UPDATE that succeeded and changed a row
+672	224	upserts with SQLite's error
+140	46	values of a default in the log
+9	3	writes with arithmetic in the log

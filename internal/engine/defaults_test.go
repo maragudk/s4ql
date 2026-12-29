@@ -3579,12 +3579,11 @@ func differentialDefaults(t *testing.T, seed uint64, y tally) string {
 // SQLite's, and judges an insert whose default fails by [pair.checkDefault]: from SQLite's results
 // for the operators of the default, apart from the engine's evaluator.
 //
-// What the run reaches with the default flags is in testdata/reached/TestDifferential_defaults.tsv,
-// for the kinds of testdata/reached/TestDifferential_defaults.kinds, as for [TestDifferential]: each
-// kind at least a third as often as when the file was written, the excuses exactly, and the totals
-// at least the numbers of the kinds, which are written by hand. After a change of the generator,
-// S4QL_RECOUNT=1 writes the counts again. With more -defaultseeds, the run checks the least numbers
-// alone. With -defaultseed, the run replays -defaultseeds seeds from that one, and checks no count.
+// What the run reaches with the default flags is in testdata/reached/TestDifferential_defaults, by the
+// length limit, as for [TestDifferential]: each kind at least a third as often as when the counts were
+// written, the excuses exactly, and the totals at least the numbers of the kinds, which are written by
+// hand. After a change of the generator, S4QL_RECOUNT=1 writes the counts again. With more
+// -defaultseeds, the run checks the least numbers alone. With -defaultseed, the run replays -defaultseeds seeds from that one, and checks no count.
 //
 // The generated workload of stmttest, which [TestDifferential] runs, writes defaults too, in
 // sequences beside every other statement, but of a few nodes each, of literals that its rules
@@ -3597,11 +3596,14 @@ func TestDifferential_defaults(t *testing.T) {
 	if slow() && !replayed {
 		n /= 10
 	}
-	runs := map[string]tally{"default limit": {}, "lowered limit": {}}
+	runs := map[string]tally{}
+	for _, name := range defaultsRuns {
+		runs[name] = tally{}
+	}
 	var seqs []sequenceRun
 	for s := range uint64(n) {
 		s += *defaultSeed
-		seqs = append(seqs, sequenceRun{run: map[bool]string{false: "default limit", true: "lowered limit"}[s%2 == 1], seed: s})
+		seqs = append(seqs, sequenceRun{run: defaultsRuns[s%2], seed: s})
 	}
 	runSequences(t, seqs, runs, differentialDefaults)
 	for name, y := range runs {
@@ -3615,16 +3617,16 @@ func TestDifferential_defaults(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	const doc = "What TestDifferential_defaults of the engine reaches in its full run, by the length limit."
-	switch full := !slow() && !replayed; {
-	case full && atDefault("defaultseeds"):
-		checkReached(t, doc, []string{"default limit", "lowered limit"}, runs, false)
-	case full && n > flagDefault("defaultseeds"):
-		checkReached(t, doc, []string{"default limit", "lowered limit"}, runs, true)
-	default:
+	if !slow() && !replayed && n >= flagDefault("defaultseeds") {
+		checkReached(t, defaultsRuns, runs, !atDefault("defaultseeds"))
+	} else {
 		noRecount(t)
 	}
 }
+
+// defaultsRuns are the runs of [TestDifferential_defaults], of the even seeds and of the odd ones, by
+// the length limit.
+var defaultsRuns = []string{"default-limit", "lowered-limit"}
 
 // computedOutcome of the answer got of the engine: "ok", the kind of an evaluation error of a default or of an expression,
 // "a value of another type" for a refusal of the rule of exact types, as [typeRefusal] reads it from

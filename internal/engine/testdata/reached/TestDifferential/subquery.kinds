@@ -1,0 +1,25 @@
+# What the profile subquery must reach: see stmttest.Reached.
+
+# Slice 15, the scalar subquery in a WHERE: a third of the total of 2026-11-24, of every kind of
+# what a subquery reaches that a run reaches three times, but for those of an error of a name, a
+# length, or a constraint, which the kinds of the statements count.
+2	reached: delete with a subquery of * of more than one column: row value misused
+12	reached: delete with a subquery whose text ran before not supported
+3	reached: goqite's receive through Exec ok, no row found
+2	reached: goqite's receive through Exec ok, rows changed
+7	reached: goqite's receive through Query not supported
+35	reached: goqite's receive through Query ok, no row found
+8	reached: goqite's receive through Query ok, rows changed
+6	reached: goqite's receive: an update with RETURNING of the row whose key a subquery of its own table gives, with a pin of another column
+4	reached: goqite's receive: an update with RETURNING of the row whose key a subquery of its own table gives, with no other pin
+16	reached: select with a subquery whose text ran before not supported
+63	reached: select with a subquery whose text ran before ok
+4	reached: subquery on the left of != in a delete
+2	reached: update with a subquery and RETURNING through Exec not supported
+14	reached: update with a subquery whose text ran before not supported
+48	reached: update with a subquery whose text ran before ok
+
+# The aims of the review of the generated checks of slice 15, of 2026-11-24: a third of what the
+# profile of the subqueries reached that day.
+15	reached: select with a subquery and a LIMIT by a literal of 1 that gave rows
+4	reached: select with a subquery and a LIMIT by an argument of 1 that gave rows

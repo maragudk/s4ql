@@ -1181,7 +1181,7 @@ const (
 
 // TestDifferential checks the evaluator against SQLite and [reference] with the cases of
 // [generator], each seed a run of its own, and checks that the runs reach the kinds of
-// testdata/reached/TestDifferential.kinds, as [stmttest.Reached] says: each operator with each pair
+// testdata/reached/TestDifferential, as [stmttest.Reached] says: each operator with each pair
 // of the types of its operands, each error of each, NULL, both sides of the conversion of an integer
 // to a real, and a fused instruction that would give another result.
 func TestDifferential(t *testing.T) {
@@ -1189,7 +1189,7 @@ func TestDifferential(t *testing.T) {
 	runs := map[string]map[string]int{}
 	var names []string
 	for seed := uint64(1); seed <= differentialSeeds; seed++ {
-		name := fmt.Sprint("seed ", seed)
+		name := fmt.Sprint("seed-", seed)
 		names = append(names, name)
 		k.tally = map[string]int{}
 		g := newGenerator(seed)
@@ -1213,14 +1213,11 @@ func TestDifferential(t *testing.T) {
 		}
 		runs[name] = k.tally
 	}
-	path := filepath.Join("testdata", "reached", t.Name())
-	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv",
-		Doc: "What each seed of TestDifferential of the evaluator reaches."}
-	failures, err := reached.Check(names, runs)
+	reached := stmttest.Reached{Dir: filepath.Join("testdata", "reached", t.Name()), Name: t.Name() + " of the evaluator", Runs: names}
+	reached.Test(t, runs, false)
+	failures, err := reached.Leftover()
 	is.NotError(t, err)
-	for _, failure := range failures {
-		t.Error(failure)
-	}
+	is.Equal(t, "", strings.Join(failures, "\n"))
 }
 
 // FuzzExpr checks the evaluator against SQLite and [reference], as [TestDifferential] does, for the

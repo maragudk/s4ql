@@ -1,0 +1,50 @@
+# What the profile joins must reach: see stmttest.Reached.
+
+# Joins of two tables, of the profile joins: a third of what it reaches.
+15	reached: joins: follows a refusal: compare the key with a column alone
+15	reached: joins: follows a refusal: move the equality into ON
+15	reached: joins: follows a refusal: order by both keys
+15	reached: joins: follows a refusal: swap the tables and write LEFT JOIN
+15	reached: joins: follows a refusal: write JOIN for the same rows
+6	reached: joins: condition between values in ON that is NULL
+13	reached: joins: condition between values in ON that is false
+116	reached: joins: inner join of a table with itself
+2	reached: joins: inner join that fails: 1/1: integer overflow
+143	reached: joins: left join of a table with itself
+3	reached: joins: left join that fails: 1/1: integer overflow
+21	reached: joins: lookup by IS NULL
+62	reached: joins: lookup by a scalar subquery
+19	reached: joins: refused: FULL join
+15	reached: joins: refused: compare the key with a column alone
+19	reached: joins: refused: create an index
+16	reached: joins: refused: move the equality into ON, or write JOIN
+15	reached: joins: refused: order by both keys
+18	reached: joins: refused: swap the tables and write LEFT JOIN
+
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+3	reached: joins: names: GROUP BY a column before an alias
+7	reached: joins: names: GROUP BY a position
+2	reached: joins: names: GROUP BY a position of an expression
+7	reached: joins: names: GROUP BY an alias
+11	reached: joins: names: ORDER BY a column of * before an alias
+73	reached: joins: names: ORDER BY a position
+10	reached: joins: names: ORDER BY a position after *
+51	reached: joins: names: ORDER BY a position of a column of *
+8	reached: joins: names: ORDER BY a position of an expression
+3	reached: joins: names: ORDER BY an alias after *
+10	reached: joins: names: ORDER BY an alias before a column
+3	reached: joins: names: error: a missing name in ON
+16	reached: joins: names: error: a missing name in WHERE
+12	reached: joins: names: error: a missing name in the select list
+3	reached: joins: names: error: an ambiguous name in ON
+13	reached: joins: names: error: an ambiguous name in WHERE
+9	reached: joins: names: error: an ambiguous name in the select list
+9	reached: joins: names: error: a position out of range in ORDER BY
+
+# One grouping column with its table and without, of the profiles aggregates, selectlist, joins, and
+# joins3, and LIKE and a REAL column in a CASE or a function in RETURNING, of the profile
+# returningexprs, of 2026-12-24: a third of what they reach.
+39	reached: joins: names: the select list a grouping term in another writing for a join
+13	reached: joins: names: HAVING a grouping term in another writing for a join
+26	reached: joins: names: ORDER BY a grouping term in another writing for a join

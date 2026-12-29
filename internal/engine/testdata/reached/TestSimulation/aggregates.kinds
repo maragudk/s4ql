@@ -1,0 +1,135 @@
+# What the profile aggregates must reach, in its environments together: see stmttest.Reached.
+
+# count(*) selects, aggregate misuse, and refused aggregate texts, each a third of its total on
+# 2026-12-16; count(*) bucket floors lowered on 2026-12-17 when the aggregates profile expanded to
+# also generate count(x), min(x), max(x), expressions over aggregates, and aggregate scalar
+# subqueries.
+12	count(*) selects by primary key get
+23	count(*) selects that succeeded through Exec
+5	count(*) selects with SQLite misuse of aggregate in WHERE
+11	count(*) selects refused for alias in WHERE
+3	count(*) selects refused for second aggregate in WHERE
+10	aggregate misuse in non-aggregate statements
+
+# count(x), min(x), max(x), expressions over aggregates, values beside them, and aggregate scalar
+# subqueries, each a third of its total on 2026-12-17.
+19	aggregates: value beside aggregate
+13	aggregates: evaluation error over results
+3	aggregates: refused for competing subquery errors in WHERE
+
+# Sums, averages, and real expressions in extrema, after comparison.
+2	aggregates: sum non-finite result
+12	aggregates: sum by primary key get
+16	aggregates: sum subquery in SELECT
+7	aggregates: sum subquery in UPDATE
+3	aggregates: sum subquery in DELETE
+5	aggregates: sum subquery after own writes
+2	aggregates: avg non-finite result
+10	aggregates: avg by primary key get
+6	aggregates: avg subquery in SELECT
+3	aggregates: avg subquery in UPDATE
+2	aggregates: avg subquery in DELETE
+2	aggregates: avg subquery after own writes
+7	aggregates: sum integer overflow
+# Left out on 2026-12-28, when a sum of integers without an order began to overflow where any order does: no path decides it any more.
+#   aggregates: sum fits but reverse overflows
+#   aggregates: avg continues after integer overflow
+21	aggregates: sum real bits differ in reverse
+3	aggregates: max tied signed zeros
+
+# On 2026-12-20 the spooled filters, order terms, and limits were recounted at one third
+# of the cases where SQLite confirms the condition, including ties on preceding terms.
+6	groups: HAVING NOT IN
+5	groups: HAVING prevents overflow
+10	groups: LIMIT 0 skips failing HAVING
+12	groups: NULL HAVING comparison
+15	groups: aggregate HAVING before aggregate LIMIT
+11	groups: aggregate LIMIT 0
+13	groups: later term displaces a group
+25	budget: two read spools
+25	budget: retained winner
+5	budget: sorter and spool
+5	budget: sorter alone
+5	budget: indexed spool
+25	budget: input spool alone
+25	budget: result spool alone
+25	budget: late wide winner
+25	budget: late wide winner of an alias sort in Go
+25	budget: alias sort in Go
+25	budget: small alias sort in Go
+51	budget: winners of an alias sort in Go
+25	budget: returning in Go
+25	budget: rows after a refused returning in Go
+25	budget: small returning in Go
+25	budget: alias sort moved
+25	budget: small alias sort moved
+51	budget: winners of an alias sort moved
+25	budget: returning moved
+25	budget: rows after a refused returning moved
+25	budget: small returning moved
+25	budget: late wide winner of an alias sort in a database
+25	budget: alias sort in a database
+25	budget: small alias sort in a database
+51	budget: winners of an alias sort in a database
+25	budget: returning in a database
+25	budget: rows after a refused returning in a database
+25	budget: small returning in a database
+12	groups: both signs of zero
+2	groups: covering index backward
+2	groups: covering index forward
+5	groups: enumerate prefixes
+9	groups: error after earlier rows
+6	groups: expression HAVING prevents overflow
+12	groups: extremum chooses representative
+3	groups: index with primary key backward
+2	groups: index with primary key forward
+6	groups: key and aggregate expression
+14	groups: key concatenation
+9	groups: key only
+13	groups: key strftime
+10	groups: later input key error
+13	groups: order by aggregate expression
+8	groups: order-sensitive sum
+11	groups: partial ORDER BY
+10	groups: partial ORDER BY index backward
+12	groups: partial ORDER BY index forward
+4	groups: partial ORDER BY pin and range backward
+2	groups: partial ORDER BY pin and range forward
+2	groups: partial ORDER BY pin backward
+1	groups: partial ORDER BY pin forward
+4	groups: partial ORDER BY range backward
+4	groups: partial ORDER BY range forward
+11	groups: partial ORDER BY sort backward
+9	groups: partial ORDER BY sort forward
+11	groups: point miss
+3	groups: primary key backward
+5	groups: ranked expression scalar in DELETE
+7	groups: ranked expression scalar in SELECT
+6	groups: ranked expression scalar in UPDATE
+17	groups: refused alias
+23	groups: refused bare column
+20	groups: refused constant
+20	groups: refused position
+20	groups: refused randomblob
+8	groups: scalar in DELETE ErrSubqueryRows
+2	groups: scalar in DELETE ErrSubqueryRows after own writes
+12	groups: scalar in DELETE one group
+2	groups: scalar in DELETE one group after own writes
+8	groups: scalar in SELECT ErrSubqueryRows
+1	groups: scalar in SELECT ErrSubqueryRows after own writes
+11	groups: scalar in SELECT one group
+1	groups: scalar in SELECT one group after own writes
+7	groups: scalar in UPDATE ErrSubqueryRows
+1	groups: scalar in UPDATE ErrSubqueryRows after own writes
+13	groups: scalar in UPDATE one group
+3	groups: scalar in UPDATE one group after own writes
+
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+45	names: GROUP BY a column before an alias
+3	names: ORDER BY a position after *
+11	names: ORDER BY a position of a column of *
+4	names: ORDER BY an alias after *
+6	names: error: a position out of range in GROUP BY
+21	names: error: a position out of range in ORDER BY
+4	names: error: an aggregate in GROUP BY

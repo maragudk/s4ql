@@ -1,0 +1,160 @@
+# What cte of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+8303	2767	compared with SQLite
+197	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+210	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+3	1	reached: = on another column ok
+3	1	reached: > on another column ok
+3	1	reached: IS NOT NULL on another column ok
+22	7	reached: SET with argument int64 ok, rows changed
+21	7	reached: SET with argument nil ok, rows changed
+17	5	reached: SET with argument string ok, rows changed
+97	32	reached: WHERE run by a sample of its paths
+97	32	reached: WHERE run by every path
+97	32	reached: WHERE run by every path on a table with an index
+9	3	reached: WHERE that gives some rows of a table
+9	3	reached: WHERE that reads a scan of every row ok
+1	-	reached: adding: overflows in another order than SQLite's
+88	29	reached: changed both ways
+43	14	reached: chosen a get
+45	15	reached: chosen a get of a table of several indexes
+2	-	reached: chosen an index with 1 pinned
+1	-	reached: chosen an index with 1 pinned of a table of several indexes
+3	1	reached: chosen every row of a table of several indexes
+6	2	reached: comparison with literal integer ok
+445	148	reached: create index if not exists did its work
+381	127	reached: create index if not exists did nothing: an index of the name exists
+233	77	reached: create index of 1 columns ok
+212	70	reached: create index of 2 columns ok
+603	201	reached: create index of a column of type INT ok
+54	18	reached: create index of a column of type TEXT ok
+446	148	reached: create index of a column that takes NULL ok
+206	68	reached: create index of a descending column ok
+445	148	reached: create index ok
+97	32	reached: create index that holds the primary key ok
+360	120	reached: create table if not exists did its work
+309	103	reached: create table if not exists did nothing: a table of the name exists
+120	40	reached: create table of 3 columns ok
+360	120	reached: create table of mixed types ok
+120	40	reached: create table of which every column outside the key takes NULL ok
+240	80	reached: create table of which some columns outside the key take NULL ok
+360	120	reached: create table with the key at 0 ok
+360	120	reached: create table with two columns of a type ok
+226	75	reached: cte: CTE that shadows a table for a later one
+16	5	reached: cte: a merged body under DISTINCT
+15	5	reached: cte: a merged body under DISTINCT and LIMIT
+24	8	reached: cte: a merged body under GROUP BY
+35	11	reached: cte: a merged body under GROUP BY and LIMIT
+84	28	reached: cte: a merged body under ORDER BY
+93	31	reached: cte: a merged body under ORDER BY and LIMIT
+42	14	reached: cte: a merged body under an aggregate
+47	15	reached: cte: a merged body under no clause
+74	24	reached: cte: a streamed body under DISTINCT
+82	27	reached: cte: a streamed body under DISTINCT and LIMIT
+172	57	reached: cte: a streamed body under GROUP BY
+135	45	reached: cte: a streamed body under GROUP BY and LIMIT
+67	22	reached: cte: a streamed body under LIMIT alone
+197	65	reached: cte: a streamed body under ORDER BY
+256	85	reached: cte: a streamed body under ORDER BY and LIMIT
+86	28	reached: cte: a streamed body under an aggregate
+195	65	reached: cte: a streamed body under no clause
+24	8	reached: cte: bodies of both kinds under DISTINCT
+17	5	reached: cte: bodies of both kinds under DISTINCT and LIMIT
+47	15	reached: cte: bodies of both kinds under GROUP BY
+44	14	reached: cte: bodies of both kinds under GROUP BY and LIMIT
+15	5	reached: cte: bodies of both kinds under LIMIT alone
+96	32	reached: cte: bodies of both kinds under ORDER BY
+73	24	reached: cte: bodies of both kinds under ORDER BY and LIMIT
+18	6	reached: cte: bodies of both kinds under an aggregate
+47	15	reached: cte: bodies of both kinds under no clause
+829	276	reached: cte: body merged
+2350	783	reached: cte: body streamed
+88	29	reached: cte: condition over a merged body: full scan
+37	12	reached: cte: condition over a merged body: index
+42	14	reached: cte: condition over a merged body: none
+33	11	reached: cte: condition over a merged body: primary key
+5	1	reached: cte: condition that drops rows of a streamed body with DISTINCT
+9	3	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
+12	4	reached: cte: condition that drops rows of a streamed body with GROUP BY
+7	2	reached: cte: condition that drops rows of a streamed body with GROUP BY and LIMIT
+3	1	reached: cte: condition that drops rows of a streamed body with LIMIT alone
+40	13	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
+39	13	reached: cte: condition that drops rows of a streamed body with an aggregate
+4	1	reached: cte: condition that drops rows of a streamed body with no clause
+24	8	reached: cte: condition that drops rows of a streamed body with no table
+14	4	reached: cte: error of a streamed body that is not run
+7	2	reached: cte: error of a streamed body: 1/1: integer overflow
+47	15	reached: cte: error of a streamed body: s4ql: division by zero
+15	5	reached: cte: error of a streamed body: s4ql: integer overflow
+9	3	reached: cte: error over a merged body: s4ql: division by zero
+4	1	reached: cte: error over a merged body: s4ql: integer overflow
+25	8	reached: cte: error over a streamed body: s4ql: division by zero
+3	1	reached: cte: error over a streamed body: s4ql: integer overflow
+15	5	reached: cte: follows a refusal: leave out RECURSIVE
+16	5	reached: cte: follows a refusal: leave out the hint
+20	6	reached: cte: follows a refusal: move the order out of the body
+9	3	reached: cte: follows a refusal: order by the groups of the body
+14	4	reached: cte: follows a refusal: order by the key of the body
+25	8	reached: cte: follows a refusal: run the subquery alone
+17	5	reached: cte: follows a refusal: show the key of the body
+18	6	reached: cte: join of three tables or more in a merged body
+102	34	reached: cte: join of three tables or more in a streamed body
+32	10	reached: cte: join of three tables or more in bodies of both kinds
+259	86	reached: cte: list of names that gives a column the name of another
+41	13	reached: cte: refused by the rules: LIMIT over a body whose rows can tie
+17	5	reached: cte: refused: leave out RECURSIVE
+14	4	reached: cte: refused: leave out the CTE that nothing reads
+16	5	reached: cte: refused: leave out the hint
+20	6	reached: cte: refused: move the order out of the body
+9	3	reached: cte: refused: order by the groups of the body
+14	4	reached: cte: refused: order by the key of the body
+12	4	reached: cte: refused: run the parts of a compound alone
+26	8	reached: cte: refused: run the subquery alone
+18	6	reached: cte: refused: show the key of the body
+24	8	reached: cte: rows that tie in the order of a streamed body
+1065	355	reached: cte: selects in a chain: 2
+694	231	reached: cte: selects in a chain: 3
+242	80	reached: cte: selects in a chain: 4
+63	21	reached: cte: streamed body in a drawn direction
+270	90	reached: cte: streamed body that is not run
+170	56	reached: cte: streamed body with DISTINCT
+169	56	reached: cte: streamed body with DISTINCT and LIMIT
+438	146	reached: cte: streamed body with GROUP BY
+291	97	reached: cte: streamed body with GROUP BY and LIMIT
+44	14	reached: cte: streamed body with LIMIT alone
+727	242	reached: cte: streamed body with ORDER BY and LIMIT
+176	58	reached: cte: streamed body with an aggregate
+187	62	reached: cte: streamed body with no clause
+148	49	reached: cte: streamed body with no table
+23	7	reached: delete WHERE that reads a get of one key ok, rows changed
+15	5	reached: delete that changes no row of a table with rows
+23	7	reached: delete that changes some rows of a table
+15	5	reached: delete with WHERE ok, no row found
+23	7	reached: delete with WHERE ok, rows changed
+188	62	reached: path backward
+200	66	reached: path forward
+68	22	reached: path of an index of a descending column
+155	51	reached: path of an index with 0 pinned
+4	1	reached: path of an index with 0 pinned and a range
+4	1	reached: path of an index with 1 pinned
+119	39	reached: path of every row
+106	35	reached: path of the primary key with 1 pinned
+2	-	reached: path with a range on a descending column
+107	35	reached: plan of the cache checked
+9	3	reached: read both ways
+121	40	reached: replay of indexes into an empty cache
+153	51	reached: restart with indexes in the cache
+13	4	reached: select of names ok
+7	2	reached: select of names with NULL ok
+13	4	reached: select read by the access that the model chooses
+6	2	reached: select without ORDER BY whose rows came in the order of the key of its access
+7	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+2067	689	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+29	9	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+5	1	reached: several statements: one commit of a text outside a transaction
+30	10	reached: update WHERE that reads a get of one key ok, rows changed
+20	6	reached: update that changes no row of a table with rows
+30	10	reached: update that changes some rows of a table
+20	6	reached: update with WHERE ok, no row found
+30	10	reached: update with WHERE ok, rows changed
+2126	708	reached: upsert do nothing on a conflict ok
+2492	830	reached: upsert do nothing without a conflict ok

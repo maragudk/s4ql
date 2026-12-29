@@ -20,14 +20,15 @@ fail() {
 GIT_CONFIG_GLOBAL=/dev/null
 GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
+unset S4QL_PROFILES
 dir=$(mktemp -d) || exit 1
 trap 'rm -rf "$dir"' EXIT
 repo=$dir/repo
 engine=internal/engine/testdata/reached
 driver=internal/sqlite/crosscheck/drivercheck/testdata/reached
-mkdir -p "$repo/$engine" "$repo/$driver" "$dir/bin" || exit 1
-for test in TestDifferential TestDifferential_defaults TestConn_differential TestSimulation; do echo a >"$repo/$engine/$test.tsv"; done
-echo a >"$repo/$driver/TestGenerated.tsv"
+mkdir -p "$repo/$engine/TestSimulation/hammer" "$repo/$driver/TestGenerated" "$dir/bin" || exit 1
+for test in TestDifferential TestDifferential_defaults TestConn_differential TestSimulation/hammer; do mkdir -p "$repo/$engine/$test" && echo a >"$repo/$engine/$test/json.tsv"; done
+echo a >"$repo/$driver/TestGenerated/json.tsv"
 g() { git -C "$repo" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 g init -q --template= && g add -A && g commit -q -m start || exit 1
 
@@ -82,6 +83,10 @@ runs 'counts-differential' '' . "|||1|test -count=1 -timeout 20m -run ^TestDiffe
 runs 'counts-defaults' '' . "|||1|test -count=1 -timeout 20m -run ^TestDifferential_defaults\$ ./internal/engine"
 runs 'counts-transactions' '' . "|||1|test -count=1 -timeout 20m -run ^TestConn_differential\$ ./internal/engine"
 runs 'counts-simulation' '' . "|||1|test -count=1 -timeout 20m -run ^TestSimulation\$ ./internal/engine"
+for run in 'differential TestDifferential' 'transactions TestConn_differential' 'simulation TestSimulation'; do
+	runs "counts-${run% *} 2/9" '' . "2/9|||1|test -count=1 -timeout 20m -run ^${run#* }\$ ./internal/engine"
+done
+runs 'counts-driver 2/9' '' internal/sqlite/crosscheck "2/9|||1|test -count=1 -timeout 20m -run ^TestGenerated\$ ./drivercheck"
 runs 'counts-driver' '' internal/sqlite/crosscheck "|||1|test -count=1 -timeout 20m -run ^TestGenerated\$ ./drivercheck"
 
 count=$((count + 1))
@@ -94,7 +99,7 @@ for seeds in '1 true' 1x -1; do
 	[ ! -f "$dir/call" ] || fail "SEEDS='$seeds'" 'no run' 'a run'
 done
 
-for arguments in '' differential simulation bugs-core bugs-engine 'defaults 1/2' 'simulation-core 1/2' 'counts-driver 1/2' other counts-other; do
+for arguments in '' differential simulation bugs-core bugs-engine 'defaults 1/2' 'simulation-core 1/2' 'counts-defaults 1/2' other counts-other; do
 	count=$((count + 1))
 	long '' $arguments
 	[ "$status" != 0 ] && [ ! -f "$dir/call" ] || fail "the arguments '$arguments'" 'a failure without a run' "status $status"
@@ -142,27 +147,45 @@ fails 'a whole recount' counts-driver '--- FAIL: TestGenerated (1.00s)' \
 	"- \`cd internal/sqlite/crosscheck && env S4QL_RECOUNT=1 go test -count=1 -timeout 20m -run '^TestGenerated\$' ./drivercheck\`"
 fails 'a sequence of a recount' counts-driver '    --- FAIL: TestGenerated/sequences/json-1 (1.00s)' \
 	"- \`cd internal/sqlite/crosscheck && go test -count=1 -timeout 20m -run '^TestGenerated\$/^sequences\$/^json-1\$' ./drivercheck\`"
+export S4QL_PROFILES=json
+fails 'a whole recount of one profile' counts-driver '--- FAIL: TestGenerated (1.00s)' \
+	"- \`cd internal/sqlite/crosscheck && S4QL_PROFILES=json env S4QL_RECOUNT=1 go test -count=1 -timeout 20m -run '^TestGenerated\$' ./drivercheck\`"
+unset S4QL_PROFILES
 fails 'a timeout' 'simulation-core' 'panic: test timed out after 2h30m0s' '- `panic: test timed out after 2h30m0s`'
 fails 'nothing that is known' 'simulation-core' 'odd' '- No test is named. Read the end of the log.'
 
-# The recounts: one that changes a file fails, and says how to write it.
+# The recounts: one that changes a file, or writes a new one, fails, and says which profiles to count again.
 count=$((count + 1))
-long "CHANGE=$repo/$engine/TestSimulation.tsv" counts-simulation
-[ "$status" = 1 ] && grep -qF "S4QL_RECOUNT=1 go test -count=1 -run '^TestSimulation\$' ./internal/engine\`." "$dir/summary" && grep -q 'TestSimulation.tsv | 1 +' "$dir/summary" ||
+long "CHANGE=$repo/$engine/TestSimulation/hammer/json.tsv" counts-simulation
+[ "$status" = 1 ] && grep -qF "\`S4QL_RECOUNT=1 S4QL_PROFILES=json go test -count=1 -run '^TestSimulation\$' ./internal/engine\`." "$dir/summary" && grep -q '^    .*TestSimulation/hammer/json.tsv$' "$dir/summary" ||
 	fail 'a recount that changes a file' 'a failure with the command' "status $status, $(cat "$dir/summary")"
+count=$((count + 1))
+long "CHANGE=$repo/$engine/TestSimulation/hammer/cte.tsv" 'counts-simulation' 1/2
+[ "$status" = 1 ] && grep -qF 'S4QL_PROFILES=cte go' "$dir/summary" && grep -q '### counts-simulation 1/2' "$dir/summary" && grep -q '^    .*TestSimulation/hammer/cte.tsv$' "$dir/summary" ||
+	fail 'a recount that writes a new file, where json has changed before' 'a failure with the command' "status $status, $(cat "$dir/summary")"
+g checkout -q . && g clean -q -f || exit 1
+count=$((count + 1))
+long "CHANGE=$repo/$engine/TestDifferential_defaults/json.tsv" counts-defaults
+[ "$status" = 1 ] && grep -qF "\`S4QL_RECOUNT=1 go test -count=1 -run '^TestDifferential_defaults\$'" "$dir/summary" ||
+	fail 'a recount of a test without profiles' 'a failure with the command' "status $status, $(cat "$dir/summary")"
 g checkout -q . || exit 1
 count=$((count + 1))
-echo b >>"$repo/$engine/TestDifferential_defaults.tsv"
+echo b >"$repo/$engine/TestDifferential/shared.kinds"
+long '' counts-differential
+[ "$status" = 0 ] || fail 'a least number that was changed by hand' 'no failure' "status $status"
+g clean -q -f || exit 1
+count=$((count + 1))
+echo b >>"$repo/$engine/TestDifferential_defaults/json.tsv"
 long '' counts-transactions
 [ "$status" = 0 ] || fail 'a file that another recount changed' 'no failure' "status $status"
 g checkout -q . || exit 1
 count=$((count + 1))
-long "CHANGE=TestGenerated.tsv" counts-driver
-rm -f "$repo/internal/sqlite/crosscheck/TestGenerated.tsv"
+long "CHANGE=json.tsv" counts-driver
+rm -f "$repo/internal/sqlite/crosscheck/json.tsv"
 [ "$status" = 0 ] || fail 'a change elsewhere' 'no failure' "status $status"
 count=$((count + 1))
-long "CHANGE=drivercheck/testdata/reached/TestGenerated.tsv" counts-driver
-[ "$status" = 1 ] && grep -qF "\`cd internal/sqlite/crosscheck && S4QL_RECOUNT=1 go test -count=1 -run '^TestGenerated\$' ./drivercheck\`." "$dir/summary" ||
+long "CHANGE=drivercheck/testdata/reached/TestGenerated/json.tsv" counts-driver
+[ "$status" = 1 ] && grep -qF "\`cd internal/sqlite/crosscheck && S4QL_RECOUNT=1 S4QL_PROFILES=json go test -count=1 -run '^TestGenerated\$' ./drivercheck\`." "$dir/summary" ||
 	fail 'a recount of the driver that changes a file' 'a failure with the command' "status $status, $(cat "$dir/summary")"
 g checkout -q . || exit 1
 count=$((count + 1))

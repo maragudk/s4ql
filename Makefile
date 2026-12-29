@@ -269,6 +269,20 @@ RUNS ?=
 test-costs:
 	go run ./internal/testshard/shardtest costs $(RUNS)
 
+# recount writes the files of counts in testdata/reached again, from the generated tests of the engine and
+# of the driver check, after a change of what they generate: those of every profile, or with
+# PROFILES=json,windows those of these profiles alone, which are the only ones that then run. The test of
+# the defaults has no profiles, and is counted only without PROFILES. Which profiles a change of the
+# generator reaches is what TestNewSequence of internal/sql/stmt/stmttest fails with. It prints the
+# files that changed.
+PROFILES ?=
+.PHONY: recount
+recount:
+	@echo "recount: $(if $(PROFILES),the profiles $(PROFILES) alone; the files of the others stay,every profile)"
+	S4QL_TEST_SHARD= S4QL_RECOUNT=1 S4QL_PROFILES='$(PROFILES)' go test -count=1 -timeout 60m -run '^(TestDifferential|TestConn_differential|TestSimulation$(if $(PROFILES),,|TestDifferential_defaults))$$' ./internal/engine
+	cd $(CROSSCHECK) && S4QL_TEST_SHARD= S4QL_RECOUNT=1 S4QL_PROFILES='$(PROFILES)' go test -count=1 -timeout 60m -run '^TestGenerated$$' ./drivercheck
+	@git status --short -- internal/engine/testdata/reached $(CROSSCHECK)/drivercheck/testdata/reached
+
 # test-s3 runs the tests of S3PKGS, the packages that hold the tests against a real bucket, under the
 # race detector and without -short, as CI's job test does. Those tests fail without the settings of
 # the bucket, which come from .env.test and the credentials from .env or the environment: see

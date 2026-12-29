@@ -1,0 +1,69 @@
+# What default/valuefirst of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+14	4	NULL values in the log
+233	77	SQLite's error
+6	2	close and open
+80	26	commits
+18	6	commits of more than one statement
+26	8	commits with a parameter
+142	47	committed writes
+2	-	crash, then a copy of the cache
+4	1	crash, then an empty cache
+2	-	crash, then an empty cache, of a log with an index
+6	2	create index: 1/1: index … already exists
+15	5	create index: 1/1: no such table: …
+1	-	create index: 1/1: there is already a table named …
+5	1	create index: 8/8: attempt to write a readonly database
+18	6	create index: ok
+3	1	deletes read by an index
+14	4	drop index: 1/1: no such index: …
+6	2	drop index: ok
+15	5	failed: no lease
+7	2	failed: timeout
+14	4	fault: broken read
+1	-	fault: cut-off
+14	4	fault: lost request
+15	5	fault: lost response
+9	3	fault: no answer
+1	-	fault: outage
+24	8	fault: slow way
+1	-	fault: write applied after its caller gave up
+3	1	fault: write stuck in the network
+6	=	integrity checks after a crash
+6	=	integrity checks after the replay
+12	=	integrity checks at the end
+7	2	pending
+20	6	query not read to its end
+23	7	read-only transactions
+23	7	refused for the type
+3	1	replays of a log with an index
+52	17	rows of several columns
+7	2	selects read by an index
+45	15	selects with WHERE in a transaction compared with SQLite
+9	3	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+8	2	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+2	-	selects with WHERE in a transaction compared with SQLite, read by an index
+5	1	selects with WHERE in a transaction that give rows, compared with SQLite
+27	9	selects with WHERE of their own compared with SQLite
+1	-	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
+3	1	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+2	-	selects with WHERE of their own that give rows, compared with SQLite
+107	35	skipped
+343	114	statements in a transaction
+56	18	statements on an engine that forces an index path
+9	3	statements read by the index that their engine forces
+173	57	statements with a value on the left
+47	15	statements with a value on the left read by a key or an index
+11	3	statements with a value on the left that found rows
+42	14	statements with a value on the left with SQLite's error
+231	77	succeeded
+70	23	transactions committed
+17	5	transactions rolled back
+1	-	transactions unknown
+4	1	unknown
+169	56	updates and deletes
+43	14	updates and deletes in a transaction whose count of changes is compared with SQLite
+5	1	updates and deletes of their own whose count of changes is compared with SQLite
+18	6	updates and deletes that change no row, compared with SQLite
+16	5	updates and deletes that succeeded and changed rows
+53	17	updates and deletes with SQLite's error
+1	-	updates read by an index

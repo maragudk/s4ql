@@ -1,0 +1,47 @@
+# What the profile orderedsums must reach: see stmttest.Reached.
+
+# The order of a sum, of the profile orderedsums, and of the sums of every profile: a third of what they reach.
+10	reached: orderedsums: HAVING: 1/1: no such table: prices
+25	reached: orderedsums: HAVING: ran
+13	reached: orderedsums: HAVING: refused
+58	reached: orderedsums: HAVING: rows
+2	reached: orderedsums: ORDER BY: 1/1: integer overflow
+13	reached: orderedsums: ORDER BY: 1/1: no such table: prices
+3	reached: orderedsums: ORDER BY: ran
+11	reached: orderedsums: ORDER BY: refused
+75	reached: orderedsums: ORDER BY: rows
+4	reached: orderedsums: all rows of a body: 1/1: integer overflow
+2	reached: orderedsums: all rows of a body: 1/1: no such table: parts
+6	reached: orderedsums: all rows of a body: 1/1: no such table: prices
+84	reached: orderedsums: all rows of a body: rows
+3	reached: orderedsums: all rows of a join: 1/1: integer overflow
+3	reached: orderedsums: all rows of a join: 1/1: no such table: parts
+6	reached: orderedsums: all rows of a join: 1/1: no such table: prices
+63	reached: orderedsums: all rows of a join: rows
+6	reached: orderedsums: all rows: 1/1: integer overflow
+12	reached: orderedsums: all rows: 1/1: no such table: prices
+90	reached: orderedsums: all rows: rows
+3	reached: orderedsums: beside a window function: 1/1: integer overflow
+11	reached: orderedsums: beside a window function: 1/1: no such table: prices
+6	reached: orderedsums: beside a window function: ran
+92	reached: orderedsums: beside a window function: rows
+1	reached: orderedsums: groups of a body: 1/1: integer overflow
+5	reached: orderedsums: groups of a body: 1/1: no such table: prices
+2	reached: orderedsums: groups of a body: ran
+37	reached: orderedsums: groups of a body: rows
+2	reached: orderedsums: groups of a join: 1/1: integer overflow
+1	reached: orderedsums: groups of a join: 1/1: no such table: parts
+3	reached: orderedsums: groups of a join: 1/1: no such table: prices
+4	reached: orderedsums: groups of a join: ran
+28	reached: orderedsums: groups of a join: rows
+2	reached: orderedsums: groups: 1/1: integer overflow
+9	reached: orderedsums: groups: 1/1: no such table: prices
+6	reached: orderedsums: groups: ran
+4	reached: orderedsums: groups: refused
+95	reached: orderedsums: groups: rows
+2	reached: orderedsums: subquery: 1/1: integer overflow
+11	reached: orderedsums: subquery: 1/1: no such table: parts
+6	reached: orderedsums: subquery: 1/1: no such table: prices
+8	reached: orderedsums: subquery: ran
+5	reached: orderedsums: subquery: refused
+84	reached: orderedsums: subquery: rows

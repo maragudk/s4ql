@@ -1,0 +1,252 @@
+# What hammer/time of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+234	78	NULL values in the log
+1136	378	SQLite's error
+8	2	adding: not supported where the order of a sum of reals is open
+9	3	aggregates: avg after own writes
+32	10	aggregates: avg by full table scan
+2	-	aggregates: avg by index equality
+1	-	aggregates: avg by index range
+4	1	aggregates: avg by no-row access
+15	5	aggregates: avg by primary key range
+28	9	aggregates: avg no rows
+26	8	aggregates: avg real
+6	2	aggregates: evaluation error in argument
+28	9	aggregates: max(x) no rows
+26	8	aggregates: max(x) text
+28	9	aggregates: min(x) no rows
+26	8	aggregates: min(x) text
+22	7	aggregates: min/max tie at winner
+7	2	aggregates: min/max winner in the middle
+2	-	aggregates: min/max winner last
+9	3	aggregates: ok in a write transaction after its own writes
+111	37	aggregates: subquery in SELECT
+44	14	aggregates: subquery in UPDATE
+24	8	aggregates: subquery in a write transaction after its own writes
+17	5	aggregates: subquery with empty inner result
+9	3	aggregates: subquery with index used by outer access
+9	3	aggregates: sum after own writes
+32	10	aggregates: sum by full table scan
+2	-	aggregates: sum by index equality
+1	-	aggregates: sum by index range
+4	1	aggregates: sum by no-row access
+15	5	aggregates: sum by primary key range
+26	8	aggregates: sum integer
+28	9	aggregates: sum no rows
+2	-	aggregates: sum with NULL left out
+441	147	commits
+273	91	commits of an insert that computed a default expression
+70	23	commits of more than one statement
+226	75	commits with a parameter
+621	207	committed writes
+32	10	count(*) selects by full table scan
+2	-	count(*) selects by index equality
+1	-	count(*) selects by index range
+4	1	count(*) selects by no-row access
+15	5	count(*) selects by primary key range
+7	2	count(*) selects in a read-only transaction
+9	3	count(*) selects in a write transaction after its own writes
+1	-	count(*) selects that failed with an evaluation error
+5	1	count(*) selects: 0 rows on an empty table
+23	7	count(*) selects: 0 rows with WHERE filtering all rows
+2	-	count(*) selects: all rows with WHERE
+11	3	count(*) selects: all rows without WHERE
+13	4	count(*) selects: some rows
+62	20	create index: 1/1: no such table: …
+12	4	create index: 8/8: attempt to write a readonly database
+80	26	create index: ok
+37	12	create tables with a default expression in the log
+37	12	create tables with a default in the log
+7	2	deletes read by an index
+7	2	deletes with arithmetic that changed rows in a transaction
+10	3	deletes with arithmetic that changed rows of their own
+21	7	deletes with arithmetic that succeeded in a transaction
+25	8	deletes with arithmetic that succeeded of their own
+1	-	drop index: 1/1: no such index: …
+23	7	drop index: ok
+88	29	failed: no lease
+239	79	failed: timeout
+32	10	fault: conflict
+4	1	fault: cut-off
+30	10	fault: lost request
+21	7	fault: lost response
+26	8	fault: no answer
+1	-	fault: outage
+48	16	fault: slow way
+2	-	fault: write applied after its caller gave up
+27	9	fault: write stuck in the network
+5	1	groups: HAVING keeps all
+5	1	groups: HAVING keeps none
+5	1	groups: HAVING keeps some
+1	-	groups: NULL key
+1	-	groups: after own writes
+1	-	groups: descending index forward
+9	3	groups: no result
+5	1	groups: one result
+5	1	groups: several results
+23	7	indexes dropped while the rows of a query that read by them were open
+20	=	integrity checks after the replay
+20	=	integrity checks at the end
+19	6	joins in a read-only transaction compared with SQLite
+45	15	joins in a write transaction compared with SQLite
+63	21	joins of their own compared with SQLite
+340	113	query not read to its end
+136	45	read-only transactions
+8	2	refused for the type
+14	4	replays of a log with an index
+20	6	returning: call of datetime
+32	10	returning: call of unixepoch
+52	17	returning: update that returns a row
+5	1	returning: update that returns no row
+3	1	returning: write in a read-only transaction
+9	3	returning: write in a write transaction
+5	1	returning: write of its own that changes nothing
+4	1	returning: write of the log
+43	14	returning: write of the log before a transaction
+630	210	rows of several columns
+92	30	selects read by an index
+33	11	selects with LIMIT that succeeded
+21	7	selects with ORDER BY that gave rows
+38	12	selects with ORDER BY with SQLite's error
+300	100	selects with WHERE in a transaction compared with SQLite
+23	7	selects with WHERE in a transaction compared with SQLite, read by an index
+103	34	selects with WHERE in a transaction that give rows, compared with SQLite
+290	96	selects with WHERE of their own compared with SQLite
+17	5	selects with WHERE of their own compared with SQLite, read by an index
+88	29	selects with WHERE of their own that give rows, compared with SQLite
+296	98	selects with arithmetic that succeeded in a transaction
+281	93	selects with arithmetic that succeeded of their own
+267	89	skipped
+1800	600	statements in a transaction
+169	56	statements of IF NOT EXISTS or IF EXISTS that did nothing
+102	34	statements of IF NOT EXISTS or IF EXISTS that did their work
+85	28	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+61	20	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
+41	13	statements of the select list judged by the rules, listed: EXISTS gave 0
+2	-	statements of the select list judged by the rules, listed: EXISTS gave 1
+1	-	statements of the select list judged by the rules, listed: a failure at a later row
+11	3	statements of the select list judged by the rules, listed: a failure at the first row
+5	1	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
+104	34	statements of the select list judged by the rules, listed: a select without FROM
+106	35	statements of the select list judged by the rules, listed: no row
+168	56	statements of the select list judged by the rules, listed: rows
+110	36	statements of the select list judged by the rules, select read by the access that the model chooses
+18	6	statements of the select list of their own in the log, checked by the rules
+8	2	statements of the select list of their own refused or failed, checked by the rules
+9	3	statements of the select list refused or failed in a transaction, checked by the rules
+91	30	statements that do nothing in a transaction, compared with SQLite
+78	26	statements that do nothing, compared with SQLite
+983	327	statements with RETURNING
+159	53	statements with RETURNING in a transaction whose rows are compared with SQLite
+118	39	statements with RETURNING of their own that gave rows
+14	4	statements with RETURNING of their own through Query that failed in their write transaction
+10	3	statements with RETURNING of their own through Query whose outcome is unknown
+116	38	statements with RETURNING of their own whose rows are compared with the log
+88	29	statements with RETURNING that gave rows in a transaction
+38	12	statements with RETURNING that gave rows in a transaction that was rolled back
+436	145	statements with RETURNING with SQLite's error
+171	57	statements with a value on the left
+39	13	statements with a value on the left read by a key or an index
+29	9	statements with a value on the left that found rows
+54	18	statements with a value on the left with SQLite's error
+1316	438	statements with arithmetic
+2	-	statements with arithmetic refused for its types in a transaction
+6	2	statements with arithmetic refused for its types of their own
+3	1	statements with arithmetic that failed: s4ql: division by zero in a transaction
+2	-	statements with arithmetic that failed: s4ql: division by zero of their own
+4	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+2	-	statements with arithmetic that failed: s4ql: integer overflow of their own
+393	131	statements with arithmetic with SQLite's error
+1902	634	succeeded
+124	41	time: date in DEFAULT
+54	18	time: date in DO UPDATE SET
+32	10	time: date in HAVING
+68	22	time: date in ON
+70	23	time: date in SET
+109	36	time: date in WHERE
+64	21	time: date in a list of IN
+59	19	time: date in a subquery
+28	9	time: date in the WHERE of DO UPDATE
+138	46	time: date in the select list
+132	44	time: datetime in DEFAULT
+76	25	time: datetime in DO UPDATE SET
+22	7	time: datetime in HAVING
+81	27	time: datetime in SET
+176	58	time: datetime in WHERE
+58	19	time: datetime in a subquery
+28	9	time: datetime in the WHERE of DO UPDATE
+71	23	time: datetime in the argument of an aggregate
+182	60	time: datetime in the select list
+287	95	time: default computed by an insert into events
+92	30	time: default computed by an insert into latest
+7	2	time: evaluation error: s4ql: division by zero
+10	3	time: evaluation error: s4ql: integer overflow
+6	2	time: follows a refusal: leave the column out of an insert
+24	8	time: follows a refusal: leave the modifier out
+12	4	time: follows a refusal: select the column
+16	5	time: follows a refusal: subtract seconds
+26	8	time: follows a refusal: write strftime for datetime
+29	9	time: follows a refusal: write strftime for time
+19	6	time: follows a refusal: write the time in place of a subquery
+111	37	time: julianday in DEFAULT
+32	10	time: julianday in DO UPDATE SET
+83	27	time: julianday in SET
+78	26	time: julianday in WHERE
+71	23	time: julianday in the argument of an aggregate
+155	51	time: julianday in the select list
+33	11	time: refused: leave the column out of an insert
+25	8	time: refused: leave the modifier out
+30	10	time: refused: pass the value of a modifier
+30	10	time: refused: pass the value of another time
+18	6	time: refused: select the column
+21	7	time: refused: subtract seconds
+26	8	time: refused: write strftime for datetime
+29	9	time: refused: write strftime for time
+30	10	time: refused: write the time in place of a subquery
+278	92	time: statement at a year before 0
+343	114	time: statement at the last millisecond of a day
+148	49	time: statement at the last millisecond of a minute
+372	124	time: statement at the last millisecond of a second
+57	19	time: statement at the last millisecond of a year
+131	43	time: statement at the last millisecond of an hour
+1002	334	time: statement that reads the time more than once
+139	46	time: time in DEFAULT
+50	16	time: time in DO UPDATE SET
+64	21	time: time in SET
+109	36	time: time in WHERE
+62	20	time: time in the select list
+121	40	time: unixepoch in DEFAULT
+35	11	time: unixepoch in DO UPDATE SET
+25	8	time: unixepoch in HAVING
+73	24	time: unixepoch in SET
+329	109	time: unixepoch in WHERE
+59	19	time: unixepoch in a subquery
+83	27	time: unixepoch in the WHERE of DO UPDATE
+255	85	time: unixepoch in the argument of an aggregate
+231	77	time: unixepoch in the select list
+304	101	transactions committed
+14	4	transactions not committed
+124	41	transactions rolled back
+9	3	transactions unknown
+23	7	unknown
+526	175	updates and deletes
+109	36	updates and deletes in a transaction whose count of changes is compared with SQLite
+60	20	updates and deletes of their own whose count of changes is compared with SQLite
+53	17	updates and deletes that change no row, compared with SQLite
+134	44	updates and deletes that succeeded and changed rows
+199	66	updates and deletes with SQLite's error
+27	9	updates read by an index
+57	19	updates with arithmetic that changed rows in a transaction
+48	16	updates with arithmetic that changed rows of their own
+104	34	updates with arithmetic that succeeded in a transaction
+83	27	updates with arithmetic that succeeded of their own
+505	168	upserts
+93	31	upserts in a transaction whose count of changes is compared with SQLite
+95	31	upserts of their own in the log, checked by the rules
+93	31	upserts of their own whose count of changes is compared with SQLite
+10	3	upserts that change no row, compared with SQLite
+29	9	upserts with DO NOTHING that succeeded and changed a row
+1	-	upserts with DO NOTHING that succeeded and changed no row
+165	55	upserts with DO UPDATE that succeeded and changed a row
+23	7	upserts with DO UPDATE that succeeded and changed no row
+204	68	upserts with SQLite's error
+131	43	writes with arithmetic in the log

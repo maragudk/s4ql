@@ -1,0 +1,259 @@
+# What insubquery of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+562	187	begin ok
+5	1	beside a write transaction: select ok with rows
+441	147	call begin
+28	9	call begin in a transaction
+8	2	call begin read-only in a transaction
+3009	1003	call exec
+610	203	call exec with arguments
+1216	405	call prepare, exec
+610	203	call prepare, exec several times
+139	46	call prepare, exec several times with arguments
+253	84	call prepare, exec with arguments
+668	222	call prepare, query
+155	51	call prepare, query with arguments
+1307	435	call query
+659	219	call query row
+176	58	call query row with arguments
+328	109	call query with arguments
+11378	3792	compared with SQLite
+4	1	createindex attempt to write a readonly database
+63	21	createindex no such table
+594	198	createindex ok
+443	147	createtable ok
+154	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+30	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+13	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+109	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+95	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+95	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+294	98	insert no such table
+2439	813	insert ok
+33	11	insert with a parameter no such table
+245	81	insert with a parameter ok
+248	82	other not supported
+167	55	reached: NULL argument into a column that takes NULL ok
+154	51	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+1496	498	reached: NULL literal into a column that takes NULL ok
+36	12	reached: SET with argument nil ok, no row found
+20	6	reached: argument NULL as *[]uint8
+16	5	reached: argument NULL as *float64
+23	7	reached: argument NULL as *int64
+18	6	reached: argument NULL as *sql.NullString
+17	5	reached: argument NULL as *string
+24	8	reached: argument NULL as sql.NullFloat64
+20	6	reached: argument NULL as sql.NullInt64
+23	7	reached: argument NULL as sql.NullString
+16	5	reached: argument NULL as sql.Null[[]uint8]
+972	324	reached: argument int64
+35	11	reached: argument nil
+4	1	reached: create index if not exists attempt to write a readonly database
+492	164	reached: create index if not exists did its work
+53	17	reached: create index if not exists no such table
+2	-	reached: create table if not exists attempt to write a readonly database
+363	121	reached: create table if not exists did its work
+50	16	reached: delete WHERE that reads a get of one key ok, rows changed
+18	6	reached: delete with WHERE attempt to write a readonly database
+45	15	reached: delete with WHERE ok, no row found
+50	16	reached: delete with WHERE ok, rows changed
+88	29	reached: in: DISTINCT over a table
+22	7	reached: in: DISTINCT over a table: duplicates dropped
+28	9	reached: in: DISTINCT over an inner join
+100	33	reached: in: IN in HAVING
+37	12	reached: in: IN in HAVING in an OR
+63	21	reached: in: IN in ON of a left join
+42	14	reached: in: IN in ON of an inner join
+609	203	reached: in: IN in WHERE
+18	6	reached: in: IN in an OR of ON of a left join
+8	2	reached: in: IN in an OR of ON of an inner join
+331	110	reached: in: IN in an OR of WHERE
+36	12	reached: in: IN of a value that is NULL
+33	11	reached: in: IN of a value that is false
+16	5	reached: in: IN of a value that is true
+61	20	reached: in: NOT IN in HAVING
+19	6	reached: in: NOT IN in HAVING in an OR
+34	11	reached: in: NOT IN in ON of a left join
+20	6	reached: in: NOT IN in ON of an inner join
+419	139	reached: in: NOT IN in WHERE
+9	3	reached: in: NOT IN in an OR of ON of a left join
+10	3	reached: in: NOT IN in an OR of ON of an inner join
+128	42	reached: in: NOT IN in an OR of WHERE
+28	9	reached: in: NOT IN of a value that is NULL
+14	4	reached: in: NOT IN of a value that is false
+15	5	reached: in: NOT IN of a value that is true
+11	3	reached: in: NULL that NOT IN beside no value lets through
+1840	613	reached: in: a plain subquery
+24	8	reached: in: a subquery of a join of three tables
+23	7	reached: in: a subquery of a left join
+81	27	reached: in: a subquery of an inner join
+152	50	reached: in: a subquery with DISTINCT
+452	150	reached: in: a subquery with GROUP BY
+69	23	reached: in: a subquery with ORDER BY alone
+246	82	reached: in: a subquery with ORDER BY and LIMIT
+402	134	reached: in: a subquery with an aggregate
+91	30	reached: in: delete with in
+34	11	reached: in: delete with in and RETURNING
+6	2	reached: in: delete with in and RETURNING that the rules refuse
+176	58	reached: in: delete with in that changes no row
+11	3	reached: in: delete with in that fails
+14	4	reached: in: delete with in that the rules refuse
+4	1	reached: in: delivered order
+7	2	reached: in: duplicate apart from its first row
+18	6	reached: in: duplicate next to its first row
+5	1	reached: in: duplicate with a NULL
+39	13	reached: in: error before any row: s4ql: division by zero
+25	8	reached: in: error before any row: s4ql: integer overflow
+19	6	reached: in: first row of a DISTINCT
+463	154	reached: in: first row of a join
+36	12	reached: in: follows a refusal: leave out an ORDER BY that decides nothing
+28	9	reached: in: follows a refusal: name the column of the table
+32	10	reached: in: follows a refusal: write one IN for each SELECT
+33	11	reached: in: follows a refusal: write one NOT IN for each SELECT
+34	11	reached: in: follows a refusal: write the value in the list
+36	12	reached: in: follows a refusal: write the values of VALUES in the list
+64	21	reached: in: in beside an error: 1/1: integer overflow
+25	8	reached: in: in beside an error: s4ql: division by zero
+18	6	reached: in: in beside an error: s4ql: integer overflow
+641	213	reached: in: in beside or
+108	36	reached: in: in in ON of a left join of a join of three tables
+60	20	reached: in: in in ON of an inner join of a join of three tables
+89	29	reached: in: in in WHERE of a join of three tables
+234	78	reached: in: in in a select of a left join
+174	58	reached: in: in in a select of an inner join
+1448	482	reached: in: in in a select of one table
+83	27	reached: in: in in delivered order
+105	35	reached: in: in in sorted order
+27	9	reached: in: in under LIMIT 0
+61	20	reached: in: in with a LIMIT that ends it
+377	125	reached: in: in with an aggregate or GROUP BY
+14	4	reached: in: refused by the rules: join without a lookup
+13	4	reached: in: refused by the rules: left join without a lookup
+33	11	reached: in: refused: leave out an ORDER BY that decides nothing
+47	15	reached: in: refused: name the column of the table
+39	13	reached: in: refused: write one IN for each SELECT
+38	12	reached: in: refused: write one NOT IN for each SELECT
+43	14	reached: in: refused: write the value in the list
+42	14	reached: in: refused: write the values of VALUES in the list
+120	40	reached: in: row that IN beside a NULL leaves out
+98	32	reached: in: row that IN beside a NULL lets through
+45	15	reached: in: row that IN beside no value leaves out
+211	70	reached: in: row that IN beside values leaves out
+172	57	reached: in: row that IN beside values lets through
+40	13	reached: in: row that NOT IN beside a NULL leaves out
+35	11	reached: in: row that NOT IN beside no value lets through
+117	39	reached: in: row that NOT IN beside values leaves out
+134	44	reached: in: row that NOT IN beside values lets through
+8	2	reached: in: rows before the error of a select with in
+14	4	reached: in: sorted order
+152	50	reached: in: subquery of NULL alone
+1802	600	reached: in: subquery of the table of the statement
+77	25	reached: in: subquery that fails in an OR that no row reaches
+660	220	reached: in: subquery with a NULL
+1032	344	reached: in: subquery with a value twice
+530	176	reached: in: subquery without a row
+267	89	reached: in: update with in
+82	27	reached: in: update with in and RETURNING
+13	4	reached: in: update with in and RETURNING that the rules refuse
+235	78	reached: in: update with in that changes no row
+30	10	reached: in: update with in that computes a value
+57	19	reached: in: update with in that fails
+35	11	reached: in: update with in that the rules refuse
+89	29	reached: in: write in a read-only transaction
+313	104	reached: insert into INT attempt to write a readonly database
+2684	894	reached: insert into INT ok
+313	104	reached: insert without a list attempt to write a readonly database
+2684	894	reached: insert without a list ok
+437	145	reached: listed: SQLite's error when it prepares the text
+155	51	reached: listed: a prepared statement run again
+385	128	reached: listed: in a read-only transaction
+807	269	reached: listed: in a write transaction
+7738	2579	reached: literal integer
+1495	498	reached: literal null
+4731	1577	reached: literal text
+7	2	reached: or: first row of a join
+17	5	reached: or: or beside the access full_scan
+17	5	reached: or: or in ON of a left join
+17	5	reached: or: or in a select of a left join
+17	5	reached: or: or over both tables
+9	3	reached: or: or read backward
+7	2	reached: or: or read forward
+11	3	reached: or: row that no side lets through, in ON of a left join
+6	2	reached: or: row that the first side lets through
+34	11	reached: or: side with IS NULL
+15	5	reached: several statements through prepare, exec not supported
+11	3	reached: several statements through prepare, exec several times not supported
+15	5	reached: several statements: 5 statements failed
+163	54	reached: several statements: 5 statements ok
+535	178	reached: several statements: createindex that ran
+351	117	reached: several statements: createtable that ran
+15	5	reached: several statements: failed
+13	4	reached: several statements: failed after a statement ran: attempt to write a readonly database
+2195	731	reached: several statements: insert that ran
+163	54	reached: several statements: ok
+178	59	reached: several statements: statements that depend on each other first
+219	73	reached: several statements: update that ran
+15	5	reached: table read back after an evaluation error of an update or a delete, in a transaction
+49	16	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+1504	501	reached: table read back after an update or a delete
+316	105	reached: update WHERE that reads a get of one key ok, rows changed
+64	21	reached: update with WHERE attempt to write a readonly database
+167	55	reached: update with WHERE ok, no row found
+316	105	reached: update with WHERE ok, rows changed
+96	32	reached: upsert do nothing on a conflict ok
+2042	680	reached: upsert do nothing without a conflict ok
+248	82	reached: upsert in a read-only transaction attempt to write a readonly database
+546	182	reached: upsert prepared and run again ok
+182	60	read-only transaction begin ok
+63	21	read-only transaction commit ok on a pinned connection
+67	22	read-only transaction commit ok through the pool
+29	9	read-only transaction rollback ok on a pinned connection
+23	7	read-only transaction rollback ok through the pool
+51	17	read-only transaction: call prepare outside, exec in the transaction
+23	7	read-only transaction: call prepare outside, query in the transaction
+21	7	read-only transaction: call prepare, exec several times with arguments
+2	-	read-only transaction: createtable attempt to write a readonly database
+270	90	read-only transaction: insert attempt to write a readonly database
+18	6	read-only transaction: insert no such table
+43	14	read-only transaction: insert with a parameter attempt to write a readonly database
+5	1	read-only transaction: insert with a parameter while rows are open
+15	5	read-only transaction: reached: several statements: failed
+60	20	read-only transaction: rows left open
+67	22	read-only transaction: select ok with rows
+201	67	select no rows
+221	73	select no such table
+1594	531	select ok
+692	230	select ok with rows
+380	126	write transaction begin ok
+36	12	write transaction commit ok after a create table
+97	32	write transaction commit ok after a failed call
+23	7	write transaction commit ok after a statement with RETURNING
+113	37	write transaction commit ok after an insert
+122	40	write transaction commit ok on a pinned connection
+145	48	write transaction commit ok through the pool
+20	6	write transaction commit ok while rows are open
+13	4	write transaction rollback ok after a create table
+45	15	write transaction rollback ok after a failed call
+10	3	write transaction rollback ok after a statement with RETURNING
+39	13	write transaction rollback ok after an insert
+53	17	write transaction rollback ok on a pinned connection
+60	20	write transaction rollback ok through the pool
+15	5	write transaction rollback ok while rows are open
+124	41	write transaction: call exec with arguments
+19	6	write transaction: call prepare outside, exec in the transaction with arguments
+18	6	write transaction: call prepare outside, query in the transaction with arguments
+30	10	write transaction: call prepare, exec several times with arguments
+76	25	write transaction: call prepare, exec with arguments
+12	4	write transaction: call prepare, query with arguments
+55	18	write transaction: call query beside the transaction
+15	5	write transaction: call query row with arguments
+16	5	write transaction: call query with arguments
+395	131	write transaction: call query, rows left open
+14	4	write transaction: createtable ok
+72	24	write transaction: insert no such table
+642	214	write transaction: insert ok
+66	22	write transaction: insert with a parameter ok
+50	16	write transaction: reached: several statements: ok
+114	38	write transaction: rows left open
+14	4	write transaction: rows of RETURNING left open
+88	29	write transaction: select ok with rows after a write of the transaction
+40	13	write transaction: select while rows are open

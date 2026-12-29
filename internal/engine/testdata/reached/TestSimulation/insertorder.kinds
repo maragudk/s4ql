@@ -1,0 +1,26 @@
+# What the profile insertorder must reach, in its environments together: see stmttest.Reached.
+
+# The order of the rows of an insert and of a body, of the profile insertorder: a third of what it reaches.
+9	insertorder: body of a compound: rows
+5	insertorder: body with DISTINCT: rows
+6	insertorder: body with GROUP BY: ran
+25	insertorder: body with GROUP BY: rows
+7	insertorder: body with a row_number: ran
+16	insertorder: body with a row_number: rows
+6	insertorder: insert of a UNION ALL: ran
+3	insertorder: insert of a UNION ALL: refused
+5	insertorder: insert of a UNION and a UNION ALL: refused
+3	insertorder: insert of a UNION, ordered: 8/8: attempt to write a readonly database
+12	insertorder: insert of a UNION, ordered: ran
+6	insertorder: insert of a UNION, ordered: rows
+8	insertorder: insert of a UNION: ran
+4	insertorder: insert of a table, ordered: 8/8: attempt to write a readonly database
+16	insertorder: insert of a table, ordered: ran
+3	insertorder: insert of a table, ordered: refused
+4	insertorder: insert of a table, ordered: rows
+5	insertorder: insert of a table: 8/8: attempt to write a readonly database
+7	insertorder: insert of a table: ran
+22	insertorder: insert of a table: refused
+3	insertorder: insert of a table: rows
+102	insertorder: read: ran
+57	insertorder: read: rows

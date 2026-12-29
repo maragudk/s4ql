@@ -1,0 +1,17 @@
+# What the profile inserts must reach: see stmttest.Reached.
+
+# Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
+# third of what it reaches.
+17	reached: rows: fails before its rows: evaluation error
+10	reached: rows: insert in a write transaction: evaluation error
+10	reached: rows: refused: DEFAULT VALUES
+9	reached: rows: refused: INSERT OR ABORT
+9	reached: rows: refused: INSERT OR FAIL
+11	reached: rows: refused: INSERT OR IGNORE
+9	reached: rows: refused: INSERT OR REPLACE
+10	reached: rows: refused: INSERT OR ROLLBACK
+9	reached: rows: refused: REPLACE
+10	reached: rows: refused: VALUES as a statement
+7	reached: rows: refused: WITH clause
+
+10	reached: rows: refused: VALUES in a compound SELECT

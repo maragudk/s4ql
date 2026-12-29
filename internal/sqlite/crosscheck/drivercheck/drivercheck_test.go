@@ -8669,24 +8669,23 @@ var costsText string
 // engine's differential test uses, through each call, with their arguments, on both sides, and
 // requires the same outcomes and the same tables.
 //
-// What the run of each profile must reach is in testdata/reached/TestGenerated.tsv: every kind of
-// testdata/reached/TestGenerated.kinds that the tally counts three times or more in the profile, at
-// least a third as often, and the texts that the comparison excuses, by kind, exactly, so that a
-// change that excuses more cannot pass unseen. After a change of the generator or of the test,
-// S4QL_RECOUNT=1 writes the file again. The profiles together must reach each kind at least as
-// often as the number before it in TestGenerated.kinds, which is written by hand, so that a recount
-// cannot lower a floor.
+// What each profile must reach is in testdata/reached/TestGenerated, as [stmttest.Reached] says: every
+// kind of the files of kinds there that the tally counts three times or more in the profile, at least
+// a third as often, and the texts that the comparison excuses, by kind, exactly, so that a change that
+// excuses more cannot pass unseen. After a change of the generator or of the test, S4QL_RECOUNT=1
+// writes the counts of the profiles that run again. The profiles of a file of kinds together must
+// reach each kind at least as often as the number before it, which is written by hand, so that a
+// recount cannot lower a floor.
 //
-// With S4QL_TEST_SHARD, it runs only the profiles that the shard holds by what they cost, and
-// checks the least numbers of their rows, and not the totals over all profiles, the exact counts,
-// and the kinds that any profile must reach once. See [testshard]. A run with
-// [stmttest.MergeVariable] checks these for the shards together.
+// With S4QL_TEST_SHARD, it runs only the profiles that the shard holds by what they cost, and with
+// S4QL_PROFILES only those that it names. It then checks what is required of these, and not what is
+// required of all profiles together. See [testshard] and [stmttest.Chosen]. A run with
+// [stmttest.MergeVariable] checks the shards together, from what each saved.
 func TestGenerated(t *testing.T) {
 	const length = 48
 	w := newWorld(t)
 	total := tally{}
 	runs := map[string]map[string]int{}
-	var names []string
 	var all, costNames []string
 	for _, p := range stmttest.Profiles {
 		all, costNames = append(all, p.Name), append(costNames, testshard.Name(t.Name(), p.Name))
@@ -8700,13 +8699,19 @@ func TestGenerated(t *testing.T) {
 	for i, holds := range shard.HoldsByCost(costs, testshard.Kind(), costNames) {
 		if p := stmttest.Profiles[i]; holds {
 			share = append(share, p)
-			runs[p.Name], names = tally{}, append(names, p.Name)
 		}
 	}
+	share = stmttest.Chosen(t, share)
 	merged, merging := stmttest.MergedRuns(t)
-	if merging {
-		// What every shard reached, in place of a run of the sequences.
-		runs = merged
+	// left are the sequences of each profile that have not run, which a filter of go test leaves out.
+	left := map[string]uint64{}
+	for _, p := range share {
+		if merging {
+			// What every shard reached, in place of a run of the sequences.
+			runs[p.Name] = merged[p.Name]
+			continue
+		}
+		runs[p.Name], left[p.Name] = tally{}, generatedOf(p)
 	}
 	// Each sequence runs on a pair of its own and draws from its own seed, so the sequences run in
 	// parallel subtests, named by the profile and the number of the sequence in it, such as
@@ -8724,6 +8729,9 @@ func TestGenerated(t *testing.T) {
 			generated(t, w, p.Seed(k), length, y)
 			mu.Lock()
 			defer mu.Unlock()
+			if counted {
+				left[p.Name]--
+			}
 			for kind, count := range y {
 				runs[p.Name][kind] += count
 			}
@@ -8754,6 +8762,11 @@ func TestGenerated(t *testing.T) {
 		return
 	}
 	for _, p := range share {
+		if left[p.Name] > 0 {
+			delete(runs, p.Name)
+			t.Logf("NOT CHECKED: what the profile %v reaches, of which %v sequences did not run", p.Name, left[p.Name])
+			continue
+		}
 		y := runs[p.Name]
 		t.Logf("%v, %v sequences of at least %v texts: %v", p.Name, generatedOf(p), length, y)
 		for kind, count := range y {
@@ -8761,31 +8774,25 @@ func TestGenerated(t *testing.T) {
 		}
 	}
 	t.Logf("%v calls ran in SQLite, and were compared with it", total[comparedWithSQLite])
-	// The excuses are pinned exactly, since they tell how much of the test escapes the comparison with
-	// SQLite, but for that of an evaluation error, which the profiles are required to reach, with a floor
-	// in TestGenerated.kinds.
-	path := filepath.Join("testdata", "reached", t.Name())
-	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: "What each profile of TestGenerated of the driver check reaches.",
-		Exact: func(kind string) bool {
-			return strings.HasPrefix(kind, "excused: ") && kind != "excused: "+excusedEvaluation
-		}}
-	if len(share) < len(stmttest.Profiles) {
+	if len(runs) == 0 {
 		if stmttest.Recounting() {
-			t.Errorf("%v=1 needs every profile, and S4QL_TEST_SHARD leaves some out", stmttest.RecountVariable)
+			t.Errorf("%v=1 needs every sequence of a profile", stmttest.RecountVariable)
 		}
-		for _, name := range names {
-			failures, err := reached.LeastFor(name, runs)
-			is.NotError(t, err)
-			for _, failure := range failures {
-				t.Error(failure)
-			}
-		}
-		stmttest.SaveRuns(t, shard, share, runs)
 		return
 	}
+	if len(runs) == len(stmttest.Profiles) {
+		checkTogether(t, total)
+	}
+	reachedOf(everyProfile()).Test(t, runs, false)
+	stmttest.SaveRuns(t, shard, share, runs)
+}
+
+// checkTogether checks what the profiles of [TestGenerated] reach together that no file of kinds holds.
+func checkTogether(t *testing.T, total tally) {
+	t.Helper()
 	// The excuse of a refusal of a LIMIT by s4ql's rule is pinned exactly for each profile, which a
-	// recount can lower, and TestGenerated.kinds takes no exact kind, so its floor is here: a third of
-	// its total of 48 on 2026-11-30, as the floors of TestGenerated.kinds are a third of a total.
+	// recount can lower, and a file of kinds takes no exact kind, so its floor is here: a third of its
+	// total of 48 on 2026-11-30, as the floors of these files are a third of a total.
 	is.True(t, total["excused: "+excusedOrder] >= 16, "the refusals of a LIMIT checked against s4ql's rule are not fewer than their floor")
 	// Kinds that the generator writes too rarely for a profile to reach three times in the sequences
 	// that the test runs, which the run must reach once at least: a value on the left of != in a
@@ -8812,11 +8819,36 @@ func TestGenerated(t *testing.T) {
 	for _, kind := range stmttest.TypedKinds {
 		is.True(t, total["reached: typed: "+kind] >= 5000, fmt.Sprint("too few texts have parameters written as ", kind, ": ", total["reached: typed: "+kind]))
 	}
-	failures, err := reached.Check(names, runs)
-	is.NotError(t, err)
-	for _, failure := range failures {
-		t.Error(failure)
+}
+
+// reachedOf gives what the profiles of the names must reach in [TestGenerated], in its files in
+// testdata/reached. The excuses are pinned exactly, since they tell how much of the test escapes the
+// comparison with SQLite, but for that of an evaluation error, which the profiles are required to
+// reach, with a floor in a file of kinds.
+func reachedOf(names []string) stmttest.Reached {
+	return stmttest.Reached{Dir: filepath.Join("testdata", "reached", "TestGenerated"), Name: "TestGenerated of the driver check", Runs: names,
+		Exact: func(kind string) bool {
+			return strings.HasPrefix(kind, "excused: ") && kind != "excused: "+excusedEvaluation
+		}}
+}
+
+// everyProfile gives the names of [stmttest.Profiles].
+func everyProfile() []string {
+	var names []string
+	for _, p := range stmttest.Profiles {
+		names = append(names, p.Name)
 	}
+	return names
+}
+
+func TestReachedFiles(t *testing.T) {
+	t.Run("should have a file of counts for each profile and for no other, which together satisfy the files of kinds", func(t *testing.T) {
+		failures, err := reachedOf(everyProfile()).Files()
+		is.NotError(t, err)
+		for _, failure := range failures {
+			t.Error(failure)
+		}
+	})
 }
 
 func TestGenerated_replay(t *testing.T) {

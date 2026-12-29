@@ -1,0 +1,26 @@
+# What the profile textfunctions must reach: see stmttest.Reached.
+
+# The workload of text, of 2026-11-26: a third of the total that day of every kind of text that a run
+# reaches three times, by where a text is, whether it has a column, and the outcome; each refusal of
+# the types of text; each operator at the edge of the length limit, one byte short of it, and one byte
+# over it, by the outcome; and the constants of text that serve the access, and the cases of
+# pair.reachOfText. An edge counts only a length that the generator wrote a text for
+# (stmttest.Call.TextEdges), and goqite's id only its own form, of a blob of 16 bytes; their numbers
+# are a third of their totals after that change, of the same day.
+2	reached: text with a column in SET of a update, UNIQUE constraint failed
+2	reached: text with a column in WHERE of a select, 1/1: row value misused
+3	reached: text with a column in WHERE of a update, 1/1: sub-select returns 3 columns - expected 1
+8	reached: text with a column in a subquery of a select, ok
+1	reached: text with a column in a subquery of a select, string or blob too big
+5	reached: text with a column in a subquery of a update, string or blob too big
+1	reached: text without a column in a subquery of a select, no such table
+4	reached: text without a column in a subquery of a select, not supported
+7	reached: text without a column in a subquery of a update, not supported
+3	reached: text without a column in a subquery of a update, string or blob too big
+5	reached: text: goqite's id, 'm_' || lower(hex(?)), ok
+1	reached: text: hex one byte short of the length limit, ok
+1	reached: text: refused a column of a number in lower
+2	reached: text: refused a plain value of another type compared with text
+2	reached: text: refused an argument that is a blob in a concatenation
+2	reached: text: || at the length limit, ok
+2	reached: text: || one byte short of the length limit, string or blob too big

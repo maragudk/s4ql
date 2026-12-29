@@ -1,0 +1,49 @@
+# What unionorder of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+7200	2400	compared with SQLite
+59	19	delete attempt to write a readonly database
+838	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+38	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+104	34	reached: adding: overflows in another order than SQLite's
+84	28	reached: arithmetic: update that sets a column from itself that changed rows
+624	208	reached: changed both ways
+181	60	reached: changed both ways in a read-only transaction
+54	18	reached: commit of a transaction whose update or delete changed rows
+54	18	reached: commit of a transaction with a create index or a drop index
+13	4	reached: create index attempt to write a readonly database
+13	4	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+57	19	reached: create index if not exists did its work in a write transaction
+39	13	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+45	15	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+99	33	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+111	37	reached: create table if not exists did its work in a write transaction
+158	52	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+164	54	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+152	50	reached: exact write errors: an update or a delete judged by the rules of order
+38	12	reached: roll back of a transaction whose update or delete changed rows
+43	14	reached: roll back of a transaction with a create index or a drop index
+56	18	reached: rows: do nothing that writes some of its rows
+534	178	reached: rows: do nothing: ok
+231	77	reached: rows: fails before its rows: attempt to write a readonly database
+126	42	reached: rows: fails before its rows: no such table
+231	77	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+76	25	reached: rows: insert in a read-only transaction: no such table
+4	1	reached: rows: insert in a write transaction: no such table
+320	106	reached: rows: insert in a write transaction: ok
+215	71	reached: unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+18	6	reached: unionorder: body of a UNION and a UNION ALL with a sum: ran
+245	81	reached: unionorder: body of a UNION and a UNION ALL with a sum: refused
+140	46	reached: unionorder: body of a UNION and a UNION ALL with a sum: rows
+53	17	reached: unionorder: body of a UNION and a UNION ALL: ran
+398	132	reached: unionorder: body of a UNION and a UNION ALL: refused
+510	170	reached: unionorder: body of a UNION and a UNION ALL: rows
+502	167	reached: unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+58	19	reached: unionorder: body of a join of a UNION ALL with a sum: ran
+409	136	reached: unionorder: body of a join of a UNION ALL with a sum: rows
+72	24	reached: unionorder: body of a join of a UNION ALL: rows
+249	83	reached: unionorder: groups of a repeated term: ran
+283	94	reached: unionorder: groups of a repeated term: rows
+208	69	reached: unionorder: groups of a repeated term: too big
+22	7	reached: unionorder: statement of a UNION and a UNION ALL: ran
+195	65	reached: unionorder: statement of a UNION and a UNION ALL: refused
+209	69	reached: unionorder: statement of a UNION and a UNION ALL: rows
+96	32	update attempt to write a readonly database

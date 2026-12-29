@@ -424,8 +424,9 @@ jobs:
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
 
-  # The tests of the driver check under the race detector. The shards share the profiles of TestGenerated
-  # out, as those of sql-engine do for the engine.
+  # The generated sequences of the driver check under the race detector. The shards share the profiles of
+  # TestGenerated out, as those of sql-engine do for the engine, and a shard checks the files of its own
+  # profiles in testdata/reached.
   crosscheck-drivercheck:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}

@@ -1,0 +1,241 @@
+# What joins3 of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+565	188	begin ok
+6	2	beside a write transaction: select ok with rows
+438	146	call begin
+26	8	call begin in a transaction
+18	6	call begin read-only in a transaction
+3612	1204	call exec
+265	88	call exec with arguments
+1518	506	call prepare, exec
+796	265	call prepare, exec several times
+53	17	call prepare, exec several times with arguments
+97	32	call prepare, exec with arguments
+458	152	call prepare, query
+101	33	call prepare, query with arguments
+845	281	call query
+456	152	call query row
+99	33	call query row with arguments
+189	63	call query with arguments
+11229	3743	compared with SQLite
+15	5	createindex attempt to write a readonly database
+210	70	createindex no such table
+976	325	createindex ok
+623	207	createtable ok
+1	-	dropindex attempt to write a readonly database
+22	7	dropindex ok
+443	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+40	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+34	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+39	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+391	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+89	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+882	294	insert no such table
+3375	1125	insert ok
+44	14	insert with a parameter no such table
+192	64	insert with a parameter ok
+79	26	other not supported
+107	35	reached: NULL argument into a column that takes NULL ok
+229	76	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+2100	700	reached: NULL literal into a column that takes NULL ok
+39	13	reached: SET with argument nil ok, no row found
+14	4	reached: argument NULL as *[]uint8
+16	5	reached: argument NULL as *float64
+15	5	reached: argument NULL as *int64
+11	3	reached: argument NULL as *sql.NullString
+14	4	reached: argument NULL as *string
+14	4	reached: argument NULL as sql.NullFloat64
+19	6	reached: argument NULL as sql.NullInt64
+12	4	reached: argument NULL as sql.NullString
+16	5	reached: argument NULL as sql.Null[[]uint8]
+820	273	reached: argument int64
+18	6	reached: argument nil
+14	4	reached: create index if not exists attempt to write a readonly database
+750	250	reached: create index if not exists did its work
+166	55	reached: create index if not exists no such table
+28	9	reached: create table if not exists attempt to write a readonly database
+499	166	reached: create table if not exists did its work
+28	9	reached: delete WHERE that reads a get of one key ok, rows changed
+9	3	reached: delete with WHERE attempt to write a readonly database
+29	9	reached: delete with WHERE ok, no row found
+28	9	reached: delete with WHERE ok, rows changed
+11	3	reached: drop index if exists did its work
+8	2	reached: drop index if exists did nothing: no index of the name exists
+432	144	reached: insert into INT attempt to write a readonly database
+3567	1189	reached: insert into INT ok
+432	144	reached: insert without a list attempt to write a readonly database
+3567	1189	reached: insert without a list ok
+88	29	reached: joins: chain emptied by a condition
+651	217	reached: joins: chain of 3 tables
+140	46	reached: joins: chain of 4 tables
+73	24	reached: joins: chain of five or more tables
+7	2	reached: joins: chain that fails: 1/1: integer overflow
+13	4	reached: joins: chain that fails: s4ql: division by zero
+13	4	reached: joins: chain that fails: s4ql: integer overflow
+195	65	reached: joins: chain with GROUP BY
+547	182	reached: joins: chain with a table more than once
+59	19	reached: joins: chain with an aggregate
+15	5	reached: joins: chain: LIMIT 0
+198	66	reached: joins: chain: ON of inner join with a condition on the tables before it alone
+184	61	reached: joins: chain: ON of left join with a condition on the tables before it alone
+185	61	reached: joins: chain: WHERE on a table in the middle
+280	93	reached: joins: chain: a row of NULLs that a later join meets
+41	13	reached: joins: chain: a row of NULLs that inner join gives a match
+127	42	reached: joins: chain: a row of NULLs that inner join removes
+129	43	reached: joins: chain: a row of NULLs that left join gives NULLs again
+33	11	reached: joins: chain: a row of NULLs that left join gives a match
+4	1	reached: joins: chain: condition between values in a later ON that is NULL
+7	2	reached: joins: chain: condition between values in a later ON that is false
+20	6	reached: joins: chain: condition between values in a later ON that is true
+97	32	reached: joins: chain: condition on three tables
+11	3	reached: joins: chain: delivered order
+29	9	reached: joins: chain: delivered order of every key
+11	3	reached: joins: chain: delivered order of every key with LIMIT
+5	1	reached: joins: chain: delivered order of some keys
+44	14	reached: joins: chain: first table backward
+38	12	reached: joins: chain: first table forward
+294	98	reached: joins: chain: inner join after inner join
+305	101	reached: joins: chain: inner join after left join
+242	80	reached: joins: chain: inner join after the first with a match
+407	135	reached: joins: chain: inner join with a lookup by an index
+664	221	reached: joins: chain: inner join with a lookup by the primary key
+41	13	reached: joins: chain: later tables in one direction
+41	13	reached: joins: chain: later tables in two directions
+346	115	reached: joins: chain: left join after inner join
+244	81	reached: joins: chain: left join after left join
+241	80	reached: joins: chain: left join after the first with a match
+261	87	reached: joins: chain: left join after the first without a match
+415	138	reached: joins: chain: left join with a lookup by an index
+567	189	reached: joins: chain: left join with a lookup by the primary key
+381	127	reached: joins: chain: lookup by a column of a table before the last one
+38	12	reached: joins: chain: lookup by a condition outside its own ON
+161	53	reached: joins: chain: lookup by a constant after the first join
+17	5	reached: joins: chain: lookup by columns of two tables
+18	6	reached: joins: chain: names: HAVING a grouping term in another writing for a join
+34	11	reached: joins: chain: names: ORDER BY a grouping term in another writing for a join
+70	23	reached: joins: chain: names: ORDER BY a position
+9	3	reached: joins: chain: names: ORDER BY a position after *
+9	3	reached: joins: chain: names: ORDER BY a position of a column of *
+28	9	reached: joins: chain: names: ORDER BY a position of an expression
+71	23	reached: joins: chain: names: the select list a grouping term in another writing for a join
+6	2	reached: joins: chain: rows before its error
+43	14	reached: joins: chain: second table backward
+39	13	reached: joins: chain: second table forward
+40	13	reached: joins: chain: several matches of one row of a table in the middle
+57	19	reached: joins: chain: sorted order
+13	4	reached: joins: chain: sorted order with LIMIT
+36	12	reached: joins: chain: third table backward
+46	15	reached: joins: chain: third table forward
+12	4	reached: joins: error before any row: s4ql: division by zero
+7	2	reached: joins: error before any row: s4ql: subquery used as a value gave more than one row
+217	72	reached: joins: first row of a join
+16	5	reached: joins: follows a refusal: chain: compare the key with a column alone
+14	4	reached: joins: follows a refusal: chain: join the first tables alone
+8	2	reached: joins: follows a refusal: chain: join the later table first
+5	1	reached: joins: follows a refusal: chain: join the later table of an inner ON first
+10	3	reached: joins: follows a refusal: chain: move the condition into WHERE
+35	11	reached: joins: follows a refusal: chain: move the equality into its own ON
+9	3	reached: joins: follows a refusal: chain: order by every key
+9	3	reached: joins: follows a refusal: chain: pin the first column of a key
+35	11	reached: joins: follows a refusal: chain: write JOIN for the same rows
+18	6	reached: joins: follows a refusal: chain: write the first two tables in the other order
+12	4	reached: joins: follows a refusal: chain: write the tables without parentheses
+9	3	reached: joins: follows a refusal: create an index
+12	4	reached: joins: follows a refusal: group by the column of each table
+10	3	reached: joins: refused by the rules: LIMIT
+16	5	reached: joins: refused by the rules: ON
+7	2	reached: joins: refused by the rules: ON of a left join
+158	52	reached: joins: refused by the rules: join without a lookup
+195	65	reached: joins: refused by the rules: left join without a lookup
+17	5	reached: joins: refused: a column of the other table
+11	3	reached: joins: refused: a term of GROUP BY twice
+19	6	reached: joins: refused: chain: RIGHT join
+16	5	reached: joins: refused: chain: compare the key with a column alone
+12	4	reached: joins: refused: chain: create an index
+15	5	reached: joins: refused: chain: join the first tables alone
+7	2	reached: joins: refused: chain: join the later table first
+5	1	reached: joins: refused: chain: join the later table of an inner ON first
+11	3	reached: joins: refused: chain: move the condition into WHERE
+29	9	reached: joins: refused: chain: move the equality of WHERE into ON, or write JOIN
+13	4	reached: joins: refused: chain: move the equality of a later ON into its own, or write JOIN
+10	3	reached: joins: refused: chain: order by every key
+11	3	reached: joins: refused: chain: pin the first column of a key
+23	7	reached: joins: refused: chain: write the first two tables in the other order
+20	6	reached: joins: refused: chain: write the tables without parentheses
+705	235	reached: listed: SQLite's error when it prepares the text
+183	61	reached: listed: in a read-only transaction
+482	160	reached: listed: in a write transaction
+12561	4187	reached: literal integer
+2265	755	reached: literal null
+6960	2320	reached: literal text
+231	77	reached: names: an error of SQLite
+9	3	reached: several statements through prepare, exec not supported
+3	1	reached: several statements through prepare, exec several times not supported
+12	4	reached: several statements: 5 statements failed
+91	30	reached: several statements: 5 statements ok
+497	165	reached: several statements: createindex that ran
+291	97	reached: several statements: createtable that ran
+12	4	reached: several statements: failed
+9	3	reached: several statements: failed after a statement ran: attempt to write a readonly database
+1891	630	reached: several statements: insert that ran
+91	30	reached: several statements: ok
+103	34	reached: several statements: statements that depend on each other first
+234	78	reached: several statements: update that ran
+666	222	reached: table read back after an update or a delete
+398	132	reached: update WHERE that reads a get of one key ok, rows changed
+59	19	reached: update with WHERE attempt to write a readonly database
+168	56	reached: update with WHERE ok, no row found
+398	132	reached: update with WHERE ok, rows changed
+72	24	reached: upsert do nothing on a conflict ok
+2749	916	reached: upsert do nothing without a conflict ok
+330	110	reached: upsert in a read-only transaction attempt to write a readonly database
+746	248	reached: upsert prepared and run again ok
+185	61	read-only transaction begin ok
+62	20	read-only transaction commit ok on a pinned connection
+68	22	read-only transaction commit ok through the pool
+30	10	read-only transaction rollback ok on a pinned connection
+25	8	read-only transaction rollback ok through the pool
+84	28	read-only transaction: call prepare outside, exec in the transaction
+23	7	read-only transaction: call prepare outside, query in the transaction
+5	1	read-only transaction: call prepare, exec several times with arguments
+31	10	read-only transaction: createtable attempt to write a readonly database
+406	135	read-only transaction: insert attempt to write a readonly database
+158	52	read-only transaction: insert no such table
+26	8	read-only transaction: insert with a parameter attempt to write a readonly database
+12	4	read-only transaction: reached: several statements: failed
+15	5	read-only transaction: rows left open
+27	9	read-only transaction: select ok with rows
+74	24	select no rows
+464	154	select no such table
+711	237	select ok
+362	120	select ok with rows
+380	126	write transaction begin ok
+50	16	write transaction commit ok after a create table
+107	35	write transaction commit ok after a failed call
+123	41	write transaction commit ok after an insert
+100	33	write transaction commit ok on a pinned connection
+153	51	write transaction commit ok through the pool
+13	4	write transaction commit ok while rows are open
+26	8	write transaction rollback ok after a create table
+48	16	write transaction rollback ok after a failed call
+63	21	write transaction rollback ok after an insert
+71	23	write transaction rollback ok on a pinned connection
+56	18	write transaction rollback ok through the pool
+8	2	write transaction rollback ok while rows are open
+45	15	write transaction: call exec with arguments
+11	3	write transaction: call prepare outside, exec in the transaction with arguments
+9	3	write transaction: call prepare outside, query in the transaction with arguments
+13	4	write transaction: call prepare, exec several times with arguments
+22	7	write transaction: call prepare, exec with arguments
+10	3	write transaction: call prepare, query with arguments
+31	10	write transaction: call query beside the transaction
+17	5	write transaction: call query row with arguments
+10	3	write transaction: call query with arguments
+263	87	write transaction: call query, rows left open
+68	22	write transaction: createtable ok
+161	53	write transaction: insert no such table
+842	280	write transaction: insert ok
+49	16	write transaction: insert with a parameter ok
+26	8	write transaction: reached: several statements: ok
+58	19	write transaction: rows left open
+57	19	write transaction: select ok with rows after a write of the transaction
+18	6	write transaction: select while rows are open

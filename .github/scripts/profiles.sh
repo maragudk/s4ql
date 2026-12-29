@@ -24,8 +24,10 @@
 #     "draws the calls of [Profile.X]", with X set in the definition, but for sequence.go, which says so of
 #     most, or a file of the list in owners below, for the models that judge the statements of a profile and for the
 #     older generators.
-#   - Counts: a row of the profile changes in testdata/reached/TestSimulation.tsv, so its seeds run other
-#     statements, or run them with another outcome, whichever shared file is the reason.
+#   - Counts: a file of the counts of the profile changes in testdata/reached/TestSimulation, so its seeds run
+#     other statements, or run them with another outcome, whichever shared file is the reason. A file that is
+#     new is of an environment that did not run the profile before, or of a new profile, which the definition
+#     chooses.
 #
 # The planted bugs of the core run if a file of internal/core, internal/sim, internal/store, internal/format,
 # internal/host, internal/s4qlpb, or internal/sqlite changes, but for a Markdown file and the cross-checks.
@@ -261,8 +263,9 @@ rule() {
 	at "$base" $stmttest/profile.go | definitions | sort - "$tmp/definitions" | uniq -u | cut -f 1 | sort -u >"$tmp/defined"
 	while read -r go; do choose "$go" generator; done <"$tmp/defined"
 
-	# The counts: a row is an environment and a profile, what it reached, the least number, and the kind.
-	touched internal/engine/testdata/reached/TestSimulation.tsv | sed -n 's|^[-+][a-z]*/\([a-z0-9]*\)	.*|\1|p' | sort -u >"$tmp/changed"
+	# The counts: a file for each environment and profile, such as hammer/json.tsv.
+	git diff --no-renames --name-only --diff-filter=M "$base" "$head" -- internal/engine/testdata/reached/TestSimulation >"$tmp/counts" || fail 'git diff failed'
+	sed -n 's|.*/\([a-z0-9]*\)\.tsv$|\1|p' "$tmp/counts" | sort -u >"$tmp/changed"
 	while read -r name; do
 		go=$(awk -F '\t' -v name="$name" '$2 == name { print $1 }' "$tmp/definitions")
 		[ -z "$go" ] || choose "$go" counts

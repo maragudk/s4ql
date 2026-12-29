@@ -1,0 +1,153 @@
+# What insertselect of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+6810	2270	compared with SQLite
+52	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+4	1	insert NOT NULL constraint failed
+134	44	insert with a parameter UNIQUE constraint failed
+3	1	insert with a parameter not supported
+345	115	insert with a parameter ok
+12	4	reached: SET with argument int64 ok, rows changed
+11	3	reached: SET with argument nil ok, rows changed
+15	5	reached: SET with argument string ok, rows changed
+209	69	reached: WHERE run by a sample of its paths
+209	69	reached: WHERE run by every path
+209	69	reached: WHERE run by every path on a table with an index
+209	69	reached: changed both ways
+74	24	reached: chosen a get of a table of several indexes
+240	80	reached: create index if not exists did its work
+176	58	reached: create index if not exists did nothing: an index of the name exists
+108	36	reached: create index of 1 columns ok
+132	44	reached: create index of 2 columns ok
+341	113	reached: create index of a column of type INT ok
+31	10	reached: create index of a column of type TEXT ok
+271	90	reached: create index of a column that takes NULL ok
+110	36	reached: create index of a descending column ok
+240	80	reached: create index ok
+33	11	reached: create index that holds the primary key ok
+360	120	reached: create table if not exists did its work
+264	88	reached: create table if not exists did nothing: a table of the name exists
+360	120	reached: create table of mixed types ok
+360	120	reached: create table of which some columns outside the key take NULL ok
+208	69	reached: create table with a default expression of a concatenation
+208	69	reached: create table with a default expression of arithmetic
+208	69	reached: create table with a default expression on a column that does not take NULL
+208	69	reached: create table with a default expression on a column that takes NULL
+360	120	reached: create table with a default of integer ok
+120	40	reached: create table with a default of text ok
+360	120	reached: create table with the key at 0 ok
+360	120	reached: create table with two columns of a type ok
+47	15	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+115	38	reached: delete that changes every row of a table with rows
+53	17	reached: delete that changes no row of a table with rows
+41	13	reached: delete that changes some rows of a table
+88	29	reached: delete with WHERE ok, no row found
+47	15	reached: delete with WHERE ok, rows changed
+77	25	reached: delete without WHERE ok, no row found
+109	36	reached: delete without WHERE ok, rows changed
+67	22	reached: insertselect: DO UPDATE of some rows beside inserted ones
+252	84	reached: insertselect: a column left out with a default
+232	77	reached: insertselect: a column left out with a default that is an expression
+4	1	reached: insertselect: a later row fails: NOT NULL constraint failed
+124	41	reached: insertselect: a later row fails: UNIQUE constraint failed
+130	43	reached: insertselect: a result column with the name of another column
+9	3	reached: insertselect: an order of the rows that the engine draws decides
+1666	555	reached: insertselect: as SQLite does the text
+363	121	reached: insertselect: columns in another order
+12	4	reached: insertselect: do nothing with RETURNING: a row meets one of the statement
+49	16	reached: insertselect: do nothing with RETURNING: no row
+81	27	reached: insertselect: do nothing with RETURNING: ok
+5	1	reached: insertselect: do nothing: UNIQUE constraint failed
+10	3	reached: insertselect: do nothing: a row meets one of the statement
+3	1	reached: insertselect: do nothing: an evaluation error of the select
+40	13	reached: insertselect: do nothing: no row
+143	47	reached: insertselect: do nothing: ok
+3	1	reached: insertselect: do update with RETURNING: NOT NULL constraint failed
+22	7	reached: insertselect: do update with RETURNING: UNIQUE constraint failed
+14	4	reached: insertselect: do update with RETURNING: a row meets one of the statement
+7	2	reached: insertselect: do update with RETURNING: an evaluation error of the select
+84	28	reached: insertselect: do update with RETURNING: no row
+115	38	reached: insertselect: do update with RETURNING: ok
+21	7	reached: insertselect: do update: UNIQUE constraint failed
+20	6	reached: insertselect: do update: a row meets one of the statement
+78	26	reached: insertselect: do update: no row
+128	42	reached: insertselect: do update: ok
+14	4	reached: insertselect: follows a refusal: cast a number for a column of text
+19	6	reached: insertselect: follows a refusal: cast in the list around a window function
+18	6	reached: insertselect: follows a refusal: move the order out of the body
+17	5	reached: insertselect: follows a refusal: order the rows of a LIMIT
+20	6	reached: insertselect: follows a refusal: write ON CONFLICT DO NOTHING for OR IGNORE
+13	4	reached: insertselect: follows a refusal: write VALUES in a compound as SELECT
+6	2	reached: insertselect: insert with RETURNING: NOT NULL constraint failed
+129	43	reached: insertselect: insert with RETURNING: UNIQUE constraint failed
+12	4	reached: insertselect: insert with RETURNING: an evaluation error of the select
+169	56	reached: insertselect: insert with RETURNING: no row
+128	42	reached: insertselect: insert with RETURNING: ok
+127	42	reached: insertselect: insert: UNIQUE constraint failed
+14	4	reached: insertselect: insert: an evaluation error of the select
+159	53	reached: insertselect: insert: no row
+131	43	reached: insertselect: insert: ok
+33	11	reached: insertselect: not held by a model
+246	82	reached: insertselect: order: ORDER BY
+108	36	reached: insertselect: order: ORDER BY and LIMIT
+155	51	reached: insertselect: order: none
+14	4	reached: insertselect: refused: cast a number for a column of text
+19	6	reached: insertselect: refused: cast in the list around a window function
+18	6	reached: insertselect: refused: move the order out of the body
+17	5	reached: insertselect: refused: order the rows of a LIMIT
+20	6	reached: insertselect: refused: write ON CONFLICT DO NOTHING for OR IGNORE
+14	4	reached: insertselect: refused: write VALUES in a compound as SELECT
+147	49	reached: insertselect: rows of the table that the insert writes, read in FROM
+63	21	reached: insertselect: rows of the table that the insert writes, read in a body
+66	22	reached: insertselect: rows of the table that the insert writes, read in a join
+46	15	reached: insertselect: rows of the table that the insert writes, read in a subquery
+67	22	reached: insertselect: rows of the table that the insert writes, read in an arm
+217	72	reached: insertselect: rows: one
+509	169	reached: insertselect: rows: several
+61	20	reached: insertselect: select: DISTINCT: fails
+108	36	reached: insertselect: select: DISTINCT: ok
+46	15	reached: insertselect: select: GROUP BY: fails
+112	37	reached: insertselect: select: GROUP BY: ok
+35	11	reached: insertselect: select: UNION ALL: fails
+83	27	reached: insertselect: select: UNION ALL: ok
+18	6	reached: insertselect: select: UNION: fails
+39	13	reached: insertselect: select: UNION: ok
+33	11	reached: insertselect: select: a common table expression: fails
+102	34	reached: insertselect: select: a common table expression: ok
+29	9	reached: insertselect: select: a join: fails
+112	37	reached: insertselect: select: a join: ok
+14	4	reached: insertselect: select: a subquery in FROM: fails
+83	27	reached: insertselect: select: a subquery in FROM: ok
+35	11	reached: insertselect: select: a subquery in WHERE: fails
+192	64	reached: insertselect: select: a subquery in WHERE: ok
+75	25	reached: insertselect: select: a table: fails
+341	113	reached: insertselect: select: a table: ok
+27	9	reached: insertselect: select: a window function: fails
+67	22	reached: insertselect: select: a window function: ok
+13	4	reached: insertselect: select: no table: fails
+66	22	reached: insertselect: select: no table: ok
+67	22	reached: insertselect: the error of the select, where SQLite gives that of a row before it
+18	6	reached: insertselect: the select fails after a row
+422	140	reached: path backward
+414	138	reached: path forward
+73	24	reached: path of an index of a descending column
+421	140	reached: path of an index with 0 pinned
+208	69	reached: path of every row
+131	43	reached: path of the primary key with 0 pinned and a range
+76	25	reached: path of the primary key with 1 pinned
+231	77	reached: plan of the cache checked
+129	43	reached: replay of indexes into an empty cache
+143	47	reached: restart with indexes in the cache
+9	3	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+750	250	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+16	5	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+9	3	reached: several statements: one commit of a text outside a transaction
+19	6	reached: update WHERE that reads a get of one key ok, rows changed
+3	1	reached: update that changes every row of a table with rows
+33	11	reached: update that changes no row of a table with rows
+16	5	reached: update that changes some rows of a table
+55	18	reached: update with WHERE ok, no row found
+19	6	reached: update with WHERE ok, rows changed
+740	246	reached: upsert do nothing on a conflict ok
+1036	345	reached: upsert do nothing without a conflict ok
+64	21	reached: upsert do update on a conflict ok
+36	12	reached: upsert do update without a conflict ok
+64	21	reached: upsert with excluded.c in DO UPDATE ok

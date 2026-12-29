@@ -1,0 +1,11 @@
+# What the profile insertorder must reach: see stmttest.Reached.
+
+# The order of the rows of an insert and of a body, of the profile insertorder: a third of what it reaches.
+24	reached: insertorder: body of a compound: rows
+33	reached: insertorder: body with DISTINCT: rows
+5	reached: insertorder: body with GROUP BY: 1/1: integer overflow
+91	reached: insertorder: body with GROUP BY: rows
+3	reached: insertorder: body with a row_number: 1/1: integer overflow
+62	reached: insertorder: body with a row_number: rows
+86	reached: insertorder: read: ran
+278	reached: insertorder: read: rows

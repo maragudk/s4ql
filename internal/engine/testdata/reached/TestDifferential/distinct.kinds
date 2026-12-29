@@ -1,0 +1,27 @@
+# What the profile distinct must reach: see stmttest.Reached.
+
+# SELECT DISTINCT, of the profile distinct: a third of what it reaches.
+30	reached: distinct: DISTINCT in EXISTS
+81	reached: distinct: DISTINCT in a scalar subquery
+20	reached: distinct: DISTINCT that fails after a duplicate
+6	reached: distinct: follows a refusal: add the key to the order
+5	reached: distinct: follows a refusal: add the rest to the order
+7	reached: distinct: follows a refusal: add the term to the list
+5	reached: distinct: follows a refusal: order by the whole list
+18	reached: distinct: error before any row: s4ql: subquery used as a value gave more than one row
+13	reached: distinct: refused by the rules: ORDER BY outside the list
+6	reached: distinct: refused: add the key to the order
+5	reached: distinct: refused: add the rest to the order
+8	reached: distinct: refused: add the term to the list
+5	reached: distinct: refused: group and order by min
+5	reached: distinct: refused: leave out DISTINCT beside GROUP BY
+9	reached: distinct: refused: leave out DISTINCT beside an aggregate
+6	reached: distinct: refused: leave out DISTINCT beside randomblob
+5	reached: distinct: refused: order by the whole list
+13	reached: distinct: row of a left join without a match equal to one with a match
+7	reached: distinct: rows before the error of a DISTINCT
+44	reached: distinct: scalar subquery with one row by its DISTINCT alone
+5	reached: distinct: ties backward
+3	reached: distinct: ties forward
+
+8	reached: distinct: a zero of the sign that SQLite gives on another path

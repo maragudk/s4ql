@@ -1,0 +1,34 @@
+# What the profile or must reach: see stmttest.Reached.
+
+# Conditions with OR, of the profile or: a third of what it reaches.
+9	reached: or: follows a refusal: write OR as a condition of its own
+15	reached: or: follows a refusal: write one join for each side of the OR
+9	reached: or: follows a refusal: write the opposite operator
+5	reached: or: delete with or that fails
+19	reached: or: error before any row: s4ql: division by zero
+35	reached: or: error of a later side that a true one hides
+13	reached: or: inner join
+13	reached: or: inner join: lookup by the primary key
+116	reached: or: or below an aggregate or GROUP BY
+10	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
+28	reached: or: or beside the access none
+79	reached: or: or in HAVING
+59	reached: or: or in ON of an inner join
+137	reached: or: or in a subquery
+226	reached: or: or in an and in an or
+54	reached: or: or in sorted order
+26	reached: or: refused by the rules: join without a lookup
+20	reached: or: refused by the rules: left join without a lookup
+10	reached: or: refused: write OR as a condition of its own
+6	reached: or: refused: write one join for each side of the OR
+13	reached: or: refused: write the opposite of each condition
+10	reached: or: refused: write the opposite operator
+41	reached: or: row that a later side lets through beside a NULL of the first
+11	reached: or: row that no side lets through, in ON of an inner join
+351	reached: or: side between values
+452	reached: or: side that computes a value
+260	reached: or: side with IN
+57	reached: or: side with IS NOT NULL
+78	reached: or: side with NOT IN
+278	reached: or: side with a scalar subquery
+16	reached: or: update with or that fails

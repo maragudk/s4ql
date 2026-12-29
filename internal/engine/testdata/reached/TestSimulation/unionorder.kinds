@@ -1,0 +1,20 @@
+# What the profile unionorder must reach, in its environments together: see stmttest.Reached.
+
+# The order of a UNION beside a UNION ALL, of the profile unionorder: a third of what it reaches.
+21	unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+8	unionorder: body of a UNION and a UNION ALL with a sum: ran
+37	unionorder: body of a UNION and a UNION ALL with a sum: refused
+7	unionorder: body of a UNION and a UNION ALL with a sum: rows
+12	unionorder: body of a UNION and a UNION ALL: ran
+53	unionorder: body of a UNION and a UNION ALL: refused
+56	unionorder: body of a UNION and a UNION ALL: rows
+56	unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+19	unionorder: body of a join of a UNION ALL with a sum: ran
+32	unionorder: body of a join of a UNION ALL with a sum: rows
+13	unionorder: body of a join of a UNION ALL: rows
+26	unionorder: groups of a repeated term: ran
+11	unionorder: groups of a repeated term: rows
+57	unionorder: groups of a repeated term: too big
+5	unionorder: statement of a UNION and a UNION ALL: ran
+22	unionorder: statement of a UNION and a UNION ALL: refused
+21	unionorder: statement of a UNION and a UNION ALL: rows

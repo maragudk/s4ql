@@ -1,0 +1,141 @@
+# What seed-4 of TestDifferential of the evaluator reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+140	46	* with null
+148	49	+ with null
+461	153	- of integer
+63	21	- of integer: integer overflow
+83	27	- of null
+378	126	- of real
+140	46	- of real zero
+142	47	- with null
+123	41	/ with null
+385	128	a fused multiply and add would differ
+69	23	an error on the right of null
+102	34	case: blob
+99	33	case: column alone
+16	5	case: deeper than 900
+153	51	case: division by zero
+372	124	case: integer
+444	148	case: integer overflow
+82	27	case: length of randomblob that is NULL or below 1
+35	11	case: literal longer than the limit, text true
+525	175	case: null
+989	329	case: real
+35	11	case: real -0.0
+188	62	case: real 0.0
+185	61	case: real result that is not finite
+5	1	case: refused, argument as the length of randomblob, which is text
+9	3	case: refused, argument in arithmetic, which is a blob
+12	4	case: refused, argument in arithmetic, which is text
+12	4	case: refused, column of type BLOB as the length of randomblob
+8	2	case: refused, column of type BLOB in a concatenation
+29	9	case: refused, column of type BLOB in arithmetic
+3	1	case: refused, column of type INT in a call of lower
+33	11	case: refused, column of type REAL as the length of randomblob
+6	2	case: refused, column of type REAL in a call of hex
+3	1	case: refused, column of type REAL in a call of lower
+6	2	case: refused, column of type REAL in a concatenation
+13	4	case: refused, column of type TEXT as the length of randomblob
+37	12	case: refused, column of type TEXT in arithmetic
+3	1	case: refused, real as the length of randomblob
+7	2	case: strftime fails where SQLite's allocator gives room
+1822	607	case: text
+252	84	case: text or blob longer than the length limit
+76	25	case: time outside the range of the date and time functions
+57	19	date, year below 0 false
+37	12	date, year below 0 true
+5	1	date: time outside the range
+68	22	datetime, year below 0 false
+35	11	datetime, year below 0 true
+5	1	datetime: time outside the range
+891	297	hex of a blob
+114	38	hex of a blob that is empty
+89	29	hex of null
+1595	531	hex of text
+262	87	hex of text that is empty
+13	4	hex: at the limit
+58	19	hex: text longer than the length limit
+401	133	integer * integer
+7	2	integer * integer: exactly the largest integer
+15	5	integer * integer: exactly the smallest integer
+248	82	integer * integer: integer overflow
+206	68	integer * real
+8	2	integer * real: real result that is not finite
+4	1	integer * real: subnormal, not zero
+320	106	integer + integer
+15	5	integer + integer: exactly the largest integer
+14	4	integer + integer: exactly the smallest integer
+52	17	integer + integer: integer overflow
+222	74	integer + real
+311	103	integer - integer
+15	5	integer - integer: exactly the largest integer
+9	3	integer - integer: exactly the smallest integer
+61	20	integer - integer: integer overflow
+211	70	integer - real
+176	58	integer / integer
+48	16	integer / integer: division by zero
+23	7	integer / integer: exactly the smallest integer
+20	6	integer / integer: integer overflow
+100	33	integer / real
+29	9	integer / real: division by zero
+12	4	integer / real: real result that is not finite
+778	259	integer converted to real inexactly
+788	262	integer converted to real on the left
+844	281	integer converted to real on the right
+89	29	julianday, year below 0 false
+91	30	julianday, year below 0 true
+10	3	julianday: time outside the range
+1389	463	lower of a letter that is not ASCII and has a lower case in Unicode
+86	28	lower of null
+821	273	lower of text, ASCII false, changed false
+988	329	lower of text, ASCII false, changed true
+2251	750	lower of text, ASCII true, changed false
+418	139	lower of text, ASCII true, changed true
+33	11	lower: at the limit
+14	4	lower: text longer than the length limit
+56	18	randomblob of a length below 1
+378	126	randomblob of a length from 1
+26	8	randomblob of null
+18	6	randomblob: at the limit
+50	16	randomblob: text longer than the length limit
+219	73	real * integer
+11	3	real * integer: real result that is not finite
+5	1	real * integer: subnormal, not zero
+661	220	real * real
+97	32	real * real: real result that is not finite
+32	10	real * real: subnormal, not zero
+229	76	real + integer
+491	163	real + real
+21	7	real + real: real result that is not finite
+5	1	real + real: subnormal, not zero
+201	67	real - integer
+510	170	real - real
+17	5	real - real: real result that is not finite
+3	1	real - real: subnormal, not zero
+168	56	real / integer
+16	5	real / integer: division by zero
+174	58	real / real
+60	20	real / real: division by zero
+19	6	real / real: real result that is not finite
+7	2	real / real: subnormal, not zero
+89	29	strftime of null
+569	189	strftime of text
+17	5	strftime: %J at a tie
+39	13	strftime: NULL
+40	13	strftime: fails for the room of %f or %J
+7	2	strftime: fails where SQLite's allocator gives room
+33	11	strftime: text longer than the length limit
+39	13	strftime: time outside the range
+26	8	the smallest integer / a negative integer other than -1
+53	17	time, year below 0 false
+35	11	time, year below 0 true
+3	1	time: time outside the range
+98	32	unixepoch, year below 0 false
+86	28	unixepoch, year below 0 true
+14	4	unixepoch: time outside the range
+31	10	|| of two empty texts
+19857	6619	|| of two texts
+4121	1373	|| with an empty text
+335	111	|| with null
+19	6	||: an error on the right of null
+30	10	||: at the limit
+57	19	||: text longer than the length limit
