@@ -13,7 +13,10 @@ name: Nightly
 # that is open; it is never closed by a later run that passes, since a fuzz test may not find the
 # same input again. A fuzz test that fails prints the input that made it fail, as the file under
 # testdata/fuzz that reproduces it with go test and can be committed there. A seed that fails prints
-# the command that replays it.
+# the command that replays it, and the summary of the run names it.
+#
+# The sizes, commands, and timeouts of the planted bugs and of the generated checks are in
+# .github/scripts/long-runs.sh, which the workflow Premerge calls too, on a pull request before it lands.
 on:
   schedule:
     - cron: "17 2 * * *"
@@ -23,8 +26,8 @@ on:
         description: The time of each fuzz test, such as 5m; the timeout of the job asan-fuzz holds up to about 15m.
         default: 5m
       seeds:
-        description: The seeds of each planted bug, its control, and its run without the bug.
-        default: "1000"
+        description: The seeds of each planted bug, its control, and its run without the bug; empty for the full number.
+        default: ""
       bombadiltime:
         description: The time of each run of Bombadil, from each page at each size, such as 5m; the timeout of the job bombadil holds up to about 6m.
         default: 5m
@@ -42,7 +45,8 @@ permissions:
 
 env:
   FUZZTIME: ${{ inputs.fuzztime || '5m' }}
-  SEEDS: ${{ inputs.seeds || '1000' }}
+  # Empty for the number in long-runs.sh.
+  SEEDS: ${{ inputs.seeds }}
   BOMBADILTIME: ${{ inputs.bombadiltime || '5m' }}
 
 jobs:
@@ -79,10 +83,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force }}
-          # The default of SEEDS: only a run with this number counts as one that passed.
-          FULLSEEDS: "1000"
           HEAD: ${{ github.sha }}
         run: |
+          # Only a run with the full number of seeds counts as one that passed.
+          FULLSEEDS=$(sh .github/scripts/long-runs.sh seeds)
+          SEEDS=${SEEDS:-$FULLSEEDS}
+          export FULLSEEDS SEEDS
           sh .github/scripts/planted-bugs.sh >"$RUNNER_TEMP/planted-bugs"
           cat "$RUNNER_TEMP/planted-bugs"
           cat "$RUNNER_TEMP/planted-bugs" >>"$GITHUB_OUTPUT"
@@ -165,10 +171,7 @@ jobs:
           cache: sql-engine
 
       - name: Run the planted bugs of the core on many seeds
-        env:
-          S4QL_SIM_SEEDS: ${{ env.SEEDS }}
-          S4QL_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v ./internal/core/
+        run: sh .github/scripts/long-runs.sh bugs-core ${{ matrix.shard }}/${{ strategy.job-total }}
 
   # TestSimulation of the core with S4QL_SIM_SEEDS, each workload on all the seeds, where CI runs 10
   # to 40 of each, and each seed twice: that two runs of a seed agree, that no two seeds give the same
@@ -189,9 +192,7 @@ jobs:
           cache: sql-engine
 
       - name: Run the simulation of the core on many seeds of each workload
-        env:
-          S4QL_SIM_SEEDS: ${{ env.SEEDS }}
-        run: go test -count=1 -run '^TestSimulation$' -timeout 150m ./internal/core/
+        run: sh .github/scripts/long-runs.sh simulation-core
 
   # TestSimulation_plantedBugs of the engine with S4QL_ENGINE_SIM_SEEDS, under which each planted bug
   # runs all the seeds, where CI stops at the second of at most 100 that finds it by its own
@@ -221,10 +222,7 @@ jobs:
           cache: sql-engine
 
       - name: Run the planted bugs of the engine on many seeds
-        env:
-          S4QL_ENGINE_SIM_SEEDS: ${{ env.SEEDS }}
-          S4QL_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v ./internal/engine/
+        run: sh .github/scripts/long-runs.sh bugs-engine ${{ matrix.shard }}/${{ strategy.job-total }}
 
   # Marks a run in which every planted bug passed on the full number of seeds. planted-bugs.sh looks
   # for this job in the runs on main, so its name and those of the two jobs before it are part of
@@ -237,7 +235,7 @@ jobs:
 
     steps:
       - name: Say so
-        run: echo "Every planted bug passed on $SEEDS seeds." >>"$GITHUB_STEP_SUMMARY"
+        run: echo "Every planted bug passed on the full number of seeds." >>"$GITHUB_STEP_SUMMARY"
 
   # The generated checks of the engine on more sequences and seeds of each profile than CI's jobs
   # run, for breadth: TestDifferential with ten times the sequences, each compared with SQLite
@@ -274,20 +272,15 @@ jobs:
           cache: sql-engine
 
       - name: Run the differential test of the engine on many sequences of each profile
-        env:
-          S4QL_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: go test -count=1 -run '^TestDifferential$' -timeout 40m -v ./internal/engine/ -sequences 400
+        run: sh .github/scripts/long-runs.sh differential ${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Run the differential test of the defaults of the engine on many seeds
         if: ${{ !cancelled() && matrix.shard == 2 }}
-        run: go test -count=1 -run '^TestDifferential_defaults$' -timeout 20m ./internal/engine/ -defaultseeds 4000
+        run: sh .github/scripts/long-runs.sh defaults
 
       - name: Run the simulation of the engine on many seeds of each cell
         if: ${{ !cancelled() }}
-        env:
-          S4QL_ENGINE_SIM_SEEDS: "100"
-          S4QL_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: go test -count=1 -run '^TestSimulation$' -timeout 20m -v ./internal/engine/
+        run: sh .github/scripts/long-runs.sh simulation ${{ matrix.shard }}/${{ strategy.job-total }}
 
   # The site's Bombadil specification, as CI's job bombadil runs it for 30 seconds a run: eight runs,
   # from each of the site's two pages at each of four sizes, of BOMBADILTIME each. A run that fails
