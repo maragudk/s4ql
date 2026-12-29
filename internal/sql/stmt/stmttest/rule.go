@@ -545,14 +545,22 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, NameStatus
 		}
 	}
 	if s.Results == nil {
-		results = len(columns)
+		if results = len(s.Columns); results == 0 {
+			// A * alone.
+			results = len(columns)
+		}
 	}
+	// beyond is the first number after the end of the list, which SQLite refuses after every name of the clause.
+	var beyond *stmt.Name
 	for _, c := range s.OrderBy {
 		switch {
 		case c.Result > 0:
 		case c.Position != 0:
-			if c.Position < 0 || c.Position > results {
+			if c.Position < 0 {
 				return c.Name, NameMissing
+			}
+			if c.Position > results && beyond == nil {
+				beyond = &c.Name
 			}
 		case c.Expression.Present():
 			if name, status := walk(c.Expression); status != NameOK {
@@ -564,6 +572,9 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, NameStatus
 		case ColumnOf(columns, c.Name) < 0:
 			return c.Name, NameMissing
 		}
+	}
+	if beyond != nil {
+		return *beyond, NameMissing
 	}
 	return stmt.Name{}, NameOK
 }

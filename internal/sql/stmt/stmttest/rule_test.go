@@ -240,7 +240,10 @@ func TestConditionRule(t *testing.T) {
 		{src: "select a, count(*) from t where k = 'x' group by a order by a, count(y) + 1", missing: "y"},
 		{src: "select * from t where k = 'x' order by 5", missing: "5"},
 		{src: "select a, * from t where k = 'x' order by 6", missing: "6"},
+		{src: "select a, b from t where k = 'x' order by 3", missing: "3"},
+		{src: "select a, b from t where k = 'x' order by 2", want: "s4ql: not supported: a string literal compared with the column t.k of type INT"},
 		{src: "select * from t where k = 'x' order by k, y", missing: "y"},
+		{src: "select * from t where k = 'x' order by 5, y", missing: "y"},
 	}
 	for _, c := range cases {
 		t.Run(c.src, func(t *testing.T) {

@@ -446,9 +446,13 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 				return fail("the engine gives %v, and SQLite fails on every path: %v", got, want)
 			}
 		}
-		if sel, ok := s.(*stmt.Select); ok && want.err == "1/1: integer overflow" && groupByAccess(t, o, c.Src, args, sel, got) {
-			o.y.excused(groupByAccessKind)
-			return ""
+		if sel, ok := s.(*stmt.Select); ok && want.err == "1/1: integer overflow" {
+			if path, ok := groupByAccess(t, o, c.Src, args, sel, got); ok {
+				o.y.excused(groupByAccessKind)
+				// SQLite computes NULL for what s4ql refuses on that path too.
+				c.Src = path
+				return judgeText(t, o, c, s, got)
+			}
 		}
 		if ofValue(want.err) {
 			if c.Query {

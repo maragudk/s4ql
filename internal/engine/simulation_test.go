@@ -8848,7 +8848,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The table can lack the columns, or be missing, or have columns of other types.
 		{"bodyShadowIgnored", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(anyBody, "with another error", "with other rows", "with rows too many", "without some rows", "with its rows in another order"), bodyEvents("bodies", "access"), []string{"the engine gives 1/1: no such column: ", " values for ", ", and SQLite 1/1: no such table: ", "the engine gives columns ", `the engine refuses the select with "`})},
 		// Of rows that tie, another one is under the LIMIT, whose list can fail.
-		// In bodychain the order of a body also decides the zero that a group shows. In cte, whose selects state an order around the
+		// In bodychains the order of a body also decides the zero that a group shows. In cte, whose selects state an order around the
 		// body, 7 of 1,000 seeds find it, all by the first error.
 		{"bodyTurned", defaultWorkload, "default", stmttest.BodyChain, []string{", and SQLite ", ": it upserts the row ", shuffledRows}},
 		{"bodyUncharged", hammerWorkload, "hammer", stmttest.CTE, []string{"spools of a body and around it exceeded "}},
@@ -9353,6 +9353,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		return `|: it upserts the row .*` + value + `.* for its key after |of the (table|column) (notes|v|w)\b|\bfrom (notes|v|w)\b|\binto (notes|v|w)\b.* returning `
 	}
 	forms := map[string]string{
+		// A body with an ORDER BY, and no window, or the rows that an insert took from one.
+		"bodyTurned":  ` order by [^()]*\)( as q\d|, c\d| select )` + ofChains,
 		"choiceEager": anyCase + `|coalesce\(|ifnull\(|nullif\(`, "coalesceLast": `coalesce\(|ifnull\(`, "ifnullTurned": `ifnull\(`, "nullifSecond": `nullif\(`,
 		// The ORDER BY of the statement comes after the FROM, and that of a window before it.
 		"windowStatementOrder": `row_number\(\).* from .* order by `, "windowDescAscends": `row_number\(\) over \(([^()]|\([^()]*\))* desc\b`,
@@ -9381,10 +9383,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// must hold for the bug to cause it.
 	causes := map[string]map[string]*regexp.Regexp{
 		"sumEmptyZero":     {`, and SQLite columns "`: regexp.MustCompile(`\bsum\(`)},
-		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`)},
+		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`), shuffledRows: regexp.MustCompile(`(?i)\bsum\b`)},
 		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder,
-		"callOrderTied":  {", and the rules refuse it with one of ": regexp.MustCompile(" under an ORDER BY in the call that can tie"), overflowsAlone: anOrder, joinedRows: anOrder},
-		"callOrderMixed": ofBoth, "callOrderFreeInSubquery": ofBoth, "callOrderFreeInJoin": ofBoth, "callOrderFreeInBody": ofBoth,
+		"maxDropLast": {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)}, "maxLastReal": {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)},
+		"joinWholeReal":  {shuffledRows: regexp.MustCompile(` join `)},
+		"spoolFirstTerm": {"rows limited before ranking": regexp.MustCompile(` order by [^,]+, `)},
+		// The refusal at another offset, and not a select that runs.
+		"refusalShifted": {`"), and the rule is "SELECT `: regexp.MustCompile(`the engine gives not supported \("`)},
+		// The rows of a transaction that wrote the time.
+		"returningClock":      {"  * from notes order by ": regexp.MustCompile(`, of the transaction \d+ \(write\).*, gives columns .*, and in SQLite columns `)},
+		"callOrderFreeInJoin": {overflowsAlone: bothKinds, overflowsBeside: bothKinds, joinedRows: regexp.MustCompile(`\b(sum|avg|total)\([^)]*\br\b`)},
+		"callOrderTied":       {", and the rules refuse it with one of ": regexp.MustCompile(" under an ORDER BY in the call that can tie"), overflowsAlone: anOrder, joinedRows: regexp.MustCompile(`\b(sum|avg|total)\([^)]*\br\b[^)]* order by `)},
+		"callOrderMixed":      ofBoth, "callOrderFreeInSubquery": ofBoth, "callOrderFreeInBody": ofBoth,
 		"callOrderFreeBesideWindow": ofBoth, "callOrderFreeInHaving": ofBoth, "callOrderFreeInOrder": ofBoth,
 		"foreignFirstChild": {" in SQLite, and its caller read columns ": regexp.MustCompile(`\bdelete `)},
 		"pointsLast":        {": NOT NULL constraint failed: ": regexp.MustCompile(` in \(`)},
@@ -9392,8 +9402,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// Of 1,000 seeds on 2026-12-29, 28 find differenceUnsigned by its own violation, 31 armsUnsorted and orderFirstNamed, 37
-	// subqueriesReversed and groupZerosTaken, and 22 schemaBoundOpen, which needs a name at the bound. The order that a select states
-	// refuses many of the selects that showed armsUnsorted and orderFirstNamed, of which 86 and 173 seeds found one before.
+	// subqueriesReversed and groupZerosTaken, and 22 schemaBoundOpen, which needs a name at the bound. s4ql refuses most of the
+	// selects that would show armsUnsorted and orderFirstNamed, since their rows can tie.
 	// chainOrderCrossed is found by its own violation in 10 to 22 of each 200 of the first 1,000.
 	wider := map[string]uint64{"armsUnsorted": 200, "orderFirstNamed": 200, "chainOrderCrossed": 200, "subqueriesReversed": 200, "groupZerosTaken": 400, "differenceUnsigned": 400, "groupsRowConstant": 400, "schemaBoundOpen": 300}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds

@@ -117,6 +117,26 @@ The rule is wider than the rows need, as it is for a `limit`, and `z + 0.0` or t
 
 **The search.** 770,000 random statements over 3,850 databases of two tables, whose rows repeat and hold both zeros and NULL, not committed: windows over compounds, bodies in bodies, and joins, in common table expressions and in `from`. Each ran without an index and with each of four pairs of indexes. 192,782 ran, 127,187 of them with more than one row, and gave SQLite's rows in SQLite's order. None changed with an index, but for 3,370 answers in which a `distinct`, a `group by`, or a `union` shows another of two equal zeros. In 370,000 of them, the change refuses 34,582 that ran before, and 1,088 of these had changed with an index. The first 620,000 had no `cast` of a column to `real` beside the number, which still ran and was wrong: the check took the column for an integer. The review found it, and the last 150,000 have it.
 
+## What the night's sizes found in the checks
+
+The first full run at the night's sizes, on 2026-12-29, failed in more than 50 planted bugs and in some controls and sequences. None was a fault of the engine, and nothing in the engine changed.
+
+**Three looked like faults, and are answers that the rules allow:**
+
+- **SQLite overflows and s4ql gives rows,** in a `select` beside a window function whose group names a column of its body: `abs(v)` of the smallest integer fails for the first row of the group that SQLite reads, by an index, and s4ql reads another one first, by the primary key. SQLite gives s4ql's rows when told to read by the primary key. [The roadmap](../roadmap.md) states the rule. The checks lacked it, and it is in the register as `group-by-access`. The branch did not change it.
+- **Another zero in a `distinct`:** SQLite gives s4ql's when it reads by the index forward and then sorts every row. The checks tried each index, but not that plan (`onPath`).
+- **s4ql overflows and SQLite gives a sum,** where the order in the call can tie by the engine's test and not by the wider one of the checks. The sum then fails where any order of the rows overflows, which is the rule of a call without an order. The checks take that error and no other answer (`sumRules.answered`).
+
+**The checks were wrong elsewhere:** a number in `order by`, which most ordered statements now have, was no column for the rules that read the terms by name; two rows of a `union all` with different `row_number()` were taken for one row; an argument without a value reached the rewrite of the sums; and two harnesses expected an error or a name that SQLite did not give.
+
+**The planted bugs** changed in what they show, and not in number:
+
+- Most show in the rows of an `order by random()` too, which are compared as a multiset, or in a refusal, since a bug that hides a key leaves the order open.
+- `bodyTurned` moved from `cte`, where 7 of 1,000 seeds still found it, to `bodychains`. There the order of a body decides the zero that a group shows, as in SQLite.
+- `armsUnsorted` and `orderFirstNamed` are found by 31 of 1,000 seeds, where it was 86 and 173, and run on 200 seeds in CI in place of 100.
+- For 15 others, the violation that a run must see twice is now the most common one of the bug's own.
+- The probe of a spare instance reads by `order by random()`. It ordered by the first column, which is not the key in half of the tables, so the statement was refused before the lease was asked.
+
 ## Open, and not built here
 
 - **Three forms are refused though their rows have one order.** `select ... where n not in (3) order by n` and `where (n > 3 or n < 2) order by n`, where `n` is `unique` and takes NULL: both conditions let no NULL pass, and only plain comparisons and `is not null` count so far. And `select v.n, v.r from (select n, r from t) as v where v.n > 3 order by v.n`, where the condition stands around the body.

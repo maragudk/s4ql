@@ -2387,9 +2387,12 @@ func (p *pair) stepOf(c stmttest.Call) string {
 	failure := step(c)
 	if failure != "" && len(rules.strict) > 0 && c.Query {
 		rules.answered(p.last)
-		if p.last.err == "1/1: integer overflow" && p.o.trial(p.t, c.Src, oracleArgs(c.Args), false).err == p.last.err {
+		if s, _ := stmt.Check(c.Src); p.last.err == "1/1: integer overflow" && p.o.trial(p.t, c.Src, oracleArgs(c.Args), false).err == p.last.err {
 			p.count("adding: overflows in another order than SQLite's")
-			failure = ""
+			failure = judgeText(p.t, p.o, c, s, p.last)
+			if failure == "" && p.other != nil {
+				failure = judgeText(p.t, p.o, c, s, p.other.queryValues(c.Src, values(c.Args)))
+			}
 		}
 	}
 	if failure == "" {
@@ -2753,7 +2756,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			p.y.excused(textGap)
 		case startedTable(t, p.empty, src, got, want):
 			p.y.excused(acceptedStartedTable)
-		case want.err == tooBig && got.err == "" && (c.Query && p.sortTooBig(src, args, got) || !c.Query && isSelect && p.sortTooBig(src, args, i.queryValues(src, values(c.Args)))):
+		case want.err == tooBig && got.err == "" && (c.Query && p.sortTooBig(src, args, got) || !c.Query && isSelect && p.sortTooBig(src, args, i.queryValues(src, values(args)))):
 			// A select through Exec gives no rows, so the engine gives them for this.
 			p.y.excused(excusedSortTooBig)
 		case got.err == tooBig && p.longCondition(src) && (want.err == "" || want.err == "20/20: datatype mismatch" && limitRefused(u, args)):
@@ -2829,7 +2832,8 @@ func (p *pair) sortTooBig(src string, args []any, got answer) bool {
 	t.Helper()
 	s, _ := stmt.Check(src)
 	sel, ok := s.(*stmt.Select)
-	if !ok || sel.OrderBy == nil || p.i.limit == 0 || len(args) != sel.Parameters() || p.longCondition(src) {
+	if !ok || sel.OrderBy == nil || p.i.limit == 0 || len(args) != sel.Parameters() || p.longCondition(src) ||
+		slices.ContainsFunc(args, func(a any) bool { return byteLength(a) > p.i.limit }) {
 		return false
 	}
 	want := o.unlimited(t, src, args...)
@@ -4377,7 +4381,7 @@ func reachOrder(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 				descending++
 			}
 			if slices.ContainsFunc(s.Where, func(w stmt.Condition) bool {
-				return w.Column.Fold() == oc.Name.Fold() && (w.Operator == stmt.OpEqual || w.Operator == stmt.OpIsNull && column.Nullable)
+				return stmttest.ColumnOf(columns, w.Column) == stmttest.ColumnOf(columns, oc.Name) && (w.Operator == stmt.OpEqual || w.Operator == stmt.OpIsNull && column.Nullable)
 			}) {
 				count("ORDER BY of a column that the WHERE pins " + outcome)
 			}

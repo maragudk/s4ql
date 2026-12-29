@@ -290,8 +290,8 @@ type sumRules struct {
 	due, unsure []string
 	// tied are the offsets of those with an ORDER BY that can tie, and ordered those of all with one.
 	tied, ordered map[int]bool
-	// strict are the offsets of those of integers over a join or a body whose order ties by the engine, which asks more of it than of
-	// the order of a LIMIT, and does not by the rules.
+	// strict are the offsets of those of integers over a join or a body where rows can tie that differ in a column and add the same, by
+	// more than the key of a table. The engine takes their order for one that can tie, and the rules do not.
 	strict []int
 }
 
@@ -354,9 +354,11 @@ func (o *oracle) sumRules(t testing.TB, src string, s stmt.Statement, args []any
 		case !open:
 			if q, _ := stmt.Check(c.Limit); c.Ordered && (q.(*stmt.Select).Body != nil || q.(*stmt.Select).Joins != nil) {
 				// The engine asks more of the order of a call over a join or a body than of a LIMIT.
+				whole := c
+				whole.Limit = c.Rows
 				if c.Real {
 					rules.unsure = append(rules.unsure, c.Refusal())
-				} else {
+				} else if open, _ := o.ties(t, whole, args); open && !c.Keyed {
 					rules.strict = append(rules.strict, c.Offset)
 				}
 			}
@@ -541,6 +543,9 @@ func TestSumRules_answered(t *testing.T) {
 	}{
 		{"should take an overflow in another order than SQLite's over a join whose rows add alike where they tie", "select x.g, avg(y.i order by y.k desc) from x join y on y.g = x.g group by x.g order by 1", answer{err: overflow, message: overflow, offset: -1}, true},
 		{"should not where no order overflows", "select x.g, avg(y.i order by y.k desc) from x join y on y.g = x.g where y.k > 2 group by x.g order by 1", answer{err: overflow, message: overflow, offset: -1}, false},
+		{"should not where the order settles the rows of a body", "select avg(i order by k, g) from (select g, k, i from y) as q", answer{err: overflow, message: overflow, offset: -1}, false},
+		{"should not where the order settles the rows of a join", "select avg(y.i order by y.k, y.g) from y join x on x.k = y.k", answer{err: overflow, message: overflow, offset: -1}, false},
+		{"should not where the order has the key of the table of the argument, whose rows come several times", "select avg(y.i order by y.g, y.k) from x join y on y.g = x.g where y.k > 1", answer{err: overflow, message: overflow, offset: -1}, false},
 		{"should not where the order settles the rows of one table", "select avg(y.i order by y.k) from y where g = 1", answer{err: overflow, message: overflow, offset: -1}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

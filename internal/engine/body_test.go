@@ -884,6 +884,10 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of bodies does not hold the statement: %v", err)
 	}
 	failure, err := m.Judge(o.outcome(t, s, args, got, event), count)
+	byAccess := func() bool {
+		_, ok := groupByAccess(t, o, c.Src, args, s, got)
+		return ok
+	}
 	switch {
 	case err != nil:
 		return fail("the model of bodies fails: %v", err)
@@ -892,7 +896,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s) && o.sumsWhole(t, c.Src, args, got):
 		// SQLite sums groups that the LIMIT leaves out where it sorts them after it has formed them, also
 		// over a table.
-	case got.err == "" && text.err == "1/1: integer overflow" && groupByAccess(t, o, c.Src, args, s, got):
+	case got.err == "" && text.err == "1/1: integer overflow" && byAccess():
 		if count != nil {
 			count(groupByAccessKind)
 		}
@@ -926,7 +930,8 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 // until the next one.
 func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select) iter.Seq2[string, answer] {
 	t.Helper()
-	join := regexp.MustCompile(`(left )?join `)
+	// A string literal or a quoted name can have the word too.
+	join := regexp.MustCompile(`'[^']*'|"[^"]*"|(left )?join `)
 	// at are the ends of the names of the tables with the paths to each, the last first.
 	type named struct {
 		at    int
@@ -994,7 +999,7 @@ func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select
 					path /= len(n.paths)
 				}
 				crossed := join.ReplaceAllStringFunc(varied, func(text string) string {
-					if strings.HasPrefix(text, "left ") {
+					if text != "join " {
 						return text
 					}
 					return "cross " + text
@@ -1100,41 +1105,47 @@ func otherZero(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, 
 	if signless(got) != signless(text) {
 		return false
 	}
-	return onPath(t, o, src, args, s, got)
+	_, ok := onPath(t, o, src, args, s, got)
+	return ok
 }
 
-// onPath reports whether SQLite gives the engine's answer got, to the bit, on one of the paths of [pathAnswers], or on
-// one after which it sorts every row, also where the path has them in the order of the first terms of the ORDER BY.
-func onPath(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got answer) bool {
+// onPath gives the text by which SQLite gives the engine's answer got, to the bit, on one of the paths of [pathAnswers], or on
+// one after which it sorts every row, also where the path has them in the order of the first terms of the ORDER BY. ok is whether
+// there is one.
+func onPath(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got answer) (text string, ok bool) {
 	t.Helper()
 	texts := []string{src}
 	if whole := stmttest.SortedWhole(src); whole != src {
 		texts = append(texts, whole)
 	}
 	for _, text := range texts {
-		for _, a := range pathAnswers(t, o, text, args, s) {
+		for path, a := range pathAnswers(t, o, text, args, s) {
 			if a.String() == got.String() {
-				return true
+				return path, true
 			}
 		}
 	}
-	return false
+	return "", false
 }
 
 // groupByAccessKind counts what [groupByAccess] takes.
 const groupByAccessKind = "a group whose first row has an error by the access of SQLite, and none by that of s4ql"
 
-// groupByAccess reports whether SQLite, which fails for the select s with the text src, gives the engine's answer got to
+// groupByAccess gives the text by which SQLite, which fails for the select s with the text src, gives the engine's answer got to
 // the bit on another path to the tables: the row that stands for a group computes what the select names of a body
-// beside a window function, and it is the first one that is read.
-func groupByAccess(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got answer) bool {
+// beside a window function, and it is the first one that is read. A sum with an ORDER BY that can tie overflows on every path, and
+// only the text of the statement itself says so.
+func groupByAccess(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got answer) (text string, ok bool) {
 	t.Helper()
+	if len(o.tied) > 0 {
+		return "", false
+	}
 	for of := s; ; of = of.Body.Select {
 		if of.HasWindow() && of.Body != nil && slices.ContainsFunc(of.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
 			return onPath(t, o, src, args, s, got)
 		}
 		if of.Body == nil {
-			return false
+			return "", false
 		}
 	}
 }
@@ -1208,6 +1219,42 @@ func TestOtherZero(t *testing.T) {
 	}
 }
 
+func TestGroupByAccess(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{
+		"create table y (k int primary key, g int not null, b int not null, i int not null) strict, without rowid",
+		"insert into y values (1, 1, 1, -9223372036854775807), (2, 1, 1, 9223372036854775807), (3, 1, 1, 5), (4, 1, 2, -5)",
+		"create table m (k int primary key, g int, v int) strict, without rowid", "create index mg on m (g desc, k desc)",
+		"insert into m values (1, 1, 5), (2, 1, -9223372036854775808), (3, 2, 6)",
+	} {
+		is.Equal(t, "", o.run(t, src).err, src)
+	}
+	const src = "select g + 0 as h, sum(i order by b) as s, count(*) over () as n from (select k, g, b, i from y) as x group by g + 0 order by h"
+	const access, end = "select g as h, count(*) over () as n%v from (select k, g, abs(v) as a from m) as x group by g, coalesce(g, a) order by ", "coalesce(g, a), g"
+	for _, test := range []struct {
+		name, src string
+		got       answer
+		want      bool
+	}{
+		{"should refuse a sum whose order ties, in place of its overflow", src, answer{rows: []string{"1,0,1"}}, false},
+		{"should take the overflow", src, answer{err: "1/1: integer overflow", message: "1/1: integer overflow", offset: -1}, true},
+		{"should take the rows by the primary key", fmt.Sprintf(access, "") + end, answer{rows: []string{"1,2", "2,2"}}, true},
+		{"should take a text with the word join, and refuse the one that a path would make of it", fmt.Sprintf(access, ", 'a join b' as s") + end, answer{rows: []string{`1,2,"a join b"`, `2,2,"a join b"`}}, true},
+		{"should refuse the changed text", fmt.Sprintf(access, ", 'a join b' as s") + end, answer{rows: []string{`1,2,"a cross join b"`, `2,2,"a cross join b"`}}, false},
+		{"should refuse the NULL of a division by zero, which SQLite has on that path", fmt.Sprintf(access, ", g / (g - g) as q") + end, answer{rows: []string{"1,2,null", "2,2,null"}}, false},
+		{"should refuse the rows in the order of a column with the name of an alias", strings.Replace(fmt.Sprintf(access, ""), "g as h", "g as k", 1) + "k, coalesce(g, a)", answer{rows: []string{"2,2", "1,2"}}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			src := test.src
+			if test.got.err == "" {
+				test.got.columns = columnsOf(t, o, src)
+			}
+			got := judgeText(t, o, stmttest.Call{Src: src, Query: true, Supported: true}, stmtOf(src), test.got)
+			is.Equal(t, test.want, got == "", got)
+		})
+	}
+}
+
 func TestOnPath(t *testing.T) {
 	o := newOracle(t)
 	for _, src := range []string{
@@ -1232,7 +1279,8 @@ func TestOnPath(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			got := o.run(t, src)
 			got.rows = test.rows
-			is.Equal(t, test.want, onPath(t, o, src, nil, s, got))
+			_, ok := onPath(t, o, src, nil, s, got)
+			is.Equal(t, test.want, ok)
 		})
 	}
 }

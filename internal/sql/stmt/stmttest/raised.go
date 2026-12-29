@@ -736,7 +736,8 @@ func (r *Raised) LikeDues() []string {
 }
 
 // SortedWhole gives the select src with a unary plus before each column that its ORDER BY names, or gives the number
-// of, so that SQLite sorts all of its rows, whatever order it reads them in. It is src if there is none.
+// of, so that SQLite sorts all of its rows, whatever order it reads them in. It is src if there is none. In an expression, SQLite
+// takes a column of the table before an alias of the list, so an alias gives way to the column that it stands for.
 func SortedWhole(src string) string {
 	root, _, err := parser.Parse(src)
 	if err != nil || root == nil {
@@ -755,6 +756,12 @@ func SortedWhole(src string) string {
 				continue
 			}
 			x = s.Columns[i-1].Expr
+		} else if name, ok := x.(*ast.ColumnRef); ok && !name.Table.Present() {
+			if i := slices.IndexFunc(s.Columns, func(c *ast.ResultColumn) bool {
+				return c.Alias.Present() && unquoted(c.Alias.Text) == unquoted(name.Column.Text)
+			}); i >= 0 {
+				x = s.Columns[i].Expr
+			}
 		}
 		if _, ok := x.(*ast.ColumnRef); !ok {
 			continue

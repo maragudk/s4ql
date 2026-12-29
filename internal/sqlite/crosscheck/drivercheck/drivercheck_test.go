@@ -931,10 +931,8 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		p.reachWhere(sel, runs, got, o, kind, columns, count)
 		p.reachOrder(sel, runs, got, o, kind, columns, count)
 		for i, out := range got.runs() {
-			// The rows of a QueryRow, and of a select with LIMIT, are those that s4ql's scan meets
-			// first, among those that tie under an ORDER BY, which vary with the direction of the scan
-			// that it draws, so NULL is counted by the rows that SQLite gives for the run, which do not.
-			// The rows of every other select are SQLite's, as the comparison requires. A run that failed
+			// A QueryRow, and a select with LIMIT, give the first rows alone, whose NULL is counted by the
+			// rows that SQLite gives for the run. The rows of every other select are SQLite's, as the comparison requires. A run that failed
 			// or gave no row has none, and which rows come first at random is not counted.
 			first := got.call == callQueryRow || sel.Limited()
 			null := out.failed == "" && out.null && !(first && sel.Random)
