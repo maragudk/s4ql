@@ -1,3 +1,93 @@
 # The rows of a `select` come in the order that it states
 
-A `select` that can give more than one row is refused unless its rows have one order.
+A `select` that can give more than one row is refused unless its rows have one order. Markus on 2026-12-28: "s4ql is deterministic unless randomness is explicitly desired." Until then the engine drew a direction for each read, so that nobody came to depend on an order that no statement asked for. Built on 2026-12-29, for `select`. [The oracle's notes](oracle.md) have the decision, and what of it is not built.
+
+## What it takes
+
+The rule is about the rows that the caller gets. So it covers a `select` alone and the outermost one of a compound or of common table expressions, and not a subquery, a common table expression, or a subquery in `from`. These need an order for [a `limit`](limit-order.md) alone, and an `order by` in one of them earns the statement nothing.
+
+`build.sequence` in `internal/engine/sequence.go` decides, for this rule and for a `limit`, by the text and the schema. It takes any two rows that tie in the `order by`, where none counts as an empty one, and asks what must be the same in both. It starts with the columns that the `order by` names and those that `=` or `is null` pins, and goes on until nothing more follows:
+
+- **A key tells the row.** Two rows with equal values in the primary key, in a `unique` set, or in what tells the rows of a body apart are one row, and equal in all its columns.
+- **`=` carries equality.** If the two are equal in `x`, and `x = y` stands alone or under `and` in `where` or in the `on` of an inner join, they are equal in `y`.
+- **`on` of a left join carries it too,** from tables before the right one to a column of it, once the rows before it are told.
+
+The rows are in one order if the two are then one row of every table, or show the same. That holds as well for the groups of a `group by`, for the rows of a `distinct`, and for a `row_number()` with the terms of its `partition by`.
+
+**`order by random()`** is the one way to ask for no order. It is the only term, on a statement that is no compound. The engine gives each row a random integer of the host and sorts by it, so in the simulation the order follows from the seed. A `limit` takes the first of the rows so sorted, and every row is computed before it.
+
+## How many statements it refuses
+
+Counted before the rule was built, over the texts that ran on 2026-12-28, each once. "Before" is the test that an ordered `limit` had, and "after" the wider one that both have now.
+
+| Source | Give rows | Pass before | Pass after | Refused after |
+| --- | --- | --- | --- | --- |
+| Hand tests of the engine | 41,424 | 20,191 | about 20,500 | about 20,900 |
+| Hand tests of the driver | 813 | 611 | 611 | 202 |
+| Workloads of `bench/` | 42 | 22 | 22 | 20 |
+| Examples of `docs/dialect.md` | 70 | 25 | 25 | 44 |
+| Generated, all profiles | 252,395 | 144,829 | 147,270 | 105,125 |
+
+The number after the widening of the hand tests is projected from 26,844 of them, of which 214 newly pass. Of the examples, one was refused before for another reason.
+
+Why they are refused, after the widening for the generated statements and before it for the others:
+
+| Why | Hand tests | Driver | `bench/` | Examples | Generated |
+| --- | --- | --- | --- | --- | --- |
+| No `order by`, one table | 16,065 | 119 | 15 | 29 | 46,449 |
+| No `order by`, `group by` | 1,301 | 2 | 1 | 3 | 16,281 |
+| No `order by`, a join | 1,195 | 0 | 1 | 8 | 11,484 |
+| No `order by`, a window | 335 | 0 | 0 | 0 | 5,414 |
+| No `order by`, `distinct` | 324 | 0 | 0 | 2 | 4,851 |
+| No `order by`, a body | 492 | 1 | 0 | 2 | 3,590 |
+| No `order by`, a compound | 234 | 1 | 0 | 0 | 2,510 |
+| A tie, `group by` | 249 | 5 | 0 | 0 | 4,376 |
+| A tie, a join | 321 | 0 | 2 | 0 | 3,496 |
+| A tie, one table | 481 | 74 | 1 | 0 | 2,348 |
+| A tie, a window | 70 | 0 | 0 | 0 | 1,342 |
+| A tie, a body | 112 | 0 | 0 | 0 | 1,335 |
+| A tie, a compound | 26 | 0 | 0 | 0 | 1,319 |
+| A tie, `distinct` | 28 | 0 | 0 | 0 | 330 |
+
+Of the generated statements, 3,819 pass by the widening alone: 1,657 joins, 1,534 with `group by`, 481 over a body, and 147 others. 1,378 that passed before are refused, for the zeros of a `union all` that [What it refuses](#what-it-refuses) describes.
+
+## The widenings
+
+Each has its proof in a comment of `sequence.go`, and hand tests in `sequence_test.go` against SQLite, over rows that tie in every other column.
+
+- **A `unique` set tells the row,** also one with a column that takes NULL, where a condition of `where` or of an inner join lets no NULL of it pass. Two rows equal in the set, and not NULL there, are one.
+- **`=` of two columns,** in `where` or in the `on` of an inner join. Every row that is left passed it, so the value of one side decides that of the other.
+- **`on` of a left join,** for a column of the right table that is `=` to an earlier column or to a value. The rows that match are the same for two rows that are one before the join. Either none matches, and both have NULL, or each has the value.
+- **What the rows show.** Two rows that tie and are equal in every result column can come in either order, and the result is the same. A term of the `order by` counts where equal values are the same bytes, so not for a `real`.
+- **Groups and `distinct`.** Two groups that are equal in the named terms and in what follows from them are equal in every term, and then they are one. So `group by id, name` needs `id` alone, where `id` is the key.
+- **`row_number()`** with every term of its `partition by`, also where a body gives the number. No two rows of a partition have one number.
+
+## What it refuses
+
+- **`SELECT of more than one row without ORDER BY`,** at the `select`.
+- **`SELECT with an ORDER BY that can tie`,** at the first term of the `order by`.
+- **`random()` elsewhere:** beside another term, with `desc`, on a compound, without `from`, in a subquery or a body, and in the `select` of an `insert`.
+
+The commonest forms that stay refused although they may have one order:
+
+- a join of a body that can give several rows for one of the other side, where the `order by` names no key of the body
+- an `order by` of a computed value in place of its columns
+- groups ordered by an aggregate, or by some of their terms, where no key decides the rest
+- a body ordered by a column that is no key of it
+
+These have no order that s4ql takes, but for a random one: a compound, a `distinct`, or a `group by` over values of several types, and `union all` with a `real` that can be `-0.0` as a returned column. The last is new for a `limit` too: `0.0` and `-0.0` tie and are two values, and two plans of SQLite's gave them in two orders. `select z from (select r as z from t union all select 0.0) order by z limit 1` ran before. This goes when [a computed pair of zeros](oracle.md) fails by the data.
+
+## The search against SQLite
+
+500,000 random statements over 500 databases of three tables, whose rows repeat values, NULL, and both zeros, not committed: joins of up to three, bodies, groups, `distinct`, windows, and compounds, each with an `order by` that names a key most of the time. 322,545 ran, and gave SQLite's rows in SQLite's order, to the bit. SQLite then ran each that gave more than one row under seven other plans, 1,158,731 runs in all: `indexed by` and `not indexed` for each table, `cross join`, `reverse_unordered_selects`, other indexes, and `analyze`. All gave the same sequence, but for 2,899 where another of two equal zeros stands for a group, a `distinct`, a `union`, or a `row_number()`. That is the [open piece on zeros](oracle.md), and no row moves by it.
+
+The holes that this search and the generated checks found in the test of the rule, which the `limit` had too: a compound that ends in `union all`, ordered by every column, and a `select` over such a body, whose two zeros tie; and a `row_number()` over a `union all`, which gives two equal rows two numbers. All are closed.
+
+## What the draw left behind
+
+- **Gone:** the direction of a plain read and of tied rows, the scan that reversed a part of a key (`IndexScan.ReverseFrom` and `ReverseTo`), and the models, planted bugs, and floors that existed for them.
+- **`returning` still draws its direction,** and the checks compare its rows as before. Its rows are the only ones with `order by random()` that the checks sort before they compare.
+- **The rules that follow SQLite's order stay:** through ordered bodies, for the zero that a group shows, and for `insert ... select`.
+- **A forced direction of the tests stays** (`engine.Path`). Every generated `select` runs again with each scan turned, and must give the same rows in the same order: an answer that depends on the direction is a hole in the rule.
+- **The models still hold a list of possible outcomes,** which has one entry now.
+- **A `row_number()` over a `union all`** can count `0.0` before `-0.0` or after it, as SQLite's plan reads them. Its own test, which this step did not change, takes the two as equal. The search below found it, and it goes with the pair of zeros.
