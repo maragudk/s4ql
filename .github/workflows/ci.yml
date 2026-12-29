@@ -745,12 +745,12 @@ jobs:
 
   # The tests of the storage core in headless Chrome, which the runner image has. The job browser runs
   # those of the other packages. Allow 8 minutes for each go test, of which a shard has two, and up to 3.5
-  # minutes for Chromium to start. The runner stops it 30 seconds later.
+  # minutes for each start of Chromium, which also lists the tests first. The runner stops it 30 seconds later.
   browser-test:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 24
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

@@ -26,7 +26,7 @@ const module = "maragu.dev/s4ql/"
 
 // writeCosts reads the times of the tests from the logs of the runs of GitHub Actions, and writes
 // the mean of each into the file of costs of its package. A number of a kind that no run has stays.
-// It takes no subtest that has no row in the file, since TestCosts of the package decides which need
+// It takes no subtest that has no row in the file, since [testshard.CheckCosts] decides which need
 // one, nor the time of such a test itself, or of another below a second.
 func writeCosts(runs []string, w io.Writer) error {
 	all := observed{}

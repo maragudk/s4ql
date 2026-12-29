@@ -5996,8 +5996,8 @@ func profileShare(shard testshard.Shard, costs testshard.Costs, test string) []*
 		names[i] = testshard.Name(test, p.Name)
 	}
 	var share []*stmttest.Profile
-	// The jobs in shards run the generated tests without the race detector and the sanitizer. At the
-	// sizes of a night each profile takes more in the same proportion.
+	// The costs are those of the full run without the race detector and the sanitizer. With other numbers of
+	// sequences or seeds, they are an estimate.
 	for i, holds := range shard.HoldsByCost(costs, "plain", names) {
 		if holds {
 			share = append(share, stmttest.Profiles[i])

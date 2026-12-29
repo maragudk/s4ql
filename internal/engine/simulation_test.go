@@ -7153,7 +7153,7 @@ func nightShares[C comparable](cells []C, seconds []float64, shards int) (shares
 		of[c] = append(of[c], i)
 		total += seconds[i]
 	}
-	for most := total / float64(shards); ; most /= 2 {
+	for most := max(total/float64(shards), 1); ; most /= 2 {
 		shares, costs = nil, nil
 		for _, c := range order {
 			sum := 0.0
@@ -7163,7 +7163,7 @@ func nightShares[C comparable](cells []C, seconds []float64, shards int) (shares
 			mean := sum / float64(len(of[c]))
 			for k, i := range of[c] {
 				last := len(shares) - 1
-				if k == 0 || costs[last]+seconds[i] > most {
+				if k == 0 || costs[last]+max(seconds[i], 0.1) > most {
 					shares, costs = append(shares, nil), append(costs, mean)
 					last++
 				}

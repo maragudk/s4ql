@@ -31,6 +31,8 @@ type reported struct {
 // printed as it is.
 func report(r io.Reader, w io.Writer) (reported, error) {
 	result := reported{times: times{}}
+	// shuffle is the line with the seed of the order of the tests, which replays a failure that depends on it.
+	shuffle := ""
 	// open are the tests that have not ended, in the order of their first line, and printed what they printed.
 	var open []string
 	printed := map[string]*strings.Builder{}
@@ -53,7 +55,9 @@ func report(r io.Reader, w io.Writer) (reported, error) {
 				if strings.Contains(e.Output, "[no tests to run]") {
 					result.none = true
 				}
-				if e.Output != "PASS\n" && !strings.HasPrefix(e.Output, "-test.shuffle ") || e.Action == "build-output" {
+				if strings.HasPrefix(e.Output, "-test.shuffle ") {
+					shuffle = e.Output
+				} else if e.Output != "PASS\n" || e.Action == "build-output" {
 					_, _ = fmt.Fprint(w, e.Output)
 				}
 			case e.Action == "output":
@@ -83,6 +87,9 @@ func report(r io.Reader, w io.Writer) (reported, error) {
 	}
 	for _, name := range slices.Clone(open) {
 		end(name, true)
+	}
+	if !result.passed {
+		_, _ = fmt.Fprint(w, shuffle)
 	}
 	return result, nil
 }

@@ -1,6 +1,7 @@
 // Package testshard splits the subtests of a long test, such as the planted bugs of a simulation,
 // across jobs of CI that run at the same time. Each job sets S4QL_TEST_SHARD to i/n, and runs its
-// share of the subtests, usually those whose index in the test's list, from 0, is i-1 modulo n:
+// share of the subtests: those that [Shard.HoldsByCost] gives it by what each took in earlier runs, from a file that the
+// test embeds and checks with [CheckCosts], or those whose index in the test's list, from 0, is i-1 modulo n:
 //
 //	shard := testshard.Get(t)
 //	for i, bug := range plantedBugs {
@@ -10,10 +11,10 @@
 //		t.Run(bug.name, ...)
 //	}
 //
-// The shard is chosen by the index, not by a list of names, so that a subtest added to the list
-// falls into exactly one shard by itself, and the n shards together run every subtest once, which
-// the tests of this package show for every n up to 16. Where the subtests take very different times,
-// [Shard.HoldsByWeight] gives them out by a weight of each, with the same promise. Without
+// The shard is computed, not read from a list of the subtests of each, so that a subtest added to the
+// test falls into exactly one shard by itself, and the n shards together run every subtest once, which
+// the tests of this package show for many n. [Shard.HoldsByWeight] gives subtests out by a weight of
+// each, with the same promise. Without
 // S4QL_TEST_SHARD, a run is the one shard 1/1, which holds every subtest, so a run on a developer's
 // machine runs them all. A value that is not i/n, with 1 <= i <= n, fails the test, so that a typo
 // cannot run nothing, and so does a shard that holds no subtest, as one does when there are more

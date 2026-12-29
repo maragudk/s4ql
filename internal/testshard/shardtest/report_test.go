@@ -16,6 +16,7 @@ func TestReport(t *testing.T) {
 		{
 			name: "should print the package alone if it passed, and give the times",
 			events: `{"Action":"start","Package":"p"}
+{"Action":"output","Package":"p","Output":"-test.shuffle 17\n"}
 {"Action":"run","Package":"p","Test":"TestA"}
 {"Action":"output","Package":"p","Test":"TestA","Output":"=== RUN   TestA\n"}
 {"Action":"output","Package":"p","Test":"TestA","Output":"    a_test.go:1: log\n"}
@@ -28,14 +29,15 @@ func TestReport(t *testing.T) {
 			out: "ok  \tp\t1.6s\n", passed: true, times: 1,
 		},
 		{
-			name: "should print what a test that failed printed",
-			events: `{"Action":"output","Package":"p","Test":"TestA/a","Output":"    a_test.go:1: wrong\n"}
+			name: "should print what a test that failed printed, and the seed of the order",
+			events: `{"Action":"output","Package":"p","Output":"-test.shuffle 17\n"}
+{"Action":"output","Package":"p","Test":"TestA/a","Output":"    a_test.go:1: wrong\n"}
 {"Action":"output","Package":"p","Test":"TestB","Output":"    b_test.go:1: log\n"}
 {"Action":"fail","Package":"p","Test":"TestA/a","Elapsed":1}
 {"Action":"pass","Package":"p","Test":"TestB","Elapsed":1}
 {"Action":"fail","Package":"p","Elapsed":1.6}
 `,
-			out: "    a_test.go:1: wrong\n", times: 1,
+			out: "    a_test.go:1: wrong\n-test.shuffle 17\n", times: 1,
 		},
 		{
 			name: "should print what a test printed that had not ended, such as at a timeout",

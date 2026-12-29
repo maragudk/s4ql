@@ -246,9 +246,9 @@ jobs:
   # replays it.
   #
   # TestDifferential and TestSimulation run in shards by profile: internal/testshard gives each
-  # profile to one shard by its place in stmttest.Profiles, so a new profile falls into a shard by
+  # profile to one shard by what it took, so a new profile falls into a shard by
   # itself, and TestProfileShare fails if one falls into none. A shard checks the least numbers of its
-  # own profiles, and CI's job sql-engine those of all profiles together. With -v, each shard logs the time
+  # own profiles, and CI's job reached those of all profiles together. With -v, each shard logs the time
   # of the sequences of each profile, which run in parallel, as that of one core. On 2026-12-23, before the profile joins, all profiles together took 23 minutes in
   # the differential test and 7 in the simulation. The longest of four shards should take about 11
   # and 2 minutes with joins, and about 14 and 3 with the six profiles after it: see docs/todo/ci.md.

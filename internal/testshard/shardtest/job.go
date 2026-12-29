@@ -53,14 +53,12 @@ const (
 	driver = "internal/sqlite/crosscheck"
 )
 
-var generated = []string{"TestConn_differential", "TestDifferential", "TestSimulation"}
-
 // jobs in shards, by their name in the workflow CI. TestJobs fails when the longest go test of one
 // would take more than half of its limit on a slow runner: add a shard here and to the matrix then.
 var jobs = []job{
 	{name: "test-core", shards: 2, pkg: core, kind: "race", split: []string{bugs}, flags: race, limit: 20 * time.Minute},
 	{name: "test-engine", shards: 6, pkg: engine, kind: "race", split: []string{bugs}, flags: race, limit: 20 * time.Minute},
-	{name: "sql-engine", shards: 4, pkg: engine, kind: "plain", split: generated, skip: []string{bugs}, flags: []string{"-count", "1", "-shuffle", "on"}, limit: 20 * time.Minute},
+	{name: "sql-engine", shards: 4, pkg: engine, kind: "plain", split: []string{"TestConn_differential", "TestDifferential", "TestSimulation"}, skip: []string{bugs}, flags: []string{"-count", "1", "-shuffle", "on"}, limit: 20 * time.Minute},
 	{name: "crosscheck-drivercheck", shards: 5, module: driver, pkg: "./drivercheck", kind: "race", split: []string{"TestGenerated"}, flags: race, limit: 20 * time.Minute},
 	{name: "asan-drivercheck", shards: 5, module: driver, pkg: "./drivercheck", kind: "asan", split: []string{"TestGenerated"}, flags: asan, limit: 20 * time.Minute},
 	{name: "asan-core", shards: 2, pkg: core, kind: "asan", split: []string{bugs}, flags: asan, limit: 15 * time.Minute},
