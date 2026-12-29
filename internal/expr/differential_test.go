@@ -243,12 +243,27 @@ var errIntegerOverflow = errors.New("integer overflow")
 // too big`.
 var errTooBig = errors.New("string or blob too big")
 
+// plainParameters gives the text src with a plain ? for each parameter with a number or a name, whose numbers
+// would be those of the parameters that [oracle.value] binds the row to.
+func plainParameters(src string) string {
+	var b strings.Builder
+	for _, tk := range token.Tokens(src) {
+		if tk.Kind == token.Variable {
+			b.WriteString("?")
+			continue
+		}
+		b.WriteString(tk.Text(src))
+	}
+	return b.String()
+}
+
 // value that SQLite gives the expression of the text src over the row of the columns of [schema],
 // with args bound to its parameters, in the order of the text, under the length limit: an integer, a
 // real, which may be infinite, text, a blob, or NULL; or [errTooBig] where SQLite fails with
 // SQLITE_TOOBIG. The columns are those of a common table expression, which have no affinity, so that
 // each has the value of the row as it is.
 func (o *oracle) value(src string, row, args []*s4qlpb.Value, limit int) (expr.Value, error) {
+	src = plainParameters(src)
 	names := make([]string, len(schema))
 	params := make([]string, len(schema))
 	for i, c := range schema {
@@ -1279,7 +1294,6 @@ func FuzzExpr(f *testing.F) {
 	f.Add("randomblob(a * 2)", encode([]*s4qlpb.Value{integer(math.MaxInt64 / 2)}), []byte(nil), uint16(0), int64(0))
 	f.Add("randomblob(c + 1)", []byte(nil), []byte(nil), uint16(0), int64(0))
 	f.Fuzz(func(t *testing.T, src string, row, args []byte, limit uint16, at int64) {
-		src = plainParameters(src)
 		const last = 464269060799999
 		c := exprCase{src: src, row: make([]*s4qlpb.Value, len(schema)), args: decode(args), at: at}
 		if at < -999 || at > last+10 {
@@ -1294,7 +1308,7 @@ func FuzzExpr(f *testing.F) {
 			c.row[i] = columnOf(i, v)
 		}
 		if e, _, err := parse(src); err == nil {
-			for len(c.args) < len(parametersOf(e)) {
+			for len(c.args) < min(1000, slices.Max(append(parametersOf(e), 0))) {
 				c.args = append(c.args, integer(1))
 			}
 		}
@@ -1316,20 +1330,6 @@ func FuzzExpr(f *testing.F) {
 			t.Error(failure)
 		}
 	})
-}
-
-// plainParameters gives the text src with a plain ? for each parameter with a number or a name, whose numbers
-// would be those of the parameters that [oracle.value] binds the row to.
-func plainParameters(src string) string {
-	var b strings.Builder
-	for _, tk := range token.Tokens(src) {
-		if tk.Kind == token.Variable {
-			b.WriteString("?")
-			continue
-		}
-		b.WriteString(tk.Text(src))
-	}
-	return b.String()
 }
 
 // encode the values vs for [FuzzExpr]: for each, a byte of its kind, and eight bytes of an integer
