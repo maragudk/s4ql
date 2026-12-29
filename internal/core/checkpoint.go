@@ -8,27 +8,6 @@ import (
 	"maragu.dev/s4ql/internal/sqlite"
 )
 
-// walState is what SQLite's pragma wal_checkpoint reports: whether the checkpoint could not start,
-// because another connection checkpoints, the number of frames in the write-ahead log, and how many
-// of them are in the file of the cache. SQLite reports -1 for both numbers when the checkpoint could
-// not start.
-type walState struct {
-	busy              bool
-	log, checkpointed int
-}
-
-// walCheckpoint runs pragma wal_checkpoint in the mode on the schema main. SQLite reports a
-// checkpoint that could not start because another connection checkpoints as busy in its row, and
-// fails the statement for any other failure.
-func (c *conn) walCheckpoint(mode string) (walState, error) {
-	var st walState
-	err := c.query("pragma main.wal_checkpoint("+mode+")", func(s *sqlite.Stmt) error {
-		st = walState{busy: s.ColumnInt64(0) != 0, log: int(s.ColumnInt64(1)), checkpointed: int(s.ColumnInt64(2))}
-		return nil
-	})
-	return st, err
-}
-
 // checkpoint the cache if its write-ahead log holds [Options.checkpointAfter] frames or more. It
 // requires the writer lock, and is for the moment after a transaction of the write connection has
 // committed.
@@ -49,8 +28,8 @@ func (c *conn) walCheckpoint(mode string) (walState, error) {
 // returns: a failed sync leaves the cache in a state that cannot be trusted until it is opened
 // again. That is why the core checkpoints itself: SQLite's automatic checkpoint drops its error.
 func (d *DB) checkpoint(ctx context.Context) error {
-	before, err := d.w.walCheckpoint("noop")
-	if err == nil && before.log < d.options.checkpointAfter {
+	before, err := d.w.c.Checkpoint(sqlite.CheckpointNoop)
+	if err == nil && before.Log < d.options.checkpointAfter {
 		return nil
 	}
 	clock := d.stopwatch()
@@ -60,7 +39,7 @@ func (d *DB) checkpoint(ctx context.Context) error {
 	ctx = clock.trace(ctx, spanCheckpoint, false)
 	after := before
 	if err == nil {
-		after, err = d.w.walCheckpoint("passive")
+		after, err = d.w.c.Checkpoint(sqlite.CheckpointPassive)
 	}
 	if err != nil && d.bugs.ignoreCheckpointError {
 		// The planted bug: the error is dropped, as SQLite's automatic checkpoint drops it.
@@ -76,9 +55,9 @@ func (d *DB) checkpoint(ctx context.Context) error {
 		outcome, err = "locked", nil
 	case err != nil:
 		outcome, level = "failed", slog.LevelWarn
-	case after.busy:
+	case after.Busy:
 		outcome = "busy"
-	case after.checkpointed < after.log:
+	case after.Copied < after.Log:
 		outcome = "held_back"
 	}
 	// The instance stops for a failure before the logger learns of it, so that nothing is served meanwhile.
@@ -97,7 +76,7 @@ func (d *DB) checkpoint(ctx context.Context) error {
 	if clock.wanted(ctx, level) {
 		attrs = []slog.Attr{slog.String(attrOutcome, outcome), clock.total(), errAttr(err)}
 		if outcome == "checkpointed" || outcome == "held_back" {
-			attrs = append(attrs, slog.Int(attrCheckpointLog, after.log), slog.Int(attrCheckpointMoved, max(0, after.checkpointed-before.checkpointed)))
+			attrs = append(attrs, slog.Int(attrCheckpointLog, after.Log), slog.Int(attrCheckpointMoved, max(0, after.Copied-before.Copied)))
 		}
 	}
 	d.finish(ctx, &clock, level, eventCheckpoint, err, attrs...)

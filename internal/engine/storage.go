@@ -230,6 +230,9 @@ func (c coreReader) close(ctx context.Context) error {
 // for a row whose record is longer than the limit, which only SQLite's write of the row finds, and
 // the transaction goes on after it.
 func fromCore(err error) error {
+	if err == nil {
+		return nil
+	}
 	if errors.Is(err, core.ErrTooBig) {
 		return tooBig()
 	}

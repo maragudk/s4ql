@@ -1,13 +1,17 @@
 package sqlite_test
 
 import (
+	"errors"
+	"fmt"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/sqlite"
+	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 )
 
 func TestOpenTempVFSAnchor(t *testing.T) {
@@ -153,5 +157,158 @@ func TestConn_BrokenForeignKeys(t *testing.T) {
 		is.NotError(t, c.Close())
 		defer func() { is.Equal(t, "sqlite: connection is closed", recover().(string)) }()
 		c.BrokenForeignKeys()
+	})
+}
+
+func TestConn_Checkpoint(t *testing.T) {
+	// pragma is what the pragma wal_checkpoint gives on the connection, in the form of [sqlite.Checkpoint].
+	pragma := func(t *testing.T, c *sqlite.Conn, mode string) (sqlite.Checkpoint, error) {
+		t.Helper()
+		s, err := c.Prepare("pragma main.wal_checkpoint(" + mode + ")")
+		is.NotError(t, err)
+		defer func() { _ = s.Finalize() }()
+		if ok, err := s.Step(); !ok || err != nil {
+			return sqlite.Checkpoint{}, err
+		}
+		return sqlite.Checkpoint{Busy: s.ColumnInt64(0) != 0, Log: int(s.ColumnInt64(1)), Copied: int(s.ColumnInt64(2))}, nil
+	}
+
+	t.Run("should do and give what the pragma does in the same mode, without a write-ahead log, on a new one, on one that a read holds back, on one that starts again, and in a transaction", func(t *testing.T) {
+		// Two databases with the same history, one checkpointed by the call, and one by the pragma.
+		byCall, byPragma := filepath.Join(t.TempDir(), "a.db"), filepath.Join(t.TempDir(), "b.db")
+		conns := map[string]*sqlite.Conn{}
+		readers := map[string]*sqlite.Conn{}
+		for _, path := range []string{byCall, byPragma} {
+			conns[path] = open(t, path)
+			readers[path] = open(t, path)
+		}
+		modes := map[string]sqlite.CheckpointMode{"noop": sqlite.CheckpointNoop, "passive": sqlite.CheckpointPassive}
+		var gave []string
+		for _, step := range []struct{ write, read, mode string }{
+			{mode: "noop"},
+			{mode: "passive"},
+			{write: "pragma journal_mode = wal"},
+			{write: "pragma wal_autocheckpoint = 0", mode: "noop"},
+			{write: "create table t (a integer primary key, b blob) strict", mode: "noop"},
+			{write: "insert into t values (1, zeroblob(20000))", mode: "noop"},
+			{read: "begin"},
+			{read: "select count(*) from t"},
+			{write: "insert into t values (2, zeroblob(20000))", mode: "noop"},
+			{mode: "passive"},
+			{mode: "noop"},
+			{read: "commit", mode: "noop"},
+			{mode: "passive"},
+			{mode: "noop"},
+			{write: "delete from t where a = 1", mode: "noop"},
+			{write: "begin immediate", mode: "noop"},
+			{mode: "passive"},
+			{write: "insert into t values (3, null)", mode: "passive"},
+			{write: "commit", mode: "passive"},
+		} {
+			for path, c := range conns {
+				if step.write != "" {
+					is.NotError(t, c.Exec(step.write), path+": "+step.write)
+				}
+				if step.read != "" {
+					is.NotError(t, readers[path].Exec(step.read), path+": "+step.read)
+				}
+			}
+			if step.mode == "" {
+				continue
+			}
+			got, err := conns[byCall].Checkpoint(modes[step.mode])
+			expected, expectedErr := pragma(t, conns[byPragma], step.mode)
+			at := fmt.Sprintf("%v after %q and %q", step.mode, step.write, step.read)
+			is.Equal(t, expected, got, at)
+			is.Equal(t, fmt.Sprint(expectedErr), fmt.Sprint(err), at)
+			gave = append(gave, fmt.Sprint(got, err))
+		}
+		t.Log(strings.Join(gave, "\n"))
+		all := strings.Join(gave, "\n")
+		for _, seen := range []string{"{false -1 -1} <nil>", "(code 6)"} {
+			is.True(t, strings.Contains(all, seen), "no checkpoint gave "+seen)
+		}
+	})
+
+	t.Run("should fail for a disk that fails its sync, and leave no failure for the next statement", func(t *testing.T) {
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		defer func() { is.NotError(t, vfs.Close()) }()
+		c, err := sqlite.OpenVFS(filepath.Join(t.TempDir(), "a.db"), vfs.Name())
+		is.NotError(t, err)
+		defer func() { is.NotError(t, c.Close()) }()
+		is.NotError(t, c.Exec("pragma journal_mode = wal"))
+		is.NotError(t, c.Exec("create table t (a integer primary key) strict"))
+
+		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Sync, Files: faultvfs.WAL})
+		got, err := c.Checkpoint(sqlite.CheckpointPassive)
+		vfs.Fail(faultvfs.Fault{})
+		var e *sqlite.Error
+		is.True(t, errors.As(err, &e) && e.Code.Primary() == 10, fmt.Sprint(err))
+		is.Equal(t, sqlite.Checkpoint{}, got)
+
+		is.NotError(t, c.Exec("insert into t values (1)"))
+		got, err = c.Checkpoint(sqlite.CheckpointPassive)
+		is.NotError(t, err)
+		is.True(t, !got.Busy && got.Log > 0 && got.Copied == got.Log, fmt.Sprint(got))
+	})
+
+	t.Run("should refuse a closed connection", func(t *testing.T) {
+		c, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		is.NotError(t, c.Close())
+		_, err = c.Checkpoint(sqlite.CheckpointNoop)
+		var e *sqlite.Error
+		is.True(t, errors.As(err, &e) && e.Code == 21, fmt.Sprint(err))
+	})
+}
+
+func TestConn_KeepPlans(t *testing.T) {
+	// again counts how often SQLite prepares a statement again that compares an indexed column with each of
+	// the values, between which it is reset and its parameters are cleared.
+	again := func(t *testing.T, keep bool, values ...int64) int {
+		t.Helper()
+		c, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, c.Close()) }()
+		if keep {
+			is.NotError(t, c.KeepPlans())
+		}
+		is.NotError(t, c.Exec("create table t (a integer primary key, b int not null) strict"))
+		is.NotError(t, c.Exec("create index i on t (b)"))
+		is.NotError(t, c.Exec("insert into t values (1, 0), (2, 1), (3, 7), (4, 7)"))
+		s, err := c.Prepare("select a from t indexed by i where b = ?1 order by a")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, s.Finalize()) }()
+		for _, v := range values {
+			is.NotError(t, s.BindInt64(1, v))
+			var rows []int64
+			for {
+				ok, err := s.Step()
+				is.NotError(t, err)
+				if !ok {
+					break
+				}
+				rows = append(rows, s.ColumnInt64(0))
+			}
+			is.EqualSlice(t, map[int64][]int64{0: {1}, 1: {2}, 7: {3, 4}}[v], rows)
+			is.NotError(t, s.Reset())
+			s.ClearBindings()
+		}
+		return s.Reprepared()
+	}
+
+	t.Run("should keep SQLite from preparing a statement again for a parameter of 0 or 1", func(t *testing.T) {
+		is.Equal(t, 0, again(t, false, 7, 7, 7))
+		is.Equal(t, 8, again(t, false, 0, 1, 7, 0, 7, 1, 1, 1))
+		is.Equal(t, 0, again(t, true, 0, 1, 7, 0, 7, 1, 1, 1))
+	})
+
+	t.Run("should refuse a closed connection", func(t *testing.T) {
+		c, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		is.NotError(t, c.Close())
+		var e *sqlite.Error
+		is.True(t, errors.As(c.KeepPlans(), &e) && e.Code == 21)
 	})
 }

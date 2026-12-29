@@ -47,7 +47,9 @@ type conn struct {
 	rollbackSQL string
 	// stmts that are prepared and at rest, by their SQL. They stay from one transaction to the next, as
 	// [conn.settle] says.
-	stmts map[string]*restingStmt
+	stmts map[string]*cacheStmt
+	// built is the memory of the text that is built: see [conn.text].
+	built sqlText
 	// rested counts the calls of [conn.rest], and prepared those of [conn.prepare] that found no
 	// statement at rest and prepared one, so that a test can pin what a call prepares.
 	rested, prepared int
@@ -83,10 +85,12 @@ type conn struct {
 // unknownSchema is no version of a schema: SQLite's versions fit in 32 bits.
 const unknownSchema = -1
 
-// restingStmt is a statement at rest, with the value of [conn.rested] when it came to rest.
-type restingStmt struct {
+// cacheStmt is a statement that [conn.prepare] gives, with its SQL, by which [conn.rest] keeps it, and the
+// value of [conn.rested] when it came to rest last.
+type cacheStmt struct {
 	*sqlite.Stmt
-	at int
+	sql string
+	at  int
 }
 
 // openConn to the cache at path with open, [sqlite.OpenVFS] or [sqlite.OpenExistingVFS], through
@@ -98,7 +102,7 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 	if err != nil {
 		return nil, err
 	}
-	cn := &conn{c: c, stmts: map[string]*restingStmt{}, tables: map[string]*table{}, schema: unknownSchema, limit: options.LengthLimit, bugs: options.bugs}
+	cn := &conn{c: c, stmts: map[string]*cacheStmt{}, tables: map[string]*table{}, schema: unknownSchema, limit: options.LengthLimit, bugs: options.bugs}
 	cn.spoolLimit = options.SpoolLimit
 	cn.fallback = sqlite.NewTempBudget(options.SpoolLimit)
 	if options.progressPeriod != 0 {
@@ -118,34 +122,60 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 		_ = c.Close()
 		return nil, err
 	}
+	// The value of a parameter changes no plan of the core's statements: a scan names its index, as
+	// [table.scanSQL] says, and the others find a row by the primary key. Without this, SQLite prepares a statement
+	// at rest again for a value of 0 or 1.
+	if err := c.KeepPlans(); err != nil {
+		_ = c.Close()
+		return nil, err
+	}
 	return cn, nil
 }
 
 // prepare the statement sql, or take it from those at rest. The caller hands it back with
 // [conn.rest].
-func (c *conn) prepare(sql string) (*sqlite.Stmt, error) {
+func (c *conn) prepare(sql string) (*cacheStmt, error) {
 	if s, ok := c.stmts[sql]; ok {
 		delete(c.stmts, sql)
-		return s.Stmt, nil
+		return s, nil
 	}
 	c.prepared++
-	return c.c.Prepare(sql)
+	s, err := c.c.Prepare(sql)
+	if err != nil {
+		return nil, err
+	}
+	return &cacheStmt{Stmt: s, sql: sql}, nil
 }
 
-// rest the statement s of the SQL sql: reset it, let go of the values bound to it, and keep it for the
-// next [conn.prepare], or finalize it if one for the same SQL is at rest already. It returns the error
+// prepareText is [conn.prepare] of a text of [conn.text]. It finds a statement at rest by every byte of the
+// text, and copies the text only for a statement that it prepares.
+func (c *conn) prepareText(q *sqlText) (*cacheStmt, error) {
+	if c.bugs.scansAlike {
+		// The planted bug.
+		return c.prepare(c.restingAlike(string(q.b)))
+	}
+	if s, ok := c.stmts[string(q.b)]; ok {
+		delete(c.stmts, s.sql)
+		return s, nil
+	}
+	return c.prepare(string(q.b))
+}
+
+// rest the statement s: reset it, let go of the values bound to it, and keep it for the next
+// [conn.prepare] of its SQL, or finalize it if one for the same SQL is at rest already. It returns the error
 // of the statement's last step, if that failed.
-func (c *conn) rest(sql string, s *sqlite.Stmt) error {
+func (c *conn) rest(s *cacheStmt) error {
 	if err := s.Reset(); err != nil {
 		_ = s.Finalize()
 		return err
 	}
-	if _, ok := c.stmts[sql]; ok {
+	if _, ok := c.stmts[s.sql]; ok {
 		return s.Finalize()
 	}
 	s.ClearBindings()
 	c.rested++
-	c.stmts[sql] = &restingStmt{Stmt: s, at: c.rested}
+	s.at = c.rested
+	c.stmts[s.sql] = s
 	return nil
 }
 
@@ -203,7 +233,8 @@ const (
 
 // settle at the end of a transaction. The statements at rest and the tables that were looked up stay for
 // the next one, but for the statements that came to rest first, beyond maxResting, those with a text
-// longer than maxRestingLength, and all tables beyond maxTables.
+// longer than maxRestingLength, and all tables beyond maxTables. The memory in which texts are built stays up
+// to maxRestingLength.
 func (c *conn) settle() {
 	drop := func(sql string) {
 		_ = c.stmts[sql].Finalize()
@@ -222,6 +253,9 @@ func (c *conn) settle() {
 	}
 	if len(c.tables) > maxTables {
 		clear(c.tables)
+	}
+	if cap(c.built.b) > maxRestingLength {
+		c.built.b = nil
 	}
 }
 
@@ -296,14 +330,34 @@ func (c *conn) exec(sql string, args ...any) error {
 	return err
 }
 
+// execText is [conn.exec] of a text of [conn.text].
+func (c *conn) execText(q *sqlText, args ...any) error {
+	_, err := c.countText(q, args...)
+	return err
+}
+
 // count the rows that the statement sql returns, with args as [bind] takes them.
 func (c *conn) count(sql string, args ...any) (int, error) {
 	s, err := c.prepare(sql)
 	if err != nil {
 		return 0, err
 	}
-	if err := bind(s, args...); err != nil {
-		_ = c.rest(sql, s)
+	return c.countRows(s, args)
+}
+
+// countText is [conn.count] of a text of [conn.text].
+func (c *conn) countText(q *sqlText, args ...any) (int, error) {
+	s, err := c.prepareText(q)
+	if err != nil {
+		return 0, err
+	}
+	return c.countRows(s, args)
+}
+
+// countRows of the statement s, which it hands back, with args as [bind] takes them.
+func (c *conn) countRows(s *cacheStmt, args []any) (int, error) {
+	if err := bind(s.Stmt, args...); err != nil {
+		_ = c.rest(s)
 		return 0, err
 	}
 	var n int
@@ -314,7 +368,7 @@ func (c *conn) count(sql string, args ...any) (int, error) {
 			return 0, err
 		}
 		if !ok {
-			return n, c.rest(sql, s)
+			return n, c.rest(s)
 		}
 		n++
 	}
@@ -322,19 +376,45 @@ func (c *conn) count(sql string, args ...any) (int, error) {
 
 // query the statement sql with args as [bind] takes them, and call row for each of its rows.
 func (c *conn) query(sql string, row func(s *sqlite.Stmt) error, args ...any) error {
-	return c.queryWith((*sqlite.Stmt).Step, sql, row, args...)
+	s, err := c.prepare(sql)
+	if err != nil {
+		return err
+	}
+	return c.queryRows((*sqlite.Stmt).Step, s, row, args)
 }
 
-// queryContext is [conn.query] of a statement that only reads, each of whose steps SQLite stops once
+// queryText is [conn.query] of a text of [conn.text].
+func (c *conn) queryText(q *sqlText, row func(s *sqlite.Stmt) error, args ...any) error {
+	s, err := c.prepareText(q)
+	if err != nil {
+		return err
+	}
+	return c.queryRows((*sqlite.Stmt).Step, s, row, args)
+}
+
+// queryContext is [conn.queryText] of a statement that only reads, each of whose steps SQLite stops once
 // ctx has ended, as [sqlite.Stmt.StepContext] says. It then fails with the error of ctx.
-func (c *conn) queryContext(ctx context.Context, sql string, row func(s *sqlite.Stmt) error, args ...any) error {
-	return c.queryWith(func(s *sqlite.Stmt) (bool, error) { return s.StepContext(ctx) }, sql, row, args...)
+func (c *conn) queryContext(ctx context.Context, q *sqlText, row func(s *sqlite.Stmt) error, args ...any) error {
+	s, err := c.prepareText(q)
+	if err != nil {
+		return err
+	}
+	return c.queryRows(func(s *sqlite.Stmt) (bool, error) { return s.StepContext(ctx) }, s, row, args)
 }
 
 // queryUnlimited is [conn.query] of a statement that SQLite may sort, under SQLite's largest length
 // limit, as [conn.unlimited] says.
 func (c *conn) queryUnlimited(sql string, row func(s *sqlite.Stmt) error, args ...any) error {
 	return c.unlimited(func() error { return c.query(sql, row, args...) })
+}
+
+// querySorted is [conn.queryText] of a statement that orders by the given number of terms, under SQLite's
+// largest length limit, as [conn.unlimited] says, where SQLite sorts by so many.
+func (c *conn) querySorted(terms int, q *sqlText, row func(s *sqlite.Stmt) error, args ...any) error {
+	if terms <= maxOrderedTerms {
+		return c.queryText(q, row, args...)
+	}
+	return c.unlimited(func() error { return c.queryText(q, row, args...) })
 }
 
 // unlimited runs f, which steps a statement that SQLite may sort, under SQLite's largest length
@@ -355,27 +435,24 @@ func (c *conn) unlimited(f func() error) error {
 	return err
 }
 
-// queryWith is [conn.query] with step for each step of the statement.
-func (c *conn) queryWith(step func(s *sqlite.Stmt) (bool, error), sql string, row func(s *sqlite.Stmt) error, args ...any) error {
-	s, err := c.prepare(sql)
-	if err != nil {
-		return err
-	}
-	if err := bind(s, args...); err != nil {
-		_ = c.rest(sql, s)
+// queryRows calls row for each row of the statement s, which it steps with step and hands back, with args as
+// [bind] takes them.
+func (c *conn) queryRows(step func(s *sqlite.Stmt) (bool, error), s *cacheStmt, row func(s *sqlite.Stmt) error, args []any) error {
+	if err := bind(s.Stmt, args...); err != nil {
+		_ = c.rest(s)
 		return err
 	}
 	for {
-		ok, err := step(s)
+		ok, err := step(s.Stmt)
 		if err != nil {
 			_ = s.Finalize()
 			return err
 		}
 		if !ok {
-			return c.rest(sql, s)
+			return c.rest(s)
 		}
-		if err := row(s); err != nil {
-			_ = c.rest(sql, s)
+		if err := row(s.Stmt); err != nil {
+			_ = c.rest(s)
 			return err
 		}
 	}
@@ -785,7 +862,7 @@ func (c *conn) setPosition(name format.Name, size int64) error {
 
 // movePosition of the cache with the assignments of set.
 func (c *conn) movePosition(set string, args ...any) error {
-	n, err := c.count("update main.s4ql_cache set "+set+" where id = 1 returning 1", args...)
+	n, err := c.countText(c.text().add("update main.s4ql_cache set ", set, " where id = 1 returning 1"), args...)
 	if err != nil {
 		return err
 	}
@@ -919,7 +996,7 @@ func newTable(ct *s4qlpb.CreateTable) *table {
 // character NUL, and may hold anything else, so every character but the double quote stands for
 // itself, and a double quote is doubled.
 func quote(name string) string {
-	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+	return string(appendQuoted(nil, name))
 }
 
 // fold the ASCII letters of a name to lowercase, and nothing else, as SQLite does when it compares
@@ -1068,17 +1145,7 @@ func (t *table) columnList(positions []int) string {
 	return strings.Join(names, ", ")
 }
 
-// keyCondition compares the primary-key columns of the table, under the alias, with the
-// parameters from the first on, in key order.
-func (t *table) keyCondition(alias string) string {
-	terms := make([]string, len(t.key))
-	for i, position := range t.key {
-		terms[i] = fmt.Sprint(alias, ".", quote(t.columns[position].name), " = ?", i+1)
-	}
-	return strings.Join(terms, " and ")
-}
-
-// keyRange is [table.keyCondition] with a range of one value for each column of [table.ranged], for an
+// keyRange is [sqlText.keyIs] with a range of one value for each column of [table.ranged], for an
 // update of a row that may be too big: see [conn.mayBeTooBig].
 func (t *table) keyRange(alias string) string {
 	ranged := t.ranged()
@@ -1130,7 +1197,7 @@ func placeholders(n int) string {
 // SQLite undoes a write that it refuses as too big by the journal of the statement, and where the
 // statement has none, it rolls back the whole transaction, its savepoints included. A statement has a
 // journal only if SQLite takes it for one that may write several rows. So a write of one row that may
-// be too big takes such a form: the SELECT of [conn.rowSQL] for an insert, and for an update a range of one
+// be too big takes such a form: the SELECT of [sqlText.source] for an insert, and for an update a range of one
 // value for the columns of [table.ranged].
 func (c *conn) mayBeTooBig(vs []*s4qlpb.Value) bool {
 	size := 9
@@ -1139,20 +1206,6 @@ func (c *conn) mayBeTooBig(vs []*s4qlpb.Value) bool {
 	}
 	return size > c.limit
 }
-
-// rowSQL is the source of an insert of one row, whose parameters are the values of row: VALUES, or a
-// SELECT where the row may be too big, for the reason that [conn.mayBeTooBig] gives. The condition
-// keeps an ON CONFLICT after it from being read as one of a join.
-func (c *conn) rowSQL(row []*s4qlpb.Value) string {
-	if c.mayBeTooBig(row) {
-		return selectSQL(len(row))
-	}
-	return valuesSQL(len(row))
-}
-
-// valuesSQL and selectSQL are the two sources of an insert of one row of n values, for [conn.rowSQL].
-func valuesSQL(n int) string { return "values (" + placeholders(n) + ")" }
-func selectSQL(n int) string { return "select " + placeholders(n) + " where true" }
 
 // checkValue v for the column at position of the table: its storage class is the one of the
 // column's type, or it is NULL in a column that takes NULL, which no primary-key column does; a
@@ -1497,8 +1550,8 @@ func (c *conn) listBy(order string) ([]*table, error) {
 // nil if there is none.
 func (c *conn) get(t *table, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	var row []*s4qlpb.Value
-	sql := fmt.Sprint("select * from main.", quote(t.name), " as t where ", t.keyCondition("t"))
-	err := c.query(sql, func(s *sqlite.Stmt) error {
+	q := c.text().add("select * from main.").name(t.name).add(" as t where ").keyIs(t)
+	err := c.queryText(q, func(s *sqlite.Stmt) error {
 		var err error
 		row, err = readRow(s, 0, len(t.columns))
 		return err
@@ -1509,7 +1562,7 @@ func (c *conn) get(t *table, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 // exists reports whether the table has a row with the given primary key, which [table.checkKey]
 // has accepted.
 func (c *conn) exists(t *table, key []*s4qlpb.Value) (bool, error) {
-	n, err := c.count(fmt.Sprint("select 1 from main.", quote(t.name), " as t where ", t.keyCondition("t")), values(key)...)
+	n, err := c.countText(c.text().add("select 1 from main.").name(t.name).add(" as t where ").keyIs(t), values(key)...)
 	return n > 0, err
 }
 
@@ -1563,8 +1616,8 @@ func (c *conn) upsert(t *table, row []*s4qlpb.Value, existed bool) error {
 		_, err := c.insert(t, row, Conflict{})
 		return err
 	}
-	sql := fmt.Sprint("insert or replace into main.", quote(t.name), " (", t.columnList(t.all()), ") ", c.rowSQL(row))
-	return c.exec(sql, values(row)...)
+	q := c.text().add("insert or replace into main.").name(t.name).add(" (").allColumns(t).add(") ").source(len(row), c.mayBeTooBig(row))
+	return c.execText(q, values(row)...)
 }
 
 // updates reports whether [conn.upsert] updates a row that is there in place: in a table with a
@@ -1592,32 +1645,46 @@ func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 		// column can have made it, and which a replay could not write.
 		kept = nil
 	}
-	var sets, conditions []string
-	var args []any
 	var ranged []int
 	if c.mayBeTooBig(row) {
 		ranged = t.ranged()
 	}
+	q := c.text().add("update main.").name(t.name)
+	// The parameters are the values of row, without those of kept.
+	var args []any
+	next := " set "
 	for position, column := range t.columns {
 		if slices.Contains(kept, position) {
 			continue
 		}
 		args = append(args, row[position])
-		term := fmt.Sprint(quote(column.name), " = ?", len(args))
 		if v := row[position]; !t.inKey[position] || v.HasReal() && v.GetReal() == 0 {
-			sets = append(sets, term)
-		}
-		if t.inKey[position] {
-			if slices.Contains(ranged, position) {
-				term = fmt.Sprint(quote(column.name), " between ?", len(args), " and ?", len(args))
-			}
-			conditions = append(conditions, term)
+			q.add(next).name(column.name).add(" = ?").number(len(args))
+			next = ", "
 		}
 	}
-	if len(sets) == 0 {
+	if next == " set " {
 		return nil
 	}
-	return c.uniqueError(t, c.exec(fmt.Sprint("update main.", quote(t.name), " set ", strings.Join(sets, ", "), " where ", strings.Join(conditions, " and ")), args...))
+	next = " where "
+	n := 0
+	for position, column := range t.columns {
+		if slices.Contains(kept, position) {
+			continue
+		}
+		n++
+		if !t.inKey[position] {
+			continue
+		}
+		q.add(next).name(column.name)
+		next = " and "
+		if slices.Contains(ranged, position) {
+			q.add(" between ?").number(n).add(" and ?").number(n)
+		} else {
+			q.add(" = ?").number(n)
+		}
+	}
+	return c.uniqueError(t, c.execText(q, args...))
 }
 
 // unchangedParents are the columns of the table t outside its primary key that a foreign key references
@@ -1658,22 +1725,23 @@ func (c *conn) insert(t *table, row []*s4qlpb.Value, on Conflict) (bool, error) 
 	if err := t.checkIndexed(); err != nil {
 		return false, err
 	}
-	sql := fmt.Sprint("insert into main.", quote(t.name), " (", t.columnList(t.all()), ") ", c.rowSQL(row))
+	big := c.mayBeTooBig(row)
+	q := c.text().add("insert into main.").name(t.name).add(" (").allColumns(t).add(") ").source(len(row), big)
 	// "on conflict do nothing" skips the row only for a constraint of uniqueness, and a NULL in a column
 	// that is declared "not null" still fails, where "insert or ignore" would skip that row too.
 	switch {
 	case on.Any:
-		sql += " on conflict do nothing"
+		q.add(" on conflict do nothing")
 	case len(on.Target) > 0:
-		sql += " on conflict (" + t.columnList(on.Target) + ") do nothing"
+		q.add(" on conflict (").columns(t, on.Target).add(") do nothing")
 	}
-	if !c.mayBeTooBig(row) {
-		n, err := c.count(sql+" returning 1", values(row)...)
+	if !big {
+		n, err := c.countText(q.add(" returning 1"), values(row)...)
 		return n > 0, c.uniqueError(t, err)
 	}
 	// With RETURNING, SQLite keeps the row of a SELECT in a record of its own first, which is longer than
 	// that of the table where a real holds an integer, and so refuses some rows that the table takes.
-	if err := c.exec(sql, values(row)...); err != nil {
+	if err := c.execText(q, values(row)...); err != nil {
 		return false, c.uniqueError(t, err)
 	}
 	n, err := c.count("select 1 where changes() > 0")
@@ -1706,8 +1774,7 @@ func (c *conn) delete(t *table, key []*s4qlpb.Value) (bool, error) {
 	if err := t.checkIndexed(); err != nil {
 		return false, err
 	}
-	sql := fmt.Sprint("delete from main.", quote(t.name), " as t where ", t.keyCondition("t"), " returning 1")
-	n, err := c.count(sql, values(key)...)
+	n, err := c.countText(c.text().add("delete from main.").name(t.name).add(" as t where ").keyIs(t).add(" returning 1"), values(key)...)
 	return n > 0, err
 }
 

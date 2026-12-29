@@ -782,14 +782,10 @@ internal/core/index.go applyDropIndex constant: return 1, c.dropIndex(ix) => ret
 	The number of changes that replay adds up from apply is read by no caller: catchUp reads only the bytes of what replay applied.
 internal/core/index.go applyDropIndex constant: return 1, c.dropIndex(ix) => return 0, c.dropIndex(ix)
 	The number of changes that replay adds up from apply is read by no caller: catchUp reads only the bytes of what replay applied.
-internal/core/index.go scanConditions condition: key[scan.pinned()].Descending => true
+internal/core/index.go table.scanConditions condition: key[scan.pinned()].Descending => true
 	The planted bug turnDescBound: the bounds change places on every column, also an ascending one, another wrong scan, and the bug is found by it.
-internal/core/index.go scanConditions condition: key[scan.pinned()].Descending => !key[scan.pinned()].Descending
+internal/core/index.go table.scanConditions condition: key[scan.pinned()].Descending => !key[scan.pinned()].Descending
 	The planted bug turnDescBound: the bounds change places on an ascending column and not on a descending one, another wrong scan, and the bug is found by it.
-internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[scan.pinned()], " ", op, " ?", len(args)) => fmt.Sprint(names[scan.pinned()], op, " ", " ?", len(args))
-	The condition differs only in its spaces, and a quoted name, an operator, and a parameter read the same without a space between them.
-internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[scan.pinned()], " ", op, " ?", len(args)) => fmt.Sprint(" ", names[scan.pinned()], op, " ?", len(args))
-	The condition differs only in its spaces, and a quoted name, an operator, and a parameter read the same without a space between them.
 internal/core/index.go conn.scanIndex condition: err != nil => false #2
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
 internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #2
@@ -802,7 +798,7 @@ internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #3
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
 internal/core/index.go conn.scanIndex remove statement: return => #3
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanIndex remove statement: _ = c.rest(sql, s) =>
+internal/core/index.go conn.scanIndex remove statement: _ = c.rest(s) =>
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
 internal/core/index.go conn.scanIndex condition: err != nil => false #5
 	c.rest resets a statement whose last step succeeded, which gives no error, and finalizes it if its text is at rest already, which fails only for want of memory.
@@ -814,7 +810,7 @@ internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #6
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
 internal/core/index.go conn.scanIndex remove statement: return => #6
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanIndex remove statement: _ = c.rest(sql, s) => #3
+internal/core/index.go conn.scanIndex remove statement: _ = c.rest(s) => #3
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
 internal/core/index.go conn.scanIndex remove statement: s = nil => #3
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
@@ -1061,16 +1057,12 @@ internal/core/cache.go conn.unlimited remove statement: return f() =>
 	It sets the largest length limit, which the connection has already, for f, and puts back the same.
 internal/core/index.go table.scanSQL boolean: false => true
 	Every caller of scanSQL returns its error first, and reads nothing else that it gives with an error.
-internal/core/index.go table.scanSQL operator: len(order) > maxOrderedTerms => len(order) >= maxOrderedTerms
+internal/core/index.go table.scanSQL operator: len(key)-len(scan.Equal) > maxOrderedTerms => len(key)-len(scan.Equal) >= maxOrderedTerms
 	The first step of a scan that leaves 63 columns of its key unpinned then runs under SQLite's largest length limit, also where SQLite does not sort. SQLite builds no record of a sort then, and reads values that the cache took under the limit of its connection, so it differs only for a value longer than the limit, which a cache made under a higher limit and opened under a lower one could hold; only tests set the limit, and none does so.
-internal/core/tx.go KeySet.after condition: len(k.t.key) > maxOrderedTerms => true
-	The read of a key of a set then runs under SQLite's largest length limit, also where SQLite does not sort. SQLite builds no record of a sort then, and reads values that the cache took under the limit of its connection, so it differs only for a value longer than the limit, which a cache made under a higher limit and opened under a lower one could hold; only tests set the limit, and none does so.
-internal/core/tx.go KeySet.after operator: len(k.t.key) > maxOrderedTerms => len(k.t.key) >= maxOrderedTerms
-	The read of a key of a set of a key of 63 columns then runs under SQLite's largest length limit, also where SQLite does not sort. SQLite builds no record of a sort then, and reads values that the cache took under the limit of its connection, so it differs only for a value longer than the limit, which a cache made under a higher limit and opened under a lower one could hold; only tests set the limit, and none does so.
-internal/core/tx.go Tx.spoolTouched condition: len(t.key) > maxOrderedTerms => true
-	The reads of the commit of a table then runs under SQLite's largest length limit, also where SQLite does not sort. SQLite builds no record of a sort then, and reads values that the cache took under the limit of its connection, so it differs only for a value longer than the limit, which a cache made under a higher limit and opened under a lower one could hold; only tests set the limit, and none does so.
-internal/core/tx.go Tx.spoolTouched operator: len(t.key) > maxOrderedTerms => len(t.key) >= maxOrderedTerms
-	The reads of the commit of a table whose key has 63 columns then runs under SQLite's largest length limit, also where SQLite does not sort. SQLite builds no record of a sort then, and reads values that the cache took under the limit of its connection, so it differs only for a value longer than the limit, which a cache made under a higher limit and opened under a lower one could hold; only tests set the limit, and none does so.
+internal/core/cache.go conn.querySorted condition: terms <= maxOrderedTerms => false
+	The reads of the keys of a set and of the rows of a commit then run under SQLite's largest length limit, also where SQLite does not sort. SQLite builds no record of a sort then, and reads values that the cache took under the limit of its connection, so it differs only for a value longer than the limit, which a cache made under a higher limit and opened under a lower one could hold; only tests set the limit, and none does so.
+internal/core/cache.go conn.querySorted operator: terms <= maxOrderedTerms => terms < maxOrderedTerms
+	The reads of the keys of a set and of the rows of a commit by a key of 63 columns then run under SQLite's largest length limit, also where SQLite does not sort. SQLite builds no record of a sort then, and reads values that the cache took under the limit of its connection, so it differs only for a value longer than the limit, which a cache made under a higher limit and opened under a lower one could hold; only tests set the limit, and none does so.
 
 # The interrupted step of slice 13 in the binding, internal/sqlite.
 internal/sqlite/sqlite.go Stmt.StepContext remove statement: return s.Step() =>

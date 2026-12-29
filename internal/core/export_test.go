@@ -34,7 +34,9 @@ func (tx *Tx) ChildPlan(r Reference, plan *[]string) error {
 	if err != nil {
 		return err
 	}
-	return tx.c.query("explain query plan "+t.childSQL(r.Columns, t.leadsWith(r.Columns) == ""), func(s *sqlite.Stmt) error {
+	q := tx.c.text().add("explain query plan ")
+	t.childSQL(q, r.Columns, !t.led(r.Columns))
+	return tx.c.queryText(q, func(s *sqlite.Stmt) error {
 		*plan = append(*plan, s.ColumnText(3))
 		return nil
 	})
@@ -61,6 +63,7 @@ var plantable = map[string]func(b *bugs){
 	"replayCommitsEarly":    func(b *bugs) { b.replayCommitsEarly = true },
 	"keyTwice":              func(b *bugs) { b.keyTwice = true },
 	"keysLeft":              func(b *bugs) { b.keysLeft = true },
+	"scansAlike":            func(b *bugs) { b.scansAlike = true },
 	"schemaKept":            func(b *bugs) { b.schemaKept = true },
 	"forgetDelete":          func(b *bugs) { b.forgetDelete = true },
 	"blobCut":               func(b *bugs) { b.blobCut = true },

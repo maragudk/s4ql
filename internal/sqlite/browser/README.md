@@ -37,6 +37,7 @@ The official build is compiled with other options than `../options.h`. Where a s
 
 - Every connection runs PRAGMAs when it is opened: a page size of 4096 bytes, a page cache of `-2000` (2000 KiB) for the main and the temporary database, foreign keys on, and temporary files on disk. The official build defaults to 8192 bytes, 16384 KiB, foreign keys off, and temporary files in memory.
 - The cgo build has `SQLITE_OMIT_AUTORESET`, so a statement that finished or failed must be reset before it steps again. `Stmt.Step` keeps that rule itself.
+- The official build does not export `sqlite3_wal_checkpoint_v2`, so `Conn.Checkpoint` runs `pragma wal_checkpoint`, which calls the same function and gives the same answer.
 - The official build exports `sqlite3_close_v2` and no `sqlite3_close`, so `Conn.Close` itself refuses, with `SQLITE_BUSY`, to close a connection that has a statement that is not finalized, as `sqlite3_close` does.
 
 These differences remain:
