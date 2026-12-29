@@ -10,7 +10,7 @@
 382	127	reached: WHERE run by every path on a table with an index
 1596	532	reached: changed both ways
 542	180	reached: changed both ways in a read-only transaction
-24	8	reached: chosen every row, sorted
+25	8	reached: chosen every row, sorted
 91	30	reached: commit of a transaction whose statement with RETURNING gave rows
 83	27	reached: commit of a transaction whose update or delete changed rows
 48	16	reached: commit of a transaction with a create index or a drop index
@@ -43,7 +43,7 @@
 34	11	reached: roll back of a transaction whose statement with RETURNING gave rows
 24	8	reached: roll back of a transaction whose update or delete changed rows
 16	5	reached: roll back of a transaction with a create index or a drop index
-289	96	reached: select read by the access that the model chooses
+290	96	reached: select read by the access that the model chooses
 16	5	reached: update with RETURNING * that gives a row of a table with a column without a default after one with a default
 14	4	reached: update with RETURNING of the key that moves a row to another key
 101	33	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction

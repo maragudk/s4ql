@@ -1832,7 +1832,7 @@ func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []
 			return rule
 		}
 	}
-	return orderRule(t, o, s)
+	return orderRule(t, o, s, args)
 }
 
 // subqueryTerms of the subqueries of the statement s: the values of their conditions and their

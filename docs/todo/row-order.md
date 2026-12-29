@@ -119,7 +119,7 @@ The rule is wider than the rows need, as it is for a `limit`, and `z + 0.0` or t
 
 ## What the night's sizes found in the checks
 
-The first full run at the night's sizes, on 2026-12-29, failed in more than 50 planted bugs and in some controls and sequences. None was a fault of the engine, and nothing in the engine changed.
+The first full run at the night's sizes, on 2026-12-29, failed in 54 planted bugs, 12 controls, and 8 sequences. None was a fault of the engine, and nothing in the engine changed.
 
 **Three looked like faults, and are answers that the rules allow:**
 

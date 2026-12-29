@@ -1,5 +1,5 @@
 # What bodyjoins of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-12398	4132	compared with SQLite
+12399	4133	compared with SQLite
 141	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 232	77	reached: WHERE run by every path on a table with an index
 26	8	reached: arithmetic: table read back after an evaluation error in a write transaction
@@ -36,7 +36,7 @@
 38	12	reached: bodyjoins: body streamed with a body in it
 95	31	reached: bodyjoins: body streamed with a compound
 29	9	reached: bodyjoins: body streamed with a value
-81	27	reached: bodyjoins: body streamed with a window function
+82	27	reached: bodyjoins: body streamed with a window function
 91	30	reached: bodyjoins: body streamed with an aggregate
 22	7	reached: bodyjoins: body streamed with no table
 771	257	reached: bodyjoins: compared with SQLite's rows alone
@@ -53,10 +53,10 @@
 119	39	reached: bodyjoins: held body of one row without a condition that finds it
 283	94	reached: bodyjoins: held rows that several columns find
 997	332	reached: bodyjoins: join of a body in a read-only transaction
-1173	391	reached: bodyjoins: join of a body in a write transaction
+1174	391	reached: bodyjoins: join of a body in a write transaction
 437	145	reached: bodyjoins: join of a body in a write transaction after a change of rows
 398	132	reached: bodyjoins: join of a body in delivered order
-1925	641	reached: bodyjoins: join of a body in sorted order
+1926	642	reached: bodyjoins: join of a body in sorted order
 352	117	reached: bodyjoins: join of a body that reads nothing
 946	315	reached: bodyjoins: join of three items or more
 237	79	reached: bodyjoins: numbered rows joined to a table
@@ -71,10 +71,10 @@
 76	25	reached: bodyjoins: refused: write a body of one row last, with ON
 1218	406	reached: bodyjoins: rows of a join with a body that is held
 527	175	reached: bodyjoins: rows of a join with a body that is merged
-340	113	reached: bodyjoins: rows of a join with a body that is streamed
+341	113	reached: bodyjoins: rows of a join with a body that is streamed
 519	173	reached: bodyjoins: unmatched rows of a left join of a body that is held
 130	43	reached: bodyjoins: unmatched rows of a left join of a body that is merged
-163	54	reached: bodyjoins: unmatched rows of a left join of a table after a body
+164	54	reached: bodyjoins: unmatched rows of a left join of a table after a body
 287	95	reached: changed both ways
 74	24	reached: changed both ways in a read-only transaction
 24	8	reached: commit of a transaction whose update or delete changed rows

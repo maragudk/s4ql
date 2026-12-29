@@ -102,10 +102,10 @@
 48	16	reached: WHERE that gives no row of a table with rows
 13	4	reached: WHERE that gives some rows of a table
 19	6	reached: WHERE that reads a get of one key ok
-10	3	reached: WHERE that reads a scan between two bounds ok
-7	2	reached: WHERE that reads a scan between two bounds that hold no key ok
-8	2	reached: WHERE that reads a scan from a lower bound ok
-26	8	reached: WHERE that reads a scan of every row ok
+11	3	reached: WHERE that reads a scan between two bounds ok
+8	2	reached: WHERE that reads a scan between two bounds that hold no key ok
+62	20	reached: WHERE that reads a scan from a lower bound ok
+76	25	reached: WHERE that reads a scan of every row ok
 5	1	reached: WHERE that reads a scan to an upper bound ok
 32	10	reached: WHERE that reads no row ok
 56	18	reached: WHERE that tests a column more than once ok

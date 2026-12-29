@@ -20,7 +20,7 @@
 311	103	reached: WHERE run by every path
 273	91	reached: WHERE run by every path on a table with an index
 7	2	reached: WHERE that gives some rows of a table
-1	-	reached: WHERE that reads a scan of every row ok
+7	2	reached: WHERE that reads a scan of every row ok
 491	163	reached: changed both ways
 112	37	reached: chosen a get
 199	66	reached: chosen a get of a table of several indexes

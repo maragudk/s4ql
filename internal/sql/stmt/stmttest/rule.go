@@ -2269,7 +2269,7 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 	return ""
 }
 
-// OrderRule of the select, the update, or the delete s, which SQLite prepares, whose tables columnsOf
+// OrderRule of the select, the update, or the delete s, which SQLite prepares, with the arguments args as SQLite binds them, whose tables columnsOf
 // gives, by the name, as the table stores it, and its columns, in the order of the table: s4ql's "not
 // supported" for the first LIMIT, of a scalar subquery of s in the order of the text and then of the
 // select itself, whose ORDER BY does not hold every column of the primary key of its table, or of another
@@ -2279,7 +2279,7 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 // every other refusal of the statement before the statement reads a row: those of the types of its values and
 // of the argument of a LIMIT. A table that columnsOf does not give, with nil columns, decides nothing, as
 // SQLite does not prepare such a statement, and neither does a join, which [JoinModel] judges.
-func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableColumn), uniqueOf func(table string, columns []TableColumn) []UniqueSet) string {
+func OrderRule(s stmt.Statement, args []any, columnsOf func(name string) (string, []TableColumn), uniqueOf func(table string, columns []TableColumn) []UniqueSet) string {
 	var limited []*stmt.Select
 	switch s := s.(type) {
 	case *stmt.Select:
@@ -2326,7 +2326,7 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 			if q != s {
 				outer = aroundOf(s)
 			}
-			if _, ok := inOrderUnder(q, outer, tables, nil); !ok {
+			if _, ok := inOrderUnder(q, outer, tables, args); !ok {
 				return fmt.Sprintf("s4ql: not supported: %v (at offset %v)", tieOf(q), q.Limit.Span.Start)
 			}
 			continue

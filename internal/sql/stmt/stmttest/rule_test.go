@@ -1049,9 +1049,17 @@ func TestOrderRule(t *testing.T) {
 	} {
 		s, err := stmt.Check(c.src)
 		is.NotError(t, err, c.src)
-		is.Equal(t, c.want, stmttest.OrderRule(s, columnsOf, uniqueOf), c.src)
+		is.Equal(t, c.want, stmttest.OrderRule(s, make([]any, s.Parameters()), columnsOf, uniqueOf), c.src)
 		is.Equal(t, c.want != "", stmttest.OrderRefusal(c.want), c.src)
 	}
+
+	t.Run("should take the type of an argument for whether an expression of the ORDER BY can be a zero of either sign", func(t *testing.T) {
+		const src = "select 1 / (r - ?) as x from r order by x limit 2"
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		is.Equal(t, fmt.Sprintf(ties, 48), stmttest.OrderRule(s, []any{int64(3)}, columnsOf, uniqueOf))
+		is.Equal(t, "", stmttest.OrderRule(s, []any{nil}, columnsOf, uniqueOf))
+	})
 }
 
 func TestComputedTypeRule(t *testing.T) {

@@ -13,6 +13,7 @@ func TestTyped_Text_repeated(t *testing.T) {
 			":1 , k INT":                    "? , k INT",
 			"s TEXT, s:1 TEXT":              "s TEXT, s:1 TEXT",
 			"k + :1 , k+:1 , k + @name:1 ":  "k + ? , k+? , k + ?:1 ",
+			`near ":1": syntax error`:       `near "?": syntax error`,
 			"lower(:1):1 , \"a b\":1 , x:2": "lower(?):1 , \"a b\":1 , x:2",
 		} {
 			is.Equal(t, want, y.Text(s), s)

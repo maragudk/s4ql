@@ -1,5 +1,5 @@
 # What bodyjoins of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-7739	2579	compared with SQLite
+7741	2580	compared with SQLite
 69	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 143	47	reached: ORDER BY run by every path
 68	22	reached: SET with argument int64 ok, rows changed
@@ -14,7 +14,7 @@
 126	42	reached: bodyjoins: body held with DISTINCT
 87	29	reached: bodyjoins: body held with DISTINCT on the right of a left join
 407	135	reached: bodyjoins: body held with GROUP BY
-226	75	reached: bodyjoins: body held with GROUP BY on the right of a left join
+228	76	reached: bodyjoins: body held with GROUP BY on the right of a left join
 124	41	reached: bodyjoins: body held with LIMIT
 94	31	reached: bodyjoins: body held with LIMIT on the right of a left join
 42	14	reached: bodyjoins: body held with a body in it
@@ -24,7 +24,7 @@
 58	19	reached: bodyjoins: body held with a value
 44	14	reached: bodyjoins: body held with a value on the right of a left join
 172	57	reached: bodyjoins: body held with a window function
-132	44	reached: bodyjoins: body held with a window function on the right of a left join
+133	44	reached: bodyjoins: body held with a window function on the right of a left join
 132	44	reached: bodyjoins: body held with an aggregate
 55	18	reached: bodyjoins: body held with an aggregate on the right of a left join
 25	8	reached: bodyjoins: body held with no table
@@ -41,7 +41,7 @@
 34	11	reached: bodyjoins: body streamed with a body in it
 69	23	reached: bodyjoins: body streamed with a compound
 30	10	reached: bodyjoins: body streamed with a value
-67	22	reached: bodyjoins: body streamed with a window function
+68	22	reached: bodyjoins: body streamed with a window function
 74	24	reached: bodyjoins: body streamed with an aggregate
 13	4	reached: bodyjoins: body streamed with no table
 481	160	reached: bodyjoins: compared with SQLite's rows alone
@@ -59,9 +59,9 @@
 76	25	reached: bodyjoins: held body of one row without a condition that finds it
 184	61	reached: bodyjoins: held rows that several columns find
 252	84	reached: bodyjoins: join of a body in delivered order
-1361	453	reached: bodyjoins: join of a body in sorted order
+1363	454	reached: bodyjoins: join of a body in sorted order
 251	83	reached: bodyjoins: join of a body that reads nothing
-685	228	reached: bodyjoins: join of three items or more
+686	228	reached: bodyjoins: join of three items or more
 181	60	reached: bodyjoins: numbered rows joined to a table
 81	27	reached: bodyjoins: refused by the rules: LIMIT
 74	24	reached: bodyjoins: refused by the rules: join without a lookup
@@ -77,7 +77,7 @@
 284	94	reached: bodyjoins: rows of a join with a body that is streamed
 410	136	reached: bodyjoins: unmatched rows of a left join of a body that is held
 100	33	reached: bodyjoins: unmatched rows of a left join of a body that is merged
-110	36	reached: bodyjoins: unmatched rows of a left join of a table after a body
+111	37	reached: bodyjoins: unmatched rows of a left join of a table after a body
 143	47	reached: changed both ways
 69	23	reached: chosen a get
 74	24	reached: chosen a get of a table of several indexes

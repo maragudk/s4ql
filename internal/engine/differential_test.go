@@ -4289,7 +4289,7 @@ func reachWhere(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 			count("WHERE that gives some rows of a table")
 		}
 	}
-	if s.OrderBy != nil || limitRule(s, args) != "" || orderRule(t, o, s) != "" {
+	if s.OrderBy != nil || limitRule(s, args) != "" || orderRule(t, o, s, args) != "" {
 		// The rule of the key chooses an access for the conditions alone, and an ORDER BY takes part in
 		// the choice, which [reachOrder] checks against the model. An argument of LIMIT that s4ql
 		// refuses, and a LIMIT without ORDER BY, leave the select without an access.
@@ -4344,7 +4344,7 @@ func reachOrder(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 	if s.Limited() && o.prepare(t, c.Src) == nil {
 		// A LIMIT without ORDER BY, or under one that can tie, is refused, and leaves the select
 		// without an access.
-		switch rule := orderRule(t, o, s); {
+		switch rule := orderRule(t, o, s, args); {
 		case strings.Contains(rule, ": LIMIT without ORDER BY ("):
 			count("LIMIT without ORDER BY " + outcome)
 			return
@@ -5755,7 +5755,7 @@ func typeRule(t testing.TB, o *oracle, src string, args []any) string {
 		if rule := limitRule(s, args); rule != "" {
 			return rule
 		}
-		return orderRule(t, o, s)
+		return orderRule(t, o, s, args)
 	case *stmt.Update:
 		if o.prepare(t, src) != nil {
 			return ""
@@ -5787,11 +5787,11 @@ func limitRule(s *stmt.Select, args []any) string {
 	return fmt.Sprintf("s4ql: not supported: argument %v, which is %v, for LIMIT, which takes an integer from 0", s.Limit.Parameter, which)
 }
 
-// orderRule of the select, the update, or the delete s, which SQLite prepares, on the database of o:
+// orderRule of the select, the update, or the delete s, which SQLite prepares, with the arguments args, on the database of o:
 // s4ql's refusal of its first LIMIT whose ORDER BY can tie, as [stmttest.OrderRule] gives it, or "".
-func orderRule(t testing.TB, o *oracle, s stmt.Statement) string {
+func orderRule(t testing.TB, o *oracle, s stmt.Statement, args []any) string {
 	t.Helper()
-	return stmttest.OrderRule(s, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }, func(table string, columns []stmttest.TableColumn) []stmttest.UniqueSet {
+	return stmttest.OrderRule(s, args, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }, func(table string, columns []stmttest.TableColumn) []stmttest.UniqueSet {
 		return o.uniqueSets(t, table, columns)[1:]
 	})
 }

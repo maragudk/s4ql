@@ -13,7 +13,7 @@
 30	=	excused: evaluation error that SQLite's result of its operator justifies
 9	=	excused: subquery that found a second row, which s4ql fails
 1356	=	excused: the wrong number of arguments, checked against s4ql's rule
-47	15	reached: LIMIT that cuts
+59	19	reached: LIMIT that cuts
 49	16	reached: ORDER BY that gives rows in a write transaction after a change of rows
 102	34	reached: WHERE run by every path on a table with an index
 397	132	reached: adding: fits in the order of the call, and overflows in another

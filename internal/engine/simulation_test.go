@@ -9061,7 +9061,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The engine takes a table, an index, a unique set, or a default for another after a rename of its own.
 		{"renamedReadable", defaultWorkload, "default", stmttest.AlterRename, append([]string{"1/1: no such table: ", "does nothing, is in no commit, and changes SQLite's database from", "does nothing, and changes SQLite's database from", " fails in SQLite: 1/1: "}, renamed...)},
 		{"renamedIndexLost", defaultWorkload, "default", stmttest.AlterRename, []string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the engine refuses the join with "`, " with its rows in another order: "}},
-		{"renamedUniqueLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", `the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.join.index "`, `the engine refuses the join with "`, oneByModel}, renamed...)},
+		{"renamedUniqueLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", `the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.join.index "`, `the engine refuses the join with "`, "that are not unique together (at offset ", oneByModel}, renamed...)},
 		{"renamedDefaultLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"gives 19/1299: NOT NULL constraint failed: "}, renamed...)},
 		// The bugs of constraints of uniqueness and unique indexes. The first five let two rows have the same
 		// values, or lose one of them.
@@ -9388,6 +9388,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"maxDropLast": {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)}, "maxLastReal": {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)},
 		"joinWholeReal":  {shuffledRows: regexp.MustCompile(` join `)},
 		"spoolFirstTerm": {"rows limited before ranking": regexp.MustCompile(` order by [^,]+, `)},
+		// A key to the columns whose UNIQUE is lost.
+		"renamedUniqueLost": {"that are not unique together (at offset ": regexp.MustCompile(` references p \(u\).* and the rule of foreign keys gives ""`)},
 		// The refusal at another offset, and not a select that runs.
 		"refusalShifted": {`"), and the rule is "SELECT `: regexp.MustCompile(`the engine gives not supported \("`)},
 		// The rows of a transaction that wrote the time.

@@ -110,7 +110,7 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 		return nil
 	}
 	refusals := append(typeRefusals(table, columns, s, args, readOnly, columnsOf), CorrelatedRefusals(s, columns, columnsOf)...)
-	if rule := OrderRule(s, columnsOf, uniqueOf); rule != "" {
+	if rule := OrderRule(s, args, columnsOf, uniqueOf); rule != "" {
 		refusals = append(refusals, rule)
 	}
 	return refusals

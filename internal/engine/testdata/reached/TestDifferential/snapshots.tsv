@@ -27,7 +27,7 @@
 27	9	reached: ORDER BY of a column of type REAL ok
 133	44	reached: ORDER BY of a column of type TEXT ok
 210	70	reached: ORDER BY of a column that takes NULL ok
-7	2	reached: ORDER BY of a column that the WHERE pins ok
+8	2	reached: ORDER BY of a column that the WHERE pins ok
 113	37	reached: ORDER BY of mixed directions ok
 7	2	reached: ORDER BY of the key of an index with a gap, over rows that the gap orders
 11	3	reached: ORDER BY over rows with NULL in its columns

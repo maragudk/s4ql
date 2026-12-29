@@ -43,8 +43,8 @@
 14	4	reached: IS NOT NULL on the key ok
 31	10	reached: IS NULL on another column ok
 8	2	reached: IS NULL on the key ok
-12	4	reached: LIMIT 0
-27	9	reached: LIMIT that cuts
+13	4	reached: LIMIT 0
+33	11	reached: LIMIT that cuts
 161	53	reached: LIMIT under an ORDER BY that holds the key ok
 7	2	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
 6	2	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
@@ -56,24 +56,24 @@
 10	3	reached: NULL literal into a column that takes NULL a value of another type
 310	103	reached: NULL literal into a column that takes NULL ok
 11	3	reached: NULL literal into the key NOT NULL constraint failed
-276	92	reached: ORDER BY ascending ok
+291	97	reached: ORDER BY ascending ok
 125	41	reached: ORDER BY descending ok
 356	118	reached: ORDER BY of 1 columns ok
-37	12	reached: ORDER BY of 2 columns ok
+67	22	reached: ORDER BY of 2 columns ok
 107	35	reached: ORDER BY of 3 columns ok
 22	7	reached: ORDER BY of a column of type BLOB ok
-658	219	reached: ORDER BY of a column of type INT ok
+718	239	reached: ORDER BY of a column of type INT ok
 23	7	reached: ORDER BY of a column of type INTEGER ok
 14	4	reached: ORDER BY of a column of type REAL ok
 34	11	reached: ORDER BY of a column of type TEXT ok
-245	81	reached: ORDER BY of a column that takes NULL ok
+275	91	reached: ORDER BY of a column that takes NULL ok
 3	1	reached: ORDER BY of a column that the WHERE pins ok
 26	8	reached: ORDER BY of a column that the table does not have no such column
-99	33	reached: ORDER BY of mixed directions ok
+114	38	reached: ORDER BY of mixed directions ok
 30	10	reached: ORDER BY or LIMIT with arguments that s4ql refuses wrong number of arguments
-114	38	reached: ORDER BY over rows with NULL in its columns
+144	48	reached: ORDER BY over rows with NULL in its columns
 227	75	reached: ORDER BY run by every path
-165	55	reached: ORDER BY without WHERE ok
+195	65	reached: ORDER BY without WHERE ok
 3	1	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
 5	1	reached: SET of NULL for a column that does not take it ok, no row found
 4	1	reached: SET of a column in double quotes that the table does not have no such column
@@ -104,8 +104,8 @@
 126	42	reached: WHERE that reads a get of one key ok
 12	4	reached: WHERE that reads a scan between two bounds ok
 6	2	reached: WHERE that reads a scan between two bounds that hold no key ok
-325	108	reached: WHERE that reads a scan from a lower bound ok
-477	159	reached: WHERE that reads a scan of every row ok
+334	111	reached: WHERE that reads a scan from a lower bound ok
+517	172	reached: WHERE that reads a scan of every row ok
 117	39	reached: WHERE that reads a scan to an upper bound ok
 114	38	reached: WHERE that reads no row ok
 52	17	reached: WHERE that tests a column more than once ok
@@ -328,6 +328,7 @@
 7	2	reached: chosen a get of a table of several indexes
 8	2	reached: chosen an index with 0 pinned and a range
 2	-	reached: chosen an index with 0 pinned and a range by a value on the left
+9	3	reached: chosen an index with 0 pinned of a table of several indexes, delivered forward
 107	35	reached: chosen an index with 1 pinned
 203	67	reached: chosen an index with 1 pinned and a range
 2	-	reached: chosen an index with 1 pinned and a range by a value on the left
@@ -338,8 +339,8 @@
 7	2	reached: chosen an index with 2 pinned and a range
 6	2	reached: chosen an index with 2 pinned and a range by a value on the left
 154	51	reached: chosen every row
-10	3	reached: chosen every row of a table of several indexes
-126	42	reached: chosen every row of a table of several indexes, sorted
+22	7	reached: chosen every row of a table of several indexes
+135	45	reached: chosen every row of a table of several indexes, sorted
 15	5	reached: chosen every row, delivered backward
 24	8	reached: chosen every row, delivered forward
 5	1	reached: chosen every row, sorted

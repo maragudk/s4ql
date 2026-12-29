@@ -459,7 +459,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		// The model does not judge the order of a subquery under its LIMIT, which comes before that of the select.
 		subqueries.Limit = stmt.Term{}
 		before, _ := stages(c)
-		switch rule := p.orderRefusal(&subqueries, o); {
+		switch rule := p.orderRefusal(&subqueries, args, o); {
 		case rule == "":
 		case r.err != rule || r.failed != before:
 			return fmt.Sprintf("the rules refuse it with %q", rule)

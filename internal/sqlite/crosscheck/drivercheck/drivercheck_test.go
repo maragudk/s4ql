@@ -935,7 +935,7 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 			// rows that SQLite gives for the run. The rows of every other select are SQLite's, as the comparison requires. A run that failed
 			// or gave no row has none, and which rows come first at random is not counted.
 			first := got.call == callQueryRow || sel.Limited()
-			null := out.failed == "" && out.null && !(first && sel.Random)
+			null := out.failed == "" && out.null && (!first || !sel.Random)
 			if out.failed == "" && len(out.rows) > 0 && first && !sel.Random && i < len(runs) {
 				c := callQuery
 				if got.call == callQueryRow {
@@ -3672,7 +3672,7 @@ func (p *pair) typeRefusal(src string, s stmt.Statement, args []any, o runner) s
 		if rule := limitRefusal(columns, s, bound); rule != "" {
 			return rule
 		}
-		return p.orderRefusal(s, o)
+		return p.orderRefusal(s, bound, o)
 	case *stmt.Delete:
 		return stmttest.DeleteRule(name, columns, s, bound)
 	case *stmt.Update:
@@ -4026,7 +4026,7 @@ func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]an
 		}
 		// s4ql refuses a LIMIT for its order before it computes a value, so a run that computed one
 		// took every LIMIT of the statement.
-		if rule := p.orderRefusal(s, o); rule != "" {
+		if rule := p.orderRefusal(s, boundArgs(runs[i]), o); rule != "" {
 			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %q, and s4ql's rule refuses it first with %q", src, runs[i], r.err, rule)
 		}
 		if subqueryRowsFailed(r) {
@@ -4825,32 +4825,30 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 			return rule
 		}
 	}
-	return p.orderRefusal(s, o)
+	return p.orderRefusal(s, args, o)
 }
 
-// orderRefusal of the select, the update, or the delete s, which SQLite prepares on o: s4ql's refusal
+// orderRefusal of the select, the update, or the delete s, which SQLite prepares on o, with the arguments args as it binds them: s4ql's refusal
 // of its first LIMIT whose ORDER BY does not hold the primary key of its table, as
 // [stmttest.OrderRule] gives it, or "".
-func (p *pair) orderRefusal(s stmt.Statement, o runner) string {
-	return stmttest.OrderRule(s, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }, p.uniqueOn(o))
+func (p *pair) orderRefusal(s stmt.Statement, args []any, o runner) string {
+	return stmttest.OrderRule(s, args, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }, p.uniqueOn(o))
 }
 
 // checkOrderAccepted the statement s of src, with the arguments of each run, which s4ql ran to the
 // outcome got and SQLite on o to want: if a run succeeded on both sides, SQLite prepared s and s4ql
 // took it, and s4ql's rule, as [pair.orderRefusal] gives it, must refuse none of its LIMITs, which
-// depend on the text and the tables alone. [pair.checkRefused] checks the other side, a refusal that
+// depend on the text, the tables, and the types of the arguments. [pair.checkRefused] checks the other side, a refusal that
 // s4ql gives, and [pair.checkEvaluation] a run that computed a value. It gives what differs, or "".
 func (p *pair) checkOrderAccepted(src string, s stmt.Statement, runs [][]any, got, want outcome, o runner) string {
 	gotRuns, wantRuns := got.runs(), want.runs()
-	both := false
 	for i := range min(len(gotRuns), len(wantRuns)) {
-		both = both || gotRuns[i].failed == "" && wantRuns[i].failed == ""
-	}
-	if !both {
-		return ""
-	}
-	if rule := p.orderRefusal(s, o); rule != "" {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql and SQLite run it, and s4ql's rule refuses it with %q", src, runs, rule)
+		if gotRuns[i].failed != "" || wantRuns[i].failed != "" {
+			continue
+		}
+		if rule := p.orderRefusal(s, boundArgs(runs[i]), o); rule != "" {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql and SQLite run it, and s4ql's rule refuses it with %q", src, runs[i], rule)
+		}
 	}
 	return ""
 }

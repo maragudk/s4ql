@@ -1407,7 +1407,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	if subqueries := *s; subqueries.Subqueries != nil {
 		// The model does not judge the order of a subquery under its LIMIT, which comes before that of the select.
 		subqueries.Limit = stmt.Term{}
-		switch rule := orderRule(t, o, &subqueries); {
+		switch rule := orderRule(t, o, &subqueries, args); {
 		case rule == "":
 		case got.err == "":
 			return fail("the engine runs it, and the rules refuse it with %v", rule)

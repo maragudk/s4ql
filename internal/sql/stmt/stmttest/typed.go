@@ -462,13 +462,14 @@ var (
 )
 
 // Text gives the text s, of an answer to the typed text, such as the name of a result column, with a plain ?
-// for each parameter. A number after a colon behind a name, as in s:1, is what SQLite makes of a second column s of a body.
+// for each parameter. A number after a colon behind a name, as in s:1, is what SQLite makes of a second column s of a body. One after
+// the quote that a message opens, as in near ":1", is a parameter.
 func (y Typed) Text(s string) string {
 	var b strings.Builder
 	at := 0
 	for _, m := range typedText.FindAllStringIndex(s, -1) {
 		text := s[m[0]:m[1]]
-		repeated := m[0] > 0 && text[0] == ':' && isDigit(text[1]) && (isLetter(s[m[0]-1]) || isDigit(s[m[0]-1]) || strings.IndexByte(")\"'", s[m[0]-1]) >= 0)
+		repeated := m[0] > 0 && !strings.HasSuffix(s[:m[0]], `near "`) && text[0] == ':' && isDigit(text[1]) && (isLetter(s[m[0]-1]) || isDigit(s[m[0]-1]) || strings.IndexByte(")\"'", s[m[0]-1]) >= 0)
 		if repeated || !slices.ContainsFunc(y.statements, func(s typedStatement) bool {
 			return slices.ContainsFunc(s.parameters, func(p typedParameter) bool { return p.text == text })
 		}) {
