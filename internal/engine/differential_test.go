@@ -2753,7 +2753,8 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			p.y.excused(textGap)
 		case startedTable(t, p.empty, src, got, want):
 			p.y.excused(acceptedStartedTable)
-		case want.err == tooBig && got.err == "" && c.Query && p.sortTooBig(src, args, got):
+		case want.err == tooBig && got.err == "" && (c.Query && p.sortTooBig(src, args, got) || !c.Query && isSelect && p.sortTooBig(src, args, i.queryValues(src, values(c.Args)))):
+			// A select through Exec gives no rows, so the engine gives them for this.
 			p.y.excused(excusedSortTooBig)
 		case got.err == tooBig && p.longCondition(src) && (want.err == "" || want.err == "20/20: datatype mismatch" && limitRefused(u, args)):
 			// SQLite turns a blob literal that is too long into NULL, and then gives its error of an
@@ -6690,7 +6691,9 @@ func TestPair_sortTooBig(t *testing.T) {
 			is.Equal(t, tooBig, p.o.run(t, src).err, src)
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
 		}
-		is.Equal(t, 3, y["excused: "+excusedSortTooBig])
+		// Through Exec, which gives no rows.
+		is.Equal(t, "", p.step(stmttest.Call{Src: "select b, b from l order by 1", Supported: true}))
+		is.Equal(t, 4, y["excused: "+excusedSortTooBig])
 	})
 
 	t.Run("should excuse nothing where SQLite gives the rows", func(t *testing.T) {
