@@ -306,11 +306,12 @@ func planBody(q *stmt.Select, args []any, table func(n stmt.Name) JoinTable, for
 			b.windowTies(s, i, from, key, hidden)
 		}
 		of := b.segments[len(b.segments)-1]
-		if s.Limited() && !of.joined() && b.refusal == "" {
+		// The model of a join judges a LIMIT of its own.
+		if over := i > 0 || given != nil; s.Limited() && (!of.joined() || over && !s.Distinct && s.GroupBy == nil) && b.refusal == "" {
 			_, ok := InOrder(s, table, args)
 			if !ok {
 				b.refusal, b.refusedAt = tieOf(s), s.Limit.Span.Start
-				if (i > 0 || given != nil) && !s.Distinct && s.GroupBy == nil {
+				if over && !s.Distinct && s.GroupBy == nil {
 					b.refusal = "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"
 				}
 			}

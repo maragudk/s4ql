@@ -823,7 +823,7 @@ func modelSays(t testing.TB, o *oracle, c stmttest.Call, got answer) (said strin
 	if strings.Contains(got.message, "LIMIT on a compound SELECT") {
 		// The two zeros of a real tie, which a stand-in does not have.
 		s, err := stmt.Check(c.Src)
-		if sel, ok := s.(*stmt.Select); err == nil && ok && stmttest.CompoundTies(sel, func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }, oracleArgs(c.Args)) {
+		if sel, ok := s.(*stmt.Select); err == nil && ok && slices.Contains(stmttest.TiedLimitRefusals(sel, func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }, oracleArgs(c.Args)), got.message) {
 			return "", true
 		}
 	}

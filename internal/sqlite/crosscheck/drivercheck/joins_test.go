@@ -62,7 +62,10 @@ func (p *pair) modelled(s stmt.Statement) bool {
 // judgeRefusal of the outcome got of the generated join, SELECT DISTINCT, or select over a body that runs, as [stmttest.Call.JudgeRefusal] says.
 func (p *pair) judgeRefusal(got outcome) string {
 	refused := ""
-	if got.notSupported() {
+	if got.opens() || drawnRows(p.join.Src) {
+		// [pair.rowOrder] judges a select whose rows are left open.
+		return ""
+	} else if got.notSupported() {
 		refused = got.err
 	} else if p.join.Supported {
 		// An index may serve the join by now.
@@ -185,8 +188,7 @@ func (p *pair) reachTime(src string, got outcome) {
 
 // timeJoinOutcome judges the run r of the call c of src, a join or a condition between values of the
 // profile of the time, or a join or a select over a body of that of JSON, whose functions and types
-// [stmttest.JoinModel] does not hold, against SQLite's rows, in their order where it has an ORDER BY and as a
-// multiset without one: a QueryRow gives one of them. [pair.timeQuirk] and [pair.jsonQuirk] judge an
+// [stmttest.JoinModel] does not hold, against SQLite's rows in their order: a QueryRow gives the first. [pair.timeQuirk] and [pair.jsonQuirk] judge an
 // evaluation error of s4ql.
 func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
@@ -220,26 +222,12 @@ func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []a
 			if c == callQueryRow {
 				lists = append(lists, want)
 			}
-			// The row that fails in SQLite comes after the one that s4ql gives, in one of the orders of the key.
-			for _, order := range []string{" order by k", " order by k desc"} {
-				if c == callQueryRow && s.OrderBy == nil && s.Joins == nil && !s.Limited() {
-					rows, _ := p.joinQuery(o)(firstStatement(src)+order, args)
-					lists = append(lists, rows)
-				}
-			}
 			got := joinTexts(tb, r.rows)
 			if slices.ContainsFunc(lists, func(rows []string) bool {
-				switch {
-				case c != callQueryRow && s.OrderBy == nil:
-					slices.Sort(got)
-					slices.Sort(rows)
-					return slices.Equal(got, rows)
-				case c != callQueryRow:
-					return slices.Equal(got, rows)
-				case s.OrderBy != nil:
+				if c == callQueryRow {
 					rows = rows[:min(1, len(rows))]
 				}
-				return len(got) == 1 && slices.Contains(rows, got[0])
+				return slices.Equal(got, rows)
 			}) {
 				return ""
 			}
@@ -267,20 +255,13 @@ func (p *pair) timeJoinOutcome(src string, c call, s *stmt.Select, args, raw []a
 	}
 	got := joinTexts(tb, r.rows)
 	if c == callQueryRow {
-		if s.OrderBy != nil {
-			want = want[:min(1, len(want))]
-		}
-		if len(got) != 1 || !slices.Contains(want, got[0]) {
-			return fmt.Sprintf("the row is none of SQLite's %q", want)
+		if len(got) != 1 || len(want) == 0 || got[0] != want[0] {
+			return fmt.Sprintf("the row is not the first of SQLite's %q", want)
 		}
 		return ""
 	}
 	if r.columns == "" && r.types == "" && r.affected != "" {
 		return ""
-	}
-	if s.OrderBy == nil {
-		slices.Sort(got)
-		slices.Sort(want)
 	}
 	if !slices.Equal(got, want) {
 		return fmt.Sprintf("SQLite gives the rows %q", want)
@@ -525,6 +506,11 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			p.y.excused(excusedListedRefusal)
 			return ""
 		}
+		if r.notSupported() && slices.Contains(stmttest.TiedLimitRefusals(s, side, args), r.err) {
+			// The model says the first of the refusals of the text, and this can come before it.
+			p.y.excused(excusedListedRefusal)
+			return ""
+		}
 		if !p.union && !p.uniqueOrders && !p.forward {
 			return p.unorderedOutcome(src, c, args, raw, r, o, "listed: a compound select outside its profile")
 		}
@@ -555,7 +541,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		}
 		var want stmttest.JoinOutcome
 		if b.Refusal() == "" {
-			if want, early, err = b.Result(r.event); err != nil {
+			if want, early, err = b.Result(); err != nil {
 				return fmt.Sprintf("the model fails: %v", err)
 			}
 		}
@@ -580,7 +566,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			if d.Refusal() != "" || d.Early() {
 				return fmt.Sprintf("Exec runs a statement that the rules refuse with %q, or that fails before it reads a row", d.Refusal())
 			}
-			want, _, _, err := d.Outcome(r.event["statement.direction"] == "backward")
+			want, _, _, err := d.Outcome(false)
 			if err != nil {
 				return fmt.Sprintf("the model fails: %v", err)
 			}
@@ -595,7 +581,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 	} else if (p.countDistinct || p.keys) && stmttest.CountsDistinct(s) || p.windows && stmttest.HasWindow(s) {
 		var d interface {
 			Judge(got stmttest.JoinOutcome, count func(kind string)) (string, error)
-			Failure(backward bool) (string, error)
+			Failure() (string, error)
 			Early() bool
 		}
 		var err error
@@ -609,7 +595,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		}
 		if r.affected != "" {
 			// Exec gives no rows for the model to judge.
-			switch want, err := d.Failure(r.event["statement.direction"] == "backward"); {
+			switch want, err := d.Failure(); {
 			case err != nil:
 				return fmt.Sprintf("the model fails: %v", err)
 			case want != "":
@@ -647,7 +633,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 		}
 	}
 	reached := p.joinReached(src)
-	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow, Needs: stmttest.SubqueryNeeds(s, side)}
+	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow, Needs: stmttest.OrderNeeds(s, side, args)}
 	before, at := stages(c)
 	want := at
 	switch {
@@ -767,9 +753,10 @@ func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) str
 		// Which of two equal rows it shows depends on the path, which the models follow.
 		got, want = unsigned(got), unsigned(want)
 	}
-	slices.Sort(got)
-	slices.Sort(want)
-	if c == callQueryRow && len(got) == 1 && slices.Contains(want, got[0]) || slices.Equal(got, want) {
+	if c == callQueryRow && len(got) == 1 {
+		want = want[:min(1, len(want))]
+	}
+	if slices.Equal(got, want) {
 		return ""
 	}
 	return fmt.Sprintf("SQLite gives the rows %q for the text", want)
@@ -900,6 +887,13 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		rules = append(rules, stmttest.GroupsUnsureRefusals(leaves)...)
 		if isSelect || p.tx == nil || !p.tx.readOnly {
 			rules = append(rules, stmttest.BodiesTiedRefusals(leaves)...)
+			reads := sel
+			if insert, ok := s.(*stmt.Insert); ok {
+				reads = insert.Select
+			}
+			if reads != nil {
+				rules = append(rules, stmttest.TiedLimitRefusals(reads, func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }, args)...)
+			}
 		}
 		if r.failed != before || !slices.Contains(rules, r.err) {
 			return fmt.Sprintf("the rules refuse it with one of %q", rules)
@@ -1161,8 +1155,7 @@ func (p *pair) unorderedOutcome(src string, c call, args, raw []any, r outcome, 
 func (p *pair) rowsOutcome(src string, c call, args, raw []any, r outcome, o runner, kind string, want []string) string {
 	tb := p.tb
 	tb.Helper()
-	slices.Sort(want)
-	switch got := slices.Sorted(slices.Values(joinTexts(tb, r.rows))); {
+	switch got := joinTexts(tb, r.rows); {
 	case r.failed == "scan" && r.err == "no rows" && c == callQueryRow && len(want) == 0:
 	case r.failed != "":
 		return fmt.Sprintf("SQLite gives the rows %q", want)
@@ -1170,7 +1163,7 @@ func (p *pair) rowsOutcome(src string, c call, args, raw []any, r outcome, o run
 		if why := p.execChanges(r, o); why != "" {
 			return why
 		}
-	case c == callQueryRow && (len(got) != 1 || !slices.Contains(want, got[0])), c != callQueryRow && !slices.Equal(got, want):
+	case c == callQueryRow && (len(got) != 1 || len(want) == 0 || got[0] != want[0]), c != callQueryRow && !slices.Equal(got, want):
 		return fmt.Sprintf("SQLite gives the rows %q", want)
 	}
 	p.y.reached(kind)

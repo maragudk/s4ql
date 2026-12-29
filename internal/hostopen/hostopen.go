@@ -26,7 +26,7 @@ func Set(f func(ctx context.Context, h host.Host, directions *uint64, options an
 }
 
 // Open the database of the options, which are a [maragu.dev/s4ql.Options], on the host h, with the
-// function of [Set]. directions, if not nil, is the seed of the directions in which the queries of the
+// function of [Set]. directions, if not nil, is the seed of the directions in which the writes with a RETURNING of the
 // instance read their rows, forward or backward, so that a run can be had again; nil draws each from
 // the host, as in production. It fails if no function is set.
 func Open(ctx context.Context, h host.Host, directions *uint64, options any) (*sql.DB, error) {

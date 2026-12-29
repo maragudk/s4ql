@@ -419,7 +419,10 @@ func (b build) shows(s *scan, o *Order, same func(position int) bool, computed f
 		case it.resultClass != classAny:
 			class = it.resultClass
 		case it.bound != nil:
-			class = expressionClass(it.arithmetic.Expression, it.bound)
+			if class = expressionClass(it.arithmetic.Expression, it.bound); class == classAny || class == classNumber {
+				// It is NULL in every row.
+				return true
+			}
 		case b.agg == nil && it.position >= 0:
 			class = columnClass(s.table.GetColumns()[it.position].GetType())
 		default:

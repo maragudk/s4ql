@@ -23,6 +23,9 @@ type shuffle struct {
 
 // of the rows of src, the first of them that the LIMIT says.
 func (s *shuffle) of(src source) source {
+	if read := src.scanned(); read != nil {
+		read.shuffled = true
+	}
 	src = &shuffledRows{source: src, shuffle: s}
 	if s.limited {
 		src = &limit{src: src, n: s.n}

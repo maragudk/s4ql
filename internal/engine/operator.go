@@ -98,6 +98,8 @@ type scan struct {
 	// are only checked. The scan has no access then but one of no row.
 	streams bool
 	body    *lazy
+	// shuffled is whether the rows of the select over the scan come in a random order.
+	shuffled bool
 	// held are the rows of a body that is computed once, in place of body, by the positions of the columns by which the
 	// scan finds rows of it, and found the reader that does.
 	held  *heldBody
@@ -2633,7 +2635,11 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 		src, err = b.node(ctx, q.Root)
 	}
 	if err == nil && q.Random {
-		src = b.shuffle.of(src)
+		if q, ok := src.(*named); ok {
+			q.source = b.shuffle.of(q.source)
+		} else {
+			src = b.shuffle.of(src)
+		}
 	}
 	src, err = how.bugs.query(src, err, args, limit)
 	return how.bugs.orderedQuery(src, err, q)

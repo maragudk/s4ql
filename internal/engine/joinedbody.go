@@ -204,20 +204,27 @@ func (l *level) combine() {
 	if l.items == nil {
 		return
 	}
-	l.within, l.unkeyed, l.alike, l.armed, l.turned, l.keys = nil, false, false, false, false, nil
+	l.within, l.unkeyed, l.alike, l.armed, l.turned, l.keys = l.typesWithin(), false, false, false, false, nil
 	for i := range l.items {
 		it := &l.items[i]
-		if it.from != nil {
-			l.within = append(l.within, it.within...)
-		} else {
-			for _, c := range it.table.GetColumns() {
-				l.within = append(l.within, typesOfClass(columnClass(c.GetType())))
-			}
-		}
 		l.armed, l.turned = l.armed || it.armed || i > 0 && it.alike, l.turned || it.turned || l.alike && it.alike
 		l.alike = l.alike || it.alike
 		l.unkeyed = l.unkeyed || it.unkeyed
 	}
+}
+
+// typesWithin are the types of the columns of the items of the level.
+func (l *level) typesWithin() (within []columnTypes) {
+	for _, it := range l.items {
+		if it.from != nil {
+			within = append(within, it.within...)
+			continue
+		}
+		for _, c := range it.table.GetColumns() {
+			within = append(within, typesOfClass(columnClass(c.GetType())))
+		}
+	}
+	return within
 }
 
 // passes gives [bodyRead.armed] and [bodyRead.turned] of the rows that the level gives. Groups stand in no order of the join, and the
@@ -490,7 +497,7 @@ func (l *level) mergeItems(in []*level, bugs bugs) *level {
 	s := l.ofItems(l.expanded(bugs.nameBugs))
 	names := strings.Split(itemNames(l.table, l.items), "\x00")
 	out := &level{items: slices.Clone(l.items), bugs: l.bugs, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last}
-	out.within, out.unkeyed, out.alike, out.keys, out.sorted = l.within, l.unkeyed, l.alike, l.keys, l.sorted
+	out.unkeyed, out.alike, out.keys, out.sorted = l.unkeyed, l.alike, l.keys, l.sorted
 	out.armed, out.turned, out.groups = l.armed, l.turned, l.groups
 	// alone has the call that decides on the row that stands for a group, and nothing else.
 	alone := l.ofItems(l.listing([]stmt.ResultColumn{{Value: stmt.Term{Expression: l.stands}}}))
@@ -522,6 +529,8 @@ func (l *level) mergeItems(in []*level, bugs bugs) *level {
 	if s.Carried = before.CarryItems(s, values, columns); bugs.carriedItemsLost {
 		s.Carried = nil
 	}
+	// A merged body has the columns of its table, and not those that it shows.
+	out.within = out.typesWithin()
 	if l.stands.Present() {
 		s.GroupExtremum = alone.Results[0].Value.Expression
 	}

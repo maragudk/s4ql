@@ -11,8 +11,7 @@ import (
 )
 
 // sameSchema gives what differs between s4ql and SQLite in sqlite_master after src, in the transaction if one
-// is open, or "". The query is grouped by every column and ordered by each, because it has to leave the seeded
-// directions of the statements after it as they were. While rows of the transaction are open, s4ql
+// is open, or "". While rows of the transaction are open, s4ql
 // reads nothing else, and it compares nothing.
 func (p *pair) sameSchema(src string) string {
 	tb := p.tb
@@ -53,9 +52,9 @@ func TestSchema(t *testing.T) {
 			for _, src := range []string{
 				"select count(*) from sqlite_master where type='table' and name='versions'",
 				"select exists (select 1 from sqlite_master where type = 'table' and name = 'versions')",
-				"SELECT name FROM sqlite_master WHERE type = 'table'",
+				"SELECT name FROM sqlite_master WHERE type = 'table' order by name",
 				"select type, name, tbl_name from sqlite_master where tbl_name = 'versions' order by name",
-				"select name from sqlite_master where type = 'index' and name like 'sqlite!_%' escape '!'",
+				"select name from sqlite_master where type = 'index' and name like 'sqlite!_%' escape '!' order by name",
 			} {
 				for _, c := range []call{callQuery, callQueryRow, callPrepareQuery} {
 					if _, failure := p.step(src, c, false); failure != "" {

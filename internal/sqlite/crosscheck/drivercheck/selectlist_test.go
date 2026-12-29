@@ -937,19 +937,18 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 
 // listedSelect judges the run r, of the call c of src, of the select f, flat, without subqueries,
 // with the arguments args as SQLite binds them, and raw as the call gave them, on o, by s4ql's rules
-// of order, on the access that the rules choose for it, as [pair.listedAccess] gives it, read in each
-// direction that s4ql may draw for it: in the one of an access that delivers the ORDER BY, and either
-// otherwise.
+// of order, on the access that the rules choose for it, as [pair.listedAccess] gives it, read in the
+// direction of an access that delivers the ORDER BY, and forward otherwise.
 //
 //   - The access reads the rows of its range in the order of its key, or in its reverse, or, where it
-//     sorts them, in the order of the ORDER BY and then of the primary key, or of its reverse. On each
+//     sorts them, in the order of the ORDER BY and then of the primary key. On each
 //     row the WHERE is computed, as [stmttest.RowWalk.Where] says.
 //   - Without an ORDER BY of an alias of an expression, each row that the WHERE holds for is given as
 //     it is read, and its result columns are computed then, in the order of the text, as
 //     [stmttest.RowWalk.Values] says, until the LIMIT has as many rows.
 //   - With one, the key of each such expression is computed for every row that the WHERE holds for,
 //     in the order of the ORDER BY, before any row is given; the rows are sorted by the ORDER BY, and
-//     then by the primary key, or its reverse, and the other result columns are computed as each row
+//     then by the primary key, and the other result columns are computed as each row
 //     is given, until the LIMIT has as many rows.
 //
 // The rows that come before a failure, or all of them, must be SQLite's, in that order, each with
@@ -1035,211 +1034,202 @@ func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Sel
 	if !ok {
 		return "the rules choose no access for it"
 	}
-	directions := []bool{false, true}
-	if f.HasAggregate() {
-		directions = []bool{false}
-	} else if a.Delivered || a.Get || a.None {
-		directions = []bool{a.Backward}
-	}
+	backward := a.Backward && !f.HasAggregate()
 	var primary []string
 	for _, name := range stmttest.KeyNames(columns) {
 		primary = append(primary, stmttest.Quote(name))
 	}
 	where, whereArgs := rw.Where(f.Where, args)
 	from := " from " + stmttest.Quote(f.Table.Value)
-	var whys []string
-	for _, backward := range directions {
-		rangeText, rangeArgs, read, ok := stmttest.AccessText(columns, indexes, a, backward)
-		if !ok {
-			tb.Fatalf("%q: the access %v of the rules", src, a)
-		}
-		tie := slices.Clone(primary)
-		if backward {
-			for i := range tie {
-				tie[i] += " desc"
-			}
-		}
-		if keys == nil && a.Sorted {
-			var by []string
-			for _, ob := range f.OrderBy {
-				name := stmttest.OrderedName(f, ob)
-				if name.Raw == "" {
-					continue
-				}
-				term := stmttest.Quote(name.Value)
-				if ob.Descending {
-					term += " desc"
-				}
-				by = append(by, term)
-			}
-			read = " order by " + strings.Join(append(by, tie...), ", ")
-		}
-		passing, passingArgs := " where ("+where+") = 0", whereArgs
-		if rangeText != "" {
-			passing, passingArgs = rangeText+" and ("+where+") = 0", slices.Concat(rangeArgs, whereArgs)
-		}
-		var kind, why string
-		if f.HasAggregate() {
-			argCodes, argArgs := rw.Values(stmttest.AggregateTerms(f.Results), args)
-			walked, err := walk("select "+where+", case when ("+where+") = 0 then "+argCodes+" end"+from+rangeText+read,
-				slices.Concat(whereArgs, whereArgs, argArgs, rangeArgs))
-			is.NotError(tb, err)
-			codes := []string{"null"}
-			var want outcome
-			var matched int64
-			failed, argFailed, outerFailed := false, false, false
-			for _, row := range walked {
-				w, ac, _ := strings.Cut(row, ",")
-				if w == "0" {
-					matched++
-					if ac != "null" && ac != "0" {
-						codes, failed, argFailed = []string{ac}, true, true
-						break
-					}
-				} else if w != "null" {
-					codes, failed = []string{w}, true
-					break
-				}
-			}
-			input := stmttest.AggregateInput(from, passing, read)
-			if !failed {
-				fail, err := stmttest.AggregateFailure(f.Results, args, input, passingArgs, walk)
-				is.NotError(tb, err)
-				if fail != nil {
-					_, at := stages(c)
-					if !gaveFailure(r, at, *fail) || len(r.before) > 0 {
-						return fmt.Sprintf("aggregate finalization requires %v", fail)
-					}
-					if !isExecCall(c) {
-						p.y.reached(stmttest.AggregateFailureKind(*fail))
-					}
-					return ""
-				}
-			}
-			if !failed {
-				outerCodes, outerArgs := rw.AggregateValues(listed, args)
-				if outerCodes != "null" {
-					outer, err := walk("select "+outerCodes+", count(*)"+input, slices.Concat(outerArgs, passingArgs))
-					is.NotError(tb, err)
-					if len(outer) == 1 {
-						codeText, _, _ := strings.Cut(outer[0], ",")
-						if codeText != "null" && codeText != "0" {
-							codes, failed, outerFailed = []string{codeText}, true, true
-						}
-					}
-				}
-			}
-			if !failed {
-				want = run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+input, [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
-			}
-			kind, why = p.listedGiven(src, c, args, raw, r, rw, codes, want, -1, o)
-			if why == "" {
-				if failed {
-					if _, ok := stmttest.EvaluationOf(r.err); ok {
-						p.y.reached("count(*): evaluation error")
-						if argFailed {
-							p.y.reached("aggregates: evaluation error in argument")
-						} else if outerFailed {
-							p.y.reached("aggregates: evaluation error over results")
-						}
-					}
-				} else {
-					if isExecCall(c) {
-						p.y.reached("count(*): ok through Exec")
-					} else {
-						var total int64
-						is.NotError(tb, o.QueryRowContext(tb.Context(), "select count(*)"+from).Scan(&total))
-						var perRow [][]any
-						if calls := stmttest.AggregateTerms(f.Results); matched > 0 && len(calls) > 0 {
-							var exprs []string
-							var exprArgs []any
-							for _, e := range calls {
-								et, eb := stmttest.ExpressionText(e, args)
-								exprs, exprArgs = append(exprs, et), append(exprArgs, eb...)
-							}
-							perRow = rawRows(tb, o, "select "+strings.Join(exprs, ", ")+from+passing+read, slices.Concat(exprArgs, passingArgs)...)
-						}
-						_, inTxNow := o.(inTx)
-						numeric, err := stmttest.NumericKinds(f.Results, perRow, a, p.tx != nil && (inTxNow || p.pinned) && !p.tx.readOnly && p.tx.written, walk)
-						is.NotError(tb, err)
-						for _, k := range numeric {
-							p.y.reached(k)
-						}
-						for _, k := range stmttest.AggregateKinds(f.Results, matched, total, hasWhere, perRow) {
-							p.y.reached(k)
-						}
-						p.y.reached("count(*): by " + stmttest.AggregateAccessKind(a))
-						if c == callQueryRow {
-							p.y.reached("count(*): ok through QueryRow")
-						} else {
-							p.y.reached("count(*): ok through Query")
-						}
-						if len(f.Results) > 1 {
-							p.y.reached("count(*): ok with multiple count(*) columns")
-						}
-						if slices.ContainsFunc(f.Results, func(rc stmt.ResultColumn) bool { return rc.Alias.Raw != "" }) {
-							p.y.reached("count(*): ok with alias")
-						}
-						if slices.ContainsFunc(f.Results, func(rc stmt.ResultColumn) bool { return rc.Alias.Raw == "" }) {
-							p.y.reached("count(*): ok without alias")
-						}
-						_, inTransaction := o.(inTx)
-						if p.tx != nil && (inTransaction || p.pinned) {
-							switch {
-							case p.tx.readOnly:
-								p.y.reached("count(*): ok in a read-only transaction")
-							case p.tx.written:
-								p.y.reached("count(*): ok in a write transaction after its own writes")
-								p.y.reached("aggregates: ok in a write transaction after its own writes")
-							default:
-								p.y.reached("count(*): ok in a write transaction before writes")
-							}
-						}
-						p.reachAggregateSubquery(orig, a, columns, indexes, aggSubEmpty, o)
-					}
-				}
-			}
-		} else if keys == nil {
-			// The WHERE and then the select list of each row, in the order of the access, as it is given.
-			walked, err := walk("select "+where+", "+results+from+rangeText+read, slices.Concat(whereArgs, resultArgs, rangeArgs))
-			is.NotError(tb, err)
-			var codes []string
-			for _, row := range walked {
-				w, rest, _ := strings.Cut(row, ",")
-				if w == "null" {
-					continue
-				}
-				if w != "0" {
-					codes = append(codes, w)
-					break
-				}
-				codes = append(codes, rest)
-			}
-			var want outcome
-			if need := listedNeed(codes, wantLimit); need > 0 {
-				want = run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+from+passing+read+" limit "+fmt.Sprint(need), [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
-			}
-			kind, why = p.listedGiven(src, c, args, raw, r, rw, codes, want, limit, o)
-			if why == "" && r.failed == "" && !isExecCall(c) {
-				p.reachAggregateSubquery(orig, a, columns, indexes, aggSubEmpty, o)
-			}
-		} else {
-			kind, why = p.listedSorted(src, c, f, args, raw, r, rw, o, sorted{
-				where: where, whereArgs: whereArgs, from: from, rangeText: rangeText, rangeArgs: rangeArgs, read: read,
-				passing: passing, passingArgs: passingArgs, keys: keys, tie: tie, results: results, resultArgs: resultArgs,
-				texts: texts, textArgs: textArgs, limit: limit,
-			})
-			if why == "" && r.failed == "" && !isExecCall(c) {
-				p.reachAggregateSubquery(orig, a, columns, indexes, aggSubEmpty, o)
-			}
-		}
-		if why == "" {
-			p.y.reached(kind)
-			return ""
-		}
-		whys = append(whys, fmt.Sprintf("read %v by %v: %v", map[bool]string{false: "forward", true: "backward"}[backward], a, why))
+	rangeText, rangeArgs, read, ok := stmttest.AccessText(columns, indexes, a, backward)
+	if !ok {
+		tb.Fatalf("%q: the access %v of the rules", src, a)
 	}
-	return strings.Join(whys, "; and ")
+	tie := slices.Clone(primary)
+	if backward {
+		for i := range tie {
+			tie[i] += " desc"
+		}
+	}
+	if keys == nil && a.Sorted {
+		var by []string
+		for _, ob := range f.OrderBy {
+			name := stmttest.OrderedName(f, ob)
+			if name.Raw == "" {
+				continue
+			}
+			term := stmttest.Quote(name.Value)
+			if ob.Descending {
+				term += " desc"
+			}
+			by = append(by, term)
+		}
+		read = " order by " + strings.Join(append(by, tie...), ", ")
+	}
+	passing, passingArgs := " where ("+where+") = 0", whereArgs
+	if rangeText != "" {
+		passing, passingArgs = rangeText+" and ("+where+") = 0", slices.Concat(rangeArgs, whereArgs)
+	}
+	var kind, why string
+	if f.HasAggregate() {
+		argCodes, argArgs := rw.Values(stmttest.AggregateTerms(f.Results), args)
+		walked, err := walk("select "+where+", case when ("+where+") = 0 then "+argCodes+" end"+from+rangeText+read,
+			slices.Concat(whereArgs, whereArgs, argArgs, rangeArgs))
+		is.NotError(tb, err)
+		codes := []string{"null"}
+		var want outcome
+		var matched int64
+		failed, argFailed, outerFailed := false, false, false
+		for _, row := range walked {
+			w, ac, _ := strings.Cut(row, ",")
+			if w == "0" {
+				matched++
+				if ac != "null" && ac != "0" {
+					codes, failed, argFailed = []string{ac}, true, true
+					break
+				}
+			} else if w != "null" {
+				codes, failed = []string{w}, true
+				break
+			}
+		}
+		input := stmttest.AggregateInput(from, passing, read)
+		if !failed {
+			fail, err := stmttest.AggregateFailure(f.Results, args, input, passingArgs, walk)
+			is.NotError(tb, err)
+			if fail != nil {
+				_, at := stages(c)
+				if !gaveFailure(r, at, *fail) || len(r.before) > 0 {
+					return fmt.Sprintf("aggregate finalization requires %v", fail)
+				}
+				if !isExecCall(c) {
+					p.y.reached(stmttest.AggregateFailureKind(*fail))
+				}
+				return ""
+			}
+		}
+		if !failed {
+			outerCodes, outerArgs := rw.AggregateValues(listed, args)
+			if outerCodes != "null" {
+				outer, err := walk("select "+outerCodes+", count(*)"+input, slices.Concat(outerArgs, passingArgs))
+				is.NotError(tb, err)
+				if len(outer) == 1 {
+					codeText, _, _ := strings.Cut(outer[0], ",")
+					if codeText != "null" && codeText != "0" {
+						codes, failed, outerFailed = []string{codeText}, true, true
+					}
+				}
+			}
+		}
+		if !failed {
+			want = run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+input, [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
+		}
+		kind, why = p.listedGiven(src, c, args, raw, r, rw, codes, want, -1, o)
+		if why == "" {
+			if failed {
+				if _, ok := stmttest.EvaluationOf(r.err); ok {
+					p.y.reached("count(*): evaluation error")
+					if argFailed {
+						p.y.reached("aggregates: evaluation error in argument")
+					} else if outerFailed {
+						p.y.reached("aggregates: evaluation error over results")
+					}
+				}
+			} else {
+				if isExecCall(c) {
+					p.y.reached("count(*): ok through Exec")
+				} else {
+					var total int64
+					is.NotError(tb, o.QueryRowContext(tb.Context(), "select count(*)"+from).Scan(&total))
+					var perRow [][]any
+					if calls := stmttest.AggregateTerms(f.Results); matched > 0 && len(calls) > 0 {
+						var exprs []string
+						var exprArgs []any
+						for _, e := range calls {
+							et, eb := stmttest.ExpressionText(e, args)
+							exprs, exprArgs = append(exprs, et), append(exprArgs, eb...)
+						}
+						perRow = rawRows(tb, o, "select "+strings.Join(exprs, ", ")+from+passing+read, slices.Concat(exprArgs, passingArgs)...)
+					}
+					_, inTxNow := o.(inTx)
+					numeric, err := stmttest.NumericKinds(f.Results, perRow, a, p.tx != nil && (inTxNow || p.pinned) && !p.tx.readOnly && p.tx.written, walk)
+					is.NotError(tb, err)
+					for _, k := range numeric {
+						p.y.reached(k)
+					}
+					for _, k := range stmttest.AggregateKinds(f.Results, matched, total, hasWhere, perRow) {
+						p.y.reached(k)
+					}
+					p.y.reached("count(*): by " + stmttest.AggregateAccessKind(a))
+					if c == callQueryRow {
+						p.y.reached("count(*): ok through QueryRow")
+					} else {
+						p.y.reached("count(*): ok through Query")
+					}
+					if len(f.Results) > 1 {
+						p.y.reached("count(*): ok with multiple count(*) columns")
+					}
+					if slices.ContainsFunc(f.Results, func(rc stmt.ResultColumn) bool { return rc.Alias.Raw != "" }) {
+						p.y.reached("count(*): ok with alias")
+					}
+					if slices.ContainsFunc(f.Results, func(rc stmt.ResultColumn) bool { return rc.Alias.Raw == "" }) {
+						p.y.reached("count(*): ok without alias")
+					}
+					_, inTransaction := o.(inTx)
+					if p.tx != nil && (inTransaction || p.pinned) {
+						switch {
+						case p.tx.readOnly:
+							p.y.reached("count(*): ok in a read-only transaction")
+						case p.tx.written:
+							p.y.reached("count(*): ok in a write transaction after its own writes")
+							p.y.reached("aggregates: ok in a write transaction after its own writes")
+						default:
+							p.y.reached("count(*): ok in a write transaction before writes")
+						}
+					}
+					p.reachAggregateSubquery(orig, a, columns, indexes, aggSubEmpty, o)
+				}
+			}
+		}
+	} else if keys == nil {
+		// The WHERE and then the select list of each row, in the order of the access, as it is given.
+		walked, err := walk("select "+where+", "+results+from+rangeText+read, slices.Concat(whereArgs, resultArgs, rangeArgs))
+		is.NotError(tb, err)
+		var codes []string
+		for _, row := range walked {
+			w, rest, _ := strings.Cut(row, ",")
+			if w == "null" {
+				continue
+			}
+			if w != "0" {
+				codes = append(codes, w)
+				break
+			}
+			codes = append(codes, rest)
+		}
+		var want outcome
+		if need := listedNeed(codes, wantLimit); need > 0 {
+			want = run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+from+passing+read+" limit "+fmt.Sprint(need), [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
+		}
+		kind, why = p.listedGiven(src, c, args, raw, r, rw, codes, want, limit, o)
+		if why == "" && r.failed == "" && !isExecCall(c) {
+			p.reachAggregateSubquery(orig, a, columns, indexes, aggSubEmpty, o)
+		}
+	} else {
+		kind, why = p.listedSorted(src, c, f, args, raw, r, rw, o, sorted{
+			where: where, whereArgs: whereArgs, from: from, rangeText: rangeText, rangeArgs: rangeArgs, read: read,
+			passing: passing, passingArgs: passingArgs, keys: keys, tie: tie, results: results, resultArgs: resultArgs,
+			texts: texts, textArgs: textArgs, limit: limit,
+		})
+		if why == "" && r.failed == "" && !isExecCall(c) {
+			p.reachAggregateSubquery(orig, a, columns, indexes, aggSubEmpty, o)
+		}
+	}
+	if why == "" {
+		p.y.reached(kind)
+		return ""
+	}
+	return fmt.Sprintf("read %v by %v: %v", map[bool]string{false: "forward", true: "backward"}[backward], a, why)
 }
 
 // sorted holds the texts of the queries of [pair.listedSorted], as [pair.listedSelect] builds them.
@@ -1610,7 +1600,7 @@ func TestPair_selectList(t *testing.T) {
 	})
 	for _, src := range []string{
 		"select sum(i order by k desc) from t",
-		"select k from t where k < (select sum(i order by k desc) from t)",
+		"select k from t where k < (select sum(i order by k desc) from t) order by k",
 		"delete from t where k < (select sum(i order by k desc) from t) returning k",
 	} {
 		t.Run("should keep the aggregate order when leaving rows open for "+src, func(t *testing.T) {
@@ -1720,17 +1710,17 @@ func TestPair_selectList(t *testing.T) {
 			{src: "select randomblob(1000000001)", call: callQuery, tooBig: true},
 			{src: "select randomblob(1000000001)", call: callQueryRow, tooBig: true},
 			{src: "select randomblob(1000000001)", call: callExec, tooBig: true},
-			{src: "select randomblob(1000000001) from t", call: callQuery, tooBig: true},
-			{src: "select randomblob(1000000001) from t", call: callQueryRow, tooBig: true},
-			{src: "select randomblob(1000000001) from t", call: callExec, tooBig: true},
+			{src: "select randomblob(1000000001) from t order by k", call: callQuery, tooBig: true},
+			{src: "select randomblob(1000000001) from t order by k", call: callQueryRow, tooBig: true},
+			{src: "select randomblob(1000000001) from t order by k", call: callExec, tooBig: true},
 			{src: "select k, randomblob(b) from t order by k", call: callQuery, tooBig: true},
 			{src: "select k, randomblob(b) from t order by k", call: callQueryRow, tooBig: false},
 			{src: "select k, randomblob(b) from t order by k", call: callExec, tooBig: true},
-			{src: "select a + 0 as e, randomblob(b) from t order by e", call: callQuery, tooBig: true},
-			{src: "select a + 0 as e, randomblob(b) from t order by e", call: callQueryRow, tooBig: false},
+			{src: "select a + 0 as e, randomblob(b) from t order by e, k", call: callQuery, tooBig: true},
+			{src: "select a + 0 as e, randomblob(b) from t order by e, k", call: callQueryRow, tooBig: false},
 			{src: "select randomblob(b) as e from t order by e", call: callQuery, tooBig: true},
 			{src: "select k + 0 from t where randomblob(b) = x'00' order by k", call: callQuery, tooBig: true},
-			{src: "select k from t where exists (select 1 from u where randomblob(b) = x'00')", call: callQuery, tooBig: true},
+			{src: "select k from t where exists (select 1 from u where randomblob(b) = x'00') order by k", call: callQuery, tooBig: true},
 		} {
 			got, failure := p.step(c.src, c.call, false)
 			is.Equal(t, "", failure, c.src)
@@ -1829,7 +1819,7 @@ func TestPair_selectList(t *testing.T) {
 		is.Equal(t, "", failure)
 		_, failure = p.step("select min(a) from t", callExec, false)
 		is.Equal(t, "", failure)
-		_, failure = p.step("select k from t where a = (select max(a) from t)", callExec, false)
+		_, failure = p.step("select k from t where a = (select max(a) from t) order by k", callExec, false)
 		is.Equal(t, "", failure)
 		is.Equal(t, 2, y["reached: count(*): ok through Exec"])
 		is.Equal(t, 0, y["reached: count(*): ok, all rows without WHERE"])
@@ -1900,8 +1890,8 @@ func TestPair_selectList(t *testing.T) {
 			{"select min(k) + 9223372036854775807 from t", callQuery, "integer overflow"},
 			{"select min(k) + 9223372036854775807 from e", callQuery, ""},
 			{"select k from t where k = (select max(k) from t)", callQuery, ""},
-			{"select k from t where a = (select min(1 / a) from t)", callQuery, "division by zero"},
-			{"select k from t where a = (select count(*) / (2 - 2) from e)", callQuery, "division by zero"},
+			{"select k from t where a = (select min(1 / a) from t) order by k", callQuery, "division by zero"},
+			{"select k from t where a = (select count(*) / (2 - 2) from e) order by k", callQuery, "division by zero"},
 			{"select k from t where s = (select count(*) from t)", callQuery, "not supported"},
 			{"update t set a = 5 where k = (select max(k) from t)", callExec, ""},
 			{"delete from t where k = (select min(k) from e)", callExec, ""},
@@ -1928,8 +1918,8 @@ func TestPair_selectList(t *testing.T) {
 		}{
 			{"select min(1 / a) from t", outcome{call: callQuery, columns: "min(1 / a)", rows: []string{"null"}, scans: []string{"null"}}},
 			{"select count(*) / (2 - 2) from e", outcome{call: callQuery, columns: "count(*) / (2 - 2)", rows: []string{"null"}, scans: []string{"null"}}},
-			{"select k from t where a = (select min(1 / a) from t)", outcome{call: callQuery, columns: "k"}},
-			{"select k from t where a = (select count(*) / (2 - 2) from e)", outcome{call: callQuery, columns: "k"}},
+			{"select k from t where a = (select min(1 / a) from t) order by k", outcome{call: callQuery, columns: "k"}},
+			{"select k from t where a = (select count(*) / (2 - 2) from e) order by k", outcome{call: callQuery, columns: "k"}},
 			{"select k from t where k = (select max(k) from t)", outcome{call: callQuery, columns: "k", rows: []string{"int 1"}, scans: []string{"int 1"}}},
 		} {
 			s, err := stmt.Check(tc.src)

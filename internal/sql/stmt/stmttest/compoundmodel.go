@@ -622,7 +622,7 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		count("refused: " + MixedZeros)
 		return "", nil
 	}
-	if m.refusals == nil && got.narrower(count) {
+	if got.narrower(count) {
 		return "", nil
 	}
 	if m.refusals != nil || got.Refused != "" {

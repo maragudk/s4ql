@@ -73,7 +73,7 @@ var (
 // uses the prefix, the cache directory, the timeout of a close, the logger, the tracer provider,
 // and the endpoint, the bucket, and the prefix for the identity of the database; co are the options
 // of the storage core, whose logger, tracer, and identity it sets. directions is the seed of the
-// directions in which the queries read, or nil to draw each from the host, as [engine.Options] says.
+// directions in which the rows of RETURNING come, or nil to draw each from the host, as [engine.Options] says.
 // maxOpen is the bound of the pool that the instance opens with, 0 for none, which it logs. It fails
 // only on local problems.
 func newConnector(ctx context.Context, h host.Host, s store.Store, o Options, co core.Options, directions *uint64, d driver.Driver, maxOpen int) (*connector, error) {

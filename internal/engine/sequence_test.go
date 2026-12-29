@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -242,7 +243,7 @@ func TestEngine_rowOrder(t *testing.T) {
 		{
 			name: "rows that are the same where they tie",
 			runs: []string{"select a from t order by a", "select a, b, s from t order by b desc, s, a", "select a + b as n, a from t order by a, b", "select 7 as n, 'q' as c from t order by n, k", "select a, count(*) over () as n from t order by a",
-				"select a from t order by a limit 3", "select b from t where a = 1 order by b"},
+				"select a from t order by a limit 3", "select b from t where a = 1 order by b", "select r > null as x, 1 as n from t order by x, n"},
 			refused: [][3]string{{"select r from t order by r", tied, "r"}, {"select a, r + 1 as n from t order by a", tied, "a"}, {"select a + b as n from t order by a", tied, "a"}, {"select a, k from t order by a", tied, "a"}},
 		},
 		{
@@ -281,7 +282,8 @@ func TestEngine_rowOrder(t *testing.T) {
 			name: "what tells the rows of a body apart",
 			runs: []string{"with q as (select k, a from t) select a, k from q order by k", "select n, a from (select a, count(*) as n from t group by a) order by a", "select a, b from (select distinct a, b from t) order by b, a", "with q as (select k, a, row_number() over (partition by a order by k) as n from t) select k, n from q order by a, n",
 				"select q.k, j.z from (select k, a from t) as q join j on j.y = q.k and j.x = 1 order by q.k", "select a from (select a, k from t) order by a", "select m from (select max(k) as m from t)", "select k, a from (select k, a from t order by a desc, k limit 4) order by k",
-				"select x from (select a as x from t union all select x from j) order by x"},
+				"select x from (select a as x from t union all select x from j) order by x",
+				"select q.k, u.x from (select k from t) as q join (select a as x from t union all select x from j) as u on u.x = q.k order by q.k, u.x"},
 			refused: [][3]string{{"with q as (select k, a from t) select a, k from q", unordered, "with"}, {"with q as (select k, a from t) select a, k from q order by a", tied, "a"}, {"select k from (select k, a from t order by k limit 4)", unordered, "select"},
 				{"with q as (select k, a, row_number() over (partition by a order by k) as n from t) select k, n from q order by n", tied, "n"}, {"select a, n from (select a, b, count(*) as n from t group by a, b) order by a", tied, "a"},
 				{"select r from (select r from t union all select z from j) order by r", tied, "r"}, {"select r, 1 as n from (select r from t union all select z from j) order by r limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "2"}},
@@ -367,6 +369,19 @@ func TestEngine_randomOrder(t *testing.T) {
 
 	t.Run("should compute every row before the LIMIT", func(t *testing.T) {
 		is.Equal(t, "s4ql: division by zero in / (at offset 7)", i.query("select 6 / (k - 6) as n from t order by random() limit 1").message)
+	})
+
+	t.Run("should log the bodies and a sort", func(t *testing.T) {
+		h := &events{}
+		i := newInstance(t, engine.Options{Logger: slog.New(h)})
+		is.Equal(t, "", i.exec(sequenceTables[0]).err)
+		for src, bodies := range map[string]string{"select k from t order by random()": "", "select a from (select a, k from t) order by random() limit 2": "merged",
+			"select a from (select distinct a from t) order by random()": "streamed"} {
+			is.Equal(t, "", i.query(src).err, src)
+			ev, _ := h.last(t)
+			is.Equal(t, bodies, ev["statement.bodies"], src)
+			is.Equal(t, "sorted", ev["statement.order"], src)
+		}
 	})
 
 	t.Run("should refuse a random order beside another term and everywhere but in the statement", func(t *testing.T) {

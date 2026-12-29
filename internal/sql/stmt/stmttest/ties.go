@@ -88,16 +88,28 @@ func inOrderUnder(s, outer *stmt.Select, tables func(n stmt.Name) JoinTable, arg
 	return needs, true
 }
 
-// CompoundTies reports whether the rows of a compound with a LIMIT that the select s is, or reads in a body, can come in more than one order.
-func CompoundTies(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any) bool {
-	if s.Compound && s.Limited() {
+// TiedLimitRefusals gives each message with which s4ql refuses the select s since the rows of a compound or of a join with a LIMIT that s
+// is, or reads in a body, can come in more than one order.
+func TiedLimitRefusals(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any) (refusals []string) {
+	if s.Limited() && (s.Compound || s.Joins != nil && !s.Distinct && s.GroupBy == nil) {
 		if _, ok := InOrder(s, tables, args); !ok {
-			return true
+			what := refusedLimit
+			if s.Compound {
+				what = "LIMIT on a compound SELECT whose rows can tie in the ORDER BY"
+			}
+			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, s.Limit.Span.Start))
 		}
 	}
-	return slices.ContainsFunc(s.Bodies(), func(b *stmt.Body) bool {
-		return b != nil && (CompoundTies(b.Select, tables, args) || slices.ContainsFunc(b.Arms, func(a stmt.Arm) bool { return CompoundTies(a.Select, tables, args) }))
-	})
+	for _, b := range s.Bodies() {
+		if b == nil {
+			continue
+		}
+		refusals = append(refusals, TiedLimitRefusals(b.Select, tables, args)...)
+		for _, a := range b.Arms {
+			refusals = append(refusals, TiedLimitRefusals(a.Select, tables, args)...)
+		}
+	}
+	return refusals
 }
 
 // indexesUnder gives the unique indexes of the tables that the select s and its bodies read.

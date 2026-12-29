@@ -817,6 +817,9 @@ func (s *scan) describe() (kind, index, order string) {
 	default:
 		kind = "streamed"
 	}
+	if s.shuffled {
+		order = "sorted"
+	}
 	return kind, index, order
 }
 

@@ -28,7 +28,7 @@ func (p *pair) selectedReached(kind string) {
 // selectedPlan of the insert s of the text src, of the rows of a select, with the arguments args as SQLite binds them, on o, as
 // [stmttest.PlanSelected] gives it for an insert that logged the event, or nil, through the pool in a transaction that is
 // rolled back. SQLite's count of changes stays as it was.
-func (p *pair) selectedPlan(src string, s *stmt.Insert, args []any, event map[string]string, o runner) (*stmttest.SelectedPlan, error) {
+func (p *pair) selectedPlan(src string, s *stmt.Insert, args []any, o runner) (*stmttest.SelectedPlan, error) {
 	tb := p.tb
 	tb.Helper()
 	if db, ok := o.(*sql.DB); ok {
@@ -40,7 +40,7 @@ func (p *pair) selectedPlan(src string, s *stmt.Insert, args []any, event map[st
 	defer keepChanges(tb, o)()
 	table, _ := p.columnsIn(o, s.Table.Value)
 	query := p.joinQuery(o)
-	return stmttest.PlanSelected(firstStatement(src), s, args, func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }, table, 1_000_000_000, nil, event, query, query,
+	return stmttest.PlanSelected(firstStatement(src), s, args, func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }, table, 1_000_000_000, nil, query, query,
 		func(src string, args []any) ([]string, int64, string) {
 			tb.Helper()
 			first, _ := stmttest.Unserved(firstStatement(src))
@@ -110,7 +110,7 @@ func (p *pair) selectedOutcome(src string, c call, s *stmt.Insert, args, raw []a
 	if p.join.Src == src && p.join.Follows != "" && (r.failed == "" || r.err == "no rows") {
 		p.selectedReached("follows a refusal: " + p.join.Follows)
 	}
-	plan, err := p.selectedPlan(src, s, args, r.event, o)
+	plan, err := p.selectedPlan(src, s, args, o)
 	if err != nil {
 		if p.inserting && p.join.Follows == "" {
 			return fmt.Sprintf("the model of the insert: %v", err)
@@ -150,7 +150,7 @@ func (p *pair) selectedOpen(src string, s *stmt.Insert, args []any, event map[st
 	if p.tx != nil && p.tx.readOnly {
 		return fail("the transaction is read-only")
 	}
-	plan, err := p.selectedPlan(src, s, boundArgs(args), event, o)
+	plan, err := p.selectedPlan(src, s, boundArgs(args), o)
 	if p.tx != nil && (err != nil || len(plan.Outcomes) > 1) {
 		// The select can give its rows in several orders, and only the rows say which one s4ql drew.
 		p.tx.openedEvent = nil
