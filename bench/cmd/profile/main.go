@@ -3,6 +3,7 @@
 //
 //	go run ./cmd/profile run -scale medium -out <directory>
 //	go run ./cmd/profile report -out <directory>
+//	go run ./cmd/profile share -out <directory> 'names=^engine.buildQuery$'
 //
 // The target bench-profile of the Makefile runs it in a Linux container, which is where the CPU profile
 // has the frames of C. See the README of the module.
@@ -55,9 +56,11 @@ func start(ctx context.Context, args []string, w io.Writer) error {
 				return err
 			}
 			return report(*out)
+		case "share":
+			return shareOf(args[1:], w)
 		}
 	}
-	return errors.New("usage: profile run -out <directory> [flags], or profile report -out <directory>")
+	return errors.New("usage: profile run -out <directory> [flags], profile report -out <directory>, or profile share -out <directory> [flags] <name>=<functions> and more")
 }
 
 // The kinds of a profile. Each runs in a process of its own, so that none adds to another.

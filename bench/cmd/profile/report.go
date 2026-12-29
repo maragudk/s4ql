@@ -211,13 +211,9 @@ func readMeasured(dir, workload string) (*measured, error) {
 		if kind == kindWait {
 			continue
 		}
-		file, err := os.Open(path + ".pprof")
+		p, err := readProfile(path + ".pprof")
 		if err != nil {
 			return nil, err
-		}
-		p, err := profile.Parse(file)
-		if err := errors.Join(err, file.Close()); err != nil {
-			return nil, fmt.Errorf("%v.pprof: %w", path, err)
 		}
 		if kind == kindCPU {
 			m.cpu, err = cpuUse(p)
