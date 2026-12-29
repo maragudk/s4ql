@@ -435,6 +435,57 @@ func TestConn_DenyProcessPragmas(t *testing.T) {
 	})
 }
 
+func TestConn_Checkpoint_busy(t *testing.T) {
+	t.Run("should be busy, as the row of the pragma is, while another connection holds the lock of the checkpoint", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "a.db")
+		c := open(t, path)
+		is.NotError(t, c.Exec("pragma journal_mode = wal"))
+		is.NotError(t, c.Exec("create table t (k integer primary key) strict"))
+		writer := open(t, path)
+		is.NotError(t, writer.Exec("begin immediate"))
+
+		// A full checkpoint takes the lock of the checkpoint, and then waits in its busy handler for the lock of
+		// the writer. The sleep that its VFS counts shows that it holds the first.
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		defer func() { is.NotError(t, vfs.Close()) }()
+		other, err := sqlite.OpenVFS(path, vfs.Name())
+		is.NotError(t, err)
+		defer func() { is.NotError(t, other.Close()) }()
+		is.NotError(t, other.Exec("pragma busy_timeout = 3600000"))
+		full := make(chan error, 1)
+		go func() { full <- other.Exec("pragma wal_checkpoint(full)") }()
+		ended := sync.OnceValue(func() error { return <-full })
+		defer func() {
+			_ = writer.Exec("rollback")
+			_ = ended()
+		}()
+		for sleeps, _ := vfs.Slept(); sleeps == 0; sleeps, _ = vfs.Slept() {
+			select {
+			case err := <-full:
+				full <- err
+				t.Fatalf("the full checkpoint ended without waiting for a lock: %v", err)
+			case <-time.After(time.Millisecond):
+			}
+		}
+
+		is.EqualSlice(t, []string{"integer:1,integer:-1,integer:-1"}, query(t, c, "pragma wal_checkpoint(passive)"))
+		got, err := c.Checkpoint(sqlite.CheckpointPassive)
+		is.NotError(t, err)
+		is.Equal(t, sqlite.Checkpoint{Busy: true, Log: -1, Copied: -1}, got)
+		// It takes no lock.
+		got, err = c.Checkpoint(sqlite.CheckpointNoop)
+		is.NotError(t, err)
+		is.True(t, !got.Busy && got.Log > 0, fmt.Sprint(got))
+
+		is.NotError(t, writer.Exec("rollback"))
+		is.NotError(t, ended())
+		got, err = c.Checkpoint(sqlite.CheckpointPassive)
+		is.NotError(t, err)
+		is.True(t, !got.Busy && got.Copied == got.Log, fmt.Sprint(got))
+	})
+}
+
 func TestConn_NoCheckpointOnClose(t *testing.T) {
 	// wal opens a database in WAL mode at a new path, with a row in the log, which a checkpoint at
 	// the close would copy into the file.

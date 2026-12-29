@@ -10,6 +10,7 @@ import (
 
 // Result codes from https://sqlite.org/rescode.html that the shared helpers use.
 const (
+	codeBusy   = 5  // SQLITE_BUSY
 	codeMisuse = 21 // SQLITE_MISUSE
 	codeRange  = 25 // SQLITE_RANGE
 	codeIOErr  = 10 // SQLITE_IOERR
@@ -193,6 +194,25 @@ type Value struct {
 	Real    float64
 	Text    string
 	Blob    []byte
+}
+
+// CheckpointMode of [Conn.Checkpoint], with the number that SQLite gives it.
+type CheckpointMode int
+
+const (
+	// CheckpointNoop copies nothing, takes no lock, and says how long the write-ahead log is.
+	CheckpointNoop CheckpointMode = -1
+	// CheckpointPassive copies every frame that no reader may still need, and waits for nobody.
+	CheckpointPassive CheckpointMode = 0
+)
+
+// Checkpoint is the answer of [Conn.Checkpoint]: whether the checkpoint could not start, because another
+// connection checkpoints, the number of frames in the write-ahead log, and how many of them are in the file
+// of the database. SQLite gives -1 for both numbers when the checkpoint could not start, and for a database
+// without a write-ahead log.
+type Checkpoint struct {
+	Busy        bool
+	Log, Copied int
 }
 
 // checkBind refuses a bind to the parameter at index i: on a finalized statement first, with
