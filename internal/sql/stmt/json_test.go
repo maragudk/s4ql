@@ -47,8 +47,8 @@ func TestJSON(t *testing.T) {
 			"select cast(d -> '$.a' as blob) from t",
 			"select k from t where d -> '$.a' like '%x%'",
 		} {
-			_, err := stmt.Check(src)
-			is.NotError(t, err, src)
+			o, _ := verify(t, src)
+			is.Equal(t, supported, o, src)
 		}
 	})
 
